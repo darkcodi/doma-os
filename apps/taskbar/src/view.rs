@@ -299,10 +299,10 @@ impl Shown<'_> {
             .name(sign.name.as_str())
             .value(sign.value.as_str())
             .tooltip(sign.hint.as_str());
-        if is_menu {
-            view.with_menu()
-        } else {
-            view.expanded(self.open == Some(sign.id))
+        match sign.opens {
+            Opens::Menu => view.with_menu(),
+            Opens::Nothing => view,
+            _ => view.expanded(self.open == Some(sign.id)),
         }
     }
 

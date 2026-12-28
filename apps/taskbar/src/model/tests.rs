@@ -7,7 +7,7 @@ use super::tray::{
     Device, Exit, Internet, ItemEntry, Link, Output, Peer, Picture, Use, Wifi, Wireless,
 };
 use super::*;
-use doma_bus::types::{MissedButton, Reach, Version};
+use doma_bus::types::{MissedButton, Reach, StaysAwake, Version};
 
 fn now() -> ZonedDateTime {
     "2026-12-24T14:05:00+01:00[Europe/Berlin]".parse().unwrap()
@@ -1625,4 +1625,46 @@ fn the_empty_taskbar_has_a_menu() {
         ids,
         ["menu.tasks", "menu.show-desktop", "taskbar.clock.adjust"]
     );
+}
+
+#[test]
+fn a_computer_stays_awake_for_an_hour_or_until_somebody_turns_it_off() {
+    let mut bar = bar();
+    let sign = |bar: &Taskbar| {
+        let signs = bar.signs();
+        let sign = signs.iter().find(|sign| sign.id == "tray.awake")?;
+        Some(sign.hint.replace('\n', " | "))
+    };
+    // Without a battery, a plug has what is in its panel elsewhere.
+    assert!(bar.signs().iter().all(|sign| sign.id != "tray.power"));
+    bar.hear(News::OnlyPluggedIn(true));
+    assert_eq!(bar.signs().last().unwrap().id, "tray.power");
+    let menu = bar.menu_of("tray.power").unwrap();
+    assert_eq!(
+        lines(&bar.menu(&menu)),
+        ["Stay awake", "Stay awake for one hour", "Power Options…"]
+    );
+    assert_eq!(sign(&bar), None);
+
+    let (ticket, order) = one(bar.choose(&menu, "tray.power.awake-for-an-hour"));
+    let until = Some(now().timestamp().as_second() + 3600);
+    let hour = Some(StaysAwake { until });
+    assert_eq!(order, Order::System(Wish::StayAwake(hour)));
+    assert_eq!(
+        lines(&bar.menu(&menu))[..2],
+        ["Stay awake", "[x] Stay awake for one hour"]
+    );
+    let words = "Staying awake until 15:05 | A click turns it off";
+    assert_eq!(sign(&bar).unwrap(), words);
+    bar.hear(News::Answer(ticket, no("Nobody answers.")));
+    assert_eq!(sign(&bar), None);
+
+    bar.hear(News::Power(PowerNow {
+        awake: Some(StaysAwake { until: None }),
+        ..PowerNow::default()
+    }));
+    let words = "Staying awake until you turn it off | A click turns it off";
+    assert_eq!(sign(&bar).unwrap(), words);
+    let (_, order) = one(bar.choose(&menu, "tray.power.awake"));
+    assert_eq!(order, Order::System(Wish::StayAwake(None)));
 }

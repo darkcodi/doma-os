@@ -64,7 +64,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         tray-wired tray-wired-off tray-bluetooth tray-muted tray-volume-1 tray-volume-2 tray-volume-3 \
         tray-sun-1 tray-sun-2 tray-sun-3 tray-moon-1 tray-moon-2 tray-moon-3 \
         tray-battery tray-battery-high tray-battery-half tray-battery-low \
-        tray-battery-empty tray-battery-charging battery-empty plug power tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem badge-warning badge-off \
+        tray-battery-empty tray-battery-charging battery-empty tray-awake plug power tray-changes tray-screen tray-tailscale tailscale badge-exit badge-problem badge-warning badge-off \
         badge-link badge-link-beside properties scan minesweeper solitaire";
     let missing: Vec<_> = wanted
         .split_whitespace()

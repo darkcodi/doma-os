@@ -1,7 +1,7 @@
 //! Network, Bluetooth, sound and battery, from Doma's adapters in the form that the tray shows.
 
 use super::{Tell, refusal};
-use crate::model::tray::{self, Use, Wish};
+use crate::model::tray::{self, AWHILE, Use, Wish};
 use crate::model::{News, Refusal};
 use doma_platform::backlight::{Backlight, BacklightState, FakeBacklight, SystemBacklight};
 use doma_platform::bluetooth::{
@@ -153,6 +153,9 @@ impl System {
         tasks.spawn(watch(self.power.state(), tell.clone(), |state| {
             News::Battery(battery(state))
         }));
+        tasks.spawn(watch(self.power.state(), tell.clone(), |state| {
+            News::OnlyPluggedIn(state.available && state.battery.is_none())
+        }));
         if let Some(control) = &self.power_control {
             tasks.spawn(watch(control.state(), tell.clone(), |now| {
                 News::Power(now.clone())
@@ -216,6 +219,11 @@ impl System {
             Wish::Exit(id) => self.tailscale.set_exit(id.as_deref()).await,
             Wish::SavePower(on) => self.power_control()?.save_power(on).await,
             Wish::StayOn => self.power_control()?.stay_on().await,
+            Wish::StayAwake(awake) => {
+                let minutes = awake.and_then(|awake| awake.until).map_or(0, |_| AWHILE);
+                let control = self.power_control()?;
+                control.stay_awake(awake.is_some(), minutes).await
+            }
             // The profile service does this one.
             Wish::Night(_) => return Err(refusal("Night light belongs to the profile.")),
         };

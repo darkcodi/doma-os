@@ -2,7 +2,7 @@
 
 use doma_bus::types::{
     BatteryLevel, BatteryWarning, Job, JobState, Missed, Pending, PendingState, PowerNow, Reach,
-    Status, Uncommitted, Version,
+    Status, StaysAwake, Uncommitted, Version,
 };
 use doma_desktop::{ToCompositor, ToProgram, WindowAction};
 use doma_platform::power::Turn;
@@ -1835,4 +1835,45 @@ fn nothing_wakes_up_for_a_battery_at_rest() {
     let after = desk.app.counts();
     assert_eq!(after.frames, before.frames);
     assert_eq!(after.wakeups, before.wakeups);
+}
+
+#[test]
+fn a_cup_in_the_tray_says_that_the_computer_stays_awake_and_ends_it() {
+    let mut desk = Desk::new();
+    desk.hear(News::Battery(Some(thinkpad())));
+    desk.hear(power(None));
+    desk.app.click("tray.battery");
+    desk.app.click("tray.power.awake");
+    let forever = Some(StaysAwake { until: None });
+    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(forever))]);
+    let awake = |awake| PowerNow {
+        speeds: vec![Speed::AsNeeded, Speed::SavePower],
+        awake,
+        ..PowerNow::default()
+    };
+    desk.hear(News::Power(awake(forever)));
+    desk.app.click("tray.battery");
+    assert_eq!(desk.app.node("tray.power.awake").checked, Some(true));
+    desk.save("awake-battery");
+    desk.app.press("Escape");
+    desk.on_the_bar();
+    desk.app.click("tray.awake");
+    assert_eq!(desk.orders(), [Order::System(Wish::StayAwake(None))]);
+    desk.hear(News::Power(awake(None)));
+    assert!(!desk.app.has("tray.awake"));
+
+    // On a computer without a battery.
+    desk.hear(News::Battery(None));
+    desk.hear(News::OnlyPluggedIn(true));
+    desk.app.click("tray.power");
+    desk.save("awake-power");
+    desk.app.click("tray.power.awake-for-an-hour");
+    let sent = desk.orders();
+    let [Order::System(Wish::StayAwake(Some(hour)))] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    desk.hear(News::Power(awake(Some(*hour))));
+    let node = desk.app.node("tray.awake");
+    assert_eq!(node.value.as_deref(), Some("until 15:05"));
+    desk.save("awake-hour");
 }

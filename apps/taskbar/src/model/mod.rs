@@ -73,6 +73,8 @@ pub enum News {
     Tailscale(Option<Tailscale>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
+    /// Whether this computer has no battery at all, as far as somebody knows.
+    OnlyPluggedIn(bool),
     /// What the session manager does with power. Its seconds count from now on.
     Power(PowerNow),
     Brightness(Option<u8>),
@@ -502,6 +504,7 @@ impl Taskbar {
     /// apps come before them.
     pub fn signs(&self) -> Vec<Sign> {
         let mut signs = Vec::from_iter(self.changes_sign());
+        signs.extend(self.awake_sign());
         signs.extend(tray::signs(&self.system()));
         signs.extend(self.missed_sign());
         signs
@@ -565,6 +568,25 @@ impl Taskbar {
                 Some(sign)
             }
         }
+    }
+
+    /// Nobody should wonder tomorrow why the display is still on. `None` while it isn't.
+    fn awake_sign(&self) -> Option<Sign> {
+        let awake = self.system().power.awake?;
+        let until = awake
+            .until
+            .and_then(|until| jiff::Timestamp::from_second(until).ok())
+            .map(|until| until.to_zoned_datetime(self.now.time_zone().clone()));
+        let value = match until {
+            Some(until) => format!("until {}", clock::time(&until)),
+            None => "until you turn it off".into(),
+        };
+        let sign = Sign::new("tray.awake", "tray-awake", "Staying awake", value);
+        Some(Sign {
+            hint: format!("{} {}\nA click turns it off", sign.name, sign.value),
+            opens: Opens::Nothing,
+            ..sign
+        })
     }
 
     /// `None` while there is nothing on the list. A notification that is on the screen is there as well, because its balloon
@@ -841,6 +863,7 @@ impl Taskbar {
                 self.system.power = power;
                 return self.warn();
             }
+            News::OnlyPluggedIn(only) => self.system.only_plugged_in = only,
             News::Brightness(brightness) => self.system.brightness = brightness,
             News::Microphone(on) => self.system.microphone = on,
             News::KeyboardLight(light) => self.system.keyboard_light = light,
@@ -974,6 +997,12 @@ impl Taskbar {
                 format!("Saving power couldn't be turned {}", on_or_off(*on))
             }
             Order::System(Wish::StayOn) => "The computer may not stay on".into(),
+            Order::System(Wish::StayAwake(awake)) => {
+                format!(
+                    "Stay awake couldn't be turned {}",
+                    on_or_off(awake.is_some())
+                )
+            }
             Order::End(_) => "The app is still there".into(),
             Order::Ssh(_) => "The terminal didn't open".into(),
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
@@ -1488,7 +1517,7 @@ impl Taskbar {
             "tray.tailscale" => Menu::Tailscale,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
-            "tray.battery" => Menu::Battery,
+            "tray.battery" | "tray.power" => Menu::Battery,
             "tray.sharing" => Menu::Sharing,
             "taskbar.clock" => Menu::AboutClock,
             "taskbar" => Menu::Bar,

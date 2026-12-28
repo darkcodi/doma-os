@@ -2,7 +2,7 @@
 
 use super::apps::Icon;
 pub use super::battery::Battery;
-use doma_bus::types::PowerNow;
+use doma_bus::types::{PowerNow, StaysAwake};
 pub use doma_platform::backlight::{DARKEST, next_brightness};
 pub use doma_platform::keyboard_light::Light;
 use std::sync::Arc;
@@ -17,6 +17,8 @@ pub struct System {
     pub tailscale: Option<Tailscale>,
     pub sound: Option<Sound>,
     pub battery: Option<Battery>,
+    /// This computer has no battery, for sure.
+    pub only_plugged_in: bool,
     /// What the session manager does with power. Empty while it hasn't said anything.
     pub power: PowerNow,
     pub night: Option<Night>,
@@ -357,6 +359,9 @@ impl Key {
     }
 }
 
+/// How many minutes **Stay awake for one hour** has.
+pub const AWHILE: u32 = 60;
+
 /// Something the owner chose, shown at once and until the computer has answered.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Wish {
@@ -384,6 +389,8 @@ pub enum Wish {
     SavePower(bool),
     /// **Stay on**, although the battery is nearly empty.
     StayOn,
+    /// **Stay awake**, until then or until somebody ends it. `None`: not any longer.
+    StayAwake(Option<StaysAwake>),
 }
 
 impl Wish {
@@ -476,6 +483,7 @@ impl Wish {
                 }
             }
             Wish::SavePower(on) => system.power.saving = *on,
+            Wish::StayAwake(awake) => system.power.awake = *awake,
             Wish::StayOn => {
                 if let Some(warning) = &mut system.power.warning {
                     warning.answered = true;
@@ -529,6 +537,8 @@ pub enum Opens {
     Panel,
     /// A window.
     Window,
+    /// Nothing. A click ends what it is about.
+    Nothing,
 }
 
 impl Sign {
@@ -683,6 +693,13 @@ pub fn signs(system: &System) -> Vec<Sign> {
             ..sign("tray.battery", battery.icon(), "Battery", value)
         });
     }
+    // The same place as the battery, for what is in its panel.
+    if system.only_plugged_in {
+        signs.push(Sign {
+            opens: Opens::Panel,
+            ..sign("tray.power", "plug", "Power", "Plugged in".into())
+        });
+    }
     signs
 }
 
@@ -736,6 +753,7 @@ mod tests {
             brightness: None,
             microphone: None,
             keyboard_light: None,
+            only_plugged_in: false,
             battery: Some(Battery {
                 percent: 8,
                 ..Battery::default()

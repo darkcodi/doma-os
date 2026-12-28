@@ -4,9 +4,9 @@ use super::apps::{App, Catalog, Icon};
 use super::battery;
 use super::clock::{self, Month};
 use super::programs::{Folder, Named};
-use super::tray::{ItemEntry, Link, Night, Tailscale, Use, Wireless, Wish};
+use super::tray::{AWHILE, ItemEntry, Link, Night, System, Tailscale, Use, Wireless, Wish};
 use super::{Act, ItemUse, Recent, Taskbar};
-use doma_bus::types::{Missed, Shared};
+use doma_bus::types::{Missed, Shared, StaysAwake};
 use doma_platform::network::signal_words;
 use doma_profile::Speed;
 
@@ -546,8 +546,8 @@ impl Taskbar {
 
     fn battery(&self) -> Vec<Entry> {
         let system = self.system();
-        let Some(battery) = system.battery else {
-            return vec![Entry::note("This computer has no battery.")];
+        let Some(battery) = &system.battery else {
+            return self.power(&system);
         };
         let warned = system.power.warning.is_some();
         let runs = Kind::Battery(battery.picture(), battery.runs(warned));
@@ -570,6 +570,13 @@ impl Taskbar {
             entries.extend(each);
             entries.push(Entry::separator());
         }
+        entries.extend(self.power(&system));
+        entries
+    }
+
+    /// What there is to choose about power, with a battery or without one.
+    fn power(&self, system: &System) -> Vec<Entry> {
+        let mut entries = Vec::new();
         let saving = system.power.saving;
         // Not every computer can.
         if system.power.speeds.contains(&Speed::SavePower) {
@@ -581,6 +588,20 @@ impl Taskbar {
                 )
                 .kind(Kind::Check(saving)),
             );
+        }
+        let awake = system.power.awake;
+        let in_an_hour = self.now().timestamp().as_second() + 60 * i64::from(AWHILE);
+        for (id, text, until) in [
+            ("tray.power.awake", "Stay awake", None),
+            (
+                "tray.power.awake-for-an-hour",
+                "Stay awake for one hour",
+                Some(in_an_hour),
+            ),
+        ] {
+            let on = awake.is_some_and(|awake| awake.until.is_some() == until.is_some());
+            let wish = Wish::StayAwake((!on).then_some(StaysAwake { until }));
+            entries.push(Entry::new(id, text, Act::Wish(wish)).kind(Kind::Check(on)));
         }
         entries.push(Entry::new(
             "tray.battery.settings",

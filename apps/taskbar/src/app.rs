@@ -622,7 +622,11 @@ impl Bar {
                 "taskbar.clock" => self.toggle_popup(id, Which::Clock, cx),
                 "tray.volume" => self.toggle_popup(id, Which::Volume, cx),
                 "tray.night-light" => self.toggle_popup(id, Which::Night, cx),
-                "tray.battery" => self.toggle_popup(id, Which::Battery, cx),
+                "tray.battery" | "tray.power" => self.toggle_popup(id, Which::Battery, cx),
+                "tray.awake" => {
+                    self.act(Act::Wish(Wish::StayAwake(None)), cx);
+                    self.model.let_go();
+                }
                 "taskbar.missed" => self.toggle_popup(id, Which::Missed, cx),
                 "taskbar.changes" => {
                     self.balloon = None;
