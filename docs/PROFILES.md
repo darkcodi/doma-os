@@ -145,12 +145,12 @@ A clean root would forget your password at every boot. Its hash is therefore kep
 
 ### A photo of your own
 
-The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo, and `hosts/<name>/assets/account-photo.png` is one for a single computer. No line in `doma.toml` names it.
+The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. In a profile that still has several computers, `hosts/<name>/assets/account-photo.png` is that of one of them. No line in `doma.toml` names it.
 
 - **An older Doma still opens the profile.** It refuses values that it doesn't know, so there is none. `picture` keeps the drawing that was chosen before, and an older Doma shows that.
 - **It is small.** Doma keeps only the square in its middle, 256 by 256 pixels or less, which is enough for any display. The photo that you chose stays where it is. When and where it was taken isn't in the copy.
-- **It is in your private repository without encryption,** as your name is, so that your other computers get it with **Get changes**. Once you take it away, earlier versions still have it.
-- **It never goes along when you share,** because no setting that is shared names it. Only if you add the folder of your profile or all of your files under **Other files…**, it is among them, and the review says so.
+- **It is in your private repository without encryption,** as your name is, so that it is back once you restore your setup. Once you take it away, earlier versions still have it.
+- **Going back in History leaves it as it is,** as it does with your name and the drawing.
 
 For the sign-in, Doma's profile service puts the pixels beside your name in persistent storage, see [Security](SECURITY.md#pictures-from-strangers).
 

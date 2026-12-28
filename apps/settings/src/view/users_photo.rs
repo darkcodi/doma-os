@@ -27,9 +27,9 @@ pub fn line(photo: Option<&Arc<Picture>>, look: &Look) -> View {
             .align(Align::Center)
             .justify(Justify::Center),
     };
-    let (part, says) = match photo {
-        Some(_) => (Part::Held, "It stays behind when you share."),
-        None => (Part::Flat, "None yet"),
+    let part = match photo {
+        Some(_) => Part::Held,
+        None => Part::Flat,
     };
     let tile = row([row([inside]).surface(Part::Sunk).padding(2.0).rigid()])
         .surface(part)
@@ -40,18 +40,16 @@ pub fn line(photo: Option<&Arc<Picture>>, look: &Look) -> View {
         .name("A photo of your own")
         .value(if photo.is_some() { "chosen" } else { "none" })
         .profile_key("account.picture");
-    let words = column([
-        text("A photo of your own").strong(),
-        label("settings.users.photo.says", says).soft(),
-    ]);
-    row([
-        tile,
-        words.gap(2.0).grow(),
-        button(BROWSE, "Browse…").rigid(),
-    ])
-    .gap(10.0)
-    .align(Align::Center)
-    .rigid()
+    let title = text("A photo of your own").strong();
+    let words = match photo {
+        // An odd height, as the button beside it has, so that the words of both stand on one line.
+        Some(_) => title.height(look.size.field.height),
+        None => column([title, label("settings.users.photo.says", "None yet").soft()]).gap(2.0),
+    };
+    row([tile, words.grow(), button(BROWSE, "Browse…").rigid()])
+        .gap(10.0)
+        .align(Align::Center)
+        .rigid()
 }
 
 /// Below the drawings, as long as there is a photo to lose.

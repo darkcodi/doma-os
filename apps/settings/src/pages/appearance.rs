@@ -444,7 +444,7 @@ fn pictures_in(folder: &Path) -> Vec<String> {
         .filter(|entry| entry.path().is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| is_picture(name) && !name.starts_with('.'))
-        // The photo of the owner is nobody's wallpaper. It never goes along in a share, and a wallpaper does.
+        // The photo of the owner is nobody's wallpaper.
         .filter(|name| Path::new(doma_profile::PHOTO).file_name() != Some(name.as_ref()))
         .collect()
 }
