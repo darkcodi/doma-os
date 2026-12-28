@@ -3,12 +3,12 @@
 use smithay::{
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy,
-        find_popup_root_surface, get_popup_toplevel_coords,
+        find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output,
     },
     input::pointer::Focus,
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Point, SERIAL_COUNTER, Serial},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Serial},
     wayland::shell::xdg::{PopupSurface, PositionerState},
 };
 
@@ -42,27 +42,33 @@ impl State {
     pub(crate) fn place_popup(&self, popup: &PopupSurface) -> Option<Output> {
         let kind = PopupKind::Xdg(popup.clone());
         let root = find_popup_root_surface(&kind).ok()?;
-        let parent = self.popup_origin(&root)? + get_popup_toplevel_coords(&kind);
+        let (origin, below_the_taskbar) = self.popup_origin(&root)?;
+        let parent = origin + get_popup_toplevel_coords(&kind);
         popup.with_pending_state(|state| {
             // The display with the menu entry or button it belongs to. That needn't be the one with most of the window.
             let anchor = parent + state.positioner.get_anchor_point();
             let output = self.displays.near(anchor.to_f64())?;
             let mut area = crate::displays::geometry(output);
+            if below_the_taskbar {
+                // Its last entries would lie behind it.
+                let free = layer_map_for_output(output).non_exclusive_zone();
+                area = Rectangle::new(area.loc + free.loc, free.size);
+            }
             area.loc -= parent;
             state.geometry = state.positioner.get_unconstrained_geometry(area);
             Some(output.clone())
         })
     }
 
-    /// Where the popups of this surface count from.
-    fn popup_origin(&self, root: &WlSurface) -> Option<Point<i32, Logical>> {
+    /// Where the popups of this surface count from, and whether the taskbar lies over them.
+    fn popup_origin(&self, root: &WlSurface) -> Option<(Point<i32, Logical>, bool)> {
         self.items().iter().find_map(|item| {
             let (surface, _) = item.root()?;
             (surface == *root).then(|| match item {
-                Item::Window(shown) => shown.content.loc,
-                Item::Layer { area, .. } => area.loc,
-                Item::Cover { output, .. } => output.current_location(),
-                Item::Dragged { at, .. } => *at,
+                Item::Window(shown) => (shown.content.loc, shown.fullscreen.is_none()),
+                Item::Layer { area, .. } => (area.loc, false),
+                Item::Cover { output, .. } => (output.current_location(), false),
+                Item::Dragged { at, .. } => (*at, false),
             })
         })
     }

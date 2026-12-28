@@ -528,6 +528,31 @@ mod places {
     }
 
     #[test]
+    fn a_menu_of_a_window_opens_above_the_taskbar_and_not_behind_it() {
+        let session = start(&["800x600"]);
+        let mut bar = Part::connect(&session.shell_socket());
+        let spot = Spot::new(Layer::Top, (0, 40)).at(Anchor::Bottom | Anchor::Left | Anchor::Right);
+        let spot = Spot {
+            keeps_free: 40,
+            ..spot
+        };
+        bar.layer("taskbar", spot, GREEN);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 100, 300);
+        let place = app::Place {
+            anchor: (0, 0, 50, 20),
+            size: (150, 250),
+            reactive: false,
+        };
+        app.popup("Menu", "One", place, BLUE, None);
+        session.rest();
+        // Below the button there are 240 left, and above it 300.
+        assert_eq!(pixel(&session, 110, 299), BLUE);
+        assert_ne!(pixel(&session, 110, 330), BLUE);
+    }
+
+    #[test]
     fn a_menu_of_the_taskbar_stays_on_the_display_and_closes_with_a_click_elsewhere() {
         let session = start(&["800x600"]);
         let mut app = session.app();
