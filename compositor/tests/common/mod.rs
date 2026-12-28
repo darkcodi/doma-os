@@ -382,6 +382,7 @@ pub mod keys {
     pub const ESC: u32 = 1;
     pub const DELETE: u32 = 111;
     pub const TAB: u32 = 15;
+    pub const RETURN: u32 = 28;
     pub const CTRL: u32 = 29;
     pub const A: u32 = 30;
     pub const SHIFT: u32 = 42;

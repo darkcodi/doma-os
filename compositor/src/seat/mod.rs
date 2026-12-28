@@ -39,6 +39,7 @@ use smithay::{
 
 use crate::{
     decor::Spot,
+    desktop::Touch,
     frame::{menu::Menu, switch::SwitchBox},
     options::Keyboard,
     state::State,
@@ -154,6 +155,16 @@ pub enum Gesture {
 )]
 pub struct NoSuchLayout(pub String);
 
+/// What a key may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum May {
+    Anything,
+    /// Apps don't get it. See `desktop/nobody.rs`.
+    BeAShortcut,
+    /// It has brought the session back, and that was all.
+    Nothing,
+}
+
 /// Pointer, keyboard and fingers. There is one of each, whatever is plugged in.
 #[derive(Debug)]
 pub struct Seat {
@@ -166,8 +177,8 @@ pub struct Seat {
     tap: Tap,
     /// A tap was just completed.
     tapped: bool,
-    /// The key that comes next has brought the session back, and means nothing else.
-    only_wakes: bool,
+    /// What the key that comes next may do.
+    pub(crate) may: May,
     /// A letter went to an app just now.
     typed: bool,
     /// Keys whose press didn't go to an app. Their release doesn't either.
@@ -217,7 +228,7 @@ impl Seat {
             shortcuts: Shortcuts::default(),
             tap: Tap::default(),
             tapped: false,
-            only_wakes: false,
+            may: May::Anything,
             typed: false,
             swallowed: HashSet::new(),
             going_on: None,
@@ -292,15 +303,19 @@ impl State {
     /// except for what apps answer. The picture follows at the end of the turn.
     pub fn input(&mut self, input: Input) {
         crate::thirdparty::before_input(self, &input);
-        let touch = self.touched(&input);
-        if touch == crate::desktop::Touch::Wakes {
+        let may = match self.touched(&input) {
+            Touch::Counts => May::Anything,
+            Touch::Wakes => May::Nothing,
+            Touch::Blind => May::BeAShortcut,
+        };
+        if may != May::Anything {
             // The keyboard has to know which keys are down, so a key goes on until there.
             let Input::Key { key, pressed, time } = input else {
                 return;
             };
-            self.seat.only_wakes = true;
+            self.seat.may = may;
             self.key(key, pressed, time);
-            self.seat.only_wakes = false;
+            self.seat.may = May::Anything;
             return;
         }
         let Some(input) = self.beside_apps(input) else {

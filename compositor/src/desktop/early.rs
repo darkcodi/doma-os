@@ -17,7 +17,7 @@ use smithay::{
     utils::IsAlive,
 };
 
-use crate::state::State;
+use crate::{seat::May, state::State};
 
 /// Longer than the menu takes, and shorter than anyone waits for a letter if it doesn't come at all.
 const PATIENCE: Duration = Duration::from_millis(400);
@@ -57,7 +57,8 @@ impl State {
     /// Whether this key waits.
     pub(crate) fn is_early(&mut self, key: u32, pressed: bool, time: InputTime) -> bool {
         let early = &mut self.desktop.early;
-        if early.for_lock && key == POWER {
+        // One that no app may have isn't for anybody later either.
+        if early.for_lock && key == POWER || self.seat.may != May::Anything {
             return false;
         }
         if early.timer.is_some() {

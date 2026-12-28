@@ -625,6 +625,7 @@ mod nobody {
     use LockState::*;
     use doma_compositor::away::Times;
     use doma_compositor::seat::Input;
+    use smithay::backend::input::InputTime;
     use wayland_protocols::wp::idle_inhibit::zv1::client::{
         zwp_idle_inhibit_manager_v1::{self, ZwpIdleInhibitManagerV1},
         zwp_idle_inhibitor_v1::{self, ZwpIdleInhibitorV1},
@@ -1121,6 +1122,229 @@ mod nobody {
         pass(&session, 20);
         assert!(!off(&session));
         assert!(covered(&session));
+    }
+
+    /// Which keys an app has heard of, pressed or let go.
+    fn typed(app: &mut App) -> Vec<(u32, bool)> {
+        app.roundtrip();
+        let key = |seen| match seen {
+            Seen::Key(key, pressed) => Some((key, pressed)),
+            _ => None,
+        };
+        app.take().into_iter().filter_map(key).collect()
+    }
+
+    /// Hands that type at a speed of their own, whatever time the test takes.
+    struct Hands(u64);
+
+    impl Hands {
+        fn new() -> Hands {
+            Hands(time().micros())
+        }
+
+        /// So many milliseconds later.
+        fn wait(&mut self, time: u64) -> &mut Hands {
+            self.0 += 1000 * time;
+            self
+        }
+
+        fn key(&self, key: u32, pressed: bool) -> Input {
+            let time = InputTime::from_micros(self.0);
+            Input::Key { key, pressed, time }
+        }
+
+        /// Each one a fifth of a second after the one before.
+        fn types(&mut self, session: &Session, keys: &[u32]) {
+            for key in keys {
+                session.input(self.key(*key, true));
+                session.input(self.wait(100).key(*key, false));
+                self.wait(100);
+            }
+        }
+    }
+
+    /// The picture looks the same before and after a password is needed, so people type it, and Return.
+    #[test]
+    fn a_password_typed_at_the_picture_reaches_no_app() {
+        for order in [[5, 10, 0, 0], [5, 0, 7, 0], [0, 0, 7, 0]] {
+            let (session, mut app, _desk) = alone(order);
+            session.click(50.0, 50.0);
+            typed(&mut app);
+            pass(&session, 9);
+            let mut hands = Hands::new();
+            hands.types(&session, &[keys::A, keys::B, keys::D, keys::RETURN]);
+            assert!(!covered(&session) && !off(&session));
+            assert_eq!(typed(&mut app), [], "{order:?}");
+            // Held down for long, and what follows at once.
+            session.input(hands.key(keys::A, true));
+            session.input(hands.wait(5000).key(keys::A, false));
+            hands.wait(300).types(&session, &[keys::B]);
+            assert_eq!(typed(&mut app), [], "{order:?}");
+            // The first one after a pause counts, and so does everything after it.
+            hands.wait(1000).types(&session, &[keys::A, keys::B]);
+            let heard = [keys::A, keys::B].map(|key| [(key, true), (key, false)]);
+            assert_eq!(typed(&mut app), heard.concat(), "{order:?}");
+        }
+    }
+
+    #[test]
+    fn after_a_click_keys_count_at_once() {
+        let (session, mut app, _desk) = alone([5, 10, 0, 0]);
+        pass(&session, 5);
+        let mut hands = Hands::new();
+        hands.types(&session, &[keys::A]);
+        // The mouse works at once.
+        session.click(50.0, 50.0);
+        assert!(was_touched(&mut app));
+        hands.types(&session, &[keys::B]);
+        assert_eq!(typed(&mut app), [(keys::B, true), (keys::B, false)]);
+    }
+
+    /// Whoever sees the picture and wants a lock gets one, and what follows is the password for it.
+    #[test]
+    fn the_shortcut_for_locking_works_in_the_middle_of_such_typing() {
+        for before in [&[][..], &[keys::A, keys::D]] {
+            let (session, mut app, mut desk) = alone([5, 0, 0, 0]);
+            desk.client.send(&ToCompositor::SetShortcuts {
+                list: vec![Shortcut {
+                    id: "Super+B".into(),
+                    keys: "Super+B".into(),
+                    locks: true,
+                }],
+            });
+            desk.sync();
+            pass(&session, 5);
+            typed(&mut app);
+            let mut hands = Hands::new();
+            hands.types(&session, before);
+            for (key, pressed) in [
+                (keys::SUPER, true),
+                (keys::B, true),
+                (keys::B, false),
+                (keys::SUPER, false),
+            ] {
+                session.input(hands.wait(50).key(key, pressed));
+            }
+            hands.types(&session, &[keys::A]);
+            assert_eq!(last_state(&mut desk), Covered);
+            let mut lock = Part::connect(&session.shell_socket());
+            lock.lock_and_cover(2, WHITE);
+            lock.until("the letter is there", |lock| {
+                lock.saw(&Seen::Key(keys::A, true))
+            });
+            assert_eq!(typed(&mut app), []);
+        }
+    }
+
+    /// The minutes for the password are over between two letters, because the profile has changed.
+    #[test]
+    fn the_time_for_the_password_comes_in_the_middle_of_typing() {
+        let (session, mut app, mut desk) = alone([5, 10, 0, 0]);
+        pass(&session, 5);
+        let mut hands = Hands::new();
+        hands.types(&session, &[keys::A, keys::B]);
+        assert!(!covered(&session));
+        session.call(|state| state.pass_time_unnoticed(minutes(10)));
+        hands.types(&session, &[keys::D, keys::RETURN]);
+        assert_eq!(last_state(&mut desk), Covered);
+        assert_eq!(typed(&mut app), []);
+        // Half a password helps nobody. The next one begins from its first letter.
+        hands.wait(1000).types(&session, &[keys::A]);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        lock.until("the lock screen gets it", |lock| {
+            lock.saw(&Seen::Key(keys::A, true))
+        });
+        assert!(!lock.saw(&Seen::Key(keys::D, true)));
+        assert!(!lock.saw(&Seen::Key(keys::RETURN, true)));
+    }
+
+    /// The displays are off, the lock screen has crashed, and the next one is on its way.
+    #[test]
+    fn a_key_that_only_wakes_isnt_typed_later() {
+        let (session, _app, mut desk) = alone([5, 10, 15, 0]);
+        pass(&session, 15);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        desk.until_state(Locked);
+        drop(lock);
+        desk.until_state(Abandoned);
+        session.tap(keys::A);
+        session.tap(keys::B);
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        lock.until("the second letter is there", |lock| {
+            lock.saw(&Seen::Key(keys::B, true))
+        });
+        assert!(!lock.saw(&Seen::Key(keys::A, true)));
+    }
+
+    /// A finger that ends the picture and is then taken for a palm, or whose display is unplugged.
+    #[test]
+    fn a_finger_that_was_taken_back_doesnt_spoil_the_next_one() {
+        let (session, mut app, _desk) = alone([5, 10, 0, 0]);
+        pass(&session, 5);
+        session.inputs([finger_down(1, 50.0, 50.0), Input::FingerCancel]);
+        assert!(!covered(&session));
+        session.inputs([finger_down(1, 50.0, 50.0), finger_up(1)]);
+        app.until("the app hears of all of it", |app| {
+            app.count(|seen| matches!(seen, Seen::FingerDown { .. })) == 1
+                && app.count(|seen| matches!(seen, Seen::FingerUp(1))) == 1
+        });
+    }
+
+    #[test]
+    fn an_app_that_opens_behind_the_picture_shows_and_hears_nothing() {
+        let (session, mut app, mut desk) = alone([5, 10, 0, 0]);
+        pass(&session, 5);
+        let mut other = session.app();
+        other.window("Full", (100, 100), GREEN);
+        other.toplevel("Full").set_fullscreen(None);
+        other.roundtrip();
+        other.paint("Full", GREEN);
+        assert_plain(&session, "HEADLESS-1", DESK);
+        assert_plain(&session, "HEADLESS-2", DESK);
+        pass(&session, 5);
+        session.tap(keys::A);
+        session.click(50.0, 50.0);
+        assert_eq!(last_state(&mut desk), Covered);
+        assert!(!was_touched(&mut other) && !was_touched(&mut app));
+        assert_plain(&session, "HEADLESS-1", DESK);
+    }
+
+    #[test]
+    fn a_minimized_window_holds_nothing_up() {
+        let (session, _app, _desk) = alone([5, 10, 0, 0]);
+        let mut player = session.app();
+        player.window("Video", (100, 100), RED);
+        let inhibit: ZwpIdleInhibitManagerV1 = player.bind();
+        let _video = inhibit.create_inhibitor(player.surface("Video"), player.handle(), ());
+        player.roundtrip();
+        pass(&session, 20);
+        assert!(!covered(&session));
+        player.toplevel("Video").set_minimized();
+        player.roundtrip();
+        pass(&session, 5);
+        assert!(covered(&session));
+    }
+
+    /// It was told that it is over, and the session is locked again before it has ended.
+    #[test]
+    fn the_lock_screen_of_a_picture_opens_no_later_lock() {
+        let (session, _app, mut desk) = alone([5, 0, 0, 0]);
+        pass(&session, 5);
+        let mut old = Part::connect(&session.shell_socket());
+        old.lock_and_cover(2, WHITE);
+        session.input(motion(60.0, 60.0));
+        assert_eq!(last_state(&mut desk), Open);
+        desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.sync();
+        old.unlock();
+        assert!(covered(&session));
+        let mut new = Part::connect(&session.shell_socket());
+        new.lock_and_cover(2, WHITE);
+        assert!(covered(&session));
+        assert_eq!(last_state(&mut desk), Locked);
     }
 
     /// The real timer, and the real clock.

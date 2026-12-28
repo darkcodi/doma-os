@@ -1,0 +1,58 @@
+# The picture looks the same before and after a password is needed. So people type theirs, and it must not end up in a chat.
+schema = 1
+title = "A password typed at the picture reaches no app"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "leave-alone"
+minutes = 9
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[expect]]
+do = "check"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "" }
+
+# After a pause, everything is as always.
+[[expect]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 10000
+
+[[expect]]
+do = "type"
+text = "milk"
+
+[[expect]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "milk" }
+timeout-ms = 5000

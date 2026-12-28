@@ -111,7 +111,7 @@ The compositor has the clock, because every movement and every key goes through 
 
 | Moment | What happens | What the next movement or key does |
 | --- | --- | --- |
-| The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password |
+| The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password. After a key, what is typed in one go goes nowhere: whoever does that may be typing a password without looking |
 | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it at once |
 | The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
 | Sleep | The session manager asks logind | Wakes the computer |

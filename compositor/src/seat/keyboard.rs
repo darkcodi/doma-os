@@ -13,7 +13,7 @@ use smithay::{
 };
 
 use super::{
-    NoSuchLayout,
+    May, NoSuchLayout,
     shortcuts::{BuiltIn, Combo, Held, Match},
 };
 use crate::{notice::Notice, options::Keyboard, scene::Item, state::State, wm::WindowId};
@@ -135,6 +135,7 @@ impl State {
             keyboard.advertise_modifier_state(self);
         }
         if let Some(Some(found)) = found {
+            self.sees_what_is_there();
             if let (Match::Set(id), true) = (&found.what, goes_on(found.key)) {
                 self.go_on(code, id.clone());
             }
@@ -149,6 +150,7 @@ impl State {
             self.go_no_further();
         }
         if std::mem::take(&mut self.seat.tapped) {
+            self.sees_what_is_there();
             if self.windows_stay() {
                 self.cancel_window_switch();
             }
@@ -185,7 +187,7 @@ impl State {
                 FilterResult::Forward
             };
         }
-        if self.seat.only_wakes {
+        if self.seat.may == May::Nothing {
             self.seat.tap.spoil();
             self.seat.swallowed.insert(code);
             return FilterResult::Intercept(None);
@@ -240,6 +242,10 @@ impl State {
             && (self.windows_stay() || is_for_the_computer(symbol) || symbol == POWER);
         if switching && !goes_on_switching && !other && !symbol.is_modifier_key() {
             self.seat.menu_key = Some(symbol);
+            self.seat.swallowed.insert(code);
+            return FilterResult::Intercept(None);
+        }
+        if found.is_none() && self.seat.may == May::BeAShortcut {
             self.seat.swallowed.insert(code);
             return FilterResult::Intercept(None);
         }

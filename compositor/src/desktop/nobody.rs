@@ -2,7 +2,7 @@
 //!
 //! | Moment | What happens | What the next movement or key does |
 //! | --- | --- | --- |
-//! | The picture | The session is covered, and the lock screen draws its picture | Brings the session back, without a password |
+//! | The picture | The session is covered, and the lock screen draws its picture | Brings the session back, without a password. After a key, [the rest of what is typed](State::is_typed_blind) goes nowhere |
 //! | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it already |
 //! | The displays go off | They get no signal any more, and nothing is drawn | Switches them on |
 //! | Sleep | The session manager hears of it and asks logind | Wakes the computer, if it can |
@@ -15,9 +15,12 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use doma_desktop::{LockState, ToProgram, Topic};
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
+use smithay::{
+    backend::input::InputTime,
+    reexports::calloop::{
+        RegistrationToken,
+        timer::{TimeoutAction, Timer},
+    },
 };
 
 use crate::{
@@ -29,6 +32,10 @@ use crate::{
 
 /// The space bar, as in `linux/input-event-codes.h`. People wake a screen with it, and hardly any password begins with it.
 const SPACE: u32 = 57;
+
+/// Whoever types a password without looking is never this slow. Whoever has seen that no password is needed hardly types again
+/// before that.
+const IN_ONE_GO: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default)]
 pub(super) struct Nobody {
@@ -43,6 +50,8 @@ pub(super) struct Nobody {
     buttons: BTreeSet<u32>,
     fingers: BTreeSet<u32>,
     gesture: bool,
+    /// The last key of those that are typed without looking, see [`State::is_typed_blind`].
+    typed: Option<InputTime>,
     /// How far this clock is ahead of the real one. Tests let minutes pass in no time.
     ahead: Duration,
     /// The clock only goes when somebody moves it. On a virtual screen nobody is there most of the time, and nothing may happen
@@ -57,6 +66,8 @@ pub(crate) enum Touch {
     Counts,
     /// It has brought something back, and that was all.
     Wakes,
+    /// A key that is typed without looking. No app gets it, but a shortcut works.
+    Blind,
 }
 
 /// Whether this says that somebody is there. Letting go of a key says nothing new, and neither does a device that comes or goes:
@@ -83,14 +94,21 @@ impl Nobody {
         }
     }
 
-    /// Whether this belongs to a press that has only woken something up.
+    /// Whether this belongs to a press that has only woken something up. A new press doesn't, even if the end of the one before
+    /// never came, because its device is gone.
     fn is_rest(&mut self, input: &Input) -> bool {
         match input {
             Input::Button {
-                button,
-                pressed: false,
-                ..
-            } => self.buttons.remove(button),
+                button, pressed, ..
+            } => self.buttons.remove(button) && !pressed,
+            Input::FingerDown { finger, .. } => {
+                self.fingers.remove(finger);
+                false
+            }
+            Input::FingerCancel => {
+                self.fingers.clear();
+                false
+            }
             Input::FingerMove { finger, .. } => self.fingers.contains(finger),
             Input::FingerUp { finger, .. } => self.fingers.remove(finger),
             Input::Gesture(gesture) if self.gesture => {
@@ -241,6 +259,12 @@ impl State {
         if self.desktop.nobody.is_rest(input) {
             return Touch::Wakes;
         }
+        if self.is_typed_blind(input) {
+            if is_touch(input) {
+                self.somebody_is_there();
+            }
+            return Touch::Blind;
+        }
         if !is_touch(input) {
             return Touch::Counts;
         }
@@ -255,7 +279,43 @@ impl State {
             return Touch::Counts;
         }
         self.desktop.nobody.remember(input);
+        if let Input::Key { time, .. } = input
+            && !self.is_covered()
+        {
+            self.desktop.nobody.typed = Some(*time);
+        }
         Touch::Wakes
+    }
+
+    /// Whether this is a key of somebody who types without looking. **The picture looks the same before and after a password is
+    /// needed,** so people type theirs, and `Return`. If it wasn't needed, the first key brings the session back, and the rest
+    /// would go to whatever window is active, such as a chat.
+    ///
+    /// So as long as each key follows the one before closely, no app gets any of them. The keys say themselves when they were
+    /// pressed, so that a computer that is busy doesn't take them for slow, and there is no timer. A click ends it, and so does
+    /// a shortcut: whoever does that has seen what is there.
+    fn is_typed_blind(&mut self, input: &Input) -> bool {
+        let typed = &mut self.desktop.nobody.typed;
+        match input {
+            Input::Key { pressed, time, .. } => {
+                let since = |last: &InputTime| time.micros().saturating_sub(last.micros());
+                // However long a key was held, what comes after it follows closely.
+                let goes_on =
+                    |last: &InputTime| !pressed || since(last) < IN_ONE_GO.as_micros() as u64;
+                *typed = typed.filter(goes_on).map(|_| *time);
+                typed.is_some()
+            }
+            Input::Button { pressed: true, .. } | Input::FingerDown { .. } => {
+                *typed = None;
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Keys mean what they always mean from now on.
+    pub(crate) fn sees_what_is_there(&mut self) {
+        self.desktop.nobody.typed = None;
     }
 
     /// Everything that only came because nobody was there goes away. A session that is locked stays locked.
