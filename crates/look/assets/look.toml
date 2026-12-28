@@ -1025,6 +1025,16 @@ row = 34                  # the buttons below the picture
 gap = 2                   # between two of them
 properties = 380
 
+[size.print]              # the print window
+window = [611, 432]
+words = 60                # the words at the left of a field
+left = 292                # everything but the page
+page = [262, 324]         # no page is wider or higher in the window
+shadow = 3                # of the page
+copies = 52
+which = 64                # the numbers of pages
+turn = 26                 # the line below the page
+
 [size.sign-in]            # signing in, and the lock screen
 window = [396, 252]       # without its frame
 banner = 96

@@ -50,7 +50,7 @@ sizes! {
         solitaire: SolitaireSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
         system: SystemSize, devices: DevicesSize, printers: PrintersSize, graph: GraphSize, tasks: TasksSize,
-        minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize,
+        minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
     /// Solitaire.
     SolitaireSize {
@@ -237,6 +237,8 @@ sizes! {
         found: f32, name: f32,
         place: f32, needs: f32, document: f32, state: f32, pages: f32, kilobytes: f32, since: f32, label: f32, fact: f32, state_line: f32,
     }
+    /// The print window.
+    PrintSize { window: [f32; 2], words: f32, left: f32, page: [f32; 2], shadow: f32, copies: f32, which: f32, turn: f32 }
     /// Minesweeper.
     MinesweeperSize {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
