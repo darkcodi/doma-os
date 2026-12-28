@@ -1,9 +1,11 @@
 use crate::{PATIENCE, SHORT, contract, until, when};
 use doma_platform::Error;
-use doma_platform::sound::{FakeSound, LOUDEST, PipeWire, Sort, Sound, SoundDevice, SoundState};
+use doma_platform::sound::{
+    FakeSound, LOUDEST, PipeWire, Sort, Sound, SoundApp, SoundDevice, SoundState,
+};
 use pulseaudio::protocol::port_info::{PortAvailable, PortDirection, PortInfo, PortType};
 use pulseaudio::protocol::{
-    self as pulse, ChannelVolume, Command, Prop, PulseError, SinkInfo, SourceInfo,
+    self as pulse, ChannelVolume, Command, Prop, PulseError, SinkInfo, SinkInputInfo, SourceInfo,
 };
 use std::any::Any;
 use std::collections::VecDeque;
@@ -29,6 +31,12 @@ trait World: Sync {
     fn never(&self);
     fn hold(&self) -> Box<dyn Any + Send>;
     fn calls(&self) -> usize;
+    /// From now on, only these sounds play.
+    async fn plays(&self, sounds: &[Plays<'_>]);
+    /// Somebody speaks this loudly, from 0 to 100.
+    fn speak(&self, level: u8);
+    /// How many listen to the microphone.
+    fn listeners(&self) -> usize;
     async fn stop(&self);
     async fn start(&self);
 }
@@ -44,6 +52,11 @@ contract!(
     gives_up_on_an_answer_that_never_comes,
     says_when_a_device_is_gone,
     survives_the_end_of_the_service,
+    knows_what_plays_right_now,
+    changes_the_volume_of_an_app,
+    listens_only_while_somebody_wants_to_know,
+    a_microphone_that_isnt_there_has_no_level,
+    plays_a_sound_to_try_a_loudspeaker,
 );
 
 const SPEAKER: &str = "fake-speaker";
@@ -59,6 +72,8 @@ fn device(id: &str, name: &str, sort: Sort, chosen: bool) -> SoundDevice {
         percent: 60,
         muted: false,
         chosen,
+        built_in: false,
+        bluetooth: false,
     }
 }
 
@@ -213,6 +228,90 @@ async fn survives_the_end_of_the_service(world: &dyn World) {
     sound.set_volume(SPEAKER, 45).await.unwrap();
 }
 
+/// A sound of an app: name, title, percent and whether it is muted.
+type Plays<'a> = (&'a str, &'a str, u8, bool);
+
+const FILM: Plays = ("Firefox", "A film", 100, false);
+const SONG: Plays = ("Audacity", "Harbor.flac", 80, true);
+
+fn named(apps: &[SoundApp], name: &str) -> SoundApp {
+    let found = apps.iter().find(|app| app.name == name);
+    found
+        .unwrap_or_else(|| panic!("no {name} in {apps:?}"))
+        .clone()
+}
+
+async fn knows_what_plays_right_now(world: &dyn World) {
+    world.plays(&[FILM, SONG]).await;
+    let mut apps = world.sound().apps();
+    let now = apps.until(|apps| apps.len() == 2).await.unwrap();
+    for (name, title, percent, muted) in [FILM, SONG] {
+        let app = named(&now, name);
+        assert_eq!(
+            (app.title.as_deref(), app.percent, app.muted),
+            (Some(title), percent, muted)
+        );
+        assert!(app.icons.contains(&name.to_lowercase()), "{app:?}");
+    }
+    world.plays(&[SONG]).await;
+    let now = apps.until(|apps| apps.len() == 1).await.unwrap();
+    assert_eq!(now[0].name, "Audacity");
+    world.plays(&[]).await;
+    apps.until(Vec::is_empty).await.unwrap();
+}
+
+async fn changes_the_volume_of_an_app(world: &dyn World) {
+    let sound = world.sound();
+    world.plays(&[FILM, SONG]).await;
+    let mut apps = sound.apps();
+    let now = apps.until(|apps| apps.len() == 2).await.unwrap();
+    let id = named(&now, "Firefox").id;
+    for percent in [35, 0, 100] {
+        sound.set_app_volume(&id, percent).await.unwrap();
+        assert_eq!(named(&apps.now(), "Firefox").percent, percent);
+    }
+    sound.set_app_muted(&id, true).await.unwrap();
+    assert!(named(&apps.now(), "Firefox").muted);
+    assert_eq!(named(&apps.now(), "Audacity").percent, 80);
+    // The loudspeaker stays as it is.
+    assert_eq!(sound.state().borrow().output().unwrap().percent, 60);
+    world.plays(&[]).await;
+    apps.until(Vec::is_empty).await.unwrap();
+    let silent = Err(Error::NotFound(
+        "This app doesn't play anything any more.".into(),
+    ));
+    assert_eq!(sound.set_app_volume(&id, 20).await, silent);
+}
+
+async fn listens_only_while_somebody_wants_to_know(world: &dyn World) {
+    assert_eq!(world.listeners(), 0);
+    world.speak(50);
+    let mut level = world.sound().level(MICROPHONE);
+    level.until(|level| *level == Some(50)).await.unwrap();
+    assert_eq!(world.listeners(), 1);
+    world.speak(20);
+    level.until(|level| *level == Some(20)).await.unwrap();
+    drop(level);
+    when(|| world.listeners() == 0).await;
+}
+
+async fn a_microphone_that_isnt_there_has_no_level(world: &dyn World) {
+    let mut level = world.sound().level("nothing");
+    // It ends, or stays silent.
+    while let Some(level) = level.next().await {
+        assert_eq!(level, None);
+    }
+    assert_eq!(world.listeners(), 0);
+}
+
+async fn plays_a_sound_to_try_a_loudspeaker(world: &dyn World) {
+    world.sound().test(SPEAKER).await.unwrap();
+    let gone = Err(Error::NotFound(
+        "This sound device isn't there any more.".into(),
+    ));
+    assert_eq!(world.sound().test(PHONES).await, gone);
+}
+
 // The fake
 
 struct Fake(FakeSound);
@@ -254,6 +353,23 @@ impl World for Fake {
     fn calls(&self) -> usize {
         self.0.script().calls().len()
     }
+    async fn plays(&self, sounds: &[Plays<'_>]) {
+        let app = |(name, title, percent, muted): &Plays<'_>| SoundApp {
+            id: name.to_lowercase(),
+            name: (*name).into(),
+            icons: vec![name.to_lowercase()],
+            title: Some((*title).into()),
+            percent: *percent,
+            muted: *muted,
+        };
+        self.0.play(sounds.iter().map(app).collect());
+    }
+    fn speak(&self, level: u8) {
+        self.0.speak(level);
+    }
+    fn listeners(&self) -> usize {
+        self.0.listeners()
+    }
     async fn stop(&self) {
         self.0.stop();
     }
@@ -273,6 +389,12 @@ struct Room {
     source: String,
     next: VecDeque<Next>,
     calls: usize,
+    plays: Vec<SinkInputInfo>,
+    level: u8,
+    /// Those who listen to the microphone.
+    hear: Vec<mpsc::UnboundedSender<Vec<u8>>>,
+    /// How much of the sound for a test has arrived.
+    heard: usize,
     /// Where to send events.
     listeners: Vec<mpsc::UnboundedSender<Vec<u8>>>,
 }
@@ -325,6 +447,30 @@ fn source(index: u32, id: &str, name: &str) -> SourceInfo {
         cvolume: volume(60),
         ..SourceInfo::default()
     }
+}
+
+/// What an app plays, with its name and that of its program.
+fn playing(index: u32, (name, title, percent, muted): Plays<'_>) -> SinkInputInfo {
+    let mut sound = SinkInputInfo {
+        index,
+        name: c(title),
+        cvolume: volume(percent.into()),
+        muted,
+        ..SinkInputInfo::default()
+    };
+    sound.props.set(Prop::ApplicationName, c(name));
+    let binary = c(&name.to_lowercase());
+    sound.props.set(Prop::ApplicationProcessBinary, binary);
+    sound.props.set(Prop::MediaName, c(title));
+    sound
+}
+
+/// The loudest moment of what somebody says, on the channel of the stream.
+fn spoken(level: u8) -> Vec<u8> {
+    let loudest = (f32::from(level) / 100.0).powi(3).to_le_bytes();
+    let mut message = Vec::new();
+    pulse::write_memblock(&mut message, 5, &loudest, 0).unwrap();
+    message
 }
 
 /// PipeWire's events say what has changed. The adapter only needs to know that something has.
@@ -421,6 +567,11 @@ async fn talk(client: UnixStream, room: Arc<Mutex<Room>>) {
         let mut message = head.to_vec();
         message.resize(head.len() + length as usize, 0);
         read.read_exact(&mut message[head.len()..]).await.unwrap();
+        let head = pulse::read_descriptor(&mut Cursor::new(&head)).unwrap();
+        if head.channel != u32::MAX {
+            room.lock().unwrap().heard += head.length as usize;
+            continue;
+        }
         let (tag, command) =
             pulse::read_command_message(&mut Cursor::new(&message), pulse::MAX_VERSION).unwrap();
         // Each request is answered on its own, whenever that is.
@@ -442,6 +593,8 @@ async fn answer(
             | Command::GetServerInfo
             | Command::GetSinkInfoList
             | Command::GetSourceInfoList
+            | Command::GetSinkInputInfoList
+            | Command::CreateRecordStream(_)
     );
     let next = match reading {
         true => None,
@@ -500,7 +653,7 @@ async fn answer(
             let all = pulse::SubscriptionMask::SINK
                 | pulse::SubscriptionMask::SOURCE
                 | pulse::SubscriptionMask::SERVER;
-            assert_eq!(mask, all);
+            assert!(mask == all || mask == pulse::SubscriptionMask::SINK_INPUT);
             room.listeners.push(send.clone());
             ok(true, &mut reply);
         }
@@ -518,6 +671,68 @@ async fn answer(
         }
         Command::GetSourceInfoList => {
             pulse::write_reply_message(&mut reply, tag, &room.sources, version).unwrap()
+        }
+        Command::GetSinkInputInfoList => {
+            pulse::write_reply_message(&mut reply, tag, &room.plays, version).unwrap()
+        }
+        Command::SetSinkInputVolume(params) => {
+            let mut plays = room.plays.iter_mut();
+            let sound = plays.find(|sound| sound.index == params.index);
+            ok(
+                sound.map(|sound| sound.cvolume = params.volume).is_some(),
+                &mut reply,
+            );
+            changed = Some(Facility::SinkInput);
+        }
+        Command::SetSinkInputMute(params) => {
+            let mut plays = room.plays.iter_mut();
+            let sound = plays.find(|sound| sound.index == params.index);
+            ok(
+                sound.map(|sound| sound.muted = params.mute).is_some(),
+                &mut reply,
+            );
+            changed = Some(Facility::SinkInput);
+        }
+        Command::CreateRecordStream(params) => {
+            let name = params.source_name.clone().unwrap();
+            assert_eq!(params.sample_spec.format, pulse::SampleFormat::Float32Le);
+            assert_eq!(params.sample_spec.channels, 1);
+            // It gets the loudest moments and not what somebody says.
+            assert!(params.flags.peak_detect && params.sample_spec.sample_rate < 20);
+            assert!(params.flags.no_move && params.source_index.is_none());
+            match room.sources.iter().any(|source| source.name == name) {
+                true => {
+                    let stream = pulse::CreateRecordStreamReply {
+                        channel: 5,
+                        sample_spec: params.sample_spec,
+                        channel_map: params.channel_map,
+                        ..pulse::CreateRecordStreamReply::default()
+                    };
+                    pulse::write_reply_message(&mut reply, tag, &stream, version).unwrap();
+                    reply.extend(spoken(room.level));
+                    room.hear.push(send.clone());
+                }
+                false => ok(false, &mut reply),
+            }
+        }
+        Command::CreatePlaybackStream(params) => {
+            let name = params.sink_name.clone().unwrap();
+            assert!(room.sinks.iter().any(|sink| sink.name == name));
+            assert_eq!(params.sample_spec.format, pulse::SampleFormat::S16Le);
+            assert!(params.flags.no_move && params.cvolume.is_some());
+            let stream = pulse::CreatePlaybackStreamReply {
+                channel: 3,
+                requested_bytes: params.buffer_attr.target_length,
+                sample_spec: params.sample_spec,
+                channel_map: params.channel_map,
+                ..pulse::CreatePlaybackStreamReply::default()
+            };
+            pulse::write_reply_message(&mut reply, tag, &stream, version).unwrap();
+        }
+        Command::DrainPlaybackStream(channel) => {
+            // More than a second, with two channels of 16 bits
+            assert!(channel == 3 && room.heard > 48_000 * 4, "{}", room.heard);
+            ok(true, &mut reply);
         }
         Command::SetSinkVolume(params) => {
             let sink = room
@@ -626,6 +841,27 @@ impl World for Real {
     }
     fn calls(&self) -> usize {
         self.room().calls
+    }
+    async fn plays(&self, sounds: &[Plays<'_>]) {
+        let mut room = self.room();
+        room.plays = sounds
+            .iter()
+            .zip(30..)
+            .map(|(sound, index)| playing(index, *sound))
+            .collect();
+        tell(&mut room, Facility::SinkInput);
+    }
+    fn speak(&self, level: u8) {
+        let mut room = self.room();
+        room.level = level;
+        for listener in &room.hear {
+            let _ = listener.send(spoken(level));
+        }
+    }
+    fn listeners(&self) -> usize {
+        let mut room = self.room();
+        room.hear.retain(|listener| !listener.is_closed());
+        room.hear.len()
     }
     async fn stop(&self) {
         let serving = self.serving.lock().unwrap().take();
@@ -773,6 +1009,112 @@ async fn others_on_the_socket_do_no_harm() {
     .await;
 }
 
+#[tokio::test]
+async fn an_app_with_several_sounds_is_one() {
+    crate::soon(async {
+        let real = Real::new().await;
+        real.plays(&[FILM, ("Firefox", "A song", 50, true), SONG])
+            .await;
+        // It waits, and nobody hears it. The next one is a filter in PipeWire, and the last one Doma's own.
+        {
+            let mut room = real.room();
+            let mut waits = playing(40, ("Player", "A film", 100, false));
+            waits.corked = true;
+            let filter = SinkInputInfo {
+                index: 41,
+                cvolume: volume(100),
+                ..SinkInputInfo::default()
+            };
+            let own = playing(42, ("Doma", "Test", 100, false));
+            room.plays.extend([waits, filter, own]);
+        }
+        let mut apps = real.sound.apps();
+        let now = apps.until(|apps| !apps.is_empty()).await.unwrap();
+        let names: Vec<_> = now.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, ["Firefox", "Audacity"]);
+        let firefox = &now[0];
+        assert_eq!(
+            (firefox.title.as_deref(), firefox.percent, firefox.muted),
+            (None, 100, false)
+        );
+        // Both get quieter alike.
+        real.sound.set_app_volume(&firefox.id, 50).await.unwrap();
+        real.sound.set_app_muted(&firefox.id, true).await.unwrap();
+        let sounds: Vec<_> = real.room().plays[..2]
+            .iter()
+            .map(|sound| (sound.cvolume.channels()[0].as_u32(), sound.muted))
+            .collect();
+        assert_eq!(sounds, [(0x8000, true), (0x4000, true)]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn nobody_looks_at_apps_that_nobody_follows() {
+    crate::soon(async {
+        let real = Real::new().await;
+        let listeners = || {
+            let mut room = real.room();
+            room.listeners.retain(|listener| !listener.is_closed());
+            room.listeners.len()
+        };
+        assert_eq!(listeners(), 1);
+        real.plays(&[FILM]).await;
+        let (mut first, mut second) = (real.sound.apps(), real.sound.apps());
+        first.until(|apps| apps.len() == 1).await.unwrap();
+        second.until(|apps| apps.len() == 1).await.unwrap();
+        // Both share a connection.
+        assert_eq!(listeners(), 2);
+        drop(first);
+        real.plays(&[FILM, SONG]).await;
+        second.until(|apps| apps.len() == 2).await.unwrap();
+        // It comes back with PipeWire.
+        real.stop().await;
+        second.until(Vec::is_empty).await.unwrap();
+        real.start().await;
+        second.until(|apps| apps.len() == 2).await.unwrap();
+        drop(second);
+        when(|| listeners() == 1).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn built_in_parts_have_names_that_people_know() {
+    crate::soon(async {
+        let real = Real::new().await;
+        {
+            let mut room = real.room();
+            let mut chip = source(10, "alsa_input.10", "Sunrise Point");
+            chip.props.set(Prop::DeviceBus, c("pci"));
+            let headset = source(12, "bluez_input.00:11:22", "Headset");
+            let mut laptop = sink(5, "alsa_output.pci", "Sunrise Point", "internal");
+            laptop.props.set(Prop::DeviceBus, c("pci"));
+            room.sinks = vec![laptop];
+            room.sources = vec![chip, headset];
+            tell(&mut room, Facility::Source);
+        }
+        let mut state = real.sound.state();
+        let now = until(&mut state, |s| s.inputs.len() == 2).await;
+        let mut titles: Vec<_> = now
+            .outputs
+            .iter()
+            .chain(&now.inputs)
+            .map(|device| (device.title(), device.bluetooth))
+            .collect();
+        titles.sort();
+        assert_eq!(
+            titles,
+            [
+                ("Built-in loudspeakers".into(), false),
+                ("Built-in microphone".into(), false),
+                ("Headset".into(), true),
+            ]
+        );
+    })
+    .await;
+}
+
 /// The same promises, kept by PipeWire itself, as far as it can be made to do things.
 ///
 /// These need `pipewire`, `wireplumber`, `pipewire-pulse` and `pactl`, and a computer without sound hardware, such as a
@@ -788,6 +1130,10 @@ mod pipewire {
         daemons: Mutex<Vec<Child>>,
         /// The number of the module that stands for the headphones.
         phones: Mutex<String>,
+        /// The programs that play something.
+        playing: Mutex<Vec<Child>>,
+        /// Whether WirePlumber keeps what somebody chose.
+        remembers: bool,
         sound: Option<PipeWire>,
     }
 
@@ -811,6 +1157,8 @@ mod pipewire {
                 bus: Bus::start(),
                 daemons: Mutex::default(),
                 phones: Mutex::default(),
+                playing: Mutex::default(),
+                remembers: false,
                 sound: None,
             };
             let socket = world.folder.path().join("pulse/native");
@@ -855,7 +1203,9 @@ mod pipewire {
         }
 
         fn end(&self) {
-            for mut daemon in self.daemons.lock().unwrap().drain(..).rev() {
+            let mut all = self.playing.lock().unwrap().split_off(0);
+            all.extend(self.daemons.lock().unwrap().drain(..).rev());
+            for mut daemon in all {
                 let _ = daemon.kill();
                 let _ = daemon.wait();
             }
@@ -892,6 +1242,17 @@ mod pipewire {
         fn calls(&self) -> usize {
             unreachable!("PipeWire doesn't count");
         }
+        async fn plays(&self, sounds: &[Plays<'_>]) {
+            self.play(sounds, "/dev/zero");
+        }
+        fn speak(&self, _: u8) {
+            unreachable!("nobody is in the room");
+        }
+        fn listeners(&self) -> usize {
+            self.pactl(&["list", "short", "source-outputs"])
+                .lines()
+                .count()
+        }
         async fn stop(&self) {
             self.end();
         }
@@ -902,7 +1263,7 @@ mod pipewire {
                 ("pipewire-pulse", "pulse/native"),
             ] {
                 let mut program = self.program(name);
-                if name == "wireplumber" {
+                if name == "wireplumber" && !self.remembers {
                     program.args(["-p", "main-embedded"]);
                 }
                 self.daemons.lock().unwrap().push(program.spawn().unwrap());
@@ -919,19 +1280,134 @@ mod pipewire {
     impl PipeWireItself {
         fn furnish(&self) {
             self.null_sink(SPEAKER, "Speaker", &[], "device.form-factor=internal");
-            let microphone = [
-                "media.class=Audio/Source/Virtual",
-                "channel_map=front-left,front-right",
-            ];
-            self.null_sink(
-                MICROPHONE,
-                "Microphone",
-                &microphone,
-                "device.form-factor=microphone",
-            );
+            self.microphone(MICROPHONE, "Microphone");
             self.pactl(&["set-sink-volume", SPEAKER, "60%"]);
             self.pactl(&["set-source-volume", MICROPHONE, "60%"]);
         }
+    }
+
+    impl PipeWireItself {
+        /// Ends what played, and plays these. `samples` is a file, over and over again.
+        fn play(&self, sounds: &[Plays<'_>], samples: &str) {
+            let mut playing = self.playing.lock().unwrap();
+            for mut program in playing.drain(..) {
+                let _ = program.kill();
+                let _ = program.wait();
+            }
+            for (name, title, percent, muted) in sounds {
+                let before = self.pactl(&["list", "short", "sink-inputs"]);
+                let binary = format!(
+                    "--property=application.process.binary={}",
+                    name.to_lowercase()
+                );
+                let mut program = self.program("pacat");
+                program.args(["--playback", "--raw", "--device", SPEAKER, &binary]);
+                program.args(["--client-name", name, "--stream-name", title, samples]);
+                playing.push(program.spawn().unwrap());
+                let number = loop {
+                    let now = self.pactl(&["list", "short", "sink-inputs"]);
+                    let new = now.lines().find(|line| !before.contains(line));
+                    if let Some(number) = new.and_then(|line| line.split('\t').next()) {
+                        break number.to_owned();
+                    }
+                };
+                self.pactl(&["set-sink-input-volume", &number, &format!("{percent}%")]);
+                let muted = if *muted { "1" } else { "0" };
+                self.pactl(&["set-sink-input-mute", &number, muted]);
+            }
+        }
+
+        fn microphone(&self, id: &str, name: &str) {
+            let more = [
+                "media.class=Audio/Source/Virtual",
+                "channel_map=front-left,front-right",
+            ];
+            self.null_sink(id, name, &more, "device.form-factor=microphone");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs PipeWire, and a computer without a sound card"]
+    async fn a_tone_has_a_level_and_silence_has_none() {
+        crate::soon(async {
+            let world = PipeWireItself::new().await;
+            // What the loudspeaker plays, instead of a microphone in a room.
+            let heard = format!("{SPEAKER}.monitor");
+            let tone = world.folder.path().join("tone");
+            // Louder and louder, again and again
+            let sample = |at: i16| match at / 100 % 2 {
+                0 => 4096 + at / 2,
+                _ => -4096 - at / 2,
+            };
+            let samples: Vec<u8> = (0..30_000i16)
+                .flat_map(|at| sample(at).to_le_bytes())
+                .collect();
+            let samples = samples.repeat(100);
+            std::fs::write(&tone, samples).unwrap();
+            let mut level = world.sound().level(&heard);
+            level.until(|level| *level == Some(0)).await.unwrap();
+            assert_eq!(world.listeners(), 1);
+            world.play(&[FILM], tone.to_str().unwrap());
+            level.until(|level| *level > Some(30)).await.unwrap();
+            // A few times a second, and not with every piece of sound.
+            let begun = std::time::Instant::now();
+            for _ in 0..12 {
+                level.next().await.unwrap();
+            }
+            let took = begun.elapsed().as_millis();
+            assert!((600..4000).contains(&took), "{took} ms");
+            world.play(&[], "");
+            level.until(|level| *level == Some(0)).await.unwrap();
+            drop(level);
+            when(|| world.listeners() == 0).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs PipeWire, and a computer without a sound card"]
+    async fn a_choice_stays_after_a_restart() {
+        crate::soon(async {
+            let mut world = PipeWireItself::new().await;
+            // The other profile forgets everything, so that the tests don't get in each other's way.
+            world.remembers = true;
+            world.end();
+            world.start().await;
+            let other = "fake-headset";
+            let furnish = async || {
+                let mut state = world.sound().state();
+                world.headphones();
+                world.microphone(other, "Headset");
+                let all = |s: &SoundState| s.outputs.len() == 2 && s.inputs.len() == 2;
+                until(&mut state, all).await;
+            };
+            furnish().await;
+            let mut state = world.sound().state();
+            for (output, input) in [(PHONES, other), (SPEAKER, MICROPHONE), (PHONES, other)] {
+                world.sound().choose(output).await.unwrap();
+                world.sound().choose(input).await.unwrap();
+                let chosen = |s: &SoundState| {
+                    s.output().is_some_and(|d| d.id == output)
+                        && s.input().is_some_and(|d| d.id == input)
+                };
+                until(&mut state, chosen).await;
+                // WirePlumber writes a moment later.
+                let folder = world.folder.path().join(".local/state/wireplumber");
+                crate::soon(when(|| {
+                    let kept = std::fs::read_to_string(folder.join("default-nodes"));
+                    let kept = kept.unwrap_or_default();
+                    kept.contains(&format!("audio.sink={output}"))
+                        && kept.contains(&format!("audio.source={input}"))
+                }))
+                .await;
+                world.stop().await;
+                until(&mut state, |s| !s.available).await;
+                world.start().await;
+                furnish().await;
+                until(&mut state, chosen).await;
+            }
+        })
+        .await;
     }
 
     macro_rules! itself {
@@ -951,5 +1427,8 @@ mod pipewire {
         follows_the_buttons_on_the_device,
         uses_headphones_when_they_come_and_can_go_back,
         survives_the_end_of_the_service,
+        knows_what_plays_right_now,
+        changes_the_volume_of_an_app,
+        plays_a_sound_to_try_a_loudspeaker,
     );
 }
