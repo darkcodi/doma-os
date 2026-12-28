@@ -8,7 +8,7 @@ use crate::repository::Turn;
 use crate::tree::{Entry, Kind, Name, Store, Tree, file_and_folder};
 use crate::visit::{Direction, compare_locks};
 use doma_bus::types::{Answer, Question};
-use doma_profile::{app_title, files_called, merge_toml, take_theirs};
+use doma_profile::{SoundEvent, app_title, files_called, merge_toml, take_theirs};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -446,6 +446,10 @@ pub(crate) fn question_id(parts: &[&str]) -> String {
         .collect()
 }
 
+fn sound_event(key: &str) -> Option<SoundEvent> {
+    SoundEvent::named(key.strip_prefix("sounds.")?)
+}
+
 /// A setting as Control Panel calls it.
 pub(crate) fn label(address: &Address) -> String {
     let key = address.key();
@@ -484,6 +488,8 @@ pub(crate) fn label(address: &Address) -> String {
         "screen-saver.next-photo" => "Time for each photo",
         "screen-saver.folders-below" => "Photos in the folders below",
         "screen-saver.random" => "Photos in random order",
+        "sounds.on" => "Sounds of Doma",
+        "sounds.volume" => "Volume of Doma's sounds",
         "power.lid" => "Lid closed",
         "power-on-battery.lid" => "Lid closed on battery",
         "power-on-battery.speed" => "Speed on battery",
@@ -523,6 +529,9 @@ pub(crate) fn label(address: &Address) -> String {
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),
+        (key, None) if let Some(event) = sound_event(key) => {
+            format!("Sound for “{}”", event.title())
+        }
         _ => {
             let name = address
                 .path

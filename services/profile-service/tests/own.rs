@@ -4,7 +4,7 @@ mod common;
 
 use common::{Computer, Helper, PROFILE, Prompt, Signal, error, in_time};
 use doma_bus::types::JobState;
-use doma_profile::{Activation, Change, Computers, FolderState, Shortcut};
+use doma_profile::{Activation, Change, Computers, FolderState, Shortcut, SoundChoice};
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -238,6 +238,36 @@ async fn a_wallpaper_that_was_only_tried_leaves_nothing_behind() {
     computer.apply(&[pick("doma:lake")]).await.unwrap();
     assert_eq!(files(), ["mine.jpg"]);
     let (name, text) = error(computer.apply(&[pick("doma:../x")]).await);
+    assert_eq!(name, "Refused", "{text}");
+}
+
+#[tokio::test]
+async fn a_sound_of_ones_own_comes_into_the_profile_and_goes_with_its_last_event() {
+    let computer = Computer::with(PROFILE).await;
+    computer.write("Music/ding.wav", "a sound");
+    for event in ["sounds.question", "sounds.trash"] {
+        let change = set(event, json!("~/Music/ding.wav"));
+        computer.apply(&[change]).await.unwrap();
+    }
+    let sounds = computer.setup().await.sounds;
+    let copy = SoundChoice::File("assets/ding.wav".into());
+    assert_eq!((&sounds.question, &sounds.trash), (&copy, &copy));
+    let there = || computer.home(".config/doma/assets/ding.wav").exists();
+    computer
+        .apply(&[set("sounds.trash", json!("none"))])
+        .await
+        .unwrap();
+    assert!(there());
+    computer
+        .apply(&[set("sounds.question", json!("doma"))])
+        .await
+        .unwrap();
+    assert!(!there());
+    let (name, text) = error(
+        computer
+            .apply(&[set("sounds.start", json!("ding.mp3"))])
+            .await,
+    );
     assert_eq!(name, "Refused", "{text}");
 }
 

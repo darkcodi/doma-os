@@ -99,6 +99,22 @@
       "hello"
     ]
   },
+  "sounds": {
+    "battery-low": "doma",
+    "leave": "doma",
+    "locked": "doma",
+    "notification": "doma",
+    "on": true,
+    "plugged": "doma",
+    "question": "doma",
+    "start": "doma",
+    "trash": "doma",
+    "unlocked": "doma",
+    "unplugged": "doma",
+    "volume": 100,
+    "warning": "doma",
+    "wrong": "doma"
+  },
   "start-menu": {},
   "startup": [],
   "storage": {

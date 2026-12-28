@@ -2410,7 +2410,9 @@ fn at_mut<'j>(json: &'j mut Json, key: &str) -> Option<&'j mut Json> {
 
 fn needs_files(kind: &Kind) -> bool {
     match kind {
-        Kind::Text { format } => matches!(format, Format::Asset | Format::Picture),
+        Kind::Text { format } => {
+            matches!(format, Format::Asset | Format::Picture | Format::Sound)
+        }
         Kind::List { of, .. } => needs_files(of),
         // `[files]` says which files come along, and here none can.
         Kind::Map { keys, of } => *keys == Format::HomePath || needs_files(of),

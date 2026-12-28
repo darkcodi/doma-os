@@ -327,6 +327,35 @@
       }
     },
     {
+      "key": "sounds.on",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "sounds.volume",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 100,
+      "value": {
+        "is": "integer",
+        "min": 1,
+        "max": 100,
+        "step": 1
+      }
+    },
+    {
       "key": "power.lid",
       "scope": "host",
       "storage": "profile",
@@ -899,6 +928,174 @@
           "scroll",
           "button"
         ]
+      }
+    },
+    {
+      "key": "sounds.question",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.warning",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.battery-low",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.plugged",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.unplugged",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.notification",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.locked",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.unlocked",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.start",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.leave",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.wrong",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
+      }
+    },
+    {
+      "key": "sounds.trash",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "doma",
+      "value": {
+        "is": "text",
+        "format": "sound"
       }
     },
     {

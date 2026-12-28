@@ -5,8 +5,8 @@
 
 use crate::{
     Activation, ActsByItself, Difference, FileRule, Fit, FolderState, Format, Kernel, Minutes,
-    Percent, PowerAction, Problems, Profile, Schema, Setup, Shortcut, Wallpaper, acts_by_itself,
-    check_folder, file_rule, folder_state, from_doma, setting_for,
+    Percent, PowerAction, Problems, Profile, Schema, Setup, Shortcut, SoundChoice, SoundEvent,
+    Wallpaper, acts_by_itself, check_folder, file_rule, folder_state, from_doma, setting_for,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -688,6 +688,7 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         );
     }
     screen_saver(old, new, out);
+    sounds(old, new, out);
     power(old, new, out);
     pointing(old, new, out);
 }
@@ -876,6 +877,30 @@ fn screen_saver(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         ": ",
         value,
     );
+}
+
+fn sounds(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (before, now) = (&old.sounds, &new.sounds);
+    if before.on != now.on {
+        let said = Said::new("sounds.on", rank::LOOK, "Sounds of Doma");
+        out.push(said.then(": ", on_or_off(now.on)));
+    }
+    if before.volume != now.volume {
+        let said = Said::new("sounds.volume", rank::LOOK, "Volume of Doma's sounds");
+        out.push(said.then(": ", format!("{}%", now.volume)));
+    }
+    for event in SoundEvent::ALL {
+        if before.of(event) != now.of(event) {
+            let value = match now.of(event) {
+                SoundChoice::Doma => "the one of Doma".to_owned(),
+                SoundChoice::None => "none".into(),
+                SoundChoice::File(file) => plain(file),
+            };
+            let key = format!("sounds.{}", event.name());
+            let what = format!("Sound for “{}”", event.title());
+            out.push(Said::new(key, rank::LOOK, what).then(": ", value));
+        }
+    }
 }
 
 fn power(old: &Setup, new: &Setup, out: &mut Vec<Said>) {

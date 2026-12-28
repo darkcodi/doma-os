@@ -298,6 +298,25 @@ random = false
 - **With `"none"`,** nothing covers the displays before the password is needed, whatever `picture` says. The dialog for the password then stands on plain blue.
 - **A photo changes together with the clock** if you leave it at 60 seconds. A shorter time wakes the computer more often, but only while the displays are on.
 
+## Sounds
+
+What Doma plays when something happens. Without this section, everything has the sound that comes with Doma:
+
+```toml
+[sounds]
+on = true
+volume = 100                    # Percent. As loud as the sounds were made, below the volume of the loudspeaker
+notification = "assets/ding.wav"
+trash = "none"
+```
+
+- **There is a key for each event:** `question`, `warning`, `wrong` (something went wrong), `notification`, `plugged`, `unplugged`, `battery-low`, `trash` (it was emptied), `locked`, `unlocked`, `start` (you signed in) and `leave` (you sign out, restart or shut down).
+- **Each has `"doma"`, `"none"` or a sound file in the profile.** If you choose a file somewhere else in Sounds and Multimedia, Doma copies it into `assets/`, as with a wallpaper. So your other computers have it, too, and it comes along in a share.
+- **A file is a WAV file of at most 10 seconds.** If it is gone or can't be read, Doma's own sound plays instead.
+- [Design](DESIGN.md#sounds) says when Doma stays silent although something happens.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+
 ## Power
 
 What the lid and the keys do, how fast the computer is, and what happens when the battery runs out:

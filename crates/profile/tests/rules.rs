@@ -1108,6 +1108,18 @@ mod differences_in_plain_words {
                 "[screen-saver]\nrandom = true",
                 "Photos in random order: on",
             ),
+            ("", "[sounds]\non = false", "Sounds of Doma: off"),
+            ("", "[sounds]\nvolume = 40", "Volume of Doma's sounds: 40%"),
+            (
+                "",
+                "[sounds]\nquestion = \"assets/ding.wav\"",
+                "Sound for “A question”: assets/ding.wav",
+            ),
+            (
+                "[sounds]\ntrash = \"none\"",
+                "",
+                "Sound for “Trash emptied”: the one of Doma",
+            ),
             (
                 "",
                 "[power]\nlid = \"nothing\"",
@@ -1426,6 +1438,7 @@ mod differences_in_plain_words {
             "[mouse]\nleft-handed = true\none-click = true\ndouble-click = 200\nspeed = 1\nacceleration = false\nreverse-wheel = true",
             "[touchpad]\non = false\noff-with-mouse = true\nignore-while-typing = false\nspeed = 1\ntap = false\nright-button = \"two-fingers\"\npage-follows-fingers = false",
             "[trackpoint]\non = false\nspeed = 1\nmiddle-button = \"button\"",
+            "[sounds]\non = false\nvolume = 1\nstart = \"none\"\nbattery-low = \"assets/a.wav\"",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
             "[services]\nprinting = true\nremote-sign-in = true",

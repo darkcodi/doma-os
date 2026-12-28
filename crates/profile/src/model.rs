@@ -27,6 +27,8 @@ pub struct Setup {
     #[serde(default)]
     pub screen_saver: ScreenSaver,
     #[serde(default)]
+    pub sounds: crate::Sounds,
+    #[serde(default)]
     pub power: Power,
     #[serde(default)]
     pub power_on_battery: PowerOnBattery,

@@ -496,7 +496,8 @@ const COPY: &str = "user.doma.copy";
 fn named_files(profile: &Profile, changes: &[Change]) -> BTreeSet<String> {
     let about_files = |change: &Change| match change {
         Change::Set { key, .. } | Change::Unset { key, .. } => {
-            key.starts_with("appearance.wallpaper") || key.starts_with("network.certificates")
+            let about = ["appearance.wallpaper", "network.certificates", "sounds."];
+            about.iter().any(|about| key.starts_with(about))
         }
         _ => false,
     };

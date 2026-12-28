@@ -5,7 +5,7 @@
 
 use crate::{
     Activation, DOUBLE_CLICKS, MiddleButton, Portrait, PowerAction, Problem, RightButton, SCHEMA,
-    SPEEDS, Scene, Scope, Speed, Storage,
+    SPEEDS, Scene, Scope, SoundEvent, Speed, Storage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -154,6 +154,8 @@ pub enum Format {
     Asset,
     /// The same, or the name of a picture that every Doma has: `doma:harbor`.
     Picture,
+    /// A sound file in the profile, or `doma` for the one that comes with Doma, or `none`.
+    Sound,
     /// A release or the address of a fork.
     Build,
     /// `20:00`.
@@ -534,6 +536,7 @@ fn current() -> Schema {
     let (away, away_on_battery) = (crate::Away::default(), crate::AwayOnBattery::default());
     let (saver, power) = (crate::ScreenSaver::default(), crate::Power::default());
     let power_on_battery = crate::PowerOnBattery::default();
+    let sounds = crate::Sounds::default();
     // Each computer decides for itself. With a single one, even this is in doma.toml.
     let each = |key: &str, value, default: Json| {
         entry(key, Scope::Host, Storage::Profile, Live, value).starts_as(default)
@@ -600,6 +603,8 @@ fn current() -> Schema {
         system("screen-saver.next-photo", Live, integer(5, 86400)).starts_as(saver.next_photo),
         system("screen-saver.folders-below", Live, Kind::Switch).starts_as(saver.folders_below),
         system("screen-saver.random", Live, Kind::Switch).starts_as(saver.random),
+        system("sounds.on", Live, Kind::Switch).starts_as(sounds.on),
+        system("sounds.volume", Live, integer(1, 100)).starts_as(sounds.volume),
         each(
             "power.lid",
             one_of_all(&PowerAction::OF_LID),
@@ -687,6 +692,10 @@ fn current() -> Schema {
         ),
     ];
     profile.extend(pointing());
+    for event in SoundEvent::ALL {
+        let key = format!("sounds.{}", event.name());
+        profile.push(system(&key, Live, text(Format::Sound)).starts_as("doma"));
+    }
     profile.extend(SERVICES.iter().map(|&(name, on, sensitive)| Entry {
         sensitive,
         ..system(&format!("services.{name}"), Rebuild, Kind::Switch).starts_as(on)
@@ -955,6 +964,7 @@ impl Format {
         match self {
             Format::Asset => true,
             Format::Picture => from_doma(text).is_none(),
+            Format::Sound => !matches!(text, "doma" | "none"),
             _ => false,
         }
     }
@@ -971,6 +981,9 @@ impl Format {
             Format::Asset => "a file in the profile such as \"assets/harbor.jpg\"",
             Format::Picture => {
                 "a file in the profile such as \"assets/beach.jpg\", or one of Doma's pictures such as \"doma:harbor\""
+            }
+            Format::Sound => {
+                "a sound file in the profile such as \"assets/ding.wav\", or \"doma\", or \"none\""
             }
             Format::Build => {
                 "a release such as \"1.0\" or an address such as \"https://example.org/doma#main\""
@@ -1086,6 +1099,7 @@ impl Format {
                     && !text.contains(['/', ';', '=', '[', '\\'])
             }
             Format::Picture => !text.starts_with(FROM_DOMA) || from_doma(text).is_some(),
+            Format::Sound => !self.names_file(text) || text.to_ascii_lowercase().ends_with(".wav"),
             // These have checks of their own.
             Format::Command | Format::Folder | Format::HomePath | Format::Keys => true,
             Format::ProfileName => text.chars().count() <= 80,

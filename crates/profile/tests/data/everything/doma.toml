@@ -31,6 +31,11 @@ next-photo = 30
 folders-below = false
 random = true
 
+[sounds]
+on = false
+volume = 40
+trash = "none"
+
 [power]
 lid = "lock"
 speed = "full"

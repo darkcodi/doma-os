@@ -13,6 +13,7 @@ mod pointing;
 mod problem;
 mod restart;
 mod schemes;
+mod sounds;
 mod words;
 
 pub use change::*;
@@ -33,4 +34,5 @@ pub use pointing::*;
 pub use problem::*;
 pub use restart::*;
 pub use schemes::*;
+pub use sounds::*;
 pub use words::*;

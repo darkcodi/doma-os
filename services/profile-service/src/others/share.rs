@@ -4,7 +4,7 @@
 use super::{Here, Work, counting};
 use crate::{Failure, Result};
 use doma_bus::types::{self, ShareRequest, ShareReview};
-use doma_profile::{Change, Computers, Profile, Setup, differences};
+use doma_profile::{Change, Computers, Profile, Setup, SoundChoice, SoundEvent, differences};
 use doma_snapshot::Options;
 use doma_snapshot::share::{self, Form, GitTarget, Review};
 use serde_json::{Value, json};
@@ -209,30 +209,36 @@ fn without(here: Here, paths: &[String]) -> Result<tempfile::TempDir> {
         all => Computers::Only(all),
     };
     for path in paths {
-        let change = if path.starts_with("~/") {
-            Change::SetFile {
+        let changes = if path.starts_with("~/") {
+            vec![Change::SetFile {
                 path: path.clone(),
                 include: Some(false),
                 encrypted: None,
                 computers: everywhere.clone(),
-            }
+            }]
         } else if path == LOCK {
             continue;
         } else {
             leave_asset(here.setup, path, &everywhere)?
         };
-        profile.apply(&change)?;
+        for change in &changes {
+            profile.apply(change)?;
+        }
     }
     profile.save()?;
     Ok(copy)
 }
 
-/// The change that makes a setup do without an asset. A share has all of them in `assets/`, whichever computer's they
+/// The changes that make a setup do without an asset. A share has all of them in `assets/`, whichever computer's they
 /// are.
-fn leave_asset(setup: &Setup, path: &str, everywhere: &Computers) -> Result<Change> {
+fn leave_asset(setup: &Setup, path: &str, everywhere: &Computers) -> Result<Vec<Change>> {
     let is_it = |asset: &str| {
         let name = Path::new(asset).file_name();
         name.is_some() && Path::new("assets").join(name.unwrap_or_default()) == Path::new(path)
+    };
+    let unset = |key: String| Change::Unset {
+        key,
+        computers: everywhere.clone(),
     };
     if setup
         .appearance
@@ -240,19 +246,23 @@ fn leave_asset(setup: &Setup, path: &str, everywhere: &Computers) -> Result<Chan
         .as_ref()
         .is_some_and(|w| is_it(&w.file))
     {
-        return Ok(Change::Unset {
-            key: "appearance.wallpaper".into(),
-            computers: everywhere.clone(),
-        });
+        return Ok(vec![unset("appearance.wallpaper".into())]);
+    }
+    // The same file can be there for several things.
+    let is_heard = |event: &SoundEvent| matches!(setup.sounds.of(*event), SoundChoice::File(file) if is_it(file));
+    let heard: Vec<SoundEvent> = SoundEvent::ALL.into_iter().filter(is_heard).collect();
+    if !heard.is_empty() {
+        let keys = heard.iter().map(|event| format!("sounds.{}", event.name()));
+        return Ok(keys.map(unset).collect());
     }
     let certificates = &setup.network.certificates;
     if certificates.iter().any(|asset| is_it(asset)) {
         let rest: Vec<&String> = certificates.iter().filter(|asset| !is_it(asset)).collect();
-        return Ok(Change::Set {
+        return Ok(vec![Change::Set {
             key: "network.certificates".into(),
             value: json!(rest),
             computers: everywhere.clone(),
-        });
+        }]);
     }
     Err(Failure::refused(if path == ENTRY {
         "doma.toml is the setup itself, so it can't stay behind.".to_owned()
@@ -402,5 +412,29 @@ impl Reviewed {
             // It takes Nix, so `image` does it.
             Form::Image => Err(Failure::failed("An image has to be built.")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_that_stays_behind_is_missed_nowhere() {
+        let setup = serde_json::from_value(json!({
+            "schema": 1, "name": "Amber", "build": "1.0",
+            "sounds": {
+                "question": "hosts/thinkpad/assets/ding.wav", "trash": "assets/ding.wav",
+                "start": "assets/other.wav", "leave": "none",
+            },
+        }))
+        .unwrap();
+        let changes = leave_asset(&setup, "assets/ding.wav", &Computers::All).unwrap();
+        let unset = |key: &str| Change::Unset {
+            key: key.into(),
+            computers: Computers::All,
+        };
+        assert_eq!(changes, [unset("sounds.question"), unset("sounds.trash")]);
+        assert!(leave_asset(&setup, "assets/gone.wav", &Computers::All).is_err());
     }
 }
