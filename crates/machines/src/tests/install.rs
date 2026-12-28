@@ -53,19 +53,25 @@ fn start_live(choice: &str) {
     assert_eq!(machine().succeed("ls /sys/class/net").trim(), "lo");
 }
 
+/// The wallpaper comes after the taskbar, on a busy computer some seconds later. Until then, the text of the start shows.
 fn wallpaper_is_there() {
-    screen_settles();
-    let picture = machine().pixels();
-    let some: Vec<_> = picture.pixels().step_by(97).collect();
-    for color in WALLPAPER {
-        let is_alike = |pixel: &&[u8; 3]| pixel.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 8);
-        let alike = some.iter().filter(is_alike).count();
-        assert!(
-            alike * 5 > some.len(),
-            "{color:?}: {alike} of {} pixels",
-            some.len()
-        );
-    }
+    let mut said = String::new();
+    wait_until(SOON, "the wallpaper isn't there", || {
+        screen_settles();
+        let picture = machine().pixels();
+        let some: Vec<_> = picture.pixels().step_by(97).collect();
+        let alike = WALLPAPER.map(|color| {
+            let is_alike =
+                |pixel: &&[u8; 3]| pixel.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 8);
+            some.iter().filter(is_alike).count()
+        });
+        let now = format!("{alike:?} of {} pixels are {WALLPAPER:?}", some.len());
+        if now != said {
+            machine().log(&now);
+            said = now;
+        }
+        alike.iter().all(|alike| alike * 5 > some.len())
+    });
 }
 
 /// Where sessions of this person look for them.
