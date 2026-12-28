@@ -29,6 +29,9 @@ struct Greeter {
 struct User {
     name: String,
     full_name: Option<String>,
+    /// Left out if there is none. A greeter that doesn't know pictures reads over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    picture: Option<String>,
 }
 
 /// Never ends.
@@ -64,6 +67,10 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
         version: 1,
         users: vec![User {
             name,
+            picture: account
+                .as_ref()
+                .and_then(|account| account.picture)
+                .map(|picture| picture.name().to_owned()),
             full_name: account.and_then(|account| account.full_name),
         }],
         keyboard: loaded.setup.system.keyboard.clone(),

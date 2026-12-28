@@ -1368,6 +1368,32 @@
       }
     },
     {
+      "key": "account.picture",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "choice",
+        "of": [
+          "sailing-boat",
+          "cat",
+          "mountain",
+          "duck",
+          "tree",
+          "mug",
+          "flower",
+          "rocket",
+          "fish",
+          "guitar",
+          "lighthouse",
+          "balloon"
+        ]
+      }
+    },
+    {
       "key": "git.private",
       "scope": "private",
       "storage": "profile",

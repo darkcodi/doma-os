@@ -1363,10 +1363,11 @@ fn wifi(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
 /// What never leaves the owner's computers, and what only they care about.
 fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     let account = |setup: &Setup| match setup.account.clone() {
-        Some(account) => (Some(account.name), account.full_name),
-        None => (None, None),
+        Some(account) => (Some(account.name), account.full_name, account.picture),
+        None => (None, None, None),
     };
-    let ((before_name, before_full), (name, full)) = (account(old), account(new));
+    let (before_name, before_full, before_picture) = account(old);
+    let (name, full, picture) = account(new);
     if before_name != name {
         let value = name
             .as_deref()
@@ -1376,6 +1377,10 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     if before_full != full {
         let value = full.as_deref().map_or("none".into(), plain);
         out.push(Said::new("account.full-name", rank::OWNER, "Your name").then(": ", value));
+    }
+    if before_picture != picture {
+        let value = picture.map_or("none".into(), |picture| picture.title());
+        out.push(Said::new("account.picture", rank::OWNER, "Your picture").then(": ", value));
     }
 
     if old.schema != new.schema {

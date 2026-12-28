@@ -1793,6 +1793,7 @@ mod sensitive_settings {
         new.account = Some(Account {
             name: evil.into(),
             full_name: Some(evil.into()),
+            picture: None,
         });
         new.appearance.wallpaper = Some(Wallpaper {
             file: evil.into(),

@@ -24,9 +24,9 @@ pub use load::*;
 pub use merge::*;
 pub use model::{
     Account, Appearance, Away, AwayOnBattery, Cache, Changes, Disk, Display, FileRule, Fit, Git,
-    Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, Percent, Power, PowerAction,
-    PowerOnBattery, PowerScheme, SCHEMA, Scene, SchemeValues, ScreenSaver, Setup, Shortcut,
-    Software, Speed, Startup, Storage as Retention, System, Wallpaper, Wifi,
+    Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, Percent, Portrait, Power,
+    PowerAction, PowerOnBattery, PowerScheme, SCHEMA, Scene, SchemeValues, ScreenSaver, Setup,
+    Shortcut, Software, Speed, Startup, Storage as Retention, System, Wallpaper, Wifi,
 };
 pub use origin::*;
 pub use pointing::*;

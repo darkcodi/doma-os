@@ -24,6 +24,7 @@ fn main() -> ExitCode {
     service.setup.account = Some(Account {
         name: "ana".into(),
         full_name: Some("Ana Moreau".into()),
+        picture: None,
     });
     service.status.computer = Some("thinkpad".into());
     let service = StandIn::new(service);

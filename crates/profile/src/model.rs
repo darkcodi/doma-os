@@ -83,6 +83,75 @@ pub struct Account {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_name: Option<String>,
+    /// Stands beside the name at the sign-in and on the lock screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Portrait>,
+}
+
+/// The pictures that Doma has for somebody. Their drawings are in `crates/look/assets/glyphs`, as `person-<name>.svg`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Portrait {
+    SailingBoat,
+    Cat,
+    Mountain,
+    Duck,
+    Tree,
+    Mug,
+    Flower,
+    Rocket,
+    Fish,
+    Guitar,
+    Lighthouse,
+    Balloon,
+}
+
+impl Portrait {
+    /// In rows of four, as in the window where one is chosen.
+    pub const ALL: [Portrait; 12] = [
+        Portrait::SailingBoat,
+        Portrait::Cat,
+        Portrait::Mountain,
+        Portrait::Duck,
+        Portrait::Tree,
+        Portrait::Mug,
+        Portrait::Flower,
+        Portrait::Rocket,
+        Portrait::Fish,
+        Portrait::Guitar,
+        Portrait::Lighthouse,
+        Portrait::Balloon,
+    ];
+
+    /// As it is written in the profile.
+    pub fn name(self) -> &'static str {
+        match self {
+            Portrait::SailingBoat => "sailing-boat",
+            Portrait::Cat => "cat",
+            Portrait::Mountain => "mountain",
+            Portrait::Duck => "duck",
+            Portrait::Tree => "tree",
+            Portrait::Mug => "mug",
+            Portrait::Flower => "flower",
+            Portrait::Rocket => "rocket",
+            Portrait::Fish => "fish",
+            Portrait::Guitar => "guitar",
+            Portrait::Lighthouse => "lighthouse",
+            Portrait::Balloon => "balloon",
+        }
+    }
+
+    /// `None` for one that only a newer Doma has.
+    pub fn named(name: &str) -> Option<Portrait> {
+        Portrait::ALL.into_iter().find(|one| one.name() == name)
+    }
+
+    /// For people: `Sailing boat`.
+    pub fn title(self) -> String {
+        let words = self.name().replace('-', " ");
+        let (first, rest) = words.split_at(1);
+        first.to_uppercase() + rest
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

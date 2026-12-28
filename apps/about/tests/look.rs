@@ -127,6 +127,7 @@ fn system_properties_say_what_this_computer_is() {
     fake.setup.account = Some(Account {
         name: "ana".into(),
         full_name: Some("Ana Moreau".into()),
+        picture: None,
     });
     let (mut app, service) = start_with(fake, offered(), &[]);
     picture(&mut app, "system-general");

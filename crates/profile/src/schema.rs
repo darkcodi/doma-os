@@ -4,8 +4,8 @@
 //! another build, whose code never runs.
 
 use crate::{
-    Activation, DOUBLE_CLICKS, MiddleButton, PowerAction, Problem, RightButton, SCHEMA, SPEEDS,
-    Scene, Scope, Speed, Storage,
+    Activation, DOUBLE_CLICKS, MiddleButton, Portrait, PowerAction, Problem, RightButton, SCHEMA,
+    SPEEDS, Scene, Scope, Speed, Storage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -775,6 +775,7 @@ fn current() -> Schema {
             .required()
             .sensitive(),
         private("account.full-name", Rebuild, text(Format::PersonName)),
+        private("account.picture", Live, one_of_all(&Portrait::ALL)),
         private("git.private", Live, text(Format::GitAddress)),
         private("git.public", Live, text(Format::GitAddress)),
         private(

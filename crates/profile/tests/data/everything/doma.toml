@@ -137,6 +137,7 @@ cleared-days = 3
 [account]
 name = "amber"
 full-name = "Amber Ito"
+picture = "sailing-boat"
 
 [git]
 private = "git@example.org:amber/doma.git"

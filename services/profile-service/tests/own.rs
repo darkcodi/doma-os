@@ -731,7 +731,9 @@ async fn folders_at_risk_have_files_that_would_be_gone() {
 
 #[tokio::test]
 async fn the_greeter_hears_who_signs_in() {
-    let text = format!("{PROFILE}\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\n");
+    let text = format!(
+        "{PROFILE}\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\npicture = \"cat\"\n"
+    );
     let computer = Computer::with(&text).await;
     let file = computer.outside("persistent/doma/greeter/greeter.json");
     let known = in_time(async {
@@ -746,7 +748,7 @@ async fn the_greeter_hears_who_signs_in() {
     .await;
     assert_eq!(
         known["users"],
-        json!([{"name": "amber", "full-name": "Amber"}])
+        json!([{"name": "amber", "full-name": "Amber", "picture": "cat"}])
     );
     assert_eq!(known["keyboard"], json!("us"));
 }
