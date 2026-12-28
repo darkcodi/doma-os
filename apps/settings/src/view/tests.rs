@@ -342,6 +342,7 @@ fn with_one_computer_nothing_asks_where_a_setting_belongs() {
 
 #[test]
 fn a_picture_of_ones_own() {
+    doma_picture_reader::testing::read_here("gallery::tests::reads_pictures");
     let mut screen = Screen::at(Fake::new(), "doma:settings/appearance");
     let pictures = screen.home.path().join("Pictures");
     let sea = image::RgbImage::from_pixel(320, 200, image::Rgb([60, 110, 140]));
