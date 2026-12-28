@@ -64,6 +64,14 @@ pub struct Place {
     folder: tempfile::TempDir,
 }
 
+impl Drop for Place {
+    fn drop(&mut self) {
+        // Nobody can write to a snapshot, so it couldn't be removed with the folder.
+        let mut chmod = std::process::Command::new("chmod");
+        let _ = chmod.args(["-R", "u+rwX"]).arg(self.folder.path()).output();
+    }
+}
+
 impl Place {
     pub fn new() -> Place {
         Place {

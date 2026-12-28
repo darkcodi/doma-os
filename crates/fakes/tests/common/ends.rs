@@ -12,6 +12,28 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+/// A temporary folder, which is gone afterwards with everything in it.
+pub struct Temporary(tempfile::TempDir);
+
+impl Temporary {
+    pub fn new() -> Temporary {
+        Temporary(tempfile::tempdir().unwrap())
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        // Nobody can write to a snapshot, so it couldn't be removed either.
+        let mut chmod = Command::new("chmod");
+        chmod.args(["-R", "u+rwX"]).arg(self.path());
+        let _ = chmod.stderr(Stdio::null()).status();
+    }
+}
+
 /// A message bus. Doma's services end when theirs is gone.
 pub struct Bus {
     shell: Child,

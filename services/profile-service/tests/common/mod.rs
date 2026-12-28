@@ -25,7 +25,7 @@ use zbus::object_server::SignalEmitter;
 
 #[path = "../../../../crates/fakes/tests/common/ends.rs"]
 pub mod ends;
-use ends::{Bus, Gate};
+use ends::{Bus, Gate, Temporary};
 
 /// Nothing here takes this long, also not while others keep the disk busy, which Git and the service wait for again and again. It
 /// only ends a test that hangs.
@@ -51,7 +51,7 @@ folders = [
 
 pub struct Computer {
     bus: Bus,
-    pub folder: tempfile::TempDir,
+    pub folder: Temporary,
     /// Where the stand-in for Nix waits.
     gates: Mutex<Vec<Arc<Gate>>>,
     service: Option<Child>,
@@ -132,7 +132,7 @@ fn give_maker(root: &Path, system: &Path, revision: &str) -> PathBuf {
 impl Computer {
     /// Without a profile, and without the service.
     pub async fn empty() -> Computer {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = Temporary::new();
         let root = folder.path();
         let first = root.join(format!("store/{}-nixos-system-first", hash("first")));
         for place in ["home/.config", "run", "bin", "apps/amber", "nix"] {

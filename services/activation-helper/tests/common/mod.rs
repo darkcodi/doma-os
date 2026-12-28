@@ -15,14 +15,14 @@ use std::time::Duration;
 
 #[path = "../../../../crates/fakes/tests/common/ends.rs"]
 mod ends;
-use ends::{Bus, Gate};
+use ends::{Bus, Gate, Temporary};
 
 /// Nothing here takes a second. This only ends a test that hangs.
 pub const DEADLINE: Duration = Duration::from_secs(60);
 
 pub struct Computer {
     bus: Bus,
-    folder: tempfile::TempDir,
+    folder: Temporary,
     helper: Option<Child>,
     pub connection: zbus::Connection,
 }
@@ -39,7 +39,7 @@ impl Drop for Computer {
 impl Computer {
     /// Runs `first`, which is version 2. Version 1 is `zero`, from before.
     pub async fn new() -> Computer {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = Temporary::new();
         let root = folder.path();
         let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/bin");
         for place in [

@@ -10,9 +10,13 @@ use doma_snapshot::{Snapshot, Source, resolve_with};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "../../../crates/fakes/tests/common/ends.rs"]
+mod ends;
+use ends::Temporary;
+
 /// A computer in a temporary folder, with a profile.
 struct Computer {
-    folder: tempfile::TempDir,
+    folder: Temporary,
     places: Places,
     name: String,
     setup: Setup,
@@ -54,7 +58,7 @@ fn everything(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 
 impl Computer {
     fn new(name: &str, files: &[(&str, &str)]) -> Computer {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = Temporary::new();
         let home = folder.path().join("home/amber");
         let places = Places {
             profile: home.join(".config/doma"),
@@ -1333,7 +1337,7 @@ const FORK: &str = "2222222222222222222222222222222222222222";
 
 /// The repository of Doma with its release 1.0, or a network that is down.
 struct Release {
-    folder: tempfile::TempDir,
+    folder: Temporary,
     online: bool,
 }
 
@@ -1346,7 +1350,7 @@ fn input(owner: &str, repo: &str, commit: &str) -> serde_json::Value {
 
 impl Release {
     fn new(online: bool) -> Release {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = Temporary::new();
         let lock = serde_json::json!({"version": 7, "root": "root", "nodes": {
             "root": {"inputs": {"nixpkgs": "nixpkgs"}},
             "nixpkgs": Release::packages(),

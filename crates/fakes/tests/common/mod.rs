@@ -12,7 +12,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 pub mod ends;
-use ends::Bus;
+use ends::{Bus, Temporary};
 
 /// Nothing here takes a second. This only ends a test that hangs.
 pub const DEADLINE: Duration = Duration::from_secs(60);
@@ -20,7 +20,7 @@ pub const PROGRAM: &str = env!("CARGO_BIN_EXE_doma-fake");
 
 pub struct Screen {
     pub bus: Bus,
-    folder: tempfile::TempDir,
+    folder: Temporary,
     pub connection: zbus::Connection,
 }
 
@@ -31,7 +31,7 @@ impl Screen {
 
     /// With these variables in the environment, too.
     pub async fn with(more: &[(&str, &str)]) -> Screen {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = Temporary::new();
         let root = folder.path();
         for name in ["home", "persistent", "services"] {
             fs::create_dir(root.join(name)).unwrap();
