@@ -300,7 +300,7 @@ fn photos_are_chosen_in_a_window_of_their_own() {
     assert_eq!(screen.app.active_window(), KEY);
     assert_eq!(
         screen.app.node(TROUBLE).name,
-        "“Sweden” isn't there, so Doma at night shows."
+        "“Sweden” isn't there, so plain blue shows."
     );
     pictures(&mut screen, "display-photos-gone");
     // Esc closes it without what was typed.

@@ -3,8 +3,10 @@
 
 use crate::folders::Folders;
 use crate::pages::appearance::{Gallery, Thumbnail};
+use doma_lock::photos::Photos;
+use doma_profile::ScreenSaver;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What is at the place that the profile names.
 #[derive(Debug, Clone)]
@@ -15,18 +17,12 @@ pub enum Found {
     Gone,
     /// A folder without photos.
     Empty,
-    /// None of the first few can be read.
+    /// None of them can be read.
     Broken,
 }
 
 /// The size of the photo in pixels. Twice as large as it shows, for displays with small pixels.
 const SMALL: (u32, u32) = (288, 162);
-
-/// A folder with more in it than this isn't searched to its end. The monitor only needs one.
-const MOST: usize = 20_000;
-
-/// How many photos are tried if the first ones are broken.
-const TRIES: usize = 4;
 
 /// Whether a path is that of a picture and not of a folder, by its name.
 pub fn is_one(photos: &str) -> bool {
@@ -80,11 +76,17 @@ pub fn find(photos: &str, below: bool, folders: &Folders, gallery: &dyn Gallery)
             None => Found::Broken,
         };
     }
-    let photos = first(&place, below);
+    // The same ones in the same order as on the lock screen, which also passes over what is broken.
+    let saver = ScreenSaver {
+        photos: Some(photos.to_owned()),
+        folders_below: below,
+        ..ScreenSaver::default()
+    };
+    let photos = Photos::find(&saver, &folders.home, 0);
     if photos.is_empty() {
         return Found::Empty;
     }
-    match photos.iter().find_map(|file| read(file)) {
+    match photos.first().find_map(read) {
         Some(picture) => Found::Photo {
             picture,
             alone: false,
@@ -93,66 +95,17 @@ pub fn find(photos: &str, below: bool, folders: &Folders, gallery: &dyn Gallery)
     }
 }
 
-/// The first few photos, in the order in which the lock screen shows them: by name, and those of a folder where its name stands.
-fn first(folder: &Path, below: bool) -> Vec<PathBuf> {
-    let (mut photos, mut seen) = (Vec::new(), 0);
-    // What is still to be looked at, the next one at the end.
-    let mut next = in_order(folder, &mut seen);
-    while let Some((path, is_folder)) = next.pop() {
-        if is_folder {
-            if below && seen < MOST {
-                next.extend(in_order(&path, &mut seen));
-            }
-        } else if is_one(&path.to_string_lossy()) {
-            photos.push(path);
-            if photos.len() == TRIES {
-                break;
-            }
-        }
-    }
-    photos
-}
-
-/// What is in a folder and isn't hidden, and whether it is a folder, backwards.
-fn in_order(folder: &Path, seen: &mut usize) -> Vec<(PathBuf, bool)> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut entries: Vec<_> = entries
-        .take(MOST.saturating_sub(*seen))
-        .filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))
-        // A link to a folder isn't one, because it could lead in a circle.
-        .map(|entry| {
-            (
-                entry.path(),
-                entry.file_type().is_ok_and(|kind| kind.is_dir()),
-            )
-        })
-        .collect();
-    *seen += entries.len();
-    entries.sort_by(|one, other| other.cmp(one));
-    entries
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn home(files: &[&str]) -> (tempfile::TempDir, Folders) {
+    #[test]
+    fn a_path_can_be_typed_in_three_ways() {
         let home = tempfile::tempdir().unwrap();
-        for file in files {
-            let path = home.path().join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "").unwrap();
-        }
         let folders = Folders {
             home: home.path().into(),
             profile: home.path().into(),
         };
-        (home, folders)
-    }
-
-    #[test]
-    fn a_path_can_be_typed_in_three_ways() {
-        let (home, folders) = home(&[]);
         let whole = home.path().join("Pictures/Norway");
         for typed in [
             " Pictures/Norway ",
@@ -177,37 +130,5 @@ mod tests {
             name("~/Pictures/Two weeks in Norway with everybody.jpg"),
             "Two weeks in …dy.jpg"
         );
-    }
-
-    #[test]
-    fn the_first_photos_are_the_first_by_name() {
-        let (home, _) = home(&[
-            "a/2.jpg",
-            "a/.hidden.jpg",
-            "a/notes.txt",
-            "a/deeper/1.jpg",
-            "a/z.jpg",
-            "a/.thumbnails/0.jpg",
-            "a/1.png",
-        ]);
-        let names = |below| -> Vec<String> {
-            let found = first(&home.path().join("a"), below);
-            let inside = |file: &PathBuf| {
-                file.strip_prefix(home.path().join("a"))
-                    .unwrap()
-                    .display()
-                    .to_string()
-            };
-            found.iter().map(inside).collect()
-        };
-        assert_eq!(names(false), ["1.png", "2.jpg", "z.jpg"]);
-        assert_eq!(names(true), ["1.png", "2.jpg", "deeper/1.jpg", "z.jpg"]);
-    }
-
-    #[test]
-    fn a_link_that_leads_in_a_circle_is_no_trap() {
-        let (home, _) = home(&["a/b/1.jpg"]);
-        std::os::unix::fs::symlink(home.path().join("a"), home.path().join("a/b/again")).unwrap();
-        assert_eq!(first(&home.path().join("a"), true).len(), 1);
     }
 }

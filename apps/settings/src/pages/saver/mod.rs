@@ -343,7 +343,7 @@ impl Saver {
                 Some(Found::Photo { picture, .. }) => Glass::Photo(picture),
                 None if self.photos(desk).is_some() => Glass::Nothing,
                 // As on the lock screen.
-                _ => Glass::Scene(Scene::default()),
+                _ => Glass::Scene(Scene::Blue),
             },
             scene => Glass::Scene(scene),
         }
@@ -354,9 +354,8 @@ impl Saver {
         if self.shows(desk) != Scene::Photos {
             return None;
         }
-        let instead = Scene::default().title();
         let Some(photos) = self.photos(desk).map(photos::name) else {
-            return Some(format!("No photos are chosen, so {instead} shows."));
+            return Some("No photos are chosen, so plain blue shows.".into());
         };
         let why = match self.found.as_ref()? {
             Found::Photo { .. } => return None,
@@ -364,7 +363,7 @@ impl Saver {
             Found::Empty => "has no photos",
             Found::Broken => "can't be read",
         };
-        Some(format!("“{photos}” {why}, so {instead} shows."))
+        Some(format!("“{photos}” {why}, so plain blue shows."))
     }
 
     /// Looks for the photos, if they are others than the last time.

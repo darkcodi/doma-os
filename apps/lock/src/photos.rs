@@ -56,6 +56,11 @@ impl Photos {
         self.files.is_empty()
     }
 
+    /// The first ones, as many as [`show`](Photos::show) tries at once.
+    pub fn first(&self) -> impl Iterator<Item = &Path> {
+        self.files.iter().take(PATIENCE).map(PathBuf::as_path)
+    }
+
     /// The photo with this number, so large that nothing stays free. One that is gone or broken is passed over, and the answer says
     /// which one it is. Numbers go on after the last photo with the first one.
     pub fn show(&self, number: usize, width: u32, height: u32) -> Option<(usize, Picture)> {

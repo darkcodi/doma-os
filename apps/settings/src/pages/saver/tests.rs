@@ -222,7 +222,7 @@ fn a_picture_that_never_comes_is_none() {
 #[test]
 fn the_photos_are_those_in_the_usual_folder_until_another_one_is_chosen() {
     let mut room = room("", FakePower::new());
-    let street = |glass: Glass| matches!(glass, Glass::Scene(Scene::DomaStreet));
+    let blue = |glass: Glass| matches!(glass, Glass::Scene(Scene::Blue));
     room.act(|page, desk, cx| page.choose(Scene::Photos, desk, cx));
     let trouble = |room: &Room| room.ask(|page, desk| page.missing(desk));
     assert_eq!(
@@ -230,9 +230,9 @@ fn the_photos_are_those_in_the_usual_folder_until_another_one_is_chosen() {
             .unwrap(),
         "~/Pictures"
     );
-    let gone = "“Pictures” isn't there, so Doma at night shows.";
+    let gone = "“Pictures” isn't there, so plain blue shows.";
     assert_eq!(trouble(&room).unwrap(), gone);
-    assert!(room.ask(|page, desk| street(page.glass(desk))));
+    assert!(room.ask(|page, desk| blue(page.glass(desk))));
 
     room.photo("Pictures/Norway/1.jpg", "fjord");
     room.photo("Pictures/Broken/1.jpg", "broken");
@@ -241,14 +241,14 @@ fn the_photos_are_those_in_the_usual_folder_until_another_one_is_chosen() {
         ("Pictures/Norway", None),
         (
             "Pictures/Broken",
-            Some("“Broken” can't be read, so Doma at night shows."),
+            Some("“Broken” can't be read, so plain blue shows."),
         ),
         (
             "Pictures/Empty",
-            Some("“Empty” has no photos, so Doma at night shows."),
+            Some("“Empty” has no photos, so plain blue shows."),
         ),
         ("Pictures/Norway/1.jpg", None),
-        ("", Some("No photos are chosen, so Doma at night shows.")),
+        ("", Some("No photos are chosen, so plain blue shows.")),
     ] {
         room.act(|page, desk, cx| {
             page.type_path(typed);
