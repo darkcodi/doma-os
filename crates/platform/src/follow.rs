@@ -39,6 +39,21 @@ pub(crate) enum Source {
     Tree(&'static str),
     /// These, each with one interface.
     Objects(Vec<(String, &'static str)>),
+    /// Those that a service without an `ObjectManager` names when it is asked.
+    Listed(Listed),
+}
+
+/// Of these, `manager` and `more` are always there, each with one interface.
+#[derive(Clone, Copy)]
+pub(crate) struct Listed {
+    pub manager: (&'static str, &'static str),
+    /// A method of the manager. It takes nothing and gives the paths of all others.
+    pub method: &'static str,
+    /// Signals of the manager that say that there is one more, or one less.
+    pub changed: &'static [&'static str],
+    pub more: (&'static str, &'static str),
+    /// All others are below this path and have the interface of `more`.
+    pub below: &'static str,
 }
 
 /// Something that a service gives out only when asked, for every object with an interface. It has the form
@@ -263,6 +278,10 @@ async fn signals(connection: &Connection, plan: &Plan) -> zbus::Result<SelectAll
     };
     let rules = match &plan.source {
         Source::Tree(_) => vec![rule().build()?],
+        Source::Listed(listed) => vec![
+            rule().path(listed.manager.0).build()?,
+            rule().path_namespace(listed.below).build()?,
+        ],
         Source::Objects(objects) => {
             let mut paths: Vec<&str> = objects.iter().map(|(path, _)| path.as_str()).collect();
             paths.sort_unstable();
@@ -292,6 +311,7 @@ impl<L: Listener> Follower<L> {
                 read_tree(connection, service, root, self.plan.interfaces).boxed()
             }
             Source::Objects(objects) => read_objects(connection, service, objects).boxed(),
+            Source::Listed(listed) => read_listed(connection, service, listed).boxed(),
         });
     }
 
@@ -420,7 +440,7 @@ impl<L: Listener> Follower<L> {
                 }
                 // Services with an object manager name what doesn't exist any more. The others name what has to be asked for.
                 match self.plan.source {
-                    Source::Objects(_) if !gone.is_empty() => Effect::ReadAgain,
+                    Source::Objects(_) | Source::Listed(_) if !gone.is_empty() => Effect::ReadAgain,
                     _ => Effect::Changed,
                 }
             }
@@ -470,6 +490,12 @@ impl<L: Listener> Follower<L> {
                     && details.changed == member
                 {
                     self.ask(path.to_string(), details);
+                }
+                if let Source::Listed(listed) = &self.plan.source
+                    && listed.manager.1 == interface
+                    && listed.changed.contains(&member)
+                {
+                    return Effect::ReadAgain;
                 }
                 self.listener.signal(message);
                 Effect::Nothing
@@ -543,6 +569,31 @@ async fn read_tree(
         from: sender(&reply),
         parts,
     })
+}
+
+async fn read_listed(
+    connection: Connection,
+    service: &'static str,
+    listed: Listed,
+) -> zbus::Result<Read> {
+    let (path, interface) = listed.manager;
+    let paths: Vec<OwnedObjectPath> = connection
+        .call_method(Some(service), path, Some(interface), listed.method, &())
+        .await?
+        .body()
+        .deserialize()?;
+    let always =
+        [listed.manager, listed.more].map(|(path, interface)| (path.to_owned(), interface));
+    let others = paths
+        .into_iter()
+        .map(|path| (path.to_string(), listed.more.1));
+    // One that has gone since is just missing, and its signal is on the way.
+    read_objects(
+        connection,
+        service,
+        always.into_iter().chain(others).collect(),
+    )
+    .await
 }
 
 async fn read_objects(

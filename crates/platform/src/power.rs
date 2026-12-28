@@ -1,20 +1,22 @@
 //! The batteries, and whether the computer is plugged in.
 //!
 //! [`UPower`] is the real thing, [`FakePower`] the one for tests and virtual screens. What the session manager does with power,
-//! such as **Save power now**, is in [`control`].
+//! such as **Save power now**, is in [`control`], and how fast the computer is, in [`speeds`].
 
-use crate::client::PATIENCE;
+use crate::client::{Client, PATIENCE, shows};
 use crate::error::{Error, Result};
 use crate::fake::{Script, Stage};
-use crate::follow::{Following, Listener, Plan, Source};
+use crate::follow::{Following, Listed, Listener, Plan, Source};
 use crate::mirror::{Mirror, Object};
 use std::time::Duration;
 use tokio::sync::watch;
 use zbus::Connection;
 
 mod control;
+mod speeds;
 
 pub use control::{FakePowerControl, PowerControl, SessionPower};
+pub use speeds::{PowerProfiles, SpeedState};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PowerState {
@@ -114,12 +116,14 @@ const MANAGER: &str = "org.freedesktop.UPower";
 const DEVICE: &str = "org.freedesktop.UPower.Device";
 /// UPower's own summary of all batteries, for exactly this purpose.
 const SUMMARY: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
+const DEVICES: &str = "/org/freedesktop/UPower/devices";
 
 /// UPower, on the system bus.
 #[derive(Debug)]
 pub struct UPower {
+    client: Client,
     state: watch::Receiver<PowerState>,
-    _following: Following,
+    following: Following,
 }
 
 impl UPower {
@@ -133,18 +137,28 @@ impl UPower {
         let (tell, state) = watch::channel(PowerState::default());
         let plan = Plan {
             service: SERVICE,
-            source: Source::Objects(vec![
-                (ROOT.to_owned(), MANAGER),
-                (SUMMARY.to_owned(), DEVICE),
-            ]),
+            source: Source::Listed(Listed {
+                manager: (ROOT, MANAGER),
+                method: "EnumerateDevices",
+                changed: &["DeviceAdded", "DeviceRemoved"],
+                more: (SUMMARY, DEVICE),
+                below: DEVICES,
+            }),
             interfaces: &[MANAGER, DEVICE],
             details: None,
         };
         let following = Following::start(system_bus, plan, News(tell));
         following.known(patience).await;
         UPower {
+            client: Client {
+                connection: system_bus.clone(),
+                service: SERVICE,
+                name: "UPower",
+                what: "The battery",
+                patience,
+            },
             state,
-            _following: following,
+            following,
         }
     }
 }
@@ -155,8 +169,31 @@ impl Power for UPower {
         self.state.clone()
     }
 
-    async fn limit_charging(&self, _on: bool) -> Result<()> {
-        Err(not_here("Charging less than fully"))
+    async fn limit_charging(&self, on: bool) -> Result<()> {
+        let able: Vec<String> = batteries(&self.following.mirror())
+            .filter(|battery| battery.flag(DEVICE, "ChargeThresholdSupported"))
+            .map(|battery| battery.path.to_owned())
+            .collect();
+        if able.is_empty() {
+            return Err(not_here("Charging less than fully"));
+        }
+        let doing = match on {
+            true => "stop charging early",
+            false => "charge fully",
+        };
+        // Each one, also if another one refuses.
+        let mut result = Ok(());
+        for path in &able {
+            let method = "EnableChargeThreshold";
+            let asked = self.client.ask::<_, ()>(path, DEVICE, method, &on, doing);
+            result = result.and(asked.await);
+        }
+        result?;
+        shows(&self.state, self.client.patience, |state| {
+            state.charge_limit.is_some_and(|limit| limit.on == on)
+        })
+        .await;
+        Ok(())
     }
 }
 
@@ -178,11 +215,66 @@ fn read(mirror: &Mirror) -> PowerState {
         available: true,
         plugged_in: !mirror.object(ROOT).flag(MANAGER, "OnBattery"),
         battery: battery(mirror.object(SUMMARY)),
-        // Nobody asks UPower for these yet.
-        batteries: Vec::new(),
-        charge_limit: None,
-        has_lid: false,
+        batteries: each(mirror),
+        charge_limit: charge_limit(mirror),
+        has_lid: mirror.object(ROOT).flag(MANAGER, "LidIsPresent"),
     }
+}
+
+/// Those that the computer runs from.
+fn batteries(mirror: &Mirror) -> impl Iterator<Item = Object<'_>> {
+    mirror.with(DEVICE).filter(|device| {
+        device.path != SUMMARY
+            && device.number(DEVICE, "Type") == Some(2)
+            && device.flag(DEVICE, "PowerSupply")
+            && device.flag(DEVICE, "IsPresent")
+    })
+}
+
+fn each(mirror: &Mirror) -> Vec<OneBattery> {
+    let on_battery = mirror.object(ROOT).flag(MANAGER, "OnBattery");
+    batteries(mirror)
+        .filter_map(|battery| {
+            let percent = battery.real(DEVICE, "Percentage")?;
+            let percent = percent.round().clamp(0.0, 100.0) as u8;
+            // With a limit, UPower says where charging starts again. Above that, a battery has all that it gets.
+            let limited = battery.flag(DEVICE, "ChargeThresholdEnabled");
+            let starts = battery.number(DEVICE, "ChargeStartThreshold");
+            let enough = starts.filter(|starts| limited && *starts <= 100);
+            let turn = match battery.number(DEVICE, "State") {
+                Some(1) => Turn::Charging,
+                Some(2) => Turn::InUse,
+                Some(3) => Turn::Empty,
+                Some(4) => Turn::Charged,
+                _ if percent == 0 => Turn::Empty,
+                _ if on_battery => Turn::Waiting,
+                _ if u64::from(percent) >= enough.unwrap_or(95) => Turn::Charged,
+                _ => Turn::Waiting,
+            };
+            let health = battery.real(DEVICE, "Capacity").filter(|now| *now > 0.0);
+            Some(OneBattery {
+                id: battery.text(DEVICE, "NativePath")?.to_owned(),
+                percent,
+                turn,
+                // Some hold a little more than they promised.
+                health: health.map(|now| now.round().clamp(1.0, 100.0) as u8),
+            })
+        })
+        .collect()
+}
+
+/// Several batteries have one switch, and it is on if it is for each of them.
+fn charge_limit(mirror: &Mirror) -> Option<ChargeLimit> {
+    let able = || batteries(mirror).filter(|one| one.flag(DEVICE, "ChargeThresholdSupported"));
+    let stops_at = able()
+        .filter_map(|one| one.number(DEVICE, "ChargeEndThreshold"))
+        // Anything else is how UPower says that the computer decides itself.
+        .filter(|end| (1..=100).contains(end))
+        .max();
+    able().next().is_some().then(|| ChargeLimit {
+        on: able().all(|one| one.flag(DEVICE, "ChargeThresholdEnabled")),
+        stops_at: stops_at.map_or(80, |end| end as u8),
+    })
 }
 
 fn battery(summary: Object<'_>) -> Option<Battery> {

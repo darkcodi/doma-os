@@ -1,7 +1,12 @@
 use crate::bus::Bus;
 use crate::mock::{Mock, values};
-use crate::{PATIENCE, contract, until};
-use doma_platform::power::{Battery, Charge, FakePower, Level, Power, PowerState, UPower};
+use crate::{PATIENCE, contract, soon, until};
+use doma_platform::power::{
+    Battery, Charge, ChargeLimit, FakePower, Level, OneBattery, Power, PowerProfiles, PowerState,
+    Turn, UPower,
+};
+use doma_profile::Speed;
+use zbus::ObjectPath;
 
 #[async_trait::async_trait]
 trait World: Sync {
@@ -118,10 +123,26 @@ impl Real {
     async fn new() -> Real {
         let bus = Bus::start();
         let mock = Mock::new("org.freedesktop.UPower", None, |call| async move {
-            panic!("nothing but reading is needed, and not {}", call.what)
+            match call.what.as_str() {
+                "EnumerateDevices" => {
+                    // The summary isn't among them.
+                    let all: Vec<ObjectPath<'static>> = call.mock.read(|objects| {
+                        let paths = objects.keys().filter(|path| path.contains("/battery_"));
+                        paths.map(|path| path.clone().try_into().unwrap()).collect()
+                    });
+                    call.answer(&all).await;
+                }
+                "Device.EnableChargeThreshold" => {
+                    let on: bool = call.message.body().deserialize().unwrap();
+                    let name = "ChargeThresholdEnabled";
+                    call.mock.set(&call.path, DEVICE, name, on.into()).await;
+                    call.answer(&()).await;
+                }
+                what => panic!("{what} isn't needed"),
+            }
         });
-        mock.add(ROOT, [(MANAGER, values([("OnBattery", false.into())]))])
-            .await;
+        let root = values([("OnBattery", false.into()), ("LidIsPresent", false.into())]);
+        mock.add(ROOT, [(MANAGER, root)]).await;
         let summary = values([
             ("Type", 0u32.into()),
             ("IsPresent", false.into()),
@@ -181,6 +202,214 @@ impl World for Real {
     async fn stop(&self) {
         self.mock.stop().await;
     }
+}
+
+impl Real {
+    /// A battery of the laptop is there from now on. `state` is a number of UPower.
+    async fn put_in(&self, id: &str, percent: f64, state: u32, health: f64) {
+        let path = path_of(id);
+        let battery = values([
+            ("NativePath", id.into()),
+            ("Type", 2u32.into()),
+            ("PowerSupply", true.into()),
+            ("IsPresent", true.into()),
+            ("Percentage", percent.into()),
+            ("State", state.into()),
+            ("Capacity", health.into()),
+            ("ChargeThresholdSupported", true.into()),
+            ("ChargeThresholdEnabled", false.into()),
+            ("ChargeStartThreshold", 75u32.into()),
+            ("ChargeEndThreshold", 80u32.into()),
+        ]);
+        self.mock.add(&path, [(DEVICE, battery)]).await;
+        let added = ObjectPath::try_from(path).unwrap();
+        self.mock.signal(ROOT, MANAGER, "DeviceAdded", &added).await;
+    }
+
+    async fn set(&self, id: &str, name: &str, value: zbus::Variant<'_>) {
+        self.mock.set(&path_of(id), DEVICE, name, value).await;
+    }
+}
+
+fn path_of(id: &str) -> String {
+    format!("{ROOT}/devices/battery_{id}")
+}
+
+fn turns(state: &PowerState) -> Vec<(&str, u8, Turn)> {
+    let all = state.batteries.iter();
+    all.map(|one| (one.id.as_str(), one.percent, one.turn))
+        .collect()
+}
+
+#[tokio::test]
+async fn each_battery_has_its_turn() {
+    soon(async {
+        let real = Real::new().await;
+        let mut state = real.power.state();
+        assert!(state.borrow().batteries.is_empty() && !state.borrow().has_lid);
+        // A mouse has a battery, too.
+        real.put_in("hidpp_0", 30.0, 2, 0.0).await;
+        real.set("hidpp_0", "PowerSupply", false.into()).await;
+        real.mock
+            .set(ROOT, MANAGER, "LidIsPresent", true.into())
+            .await;
+        real.plug(false).await;
+        real.put_in("BAT1", 46.2, 2, 74.4).await;
+        real.put_in("BAT0", 80.0, 5, 91.0).await;
+        let there = until(&mut state, |s| s.batteries.len() == 2 && s.has_lid).await;
+        let one = |id: &str, percent, turn, health| OneBattery {
+            id: id.into(),
+            percent,
+            turn,
+            health: Some(health),
+        };
+        assert_eq!(
+            there.batteries,
+            [
+                one("BAT0", 80, Turn::Waiting, 91),
+                one("BAT1", 46, Turn::InUse, 74)
+            ]
+        );
+        // One runs out, and the other one goes on. Not every battery says that it is empty.
+        real.set("BAT1", "Percentage", 0.0.into()).await;
+        real.set("BAT1", "State", 0u32.into()).await;
+        real.set("BAT0", "State", 2u32.into()).await;
+        let now = [("BAT0", 80, Turn::InUse), ("BAT1", 0, Turn::Empty)];
+        until(&mut state, |s| turns(s) == now).await;
+        // Plugged in, the full one waits for nothing. That is also so if it has as much as it may have.
+        real.set("BAT1", "State", 1u32.into()).await;
+        real.set("BAT0", "State", 5u32.into()).await;
+        real.plug(true).await;
+        let now = [("BAT0", 80, Turn::Waiting), ("BAT1", 0, Turn::Charging)];
+        until(&mut state, |s| turns(s) == now).await;
+        real.set("BAT0", "ChargeThresholdEnabled", true.into())
+            .await;
+        let now = [("BAT0", 80, Turn::Charged), ("BAT1", 0, Turn::Charging)];
+        until(&mut state, |s| turns(s) == now).await;
+        // Somebody takes one out.
+        real.mock.quietly(|objects| {
+            objects.remove(&path_of("BAT1"));
+        });
+        let gone = ObjectPath::try_from(path_of("BAT1")).unwrap();
+        real.mock
+            .signal(ROOT, MANAGER, "DeviceRemoved", &gone)
+            .await;
+        until(&mut state, |s| s.batteries.len() == 1).await;
+        // It says nothing about its age.
+        real.set("BAT0", "Capacity", 0.0.into()).await;
+        until(&mut state, |s| s.batteries[0].health.is_none()).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn one_switch_stops_all_batteries_early() {
+    soon(async {
+        let real = Real::new().await;
+        let mut state = real.power.state();
+        let refused = real.power.limit_charging(true).await.unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "Charging less than fully isn't supported here."
+        );
+        for id in ["BAT0", "BAT1"] {
+            real.put_in(id, 50.0, 1, 90.0).await;
+        }
+        let limit = |on, stops_at| Some(ChargeLimit { on, stops_at });
+        until(&mut state, |s| s.charge_limit == limit(false, 80)).await;
+        real.power.limit_charging(true).await.unwrap();
+        assert_eq!(state.borrow().charge_limit, limit(true, 80));
+        // The computer has its own idea of where to stop.
+        for id in ["BAT0", "BAT1"] {
+            real.set(id, "ChargeEndThreshold", u32::MAX.into()).await;
+        }
+        real.set("BAT1", "ChargeEndThreshold", 90u32.into()).await;
+        until(&mut state, |s| s.charge_limit == limit(true, 90)).await;
+        // One of two goes back by itself, for example because it is a new one.
+        real.set("BAT1", "ChargeThresholdEnabled", false.into())
+            .await;
+        until(&mut state, |s| s.charge_limit == limit(false, 90)).await;
+        real.mock.fail(
+            "org.freedesktop.UPower.GeneralError",
+            "failed on setting charging threshold",
+        );
+        assert!(real.power.limit_charging(false).await.is_err());
+        // The other one was asked all the same.
+        let on = |id: &str| {
+            real.mock
+                .get::<bool>(&path_of(id), DEVICE, "ChargeThresholdEnabled")
+        };
+        assert_eq!((on("BAT0"), on("BAT1")), (Some(true), Some(false)));
+    })
+    .await;
+}
+
+const PROFILES: &str = "org.freedesktop.UPower.PowerProfiles";
+const PROFILES_AT: &str = "/org/freedesktop/UPower/PowerProfiles";
+
+/// power-profiles-daemon's stand-in, as version 0.30 describes itself.
+async fn profiles(bus: &Bus, cpu: &'static str, names: &[&'static str]) -> Mock {
+    let mock = Mock::new(PROFILES, None, |call| async move {
+        assert_eq!(call.what, "Set ActiveProfile");
+        let value = call.value();
+        call.mock.put(PROFILES_AT, PROFILES, "ActiveProfile", value);
+        call.answer(&()).await;
+        let now: String = call
+            .mock
+            .get(PROFILES_AT, PROFILES, "ActiveProfile")
+            .unwrap();
+        call.mock
+            .set(PROFILES_AT, PROFILES, "ActiveProfile", now.into())
+            .await;
+    });
+    let one = |name: &&'static str| {
+        std::collections::HashMap::from([
+            ("Profile", zbus::Variant::from(*name)),
+            ("CpuDriver", cpu.into()),
+            ("PlatformDriver", "placeholder".into()),
+            ("Driver", "multiple".into()),
+        ])
+    };
+    let all: Vec<_> = names.iter().map(one).collect();
+    let service = values([
+        ("ActiveProfile", "balanced".into()),
+        ("Profiles", all.into()),
+    ]);
+    mock.add(PROFILES_AT, [(PROFILES, service)]).await;
+    mock.start(bus).await;
+    mock
+}
+
+#[tokio::test]
+async fn a_computer_has_the_speeds_that_make_a_difference() {
+    soon(async {
+        let bus = Bus::start();
+        let connection = bus.connect().await;
+        let speeds = PowerProfiles::with_patience(&connection, PATIENCE).await;
+        let mut state = speeds.state();
+        assert!(state.borrow().speeds.is_empty());
+        assert!(speeds.choose(Speed::SavePower).await.is_err());
+
+        let mock = profiles(&bus, "intel_pstate", &["power-saver", "balanced"]).await;
+        let there = until(&mut state, |s| s.now.is_some()).await;
+        assert_eq!(there.speeds, [Speed::AsNeeded, Speed::SavePower]);
+        assert_eq!(there.now, Some(Speed::AsNeeded));
+        speeds.choose(Speed::SavePower).await.unwrap();
+        assert_eq!(state.borrow().now, Some(Speed::SavePower));
+        assert_eq!(
+            speeds.choose(Speed::Full).await.unwrap_err().to_string(),
+            "This computer has no \"Full speed\"."
+        );
+        mock.stop().await;
+        until(&mut state, |s| s.speeds.is_empty()).await;
+
+        // Names with nothing behind them are no choice.
+        let names = ["power-saver", "balanced"];
+        let _mock = profiles(&bus, "placeholder", &names).await;
+        let speeds = PowerProfiles::with_patience(&connection, PATIENCE).await;
+        assert!(speeds.state().borrow().speeds.is_empty());
+    })
+    .await;
 }
 
 #[tokio::test]
