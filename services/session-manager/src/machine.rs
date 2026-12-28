@@ -1270,8 +1270,10 @@ impl Machine {
 
         if role == Role::Compositor {
             // Whatever it showed is gone with it. The next one doesn't know since when nobody has been there, so behind a picture
-            // it starts locked. That asks for a password too early, and never too late.
-            self.lock.locked |= std::mem::take(&mut self.lock.picture);
+            // it starts locked. That asks for a password too early, and never too late. If the owner has turned it off, nobody
+            // needs one.
+            let was_picture = std::mem::take(&mut self.lock.picture);
+            self.lock.locked |= was_picture && !self.lock.sleeps_open;
             self.lock.covered = false;
             self.lock.unproven = false;
             self.lock.asked = None;

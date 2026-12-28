@@ -1082,6 +1082,23 @@ fn a_crash_behind_a_picture_never_opens_the_session() {
     assert!(world.alive[&world.instance("compositor")].locked);
 }
 
+/// Whoever has turned the password off gets back in with a key, whatever happened behind the picture.
+#[test]
+fn without_a_password_a_crash_behind_a_picture_locks_nothing() {
+    let mut world = World::new(desktop("a"));
+    world.machine.lock_with_sleep(false);
+    world.says(LockState::Picture);
+    world.ends("compositor", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("compositor") && !world.machine.locked());
+    // A session that somebody has locked stays so.
+    world.ask(Request::Lock);
+    world.says(LockState::Locked);
+    world.ends("compositor", CRASH);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && world.machine.locked());
+}
+
 /// The compositor has noticed. Nobody could get in, and it wouldn't hear anything else.
 #[test]
 fn a_lock_screen_that_hangs_is_replaced() {
