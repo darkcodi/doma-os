@@ -248,6 +248,30 @@ let
         ]
       ];
     };
+    # What counts while no session decides something else, and at 2% whatever it decides.
+    power = {
+      expr = {
+        inherit (plain.services.logind.settings.Login)
+          HandleLidSwitch
+          HandleLidSwitchDocked
+          HandlePowerKey
+          HandleSuspendKey
+          ;
+        inherit (plain.services.upower) criticalPowerAction percentageAction;
+        speeds = plain.services.power-profiles-daemon.enable;
+        kept = lib.elem "/var/lib/upower" (kept plain);
+      };
+      expected = {
+        HandleLidSwitch = "suspend";
+        HandleLidSwitchDocked = "ignore";
+        HandlePowerKey = "poweroff";
+        HandleSuspendKey = "suspend";
+        criticalPowerAction = "PowerOff";
+        percentageAction = 2;
+        speeds = true;
+        kept = true;
+      };
+    };
     sign-ins-of-services-are-kept = {
       expr = lib.subtractLists (kept plain) (kept full);
       expected = [

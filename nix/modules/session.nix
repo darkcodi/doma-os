@@ -192,7 +192,6 @@ in
     # It would listen for the bell of an X server, and so start one in every session.
     extraConfig.pipewire."10-doma"."context.properties"."module.x11.bell" = false;
   };
-  services.upower.enable = true;
   services.udisks2.enable = true;
   # Voices to read texts out take 700 MB, and nothing in Doma speaks yet.
   services.speechd.enable = false;

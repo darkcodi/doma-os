@@ -31,6 +31,7 @@
     ./keys.nix
     ./nix.nix
     ./options.nix
+    ./power.nix
     ./radios.nix
     ./secrets.nix
     ./session.nix

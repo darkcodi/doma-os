@@ -136,7 +136,9 @@ in
         ++ lib.optional config.services.tailscale.enable {
           directory = "/var/lib/tailscale";
           mode = "0700";
-        };
+        }
+        # How fast a battery empties, so that the time that is left is right soon after a start, and whether charging stops early.
+        ++ lib.optional config.services.upower.enable "/var/lib/upower";
         files = [ "/etc/machine-id" ];
       };
     }
