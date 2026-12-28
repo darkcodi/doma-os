@@ -1280,12 +1280,28 @@ let
             "ui.themedScrollbar"
             "toolkit.legacyUserProfileCustomizations.stylesheets"
           ];
-          # A color in here counts with every theme of Firefox, not only with Doma's look. So there are only those that pages show.
+          # Only the colors of controls and selections on web pages belong in preferences.
           with-every-theme = lib.filter (lib.hasPrefix "ui.") (lib.attrNames policies.Preferences);
-          sheets = map (name: lib.hasInfix "--doma-face: " etc."firefox/doma/${name}.css".text) [
-            "userChrome"
-            "userContent"
-          ];
+          # Local theme changes and Sync must leave both sheets in effect.
+          sheets =
+            map
+              (
+                name:
+                let
+                  sheet = etc."firefox/doma/${name}.css".text;
+                in
+                lib.hasInfix "--doma-face: " sheet
+                && lib.hasInfix "color-scheme: light !important" sheet
+                && !lib.any (part: lib.hasInfix part sheet) [
+                  "extensions.activeThemeID"
+                  "browser.theme."
+                  "[lwtheme]"
+                ]
+              )
+              [
+                "userChrome"
+                "userContent"
+              ];
           # The page with the extensions takes them only from files.
           has-icons = lib.any (lib.hasPrefix "firefox/doma/icons/") (lib.attrNames etc);
           started = map (unit: lib.elem "doma-session.target" unit.wantedBy) [

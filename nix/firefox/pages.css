@@ -13,250 +13,238 @@
   url-prefix("about:neterror?e=fileNotFound"), url-prefix("about:neterror?e=malformedURI"),
   url-prefix("about:neterror?e=unknownProtocolFound") {
   :root {
-    @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
-    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
-      color-scheme: light !important;
+    color-scheme: light !important;
 
-      --border-radius-xsmall: 0px !important;
-      --border-radius-small: 0px !important;
-      --border-radius-medium: 0px !important;
-      --border-radius-large: 0px !important;
-      --border-radius-xlarge: 0px !important;
-      --border-radius-circle: 0px !important;
-      --button-border-radius: 0px !important;
-      --input-border-radius: 0px !important;
-      --input-search-border-radius: 0px !important;
-      --card-border-radius: 0px !important;
-      --popup-border-radius: 0px !important;
-      --box-shadow-level-1: none !important;
-      --box-shadow-level-2: none !important;
-      --box-shadow-level-3: none !important;
-      --box-shadow-level-4: none !important;
+    --border-radius-xsmall: 0px !important;
+    --border-radius-small: 0px !important;
+    --border-radius-medium: 0px !important;
+    --border-radius-large: 0px !important;
+    --border-radius-xlarge: 0px !important;
+    --border-radius-circle: 0px !important;
+    --button-border-radius: 0px !important;
+    --input-border-radius: 0px !important;
+    --input-search-border-radius: 0px !important;
+    --card-border-radius: 0px !important;
+    --popup-border-radius: 0px !important;
+    --box-shadow-level-1: none !important;
+    --box-shadow-level-2: none !important;
+    --box-shadow-level-3: none !important;
+    --box-shadow-level-4: none !important;
 
-      --font-size-root: 12px !important;
-      --font-size-small: 12px !important;
-      --font-size-large: 12px !important;
-      --font-size-xlarge: 15px !important;
-      --font-size-xxlarge: 18px !important;
-      --font-size-heading-medium: 12px !important;
-      --font-size-heading-large: 12px !important;
-      --font-size-heading-xlarge: 18px !important;
-      --font-weight-semibold: 700 !important;
-      --button-font-weight: 400 !important;
+    --font-size-root: 12px !important;
+    --font-size-small: 12px !important;
+    --font-size-large: 12px !important;
+    --font-size-xlarge: 15px !important;
+    --font-size-xxlarge: 18px !important;
+    --font-size-heading-medium: 12px !important;
+    --font-size-heading-large: 12px !important;
+    --font-size-heading-xlarge: 18px !important;
+    --font-weight-semibold: 700 !important;
+    --button-font-weight: 400 !important;
 
-      --background-color-canvas: var(--doma-face) !important;
-      --background-color-box: var(--doma-face) !important;
-      --background-color-box-info: var(--doma-tip) !important;
-      --background-color-list-item-hover: var(--doma-select-idle) !important;
-      --text-color: var(--doma-ink) !important;
-      --text-color-deemphasized: var(--doma-ink-soft) !important;
-      --text-color-disabled: var(--doma-ink-off) !important;
-      --border-color: var(--doma-shadow) !important;
-      --border-color-deemphasized: var(--doma-shadow) !important;
-      --border-color-interactive: var(--doma-shadow) !important;
-      --card-border-color: var(--doma-shadow) !important;
-      --color-accent-primary: var(--doma-select) !important;
-      --color-accent-primary-hover: var(--doma-select) !important;
-      --color-accent-primary-active: var(--doma-select) !important;
-      --color-accent-primary-selected: var(--doma-select) !important;
-      --link-color: var(--doma-link) !important;
-      --link-color-hover: var(--doma-link) !important;
-      --link-color-active: var(--doma-link) !important;
+    --background-color-canvas: var(--doma-face) !important;
+    --background-color-box: var(--doma-face) !important;
+    --background-color-box-info: var(--doma-tip) !important;
+    --background-color-list-item-hover: var(--doma-select-idle) !important;
+    --text-color: var(--doma-ink) !important;
+    --text-color-deemphasized: var(--doma-ink-soft) !important;
+    --text-color-disabled: var(--doma-ink-off) !important;
+    --border-color: var(--doma-shadow) !important;
+    --border-color-deemphasized: var(--doma-shadow) !important;
+    --border-color-interactive: var(--doma-shadow) !important;
+    --card-border-color: var(--doma-shadow) !important;
+    --color-accent-primary: var(--doma-select) !important;
+    --color-accent-primary-hover: var(--doma-select) !important;
+    --color-accent-primary-active: var(--doma-select) !important;
+    --color-accent-primary-selected: var(--doma-select) !important;
+    --link-color: var(--doma-link) !important;
+    --link-color-hover: var(--doma-link) !important;
+    --link-color-active: var(--doma-link) !important;
 
-      --button-background-color: var(--doma-face) !important;
-      --button-background-color-hover: var(--doma-face) !important;
-      --button-background-color-active: var(--doma-face) !important;
-      --button-background-color-ghost: transparent !important;
-      --button-background-color-primary: var(--doma-face) !important;
-      --button-background-color-primary-hover: var(--doma-face) !important;
-      --button-background-color-primary-active: var(--doma-face) !important;
-      --button-border-color-primary: var(--doma-ink) !important;
-      --button-border-color: var(--doma-shadow) !important;
-      --button-border-color-active: var(--doma-dark) !important;
-      --button-text-color: var(--doma-ink) !important;
-      --button-text-color-primary: var(--doma-ink) !important;
-      --button-text-color-ghost-selected: var(--doma-select-ink) !important;
-      --button-min-height: 23px !important;
-      --button-min-height-small: 21px !important;
-      --button-padding-inline: 10px !important;
-      --input-background-color: var(--doma-doc) !important;
-      --input-text-color: var(--doma-ink) !important;
-      --input-text-min-height: 21px !important;
+    --button-background-color: var(--doma-face) !important;
+    --button-background-color-hover: var(--doma-face) !important;
+    --button-background-color-active: var(--doma-face) !important;
+    --button-background-color-ghost: transparent !important;
+    --button-background-color-primary: var(--doma-face) !important;
+    --button-background-color-primary-hover: var(--doma-face) !important;
+    --button-background-color-primary-active: var(--doma-face) !important;
+    --button-border-color-primary: var(--doma-ink) !important;
+    --button-border-color: var(--doma-shadow) !important;
+    --button-border-color-active: var(--doma-dark) !important;
+    --button-text-color: var(--doma-ink) !important;
+    --button-text-color-primary: var(--doma-ink) !important;
+    --button-text-color-ghost-selected: var(--doma-select-ink) !important;
+    --button-min-height: 23px !important;
+    --button-min-height-small: 21px !important;
+    --button-padding-inline: 10px !important;
+    --input-background-color: var(--doma-doc) !important;
+    --input-text-color: var(--doma-ink) !important;
+    --input-text-min-height: 21px !important;
 
-      --focus-outline: 1px dotted var(--doma-ink) !important;
-      --focus-outline-color: var(--doma-ink) !important;
+    --focus-outline: 1px dotted var(--doma-ink) !important;
+    --focus-outline-color: var(--doma-ink) !important;
 
-      --newtab-background-color: var(--doma-face) !important;
-      --newtab-background-color-secondary: var(--doma-doc) !important;
-      --newtab-text-primary-color: var(--doma-ink) !important;
-      --newtab-primary-action-background: var(--doma-select) !important;
-      --newtab-wordmark-color: var(--doma-ink) !important;
-    }
+    --newtab-background-color: var(--doma-face) !important;
+    --newtab-background-color-secondary: var(--doma-doc) !important;
+    --newtab-text-primary-color: var(--doma-ink) !important;
+    --newtab-primary-action-background: var(--doma-select) !important;
+    --newtab-wordmark-color: var(--doma-ink) !important;
   }
   /* The page of the settings that is open, in the list at the left. */
   :is(moz-page-nav, moz-page-nav-button) {
-    @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
-    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
-      --page-nav-button-background-color-selected: var(--doma-select) !important;
-      --page-nav-button-text-color-selected: var(--doma-select-ink) !important;
-    }
+    --page-nav-button-background-color-selected: var(--doma-select) !important;
+    --page-nav-button-text-color-selected: var(--doma-select-ink) !important;
   }
 
   /* controls.css */
 
   /* Doma's pictures, by the address of the one that Firefox has there. Others stay as they are. */
-  @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
-    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
-    img[src="chrome://browser/skin/fxa/avatar-empty.svg"],
-    img[src="chrome://browser/skin/fxa/avatar.svg"] {
-      content: var(--doma-icon-person) !important;
-    }
-    img[src="chrome://browser/skin/home.svg"] {
-      content: var(--doma-icon-home) !important;
-    }
-    img[src="chrome://browser/skin/preferences/category-search.svg"],
-    img[src="chrome://global/skin/icons/search-glass.svg"] {
-      content: var(--doma-icon-search) !important;
-    }
-    img[src="chrome://browser/skin/preferences/category-privacy-security.svg"],
-    img[src="chrome://mozapps/skin/extensions/category-sitepermission.svg"] {
-      content: var(--doma-icon-lock) !important;
-    }
-    img[src="chrome://browser/skin/login.svg"] {
-      content: var(--doma-icon-key) !important;
-    }
-    img[src="chrome://browser/skin/preferences/category-general.svg"],
-    img[src="chrome://global/skin/icons/settings.svg"] {
-      content: var(--doma-icon-settings) !important;
-    }
-    img[src="chrome://browser/skin/customize.svg"],
-    img[src="chrome://browser/skin/contrast.svg"],
-    img[src="chrome://mozapps/skin/extensions/category-themes.svg"] {
-      content: var(--doma-icon-appearance) !important;
-    }
-    img[src="chrome://global/skin/icons/eye.svg"] {
-      content: var(--doma-icon-eye) !important;
-    }
-    img[src="chrome://browser/skin/downloads/downloads.svg"] {
-      content: var(--doma-icon-downloads) !important;
-    }
-    img[src="chrome://browser/skin/tabs.svg"] {
-      content: var(--doma-icon-tabs) !important;
-    }
-    img[src="chrome://global/skin/icons/cursor-arrow.svg"] {
-      content: var(--doma-icon-tabs) !important;
-    }
-    img[src="chrome://browser/skin/preferences/category-accessibility.svg"] {
-      content: var(--doma-icon-accessibility) !important;
-    }
-    img[src="chrome://browser/skin/translations.svg"],
-    img[src="chrome://mozapps/skin/extensions/category-languages.svg"] {
-      content: var(--doma-icon-language) !important;
-    }
-    img[src="chrome://global/skin/icons/highlights.svg"],
-    img[src="chrome://browser/skin/labs-16.svg"] {
-      content: var(--doma-icon-wizard) !important;
-    }
-    img[src="chrome://browser/skin/permissions.svg"],
-    img[src="chrome://mozapps/skin/extensions/category-plugins.svg"] {
-      content: var(--doma-icon-services) !important;
-    }
-    img[src="chrome://browser/skin/history.svg"] {
-      content: var(--doma-icon-history) !important;
-    }
-    img[src="chrome://browser/skin/sync.svg"],
-    img[src="chrome://global/skin/icons/reload.svg"] {
-      content: var(--doma-icon-refresh) !important;
-    }
-    img[src="chrome://browser/skin/import.svg"] {
-      content: var(--doma-icon-get) !important;
-    }
-    img[src="chrome://global/skin/icons/open-in-new.svg"] {
-      content: var(--doma-icon-open-outside) !important;
-    }
-    img[src="chrome://global/skin/icons/organizational-unit.svg"] {
-      content: var(--doma-icon-computers) !important;
-    }
-    img[src="chrome://global/skin/icons/delete.svg"] {
-      content: var(--doma-icon-trash) !important;
-    }
-    img[src="chrome://global/skin/icons/edit-copy.svg"] {
-      content: var(--doma-icon-copy) !important;
-    }
-    img[src="chrome://global/skin/icons/help.svg"] {
-      content: var(--doma-icon-question) !important;
-    }
-    img[src="chrome://global/skin/icons/info-filled.svg"],
-    img[src="chrome://global/skin/icons/info.svg"] {
-      content: var(--doma-icon-info) !important;
-    }
-    img[src="chrome://browser/skin/window.svg"] {
-      content: var(--doma-icon-app) !important;
-    }
-    img[src="chrome://browser/skin/payment-methods-16.svg"] {
-      content: var(--doma-icon-card) !important;
-    }
-    img[src="chrome://browser/skin/personal-info-16.svg"] {
-      content: var(--doma-icon-note) !important;
-    }
-    img[src="chrome://browser/skin/topsites.svg"],
-    img[src="chrome://browser/skin/bookmark.svg"],
-    img[src="chrome://global/skin/icons/trophy.svg"],
-    img[src="chrome://mozapps/skin/extensions/category-discover.svg"] {
-      content: var(--doma-icon-star) !important;
-    }
-    img[src="chrome://browser/skin/bookmark-hollow.svg"] {
-      content: var(--doma-icon-favorites) !important;
-    }
-    img[src="chrome://browser/skin/device-desktop.svg"] {
-      content: var(--doma-icon-computer) !important;
-    }
-    img[src="chrome://browser/skin/device-phone.svg"] {
-      content: var(--doma-icon-phone) !important;
-    }
-    img[src="chrome://global/skin/icons/defaultFavicon.svg"] {
-      content: var(--doma-icon-web) !important;
-    }
-    img[src="chrome://devtools/skin/images/globe.svg"] {
-      content: var(--doma-icon-browser) !important;
-    }
-    img[src="chrome://mozapps/skin/extensions/extension.svg"],
-    img[src="chrome://mozapps/skin/extensions/category-extensions.svg"] {
-      content: var(--doma-icon-puzzle) !important;
-    }
-    img[src="chrome://mozapps/skin/extensions/category-dictionaries.svg"] {
-      content: var(--doma-icon-text) !important;
-    }
-    img[src="chrome://mozapps/skin/extensions/category-available.svg"] {
-      content: var(--doma-icon-updates) !important;
-    }
-    img[src="chrome://mozapps/skin/extensions/category-recent.svg"] {
-      content: var(--doma-icon-recent) !important;
-    }
+  img[src="chrome://browser/skin/fxa/avatar-empty.svg"],
+  img[src="chrome://browser/skin/fxa/avatar.svg"] {
+    content: var(--doma-icon-person) !important;
+  }
+  img[src="chrome://browser/skin/home.svg"] {
+    content: var(--doma-icon-home) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-search.svg"],
+  img[src="chrome://global/skin/icons/search-glass.svg"] {
+    content: var(--doma-icon-search) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-privacy-security.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-sitepermission.svg"] {
+    content: var(--doma-icon-lock) !important;
+  }
+  img[src="chrome://browser/skin/login.svg"] {
+    content: var(--doma-icon-key) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-general.svg"],
+  img[src="chrome://global/skin/icons/settings.svg"] {
+    content: var(--doma-icon-settings) !important;
+  }
+  img[src="chrome://browser/skin/customize.svg"],
+  img[src="chrome://browser/skin/contrast.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-themes.svg"] {
+    content: var(--doma-icon-appearance) !important;
+  }
+  img[src="chrome://global/skin/icons/eye.svg"] {
+    content: var(--doma-icon-eye) !important;
+  }
+  img[src="chrome://browser/skin/downloads/downloads.svg"] {
+    content: var(--doma-icon-downloads) !important;
+  }
+  img[src="chrome://browser/skin/tabs.svg"] {
+    content: var(--doma-icon-tabs) !important;
+  }
+  img[src="chrome://global/skin/icons/cursor-arrow.svg"] {
+    content: var(--doma-icon-tabs) !important;
+  }
+  img[src="chrome://browser/skin/preferences/category-accessibility.svg"] {
+    content: var(--doma-icon-accessibility) !important;
+  }
+  img[src="chrome://browser/skin/translations.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-languages.svg"] {
+    content: var(--doma-icon-language) !important;
+  }
+  img[src="chrome://global/skin/icons/highlights.svg"],
+  img[src="chrome://browser/skin/labs-16.svg"] {
+    content: var(--doma-icon-wizard) !important;
+  }
+  img[src="chrome://browser/skin/permissions.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-plugins.svg"] {
+    content: var(--doma-icon-services) !important;
+  }
+  img[src="chrome://browser/skin/history.svg"] {
+    content: var(--doma-icon-history) !important;
+  }
+  img[src="chrome://browser/skin/sync.svg"],
+  img[src="chrome://global/skin/icons/reload.svg"] {
+    content: var(--doma-icon-refresh) !important;
+  }
+  img[src="chrome://browser/skin/import.svg"] {
+    content: var(--doma-icon-get) !important;
+  }
+  img[src="chrome://global/skin/icons/open-in-new.svg"] {
+    content: var(--doma-icon-open-outside) !important;
+  }
+  img[src="chrome://global/skin/icons/organizational-unit.svg"] {
+    content: var(--doma-icon-computers) !important;
+  }
+  img[src="chrome://global/skin/icons/delete.svg"] {
+    content: var(--doma-icon-trash) !important;
+  }
+  img[src="chrome://global/skin/icons/edit-copy.svg"] {
+    content: var(--doma-icon-copy) !important;
+  }
+  img[src="chrome://global/skin/icons/help.svg"] {
+    content: var(--doma-icon-question) !important;
+  }
+  img[src="chrome://global/skin/icons/info-filled.svg"],
+  img[src="chrome://global/skin/icons/info.svg"] {
+    content: var(--doma-icon-info) !important;
+  }
+  img[src="chrome://browser/skin/window.svg"] {
+    content: var(--doma-icon-app) !important;
+  }
+  img[src="chrome://browser/skin/payment-methods-16.svg"] {
+    content: var(--doma-icon-card) !important;
+  }
+  img[src="chrome://browser/skin/personal-info-16.svg"] {
+    content: var(--doma-icon-note) !important;
+  }
+  img[src="chrome://browser/skin/topsites.svg"],
+  img[src="chrome://browser/skin/bookmark.svg"],
+  img[src="chrome://global/skin/icons/trophy.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-discover.svg"] {
+    content: var(--doma-icon-star) !important;
+  }
+  img[src="chrome://browser/skin/bookmark-hollow.svg"] {
+    content: var(--doma-icon-favorites) !important;
+  }
+  img[src="chrome://browser/skin/device-desktop.svg"] {
+    content: var(--doma-icon-computer) !important;
+  }
+  img[src="chrome://browser/skin/device-phone.svg"] {
+    content: var(--doma-icon-phone) !important;
+  }
+  img[src="chrome://global/skin/icons/defaultFavicon.svg"] {
+    content: var(--doma-icon-web) !important;
+  }
+  img[src="chrome://devtools/skin/images/globe.svg"] {
+    content: var(--doma-icon-browser) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/extension.svg"],
+  img[src="chrome://mozapps/skin/extensions/category-extensions.svg"] {
+    content: var(--doma-icon-puzzle) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/category-dictionaries.svg"] {
+    content: var(--doma-icon-text) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/category-available.svg"] {
+    content: var(--doma-icon-updates) !important;
+  }
+  img[src="chrome://mozapps/skin/extensions/category-recent.svg"] {
+    content: var(--doma-icon-recent) !important;
   }
 }
 
 /* The first page of a private window: in the purple of its strip, and with the words that say what isn't kept. */
 @-moz-document url-prefix("about:privatebrowsing") {
-  @media (-moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") or (not -moz-pref("extensions.activeThemeID"))) and
-    -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
-    :root {
-      background: linear-gradient(to right, var(--doma-private-from), var(--doma-private-to)) top / 100% 4px no-repeat var(--doma-face) !important;
+  :root {
+    background: linear-gradient(to right, var(--doma-private-from), var(--doma-private-to)) top / 100% 4px no-repeat var(--doma-face) !important;
+  }
+  body {
+    background: none !important;
+    color: var(--doma-ink) !important;
+    &::before {
+      content: none !important;
     }
-    body {
-      background: none !important;
-      color: var(--doma-ink) !important;
-      &::before {
-        content: none !important;
-      }
-    }
-    content-search-handoff-ui {
-      --content-search-handoff-ui-background-color: var(--doma-doc) !important;
-      --content-search-handoff-ui-color: var(--doma-ink) !important;
-      --content-search-handoff-ui-fill: var(--doma-ink) !important;
-      --content-search-handoff-ui-caret-color: var(--doma-ink) !important;
-      --content-search-handoff-ui-unfocused-border-color: var(--doma-shadow) !important;
-      --content-search-handoff-ui-fakefocus-border-color: var(--doma-private) !important;
-    }
+  }
+  content-search-handoff-ui {
+    --content-search-handoff-ui-background-color: var(--doma-doc) !important;
+    --content-search-handoff-ui-color: var(--doma-ink) !important;
+    --content-search-handoff-ui-fill: var(--doma-ink) !important;
+    --content-search-handoff-ui-caret-color: var(--doma-ink) !important;
+    --content-search-handoff-ui-unfocused-border-color: var(--doma-shadow) !important;
+    --content-search-handoff-ui-fakefocus-border-color: var(--doma-private) !important;
   }
 }

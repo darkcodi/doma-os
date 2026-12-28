@@ -105,8 +105,6 @@ in
   };
 
   # The preferences for the policy `Preferences`. What the person has set goes first.
-  # A preference counts with every theme of Firefox. So whatever a style sheet can say is there and not here: another theme has
-  # to look as its makers made it.
   preferences = lib.mapAttrs (_: default) (
     colors
     // {

@@ -274,29 +274,6 @@ const SWITCHES: &[Part] = &[("the switches in its settings", |page| {
     switches.len() > 1 && switches.iter().all(is_on)
 })];
 
-/// What of Doma's look is there, which nothing may be with another theme. Only the scroll bar isn't counted: it stays Doma's.
-fn of_doma(bars: &Picture, page: &Picture) -> Vec<&'static str> {
-    let like_doma = |parts: &'static [Part], picture: &Picture| {
-        let parts = parts
-            .iter()
-            .filter(|(_, is_like_doma)| is_like_doma(picture));
-        parts.map(|(name, _)| *name).collect::<Vec<_>>()
-    };
-    let mut found = like_doma(BARS, bars);
-    found.extend(like_doma(SETTINGS, page));
-    let any = [
-        ("Doma's grey in the bars", share(bars, doma("face")) > 0.02),
-        ("Doma's grey in a page", share(page, doma("face")) > 0.02),
-        ("a raised edge", has_raised_edge(bars, 12)),
-    ];
-    found.extend(
-        any.iter()
-            .filter(|(_, there)| *there)
-            .map(|(name, _)| *name),
-    );
-    found
-}
-
 fn others(parts: &[Part], picture: &Picture) -> Vec<&'static str> {
     let others = parts
         .iter()
@@ -344,19 +321,6 @@ fn click_in_page(height: usize, (x, y): (usize, usize)) {
     button("left");
     // The pointer would cover what it has clicked.
     point((side("x") + 2.0, side("y") + side("height") / 2.0));
-}
-
-fn wait_for_no_doma(height: usize) {
-    let mut found = Vec::new();
-    let begin = Instant::now();
-    while begin.elapsed() < A_WHILE {
-        found = of_doma(&bars(height), &page(height));
-        if found.is_empty() {
-            return;
-        }
-        sleep(Duration::from_millis(200));
-    }
-    panic!("with another theme, Firefox still has {}", found.join(", "));
 }
 
 /// Looks at everything before it complains, so that one run names all parts. Returns how high the bars are.
@@ -457,9 +421,7 @@ pub fn test() {
     });
     photo("03-switches-off");
 
-    subtest(
-        "Dark in Firefox's themes is Firefox's own dark look, and Doma's is back without a restart",
-    );
+    subtest("Choosing Dark leaves Doma's window and settings in place");
     go("about:addons");
     let mut themes = None;
     wait_until(A_WHILE, "there is no list of themes", || {
@@ -477,19 +439,20 @@ pub fn test() {
             device.is_some()
         },
     );
-    click_in_page(height, device.expect("it was there"));
+    let device = device.expect("it was there");
+    click_in_page(height, device);
     press("left");
-    wait_for_no_doma(height);
+    wait_until(SOON, "Dark was not selected", || {
+        chosen(&page(height)).is_some_and(|(x, _)| x < device.0)
+    });
     photo("04-dark");
-    press("right");
     let mut lost = like_mozilla(BARS, || bars(height));
     lost.extend(like_mozilla(SETTINGS, || page(height)));
     assert!(
         lost.is_empty(),
-        "Doma's look isn't back in {}",
+        "Doma's look is missing from {}",
         lost.join(", ")
     );
-    photo("04-back");
     quit();
 
     subtest("A private window looks like no other");
@@ -547,35 +510,16 @@ pub fn test() {
     let state = in_session("systemctl --user show -P SubState doma-firefox-look.path");
     assert_eq!(state.trim(), "waiting");
 
-    subtest("Whoever has another theme has Firefox as its makers made it");
-    // As if somebody had taken Light at the first start of Doma 0.2.1, which still asked for that.
+    subtest("Firefox keeps Doma's look with a theme already selected at startup");
+    // Supply the same theme ID that Sync can bring, without an account or a network.
     let file = "/etc/firefox/policies/policies.json";
     let mut policies = json(&machine().succeed(format!("cat {file}")));
     policies["policies"]["Preferences"]["extensions.activeThemeID"] = object!({
-        "Value": "firefox-compact-light@mozilla.org", "Status": "user", "Type": "string",
+        "Value": "firefox-compact-dark@mozilla.org", "Status": "user", "Type": "string",
     });
     machine().write_file("/run/policies.json", policies.to_string().as_bytes());
     machine().succeed(format!(
         "mount --bind /run/policies.json $(readlink -f {file}) && rm -r {PROFILES}"
     ));
-    let height = open();
-    wait_for_no_doma(height);
-    photo("07-light");
-    press("alt-f");
-    press("down");
-    // It covers the green of the page.
-    wait_until(SOON, "the menu doesn't open", || {
-        share(&page(height).part(0, 0, 150, 150), GREEN) < 0.1
-    });
-    wait_for_no_doma(height);
-    assert!(!has_raised_edge(&inside(), 100), "a menu has Doma's edge");
-    photo("07-light-menu");
-    press("esc");
-    press("esc");
-    go("about:preferences");
-    wait_until(PATIENCE, "Firefox doesn't show its settings", || {
-        share(&page(height), GREEN) == 0.0
-    });
-    wait_for_no_doma(height);
-    photo("07-light-settings");
+    looks_like_doma("07-dark");
 }

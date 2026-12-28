@@ -1,59 +1,46 @@
 
 /* A private window: the same edges, with a purple strip like a second title bar. In it are the menus, a mask, and Firefox's own
- * words, "Private browsing" in the language of the person. Where a color says something, a sign or a word says it, too.
- * Without this file such a window is dark violet, as Mozilla draws it, and never like any other. */
-@media -moz-pref("extensions.activeThemeID", "default-theme@mozilla.org") and -moz-pref("browser.theme.native-theme") and -moz-pref("browser.theme.toolbar-theme", 2) {
-  :root[privatebrowsingmode="temporary"] {
-    /* Firefox puts its dark theme on such a window. These are the colors that come with it. */
-    color-scheme: light !important;
-    --doma-select: var(--doma-private) !important;
-    --doma-link: var(--doma-private) !important;
+ * words, "Private browsing" in the language of the person. Where a color says something, a sign or a word says it, too. */
+:root[privatebrowsingmode="temporary"] {
+  --doma-select: var(--doma-private) !important;
+  --doma-link: var(--doma-private) !important;
 
-    :is(body, toolbar, panel, menupopup, #navigator-toolbox, .urlbar) {
-      color-scheme: light !important;
+  /* The strip is the row with the menus. Whoever hides those has it behind the tabs. */
+  #navigator-toolbox {
+    position: relative !important;
+  }
+  #toolbar-menubar:not([autohide]),
+  #toolbar-menubar[autohide] ~ #TabsToolbar {
+    background: linear-gradient(to right, var(--doma-private-from), var(--doma-private-to)) !important;
+  }
+  #toolbar-menubar:not([autohide]) {
+    min-height: 20px !important;
+    menubar > menu {
+      color: var(--doma-title-ink) !important;
     }
-    :is(body, #navigator-toolbox) {
-      background: var(--doma-face) !important;
-      color: var(--doma-ink) !important;
+    ~ #TabsToolbar > .private-browsing-indicator-with-label {
+      position: absolute !important;
+      top: 0 !important;
+      inset-inline-end: 0 !important;
     }
-
-    /* The strip is the row with the menus. Whoever hides those has it behind the tabs. */
-    #navigator-toolbox {
-      position: relative !important;
+  }
+  #TabsToolbar > .private-browsing-indicator-with-label {
+    display: flex !important;
+    height: 21px !important;
+    margin-inline: 6px 2px !important;
+    padding-inline: 6px !important;
+    > .private-browsing-indicator-icon {
+      list-style-image: var(--doma-icon-mask) !important;
+      margin-inline-end: 4px !important;
     }
-    #toolbar-menubar:not([autohide]),
-    #toolbar-menubar[autohide] ~ #TabsToolbar {
-      background: linear-gradient(to right, var(--doma-private-from), var(--doma-private-to)) !important;
+    > .private-browsing-indicator-label {
+      margin: 0 !important;
+      font-weight: 700 !important;
     }
-    #toolbar-menubar:not([autohide]) {
-      min-height: 20px !important;
-      menubar > menu {
-        color: var(--doma-title-ink) !important;
-      }
-      ~ #TabsToolbar > .private-browsing-indicator-with-label {
-        position: absolute !important;
-        top: 0 !important;
-        inset-inline-end: 0 !important;
-      }
-    }
-    #TabsToolbar > .private-browsing-indicator-with-label {
-      display: flex !important;
-      height: 21px !important;
-      margin-inline: 6px 2px !important;
-      padding-inline: 6px !important;
-      > .private-browsing-indicator-icon {
-        list-style-image: var(--doma-icon-mask) !important;
-        margin-inline-end: 4px !important;
-      }
-      > .private-browsing-indicator-label {
-        margin: 0 !important;
-        font-weight: 700 !important;
-      }
-    }
-    /* What Firefox explains about such a window */
-    .private-browsing-indicator-button {
-      list-style-image: var(--doma-icon-info) !important;
-      --toolbarbutton-outline: none !important;
-    }
+  }
+  /* What Firefox explains about such a window */
+  .private-browsing-indicator-button {
+    list-style-image: var(--doma-icon-info) !important;
+    --toolbarbutton-outline: none !important;
   }
 }
