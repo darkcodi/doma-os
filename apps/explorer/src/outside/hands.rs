@@ -6,6 +6,7 @@
 use super::apps::Apps;
 use crate::disk::archive::{self, Made, Refused};
 use crate::disk::back::{self, Like, Thing};
+use crate::disk::drives::Drive;
 use crate::disk::transfer::{self, Answer, Copied, Done, Order, Progress, Question, Talk, What};
 use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
@@ -426,12 +427,12 @@ impl Hands {
                 tell(News::Full { place, full });
             }),
             Ask::LocalDisk => Box::new(move |tell| {
-                let maker = || {
-                    let disk = disk_behind(&Files::here(), Path::new("/"));
-                    disk.map(|disk| disk.name).unwrap_or_default()
+                let disk = || {
+                    let disk = disk_behind(&Files::here(), Path::new("/")).unwrap_or_default();
+                    Drive::local(disk.name, disk.id)
                 };
                 let runs_from_drive = doma_platform::drives::brings_doma();
-                tell(News::LocalDisk((!runs_from_drive).then(maker)));
+                tell(News::LocalDisk((!runs_from_drive).then(disk)));
             }),
             Ask::Rights { path, change, run } => Box::new(move |tell| {
                 tell(News::RightsSet(

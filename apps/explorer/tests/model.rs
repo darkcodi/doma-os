@@ -1829,8 +1829,8 @@ fn my_computer_has_the_disks_and_says_how_full_they_are() {
         full: Some(Fullness { all: 500, free }),
     };
     s.files.news(full(400));
-    s.files
-        .news(News::LocalDisk(Some("Samsung MZNLN512".into())));
+    let local = Drive::local("Samsung MZNLN512".into(), "nvme0n1".into());
+    s.files.news(News::LocalDisk(Some(local)));
     assert_eq!(s.files.free_at("doma"), Some(400));
     let local = s.files.chosen_disk("doma").unwrap();
     assert_eq!(
@@ -1852,6 +1852,41 @@ fn my_computer_has_the_disks_and_says_how_full_they_are() {
     // Home and the Trash are beside My Computer in the tree, and the disks are in it.
     let tops = s.files.tree_tops().map(|node| s.files.name_of_node(&node));
     assert_eq!(tops, ["Home", "My Computer", "Trash"]);
+    // A disk that is built in has no place on the desktop, and nobody ejects it.
+    let archive = Drive {
+        id: "sdb1".into(),
+        label: "Archive".into(),
+        icon: "storage",
+        ..stick(Some("/run/media/ana/Archive"))
+    };
+    s.files.news(News::Drives(vec![stick(None)]));
+    s.files.select("doma", ["1".into()]);
+    let drives = vec![archive, stick(Some("/run/media/ana/STICK"))];
+    s.files.news(News::Drives(drives.clone()));
+    let chosen = |s: &Stage| s.files.chosen_disk("doma").map(|disk| disk.title());
+    assert_eq!(
+        chosen(&s).as_deref(),
+        Some("STICK"),
+        "it is further down now"
+    );
+    // It doesn't answer, and somebody pulls it out and plugs it in again.
+    let at_stick = Ask::Full("/run/media/ana/STICK".into());
+    assert!(asked(&mut s).contains(&at_stick));
+    s.files.is_back("doma");
+    assert!(!asked(&mut s).contains(&at_stick));
+    s.files.news(News::Drives(drives[..1].to_vec()));
+    assert_eq!(chosen(&s), None);
+    s.files.news(News::Drives(drives.clone()));
+    assert!(asked(&mut s).contains(&at_stick));
+    let closed = vec![drives[0].clone(), stick(None)];
+    s.files.news(News::Drives(closed));
+    let fixed = s.files.fixed().into_iter().map(|fixed| fixed.name);
+    let fixed: Vec<String> = fixed.collect();
+    assert!(fixed.contains(&"STICK".into()) && !fixed.contains(&"Archive".into()));
+    let menus = format!("{:?}", s.files.menus("doma"));
+    assert!(!menus.contains("Eject"), "{menus}");
+    s.files
+        .news(News::Drives(vec![stick(Some("/run/media/ana/STICK"))]));
     // In a Doma that runs from a drive, `/` is in memory and no disk.
     s.files.news(News::LocalDisk(None));
     assert_eq!(s.files.in_computer().len(), 1);

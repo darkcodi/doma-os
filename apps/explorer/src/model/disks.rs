@@ -33,7 +33,7 @@ pub(super) struct Disks {
 impl Default for Disks {
     fn default() -> Self {
         Disks {
-            local: Some(Drive::local(String::new())),
+            local: Some(Drive::local(String::new(), String::new())),
             looked: false,
             full: BTreeMap::new(),
             asked: BTreeSet::new(),
@@ -75,6 +75,14 @@ impl Explorer {
             Show::Computer(rows) => self.disks().nth(*rows.first()?),
             _ => None,
         }
+    }
+
+    /// The names of the others that are parts of the same disk.
+    pub fn sharing(&self, drive: &Drive) -> Vec<String> {
+        let beside = |other: &&Drive| {
+            !drive.whole.is_empty() && other.whole == drive.whole && other.id != drive.id
+        };
+        self.disks().filter(beside).map(Drive::title).collect()
     }
 
     /// `None` until somebody has asked, and for one that nobody has opened.
@@ -120,10 +128,30 @@ impl Explorer {
         }
     }
 
+    /// Another disk is there, or one is gone. Whoever has selected one still has the same one selected, wherever it stands now:
+    /// what they click next may eject it.
+    pub(super) fn change_disks(&mut self, change: impl FnOnce(&mut Self)) {
+        let ids =
+            |files: &Self| -> Vec<String> { files.disks().map(|disk| disk.id.clone()).collect() };
+        let before = ids(self);
+        change(self);
+        let now = ids(self);
+        for window in &mut self.windows {
+            if let Show::Computer(rows) = &mut window.what {
+                let chosen = rows.iter().filter_map(|row| before.get(*row));
+                *rows = chosen
+                    .filter_map(|id| now.iter().position(|other| other == id))
+                    .collect();
+            }
+        }
+    }
+
     /// Something was written, erased, plugged in or taken out.
     pub(super) fn disks_changed(&mut self) {
         let there = self.open_disks();
         self.disks.full.retain(|place, _| there.contains(place));
+        // Another drive can be at the same place later, and that one may answer.
+        self.disks.asked.retain(|place| there.contains(place));
         let shows = |window: &Window| matches!(window.what, Show::Computer(_));
         if self.windows.iter().any(shows) {
             self.look_at_disks();

@@ -60,7 +60,7 @@ fn closed(drive: &Drive) -> &'static str {
     match (&drive.mounted, drive.locked) {
         (Some(_), _) => "",
         (None, true) => "Locked",
-        (None, false) => "Not open yet",
+        (None, false) => "Not open",
     }
 }
 
@@ -153,11 +153,24 @@ fn about(files: &Explorer, drive: &Drive) -> Vec<View> {
     let words = match (&drive.mounted, drive.locked) {
         _ if drive.is_local() => "Doma, your apps and your files are on it.",
         (None, true) => "It is encrypted. Open it with its password.",
+        (None, false) if drive.windows => "Open it to see its files.",
         (None, false) => "Open it to see what is on it.",
         (Some(_), _) if drive.is_built_in() => "",
         (Some(_), _) => "Eject it before you take it out.",
     };
+    let windows = if drive.windows {
+        "Windows is on it."
+    } else {
+        ""
+    };
+    let sharing = match files.sharing(drive) {
+        others if others.is_empty() => String::new(),
+        others => format!("It shares a disk with {}.", words::names(&others)),
+    };
+    let words = [windows, words, sharing.as_str()];
+    let words: Vec<&str> = words.into_iter().filter(|part| !part.is_empty()).collect();
     if !words.is_empty() {
+        let words = words.join(" ");
         lines.extend([gap(8.0), paragraph(words)]);
     }
     lines.push(gap(8.0));

@@ -150,7 +150,7 @@ pub struct Explorer {
     /// Another program has put files on the clipboard.
     others_clip: bool,
     looks: saved::Looks,
-    /// Those that can be taken out.
+    /// All but the one with Doma on it.
     drives: Vec<Drive>,
     disks: disks::Disks,
     /// Who takes files, for **Send to**. `None` if this computer isn't connected to other devices.
@@ -962,7 +962,7 @@ impl Explorer {
                     .any(|drive| drive.mounted.as_ref() == Some(place))
             })
             .collect();
-        self.drives = drives;
+        self.change_disks(|files| files.drives = drives);
         for place in gone {
             self.leave_folders_in(&place, &Place::Computer);
         }
@@ -1216,7 +1216,7 @@ impl Explorer {
             News::VersionThere { path, result } => self.has_version(&path, result),
             News::Space { turn, all, free } => self.has_space(turn, all, free),
             News::Full { place, full } => self.has_fullness(place, full),
-            News::LocalDisk(maker) => self.disks.local = maker.map(Drive::local),
+            News::LocalDisk(disk) => self.change_disks(|files| files.disks.local = disk),
             News::Service(there) => self.service(there),
             News::Cleared(result) => self.has_cleared(result),
             News::BroughtBackCleared(results) => self.has_brought_back_cleared(results),

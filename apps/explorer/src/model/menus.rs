@@ -194,7 +194,9 @@ impl Explorer {
     }
 
     fn ejects(&self) -> Vec<Item> {
-        let open = self.drives.iter().filter(|drive| drive.mounted.is_some());
+        let mut open = self.drives.clone();
+        open.retain(|drive| drive.mounted.is_some() && !drive.is_built_in());
+        let open = open.iter();
         open.map(|drive| {
             Item::new(
                 format!("explorer.eject.{}", drive.id),
@@ -408,8 +410,8 @@ impl Explorer {
             Item::new("explorer.new-folder", "New folder", ""),
             Item::new("explorer.paste", "Paste", "").only_if(self.can_paste()),
         ];
-        let here = |drive: &&Drive| drive.mounted.as_ref() == Some(&folder.path);
-        if let Some(drive) = self.drives.iter().find(here) {
+        let here = self.disk_mounted_at(&folder.path);
+        if let Some(drive) = here.filter(|drive| !drive.is_built_in()) {
             items.push(Item::line());
             items.push(Item::new(
                 format!("explorer.eject.{}", drive.id),

@@ -29,8 +29,11 @@ pub fn size(files: &Explorer, properties: &Properties) -> [f32; 2] {
             let drive = files.disk(id);
             let maker = drive.is_some_and(|drive| !drive.maker.is_empty());
             let room = drive.is_some_and(|drive| drive.is_local());
-            let more = if maker { 18.0 } else { 0.0 } + if room { 32.0 } else { 0.0 };
-            [width, 374.0 + more]
+            let windows = drive.is_some_and(|drive| drive.windows);
+            let shares = drive.is_some_and(|drive| !files.sharing(drive).is_empty());
+            let lines = [maker, windows, shares].into_iter().filter(|line| *line);
+            let room = if room { 32.0 } else { 0.0 };
+            [width, 374.0 + 18.0 * lines.count() as f32 + room]
         }
         Of::Trash => [width, 200.0],
     }
@@ -406,10 +409,12 @@ fn drive(files: &Explorer, properties: &Properties, id: &str, cx: &ViewCx) -> Vi
         None if drive.locked => "Encrypted, and not open yet".into(),
         None => "Not open yet".into(),
     };
-    let holds = match drive.is_local() {
-        true => "Doma, your apps and your files",
-        false => "",
+    let holds = match (drive.is_local(), drive.windows) {
+        (true, _) => "Doma, your apps and your files",
+        (_, true) => "Windows",
+        _ => "",
     };
+    let sharing = words::names(&files.sharing(drive));
     let mut parts = vec![
         row([
             super::disks::picture(drive, false, cx),
@@ -424,6 +429,7 @@ fn drive(files: &Explorer, properties: &Properties, id: &str, cx: &ViewCx) -> Vi
             ("maker", "Made by:", drive.maker.clone()),
             ("where", "Location:", place),
             ("holds", "Holds:", holds.into()),
+            ("shares", "Same disk:", sharing),
         ]),
         separator().rigid(),
     ];

@@ -463,8 +463,8 @@ pub enum News {
         place: PathBuf,
         full: Option<Fullness>,
     },
-    /// Who made it. `None` if Doma runs from a drive, and `/` is in memory.
-    LocalDisk(Option<String>),
+    /// `None` if Doma runs from a drive, and `/` is in memory.
+    LocalDisk(Option<Drive>),
     /// The profile service isn't on the bus any more, or is back.
     Service(bool),
 

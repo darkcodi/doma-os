@@ -95,7 +95,8 @@ impl Explorer {
         if self.desk.projects {
             all.push(one("Projects", "projects", Thing::Projects));
         }
-        for drive in &self.drives {
+        // What is built in is in My Computer.
+        for drive in self.drives.iter().filter(|drive| !drive.is_built_in()) {
             all.push(Fixed {
                 name: drive.title(),
                 icon: drive.icon.into(),

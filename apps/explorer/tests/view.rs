@@ -942,15 +942,89 @@ fn computer(name: &'static str) -> Screen {
         mounted,
         icon: "usb",
         maker: "SanDisk Ultra".into(),
+        ..Drive::default()
     };
     s.hears(News::Drives(vec![
         stick("sdb1", "TRAVEL", Some(s.home.join("Pictures"))),
         stick("sdc1", "", None),
     ]));
     s.click("explorer.up");
-    s.hears(News::LocalDisk(Some("Samsung MZNLN512".into())));
+    let local = Drive::local("Samsung MZNLN512".into(), "sda".into());
+    s.hears(News::LocalDisk(Some(local)));
     numbers(&mut s);
     s
+}
+
+/// Windows beside Doma, and other disks that are built in.
+#[test]
+fn other_disks_of_the_computer_are_there_too() {
+    let mut s = home("disks");
+    let part = |id: &str, whole: &str, label: &str, size: u64, mounted: Option<&str>| Drive {
+        id: id.into(),
+        label: label.into(),
+        size: size * 1_000_000_000,
+        mounted: mounted.map(|name| s.home.join(name)),
+        icon: "storage",
+        maker: "Crucial CT1000P3".into(),
+        whole: whole.into(),
+        ..Drive::default()
+    };
+    let drives = vec![
+        Drive {
+            windows: true,
+            ..part("sda3", "sda", "", 300, None)
+        },
+        part("sda4", "sda", "Games", 699, Some("Music")),
+        part("sdb1", "sdb", "Archive", 3000, Some("Videos")),
+        Drive {
+            locked: true,
+            ..part("sdc1", "sdc", "", 1000, None)
+        },
+        Drive {
+            icon: "sd-card",
+            maker: String::new(),
+            ..part("sdd1", "sdd", "EOS_DIGITAL", 64, Some("Pictures"))
+        },
+    ];
+    let numbers = [
+        ("Music", 699, 265),
+        ("Videos", 3000, 152),
+        ("Pictures", 64, 21),
+    ];
+    let numbers = numbers.map(|(name, all, free)| (s.home.join(name), all, free));
+    s.hears(News::Drives(drives));
+    s.click("explorer.up");
+    let local = Drive::local("Samsung SSD 990 PRO 1TB".into(), "nvme0n1".into());
+    s.hears(News::LocalDisk(Some(local)));
+    for (place, all, free) in [(PathBuf::from("/"), 999, 612)].into_iter().chain(numbers) {
+        let (all, free) = (all * 1_000_000_000, free * 1_000_000_000);
+        let full = Some(Fullness { all, free });
+        s.hears(News::Full { place, full });
+    }
+    s.click("explorer.item.Windows");
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.app.wait();
+        s.look(&format!("tiles-{scale}"));
+    }
+    // It can be opened, and not be taken out.
+    s.app.right_click("explorer.item.Games");
+    let menu = s.app.open_menu().into_iter().map(|item| item.text);
+    let menu: Vec<String> = menu.collect();
+    assert_eq!(menu, ["Open", "Open in new window", "", "Properties"]);
+    s.press("Escape");
+    s.app.right_click("explorer.item.EOS_DIGITAL");
+    let menu = s.app.open_menu().into_iter().map(|item| item.text);
+    assert!(menu.collect::<Vec<_>>().contains(&"Eject".to_owned()));
+    s.press("Escape");
+    s.click("explorer.item.Windows");
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    s.look("details");
+    s.click("explorer.pane.properties");
+    assert_eq!(s.app.node("properties.holds").name, "Windows");
+    assert_eq!(s.app.node("properties.shares").name, "Games");
+    s.look("properties");
 }
 
 fn numbers(s: &mut Screen) {

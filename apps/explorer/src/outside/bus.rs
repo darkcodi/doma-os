@@ -9,7 +9,7 @@ use crate::disk::{self, drives::Drive};
 use crate::home::Home;
 use crate::model::{Ask, Moving, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
-use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks};
+use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks, Volume};
 use doma_platform::tailscale::{FakeTailscale, Tailscale, Tailscaled};
 use doma_profile::Setup;
 use futures_util::StreamExt;
@@ -569,27 +569,38 @@ impl Services {
     }
 }
 
-/// Each part of a drive that has files is a drive of its own for its owner.
+/// Each part of a disk or a drive that has files is a drive of its own for its owner. Those that are built in come first.
 fn volumes(state: &DrivesState) -> Vec<Drive> {
-    let volumes = state.drives.iter().flat_map(|drive| {
-        drive.volumes.iter().map(move |volume| Drive {
-            id: volume.id.clone(),
-            label: volume.label.clone(),
-            size: volume.size,
-            mounted: match &volume.access {
-                Access::Open(place) => Some(place.clone()),
-                Access::Closed | Access::Locked => None,
-            },
-            locked: volume.access == Access::Locked,
-            icon: match drive.sort {
-                Sort::Usb => "usb",
-                Sort::Card => "sd-card",
-                Sort::Disc => "disc",
-            },
-            maker: drive.name.clone(),
+    let one = |volume: &Volume, icon, maker: &str, device: &Path| Drive {
+        id: volume.id.clone(),
+        label: volume.label.clone(),
+        size: volume.size,
+        mounted: match &volume.access {
+            Access::Open(place) => Some(place.clone()),
+            Access::Closed | Access::Locked => None,
+        },
+        locked: volume.access == Access::Locked,
+        icon,
+        maker: maker.to_owned(),
+        whole: crate::home::name_of(device),
+        windows: false,
+    };
+    let built_in = state.built_in.iter().flat_map(|disk| {
+        disk.volumes.iter().map(move |volume| Drive {
+            windows: disk.windows.as_ref() == Some(&volume.id),
+            ..one(volume, "storage", &disk.name, &disk.device)
         })
     });
-    volumes.collect()
+    let drives = state.drives.iter().flat_map(|drive| {
+        let icon = match drive.sort {
+            Sort::Usb => "usb",
+            Sort::Card => "sd-card",
+            Sort::Disc => "disc",
+        };
+        let volumes = drive.volumes.iter();
+        volumes.map(move |volume| one(volume, icon, &drive.name, &drive.device))
+    });
+    built_in.chain(drives).collect()
 }
 
 fn failed(what: &str, result: Said<()>) -> Option<News> {
