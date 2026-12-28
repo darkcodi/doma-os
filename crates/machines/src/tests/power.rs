@@ -195,9 +195,8 @@ pub fn test() {
         holds("handle-lid-switch") && holds("handle-suspend-key")
     });
     let before = sleeps();
-    // It has locked before it tried to sleep.
+    // It has locked before it tried to sleep. Every key counts for the password, also while the picture is in front of it.
     if is_locked() {
-        machine().send_key("x");
         shows("lock", id("lock.password").is("focused", true));
         machine().send_chars("amber\n");
         wait_until(SOON, "it is still locked", || !is_locked());
