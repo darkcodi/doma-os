@@ -709,7 +709,8 @@ in
 
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
   # all of them, because nobody downloads them.
-  doma-quick = forTests { extras = true; } [
+  doma-quick =
+    forTests { extras = true; } [
       (build {
         pname = "doma-quick";
         wanted = programs;

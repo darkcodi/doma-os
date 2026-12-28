@@ -9,7 +9,7 @@ use crate::places::Places;
 use crate::programs::Call;
 use crate::{cache, words};
 use doma_snapshot::bundle::{self, Item, What};
-use doma_snapshot::{Computer, Options, Source, resolve_with};
+use doma_snapshot::{Computer, Options, Snapshot, Source, resolve_with};
 use serde::Deserialize;
 use std::ffi::OsStr;
 use std::fs::File;
@@ -138,6 +138,27 @@ pub fn finish(contents: &Contents, to: &Path, work: &Path, job: &Job) -> Result<
 ///
 /// If the folder has a `setup.json`, that is what `built` was made from, and it has to be the setup that the profile leads to.
 pub fn from_folder(profile: &Path, built: &Path, to: &Path, work: &Path, job: &Job) -> Result<()> {
+    let (snapshot, bundle) = freeze(profile, work, job)?;
+    let contents = Contents {
+        built,
+        snapshot: (&snapshot.id, &snapshot.folder),
+        bundle: &bundle,
+    };
+    let folder = work.join("image");
+    std::fs::create_dir(&folder).map_err(at(&folder))?;
+    let digest = hex::encode(finish(&contents, to, &folder, job)?);
+    // As `sha256sum --check` reads it.
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let mut beside = to.as_os_str().to_owned();
+    beside.push(".sha256");
+    let beside = PathBuf::from(beside);
+    std::fs::write(&beside, format!("{digest}  {name}\n")).map_err(at(&beside))
+}
+
+const SETUP: &str = "setup.json";
+
+/// The snapshot of a profile, and the profile itself as a bundle.
+fn freeze(profile: &Path, work: &Path, job: &Job) -> Result<(Snapshot, PathBuf)> {
     let source = Source::Folder {
         path: profile.to_owned(),
         entry: None,
@@ -160,23 +181,8 @@ pub fn from_folder(profile: &Path, built: &Path, to: &Path, work: &Path, job: &J
     }
     let bundle = work.join("profile.doma");
     pack(profile, &bundle, job)?;
-    let contents = Contents {
-        built,
-        snapshot: (&snapshot.id, &snapshot.folder),
-        bundle: &bundle,
-    };
-    let folder = work.join("image");
-    std::fs::create_dir(&folder).map_err(at(&folder))?;
-    let digest = hex::encode(finish(&contents, to, &folder, job)?);
-    // As `sha256sum --check` reads it.
-    let name = to.file_name().unwrap_or_default().to_string_lossy();
-    let mut beside = to.as_os_str().to_owned();
-    beside.push(".sha256");
-    let beside = PathBuf::from(beside);
-    std::fs::write(&beside, format!("{digest}  {name}\n")).map_err(at(&beside))
+    Ok((snapshot, bundle))
 }
-
-const SETUP: &str = "setup.json";
 
 /// Everything in the folder of a profile, except for its history.
 fn pack(profile: &Path, to: &Path, job: &Job) -> Result<()> {
@@ -359,6 +365,35 @@ fn write(places: &Places, iso: &Path, doma: &Path, to: &Path, job: &Job) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two profiles that images are made of, `nix/iso/from-source.nix` and its tests.
+    #[test]
+    fn the_profiles_for_images_can_be_frozen() {
+        for name in ["nix/starter", "nix/tests/lib/drive"] {
+            let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(name);
+            let place = tempfile::tempdir().unwrap();
+            let profile = place.path().join("profile");
+            let copy = std::process::Command::new("cp")
+                .arg("-r")
+                .args([&from, &profile])
+                .status();
+            assert!(copy.unwrap().success());
+            let lock = "{\"nodes\":{\"root\":{}},\"root\":\"root\",\"version\":7}";
+            std::fs::write(profile.join("flake.lock"), lock).unwrap();
+            let (snapshot, bundle) = freeze(&profile, place.path(), &Job::quiet()).unwrap();
+            assert!(
+                bundle.exists() && snapshot.folder.join(SETUP).exists(),
+                "{name}"
+            );
+            // Whoever changes only one of the two files gets no image.
+            std::fs::write(profile.join(SETUP), "{}").unwrap();
+            let again = place.path().join("again");
+            std::fs::create_dir(&again).unwrap();
+            assert!(freeze(&profile, &again, &Job::quiet()).is_err(), "{name}");
+        }
+    }
 
     /// What is packed is what the installer reads.
     #[test]

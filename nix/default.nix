@@ -224,7 +224,7 @@ in
       vm = (exampleFor system ./vm.nix).config.system.build.vm;
       # A whole disk with a boot menu, for other virtual machines.
       vm-image = (exampleFor system ./image.nix).config.system.build.diskoImages;
-      # A drive to start from, with the desktop in nix/starter: doma.iso (docs/INSTALLER.md, "Making the first image").
+      # A drive to start from, with the desktop in nix/starter: doma.iso (docs/INSTALLER.md, "Making an image").
       image = import ./iso/from-source.nix {
         inherit inputs pkgs;
         desktop = build.doma;

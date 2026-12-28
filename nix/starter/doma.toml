@@ -1,5 +1,5 @@
 # The desktop on the image that `nix build .#image` makes. setup.json is the same after Doma has read it: see
-# docs/INSTALLER.md, "Making the first image".
+# docs/INSTALLER.md, "Making an image".
 schema = 1
 name = "Doma"
 build = "0.2.2"

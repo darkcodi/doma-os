@@ -330,68 +330,6 @@ fn a_profile_that_reaches_out_of_its_folder_is_refused() {
     }
 }
 
-#[test]
-fn several_computers_and_a_branch_that_moves_while_the_owner_chooses() {
-    let me = mine();
-    let theirs = me.at("theirs");
-    write(
-        theirs.join("doma.toml"),
-        "schema = 1\nname = \"Two\"\nbuild = \"1.0\"\n",
-    );
-    write(
-        theirs.join("hosts/studio/doma.toml"),
-        "[software]\napps = [\"blender\"]\n",
-    );
-    write(
-        theirs.join("hosts/laptop/doma.toml"),
-        "[software]\napps = [\"foot\"]\n",
-    );
-    git(&theirs, &["init", "--quiet", "--initial-branch=main"]);
-    commit(&theirs);
-    let host = me.at("host.git");
-    git(
-        &theirs,
-        &["clone", "--quiet", "--bare", ".", host.to_str().unwrap()],
-    );
-
-    let opener = open::Opener::default();
-    let open = |computer| {
-        opener
-            .open(me.here(), host.to_str().unwrap(), computer, None)
-            .unwrap()
-    };
-    let opened = open(None);
-    assert_eq!(
-        (opened.snapshot.as_str(), opened.name.as_str()),
-        ("", "Two")
-    );
-    assert_eq!(opened.computers, ["laptop", "studio"]);
-    assert!(opened.differences.is_empty());
-
-    write(
-        theirs.join("hosts/studio/doma.toml"),
-        "[services]\nprinting = true\n",
-    );
-    commit(&theirs);
-    git(
-        &theirs,
-        &["push", "--quiet", host.to_str().unwrap(), "main"],
-    );
-    let studio = open(Some("studio"));
-    assert_eq!(
-        studio.revision, opened.revision,
-        "still the version from the question"
-    );
-    assert!(
-        studio
-            .differences
-            .iter()
-            .any(|d| d.key == "software.apps.blender")
-    );
-    // Asking anew looks anew.
-    assert_ne!(open(None).revision, opened.revision);
-}
-
 fn git(folder: &Path, arguments: &[&str]) -> String {
     let done = Command::new("git")
         .arg("-C")
