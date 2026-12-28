@@ -8,6 +8,7 @@
   # Photos of phones (HEIC). Their format has patents, so a build can be without the part that reads them: then Doma says that
   # it can't show this kind of picture yet. See docs/DECISIONS.md.
   heic ? true,
+  folder ? false,
 }:
 let
   # The toolchain of rust-toolchain.toml. nixpkgs has several, and its default one is older.
@@ -90,6 +91,11 @@ let
       udev
       wayland
     ];
+  }
+  // lib.optionalAttrs folder {
+    # With ThinLTO, Cargo can use different kinds of code for a library depending on the final
+    # program. Even the same toolkit built with --lib then has to be compiled again for --bin.
+    CARGO_PROFILE_RELEASE_LTO = "off";
   };
 
   # What the dependencies compile to. Editing Doma reuses it, a new dependency starts it over.
@@ -527,18 +533,57 @@ let
 
   # The crates that nearly every program shares, compiled once. A program that doesn't use all of them can't start from
   # here, or it would be made again after a change to the others.
-  releaseToolkit = craneLib.mkCargoDerivation (
-    common
-    // {
-      pname = "doma-release-toolkit";
-      src = sourceOf [ "doma-toolkit" ];
-      cargoArtifacts = releaseDeps;
-      env.CARGO_PROFILE = "release";
-      buildPhaseCargoCommand = "cargoWithProfile build --locked --workspace --lib";
-      installCargoArtifactsMode = "use-symlink";
-      dontFixup = true;
-    }
-  );
+  releaseToolkit = libraries "toolkit" [ "doma-toolkit" ] releaseDeps;
+  libraries =
+    name: names: deps:
+    craneLib.mkCargoDerivation (
+      common
+      // {
+        pname = "doma-release-${name}";
+        src = sourceOf names;
+        cargoArtifacts = deps;
+        env.CARGO_PROFILE = "release";
+        buildPhaseCargoCommand = "cargoWithProfile build --locked --workspace --lib";
+        installCargoArtifactsMode = "use-symlink";
+        dontFixup = true;
+      }
+    );
+
+  # The ordinary apps whose next start can use the new program without replacing the desktop.
+  # Explorer owns the desktop too. Its windows live in that process and follow the usual handover.
+  ordinaryApps = [
+    "doma-about"
+    "doma-calculator"
+    "doma-events"
+    "doma-minesweeper"
+    "doma-notepad"
+    "doma-paint"
+    "doma-printers"
+    "doma-services"
+    "doma-solitaire"
+    "doma-viewer"
+  ];
+  cachedApps = ordinaryApps ++ [ "doma-explorer" ];
+  # Reuse the same immutable artifacts on the next edit. No previous app source is in this cache.
+  toolkitAndBus = libraries "toolkit-bus" [ "doma-toolkit" "doma-bus" ] releaseToolkit;
+  dependencies =
+    pname:
+    let
+      uses = withWhatTheyUse [ pname ];
+      toolkit = lib.elem "doma-toolkit" uses;
+      base = if toolkit then releaseToolkit else releaseDeps;
+      shared = if toolkit && lib.elem "doma-bus" uses then toolkitAndBus else base;
+      extra = lib.subtractLists (withWhatTheyUse [
+        "doma-toolkit"
+        "doma-bus"
+      ]) (lib.remove pname uses);
+    in
+    if !folder then
+      base
+    else if lib.elem pname cachedApps && extra != [ ] then
+      libraries "app-libraries" (lib.remove pname uses) shared
+    else
+      shared;
 
   build =
     {
@@ -610,6 +655,10 @@ let
           ln -s ${share}/share/doma/look $out/share/doma/look
           ln -s ${sounds} $out/share/doma/sounds
         ''
+        + lib.optionalString folder ''
+          # Same store inputs for everything except the ordinary apps, including their dependencies.
+          ln -s ${folderBase} $out/share/doma/folder-base
+        ''
         + lib.optionalString extras ''
           ln -s ${catalog} $out/share/doma/catalog.bin
           ln -s ${catalog.pictures} $out/share/doma/app-pictures
@@ -641,11 +690,27 @@ let
     pname: wanted:
     build {
       inherit pname wanted;
-      deps = if lib.elem "doma-toolkit" (withWhatTheyUse [ pname ]) then releaseToolkit else releaseDeps;
+      deps = dependencies pname;
       profile = "release";
       alone = pname == "doma-picture-reader" && !heic;
     }
   ) (lib.groupBy (program: program.package) programs);
+
+  # The link also keeps the compiled libraries alive when Nix collects old builds.
+  folderBase = pkgs.writeText "doma-folder-base" (
+    lib.concatStringsSep "\n" (
+      map toString (
+        [
+          share
+          sounds
+          catalog
+          catalog.pictures
+        ]
+        ++ lib.attrValues (removeAttrs released ordinaryApps)
+        ++ map dependencies cachedApps
+      )
+    )
+  );
 
   # What `nix/try` packs for other Linux systems.
   tryWith =
@@ -691,6 +756,18 @@ in
     ;
 
   try = tryWith releaseToolkit "release";
+
+  forFolder =
+    heic:
+    import ./package.nix {
+      inherit
+        pkgs
+        crane
+        lib
+        heic
+        ;
+      folder = true;
+    };
 
   # The same, but for the part that reads photos of phones.
   without-heic =

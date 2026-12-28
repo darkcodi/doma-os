@@ -488,6 +488,10 @@ If the new versions come from a computer that [has taken the place](PROFILES.md#
 
 ## Replacing the desktop in place
 
+**When Doma comes from a local folder, an edit to an ordinary app can leave the desktop running.** The approved snapshot still goes through the Nix sandbox and the activation helper, so History can put the previous version back. A Folder build leaves out ThinLTO and keeps compiled libraries in the Nix store. Cargo can then reuse the same toolkit across programs and the same dependencies across edits. Releases keep ThinLTO.
+
+The programs listed in `ordinaryApps` in `nix/package.nix` can change on their own. Each Folder build has a link to the same store file as long as their dependencies, the other programs and the data beside them stay the same. When the links match, the session manager keeps open windows and starts the new program the next time the app opens. It restarts the profile service so that it checks callers against the new build. Explorer also draws the desktop and owns all its folder windows in that one process. Its dependencies are cached too, but it follows the usual handover below.
+
 An update to Doma's desktop doesn't end your session. The compositor is replaced while it runs, and your windows stay open. Three things make it possible:
 
 - **The session manager owns the sockets** that apps connect to. It hands them to each new compositor, so apps never see them disappear.

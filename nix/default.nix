@@ -140,6 +140,12 @@ let
             read.settings
             read.computer
           ]
+          ++ lib.optional read.localBuild (
+            { config, ... }:
+            {
+              doma.package = lib.mkOverride 900 (config.doma.build.forFolder config.doma.heic).doma;
+            }
+          )
           ++ modules
         );
       }

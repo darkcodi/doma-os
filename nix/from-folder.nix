@@ -100,5 +100,7 @@ in
     doma.apps.inside = !exists "apps-apart";
   };
 
+  localBuild = exists "snapshot.json" && (json "snapshot.json").build.from or null == "folder";
+
   platform = if exists "hardware.json" then machine.hardware.platform else "x86_64-linux";
 }

@@ -1501,6 +1501,34 @@ let
       ];
     };
 
+    # Cargo needs the same profile at every step or the program recompiles the toolkit.
+    folder-reuses-the-toolkit = {
+      expr =
+        let
+          build = plain.doma.build;
+          local = build.forFolder true;
+          explorer = local.programs.doma-explorer;
+          libraries = explorer.cargoArtifacts;
+          shared = libraries.cargoArtifacts;
+        in
+        [
+          (build.programs.doma-explorer.CARGO_PROFILE_RELEASE_LTO or null)
+          (shared.cargoArtifacts.outPath == local.releaseToolkit.outPath)
+          (lib.all (part: part.CARGO_PROFILE_RELEASE_LTO == "off") [
+            local.releaseDeps
+            local.releaseToolkit
+            shared
+            libraries
+            explorer
+          ])
+        ];
+      expected = [
+        null
+        true
+        true
+      ];
+    };
+
     # Or every update of the owner's packages would compile Doma again (docs/ARCHITECTURE.md, "Finished programs").
     finished-programs-fit-every-profile = {
       expr = finishedElsewhere.text;

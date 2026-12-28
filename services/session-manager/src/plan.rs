@@ -26,6 +26,8 @@ pub enum Kind {
 pub struct Plan {
     /// The folder with `bin/` and `share/`, usually in the Nix store.
     pub build: PathBuf,
+    /// In a Folder build, the store path for everything shared by two ordinary app edits.
+    pub folder_base: Option<PathBuf>,
     pub parts: Vec<std::sync::Arc<Part>>,
 }
 
@@ -140,12 +142,24 @@ impl Plan {
                 return Err(e).with_context(|| format!("{} can't be read.", path.display()));
             }
         };
-        Self::parse(&text, build, kind).with_context(|| {
+        let mut plan = Self::parse(&text, build, kind).with_context(|| {
             format!(
                 "The desktop in {} can't be started by this session manager.",
                 build.display()
             )
-        })
+        })?;
+        let store = Some(Path::new("/nix/store"));
+        if kind == Kind::Session
+            && build.parent() == store
+            && build.canonicalize().is_ok_and(|path| path == build)
+        {
+            plan.folder_base = build
+                .join("share/doma/folder-base")
+                .read_link()
+                .ok()
+                .filter(|path| path.parent() == store);
+        }
+        Ok(plan)
     }
 
     fn parse(text: &str, build: &Path, kind: Kind) -> Result<Plan> {
@@ -247,8 +261,22 @@ impl Plan {
         check_order(&parts)?;
         Ok(Plan {
             build: build.to_owned(),
+            folder_base: None,
             parts: parts.into_iter().map(std::sync::Arc::new).collect(),
         })
+    }
+
+    /// Nix also includes the session description, programs outside the plan, data and app dependencies
+    /// in the common base. A changed part that runs the desktop always takes the full handover.
+    pub fn only_apps_changed(&self, next: &Plan) -> bool {
+        self.folder_base.is_some()
+            && self.folder_base == next.folder_base
+            && self.parts.len() == next.parts.len()
+            && self.parts.iter().zip(&next.parts).all(|(old, new)| {
+                old.name == new.name
+                    && old.role == new.role
+                    && (old.role == Role::App || old.file == new.file)
+            })
     }
 
     pub fn has(&self, role: Role) -> bool {

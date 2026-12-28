@@ -31,6 +31,7 @@ fn desktop(build: &str) -> Plan {
     service.ready = ReadyWhen::Bus("os.doma.Profile".into());
     Plan {
         build: PathBuf::from("/nix/store").join(build),
+        folder_base: None,
         parts: [
             service,
             part("app-proxy", Role::Proxy, &[]),
@@ -766,6 +767,46 @@ fn services_stop_last_and_the_compositor_after_its_clients() {
 }
 
 #[test]
+fn folder_app_edits_wait_for_the_next_open_and_can_go_back() {
+    let build = |name: &str| {
+        let mut plan = desktop(name);
+        plan.folder_base = Some("/nix/store/shared".into());
+        let mut app = part("calculator", Role::App, &["compositor"]);
+        app.file = plan.build.join("bin/doma-calculator");
+        plan.parts.push(Arc::new(app));
+        plan
+    };
+    let mut world = World::new(build("a"));
+    world.open("calculator");
+    let compositor = world.instance("compositor");
+    let app = world.instance("calculator");
+    let ticket = world.replace(build("b"));
+    assert!(world.done(ticket));
+    assert_eq!(world.instance("calculator"), app);
+    world.ends("calculator", Exit::Code(0));
+    world.open("calculator");
+    assert_eq!(world.build_of("calculator"), "b");
+    world.ends("calculator", Exit::Code(0));
+    world.replace(build("a"));
+    world.open("calculator");
+    assert_eq!(world.build_of("calculator"), "a");
+    for name in ["b", "a", "b", "a"] {
+        let ticket = world.replace(build(name));
+        assert!(world.done(ticket));
+        assert_eq!(world.build_of("profile-service"), name);
+    }
+    assert!(world.notices().is_empty());
+    assert_eq!(world.instance("compositor"), compositor);
+
+    let mut other = build("c");
+    other.folder_base = Some("/nix/store/new-libraries".into());
+    assert!(!build("a").only_apps_changed(&other));
+    let mut changed = build("d");
+    Arc::make_mut(&mut changed.parts[2]).file = "/new/compositor".into();
+    assert!(!build("a").only_apps_changed(&changed));
+}
+
+#[test]
 fn the_same_build_again_does_nothing() {
     let mut world = World::new(desktop("a"));
     world.log.clear();
@@ -1407,6 +1448,7 @@ fn signing_out_can_still_become_a_shutdown() {
 fn the_greeter_ends_its_session_by_ending() {
     let plan = Plan {
         build: "/nix/store/a".into(),
+        folder_base: None,
         parts: [
             part("compositor", Role::Compositor, &[]),
             part("greeter", Role::Greeter, &["compositor"]),

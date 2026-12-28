@@ -982,6 +982,25 @@ impl Machine {
             self.answer(ticket, Ok(Answer::Done));
             return Ok(());
         }
+        if self.plan.only_apps_changed(&to) {
+            // Keep open windows. start() takes the new program the next time
+            // an app opens, also when History has just put an older one back.
+            for (slot, part) in self.slots.iter_mut().zip(&to.parts) {
+                slot.part = part.clone();
+                // The profile service checks callers against its own build's bin directory.
+                // It gives up its place after the switch, so expect its exit even if it beats our signal.
+                if part.name == "profile-service" {
+                    slot.bounce = true;
+                    slot.failures = 0;
+                    slot.restarts += 1;
+                }
+            }
+            self.plan = to;
+            self.effects
+                .push(Effect::BuildChanged(self.plan.build.clone()));
+            self.answer(ticket, Ok(Answer::Done));
+            return Ok(());
+        }
         if self.careful && !(self.plan.has(Role::Proxy) && to.has(Role::Proxy)) {
             return Err(would_close_windows());
         }
