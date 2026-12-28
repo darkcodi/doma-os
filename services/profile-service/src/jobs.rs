@@ -46,6 +46,7 @@ struct Record {
     stop: Stop,
     /// Why it can't be cancelled, if it can't.
     keeps_going: Option<&'static str>,
+    makes_room: bool,
 }
 
 fn ended(state: JobState) -> bool {
@@ -199,6 +200,7 @@ pub struct Order {
     app: Option<String>,
     text: String,
     keeps_going: Option<&'static str>,
+    makes_room: bool,
     then: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -211,6 +213,7 @@ impl Order {
             app: None,
             text: text.into(),
             keeps_going: None,
+            makes_room: false,
             then: None,
         }
     }
@@ -230,6 +233,12 @@ impl Order {
     /// Cancelling is refused with this sentence.
     pub fn keeps_going(mut self, why: &'static str) -> Order {
         self.keeps_going = Some(why);
+        self
+    }
+
+    /// Nobody has asked for it, so nobody has to wait for it either. See [`Jobs::has_room`].
+    pub fn makes_room(mut self) -> Order {
+        self.makes_room = true;
         self
     }
 
@@ -289,6 +298,7 @@ impl Jobs {
                 due: false,
                 stop: stop.clone(),
                 keeps_going: order.keeps_going,
+                makes_room: order.makes_room,
             });
             list.tidy();
             id
@@ -341,6 +351,7 @@ impl Jobs {
                 due: false,
                 stop: Stop::default(),
                 keeps_going: None,
+                makes_room: false,
             });
             list.tidy();
             id
@@ -382,6 +393,22 @@ impl Jobs {
         list.jobs
             .iter()
             .any(|record| record.job.kind == kind && !ended(record.job.state))
+    }
+
+    /// Whether another job of this kind can start. One that nobody has asked for is stopped first, as soon as that is possible.
+    pub async fn has_room(&self, kind: &str) -> bool {
+        let in_the_way = {
+            let list = self.list();
+            let mut jobs = list.jobs.iter();
+            let found =
+                jobs.find(|one| one.job.kind == kind && one.makes_room && !ended(one.job.state));
+            found.map(|record| record.job.id.clone())
+        };
+        if let Some(id) = in_the_way {
+            self.until(|jobs| jobs.cancel(&id).is_ok()).await;
+            self.until(|jobs| !jobs.goes_on(&id)).await;
+        }
+        !self.is_running(kind)
     }
 
     /// Whether this job hasn't ended yet.
@@ -702,6 +729,27 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(20), both)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn what_nobody_has_asked_for_makes_room() {
+        let (jobs, _news) = jobs();
+        assert!(jobs.has_room("visit").await);
+        let halfway = Arc::new(Notify::new());
+        let goes_on = Arc::clone(&halfway);
+        let order = Order::new("visit", "").keeps_going("It is halfway there.");
+        let id = jobs.start(order.makes_room(), |job| async move {
+            goes_on.notified().await;
+            job.can_be_cancelled();
+            job.unless_cancelled(std::future::pending()).await
+        });
+        let both = async { tokio::join!(jobs.has_room("visit"), async { halfway.notify_one() }) };
+        let done = tokio::time::timeout(Duration::from_secs(20), both).await;
+        assert!(done.unwrap().0);
+        assert_eq!(jobs.get(&id).unwrap().state, JobState::Cancelled);
+        // What the owner has asked for stays.
+        let id = jobs.start(Order::new("visit", ""), |_| std::future::pending());
+        assert!(!jobs.has_room("visit").await && jobs.goes_on(&id));
     }
 
     #[tokio::test]

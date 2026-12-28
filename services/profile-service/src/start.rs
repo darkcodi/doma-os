@@ -505,11 +505,16 @@ async fn stay(service: &Arc<Service>) -> Result<()> {
     let Some((there, starts_elsewhere)) = service.apart(|service| look(service)).await? else {
         return Ok(());
     };
+    // Whatever the owner wants to do instead comes first.
+    let order = || Order::new("visit", format!("Going to \"{}\"", there.name)).makes_room();
     if starts_elsewhere {
-        let done = as_a_job(service, &there, |service, job, there| async move {
+        // But the helper has to hear of this start in any case.
+        let order = order().keeps_going(HALFWAY);
+        let done = as_a_job(service, &there, order, |service, job, there| async move {
             start_here_again(&service, &job, &there).await
         });
         match done.await {
+            Err(failure) if failure.is_cancelled() => return Ok(()),
             // The rest of it needs one.
             Err(failure) if is_for_want_of_a_network(&failure) => {
                 service.start.network.notified().await;
@@ -530,11 +535,12 @@ async fn stay(service: &Arc<Service>) -> Result<()> {
             if service.jobs.is_running("visit") {
                 continue;
             }
-            let done = as_a_job(service, &there, |service, job, there| async move {
+            let done = as_a_job(service, &there, order(), |service, job, there| async move {
                 let switched = visits::go(&service, &job, &there.id, Fits::WithItsFiles).await?;
                 Ok(Done::Built(switched))
             });
             match done.await {
+                Err(failure) if failure.is_cancelled() => return Ok(()),
                 Err(failure) if is_for_want_of_a_network(&failure) => {}
                 // Nothing repeats by itself, except once after each sign-in.
                 Err(failure) => return Err(failure),
@@ -558,6 +564,7 @@ enum Done {
 async fn as_a_job<Work>(
     service: &Arc<Service>,
     there: &There,
+    order: Order,
     work: impl FnOnce(Arc<Service>, Handle, There) -> Work + Send + 'static,
 ) -> Result<Done>
 where
@@ -565,7 +572,6 @@ where
 {
     let (worker, there) = (Arc::clone(service), there.clone());
     let (tell, told) = oneshot::channel();
-    let order = Order::new("visit", format!("Going to \"{}\"", there.name));
     service.jobs.start(order, |job| async move {
         let done = work(Arc::clone(&worker), job, there).await;
         worker.tell(News::Status);
@@ -707,7 +713,6 @@ async fn start_here_again(service: &Arc<Service>, job: &Handle, there: &There) -
     let running = running.ok_or_else(|| {
         Failure::not_found("The running version of the system isn't on the disk any more.")
     })?;
-    job.keeps_going(HALFWAY)?;
     // For the menu, what isn't committed is whatever starts by default, until it hears that this is a visit.
     if let Err(failure) = notes::tell(service).await {
         tracing::info!("The menu before the start isn't up to date: {failure}");

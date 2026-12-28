@@ -192,7 +192,7 @@ impl Interface {
     }
 
     async fn keep_version(&self) -> Result<String, Error> {
-        self.apart(|service| visits::keep_version(service)).await
+        Ok(visits::keep_version(&self.service).await?)
     }
 
     async fn build(&self) -> Result<String, Error> {

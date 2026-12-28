@@ -387,9 +387,7 @@ pub async fn visit(service: &Arc<Service>, caller: &Caller, version: &str) -> Re
     caller
         .confirm(&service.places, &wants, visit.differences)
         .await?;
-    if service.jobs.is_running("visit") {
-        return Err(busy());
-    }
+    has_room(service).await?;
     let text = format!("Going to \"{}\"", first_line(&visit.version.message));
     let (traveller, id) = (Arc::clone(service), visit.version.id);
     Ok(service
@@ -402,11 +400,16 @@ pub async fn visit(service: &Arc<Service>, caller: &Caller, version: &str) -> Re
         }))
 }
 
-fn busy() -> Failure {
-    Failure::new(
-        "busy",
-        "Doma is still going to another version. Wait until it is there.",
-    )
+/// Ends with an error while Doma goes where the owner has sent it. What it does by itself after a choice before the start makes
+/// room, because a window that was opened after that knows nothing about it.
+pub async fn has_room(service: &Service) -> Result<()> {
+    match service.jobs.has_room("visit").await {
+        true => Ok(()),
+        false => Err(Failure::new(
+            "busy",
+            "Doma is still going to another version. Wait until it is there.",
+        )),
+    }
 }
 
 pub fn first_line(message: &str) -> &str {
@@ -682,9 +685,7 @@ pub async fn end_visit(service: &Arc<Service>, caller: &Caller) -> Result<String
     }
     let wants = "return from an earlier version";
     caller.confirm(&service.places, wants, Vec::new()).await?;
-    if service.jobs.is_running("visit") {
-        return Err(busy());
-    }
+    has_room(service).await?;
     let traveller = Arc::clone(service);
     let order = Order::new("visit", "Returning").keeps_going(HALFWAY);
     Ok(service.jobs.start(order, |job| async move {
@@ -802,10 +803,12 @@ async fn back_to(service: &Arc<Service>, generation: u64, origin: &Origin) -> Re
 }
 
 /// Makes the visited version the current one, as a new version on top. Returns it.
-pub fn keep_version(service: &Service) -> Result<String> {
-    if service.jobs.is_running("visit") {
-        return Err(busy());
-    }
+pub async fn keep_version(service: &Arc<Service>) -> Result<String> {
+    has_room(service).await?;
+    service.apart(|service| keep(service)).await
+}
+
+fn keep(service: &Service) -> Result<String> {
     let writer = service.write()?;
     if let Now::Good(loaded) = service.now() {
         gather(&writer, &loaded)?;

@@ -164,6 +164,14 @@ impl Session {
         waits.await.unwrap();
     }
 
+    /// Waits until the helper was asked for so much.
+    async fn asks_for(&self, calls: usize) {
+        let asked = std::sync::Arc::clone(&self.helper.calls);
+        let is_it = move || asked.lock().unwrap().len() >= calls;
+        let waits = tokio::task::spawn_blocking(move || common::kill_when(is_it, 0));
+        waits.await.unwrap();
+    }
+
     /// Waits until nothing is left to do about this start.
     async fn is_told(&self) {
         self.says("arrival.json", |arrival| arrival["told"] == true)
@@ -589,6 +597,37 @@ async fn what_doesnt_travel_in_time_comes_after_the_sign_in() {
         session.helper.calls()[calls..],
         ["go to 1 next-boot", "prepare", "switch now"]
     );
+}
+
+/// A window that is opened after the sign-in knows nothing about that job, and offers Return.
+#[tokio::test]
+async fn nobody_waits_for_what_comes_after_the_sign_in() {
+    let mut session = Session::new().await;
+    session.change(&[set("system.keyboard", json!("de"))]).await;
+    session.activate().await;
+    session.commit("Keyboard").await;
+    let calls = session.helper.calls().len();
+    let _never = session.helper.holds();
+    session.starts(Some(1), Some(3)).await;
+    session.asks_for(calls + 2).await;
+    session.end_visit().await;
+    assert_eq!(
+        session.helper.calls()[calls..],
+        ["go to 1 next-boot", "prepare", "go to 3 now"]
+    );
+    assert!(session.computer.status().await.visiting.is_none());
+
+    // Whoever stays with that version also starts it from now on.
+    let calls = session.helper.calls().len();
+    session.starts(Some(1), Some(3)).await;
+    session.asks_for(calls + 2).await;
+    let profile = session.computer.proxy().await;
+    in_time(profile.keep_version()).await.unwrap();
+    assert_eq!(
+        session.helper.calls()[calls..],
+        ["go to 1 next-boot", "prepare"]
+    );
+    assert!(session.computer.status().await.visiting.is_none());
 }
 
 #[tokio::test]
