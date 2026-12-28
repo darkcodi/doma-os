@@ -15,6 +15,9 @@ const SERVICE: &str = "org.freedesktop.systemd1.Service";
 /// A start brings several signals, and one look is enough for them.
 const TOGETHER: Duration = Duration::from_millis(120);
 
+/// So many units are asked about at once, with three questions each. A message bus refuses more than 128 without an answer.
+const AT_ONCE: usize = 32;
+
 /// What systemd answers about a unit: its name, description, whether it could be read, two states, the one it follows, its place, and
 /// the job that works on it.
 pub(crate) type Listed = (
@@ -61,12 +64,23 @@ pub(crate) trait Manager {
     ) -> zbus::Result<()>;
 }
 
+/// systemd sends most of its signals only to those who have asked for them. Whoever has asked before is told so, and then all is well:
+/// the helper does several things over one connection, and systemd remembers it when it starts itself anew.
+pub(crate) async fn subscribe(manager: &ManagerProxy<'_>) -> zbus::Result<()> {
+    match manager.subscribe().await {
+        Err(zbus::Error::MethodError(name, ..)) if name.ends_with(".AlreadySubscribed") => Ok(()),
+        done => done,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// It doesn't run, and nothing is wrong.
     Off,
     Starting,
     Running,
+    /// It has ended, and systemd starts it again in a moment.
+    Restarting,
     Stopping,
     /// It did what it is for, and has ended.
     Done,
@@ -160,13 +174,34 @@ pub async fn follow(
     };
     let mut last = None;
     let mut is_first = true;
+    let mut is_lost = false;
     let mut changed = Changed {
         files: true,
         ..Changed::default()
     };
     loop {
+        // What comes while it is read is for the next time. It has to be taken from the bus now: with 64 signals that nobody takes, no
+        // answer gets through any more, and each version that is activated brings hundreds.
+        let mut next = Changed::default();
         let now = match is_there {
-            true => Some(reader.look(&changed, is_first).await?),
+            true => match {
+                let look = reader.look(&changed, is_first);
+                tokio::pin!(look);
+                loop {
+                    tokio::select! {
+                        looked = &mut look => break looked,
+                        Some(signal) = signals.next() => next.note(&signal?),
+                    }
+                }
+            } {
+                Ok(services) => Some(services),
+                // It starts itself anew in the middle of this, as an update makes it do, and says so in a moment.
+                Err(error) => {
+                    tracing::info!("systemd doesn't answer: {error}");
+                    is_lost = true;
+                    None
+                }
+            },
             false => None,
         };
         if is_first || now != last {
@@ -176,7 +211,7 @@ pub async fn follow(
                 return Ok(());
             }
         }
-        changed = Changed::default();
+        changed = next;
         while changed.is_nothing() {
             tokio::select! {
                 Some(owner) = owners.next() => {
@@ -196,6 +231,10 @@ pub async fn follow(
                 () = &mut end => break,
                 Some(signal) = signals.next() => changed.note(&signal?),
             }
+        }
+        if std::mem::take(&mut is_lost) {
+            changed.files = true;
+            is_first = true;
         }
     }
 }
@@ -246,7 +285,7 @@ impl Changed {
 impl Reader {
     async fn look(&mut self, changed: &Changed, is_new: bool) -> zbus::Result<Vec<Service>> {
         if is_new {
-            self.manager.subscribe().await?;
+            subscribe(&self.manager).await?;
         }
         if changed.files {
             self.known.clear();
@@ -308,43 +347,48 @@ impl Reader {
             self.known.insert(place, (unit.to_owned(), facts));
         }
         let bus = &self.bus;
-        let answers = join_all(ask.iter().map(|place| async move {
-            let all = |interface: &'static str| async move {
-                let answer = bus.call_method(
-                    Some(NAME),
-                    place,
-                    Some("org.freedesktop.DBus.Properties"),
-                    "GetAll",
-                    &interface,
-                );
-                answer
-                    .await
-                    .ok()?
-                    .body()
-                    .deserialize::<HashMap<String, OwnedVariant>>()
-                    .ok()
-            };
-            // The whole of the second one would let systemd read files of the kernel for each service.
-            let one = |name: &'static str| async move {
-                let question = (SERVICE, name);
-                let answer = bus.call_method(
-                    Some(NAME),
-                    place,
-                    Some("org.freedesktop.DBus.Properties"),
-                    "Get",
-                    &question,
-                );
-                let value = answer
-                    .await
-                    .ok()?
-                    .body()
-                    .deserialize::<OwnedVariant>()
-                    .ok()?;
-                String::try_from(value).ok()
-            };
-            futures_util::future::join3(all(UNIT), one("Type"), one("ControlGroup")).await
-        }))
-        .await;
+        let mut answers = Vec::with_capacity(ask.len());
+        for some in ask.chunks(AT_ONCE) {
+            answers.extend(
+                join_all(some.iter().map(|place| async move {
+                    let all = |interface: &'static str| async move {
+                        let answer = bus.call_method(
+                            Some(NAME),
+                            place,
+                            Some("org.freedesktop.DBus.Properties"),
+                            "GetAll",
+                            &interface,
+                        );
+                        answer
+                            .await
+                            .ok()?
+                            .body()
+                            .deserialize::<HashMap<String, OwnedVariant>>()
+                            .ok()
+                    };
+                    // The whole of the second one would let systemd read files of the kernel for each service.
+                    let one = |name: &'static str| async move {
+                        let question = (SERVICE, name);
+                        let answer = bus.call_method(
+                            Some(NAME),
+                            place,
+                            Some("org.freedesktop.DBus.Properties"),
+                            "Get",
+                            &question,
+                        );
+                        let value = answer
+                            .await
+                            .ok()?
+                            .body()
+                            .deserialize::<OwnedVariant>()
+                            .ok()?;
+                        String::try_from(value).ok()
+                    };
+                    futures_util::future::join3(all(UNIT), one("Type"), one("ControlGroup")).await
+                }))
+                .await,
+            );
+        }
         for (place, (unit, kind, group)) in ask.iter().zip(answers) {
             // It has gone since then.
             let (Some(unit), Some((_, facts))) = (unit, self.known.get_mut(place)) else {
@@ -413,7 +457,8 @@ impl Reader {
         let state = match (facts.active.as_str(), facts.sub.as_str()) {
             ("active", "exited") => State::Done,
             ("active" | "reloading" | "refreshing", _) => State::Running,
-            ("activating", "auto-restart") | ("failed", _) => State::Failed,
+            ("activating", sub) if sub.starts_with("auto-restart") => State::Restarting,
+            ("failed", _) => State::Failed,
             ("activating", _) => State::Starting,
             ("deactivating", _) => State::Stopping,
             _ => State::Off,

@@ -115,6 +115,49 @@ async fn it_follows_what_starts_ends_comes_and_goes() {
 }
 
 #[tokio::test]
+async fn one_that_crashes_again_and_again_can_be_stopped_and_one_that_is_stuck_takes_its_time() {
+    let crashes = Unit {
+        again: true,
+        ..runs("Crashes")
+    };
+    let stuck = Unit {
+        stuck: true,
+        ..runs("Stuck")
+    };
+    let mut stage = stage(vec![("crashes", crashes), ("stuck", stuck)]).await;
+    let is = |unit: &'static str, state: State| {
+        move |list: &[Service]| find(list, unit).is_some_and(|one| one.state == state)
+    };
+    stage
+        .until("it crashes", is("crashes", State::Restarting))
+        .await;
+    // The helper does several things over one connection.
+    let bus = stage.bus.connect().await.unwrap();
+    act(&bus, "crashes", Act::Restart).await.unwrap();
+    act(&bus, "crashes", Act::Stop).await.unwrap();
+    stage
+        .until("it has stopped", is("crashes", State::Off))
+        .await;
+
+    let own = bus.clone();
+    let stops = tokio::spawn(async move { act(&own, "stuck", Act::Stop).await });
+    stage.until("it stops", is("stuck", State::Stopping)).await;
+    assert!(!stops.is_finished());
+    stage.fake.give_up("stuck").await.unwrap();
+    stops.await.unwrap().unwrap();
+    stage.until("it has stopped", is("stuck", State::Off)).await;
+
+    // An update of the system lets systemd start itself anew. The list goes on.
+    stage.fake.start_anew().await.unwrap();
+    stage.fake.set("later", runs("Came later")).await.unwrap();
+    stage.until("it goes on", is("later", State::Running)).await;
+    stage.fake.remove("later").await.unwrap();
+    stage
+        .until("it follows", |list| find(list, "later").is_none())
+        .await;
+}
+
+#[tokio::test]
 async fn a_hundred_services_and_words_that_lie() {
     let names: Vec<String> = (0..100).map(|number| format!("many-{number:03}")).collect();
     let mut units: Vec<(&str, Unit)> = names
@@ -128,11 +171,25 @@ async fn a_hundred_services_and_words_that_lie() {
     let list = stage.until("the first list", |_| true).await;
     assert_eq!(list.len(), 102);
     assert!(list.is_sorted_by_key(|service| service.unit.clone()));
+    // Every one of them has got its answer.
+    assert!(
+        list.iter()
+            .all(|service| service.starts == Starts::ByItself && service.since.is_some())
+    );
     assert_eq!(
         find(&list, "liar").unwrap().about,
         "Part of Doma don't stop it"
     );
     assert!(find(&list, "talker").unwrap().about.chars().count() < 170);
+
+    // Each version that is activated lets systemd say something about all of them, also while they are being read.
+    for _ in 0..20 {
+        stage.fake.reload().await.unwrap();
+    }
+    stage.fake.set("later", runs("Came later")).await.unwrap();
+    stage
+        .until("it goes on", |list| find(list, "later").is_some())
+        .await;
 }
 
 #[tokio::test]

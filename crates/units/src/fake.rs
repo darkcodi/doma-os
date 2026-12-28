@@ -24,6 +24,11 @@ pub struct Unit {
     pub group: String,
     /// It ends as soon as it starts.
     pub breaks: bool,
+    /// It ends, and systemd starts it again and again.
+    pub again: bool,
+    /// It doesn't want to stop. [`FakeSystemd::give_up`] ends that.
+    pub stuck: bool,
+    pub stopping: bool,
 }
 
 /// One that runs and starts by itself.
@@ -39,6 +44,9 @@ pub fn runs(about: &str) -> Unit {
         since: MORNING,
         group: String::new(),
         breaks: false,
+        again: false,
+        stuck: false,
+        stopping: false,
     }
 }
 
@@ -59,6 +67,8 @@ struct World {
     jobs: u32,
     /// What was asked for: `stop docker`.
     asked: Vec<String>,
+    /// Who gets its signals, by their names on the bus.
+    subscribed: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -129,6 +139,45 @@ impl FakeSystemd {
         Manager::unit_removed(&emitter, format!("{name}.service"), place(name)).await
     }
 
+    /// systemd has waited long enough for one that is stuck, and ends it.
+    pub async fn give_up(&self, name: &str) -> zbus::Result<()> {
+        let id = {
+            let mut world = self.world();
+            if let Some(unit) = world.units.get_mut(name) {
+                (unit.stuck, unit.stopping, unit.active) = (false, false, false);
+            }
+            world.jobs
+        };
+        self.finish(name, id, "done").await
+    }
+
+    /// It reads its files again, as after every switch: it forgets all of its units, finds them again, and says so for each of them.
+    pub async fn reload(&self) -> zbus::Result<()> {
+        let names: Vec<String> = self.world().units.keys().cloned().collect();
+        let emitter = SignalEmitter::new(&self.bus, PLACE)?;
+        Manager::reloading(&emitter, true).await?;
+        for name in &names {
+            Manager::unit_removed(&emitter, format!("{name}.service"), place(name)).await?;
+        }
+        for name in &names {
+            Manager::unit_new(&emitter, format!("{name}.service"), place(name)).await?;
+        }
+        Manager::reloading(&emitter, false).await
+    }
+
+    /// It starts itself anew, as after an update, and still knows who gets its signals.
+    pub async fn start_anew(&self) -> zbus::Result<()> {
+        self.bus.release_name("org.freedesktop.systemd1").await?;
+        self.bus.request_name("org.freedesktop.systemd1").await
+    }
+
+    async fn finish(&self, name: &str, id: u32, result: &str) -> zbus::Result<()> {
+        self.tell(name).await?;
+        let job = OwnedObjectPath::try_from(format!("{PLACE}/job/{id}"))?;
+        let emitter = SignalEmitter::new(&self.bus, PLACE)?;
+        Manager::job_removed(&emitter, id, job, format!("{name}.service"), result.into()).await
+    }
+
     pub fn unit(&self, name: &str) -> Option<Unit> {
         self.world().units.get(name).cloned()
     }
@@ -185,33 +234,32 @@ impl FakeSystemd {
                     "Unit {name}.service not found."
                 )));
             };
-            let breaks = unit.breaks && act != "stop";
-            unit.active = act != "stop" && !breaks;
-            unit.failed = breaks;
-            unit.since = now();
-            unit.group = if unit.active {
-                format!("/system.slice/{name}.service")
+            if unit.stuck && act != "start" {
+                unit.stopping = true;
+                (id, None)
             } else {
-                String::new()
-            };
-            (id, if breaks { "failed" } else { "done" })
+                let breaks = unit.breaks && act != "stop";
+                unit.again = false;
+                unit.active = act != "stop" && !breaks;
+                unit.failed = breaks;
+                unit.since = now();
+                unit.group = if unit.active {
+                    format!("/system.slice/{name}.service")
+                } else {
+                    String::new()
+                };
+                (id, Some(if breaks { "failed" } else { "done" }))
+            }
         };
         let job = OwnedObjectPath::try_from(format!("{PLACE}/job/{id}"))
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        let (fake, told) = (self.clone(), job.clone());
+        let fake = self.clone();
         // As the real one: the answer comes first, and then what came of it.
         tokio::spawn(async move {
-            let _ = fake.tell(&name).await;
-            if let Ok(emitter) = SignalEmitter::new(&fake.bus, PLACE) {
-                let _ = Manager::job_removed(
-                    &emitter,
-                    id,
-                    told,
-                    format!("{name}.service"),
-                    result.into(),
-                )
-                .await;
-            }
+            let _ = match result {
+                Some(result) => fake.finish(&name, id, result).await,
+                None => fake.tell(&name).await,
+            };
         });
         Ok(job)
     }
@@ -225,6 +273,8 @@ fn now() -> u64 {
 fn states(unit: Option<&Unit>) -> (&'static str, &'static str) {
     match unit {
         Some(unit) if unit.failed => ("failed", "failed"),
+        Some(unit) if unit.stopping => ("deactivating", "stop-sigterm"),
+        Some(unit) if unit.again => ("activating", "auto-restart"),
         Some(unit) if unit.active && unit.kind == "oneshot" => ("active", "exited"),
         Some(unit) if unit.active => ("active", "running"),
         _ => ("inactive", "dead"),
@@ -244,11 +294,29 @@ fn place(name: &str) -> OwnedObjectPath {
     OwnedObjectPath::try_from(path).expect("only letters, digits and underscores")
 }
 
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "org.freedesktop.systemd1")]
+enum Odd {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    AlreadySubscribed(String),
+}
+
 struct Manager(FakeSystemd);
 
 #[zbus::interface(name = "org.freedesktop.systemd1.Manager")]
 impl Manager {
-    fn subscribe(&self) {}
+    fn subscribe(&self, #[zbus(header)] header: zbus::message::Header<'_>) -> Result<(), Odd> {
+        let who = header.sender().map(ToString::to_string).unwrap_or_default();
+        let mut world = self.0.world();
+        if world.subscribed.contains(&who) {
+            return Err(Odd::AlreadySubscribed(
+                "Client is already subscribed.".into(),
+            ));
+        }
+        world.subscribed.push(who);
+        Ok(())
+    }
 
     fn list_units_by_patterns(&self, _states: Vec<String>, _patterns: Vec<String>) -> Vec<Listed> {
         let names: Vec<String> = self.0.world().units.keys().cloned().collect();
@@ -281,6 +349,9 @@ impl Manager {
     async fn restart_unit(&self, name: String, _mode: String) -> fdo::Result<OwnedObjectPath> {
         self.0.job(&name, "restart").await
     }
+
+    #[zbus(signal)]
+    async fn reloading(emitter: &SignalEmitter<'_>, active: bool) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn unit_new(

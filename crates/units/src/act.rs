@@ -75,7 +75,7 @@ pub async fn act(bus: &Connection, unit: &str, act: Act) -> Result<(), Refusal> 
     let work = async {
         let manager = ManagerProxy::new(bus).await?;
         // It tells the results of jobs only to those who want to hear them.
-        manager.subscribe().await?;
+        crate::systemd::subscribe(&manager).await?;
         let mut done = manager.receive_job_removed().await?;
         let name = format!("{unit}.service");
         let listed: Vec<Listed> = manager.list_units_by_names(&[&name]).await?;
