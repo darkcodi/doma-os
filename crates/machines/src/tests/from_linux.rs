@@ -72,7 +72,7 @@ pub fn test() {
     machine().start();
     asked_for_passphrase();
     open_the_disk(OF_THE_DISK);
-    sign_in();
+    first_sign_in();
     photo("08-signed-in");
     let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
     assert!(kinds.contains("crypto_LUKS"), "{kinds}");

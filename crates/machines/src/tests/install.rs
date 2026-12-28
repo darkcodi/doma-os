@@ -95,7 +95,7 @@ pub fn test() {
     asked_for_passphrase();
     machine().screenshot("08-passphrase");
     open_the_disk(OF_THE_DISK);
-    sign_in();
+    first_sign_in();
     wallpaper_is_there();
     photo("09-signed-in");
 
