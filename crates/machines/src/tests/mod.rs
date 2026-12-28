@@ -19,6 +19,7 @@
 
 mod bad_update;
 mod boot_menu;
+mod drivers;
 mod events;
 mod firefox;
 mod first;
@@ -62,6 +63,7 @@ macro_rules! tests {
 pub const ALL: &[(&str, fn())] = tests! {
     bad_update
     boot_menu
+    drivers
     events
     firefox
     first

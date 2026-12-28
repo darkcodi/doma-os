@@ -12,6 +12,8 @@
   computer ? "vm",
   # Those that are installed in the version it starts with.
   installedApps ? [ ],
+  # What else is different in the profile, such as a service.
+  settings ? { },
   # The commit that the profile says its nixpkgs is from. The content stays the one of this repository.
   revision ? null,
   # Only for the version it starts with.
@@ -40,10 +42,10 @@ let
         name = "1.0";
       };
 
-  setup = lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
+  setup = lib.recursiveUpdate (lib.recursiveUpdate (lib.importJSON ../../checks/setup.json) {
     name = "Installed";
     software.apps = installedApps;
-  };
+  }) settings;
   hardware = {
     platform = pkgs.stdenv.hostPlatform.system;
     firmware = false;
