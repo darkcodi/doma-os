@@ -123,14 +123,6 @@ The other Linux loads the whole image into memory, closes all programs and hands
 
 The installer is a wizard: one question on each page, with **Back**, **Next** and **Cancel**. It starts from the profile on the drive. It can also start from your own profile repository: connect to a network, add the new computer's SSH key to your Git host and choose a revision. Your secrets are in there too, encrypted.
 
-### The keyboard
-
-The second page asks for the keyboard, before the first password is typed. It has a search, a picture of the keys and a field to try them. The choice counts at once on the live desktop. It goes into the new profile, so the unlock screen and the sign-in have it, too.
-
-- **While you look for a layout, nothing changes.** It counts as soon as you go on, click into the list or try the keys. Otherwise the search itself would be typed with other letters halfway.
-- **Your repository can have another one.** It is in use as soon as the version is read. A line says so and leads back to this page, which shows where the layout is from. If you take another one instead, it comes first, and the other layouts of the profile stay.
-- **A layout without Latin letters,** such as Greek, can't type a login name and hardly any passphrase. So English (US), or one of yours with Latin letters, comes before it, and `Super+Space` changes over.
-
 With your own repository, this computer [takes the place](PROFILES.md#one-setup-for-one-computer) of the one in it, and the installer says which one that is. It gets the name, the apps and the settings, also after a reinstall. If the repository holds several computers from before, it asks whose place this one takes.
 
 1. Check that the hardware is supported.
@@ -149,9 +141,17 @@ The profile stays editable, so later updates work as they do on any other Doma m
 
 If you installed from your profile repository, your secrets are there but still locked. [Your recovery key](SECURITY.md#secrets) opens them, during the installation or later in Control Panel, under Users and Passwords. Until then, Doma works without them.
 
+### The keyboard
+
+The second page asks for the keyboard, before the first password is typed. It has a search, a picture of the keys and a field to try them. The choice counts at once on the live desktop. It goes into the new profile, so the unlock screen and the sign-in have it, too.
+
+- **While you look for a layout, nothing changes.** It counts as soon as you go on, click into the list or try the keys. Otherwise the search itself would be typed with other letters halfway.
+- **Your repository can have another one.** It is in use as soon as the version is read. A line says so and leads back to this page, which shows where the layout is from. If you take another one instead, it comes first, and the other layouts of the profile stay.
+- **A layout without Latin letters,** such as Greek, can't type a login name and hardly any passphrase. So English (US), or one of yours with Latin letters, comes before it, and `Super+Space` changes over.
+
 ## Building the images
 
-The [NixOS ISO builder](https://nix.dev/tutorials/nixos/building-bootable-iso-image.html) makes both images. [`isoImage.storeContents`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/installer/cd-dvd/iso-image.nix) adds the target system, separate from the live environment.
+The [NixOS ISO builder](https://nix.dev/tutorials/nixos/building-bootable-iso-image.html) makes the images. [`isoImage.storeContents`](https://github.com/NixOS/nixpkgs/blob/master/nixos/modules/installer/cd-dvd/iso-image.nix) adds the target system, separate from the live environment.
 
 The fully offline image that the source makes, with Firefox, has 1.9 GB. That fits into a single file of a GitHub release, which has to be under 2 GiB. About a fifth of it is firmware. Some things are left out on purpose:
 

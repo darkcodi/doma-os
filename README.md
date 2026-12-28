@@ -12,7 +12,7 @@ Install an app, arrange your displays or choose which folders survive a restart.
 
 ![The Doma desktop. In Explorer, the Scratch folder is now kept after a restart. In front of it, Your changes lists Blender, its shortcut and the folder, ready to be committed as "Set up my animation studio"](docs/images/desktop.png)
 
-*Doma OS is being built. [Version 0.2.3](https://github.com/darkcodi/doma-os/releases/tag/v0.2.3) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) opens in any browser.*
+*Doma OS is being built. [Version 0.2.3](https://github.com/darkcodi/doma-os/releases/tag/v0.2.3) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) shows more pictures.*
 
 ## A desktop you can get back
 

@@ -617,7 +617,7 @@ History shows how your desktop got here. Every commit is a version. It shows its
 │   Today    Set up my animation...    desktop   You are here    │
 │   Today    Warmer night light        desktop   Right away      │
 │ > Monday   Firefox and printing      desktop   Right away      │
-│   Monday   System update             thinkpad  Needs a restart │
+│   Monday   System update             desktop   Needs a restart │
 ├────────────────────────────────────────────────────────────────┤
 │ Firefox and printing                                           │
 │ Going there removes Blender and its shortcut.                  │
@@ -987,8 +987,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
 | Restart | What is new, temporary and will be erased, but [nothing that apps make again](PROFILES.md#what-is-kept-without-an-entry). **Keep after restart** and **Don't warn again** are right there | Nothing restarts |
 | Go to another version | What would change, and whether it needs a restart | You stay where you are |
-| Get changes from your repository | What would change on this one | Nothing changes |
-| Let a new computer read your secrets | Its name, and a short code to compare on both screens | It can't read them |
+| Get changes from your repository | What would change here | Nothing changes |
 | Get your setup back | Where it comes from and what is in it, with what could do harm first | Nothing changes |
 | Install Doma | The destination disk and the partition plan | No disk is touched |
 

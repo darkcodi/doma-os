@@ -43,7 +43,7 @@ flowchart TB
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
-| Start words | Root | Says below the logo what the start waits for, if that takes long |
+| Start words | Root | Says while the computer starts what everything waits for, if that takes long |
 | Login service, which is [greetd](https://sr.ht/~kennylevinsen/greetd/) | Root | Checks a sign-in from the greeter and starts your session |
 
 Five pieces run as root. Each has one job and no window of its own.
@@ -514,25 +514,15 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, printers, print, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
+apps/           one crate each, from Explorer to Try Doma
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
-crates/
-  profile/      read, check and edit profiles
-  snapshot/     turn a source into a snapshot
-  toolkit/      controls, layout and the look, shared by every app
-  platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
-  switches/     the kernel's switches for radios
-  printing/     what Doma asks CUPS, in IPP over its socket, and which printer needs which driver
-  pages/        a text or a picture on pages, drawn and as a PDF
-  units/        what systemd runs, in plain words
-  screens/      virtual screens, control tree and replays
-  tunes/        the sounds, worked out from numbers while Doma is built
-design/         the approved design, as a picture that clicks
+crates/         libraries, such as profile, toolkit and platform
+design/         the approved design, with pictures of Doma
 docs/
 nix/            NixOS and Home Manager modules, images, VM tests
 profiles/       example profiles, such as amber
-services/       profile service, session manager, app proxy, login service, activation and folder helpers, radio keeper
+services/       what runs without a window, such as the profile service and the helpers
 tests/          cases and fixtures
-AGENTS.md       which commands and tests belong to which component
+AGENTS.md       every folder with what it does, and its commands and tests
 ```

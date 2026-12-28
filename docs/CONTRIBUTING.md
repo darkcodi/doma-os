@@ -6,7 +6,7 @@
 
 - **Question a decision.** [Decisions](DECISIONS.md) gives the reasons. Yours count most if you have run into the problem yourself.
 - **Check what these docs filled in.** Nobody has reviewed [these details](DECISIONS.md#filled-in-by-these-docs) yet.
-- **Break the plan.** Find a way to lose a file, leak a secret or run code just by opening a link. [Security](SECURITY.md) and [Architecture](ARCHITECTURE.md#when-something-fails) say what should stop you.
+- **Break the plan.** Find a way to lose a file, leak a secret or run code just by reading a repository. [Security](SECURITY.md) and [Architecture](ARCHITECTURE.md#when-something-fails) say what should stop you.
 
 ## What doesn't fit
 

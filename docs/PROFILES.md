@@ -55,7 +55,7 @@ flake.lock                      exact versions of every input, including the Dom
 assets/                         the wallpaper and other files the profile needs
 home/                           files you included from your home folder
 secrets/                        encrypted files and passwords
-hosts/thinkpad/doma.toml        only in some setups: [what belongs to one computer](#one-setup-for-one-computer)
+hosts/thinkpad/doma.toml        only in some setups, see "One setup for one computer"
 hosts/thinkpad/hardware.toml    its disks, displays and drivers
 hosts/thinkpad/...              its own assets/, home/ and secrets/, if it has any
 ```
