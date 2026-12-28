@@ -342,6 +342,8 @@ fn click_in_page(height: usize, (x, y): (usize, usize)) {
     let side = |name: &str| window["bounds"][name].as_f64().unwrap_or_default();
     point((side("x") + x as f64, side("y") + (height + y) as f64));
     button("left");
+    // The pointer would cover what it has clicked.
+    point((side("x") + 2.0, side("y") + side("height") / 2.0));
 }
 
 fn wait_for_no_doma(height: usize) {
