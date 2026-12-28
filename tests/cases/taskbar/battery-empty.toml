@@ -94,8 +94,31 @@ command = [
   '''echo '{"percent": 5, "plugged-in": true}' > ~/.local/state/doma/laptop''',
 ]
 
-[[expect]]
+[[step]]
 do = "wait"
 target = { id = "battery.stay-on" }
 until = { gone = true }
+timeout-ms = 20000
+
+# After the plug, the first warning comes again. A click on it leads to where all of this is set.
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 10, "minutes": 25}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.2", id = "notifications.item.2", name = "The battery is low: 10%" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "notifications.2", id = "notifications.item.2" }
+
+[[expect]]
+do = "wait"
+target = { window = "settings", id = "settings.power.scheme" }
 timeout-ms = 20000
