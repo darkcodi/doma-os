@@ -6,6 +6,7 @@ use doma_bus::{Error, types};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -90,6 +91,8 @@ fn pid(answer: Answer) -> u32 {
 pub struct Session {
     pub view: Arc<Mutex<View>>,
     pub requests: mpsc::UnboundedSender<Asked>,
+    /// Somebody wants to see the screen saver, and waits here for what the compositor says to that.
+    pub previews: mpsc::UnboundedSender<oneshot::Sender<Result<(), String>>>,
     /// Where builds may be. `None`: anywhere.
     pub store: Option<PathBuf>,
 }
@@ -140,6 +143,9 @@ pub fn parse_how(how: &str) -> Option<(How, bool)> {
     };
     Some((how, anyway))
 }
+
+/// How long the picture of the screen saver may take to cover the displays.
+const PREVIEW_WITHIN: Duration = Duration::from_secs(2);
 
 /// What this version has a name for and can't do yet.
 fn not_here(what: &str) -> Error {
@@ -213,7 +219,16 @@ impl Session {
     }
 
     async fn preview_screen_saver(&self) -> Result<(), Error> {
-        Err(not_here("The preview"))
+        let (tell, answer) = oneshot::channel();
+        // A compositor from before the preview doesn't answer at all.
+        let answer = match self.previews.send(tell) {
+            Ok(()) => tokio::time::timeout(PREVIEW_WITHIN, answer).await,
+            Err(_) => return Err(Error::Unavailable("The session has ended.".into())),
+        };
+        match answer {
+            Ok(Ok(answer)) => answer.map_err(Error::Unavailable),
+            _ => Err(not_here("The preview")),
+        }
     }
 
     /// The JSON of a `types::PowerNow`.

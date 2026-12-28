@@ -367,6 +367,8 @@ async fn nothing_is_locked_without_a_lock_screen() {
     let session = stage.session().await;
     let e = session.lock().await.unwrap_err().to_string();
     assert!(e.contains("no lock screen"), "{e}");
+    let e = session.preview_screen_saver().await.unwrap_err();
+    assert!(e.to_string().contains("Nothing here can show"), "{e}");
     assert!(!session.locked().await.unwrap());
 }
 
@@ -1738,6 +1740,31 @@ async fn without_a_password_sleeping_locks_nothing() {
     stage.setup(setup(json!(10)));
     stage.sign_in("a").await;
     told(&mut stage, json!({"type": "away"})).await;
+}
+
+/// **Preview** in Display Properties. It locks nothing.
+#[tokio::test]
+async fn the_screen_saver_can_be_looked_at() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    stage.sign_in("a").await;
+    stage.started("taskbar").await;
+    let session = stage.session().await;
+    session.preview_screen_saver().await.unwrap();
+    stage.wait("compositor", "preview").await;
+    assert!(!session.locked().await.unwrap());
+
+    let mut stage = Stage::new().await;
+    let older = LATE.iter().map(|part| match *part {
+        "compositor" => "compositor=know-no-preview",
+        other => other,
+    });
+    stage.build("a", &older.collect::<Vec<_>>());
+    stage.sign_in("a").await;
+    stage.started("taskbar").await;
+    let session = stage.session().await;
+    let e = session.preview_screen_saver().await.unwrap_err();
+    assert!(e.to_string().contains("isn't supported here"), "{e}");
 }
 
 /// Nobody has a password yet, for example while Doma is being installed.

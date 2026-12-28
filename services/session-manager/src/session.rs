@@ -232,6 +232,8 @@ struct Session {
     waiting: HashMap<Ticket, Waiting>,
     next_ticket: Ticket,
     tokens: HashMap<u64, oneshot::Sender<String>>,
+    /// Who waits for the picture of the screen saver.
+    previews: HashMap<u64, oneshot::Sender<Result<(), String>>>,
     next_request: u64,
     setup: Setup,
     /// What [`night::follow`] goes by, and what it said last.
@@ -400,6 +402,7 @@ async fn session(
     saved.follow_names(machine.next_build().unwrap_or(machine.plan()).names());
 
     let (requests, mut asked) = mpsc::unbounded_channel::<Asked>();
+    let (previews, mut previewed) = mpsc::unbounded_channel();
     let (news, mut heard) = mpsc::unbounded_channel::<News>();
     let view = Arc::new(Mutex::new(View {
         build: machine.plan().build.clone(),
@@ -410,6 +413,7 @@ async fn session(
     let service = bus::Session {
         view: view.clone(),
         requests,
+        previews,
         store: options.store.clone(),
     };
     let address = private_bus.as_ref().map(|bus| bus.address.as_str());
@@ -565,6 +569,7 @@ async fn session(
         waiting: HashMap::new(),
         next_ticket: before.next_ticket.max(1),
         tokens: HashMap::new(),
+        previews: HashMap::new(),
         next_request: 1,
         setup,
         night_light,
@@ -618,6 +623,7 @@ async fn session(
             Some(Asked { request, caller, answer }) = asked.recv() => {
                 session.ask(request, Waiting::Caller(caller, answer));
             }
+            Some(tell) = previewed.recv() => session.preview(tell),
             () = endings.next() => session.queue.push_back(Event::EndNow),
             () = alarm => session.queue.push_back(Event::Tick),
         }
@@ -1678,6 +1684,7 @@ impl Session {
                 });
             }
             self.tokens.clear();
+            self.previews.clear();
         }
         self.queue.push_back(Event::Exited { instance, exit });
     }
@@ -1752,6 +1759,10 @@ impl Session {
                 message,
                 ..
             }) => {
+                if let Some(waiting) = self.previews.remove(&request) {
+                    let why = message.clone().unwrap_or_default();
+                    let _ = waiting.send(if ok { Ok(()) } else { Err(why) });
+                }
                 if !ok {
                     let why = message.unwrap_or_default();
                     tracing::warn!("the compositor refused something: {why}");
@@ -1860,6 +1871,19 @@ impl Session {
     fn locks_with_sleep(&self) -> bool {
         let off_on_battery = !self.has_battery || self.setup.away_on_battery.never_password;
         !(self.setup.away.never_password && off_on_battery)
+    }
+
+    /// Shows the picture of the lock screen at once. It takes away what is on the displays and nothing else: the first touch brings
+    /// that back, without a password.
+    fn preview(&mut self, tell: oneshot::Sender<Result<(), String>>) {
+        let Some((_, link)) = self.link.as_ref().filter(|_| self.machine.can_lock()) else {
+            let _ = tell.send(Err("Nothing here can show the screen saver.".into()));
+            return;
+        };
+        let request = self.next_request;
+        self.next_request += 1;
+        self.previews.insert(request, tell);
+        link.send(&ToCompositor::Preview { request });
     }
 
     fn send_awake(&self) {

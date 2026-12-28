@@ -10,6 +10,7 @@
 //! | `old` | An app proxy that can't make room for another one |
 //! | `no-x11` | A compositor without a display for older apps |
 //! | `die-covering` | A compositor that dies right after it wrote that it covers |
+//! | `know-no-preview` | A compositor from before the preview of the screen saver, which doesn't answer |
 //! | `give-up`, `panic` | A session manager that says it can take over, and then can't |
 //! | `break-socket` | A compositor that shuts down and removes the socket it was lent |
 
@@ -194,6 +195,11 @@ async fn play(open: Vec<RawFd>) -> i32 {
                                 }
                                 if kind == "lock" && does == "die-covering" {
                                     std::process::abort();
+                                }
+                                // One from before the preview says nothing at all.
+                                if kind == "preview" && does != "know-no-preview" {
+                                    let done = json!({"type": "done", "request": line["request"], "ok": true});
+                                    let _ = write.write_all(format!("{done}\n").as_bytes()).await;
                                 }
                                 if kind == "token" {
                                     let token = json!({"type": "done", "request": line["request"], "ok": true,
