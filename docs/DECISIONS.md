@@ -134,6 +134,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Decision | More |
 | --- | --- |
 | Doma is built on the current stable NixOS release, 26.11 today, with inputs pinned in `flake.lock` | [Architecture](ARCHITECTURE.md#what-nixos-does) |
+| **Version 0.3.0 brings apps without a build and apps that ask,** M11 and M13 together. The owner decided it on 28 December 2026 | [Roadmap](ROADMAP.md#m13-apps-that-ask) |
 | **Changes leave the build step by step:** first apps, then services, then the settings that are built into the system. NixOS stays meanwhile, and only after that Doma decides whether it still needs it. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md) |
 | **Packages come from nixpkgs, also if Doma leaves NixOS one day.** Doma never builds and patches all of them itself. The owner said so on 27 December 2026 | [Fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos) |
 | Doma gets an app layer of its own and doesn't use Nami or NamiOS. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md#what-else-was-considered) |

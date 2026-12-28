@@ -265,7 +265,7 @@ Proof outside of virtual machines and stand-ins:
 
 ### M13: Apps that ask
 
-**Goal:** an app reads your files only after you allowed it. [App isolation](APP_ISOLATION.md) describes how. The sources and the order are settled, and the way it works is [proposed](DECISIONS.md#filled-in-by-these-docs).
+**Goal:** an app reads your files only after you allowed it. This is a part of version 0.3.0, together with [M11](#m11-apps-without-a-build). [App isolation](APP_ISOLATION.md) describes how. The sources and the order are settled, and the way it works is [proposed](DECISIONS.md#filled-in-by-these-docs).
 
 1. A prototype of the question at the first touch, with a browser, GIMP and a game.
 2. The windows. The owner has [chosen them](APP_ISOLATION.md#the-windows) already.
