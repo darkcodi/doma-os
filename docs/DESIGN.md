@@ -331,6 +331,8 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 
 The tab **Screen saver** is the one of Windows 2000, with a small monitor that shows the choice, **Settings...** for photos, **Preview** on the whole screen and **Lock now**. **A line of time** is new: a strip for *Plugged in* and one for *On battery* show what is on the display from now on, and a key marks from when on the password is needed. If the displays switch off before the screen saver comes, the screen saver is missing there, and you see why. Nothing is forbidden. A computer without a battery has one strip and no word about batteries.
 
+**The password never comes before the screen saver.** A longer **Wait** moves it along, and an earlier password moves **Wait** along. One field counts for plugged in and on battery. If the profile has turned the password off for one of the two, the key's line isn't on that strip, and a sentence below says it. **For all my computers** also counts for a laptop on battery if the computer in front of you has none.
+
 At first the street at night shows, **Doma at night**. In the list are also a village, a lighthouse, your own photos, plain blue and none. The first movement takes the screen saver away. After 5 minutes it comes, after 10 the password is needed, and the displays switch off after 15, or after 10 on battery.
 
 - **The street at night:** everybody is at home except you. The clock on the town hall is right. Once a minute a window lights up or goes dark, and in the small hours hardly any is lit.
@@ -347,12 +349,13 @@ At first the street at night shows, **Doma at night**. In the list are also a vi
 
 The window of Windows 2000 with four tabs: **Power Schemes**, **Alarms**, **Power Meter** and **Advanced**. There is no hibernation, and no word about it. A computer without a battery has no Alarms and no Power Meter, and one without a lid says nothing about lids.
 
-- **Power Schemes** has the times for the displays and for sleeping and the speed, plugged in and on battery. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A scheme is [a name for these values](PROFILES.md#power-schemes), and what you change belongs to the scheme that shows. **Save as…** keeps them under a name, and **Delete** takes away one of yours. If the values belong to no scheme, the list says **None of these**. Where the computer has only one speed, there is nothing about it.
-- **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything and counts the seconds, and a minute later the computer sleeps. **Sleep now** and **Stay on** are its answers, and closing it is **Stay on**. It goes away by itself when the computer is plugged in. **Alarm action…** says in sentences what an alarm shows and does, and there it can also shut the computer down or do nothing. An alarm that does something always asks first.
+- **Power Schemes** has the times for the displays and for sleeping and the speed, plugged in and on battery. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A scheme is [a name for these values](PROFILES.md#power-schemes), and what you change belongs to the scheme that shows, on this computer. **Save as…** keeps them under a name for all your computers, and **Delete** takes away one of yours. On a computer without a battery, *Laptop* is called *Normal*, and *Battery saver* is called *Power saver*. If the values belong to no scheme, the list says **None of these**. Where the computer has only one speed, there is nothing about it.
+- **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything and counts the seconds, and a minute later the computer sleeps. **Sleep now** and **Stay on** are its answers, and closing it is **Stay on**. It goes away by itself when the computer is plugged in. **Alarm action…** says in sentences what an alarm shows and does, and there it can also shut the computer down or do nothing. An alarm that does something always asks first. Neither can be set below 3%.
+- **At 2% there is nothing to choose any more.** The system turns the computer off a few seconds later. The message then only says so, and to plug it in, also if somebody has chosen **Stay on** or turned the alarms off.
 - **On a locked screen, nothing of this shows.** The message waits behind it, and what is typed for the password doesn't reach it. The computer sleeps all the same.
 - **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**. Beside that, **Charge fully once** makes an exception, for a journey. A computer that can't stop earlier says so in a line, and one that stops at another number shows that.
 - **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery. The lid has one choice for both. If somebody has set two with the command, the list shows both.
-- **Search** finds it also by *battery*, *lid*, *sleep* and *hibernate*.
+- **Search** finds it also by *battery*, *lid*, *sleep*, *hibernate*, *charge limit*, *screen timeout*, *brightness* and other words that people use for what is in there.
 
 #### Networks
 
@@ -766,7 +769,7 @@ The lock screen is the same dialog. It says that this computer is locked, by who
 
 - **Whoever locks the computer is leaving.** So `Super+L`, **Lock** and **Lock now** show the picture and not the dialog. Nobody who walks past reads a name.
 - **Any key or the mouse brings the dialog at once,** and nothing fades. A letter is the first one of the password already. The space bar, `Return` and `Esc` only bring the dialog. After a click on **Lock** or **Preview**, the mouse has to move a little further than a hand that lets go of it.
-- **`Esc`, or 30 seconds without a key or the mouse,** bring the picture back. What was typed is forgotten.
+- **`Esc`, or 30 seconds without a key or the mouse,** bring the picture back. What was typed is forgotten, also if no picture is chosen, and the field for the password has the keyboard again.
 - **After sleep the dialog is there straight away,** because somebody has opened the lid.
 - **Several displays** all have the picture, and the one with the keyboard has the dialog.
 

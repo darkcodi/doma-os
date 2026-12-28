@@ -113,9 +113,11 @@ The compositor has the clock, because every movement and every key goes through 
 | --- | --- | --- |
 | The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password. After a key, what is typed in one go goes nowhere: whoever does that may be typing a password without looking |
 | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it at once |
-| Nobody uses the dialog for the password for 30 seconds | The picture is in front of it again. It also is when somebody has just locked the session, and it isn't after sleep | The same |
+| Nobody uses the dialog for the password for 30 seconds | The picture is in front of it again, and what was typed is forgotten. Also without a picture. It also is there when somebody has just locked the session, and it isn't after sleep | The same |
 | The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
 | Sleep | The session manager asks logind | Wakes the computer, which is locked. Only if the owner has turned the password off, the session is there at once |
+
+**No app gets the key that takes the picture away.** If that was `Alt`, `Super` or another key to hold, whoever has the keyboard afterwards still hears when it is let go. Otherwise the next letters would be commands there.
 
 **There is one drawing.** `apps/lock/src/scene` makes the pictures for the lock screen and for the small monitor in Display Properties, and the photos of both come from `apps/lock/src/photos.rs`. **Preview** is the same picture on the real displays, without a lock: Control Panel asks the session manager, and that asks the compositor.
 
@@ -133,6 +135,8 @@ What keeps the computer awake:
 | VLC, games | `org.freedesktop.ScreenSaver` | Everything |
 | Somebody who shares a window or a display | The compositor knows | Everything |
 | Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
+| Explorer with a copy, a move or an archive that takes more than ten seconds, and the installer | The same, with `crates/platform/src/awake.rs`. A copy that waits for an answer keeps nobody awake | Sleep |
+| The activation helper, while it prepares another version or switches to it: an update, an app that is installed | logind, `idle` as a `block`. So whoever closes the lid or chooses **Sleep** still gets it | Sleep |
 | Apps in a sandbox | The portal `org.freedesktop.portal.Inhibit` | Everything or sleep, as they ask |
 | `systemd-inhibit`, and services of the system | logind, `sleep` or `idle` as a `block` | Sleep |
 | Another session that is in front, such as a console after `Ctrl+Alt+F3` | The compositor knows. Nobody here sees what is typed there | Sleep |
@@ -157,7 +161,9 @@ The session manager decides, and every decision is in `services/session-manager/
 
 **A closed lid always leads to something safe.** logind puts the computer to sleep by itself, as on any NixOS. The session only holds it back while the owner has chosen something else, and only if the compositor says how the lid is. So at the sign-in, on a text console, with an older compositor, and if the session manager has crashed, the computer sleeps. The key with the moon works the same way. The power button is always held, and [turns the computer off](DESIGN.md#the-power-button) where nobody can ask.
 
-**When the battery is nearly empty,** the session manager waits a minute and then doesn't ask other programs whether they mind. Whoever has chosen **Stay on** isn't asked again until the computer was plugged in. At 2%, UPower turns the computer off, whatever anybody has chosen.
+**When the battery is nearly empty,** the session manager waits a minute and then doesn't ask other programs whether they mind. Whoever has chosen **Stay on** isn't asked again until the computer was plugged in. At 2%, UPower turns the computer off, whatever anybody has chosen. It waits 20 seconds with that, and as soon as it says that it has come so far, the session says so in place of any other message, also to somebody who has chosen **Stay on**.
+
+**A laptop remembers where charging stops,** also if Windows or another Linux has set that. UPower only knows of its own limit and says that there is none. So the session manager asks it once in each session to take away any limit, unless the owner wants one.
 
 **The display gets its brightness back** when the session ends, too. Otherwise the computer would remember the darker one for its next start.
 
