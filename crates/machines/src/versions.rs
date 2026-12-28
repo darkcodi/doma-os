@@ -251,10 +251,11 @@ pub fn write_apps(apps: &[&str]) {
     assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
     let changed = list.replace(&profile, format!("\napps = {}", Value::from(apps)));
     machine().write_file("/tmp/doma.toml", changed.as_bytes());
-    // The draft is on the disk of the profile, or the last step would be a copy and not a move.
+    // The draft is on the disk of the profile, or the last step would be a copy and not a move. After a power cut, the profile can
+    // still have the name of the draft as well.
     let (profile, draft) = (".config/doma", ".config/doma/.git/draft");
     amber(format!(
-        "cp /tmp/doma.toml {draft} && sync {draft} && mv {draft} {profile}/doma.toml && sync {profile}"
+        "rm -f {draft} && cp /tmp/doma.toml {draft} && sync {draft} && mv {draft} {profile}/doma.toml && sync {profile}"
     ));
 }
 
