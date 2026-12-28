@@ -569,15 +569,22 @@ fn a_touchpad_rests_beside_a_mouse_and_not_beside_a_trackpoint() {
     wait(&session, "the mouse is there", |_| there(Mouse::NAME) > 0);
     session.rest();
     app.take();
+    // A keyboard that says it is a mouse, too, never does that.
     touchpad.tap();
+    app.until("nobody has used the mouse yet", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
     mouse.press(touchpad::LEFT, true);
     mouse.press(touchpad::LEFT, false);
     app.until("the mouse is left-handed", |app| {
         app.saw(&Seen::Button(RIGHT, true))
     });
-    assert!(!app.saw(&Seen::Button(LEFT, true)), "the touchpad taps");
+    session.rest();
+    app.take();
+    touchpad.tap();
     mouse.turn_wheel(-1);
     app.until("the wheel turns", |app| scrolled(app) > 0.0);
+    assert!(!app.saw(&Seen::Button(LEFT, true)), "the touchpad taps");
 
     drop(mouse);
     wait(&session, "the mouse is gone", |_| {
@@ -587,6 +594,20 @@ fn a_touchpad_rests_beside_a_mouse_and_not_beside_a_trackpoint() {
     app.take();
     touchpad.tap();
     app.until("it is needed again", |app| {
+        app.saw(&Seen::Button(LEFT, true))
+    });
+
+    // Both are turned off, and nothing else moves the pointer.
+    let nothing = Settings {
+        touchpad: false,
+        trackpoint: false,
+        ..Settings::default()
+    };
+    session.call(move |state| state.set_devices(&nothing));
+    session.rest();
+    app.take();
+    touchpad.tap();
+    app.until("the last one stays on", |app| {
         app.saw(&Seen::Button(LEFT, true))
     });
 }

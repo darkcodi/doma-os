@@ -396,6 +396,7 @@ These are the values that count if the profile says nothing. `mouse.speed`, `[to
 
 - **A device that isn't there** is ignored, and one that is plugged in later is set up at once.
 - **`pointer-size` counts for other apps, too.** Some of them follow only when they are started again, see [Design](DESIGN.md#mouse-properties).
+- **`on = false` doesn't count for the last one:** while nothing else moves the pointer, the touchpad stays on, and without a touchpad the TrackPoint.
 - **`one-click` and `double-click` count in Doma's own windows,** and `double-click` also for the titles of all windows. Other apps have their own settings for that.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)

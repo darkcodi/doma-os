@@ -841,6 +841,14 @@ fn is_said_by_the_kernel(event: &KeyboardKeyEvent) -> bool {
 
 /// Something came from a mouse, a keyboard or another device.
 fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) {
+    let used = match &event {
+        InputEvent::PointerMotion { event } => Some(event.device()),
+        InputEvent::PointerButton { event } => Some(event.device()),
+        _ => None,
+    };
+    if let Some(device) = used {
+        with::<W, _>(state, |drm, _| drm.devices.used(&device));
+    }
     match event {
         InputEvent::DeviceAdded { device } => {
             if device.has_capability(DeviceCapability::TabletTool) {

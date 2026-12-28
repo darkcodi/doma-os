@@ -178,6 +178,19 @@ impl Mouse {
         &self.devices
     }
 
+    /// Nothing else moves the pointer than this kind of device, or would if this one were off. The compositor leaves it on then.
+    pub fn is_the_last(&self, kind: Pointing, desk: &Desk) -> bool {
+        let stick_is_on = desk.setup().is_some_and(|setup| setup.trackpoint.on);
+        let moves = |one: &Device| match one.pointing {
+            Some(other) if other == kind => false,
+            Some(Pointing::Stick) => stick_is_on,
+            // It has the last word if both are off.
+            Some(Pointing::Touchpad) => true,
+            _ => one.pointing.is_some(),
+        };
+        !self.devices.is_empty() && !self.devices.iter().any(moves)
+    }
+
     /// The number of the device that the tab Hardware says more about.
     pub fn chosen(&self) -> Option<usize> {
         let is_chosen = |one: &Device| Some(&one.id) == self.chosen.as_ref();

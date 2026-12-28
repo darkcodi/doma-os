@@ -52,6 +52,19 @@ fn switch(id: &str, words: &str, on: Option<bool>) -> View {
     check_box(format!("settings.mouse.{id}"), words, on == Some(true)).enabled(on.is_some())
 }
 
+/// Why something still works that is off. At the end of a tab, so that nothing moves away under the pointer.
+fn stays_on(
+    page: &Mouse,
+    kind: Pointing,
+    name: &str,
+    on: Option<bool>,
+    desk: &Desk,
+) -> Option<View> {
+    let stays = on == Some(false) && page.is_the_last(kind, desk);
+    let says = format!("The {name} stays on while nothing else moves the pointer.");
+    stays.then(|| words("settings.mouse.stays-on", says).soft())
+}
+
 /// Two choices, below each other or beside each other. Their IDs end with 0 and 1.
 fn either(id: &str, name: &str, now: Option<usize>, words: [&str; 2], across: bool) -> View {
     let choices = words.into_iter().enumerate().map(|(at, words)| {
@@ -300,7 +313,7 @@ fn touchpad(page: &Mouse, desk: &Desk) -> View {
         ],
         false,
     );
-    column([
+    let parts = [
         head,
         group("settings.mouse.fingers", "Tap and click", [fingers]),
         group(
@@ -311,7 +324,10 @@ fn touchpad(page: &Mouse, desk: &Desk) -> View {
                 false => follows.enabled(false),
             }],
         ),
-    ])
+    ];
+    let on = about(|it| it.on);
+    let why = stays_on(page, Pointing::Touchpad, "touchpad", on, desk);
+    column(parts.into_iter().chain(why))
 }
 
 fn trackpoint(page: &Mouse, desk: &Desk) -> View {
@@ -360,7 +376,7 @@ fn trackpoint(page: &Mouse, desk: &Desk) -> View {
             .grow(),
     ])
     .gap(8.0);
-    column([
+    let parts = [
         head,
         group(
             "settings.mouse.middle",
@@ -371,7 +387,10 @@ fn trackpoint(page: &Mouse, desk: &Desk) -> View {
             }],
         ),
         try_it,
-    ])
+    ];
+    let on = trackpoint.map(|trackpoint| trackpoint.on);
+    let why = stays_on(page, Pointing::Stick, "TrackPoint", on, desk);
+    column(parts.into_iter().chain(why))
 }
 
 fn kind(device: &Device) -> &'static str {

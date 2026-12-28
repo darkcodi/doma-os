@@ -102,6 +102,8 @@ struct Plugged {
     kind: Option<Kind>,
     /// It is a mouse that somebody has plugged in.
     is_extra_mouse: bool,
+    /// It has moved or clicked. Many keyboards say that they are a mouse, too, and never do.
+    was_used: bool,
 }
 
 /// Whether the touchpad is on, apart from the devices themselves.
@@ -113,14 +115,22 @@ struct Switch {
     has_mouse: bool,
     /// Somebody has pressed the key to have it beside the mouse. Until that mouse is gone.
     anyway: bool,
+    /// Nothing else here moves the pointer. Then only the key turns it off, because the key also turns it on again.
+    alone: bool,
+    by_key: bool,
 }
 
 impl Switch {
     fn is_on(self) -> bool {
-        self.on && (self.anyway || !self.off_with_mouse || !self.has_mouse)
+        match self.on {
+            true => self.anyway || !self.off_with_mouse || !self.has_mouse,
+            false => self.alone && !self.by_key,
+        }
     }
 
     fn mouse(&mut self, there: bool) {
+        // Without the mouse, somebody may need it who has forgotten about the key.
+        self.by_key &= there == self.has_mouse;
         self.has_mouse = there;
         self.anyway &= there;
     }
@@ -129,6 +139,7 @@ impl Switch {
     fn press(&mut self, on: Option<bool>) {
         self.on = on.unwrap_or(!self.is_on());
         self.anyway = self.on && self.has_mouse;
+        self.by_key = !self.on;
     }
 }
 
@@ -151,6 +162,8 @@ impl Default for Devices {
                 off_with_mouse: settings.touchpad_off_with_mouse,
                 has_mouse: false,
                 anyway: false,
+                alone: true,
+                by_key: false,
             },
             settings,
             leds: LedState::default(),
@@ -167,6 +180,7 @@ impl Devices {
         }
         self.list.push(Plugged {
             is_extra_mouse: kind == Some(Kind::Mouse) && is_from_outside(&device),
+            was_used: false,
             device,
             kind,
         });
@@ -181,8 +195,19 @@ impl Devices {
         self.count_mice();
     }
 
+    /// Something moved or clicked.
+    pub fn used(&mut self, device: &Device) {
+        let is_new = |plugged: &&mut Plugged| plugged.is_extra_mouse && !plugged.was_used;
+        let mut new = self.list.iter_mut().filter(is_new);
+        if let Some(plugged) = new.find(|plugged| plugged.device == *device) {
+            plugged.was_used = true;
+            self.count_mice();
+        }
+    }
+
     fn count_mice(&mut self) {
-        let there = self.list.iter().any(|plugged| plugged.is_extra_mouse);
+        let is_mouse = |plugged: &Plugged| plugged.is_extra_mouse && plugged.was_used;
+        let there = self.list.iter().any(is_mouse);
         self.touchpad.mouse(there);
         self.switch();
     }
@@ -203,6 +228,7 @@ impl Devices {
             self.touchpad.on = settings.touchpad;
             self.touchpad.off_with_mouse = settings.touchpad_off_with_mouse;
             self.touchpad.anyway = false;
+            self.touchpad.by_key = false;
         }
         for at in 0..self.list.len() {
             self.tune(at);
@@ -221,12 +247,19 @@ impl Devices {
         Some(self.touchpad.is_on())
     }
 
-    /// Turns touchpads and TrackPoints on or off.
+    /// Turns touchpads and TrackPoints on or off. The last one stays on: a mouse can be unplugged, and whoever comes back to a
+    /// pointer that doesn't move may not know the way with the keyboard.
     fn switch(&mut self) {
+        let has = |kind| self.list.iter().any(|plugged| plugged.kind == Some(kind));
+        let has_mouse = self.touchpad.has_mouse;
+        self.touchpad.alone = !has_mouse && !(self.settings.trackpoint && has(Kind::TrackPoint));
+        // Without a touchpad, a mouse that is built in may be one that nobody knows as such.
+        let only_stick = !has_mouse && !has(Kind::Touchpad) && !has(Kind::Mouse);
+        let stick = self.settings.trackpoint || only_stick;
         for Plugged { device, kind, .. } in &mut self.list {
             let on = match kind {
                 Some(Kind::Touchpad) => self.touchpad.is_on(),
-                Some(Kind::TrackPoint) => self.settings.trackpoint,
+                Some(Kind::TrackPoint) => stick,
                 _ => continue,
             };
             let mode = match on {
@@ -341,6 +374,8 @@ mod tests {
             off_with_mouse: true,
             has_mouse: false,
             anyway: false,
+            alone: false,
+            by_key: false,
         };
         assert!(touchpad.is_on());
         touchpad.mouse(true);
@@ -356,5 +391,33 @@ mod tests {
         touchpad.mouse(false);
         touchpad.mouse(true);
         assert!(!touchpad.is_on() && touchpad.on);
+    }
+
+    #[test]
+    fn the_only_one_is_turned_off_with_its_key_alone() {
+        let mut touchpad = Switch {
+            on: false,
+            off_with_mouse: false,
+            has_mouse: false,
+            anyway: false,
+            alone: false,
+            by_key: false,
+        };
+        assert!(!touchpad.is_on());
+        // The mouse is gone, and the TrackPoint is off.
+        touchpad.alone = true;
+        assert!(touchpad.is_on());
+        touchpad.press(None);
+        assert!(!touchpad.is_on() && !touchpad.on);
+        touchpad.press(None);
+        assert!(touchpad.is_on() && touchpad.on);
+        // Turned off beside a mouse, and then that one goes away.
+        touchpad.alone = false;
+        touchpad.mouse(true);
+        touchpad.press(None);
+        assert!(!touchpad.is_on());
+        touchpad.mouse(false);
+        touchpad.alone = true;
+        assert!(touchpad.is_on());
     }
 }

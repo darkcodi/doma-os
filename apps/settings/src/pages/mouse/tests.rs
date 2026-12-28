@@ -206,6 +206,26 @@ fn other_programs_and_the_key_of_the_touchpad_change_what_shows() {
     assert_eq!(screen.is_on("touchpad"), Some(true));
 }
 
+/// The compositor doesn't turn off the last one, and the window says so.
+#[test]
+fn the_last_one_that_moves_the_pointer_stays_on() {
+    const WHY: &str = "settings.mouse.stays-on";
+    let (mut screen, computer) = on(laptop(false), "doma:settings/mouse/touchpad");
+    screen.mouse("touchpad");
+    assert_eq!(screen.is_on("touchpad"), Some(false));
+    assert!(!screen.app.has(WHY), "there is the TrackPoint");
+    screen.click("settings.sheet.3");
+    screen.mouse("trackpoint");
+    assert_eq!(screen.is_on("trackpoint"), Some(false));
+    assert!(!screen.app.has(WHY), "it is off, and the touchpad isn't");
+    screen.click("settings.sheet.2");
+    assert!(screen.app.node(WHY).name.contains("touchpad stays on"));
+    computer.inputs.send_replace(laptop(true));
+    screen
+        .app
+        .wait_until("there is a mouse", |app| !app.has(WHY));
+}
+
 #[test]
 fn each_computer_has_its_own_speed_and_the_owner_has_the_same_hands_everywhere() {
     let fake = Fake::with(PROFILE, &["thinkpad", "studio"]);
