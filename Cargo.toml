@@ -90,6 +90,10 @@ opt-level = 1
 [profile.dev.package.doma-lock]
 opt-level = 1
 
+# Its tests work out all sounds, sample by sample.
+[profile.dev.package.doma-tunes]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

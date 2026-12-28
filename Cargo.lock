@@ -2197,6 +2197,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-tunes"
+version = "0.2.1"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "doma-updates"
 version = "0.2.1"
 dependencies = [
