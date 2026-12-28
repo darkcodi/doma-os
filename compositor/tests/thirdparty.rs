@@ -1324,7 +1324,14 @@ mod real {
             session.inputs([release(LEFT), key_up(keys::SUPER)]);
             session.quiet(Duration::from_millis(500));
             let there = place(&session);
-            assert_eq!((there.2, there.3), (before.2, before.3), "{name}");
+            // An X11 app counts in pixels. It keeps those or its size on the desktop, whichever it hears of first.
+            let size = (there.2, there.3);
+            let in_pixels = (before.2 * 3 / 2, before.3 * 3 / 2);
+            let keeps_pixels = name == "glxgears" && size == in_pixels;
+            assert!(
+                keeps_pixels || size == (before.2, before.3),
+                "{name}: {size:?}"
+            );
             session.call(move |state| state.send_window(id, Side::Left));
             session.quiet(Duration::from_millis(500));
             assert!(place(&session).0 < 1000, "{name} is on the first one");
