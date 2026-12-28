@@ -14,7 +14,6 @@ workspace = true
 name = "doma_search"
 
 [dependencies]
-doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 # Explorer says what a file is, and Control Panel what can be found in it.
@@ -25,7 +24,6 @@ doma-profile.workspace = true
 doma-screens = { workspace = true, default-features = false }
 doma-settings = { path = "../settings" }
 doma-toolkit.workspace = true
-doma-updates = { workspace = true, default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 image.workspace = true
 resvg = { version = "0.51", default-features = false }

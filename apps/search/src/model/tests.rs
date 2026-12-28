@@ -92,11 +92,6 @@ fn every_kind_of_thing_opens_in_its_own_way() {
             "budget.ods | Projects | Folders and files",
             opened("explorer", &["~/Projects/budget.ods"], "budget.ods"),
         ),
-        (
-            "inksc",
-            "Inkscape | Not installed | In Software",
-            opened("software", &["doma:software/inkscape"], "Software"),
-        ),
         ("hist", "History | Apps", opened("history", &[], "History")),
     ] {
         desktop.search_for(typed);
@@ -107,41 +102,29 @@ fn every_kind_of_thing_opens_in_its_own_way() {
 }
 
 #[test]
-fn an_app_that_was_chosen_is_found_before_it_is_there() {
+fn an_app_that_isnt_installed_is_never_mentioned() {
     let mut desktop = Desktop::new();
-    let profile = |apps: &[&str]| Input::Profile {
+    for typed in ["inkscape", "inksc", "vlc", "libreoffice", "vector drawing"] {
+        desktop.search_for(typed);
+        assert_eq!(desktop.rows(), [] as [&str; 0], "{typed}");
+    }
+    // Also not while one that was chosen in Software is still being built.
+    desktop.tell(Input::Profile {
         keep: Vec::new(),
-        apps: apps.iter().map(|app| (*app).into()).collect(),
+        apps: vec!["gimp".into()],
         index: true,
-    };
-    // Just picked in Software. It is still being built, and Software says how far that is.
-    desktop.model.handle(profile(&["gimp"]), NOW);
+    });
     desktop.search_for("gimp");
-    assert_eq!(desktop.rows(), ["GIMP | In Software"]);
-    desktop.press("Return");
-    let software = opened("software", &["doma:software/gimp"], "Software");
-    assert_eq!(desktop.done.pop(), Some(software));
-
-    // It is there, and calls itself something else than nixpkgs does.
-    let app = |id: &str, name: &str, words: &[&str]| App {
-        id: id.into(),
-        name: name.into(),
-        picture: Picture::look("app"),
-        words: words.iter().map(|word| (*word).into()).collect(),
-        class: None,
-        hidden: false,
-    };
-    let there = [
-        app("gnu-image-manipulation-program", "GIMP", &[]),
-        app("startcenter", "Büro", &["LibreOffice"]),
-    ];
-    desktop.model.handle(Input::Apps(there.to_vec()), NOW);
-    let chosen = profile(&["gimp", "libreoffice"]);
-    desktop.model.handle(chosen, NOW);
-    desktop.search_for("gimp");
-    assert_eq!(desktop.rows(), ["GIMP | Apps"]);
-    desktop.search_for("libreoffice");
-    assert_eq!(desktop.rows(), ["Büro | Apps"]);
+    assert_eq!(desktop.rows(), [] as [&str; 0]);
+    // Software is an app, and whoever wants a new one finds it.
+    for typed in ["software", "install", "programs", "store"] {
+        desktop.search_for(typed);
+        let rows = desktop.rows();
+        assert!(
+            rows.iter().any(|row| row == "Software | Apps"),
+            "{typed}: {rows:?}"
+        );
+    }
 }
 
 #[test]

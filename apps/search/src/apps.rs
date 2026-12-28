@@ -265,17 +265,6 @@ impl Apps {
     }
 }
 
-/// An app that could be installed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Offer {
-    /// Its name in the profile.
-    pub app: String,
-    pub name: String,
-    /// "Vector drawing"
-    pub summary: String,
-    pub picture: Picture,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

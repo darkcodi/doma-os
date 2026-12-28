@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Search": apps, whether they are there or not. One that isn't installed opens in Software, by its name.
+# docs/DESIGN.md, "Search": an app that isn't installed is never mentioned. GIMP is in the catalog of the test.
 schema = 1
-title = "An app that isn't installed is found, and Software shows it"
+title = "An app that isn't installed isn't found, and Software is found by what one does there"
 fixture = "studio"
 
 # Search has to be there before the first letter in the main menu.
@@ -24,22 +24,20 @@ text = "gimp"
 
 [[step]]
 do = "wait"
-target = { window = "search", id = "search.result.0" }
-until = { name = "GIMP", value = "offer" }
+target = { window = "search", id = "search.status" }
+until = { value = "nothing" }
 timeout-ms = 20000
 
 [[step]]
 do = "press"
-keys = "Return"
+keys = "Ctrl+A"
 
 [[step]]
-do = "wait"
-target = { window = "search", id = "search.input" }
-until = { gone = true }
-timeout-ms = 20000
+do = "type"
+text = "install"
 
 [[expect]]
 do = "wait"
-target = { window = "software", id = "software.title" }
-until = { name = "GIMP" }
+target = { window = "search", id = "search.result.0" }
+until = { name = "Software", value = "app" }
 timeout-ms = 20000

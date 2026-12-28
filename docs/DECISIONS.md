@@ -19,6 +19,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **The owner approved the look of an office PC of 2000 on 26 December 2026.** It replaces an earlier design. What Doma does stays the same, and how it looks and handles is new. The mock-up that showed it is gone, because the repository has no JavaScript: Doma itself is the picture now | [The approved design](../design/README.md), [Design](DESIGN.md#the-approved-design) |
 | The logo is a street of three houses, blue, yellow and red. The owner chose it on 25 December 2026. Read in Russian, *Doma* means "houses" | [Design](DESIGN.md#the-look) |
 | **The owner has the last word.** Doma starts with safe settings, and then does what its owner decides | [Vision](VISION.md#what-we-hold-to) |
+| **Doma never advertises or suggests an app.** Search finds only what is installed, Software recommends nothing, and a file that nothing opens gets a plain answer without the name of an app. The owner decided it on 27 December 2026 | [Search](DESIGN.md#search) |
 | Doma OS is one system with a desktop environment of its own, on NixOS. Other desktops, apps tied to them and other distributions aren't supported or tested, and Doma can't be added to an existing NixOS installation | [Vision](VISION.md#what-doma-leaves-out) |
 | Sharing is about a setup that works, not about looks. A shared profile is always the whole portable setup | [Sharing](SHARING.md) |
 | Opening a desktop from a link comes before daily use on real hardware | [Roadmap](ROADMAP.md#why-this-order) |

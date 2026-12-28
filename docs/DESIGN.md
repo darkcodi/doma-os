@@ -190,6 +190,8 @@ Tap `Super` and type, or choose **Search** in the Start menu. Search finds:
 - files and folders
 - the result of a sum
 
+An app that isn't installed is never among them, also not if nothing else fits: [Doma suggests no app](DECISIONS.md#settled). Software is an app like any other, and *install* finds it.
+
 Search opens in the corner where the Start menu was. The best match is large and at the top, and the others follow in groups. `Return` opens it, or copies the result of a sum. `Esc` or a click elsewhere puts Search away.
 
 ## The apps
@@ -246,7 +248,7 @@ You have the last word, even about your SSH keys.
 
 **Open with.** A double-click opens a file with the usual app. The menu of a file has **Open with** for another one: the apps that say they can open it, with the usual one first and bold, and **Choose another app…** for all others. That opens a small window as in Windows 2000, with a list of the programs and the tick **Always use this program to open these files**. Properties say which app it is, with **Change…** beside it. All of it works for several files, too, and **Always** for files of one kind.
 
-A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), so your other computers do the same, and so do other programs, such as Firefox. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer leads to Software.
+A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), so your other computers do the same, and so do other programs, such as Firefox. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
 
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
 
@@ -471,7 +473,7 @@ The page has one thing to do at a time: **Turn on**, **Your changes** until that
 
 ### Software
 
-Software offers everything in nixpkgs. Well-known apps come first, with a title and an icon. **Everything** and **Installed** are two tabs.
+Software offers everything in nixpkgs. It opens with a list of apps in the order of their names. None of them is recommended, goes first or is selected before somebody chooses one. Search finds all others. **Everything** and **Installed** are two tabs.
 
 1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
 2. Choose **Install** to keep it. If you have several computers, Doma asks which ones should have it. All of them are ticked at first.

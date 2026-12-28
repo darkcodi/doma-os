@@ -1901,7 +1901,6 @@ dependencies = [
 name = "doma-search"
 version = "0.2.2"
 dependencies = [
- "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-explorer",
@@ -1911,7 +1910,6 @@ dependencies = [
  "doma-screens",
  "doma-settings",
  "doma-toolkit",
- "doma-updates",
  "futures-util",
  "image",
  "num-bigint",

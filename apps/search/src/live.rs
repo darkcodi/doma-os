@@ -1,18 +1,16 @@
 //! The real desktop around Search.
 
 use crate::app::{Around, Msg};
-use crate::apps::{Offer, Picture};
 use crate::files::{Files, Limits};
 use crate::installed::{Installed, Places};
 use crate::model::{Effect, Input};
 use crate::outside::{Application, Services};
 use doma_toolkit::{Cx, Sender};
-use doma_updates::Catalog;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 
-/// Files, installed apps, the catalog and Doma's services.
+/// Files, installed apps and Doma's services.
 pub struct Live {
     home: Option<PathBuf>,
     files: Option<Files>,
@@ -63,10 +61,6 @@ impl Around for Live {
         })
         .inspect_err(|e| tracing::error!("Search can't follow the installed apps: {e}"))
         .ok();
-
-        if let Some(home) = self.home.clone() {
-            cx.work(move || Msg::In(Input::Offers(offers(&home))));
-        }
 
         let services = Arc::clone(&self.services);
         cx.listen(move |sender| async move {
@@ -150,36 +144,4 @@ impl Around for Live {
             Msg::Done
         });
     }
-}
-
-/// The best-known apps in the catalog. Software has all the others.
-fn offers(home: &Path) -> Vec<Offer> {
-    let shipped = doma_beside::build().unwrap_or_default().join("share/doma");
-    let cache = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|cache| cache.is_absolute())
-        .unwrap_or_else(|| home.join(".cache"));
-    let catalog = match Catalog::newest(&shipped, &cache.join("doma")) {
-        Ok(catalog) => catalog,
-        Err(e) => {
-            tracing::info!("Search can't name apps to install: {e}");
-            return Vec::new();
-        }
-    };
-    let apps = catalog.well_known().filter(|at| catalog.is_offered(*at));
-    apps.filter_map(|at| catalog.app(at))
-        .filter(|app| app.has_window != Some(false))
-        .map(|app| Offer {
-            picture: match (app.icon, app.picture) {
-                (Some(icon), _) if doma_look::icon_names().any(|name| name == icon) => {
-                    Picture::Look(icon)
-                }
-                (_, Some(file)) => Picture::File(file),
-                _ => Picture::look("app"),
-            },
-            app: app.name,
-            name: app.title,
-            summary: app.summary,
-        })
-        .collect()
 }
