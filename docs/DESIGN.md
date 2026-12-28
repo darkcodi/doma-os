@@ -86,7 +86,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt+Space` | Open the window menu |
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
 | `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
-| `Super+Shift` with an arrow | Move the window to [the display on that side](#several-displays) |
+| `Super+Shift` with an arrow | Move the window to [the display on that side](#windows-on-several-displays) |
 | `Super+D` | Show the desktop, and bring the windows back |
 | `Super+P` | Change [what several displays show](#several-displays) |
 | `Super` | Open the Start menu |
@@ -103,7 +103,7 @@ Your own shortcuts come first, and Control Panel can turn off any of these.
 
 Doma asks apps that draw their own title bar to hide it. An app that doesn't listen shows both.
 
-### Several displays
+### Windows on several displays
 
 - **A window that is dragged stays with the pointer,** also between two displays with different scales and where their edges don't line up. The pointer goes over only where the other display begins. Let go behind the taskbar or in a corner where no display is, the title comes back into sight.
 - **It has the scale of the display that shows most of it.** On the other one, its content is a little blurred until it is all on one side. Its title and its menus are sharp on both.
@@ -373,7 +373,7 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 - **A display that somebody has turned off in Display Properties stays off,** as long as enough others are left.
 - **Duplicate has the size and the scale of the first display.** Another one that can show just as many pixels does, and is as sharp. Otherwise the picture is made larger or smaller, as a whole and with the pointer, and black is where the shape is different.
 - **What shows on two displays is there once.** There is one taskbar and one lock screen, and a picture of the screen or a call has it once.
-- **A closed lid does what it always does:** another display that is on goes on, also as the only one of two that showed the same. With **Only the first** there is none, so it is as if nothing else were plugged in.
+- **With the lid closed, the other displays go on,** also as the only one of two that showed the same. That counts for one that was off, too, such as with **Only the first**: nobody can see the panel, and nobody is left in the dark.
 
 #### Users and Passwords
 

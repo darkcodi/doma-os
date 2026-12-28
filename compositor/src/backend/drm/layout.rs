@@ -5,7 +5,8 @@
 //! a display that nobody has mentioned is on, and as long as anything is plugged in, something is on.
 //!
 //! What shows on several displays is a [`Projection`]. It belongs to exactly those that are plugged in together, and comes back with
-//! them. It never turns on what somebody has turned off, unless too few would be left for it:
+//! them. It never turns on what somebody has turned off, unless too few would be left for it. Behind a closed
+//! lid, the panel is off as long as there is another display, whatever is chosen:
 //!
 //! | | With two displays | With more |
 //! | --- | --- | --- |
@@ -180,7 +181,7 @@ impl Wish {
     }
 
     /// The layout for what is plugged in, the first display first. `lid_closed` turns the panel of the laptop off if there is
-    /// another display. `dark` allows that nothing is on, which only a layout on trial may do.
+    /// another display, also one that was off. `dark` allows that nothing is on, which only a layout on trial may do.
     pub fn resolve(&self, plugged: &[Plugged], lid_closed: bool, dark: bool) -> Vec<Placed> {
         let usable = usable(plugged);
         let wants = |display: &&Plugged| !matches!(self.known.get(&display.name), Some(None));
@@ -202,8 +203,13 @@ impl Wish {
                 }
             }
         }
-        if lid_closed && on.iter().any(|display| !display.built_in) {
+        let others = usable.iter().copied().filter(|display| !display.built_in);
+        if lid_closed && others.clone().next().is_some() {
             on.retain(|display| !display.built_in);
+            if on.is_empty() && !dark {
+                // Only the panel was asked for, and nobody can see that now.
+                on = others.collect();
+            }
         }
         if on.is_empty() && !dark {
             // Off is no answer when it is the only one left. An owner who unplugs the other display wants to go on here.
@@ -661,6 +667,12 @@ mod tests {
         assert_eq!(shown(&wish.resolve(&both, false, false)).len(), 2);
         // Without another one, whatever the lid does, the session has a display.
         assert_eq!(shown(&wish.resolve(&[laptop()], true, false)), ["eDP-1"]);
+        // Neither does a display that somebody has turned off leave them in the dark.
+        let mut wish = Wish::default();
+        wish.set(&both, false, vec![wanted(&laptop(), 0, 0)]);
+        assert_eq!(shown(&wish.resolve(&both, false, false)), ["eDP-1"]);
+        assert_eq!(shown(&wish.resolve(&both, true, false)), [OFFICE]);
+        assert!(wish.resolve(&both, true, true).is_empty());
     }
 
     #[test]
@@ -793,8 +805,13 @@ mod tests {
         let copy = |name: &str, of: &str| (name.to_owned(), Some(of.to_owned()));
         for (show, closed, on_two, on_three) in [
             (OnlyFirst, false, vec![part("eDP-1")], vec![part("eDP-1")]),
-            // Nobody has asked for the other one, so nothing is left to see, as without it.
-            (OnlyFirst, true, vec![part("eDP-1")], vec![part("eDP-1")]),
+            // Nobody sees the panel now. All others go on, so that nobody sits in the dark.
+            (
+                OnlyFirst,
+                true,
+                vec![part(OFFICE)],
+                vec![part(OFFICE), part(WIDE)],
+            ),
             (
                 Duplicate,
                 false,
@@ -950,6 +967,44 @@ mod tests {
         ] {
             wish.project(&three, show);
             assert_eq!(shown(&wish.resolve(&three, false, false)), on);
+        }
+    }
+
+    #[test]
+    fn whatever_is_chosen_somebody_can_see_something() {
+        let all = [laptop(), office(), wide()];
+        let some = |bits: usize| -> Vec<Plugged> {
+            let these = all.iter().enumerate();
+            these
+                .filter(|(at, _)| bits >> at & 1 == 1)
+                .map(|(_, one)| one.clone())
+                .collect()
+        };
+        let mut shows = vec![None];
+        shows.extend(Projection::ALL.map(Some));
+        for (show, on) in shows
+            .iter()
+            .flat_map(|show| (0..8).map(move |on| (show, on)))
+        {
+            for (together, plugged) in (1..8).flat_map(|one| (1..8).map(move |two| (one, two))) {
+                let mut wish = Wish::default();
+                let left_on = some(on).iter().map(|one| wanted(one, 0, 0)).collect();
+                wish.set(&all, false, left_on);
+                if let Some(show) = show {
+                    let together = Projection::of(names(&usable(&some(together))));
+                    wish.together.insert(together, *show);
+                }
+                let plugged = some(plugged);
+                for closed in [false, true] {
+                    let placed = wish.resolve(&plugged, closed, false);
+                    let seen =
+                        |one: &Placed| !closed || one.display.name != "eDP-1" || plugged.len() == 1;
+                    let why =
+                        format!("{show:?}, {on:b}, closed: {closed}, {plugged:?}: {placed:?}");
+                    assert!(!placed.is_empty() && placed.iter().all(seen), "{why}");
+                    assert!(placed[0].same_as.is_none(), "{why}");
+                }
+            }
         }
     }
 }
