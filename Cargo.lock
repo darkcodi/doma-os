@@ -1648,6 +1648,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-pages"
+version = "0.2.1"
+dependencies = [
+ "bytemuck",
+ "doma-look",
+ "doma-toolkit",
+ "flate2",
+ "image",
+ "parley",
+ "skrifa",
+ "tempfile",
+ "vello_cpu",
+]
+
+[[package]]
 name = "doma-paint"
 version = "0.2.2"
 dependencies = [
@@ -1782,6 +1797,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-print"
+version = "0.2.1"
+dependencies = [
+ "doma-beside",
+ "doma-bus",
+ "doma-pages",
+ "doma-picture-reader",
+ "doma-pictures",
+ "doma-portal",
+ "doma-printing",
+ "doma-toolkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-printers"
 version = "0.2.2"
 dependencies = [
@@ -1803,10 +1838,13 @@ dependencies = [
 name = "doma-printing"
 version = "0.2.2"
 dependencies = [
+ "doma-beside",
  "doma-printing",
  "futures-util",
  "jiff",
  "rustix 1.1.7",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tracing",

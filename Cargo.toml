@@ -31,6 +31,7 @@ doma-installer = { path = "crates/installer" }
 doma-platform = { path = "crates/platform" }
 doma-numbers = { path = "crates/numbers" }
 doma-picture-reader = { path = "services/picture-reader" }
+doma-pages = { path = "crates/pages" }
 doma-pictures = { path = "crates/pictures" }
 doma-pointers = { path = "crates/pointers" }
 doma-preview = { path = "crates/preview" }
