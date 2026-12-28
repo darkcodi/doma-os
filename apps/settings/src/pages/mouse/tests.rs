@@ -214,11 +214,11 @@ fn the_last_one_that_moves_the_pointer_stays_on() {
     screen.mouse("touchpad");
     assert_eq!(screen.is_on("touchpad"), Some(false));
     assert!(!screen.app.has(WHY), "there is the TrackPoint");
-    screen.click("settings.sheet.3");
+    screen.click("settings.sheet.4");
     screen.mouse("trackpoint");
     assert_eq!(screen.is_on("trackpoint"), Some(false));
     assert!(!screen.app.has(WHY), "it is off, and the touchpad isn't");
-    screen.click("settings.sheet.2");
+    screen.click("settings.sheet.3");
     assert!(screen.app.node(WHY).name.contains("touchpad stays on"));
     computer.inputs.send_replace(laptop(true));
     screen
