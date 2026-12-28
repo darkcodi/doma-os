@@ -685,6 +685,10 @@ light = 3                 # one of the small lights
 gap = 1
 loud = 0.72               # yellow from here on
 too-loud = 0.9            # and red
+[size.full]               # how full a disk is
+height = 12
+least = 2                 # of what is used, however little that is
+low = 0.1                 # red if less than this is free
 [size.progress]
 height = 16
 block = 8
@@ -750,6 +754,9 @@ thumbnail = 96            # the longer side of a picture in Thumbnails
 mount = 106               # the frame around it
 mounted = [124, 148]      # the frame with the name below
 mounted-icon = 64         # in the frame of what isn't a picture
+tile = [246, 68]          # an icon with its name and more beside it
+tile-padding = [6, 14, 6, 6] # top, right, bottom, left
+tile-gap = 10             # from the icon to the words
 [size.pane]
 width = 186
 sky = 120                 # how far down the pale blue goes

@@ -11,7 +11,8 @@ use crate::disk::trash::{Trash, Trashed};
 use crate::disk::watch::{Changes, Closeness, Watcher};
 use crate::disk::{self, Stop, Trouble, inspect, many, read};
 use crate::home::Home;
-use crate::model::{Ask, Astray, Facts, MOST_FOUND, News, Outcome, Password};
+use crate::model::{Ask, Astray, Facts, Fullness, MOST_FOUND, News, Outcome, Password};
+use doma_hardware::{Files, disk_behind};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -414,6 +415,23 @@ impl Hands {
                         free: space.f_bavail * space.f_frsize,
                     });
                 }
+            }),
+            Ask::Full(place) => Box::new(move |tell| {
+                let space = rustix::fs::statvfs(&place).ok();
+                let full = space.map(|space| Fullness {
+                    all: space.f_blocks * space.f_frsize,
+                    free: space.f_bavail * space.f_frsize,
+                });
+                let full = full.filter(|full| full.all > 0);
+                tell(News::Full { place, full });
+            }),
+            Ask::LocalDisk => Box::new(move |tell| {
+                let maker = || {
+                    let disk = disk_behind(&Files::here(), Path::new("/"));
+                    disk.map(|disk| disk.name).unwrap_or_default()
+                };
+                let runs_from_drive = doma_platform::drives::brings_doma();
+                tell(News::LocalDisk((!runs_from_drive).then(maker)));
             }),
             Ask::Rights { path, change, run } => Box::new(move |tell| {
                 tell(News::RightsSet(

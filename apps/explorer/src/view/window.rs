@@ -2,6 +2,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use super::disks;
 use super::folder::{self, Drawing};
 use super::lists;
 use crate::model::{AppIcon, Explorer, Item, Node, Place, Show, Window};
@@ -93,7 +94,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
             let about = folder::about(files, open, extra.small, cx);
             (about, drawing.view(cx), open.status())
         }
-        Show::Computer(rows) => lists::computer(files, rows, cx),
+        Show::Computer(rows) => disks::view(files, rows, cx),
         Show::Trash(list) => lists::trash(files, list, cx),
         Show::Cleared(list) => lists::cleared(files, list, cx),
         _ => return View::new(),
@@ -146,8 +147,8 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
             label("explorer.status", status),
             label(
                 "explorer.free",
-                frame
-                    .free
+                files
+                    .free_at(key)
                     .map(|bytes| format!("{} free", crate::words::size(bytes)))
                     .unwrap_or_default(),
             )
@@ -200,7 +201,7 @@ fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
         tool("explorer.views", "views")
             .tip("Views")
             .only_drop()
-            .disabled(!matches!(shown.what, Show::Folder(_))),
+            .disabled(!matches!(shown.what, Show::Folder(_) | Show::Computer(_))),
     ])
 }
 
@@ -212,6 +213,10 @@ fn pane(files: &Explorer, place: &Place, about: Vec<View>, others: bool) -> View
         // Nobody needs a way to where they are.
         (others && to != *place).then(|| link(id, name))
     };
+    let last = match place {
+        Place::Computer => others.then(|| link("explorer.control-panel", "Control Panel")),
+        _ => also("explorer.to.:trash", Place::Trash),
+    };
     side_pane(
         "explorer.pane",
         files.icon_of_place(place),
@@ -220,7 +225,7 @@ fn pane(files: &Explorer, place: &Place, about: Vec<View>, others: bool) -> View
         [
             also("explorer.to.~/Downloads", Place::Folder(downloads)),
             also("explorer.to.~/Projects", Place::Folder(projects)),
-            also("explorer.to.:trash", Place::Trash),
+            last,
         ]
         .into_iter()
         .flatten(),
@@ -268,13 +273,9 @@ fn search(files: &Explorer, key: &str, place: &Place) -> View {
 
 /// The rows of the tree in a window.
 pub fn tree_nodes(files: &Explorer, key: &str) -> (Vec<Node>, Branches) {
-    let at = match files.window(key).map(|window| &window.what) {
-        Some(Show::Choose(choose)) => Some(choose.at.clone()),
-        _ => files.place(key),
-    };
     tree_rows(
-        [Node::Place(Place::Computer)],
-        |node| files.in_node(node, at.as_ref()),
+        files.tree_tops(),
+        |node| files.in_node(node),
         |node| files.is_open_node(key, node),
     )
 }

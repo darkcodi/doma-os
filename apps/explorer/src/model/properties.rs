@@ -194,6 +194,10 @@ impl Explorer {
             })
             .collect();
         if all.is_empty() {
+            let disk = self.disk_mounted_at(&folder.path);
+            if let Some(id) = disk.map(|disk| disk.id.clone()) {
+                return self.show_properties_of_drive(Some(key), &id);
+            }
             all.push(One::folder(folder.path.clone()));
         }
         self.show_properties_of(Some(key), all);
@@ -221,11 +225,7 @@ impl Explorer {
             Node::Drive(id) => self.show_properties_of_drive(parent, id),
             Node::Place(Place::Trash) => self.show_properties_of_trash(parent),
             Node::Place(Place::Folder(path)) => {
-                let drive = self
-                    .drives
-                    .iter()
-                    .find(|drive| drive.mounted.as_ref() == Some(path));
-                match drive.map(|drive| drive.id.clone()) {
+                match self.disk_mounted_at(path).map(|drive| drive.id.clone()) {
                     Some(id) => self.show_properties_of_drive(parent, &id),
                     None => self.show_properties_of(parent, vec![One::folder(path.clone())]),
                 }
@@ -237,8 +237,7 @@ impl Explorer {
 
     /// The sheet of a drive says how full it is.
     pub(super) fn show_properties_of_drive(&mut self, parent: Option<&str>, id: &str) {
-        let place = self.drives.iter().find(|drive| drive.id == id);
-        let place = place.and_then(|drive| drive.mounted.clone());
+        let place = self.disk(id).and_then(|drive| drive.mounted.clone());
         let turn = self.turn();
         self.show_sheet(
             parent,
@@ -510,6 +509,7 @@ impl Explorer {
             "properties.change" => wishes.change = Some(!change),
             "properties.run" => wishes.run = Some(!run),
             "properties.empty" => self.empty_trash(),
+            "properties.room" => self.ask(Ask::Settings("storage".into())),
             id => self.click_earlier(key, id),
         }
     }

@@ -586,6 +586,7 @@ fn volumes(state: &DrivesState) -> Vec<Drive> {
                 Sort::Card => "sd-card",
                 Sort::Disc => "disc",
             },
+            maker: drive.name.clone(),
         })
     });
     volumes.collect()

@@ -42,7 +42,7 @@ sizes! {
     Sizes {
         unit: f32, control: f32, row: f32, icon_small: f32, icon: f32,
         window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
-        field: FieldSize, check: CheckSize, slider: SliderSize, meter: MeterSize, progress: ProgressSize, group: GroupSize,
+        field: FieldSize, check: CheckSize, slider: SliderSize, meter: MeterSize, full: FullSize, progress: ProgressSize, group: GroupSize,
         sheet: SheetSize, scroll: ScrollSize, list: ListSize, cells: CellsSize, pane: PaneSize, balloon: BalloonSize,
         switcher: SwitcherSize,
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
@@ -98,6 +98,8 @@ sizes! {
     }
     /// How loud it is right now.
     MeterSize { thick: [f32; 2], light: f32, gap: f32, loud: f32, too_loud: f32 }
+    /// How full a disk is.
+    FullSize { height: f32, least: f32, low: f32 }
     /// Progress bars.
     ProgressSize {
         height: f32, block: f32, block_gap: f32, height_small: f32,
@@ -123,7 +125,7 @@ sizes! {
     /// Large and small icons.
     CellsSize {
         cell: [f32; 2], top: f32, icon_gap: f32, padding: [f32; 2], small: f32, small_padding: [f32; 2], label: f32,
-        thumbnail: f32, mount: f32, mounted: [f32; 2], mounted_icon: f32,
+        thumbnail: f32, mount: f32, mounted: [f32; 2], mounted_icon: f32, tile: [f32; 2], tile_padding: [f32; 4], tile_gap: f32,
     }
     /// What is beside a list.
     PaneSize {

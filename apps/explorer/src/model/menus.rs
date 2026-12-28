@@ -51,7 +51,7 @@ impl Item {
         self
     }
 
-    fn dot(mut self, chosen: bool) -> Self {
+    pub(super) fn dot(mut self, chosen: bool) -> Self {
         (self.ticked, self.one_of) = (Some(chosen), true);
         self
     }
@@ -97,7 +97,15 @@ impl Explorer {
                     ],
                 });
             }
-            None => file.extend(with_keys(self.place_menu(key))),
+            None => {
+                let items = self.place_menu(key).into_iter();
+                // The ways to show it are in the menu View.
+                let items = items.skip_while(|item| {
+                    ["explorer.view", "explorer.try-again"].contains(&item.id.as_str())
+                        || item.is_line()
+                });
+                file.extend(with_keys(items.collect()));
+            }
         }
         file.push(Item::line());
         file.push(Item::new("explorer.close", "Close", "Alt+W"));
@@ -136,6 +144,9 @@ impl Explorer {
                     .tick(folder.look.hidden),
             );
             view.push(Item::line());
+        } else if place == Some(Place::Computer) {
+            view = self.disk_views();
+            view.push(Item::line());
         }
         view.extend([
             Item::new("explorer.view.folders", "Folders", "")
@@ -158,7 +169,7 @@ impl Explorer {
                 ..Item::new("explorer.go", "Go to", "")
             },
         ]);
-        if folder.is_some() {
+        if folder.is_some() || place == Some(Place::Computer) {
             view.push(Item::new("explorer.try-again", "Refresh", "F5"));
         }
 
@@ -414,42 +425,7 @@ impl Explorer {
     /// The menu in the computer, in the Trash, and in what was cleared away.
     pub fn place_menu(&self, key: &str) -> Vec<Item> {
         match self.window(key).map(|window| &window.what) {
-            Some(Show::Computer(selected)) => {
-                let all = self.in_computer();
-                let chosen = selected.iter().find_map(|row| all.get(*row));
-                let mut items = vec![
-                    Item::new("explorer.open", "Open", "")
-                        .bold()
-                        .only_if(chosen.is_some()),
-                    Item::new("explorer.open-in-new-window", "Open in new window", "")
-                        .only_if(!matches!(chosen, Some(Node::Drive(_)))),
-                ];
-                let here = |drive: &&Drive| {
-                    let place = drive
-                        .mounted
-                        .clone()
-                        .map(|at| Node::Place(Place::Folder(at)));
-                    place.is_some() && place.as_ref() == chosen
-                };
-                if let Some(drive) = self.drives.iter().find(here) {
-                    items.push(Item::line());
-                    items.push(Item::new(
-                        format!("explorer.eject.{}", drive.id),
-                        "Eject",
-                        "",
-                    ));
-                }
-                if chosen == Some(&Node::Place(Place::Trash)) {
-                    items.push(Item::line());
-                    items.push(
-                        Item::new("trash.empty-all", "Empty the Trash", "")
-                            .only_if(self.has_trash()),
-                    );
-                }
-                items.push(Item::line());
-                items.push(Item::new("explorer.properties", "Properties", ""));
-                items
-            }
+            Some(Show::Computer(_)) => self.disk_menu(key),
             Some(Show::Trash(list)) => vec![
                 Item::new("trash.put-back-chosen", "Put back", "")
                     .bold()

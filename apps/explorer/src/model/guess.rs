@@ -162,8 +162,7 @@ impl Explorer {
         if begins.is_empty() || begins.contains('/') {
             return Vec::new();
         }
-        let home = Place::Folder(self.home.path().to_owned());
-        let places = [Place::Computer, home, Place::Trash, Place::Cleared].into_iter();
+        let places = self.places_with_names();
         let named = places.map(|place| (self.name_of_place(&place), place));
         let fitting = named.filter(|(name, _)| fits(name, begins));
         fitting

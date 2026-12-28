@@ -130,6 +130,8 @@ pub struct View {
     pub item: Option<usize>,
     /// It is an item whose icon and name are all of it that can be clicked. The rest belongs to the list.
     pub by_name: bool,
+    /// All of this item can be clicked, although only its name shows the selection. For [`tile`](crate::tile).
+    pub whole: bool,
     /// For what shows that an item is selected: whether the keyboard is at this item. That one has a dotted line.
     pub lead: Option<bool>,
     pub control: Option<Rc<dyn Control>>,
@@ -174,6 +176,7 @@ impl View {
             && self.sticky == other.sticky
             && self.drop_target == other.drop_target
             && (self.item, self.by_name, self.lead) == (other.item, other.by_name, other.lead)
+            && self.whole == other.whole
             && match (&self.control, &other.control) {
                 (None, None) => true,
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.same(&**b),

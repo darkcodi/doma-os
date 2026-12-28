@@ -1,5 +1,6 @@
 //! Items as icons with their names below, side by side.
 
+use super::names::item_name;
 use super::{
     items::{cells, columns},
     list::{Base, Group, shared},
@@ -10,7 +11,7 @@ use crate::{
     event::Selection,
     look::Part,
     style::Align,
-    view::{View, column},
+    view::{View, column, row},
 };
 
 /// Builds an icon view. Works like a [`List`](crate::List), but for the arrow keys, which go in all four directions,
@@ -51,6 +52,8 @@ pub enum IconView {
     Small,
     /// The same column by column, scrolling to the right. Without groups.
     List,
+    /// Icons of 32 with their names and more beside them, row by row. Make the items with [`tile`].
+    Tiles,
 }
 
 shared!(Icons);
@@ -101,6 +104,7 @@ impl Icons {
             IconView::Large => look.size.cells.cell,
             IconView::Thumbnails => look.size.cells.mounted,
             IconView::Small | IconView::List => [look.size.cells.small, look.size.row],
+            IconView::Tiles => look.size.cells.tile,
         };
         let (size, id) = ([width, height], &self.base.id);
         let shape = match self.view {
@@ -155,6 +159,24 @@ pub fn picture_cell(picture: View, name: &str, cx: &ViewCx) -> View {
         .gap(sizes.icon_gap)
         .paddings(sizes.top, 0.0, 0.0, 0.0)
         .name(name)
+}
+
+/// An item of [`IconView::Tiles`]: a picture of the size `cx.look().size.icon`, and beside it the name with whatever belongs
+/// below it, such as a line of text or a bar.
+#[track_caller]
+pub fn tile(picture: View, name: &str, below: impl IntoIterator<Item = View>, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.cells;
+    let [top, right, bottom, left] = sizes.tile_padding;
+    // Its words begin where those below do, and only the ground of a selected one goes further.
+    let name_ = item_name(name).margins(0.0, 0.0, 0.0, -3.0);
+    let words = column(std::iter::once(name_).chain(below)).grow();
+    let mut tile = row([picture.rigid(), words])
+        .align(Align::Start)
+        .gap(sizes.tile_gap)
+        .paddings(top, right, bottom, left)
+        .name(name);
+    tile.whole = true;
+    tile
 }
 
 /// A cell while its name is changed: a [`rename_field`](crate::rename_field) stands where the name was.

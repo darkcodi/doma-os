@@ -198,11 +198,16 @@ fn one_window_goes_from_folder_to_folder_and_back() {
     assert_eq!(names(&s), ["Projects", "Home"]);
     s.click("~", "explorer.back.2");
     assert_eq!((s.title("~").as_str(), names(&s).len()), ("Home", 0));
-    // Above Home is the computer, with the Trash in it.
+    // Above Home is the computer, with the disk in it, and above the disk it is again.
     s.click("~", "explorer.up");
     assert_eq!(s.title("~"), "My Computer");
-    s.select("~", &["1"]);
+    s.select("~", &["0"]);
     s.click("~", "explorer.open");
+    assert_eq!(s.title("~"), "Local Disk");
+    assert_eq!(s.folder("~").path, std::path::Path::new("/"));
+    s.click("~", "explorer.up");
+    assert_eq!(s.title("~"), "My Computer");
+    s.click("~", "explorer.trash");
     assert_eq!(s.title("~"), "Trash");
     s.click("~", "explorer.back");
     // Somebody types where to go.
@@ -263,7 +268,7 @@ fn the_tree_opens_the_way_and_follows_changes() {
     s.click("~", "explorer.folders");
     let inside = |s: &Stage, folder: &str| -> Option<Vec<String>> {
         let node = doma_explorer::model::Node::Place(Place::Folder(s.path(folder)));
-        let nodes = s.files.in_node(&node, None)?;
+        let nodes = s.files.in_node(&node)?;
         Some(
             nodes
                 .iter()
@@ -1756,6 +1761,7 @@ fn a_window_leaves_a_drive_that_is_taken_out() {
         mounted: None,
         locked: false,
         icon: "usb",
+        ..Drive::default()
     };
     s.hears(News::Drives(vec![drive.clone()]));
     s.open("~");
@@ -1781,6 +1787,88 @@ fn a_window_leaves_a_drive_that_is_taken_out() {
     assert_eq!(s.message().unwrap().0, "Don't take STICK out yet.");
     s.hears(News::Drives(Vec::new()));
     assert_eq!(s.title("doma"), "My Computer", "the drive is gone");
+}
+
+#[test]
+fn my_computer_has_the_disks_and_says_how_full_they_are() {
+    use doma_explorer::disk::drives::Drive;
+    use doma_explorer::model::{Fullness, Node};
+    let mut s = home();
+    let stick = |mounted: Option<&str>| Drive {
+        id: "sda1".into(),
+        label: "STICK".into(),
+        size: 32_000_000_000,
+        mounted: mounted.map(Into::into),
+        icon: "usb",
+        ..Drive::default()
+    };
+    // The tests need no numbers of this computer.
+    s.hold(|ask| matches!(ask, Ask::Full(_) | Ask::LocalDisk));
+    s.hears(News::Drives(vec![stick(None)]));
+    s.files.open_place(Place::Computer);
+    let asked = |s: &mut Stage| -> Vec<Ask> {
+        let mut asks = s.files.asks();
+        asks.retain(|ask| matches!(ask, Ask::Full(_) | Ask::LocalDisk));
+        asks
+    };
+    let root = || std::path::PathBuf::from("/");
+    // Neither Home nor the Trash is in it, and nobody opens a drive only to see how full it is.
+    let disk = Node::Place(Place::Folder(root()));
+    assert_eq!(
+        s.files.in_computer(),
+        [disk.clone(), Node::Drive("sda1".into())]
+    );
+    assert_eq!(asked(&mut s), [Ask::LocalDisk, Ask::Full(root())]);
+    // The disk hasn't answered. It isn't asked again, and the window doesn't wait.
+    s.files.is_back("doma");
+    assert_eq!(asked(&mut s), []);
+    s.files.select("doma", ["0".into()]);
+    assert_eq!(s.files.free_at("doma"), None);
+    let full = |free| News::Full {
+        place: "/".into(),
+        full: Some(Fullness { all: 500, free }),
+    };
+    s.files.news(full(400));
+    s.files
+        .news(News::LocalDisk(Some("Samsung MZNLN512".into())));
+    assert_eq!(s.files.free_at("doma"), Some(400));
+    let local = s.files.chosen_disk("doma").unwrap();
+    assert_eq!(
+        (local.title(), local.maker.as_str()),
+        ("Local Disk".into(), "Samsung MZNLN512")
+    );
+    // Somebody comes back to it.
+    s.files.is_back("doma");
+    assert_eq!(asked(&mut s), [Ask::Full(root())]);
+    s.files.news(full(300));
+    assert_eq!(s.files.free_at("doma"), Some(300));
+    // A drive that opens says it, too.
+    s.files
+        .news(News::Drives(vec![stick(Some("/run/media/ana/STICK"))]));
+    assert_eq!(
+        asked(&mut s),
+        [Ask::Full(root()), Ask::Full("/run/media/ana/STICK".into())]
+    );
+    // Home and the Trash are beside My Computer in the tree, and the disks are in it.
+    let tops = s.files.tree_tops().map(|node| s.files.name_of_node(&node));
+    assert_eq!(tops, ["Home", "My Computer", "Trash"]);
+    // In a Doma that runs from a drive, `/` is in memory and no disk.
+    s.files.news(News::LocalDisk(None));
+    assert_eq!(s.files.in_computer().len(), 1);
+    assert_eq!(s.files.name_of_place(&Place::Folder(root())), "System");
+}
+
+#[test]
+fn a_folder_of_the_system_says_that_files_dont_stay_there() {
+    let s = home();
+    let says = |path: &str| {
+        let words = s.files.about_system(std::path::Path::new(path));
+        words.map(|words| words.concat())
+    };
+    assert!(says("/").unwrap().contains("anew at each start"));
+    assert!(says("/tmp").unwrap().contains("erased at the next restart"));
+    assert!(!says("/nix/store").unwrap().contains("erased"));
+    assert_eq!(says(s.path("~/Documents").to_str().unwrap()), None);
 }
 
 #[test]
@@ -1827,6 +1915,7 @@ fn an_encrypted_drive_asks_for_its_password() {
         mounted: None,
         locked: true,
         icon: "usb",
+        ..Drive::default()
     }]));
     s.files.open_drive("sdb1");
     s.settle();

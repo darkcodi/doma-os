@@ -116,7 +116,7 @@ pub(crate) fn rounded(scale: f32) -> Point {
 /// Where an item can be pointed at: all of it, or only its icon and its name. The rest of its row belongs to the list.
 pub(crate) fn hit_of(elements: &[Element], at: usize) -> Rect {
     let own = &elements[at];
-    if !own.view.by_name {
+    if !own.view.by_name || own.view.whole {
         return own.rect;
     }
     let names = elements[at..own.end].iter();

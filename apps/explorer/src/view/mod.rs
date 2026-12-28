@@ -2,6 +2,7 @@
 
 mod desk;
 mod dialogs;
+mod disks;
 mod field;
 mod folder;
 mod lists;
@@ -688,7 +689,7 @@ impl<W: World> ExplorerApp<W> {
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
             Show::OpenWith(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 360.0),
             Show::Properties(sheet) => {
-                let [width, height] = properties::size(sheet);
+                let [width, height] = properties::size(&self.files, sheet);
                 WindowSpec {
                     size: Extent::Fixed(width, height),
                     ..WindowSpec::dialog(key, title, parent.unwrap_or_default(), width)
@@ -813,6 +814,7 @@ impl<W: World> App for ExplorerApp<W> {
             ("explorer.address.guess", _) => self.files.guesses(window),
             (id, _) if id.starts_with(TREE) => self.files.tree_menu(window),
             ("explorer.views", Some(folder)) => self.files.views(folder),
+            ("explorer.views", None) => self.files.disk_views(),
             (id, Some(_)) if id == NAMES => self.files.columns_menu(),
             (_, _) if window == DESK => self.files.desk_menu(),
             (_, None) => self.files.place_menu(window),
@@ -837,6 +839,8 @@ impl<W: World> App for ExplorerApp<W> {
         let (window, id) = (self.key_of(&event.window), event.id.as_str());
         match event.what {
             What::Close => self.files.close(window),
+            // Something may have changed how full the disks are, and nobody asks while they aren't looked at.
+            What::Active(true) => self.files.is_back(window),
             What::Resized { width, height } => self.files.resized(window, (width, height)),
             What::Select(selection) => match (id, selection.lead) {
                 (TREE | "choose.tree", Some(row)) => {
@@ -859,7 +863,9 @@ impl<W: World> App for ExplorerApp<W> {
                 }
             }
             What::Columns(columns) => {
-                if let Some((column, backwards)) = columns.sort() {
+                if let Some((column, backwards)) = columns.sort()
+                    && self.files.folder(window).is_some()
+                {
                     let sort = folder::sort_of(column);
                     self.files.sort_by(window, sort, backwards);
                 }
@@ -869,7 +875,7 @@ impl<W: World> App for ExplorerApp<W> {
                     saved.remove("sort");
                     saved.remove("backwards");
                 }
-                self.files.set_columns(saved);
+                self.files.set_columns(window, saved);
             }
             What::Placed(places) => {
                 let Some(folder) = self.files.folder(window) else {

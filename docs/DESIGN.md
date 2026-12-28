@@ -206,6 +206,13 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 
 **Pictures show themselves.** In thumbnails, each is up to 96 pixels wide or high in a thin frame, as in Windows XP, and folders and other files have their icon in the same frame. Large icons show small pictures, too. Select a picture, and the pane at the left shows it larger. The folder Pictures and the folders in it open as thumbnails until you choose another view there, and any other folder opens with large icons.
 
+**My Computer** has the disks of this computer and the drives that are plugged in. Below the name of each is a bar with how much of it is used, and "119 GB used, 392 GB free". The bar is red when less than a tenth is free. **View** changes between tiles and details, which have the same in columns. The pane at the left says what the selected one is, who made it and what is on it. Home and the Trash aren't in there: they are on the desktop, and beside My Computer in the tree.
+
+- **Local Disk** is the one with Doma on it, with the houses on its icon. It is there once, however many folders are mounted from it. A double-click opens `/`. The pane there says that these folders belong to the system and are made anew at each start, and leads to Home. A Doma that runs from a USB drive has no Local Disk, because its `/` is in memory.
+- **A drive that nobody has opened** says how large it is. Doma opens nothing only to find out how full it is. One with a password has a padlock.
+- **Properties** has the pie, and for Local Disk **Make Room…**, which opens Storage in Control Panel.
+- The numbers are read when the window opens, when somebody comes back to it, and when a drive or the files change through Explorer. They count as the makers of disks do, so 512 GB are 512 GB.
+
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
 **Links.** The icon of a link has a small arrow, at the lower left or, if the clock is there, at the lower right. If what it leads to isn't there, its name is pale in a window, and opening it says so and offers to delete the link.

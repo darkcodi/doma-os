@@ -8,7 +8,7 @@ use crate::disk::read::Entry;
 use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
-use crate::model::Openers;
+use crate::model::{Fullness, Openers};
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_profile::{Change, Setup};
 use std::ffi::OsString;
@@ -140,6 +140,10 @@ pub enum Ask {
         path: PathBuf,
         turn: u64,
     },
+    /// How full the disk is that is mounted here.
+    Full(PathBuf),
+    /// What the disk is that Doma is on.
+    LocalDisk,
     /// How much there is in it, and what opens it.
     Measure {
         path: PathBuf,
@@ -454,6 +458,13 @@ pub enum News {
         all: u64,
         free: u64,
     },
+    /// `None` if the disk doesn't say it.
+    Full {
+        place: PathBuf,
+        full: Option<Fullness>,
+    },
+    /// Who made it. `None` if Doma runs from a drive, and `/` is in memory.
+    LocalDisk(Option<String>),
     /// The profile service isn't on the bus any more, or is back.
     Service(bool),
 

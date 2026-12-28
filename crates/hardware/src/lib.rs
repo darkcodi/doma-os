@@ -18,7 +18,7 @@ mod files;
 pub mod names;
 mod news;
 
-pub use disks::{Disk, Space};
+pub use disks::{Behind, Disk, Space, disk_behind};
 pub use displays::Display;
 pub use files::{Files, Notes, last};
 pub use news::News;

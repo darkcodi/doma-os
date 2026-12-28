@@ -1,5 +1,6 @@
 //! The home folder, and what paths are called.
 
+use crate::disk::drives::LOCAL_DISK;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Component, Path, PathBuf};
@@ -78,7 +79,7 @@ impl Home {
         }
         match path.file_name() {
             Some(name) => shown(name),
-            None => "Disk".into(),
+            None => LOCAL_DISK.into(),
         }
     }
 
@@ -233,7 +234,7 @@ mod tests {
     fn titles_and_places_read_well() {
         let home = home();
         assert_eq!(home.title(Path::new("/home/ana")), "Home");
-        assert_eq!(home.title(Path::new("/")), "Disk");
+        assert_eq!(home.title(Path::new("/")), "Local Disk");
         assert_eq!(home.title(Path::new("/home/ana/Projects/film")), "film");
         assert_eq!(
             home.whereabouts(Path::new("/home/ana/Projects/film")),

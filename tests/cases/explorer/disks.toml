@@ -1,0 +1,64 @@
+# docs/DESIGN.md, "Explorer": My Computer has the disks and says how full they are, and a double-click on Local Disk opens /.
+# Nothing asks for the numbers again while nobody comes back to the window.
+schema = 1
+title = "My Computer shows how full the disks are, and Local Disk opens the root folder"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { window = "explorer", id = "explorer.up" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Local Disk" }
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "Trash" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", role = "folder", name = "Local Disk" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", id = "explorer.pane.properties" }
+timeout-ms = 10000
+
+[[step]]
+do = "settle"
+quiet-ms = 65000
+timeout-ms = 90000
+
+[[expect]]
+do = "stats"
+for-ms = 20000
+frames = 0
+wakeups = 0
+cpu-ms = 40
+
+[[step]]
+do = "open"
+target = { window = "explorer", role = "folder", name = "Local Disk" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", role = "folder", name = "etc" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "explorer", name = "Go to Home" }
+
+[[step]]
+do = "wait"
+target = { window = "explorer", name = "shopping.txt" }
+timeout-ms = 10000

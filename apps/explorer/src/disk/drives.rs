@@ -1,10 +1,15 @@
-//! Removable drives, as Explorer shows them.
+//! Disks and drives, as Explorer shows them.
 
 use crate::words;
 use std::path::PathBuf;
 
-/// A drive that can be taken out, or a part of one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the disk with Doma on it is called.
+pub const LOCAL_DISK: &str = "Local Disk";
+/// The icon of a disk that stays in the computer.
+const BUILT_IN: &str = "storage";
+
+/// A disk or a drive, or a part of one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Drive {
     /// The system's name for it. Stays the same while the drive is there.
     pub id: String,
@@ -15,16 +20,50 @@ pub struct Drive {
     pub mounted: Option<PathBuf>,
     /// Encrypted, and nobody has given the password yet.
     pub locked: bool,
-    /// The name of its icon: `usb`, `sd-card` or `disc`.
+    /// The name of its icon: `usb`, `sd-card` or `disc`, and `storage` for one that is built in.
     pub icon: &'static str,
+    /// Maker and model. Empty for one that says nothing.
+    pub maker: String,
 }
 
 impl Drive {
+    /// The disk that Doma is on. All of Doma is on one file system, so there is one of these, however many folders are mounted
+    /// from it.
+    pub fn local(maker: String) -> Drive {
+        Drive {
+            id: "/".into(),
+            label: LOCAL_DISK.into(),
+            mounted: Some("/".into()),
+            icon: BUILT_IN,
+            maker,
+            ..Drive::default()
+        }
+    }
+
+    pub fn is_local(&self) -> bool {
+        self.id == "/"
+    }
+
+    pub fn is_built_in(&self) -> bool {
+        self.icon == BUILT_IN
+    }
+
+    /// What it is, in the words for everybody.
+    pub fn kind(&self) -> &'static str {
+        match self.icon {
+            BUILT_IN => "Built-in disk",
+            "sd-card" => "Memory card",
+            "disc" => "Disc",
+            _ => "USB drive",
+        }
+    }
+
     pub fn title(&self) -> String {
-        if self.label.trim().is_empty() {
-            format!("{} drive", words::size(self.size))
-        } else {
-            crate::home::shown(self.label.trim().as_ref())
+        let label = self.label.trim();
+        match self.is_built_in() {
+            _ if !label.is_empty() => crate::home::shown(label.as_ref()),
+            true => format!("{} disk", words::size(self.size)),
+            false => format!("{} drive", words::size(self.size)),
         }
     }
 }
@@ -39,11 +78,12 @@ mod tests {
             id: "sda1".into(),
             label: " ".into(),
             size: 32_000_000_000,
-            mounted: None,
-            locked: false,
             icon: "usb",
+            ..Drive::default()
         };
         assert_eq!(drive.title(), "32 GB drive");
+        drive.icon = "storage";
+        assert_eq!(drive.title(), "32 GB disk");
         drive.label = "STICK\n".into();
         assert_eq!(drive.title(), "STICK");
     }

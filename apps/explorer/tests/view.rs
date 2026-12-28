@@ -8,7 +8,7 @@ use common::Service;
 use doma_explorer::disk::drives::Drive;
 use doma_explorer::disk::transfer::Progress;
 use doma_explorer::home::Home;
-use doma_explorer::model::{Ask, Device, Moving, News, Sent};
+use doma_explorer::model::{Ask, Device, Fullness, Moving, News, Sent};
 use doma_explorer::outside::{Hands, Work};
 use doma_explorer::view::{APP, ExplorerApp, Msg, World};
 use doma_toolkit::*;
@@ -915,6 +915,7 @@ fn drives_and_the_trash_have_a_sheet_too() {
         mounted: Some(s.home.join("Pictures")),
         locked: false,
         icon: "usb",
+        ..Drive::default()
     }]));
     s.app.click("explorer.up");
     s.menu("explorer.item.Photos", "explorer.properties");
@@ -922,9 +923,84 @@ fn drives_and_the_trash_have_a_sheet_too() {
         .wait_until("somebody has looked", |app| app.has("properties.full"));
     s.look("drive");
     s.click("properties.cancel");
-    s.menu("explorer.item.Trash", "explorer.properties");
+    // Home and the Trash aren't among the disks, but beside My Computer in the tree.
+    assert!(!s.app.has("explorer.item.Trash") && !s.app.has("explorer.item.Home"));
+    s.click("explorer.folders");
+    s.menu("explorer.tree.:trash", "explorer.properties");
     assert!(s.app.node("properties.empty").disabled);
     s.look("trash");
+}
+
+/// A computer with one disk, a stick that is open, and one that is locked. The numbers are made up.
+fn computer(name: &'static str) -> Screen {
+    let mut s = home(name);
+    let stick = |id: &str, label: &str, mounted: Option<PathBuf>| Drive {
+        id: id.into(),
+        label: label.into(),
+        size: 32_000_000_000,
+        locked: mounted.is_none(),
+        mounted,
+        icon: "usb",
+        maker: "SanDisk Ultra".into(),
+    };
+    s.hears(News::Drives(vec![
+        stick("sdb1", "TRAVEL", Some(s.home.join("Pictures"))),
+        stick("sdc1", "", None),
+    ]));
+    s.click("explorer.up");
+    s.hears(News::LocalDisk(Some("Samsung MZNLN512".into())));
+    numbers(&mut s);
+    s
+}
+
+fn numbers(s: &mut Screen) {
+    let stick = s.home.join("Pictures");
+    for (place, all, free) in [(PathBuf::from("/"), 511, 392), (stick, 31, 2)] {
+        let (all, free) = (all * 1_000_000_000, free * 1_000_000_000);
+        let full = Some(Fullness { all, free });
+        s.hears(News::Full { place, full });
+    }
+}
+
+#[test]
+fn my_computer_shows_how_full_each_disk_is() {
+    let mut s = computer("computer");
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.app.wait();
+        s.look(&format!("tiles-{scale}"));
+    }
+    s.app.set_scale(1.0);
+    assert_eq!(s.app.node("explorer.status").name, "3 items");
+    // The whole tile can be clicked, also on its bar, and the arrow keys go to the one beside it.
+    s.app.point_at("explorer.item.Local Disk", 0.6, 0.45);
+    s.app.click("explorer.item.Local Disk");
+    s.app.wait();
+    assert!(s.app.node("explorer.item.Local Disk").selected);
+    assert_eq!(s.app.node("explorer.free").name, "392 GB free");
+    s.look("chosen");
+    s.press("Right");
+    assert!(s.app.node("explorer.item.TRAVEL").selected);
+    assert_eq!(s.app.node("explorer.free").name, "2.0 GB free");
+    s.press("Down");
+    s.press("Home");
+    assert!(s.app.node("explorer.item.Local Disk").selected);
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    numbers(&mut s);
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.app.wait();
+        s.look(&format!("details-{scale}"));
+    }
+    s.app.set_scale(1.0);
+    s.click("explorer.pane.properties");
+    s.look("properties");
+    s.click("properties.cancel");
+    s.press("Return");
+    assert_eq!(s.app.windows()[0].title, "Local Disk");
+    assert!(s.app.has("explorer.to.~"), "the pane leads to Home");
+    s.look("opened");
 }
 
 #[test]
@@ -1122,6 +1198,7 @@ fn an_encrypted_drive_asks_for_its_password() {
         mounted: None,
         locked: true,
         icon: "usb",
+        ..Drive::default()
     }]));
     s.click("explorer.up");
     s.app.double_click("explorer.item.Backup");

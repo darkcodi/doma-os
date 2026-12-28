@@ -1312,6 +1312,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-hardware",
  "doma-look",
  "doma-picture-reader",
  "doma-pictures",

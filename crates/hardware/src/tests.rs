@@ -150,3 +150,15 @@ fn memory_is_the_number_on_the_box() {
         assert_eq!(memory_as_sold(kib * 1024), gb);
     }
 }
+
+#[test]
+fn the_disk_behind_a_folder_is_found_through_its_encryption() {
+    let root = tempfile::tempdir().unwrap();
+    let files = fake::thinkpad(root.path()).unwrap();
+    for folder in ["/", "/nix/store", "/home/ana"] {
+        let disk = disk_behind(&files, Path::new(folder)).unwrap();
+        assert_eq!(disk.id, "sda");
+        assert_eq!(disk.name, "SAMSUNG MZNTY256HDHP-000L7");
+    }
+    assert_eq!(disk_behind(&files, Path::new("/sys/class")), None);
+}
