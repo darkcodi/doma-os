@@ -210,6 +210,33 @@ pub const PLACES: &[Place] = &[
     ),
     place(
         "mouse",
+        "pointers",
+        "Size of the pointer",
+        &[
+            "pointer size",
+            "pointers",
+            "large cursor",
+            "cursor size",
+            "larger",
+            "big",
+            "mouse",
+        ],
+    ),
+    place(
+        "mouse",
+        "ctrl",
+        "Show where the pointer is",
+        &[
+            "find pointer",
+            "find my mouse",
+            "where is my mouse",
+            "show location of pointer",
+            "lost cursor",
+            "ctrl",
+        ],
+    ),
+    place(
+        "mouse",
         "speed",
         "Speed of the mouse",
         &[

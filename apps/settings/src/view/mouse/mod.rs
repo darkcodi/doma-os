@@ -1,6 +1,7 @@
 //! Mouse Properties, after the property sheet of Windows 2000.
 
 mod drawn;
+mod pointers;
 
 use crate::desk::Desk;
 use crate::page::Cx;
@@ -26,7 +27,8 @@ const MIDDLE_BUTTON: &str = "settings.mouse.middle-button";
 const ACCELERATION: &str = "settings.mouse.acceleration";
 
 /// Where its switches are, by the end of their IDs, and the key of each in the profile.
-const SWITCHES: [(&str, &str); 6] = [
+const SWITCHES: [(&str, &str); 7] = [
+    ("ctrl", "mouse.ctrl-shows-pointer"),
     ("wheel", "mouse.reverse-wheel"),
     ("touchpad", "touchpad.on"),
     ("off-with-mouse", "touchpad.off-with-mouse"),
@@ -38,6 +40,7 @@ const SWITCHES: [(&str, &str); 6] = [
 pub fn view(page: &Mouse, tab: Tab, desk: &Desk, cx: &ViewCx) -> View {
     match tab {
         Tab::Buttons => buttons(page, desk),
+        Tab::Pointers => pointers::view(page, desk, cx),
         Tab::Motion => motion(page, desk),
         Tab::Touchpad => touchpad(page, desk),
         Tab::TrackPoint => trackpoint(page, desk),
@@ -428,6 +431,9 @@ fn hardware(page: &Mouse, cx: &ViewCx) -> View {
 
 pub fn event(page: &mut Mouse, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     let id = event.id.as_str();
+    if pointers::event(page, event, desk, cx) {
+        return;
+    }
     match (id, &event.what) {
         (HOUSES, What::Open(_)) => page.lights = !page.lights,
         (DEVICES, What::Select(chosen)) => {

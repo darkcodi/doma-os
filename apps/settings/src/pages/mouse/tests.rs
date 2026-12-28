@@ -67,7 +67,14 @@ impl Screen {
 #[test]
 fn every_tab_shows_what_counts_and_changes_it_at_once() {
     let (mut screen, _) = on(laptop(true), PAGE);
-    let all = ["Buttons", "Motion", "Touchpad", "TrackPoint", "Hardware"];
+    let all = [
+        "Buttons",
+        "Pointers",
+        "Motion",
+        "Touchpad",
+        "TrackPoint",
+        "Hardware",
+    ];
     assert_eq!(screen.names_of_tabs(), all);
     screen.picture("mouse-buttons");
     assert_eq!(screen.is_on("hand.0"), Some(true));
@@ -76,13 +83,13 @@ fn every_tab_shows_what_counts_and_changes_it_at_once() {
     screen.picture("mouse-buttons-left-handed");
     screen.says("[mouse]\nleft-handed = true\none-click = true");
 
-    screen.click("settings.sheet.1");
+    screen.click("settings.sheet.2");
     screen.picture("mouse-motion");
     screen.mouse("acceleration.0");
     screen.mouse("wheel");
     screen.says("acceleration = false\nreverse-wheel = true");
 
-    screen.click("settings.sheet.2");
+    screen.click("settings.sheet.3");
     screen.picture("mouse-touchpad");
     screen.mouse("off-with-mouse");
     screen.mouse("typing");
@@ -101,7 +108,7 @@ fn every_tab_shows_what_counts_and_changes_it_at_once() {
     screen.picture("mouse-touchpad-off");
     screen.mouse("touchpad");
 
-    screen.click("settings.sheet.3");
+    screen.click("settings.sheet.4");
     screen.picture("mouse-trackpoint");
     screen.mouse("middle-button.1");
     screen.says("[trackpoint]\nmiddle-button = \"button\"");
@@ -109,7 +116,7 @@ fn every_tab_shows_what_counts_and_changes_it_at_once() {
     screen.picture("mouse-trackpoint-off");
     screen.says("on = false");
 
-    screen.click("settings.sheet.4");
+    screen.click("settings.sheet.5");
     screen.picture("mouse-hardware");
     screen.mouse("device.0");
     screen.mouse("device-manager");
@@ -157,11 +164,14 @@ fn a_double_click_switches_the_lights_in_the_houses_and_one_click_does_not() {
 #[test]
 fn tabs_come_and_go_with_the_devices() {
     let (mut screen, computer) = on(only_a_mouse(), PAGE);
-    assert_eq!(screen.names_of_tabs(), ["Buttons", "Motion", "Hardware"]);
+    assert_eq!(
+        screen.names_of_tabs(),
+        ["Buttons", "Pointers", "Motion", "Hardware"]
+    );
     screen.picture("mouse-only-buttons");
-    screen.click("settings.sheet.1");
-    screen.picture("mouse-only-motion");
     screen.click("settings.sheet.2");
+    screen.picture("mouse-only-motion");
+    screen.click("settings.sheet.3");
     screen.picture("mouse-only-hardware");
 
     // A keyboard with a TrackPoint is plugged in. The tab in front stays the same.
@@ -173,14 +183,14 @@ fn tabs_come_and_go_with_the_devices() {
     );
     computer.inputs.send_replace(more);
     screen.app.wait_until("there is a tab for it", |app| {
-        app.has("settings.sheet.3") && app.node("settings.sheet.2").name == "TrackPoint"
+        app.has("settings.sheet.4") && app.node("settings.sheet.3").name == "TrackPoint"
     });
     assert_eq!(screen.front(), "Hardware");
-    screen.click("settings.sheet.2");
+    screen.click("settings.sheet.3");
     computer.inputs.send_replace(only_a_mouse());
     screen
         .app
-        .wait_until("the tab is gone", |app| !app.has("settings.sheet.3"));
+        .wait_until("the tab is gone", |app| !app.has("settings.sheet.4"));
     assert_eq!(screen.front(), "Buttons");
 }
 
@@ -203,7 +213,7 @@ fn each_computer_has_its_own_speed_and_the_owner_has_the_same_hands_everywhere()
     computer.inputs.send_replace(laptop(false));
     let mut screen = Screen::on(fake, PAGE, computer);
     screen.mouse("hand.1");
-    screen.click("settings.sheet.2");
+    screen.click("settings.sheet.3");
     screen.mouse("tap");
     screen.says("left-handed = true");
     assert!(!screen.profile().contains("tap"));
@@ -223,8 +233,9 @@ fn focused(node: &doma_screens::protocol::Node) -> Option<String> {
 #[test]
 fn everything_can_be_reached_with_the_keyboard() {
     let (mut screen, _) = on(laptop(true), PAGE);
-    let tabs: [&[&str]; 5] = [
+    let tabs: [&[&str]; 6] = [
         &["hand", "opens", "double-click", "houses"],
+        &["pointer-size", "pointers", "ctrl"],
         &["speed", "acceleration", "wheel"],
         &[
             "touchpad",
@@ -258,7 +269,7 @@ fn everything_can_be_reached_with_the_keyboard() {
 #[test]
 fn the_layout_is_right_at_every_scale() {
     for scale in [1.0, 1.5, 2.0] {
-        for (devices, tabs) in [(laptop(true), 5), (only_a_mouse(), 3)] {
+        for (devices, tabs) in [(laptop(true), 6), (only_a_mouse(), 4)] {
             let (mut screen, _) = on(devices, PAGE);
             screen.app.set_scale(scale);
             for tab in 0..tabs {
@@ -267,4 +278,31 @@ fn the_layout_is_right_at_every_scale() {
             }
         }
     }
+}
+
+#[test]
+fn the_pointers_show_in_the_size_that_counts() {
+    let (mut screen, _) = on(laptop(false), "doma:settings/mouse/pointers");
+    assert_eq!(screen.front(), "Pointers");
+    screen.app.set_scale(1.5);
+    assert_eq!(screen.is_on("pointer-size.0"), Some(true));
+    let height = |screen: &Screen| screen.app.node("settings.mouse.pointer.0").bounds.height;
+    let normal = height(&screen);
+    screen.picture("mouse-pointers-normal");
+    screen.mouse("pointer.3");
+    screen.mouse("pointer-size.1");
+    screen.says("[mouse]\npointer-size = \"large\"");
+    let large = height(&screen);
+    screen.picture("mouse-pointers-large");
+    screen.mouse("pointer-size.2");
+    screen.says("pointer-size = \"very-large\"");
+    assert!(normal < large && large < height(&screen));
+    screen.picture("mouse-pointers-very-large");
+    screen.mouse("ctrl");
+    screen.says("ctrl-shows-pointer = true");
+    screen.mouse("pointer-size.0");
+    screen.says("pointer-size = \"normal\"");
+
+    let (screen, _) = on(only_a_mouse(), "doma:settings/mouse/ctrl");
+    assert_eq!(screen.front(), "Pointers");
 }

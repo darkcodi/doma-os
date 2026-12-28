@@ -10,7 +10,7 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.sheet.3" }
+target = { id = "settings.sheet.4" }
 until = { name = "TrackPoint" }
 timeout-ms = 20000
 
@@ -21,13 +21,13 @@ command = ["bash", "-c", "echo '{\"touchpad\": false, \"trackpoint\": false, \"m
 
 [[step]]
 do = "wait"
-target = { id = "settings.sheet.2" }
+target = { id = "settings.sheet.3" }
 until = { name = "Hardware" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { id = "settings.sheet.2" }
+target = { id = "settings.sheet.3" }
 
 [[step]]
 do = "wait"
@@ -42,13 +42,13 @@ command = ["bash", "-c", "rm ~/.local/state/doma/pointing"]
 
 [[step]]
 do = "wait"
-target = { id = "settings.sheet.4" }
+target = { id = "settings.sheet.5" }
 until = { name = "Hardware" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { id = "settings.sheet.3" }
+target = { id = "settings.sheet.4" }
 
 [[step]]
 do = "click"

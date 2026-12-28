@@ -22,6 +22,7 @@ doma-lock = { path = "../lock" }
 doma-look.workspace = true
 doma-pictures.workspace = true
 doma-platform.workspace = true
+doma-pointers.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-toolkit.workspace = true

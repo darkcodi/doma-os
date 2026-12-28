@@ -742,6 +742,12 @@ mod tests {
         ] {
             assert_eq!(first(words), Some("Mouse Properties"), "{words}");
         }
+        for words in ["pointer size", "large cursor"] {
+            assert_eq!(first(words), Some("Size of the pointer"), "{words}");
+        }
+        for words in ["find pointer", "where is my mouse"] {
+            assert_eq!(first(words), Some("Show where the pointer is"), "{words}");
+        }
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);
     }

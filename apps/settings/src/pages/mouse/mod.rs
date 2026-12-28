@@ -1,4 +1,4 @@
-//! Mouse Properties, as in Windows 2000: the buttons, how fast the pointer is, and a tab each for a touchpad and a TrackPoint,
+//! Mouse Properties, as in Windows 2000: the buttons, how large the pointer is, how fast the pointer is, and a tab each for a touchpad and a TrackPoint,
 //! while there is one.
 //!
 //! What counts is in the profile, and every click changes it at once. The session manager reads it there and tells the
@@ -23,6 +23,7 @@ use tokio::sync::watch;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Buttons,
+    Pointers,
     Motion,
     Touchpad,
     TrackPoint,
@@ -30,16 +31,29 @@ pub enum Tab {
 }
 
 /// The tabs of a computer that has both, only a touchpad, only a TrackPoint, or neither of them.
-const BOTH: [Tab; 5] = [
+const BOTH: [Tab; 6] = [
     Tab::Buttons,
+    Tab::Pointers,
     Tab::Motion,
     Tab::Touchpad,
     Tab::TrackPoint,
     Tab::Hardware,
 ];
-const TOUCHPAD: [Tab; 4] = [Tab::Buttons, Tab::Motion, Tab::Touchpad, Tab::Hardware];
-const TRACKPOINT: [Tab; 4] = [Tab::Buttons, Tab::Motion, Tab::TrackPoint, Tab::Hardware];
-const NEITHER: [Tab; 3] = [Tab::Buttons, Tab::Motion, Tab::Hardware];
+const TOUCHPAD: [Tab; 5] = [
+    Tab::Buttons,
+    Tab::Pointers,
+    Tab::Motion,
+    Tab::Touchpad,
+    Tab::Hardware,
+];
+const TRACKPOINT: [Tab; 5] = [
+    Tab::Buttons,
+    Tab::Pointers,
+    Tab::Motion,
+    Tab::TrackPoint,
+    Tab::Hardware,
+];
+const NEITHER: [Tab; 4] = [Tab::Buttons, Tab::Pointers, Tab::Motion, Tab::Hardware];
 
 /// A slider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +133,8 @@ pub struct Mouse {
     moves: Option<(Slider, i32)>,
     /// The lights in the houses are on.
     pub lights: bool,
+    /// Which one of the pointers is chosen on their tab.
+    pub pointer: usize,
 }
 
 impl Mouse {
@@ -135,6 +151,7 @@ impl Mouse {
             chosen: None,
             moves: None,
             lights: false,
+            pointer: 0,
         }
     }
 
@@ -286,6 +303,8 @@ impl Page for Mouse {
             ("buttons", _) => "hand",
             ("motion", _) => "speed",
             ("hardware", _) => "devices",
+            ("pointers" | "pointer-size", _) => "pointer-size",
+            ("ctrl", _) => "ctrl",
             (
                 "touchpad" | "touchpad.speed" | "tap" | "right-button" | "scrolling",
                 Tab::Touchpad,
@@ -316,10 +335,17 @@ impl Page for Mouse {
 
     fn tabs(&self, _: &Desk) -> &'static [&'static str] {
         match (self.has_touchpad, self.has_trackpoint) {
-            (true, true) => &["Buttons", "Motion", "Touchpad", "TrackPoint", "Hardware"],
-            (true, false) => &["Buttons", "Motion", "Touchpad", "Hardware"],
-            (false, true) => &["Buttons", "Motion", "TrackPoint", "Hardware"],
-            (false, false) => &["Buttons", "Motion", "Hardware"],
+            (true, true) => &[
+                "Buttons",
+                "Pointers",
+                "Motion",
+                "Touchpad",
+                "TrackPoint",
+                "Hardware",
+            ],
+            (true, false) => &["Buttons", "Pointers", "Motion", "Touchpad", "Hardware"],
+            (false, true) => &["Buttons", "Pointers", "Motion", "TrackPoint", "Hardware"],
+            (false, false) => &["Buttons", "Pointers", "Motion", "Hardware"],
         }
     }
 
@@ -329,6 +355,7 @@ impl Page for Mouse {
             "touchpad" | "touchpad.speed" | "tap" | "right-button" | "scrolling" => Tab::Touchpad,
             "trackpoint" | "trackpoint.speed" | "middle-button" => Tab::TrackPoint,
             "hardware" | "devices" => Tab::Hardware,
+            "pointers" | "pointer-size" | "ctrl" => Tab::Pointers,
             _ => Tab::Buttons,
         };
         let tabs = Mouse::tabs(self);
