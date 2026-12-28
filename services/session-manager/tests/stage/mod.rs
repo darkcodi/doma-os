@@ -340,7 +340,10 @@ impl Stage {
 
     /// What the profile service answers.
     pub fn setup(&self, setup: Value) {
-        std::fs::write(self.path("setup.json"), setup.to_string()).unwrap();
+        // As a whole: the service may be reading it right now, and an empty one says that the night light is off.
+        let new = self.path("setup.new");
+        std::fs::write(&new, setup.to_string()).unwrap();
+        std::fs::rename(new, self.path("setup.json")).unwrap();
     }
 
     fn command(&self, build: &str) -> Command {

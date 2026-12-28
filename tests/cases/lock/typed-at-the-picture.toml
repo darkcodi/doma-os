@@ -22,13 +22,10 @@ do = "wait"
 target = { window = "lock", id = "lock.picture" }
 timeout-ms = 20000
 
+# In one step: between two of them, a busy computer can take longer than anybody who types a password.
 [[step]]
 do = "type"
-text = "amber"
-
-[[step]]
-do = "press"
-keys = "Return"
+text = "amber\n"
 
 [[step]]
 do = "wait"

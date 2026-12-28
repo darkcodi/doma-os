@@ -49,6 +49,11 @@ command = ["terminal"]
 wait-ready = true
 
 [[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.window.3" }
+timeout-ms = 20000
+
+[[step]]
 do = "click"
 target = { window = "taskbar", id = "taskbar.window.3" }
 
