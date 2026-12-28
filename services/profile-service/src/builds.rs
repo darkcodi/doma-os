@@ -252,7 +252,7 @@ fn hash_of(path: &Path) -> Option<String> {
 
 /// The computer that a system is for.
 pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
-    let hardware = loaded
+    let mut hardware = loaded
         .known()
         .and_then(|name| loaded.profile.hardware(name).ok())
         .or_else(|| running_hardware(places))
@@ -261,12 +261,11 @@ pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
         true => format!("{}-linux", std::env::consts::ARCH),
         false => hardware.platform.clone(),
     };
+    hardware.for_startup();
     Machine {
         computer: loaded.computer.clone(),
         hardware: Hardware {
             platform,
-            displays: Vec::new(),
-            projection: BTreeMap::new(),
             ..hardware
         },
     }
@@ -527,8 +526,7 @@ impl Running {
         };
         let mut hardware = running_hardware(places);
         if let Some(hardware) = &mut hardware {
-            hardware.displays.clear();
-            hardware.projection.clear();
+            hardware.for_startup();
         }
         Some(Running {
             setup,

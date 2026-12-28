@@ -35,6 +35,7 @@ struct State {
 
 fn display(name: &str, x: i32, y: i32, width: u32, height: u32) -> Display {
     Display {
+        main: false,
         name: name.into(),
         on: true,
         x,

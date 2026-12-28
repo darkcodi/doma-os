@@ -378,6 +378,8 @@ These are the values that count if the profile says nothing. **All of them belon
 
 ## Several displays
 
+In `hosts/<computer>/hardware.toml`, `main = true` in one `[[display]]` entry chooses the display for signing in and unlocking. Doma remembers it by name even when unplugged. Choosing another clears the previous mark. Moving displays takes effect live. The system also records the mode and scale of Main for startup, so a new choice or a change to those settings takes effect there after a rebuild and restart.
+
 `Super+P` writes [what shows](DESIGN.md#several-displays) on the displays that are plugged in together to `hosts/<computer>/hardware.toml`, below the place of each one:
 
 ```toml

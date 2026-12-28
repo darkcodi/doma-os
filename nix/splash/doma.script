@@ -36,6 +36,44 @@ fun put(image, x, y, z, opacity) {
 
 RATE = 20;
 starts = Plymouth.GetMode() == "boot";
+
+# Plymouth centers the same sprites on every display. Keep the dialog in one viewport, moving the others
+# beyond it onto the solid desktop color. The display numbers can change on every hotplug.
+fun choose_display() {
+  global.main_screen = -1;
+  global.screens = 0;
+  local.largest = 0;
+  for (local.n = 0; Window.GetWidth(n); n++) {
+    local.w = Window.GetWidth(n);
+    local.h = Window.GetHeight(n);
+    global.screens++;
+    if (Image("../../../../../../../../../../run/doma-splash/closed-" + w + "x" + h + ".png")) continue;
+    if (Image("../../../../../../../../../../etc/plymouth/doma/main-" + w + "x" + h + ".png")) {
+      if (main_screen < 0) global.main_screen = n;
+    }
+    if (w * h > largest) {
+      local.largest = w * h;
+      local.fallback = n;
+    }
+  }
+  if (main_screen < 0 && largest) global.main_screen = fallback;
+  if (main_screen < 0 && screens) global.main_screen = 0;
+}
+
+# Plymouth resets these offsets when a password or status changes. Restore them just before it draws.
+fun place_displays() {
+  for (local.n = 0; n < screens; n++) {
+    local.x = W;
+    if (n == main_screen) local.x = Math.Int((W - Window.GetWidth(n)) / 2);
+    Window.SetX(n, x);
+    Window.SetY(n, Math.Int((H - Window.GetHeight(n)) / 2));
+  }
+}
+if (starts) {
+  choose_display();
+  place_displays();
+  Plymouth.SetDisplayHotplugFunction(choose_display);
+}
 # Nothing here may be called `image`: a Sprite() without one takes that, and shows it in the corner.
 name = "dialog";
 if (Plymouth.GetMode() == "shutdown") name = "shutting-down";
@@ -241,6 +279,7 @@ pace = 1;
 if (W * H > 5000000) pace = 2;
 
 fun on_refresh() {
+  if (starts) place_displays();
   global.since++;
   if (open || !starts) tell_steps();
   if (since % pace) return;

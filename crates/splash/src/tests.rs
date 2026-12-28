@@ -153,3 +153,31 @@ fn the_boot_menu_has_its_files() {
         "STARTCHAR U006C\nENCODING 108\nSWIDTH 166 0\nDWIDTH 4 0\n{line}"
     )));
 }
+
+#[test]
+fn main_screen_behind_a_closed_lid_is_marked_for_plymouth() {
+    let root = tempfile::tempdir().unwrap();
+    let drm = root.path().join("drm");
+    let out = root.path().join("out");
+    let lids = root.path().join("lid");
+    let panel = drm.join("card1-eDP-1");
+    fs::create_dir_all(&panel).unwrap();
+    fs::create_dir_all(lids.join("LID0")).unwrap();
+    fs::write(panel.join("modes"), "2560x1440\n1920x1080\n").unwrap();
+    fs::write(panel.join("edid"), [0; 128]).unwrap();
+    fs::write(panel.join("status"), "connected\n").unwrap();
+    for state in ["closed", "open"] {
+        fs::write(lids.join("LID0/state"), format!("state: {state}\n")).unwrap();
+        let status = std::process::Command::new("bash")
+            .arg(repository().join("nix/splash/size.sh"))
+            .args([&drm, &out, &lids])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            out.join("closed-2560x1440.png").is_symlink(),
+            state == "closed"
+        );
+        assert!(out.join("100.png").is_symlink());
+    }
+}

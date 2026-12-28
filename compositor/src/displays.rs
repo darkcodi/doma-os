@@ -85,9 +85,10 @@ impl Entry {
 /// The far edge of a display already belongs to the next one, and this is just inside.
 const INSIDE: f64 = 1.0 / 256.0;
 
-/// All displays. The first one is the main one, with the taskbar and the icons.
+/// Display numbering stays stable even when the owner chooses another one for sign-in.
 #[derive(Debug, Default)]
 pub struct Displays {
+    pub(crate) main: Option<String>,
     /// In the order of `seen`, so that a display that comes back is what it was: closing the lid makes no other one the first.
     entries: Vec<Entry>,
     /// The names of all that were ever there, in the order they came.
@@ -99,6 +100,14 @@ pub struct Displays {
 }
 
 impl Displays {
+    /// Prefer the chosen display if it is on. Never wait for a lid to open or a cable to be plugged in.
+    pub(crate) fn password_output(&self) -> Option<&Output> {
+        self.main
+            .as_deref()
+            .and_then(|name| self.named(name))
+            .or_else(|| self.outputs().next())
+    }
+
     /// All that are parts of the desktop.
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
         let parts = self.entries.iter().filter(|entry| entry.same_as.is_none());
@@ -880,6 +889,31 @@ mod tests {
             },
         );
         output
+    }
+
+    #[test]
+    fn main_screen_returns_after_unplug_and_does_not_use_a_copy() {
+        let other = output("HDMI-A-1", Display::default());
+        let main = output(
+            "DP-3",
+            Display {
+                width: 5120,
+                height: 2160,
+                scale: 2.0,
+                ..Display::default()
+            },
+        );
+        let mut displays = Displays {
+            main: Some(main.name()),
+            ..Displays::default()
+        };
+        assert!(displays.password_output().is_none());
+        displays.entries.push(Entry::new(other.clone(), None));
+        assert_eq!(displays.password_output(), Some(&other));
+        displays.entries.push(Entry::new(main.clone(), None));
+        assert_eq!(displays.password_output(), Some(&main));
+        displays.entries[1].same_as = Some(other.clone());
+        assert_eq!(displays.password_output(), Some(&other));
     }
 
     #[test]

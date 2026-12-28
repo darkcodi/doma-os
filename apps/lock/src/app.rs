@@ -372,8 +372,8 @@ impl App for LockScreen {
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
-        // Until a display has got the keyboard, any of them could.
-        let has_keyboard = self.active.as_deref().is_none_or(|active| active == window);
+        // No dialog until the compositor has given one display the keyboard.
+        let has_keyboard = self.active.as_deref() == Some(window);
         // Showing the dialog for a moment, and then the picture, would look like a mistake.
         let is_unknown = self.state.is_none() || self.is_locked() && self.picture.is_none();
         let covers = self.covers();

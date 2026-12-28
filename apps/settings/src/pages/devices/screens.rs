@@ -231,6 +231,7 @@ fn described(
         // The first mode is as good as any for one that is off.
         let display = shown.cloned().or_else(|| {
             modes.first().map(|mode| Display {
+                main: false,
                 name: screen.name.clone(),
                 on: false,
                 x: 0,

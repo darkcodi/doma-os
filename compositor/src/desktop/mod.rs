@@ -128,6 +128,9 @@ pub(crate) fn notice(state: &mut State, notice: &Notice) {
         Notice::PlacesChanged => state.save_soon(),
         Notice::DisplaysChanged => {
             state.fit_lock_surfaces();
+            if state.is_covered() {
+                state.update_keyboard_focus(smithay::utils::SERIAL_COUNTER.next_serial());
+            }
             state.tell_displays();
         }
         Notice::ClientLeft { .. } => state.lock_screen_may_be_gone(),

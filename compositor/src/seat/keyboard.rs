@@ -560,18 +560,12 @@ impl State {
             return None;
         }
         if self.is_covered() {
-            // The display with the pointer, or any other one that has a surface.
-            let near = self.displays.near(self.seat.pointer_location());
-            let surface = |item: &Item| match item {
-                Item::Cover { output, surface } => Some((output.clone(), surface.clone())),
+            // Hold early keys until Main has a lock surface. Moving the pointer must never move the password.
+            let main = self.displays.password_output()?;
+            return items.iter().find_map(|item| match item {
+                Item::Cover { output, surface } if output == main => Some(surface.clone()),
                 _ => None,
-            };
-            let surfaces: Vec<_> = items.iter().filter_map(surface).collect();
-            return surfaces
-                .iter()
-                .find(|(output, _)| Some(output) == near)
-                .or(surfaces.first())
-                .map(|(_, surface)| surface.clone());
+            });
         }
         let mut clicked = None;
         for item in &items {

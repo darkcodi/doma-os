@@ -21,6 +21,7 @@ pub const ROTATION: &str = "settings.displays.rotation";
 /// What shows on several screens.
 pub const PROJECTION: &str = "settings.displays.projection";
 pub const TURN_ON: &str = "settings.displays.turn-on";
+pub const MAIN: &str = "settings.displays.main";
 pub const TURN_OFF: &str = "settings.displays.turn-off";
 /// The question whether a new layout stays.
 pub const TRIAL: &str = "settings.displays.trial";
@@ -176,6 +177,7 @@ pub struct Choice {
 /// The box for the selected screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Details {
+    pub main: bool,
     /// `1: Studio 27`
     pub title: String,
     pub on: bool,
@@ -439,6 +441,21 @@ impl Displays {
         )]
     }
 
+    /// Changing where the password appears doesn't change any modes or require a layout trial.
+    pub fn make_main(&mut self) -> Vec<Ask> {
+        let Some(selected) = self.selected() else {
+            return Vec::new();
+        };
+        let mut now = self.now();
+        if !now[selected].on || now[selected].main || self.is_waiting() {
+            return Vec::new();
+        }
+        for (index, screen) in now.iter_mut().enumerate() {
+            screen.main = index == selected;
+        }
+        self.write(now)
+    }
+
     /// Turns the selected screen on or off. One always stays on.
     pub fn turn(&mut self, on: bool) -> Vec<Ask> {
         let Some(selected) = self.selected() else {
@@ -700,6 +717,7 @@ impl Displays {
             }
             let (number, title) = match same.contains(&i) {
                 true => (numbers(&same).join(" | "), "The same picture".into()),
+                false if display.main => ((i + 1).to_string(), format!("{} (Main)", self.title(i))),
                 false => ((i + 1).to_string(), self.title(i)),
             };
             pictures.push(Picture {
@@ -729,6 +747,7 @@ impl Displays {
         let scales = scales(display);
         let at = |found: Option<usize>| found.unwrap_or(0);
         Some(Details {
+            main: display.main,
             title: match &*numbers(&self.same()) {
                 [others @ .., last] if !others.is_empty() => {
                     format!("{} and {last}: the same picture", others.join(", "))
@@ -1009,7 +1028,19 @@ impl Displays {
 pub fn together(saved: &[Display], shown: &[Display]) -> Vec<Display> {
     let away = |display: &&Display| !shown.iter().any(|other| other.name == display.name);
     let others = saved.iter().filter(away);
-    shown.iter().chain(others).cloned().collect()
+    let main = shown
+        .iter()
+        .find(|d| d.main)
+        .or_else(|| saved.iter().find(|d| d.main));
+    shown
+        .iter()
+        .chain(others)
+        .cloned()
+        .map(|mut d| {
+            d.main = main.is_some_and(|m| m.name == d.name);
+            d
+        })
+        .collect()
 }
 
 const ROTATIONS: [(u16, &str); 4] = [

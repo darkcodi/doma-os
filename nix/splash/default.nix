@@ -60,6 +60,7 @@ in
       rules,
       # How large everything is, in hundredths, or null if that depends on the display.
       scale ? null,
+      main ? null,
     }:
     runCommand "doma-splash-words"
       {
@@ -73,6 +74,10 @@ in
       ''
         doma-splash words ${only letters} $out "$computer" "$layout" "$variant" ${rules}/share/X11/xkb/rules
         ${lib.optionalString (scale != null) "echo ${toString scale} > $out/scale"}
+        # Plymouth exposes the pixel size of each viewport but no connector name.
+        ${lib.optionalString (main != null && main ? width && main ? height) ''
+          ln -s 100/keyboard.png "$out"/${lib.escapeShellArg "main-${toString main.width}x${toString main.height}.png"}
+        ''}
       '';
 
   # The boot menu of an image (nix/iso): a theme for GRUB.

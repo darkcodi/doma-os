@@ -146,6 +146,7 @@ impl Backend for Headless {
         let mut behind = state.backdrop();
         let mut filter = SHARP;
         let elements: Vec<Element<PixmanRenderer>> = match place {
+            _ if first != *output && (state.is_covered() || state.greeter) => Vec::new(),
             None => state.elements(&mut self.renderer, &View::of(&first)),
             Some(place) => {
                 let sheet = Sheet::of(&mut screen.sheet, &first, Self::sheet)?;
@@ -301,7 +302,12 @@ impl Headless {
     ) -> Result<(), BackendError> {
         let before = self.wish.clone();
         wish(&mut self.wish);
-        let placed = self.wish.resolve(&self.plugged(state), false, dark);
+        let placed = self.wish.resolve_for(
+            &self.plugged(state),
+            false,
+            dark,
+            state.displays.main.as_deref(),
+        );
         let result = self.show(state, placed);
         if result.is_err() {
             self.wish = before;

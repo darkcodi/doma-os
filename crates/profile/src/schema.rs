@@ -885,6 +885,7 @@ fn current() -> Schema {
                 table(vec![
                     needs("name", text(Format::Line)),
                     may_have("on", Kind::Switch).starts_as(true),
+                    may_have("main", Kind::Switch).starts_as(false),
                     needs("x", integer(i32::MIN.into(), i32::MAX.into())),
                     needs("y", integer(i32::MIN.into(), i32::MAX.into())),
                     needs("width", integer(1, 65535)),

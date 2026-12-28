@@ -738,6 +738,9 @@ pub struct Disk {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Display {
+    /// Preferred display for sign-in and unlocking. An absent display keeps its preference.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub main: bool,
     /// Maker, model and serial number, or the connector where a display has none.
     pub name: String,
     #[serde(default = "yes")]
@@ -753,6 +756,20 @@ pub struct Display {
     /// Degrees, clockwise: 0, 90, 180 or 270.
     #[serde(default)]
     pub rotation: u16,
+}
+
+impl Hardware {
+    /// Remember Main even when off, so the greeter will use another display if possible.
+    /// Moving a display should never require a build.
+    pub fn for_startup(&mut self) {
+        self.projection.clear();
+        self.displays.retain(|display| display.main);
+        self.displays.truncate(1);
+        if let Some(main) = self.displays.first_mut() {
+            main.x = 0;
+            main.y = 0;
+        }
+    }
 }
 
 fn yes() -> bool {

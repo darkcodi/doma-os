@@ -412,7 +412,8 @@ impl<W: Way> Card<W> {
         if !state.may_replace(&first_display, lit.surface.is_some()) {
             return Ok(nothing());
         }
-        let place = same::place(&first_display, output);
+        let hide_copy = first_display != *output && (state.is_covered() || state.greeter);
+        let place = same::place(&first_display, output).filter(|_| !hide_copy);
         let mut copied: Option<Copied<W>> = None;
         if let Some(place) = place {
             let mut renderer = W::renderer(engine, None, Fourcc::Argb8888)?;
@@ -442,7 +443,11 @@ impl<W: Way> Card<W> {
                 let on = (head.connector, lit.crtc, mode);
                 let manager = &mut self.manager;
                 let mut first = |manager: &mut Manager<W>| {
-                    let elements = content::<W>(state, renderer, &view, copied)?;
+                    let elements = if hide_copy {
+                        Vec::new()
+                    } else {
+                        content::<W>(state, renderer, &view, copied)?
+                    };
                     begin::<W>(manager, renderer, on, output, elements, behind)
                 };
                 let surface = first(manager).or_else(|error| {
@@ -454,7 +459,11 @@ impl<W: Way> Card<W> {
                 none.insert(surface)
             }
         };
-        let elements: Vec<Element<W::Renderer<'_>>> = content::<W>(state, renderer, &view, copied)?;
+        let elements: Vec<Element<W::Renderer<'_>>> = if hide_copy {
+            Vec::new()
+        } else {
+            content::<W>(state, renderer, &view, copied)?
+        };
         let pointer = match W::FLAGS.contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT) {
             true => Pointer::Apart,
             false => Pointer::InPicture,

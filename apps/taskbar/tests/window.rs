@@ -182,6 +182,7 @@ impl Desk {
         })));
         desk.says(ToProgram::Displays {
             list: vec![Display {
+                main: false,
                 name: "one".into(),
                 on: true,
                 x: 0,
@@ -2033,6 +2034,7 @@ fn displays(
     ToProgram::Displays {
         list: list
             .map(|(at, (name, _))| Display {
+                main: false,
                 name: (*name).into(),
                 on: true,
                 x: 1920 * at as i32,
@@ -2364,4 +2366,32 @@ fn a_second_outage_warns_even_without_power_modes() {
         desk.orders().as_slice(),
         [Order::Warn { ups: true, .. }]
     ));
+}
+
+#[test]
+fn full_taskbar_on_each_display_and_the_tray_opens_where_clicked() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    let second = "taskbar@Dell 1";
+    for key in ["taskbar", second] {
+        desk.app.activate_window(key);
+        for id in [
+            "taskbar.start",
+            "taskbar.quick.firefox",
+            "taskbar.window.3",
+            "tray.volume",
+            "taskbar.clock",
+        ] {
+            assert!(desk.app.has(id), "{key} needs {id}");
+        }
+    }
+    desk.app.click("tray.volume");
+    assert!(
+        desk.app
+            .windows()
+            .iter()
+            .any(|spec| matches!(&spec.kind, Sort::Popup { parent, .. } if parent == second))
+    );
+    desk.says(displays(&LAPTOP, Some(Projection::Duplicate), None));
+    assert_eq!(desk.app.windows().len(), 1);
+    assert_eq!(desk.app.windows()[0].key, "taskbar");
 }

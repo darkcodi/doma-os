@@ -52,7 +52,7 @@ pub struct Shown<'a> {
     /// A window that wants to be looked at is dark at this moment.
     pub lit: bool,
     /// Hears where the sign for changes is.
-    pub place: &'a Place,
+    pub place: Option<&'a Place>,
 }
 
 impl Shown<'_> {
@@ -281,8 +281,10 @@ impl Shown<'_> {
             let bar = View::of("", Role::None, Progress(percent));
             parts.push(bar.pinned(2.0, Len::Auto, 2.0, 2.0).height(5.0));
         }
-        if sign.id == "taskbar.changes" {
-            let place = self.place.within(cx.window_size().0);
+        if sign.id == "taskbar.changes"
+            && let Some(place) = self.place
+        {
+            let place = place.within(cx.window_size().0);
             parts.push(View::of("", Role::None, place).pinned(0.0, 0.0, 0.0, 0.0));
         }
         let is_menu = sign.opens == Opens::Menu;

@@ -1139,6 +1139,26 @@ let
             (desk // { name = "Dell U2720Q 124"; })
           ]
           [ (panel // { scale = 1.33; }) ]
+          [
+            (
+              desk
+              // {
+                name = "HDMI-A-1";
+                scale = 1.0;
+              }
+            )
+            (
+              desk
+              // {
+                name = "DP-3";
+                main = true;
+              }
+            )
+          ]
+          [
+            panel
+            (desk // { main = true; })
+          ]
         ];
         expected = [
           null
@@ -1148,6 +1168,8 @@ let
           200
           null
           125
+          200
+          200
         ];
       };
     # In front of systemd-boot on every installed computer, and as large as the screen after it. Turning it off is a command of

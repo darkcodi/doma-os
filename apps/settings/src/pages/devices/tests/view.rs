@@ -40,6 +40,7 @@ impl Desk {
     fn new() -> Arc<Desk> {
         let screen = |name: &str, x, y, width, height, modes: &[(u32, u32, u32)]| Screen {
             display: Display {
+                main: false,
                 name: format!("Maker {name} 001"),
                 on: true,
                 x,
@@ -703,4 +704,20 @@ fn what_several_screens_show_is_a_list_below_them() {
         let hardware = service.file("hosts/desktop/hardware.toml");
         assert!(!hardware.contains("only-first"), "{hardware}");
     }
+}
+
+#[test]
+fn main_screen_checkbox_writes_the_selected_display_without_starting_a_trial() {
+    let mut settings = Sheet::open("displays");
+    settings.until("the screens", "settings.displays.screen.2", |_| true);
+    settings.app.click("settings.displays.screen.2");
+    settings.app.click("settings.displays.main");
+    let service = settings.service.clone();
+    settings.app.wait_until("Main saved", |_| {
+        service
+            .file("hosts/desktop/hardware.toml")
+            .contains("main = true")
+    });
+    assert_eq!(settings.app.windows().len(), 1);
+    assert!(settings.desk.before.lock().unwrap().is_none());
 }

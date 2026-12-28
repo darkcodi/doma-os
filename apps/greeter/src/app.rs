@@ -326,8 +326,8 @@ impl App for GreeterScreen {
     fn desktop(&mut self, line: &ToProgram, _: &mut Cx<Msg>) {
         if let ToProgram::Displays { list, .. } = line {
             let mut on: Vec<_> = list.iter().filter(|display| display.on).collect();
-            // From the left, as they stand on the desk. The owner's layout isn't known before they have signed in.
-            on.sort_by_key(|display| (display.x, display.y));
+            // Prefer Main, then the leftmost visible display.
+            on.sort_by_key(|display| (!display.main, display.x, display.y));
             self.displays = on.iter().map(|display| display.name.clone()).collect();
         }
     }

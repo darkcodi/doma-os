@@ -494,6 +494,8 @@ fn displays<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Display>, D::Error
     #[derive(Deserialize)]
     #[serde(remote = "Display", rename_all = "kebab-case")]
     struct Known {
+        #[serde(default)]
+        main: bool,
         name: String,
         #[serde(default = "on")]
         on: bool,

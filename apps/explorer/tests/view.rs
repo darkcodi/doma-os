@@ -1499,6 +1499,7 @@ fn the_desktop_is_a_folder_too() {
         .wait_until("Projects shows", |app| app.has("desktop.item.Projects"));
     // Every display has a wallpaper, and one of them the icons.
     let display = |name: &str, x| doma_profile::Display {
+        main: false,
         name: name.into(),
         on: true,
         x,

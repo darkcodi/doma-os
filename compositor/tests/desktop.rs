@@ -2092,6 +2092,59 @@ mod nobody {
 }
 
 mod lock {
+    #[test]
+    fn main_screen_keeps_the_password_when_the_pointer_moves_and_copies_are_blank() {
+        let session = start(&["800x600", "640x480"]);
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Displays]);
+        let mut displays = desk.until("the layout", |line| match line {
+            ToProgram::Displays { list, .. } => Some(list.clone()),
+            _ => None,
+        });
+        displays[1].main = true;
+        let request = desk.client.ask(|request| ToCompositor::SetDisplays {
+            request,
+            displays,
+            projection: None,
+        });
+        desk.answer(request).unwrap();
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        lock.until("only Main gets keys", |lock| {
+            lock.saw(&Seen::KeyboardEnter("cover 1".into()))
+        });
+        session.click(20.0, 20.0);
+        session.tap(keys::A);
+        lock.until("the password still has the keyboard", |lock| {
+            lock.saw(&Seen::Key(keys::A, true))
+        });
+        assert!(!lock.saw(&Seen::KeyboardEnter("cover 0".into())));
+        lock.unlock();
+
+        session.call(|state| state.project(doma_profile::Projection::Duplicate).unwrap());
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(1, WHITE);
+        session.rest();
+        assert!(session.call(|state| state.is_cover_shown()));
+        assert!(
+            session
+                .panel("HEADLESS-2")
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .contains(&WHITE)
+        );
+        assert!(
+            !session
+                .panel("HEADLESS-1")
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .contains(&WHITE)
+        );
+        lock.unlock();
+    }
+
     use super::*;
 
     /// Two displays with windows, a bar and something open, and nothing of it the blue of the desktop.
@@ -3468,6 +3521,7 @@ mod lines {
         wanted[0].x = 400;
         wanted[1].x = 0;
         wanted.push(doma_desktop::Display {
+            main: false,
             name: "Office".into(),
             x: 1200,
             ..wanted[0].clone()

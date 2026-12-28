@@ -73,7 +73,7 @@ impl State {
         }
     }
 
-    /// The taskbar is on the first display. When that one comes back, so does the taskbar, and the balloons above it.
+    /// The unbound bar and its balloons follow the first display. Other bars have explicit outputs.
     pub(crate) fn bring_the_taskbar(&self) {
         for output in self.displays.outputs().skip(1) {
             self.close_layers(output, |layer| is_at_the_taskbar(layer.namespace()));
@@ -189,7 +189,7 @@ impl State {
 /// The taskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as
 /// long as it is used.
 pub(crate) fn is_taskbar(layer: &LayerSurface) -> bool {
-    layer.namespace() == TASKBAR
+    layer.namespace() == TASKBAR || layer.namespace().starts_with("taskbar@")
 }
 
 /// The taskbar, the balloons that point at one of its signs, and the list behind `Super+P`.

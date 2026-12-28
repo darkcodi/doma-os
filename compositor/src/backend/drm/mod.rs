@@ -495,7 +495,12 @@ impl<W: Way> Drm<W> {
             return Ok(());
         }
         let plugged = self.plugged(state);
-        let wanted = self.wish.resolve(&plugged, self.lid_closed, self.dark);
+        let wanted = self.wish.resolve_for(
+            &plugged,
+            self.lid_closed,
+            self.dark,
+            state.displays.main.as_deref(),
+        );
         let closed = self.lid_closed;
         let others = plugged.iter().filter(|one| !one.built_in);
         let sees_another = others

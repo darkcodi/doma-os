@@ -38,6 +38,7 @@ fn screen(name: &str, title: &str, x: i32, y: i32, width: u32, height: u32, rate
     };
     Screen {
         display: Display {
+            main: false,
             name: name.into(),
             on: true,
             x,
@@ -706,4 +707,20 @@ fn what_several_screens_show_is_chosen_from_a_list() {
     alone.several = Several::default();
     page.seen(alone);
     assert_eq!(page.several(), None);
+}
+
+#[test]
+fn main_screen_keeps_its_place_when_unplugged_until_another_is_chosen() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    page.select(1);
+    let asks = page.make_main();
+    system.hear(&mut page, asks);
+    assert!(system.trial.is_none());
+    assert!(system.saved[1].main && !system.saved[0].main);
+    let mut shown = vec![system.saved[0].clone()];
+    assert!(together(&system.saved, &shown)[1].main);
+    shown[0].main = true;
+    let saved = together(&system.saved, &shown);
+    assert!(saved[0].main && !saved[1].main);
 }

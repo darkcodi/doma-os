@@ -71,10 +71,7 @@ pub(crate) fn view(page: &DisplaysPage, tab: usize, cx: &ViewCx) -> View {
         several,
         trouble,
         model.details().map(box_of),
-        Some(column([
-            paragraph(hint),
-            paragraph("Displays are only set for this computer."),
-        ])),
+        Some(paragraph(hint)),
     ];
     column(content.into_iter().flatten())
 }
@@ -136,7 +133,12 @@ fn box_of(details: Details) -> View {
         line("Resolution", resolution.gap(8.0)),
         line("Scale", scale.gap(8.0)),
     ]);
-    group(id, details.title, [lines])
+    let main = doma_toolkit::check_box(
+        displays::MAIN,
+        "Use this screen as the main screen",
+        details.main,
+    );
+    group(id, details.title, [lines, main])
 }
 
 fn menu(choice: Choice, width: f32) -> View {
@@ -228,6 +230,7 @@ pub(crate) fn event(page: &mut DisplaysPage, event: &Event, desk: &Desk, cx: &mu
         (id, What::Change(Value::Choice(at))) => {
             page.act(desk, cx, |displays| displays.choose(id, *at));
         }
+        (displays::MAIN, What::Change(_)) => page.act(desk, cx, Displays::make_main),
         (displays::TURN_ON, What::Activate) => page.act(desk, cx, |page| page.turn(true)),
         (displays::TURN_OFF, What::Activate) => page.act(desk, cx, |page| page.turn(false)),
         (displays::SAVE, What::Activate) => page.act(desk, cx, Displays::save_again),

@@ -36,7 +36,7 @@ Signing in, the lock screen, the taskbar and the apps share one design.
 | --- | --- |
 | Logo | Three houses on one street: blue, yellow and red. *Дома* is Russian for "houses". Small, they have no windows |
 | Windows | A raised grey frame and a title bar over the full width: blue in front, grey behind. Third-party apps get the same one |
-| Taskbar | One bar at the bottom: the Start button, small icons to start apps, a button for every window, and the tray with the clock |
+| Taskbar | A bar at the bottom of each display with the Start button, small icons to start apps, a button for every window, and the tray with the clock |
 | Desktop | The wallpaper Lake with a few icons: My Computer, Home, Projects, Trash. You can choose another picture, or plain blue |
 | Firefox | As if it had been made for this desktop: tabs like those of a property sheet, Doma's icons in the bars and menus, a sunken address field, and its settings in grey. Web pages stay as they are. [Doma's look](ARCHITECTURE.md#third-party-apps) stays when you choose another theme or sign in to Sync |
 | Controls | Compact, so a window shows its content and little else |
@@ -402,11 +402,13 @@ Moving a display applies the new layout at once and starts a countdown. Without 
 
 **Display Properties has the same four** on the tab Settings, in the list *With two screens* below the drawing of the displays. It counts at once, with the same question, and follows when `Super+P` changes it. With Duplicate, the drawing has both as one, `1 | 2`, and the resolution and the scale are those of both. With three or more it is called *With several screens*, and with a single display it isn't there. The screen that is built in is called *Laptop*, and isn't in the drawing while its lid is closed.
 
+Select a display and check **Use this screen as the main screen**. The drawing marks it **(Main)**. Choose another one the same way. Main gets the password at sign-in and when unlocking the session. If it is off, unplugged or behind a closed lid, another display takes over until Main returns. The other displays stay covered. Each extended display has the full taskbar with Start, shortcuts, every open window and the tray.
+
 What each of them does:
 
 | | With two displays | With more |
 | --- | --- | --- |
-| **Only the first** | The one with the taskbar. On a laptop, that is its own | The same |
+| **Only the first** | Screen 1. On a laptop, that is its own | The same |
 | **Duplicate** | Both show the same | All show the same |
 | **Extend** | Each one is a part of one large desktop. It is like this at first | The same |
 | **Only the second** | The other one | All but the first |
@@ -414,7 +416,7 @@ What each of them does:
 - **It belongs to the displays that are plugged in together,** and comes back with them: the projector at work shows the same as the laptop, and the display at home is a second one.
 - **Nobody is left in the dark.** If the only display that is on is unplugged, the other one goes on by itself. If the second one doesn't work, the first one stays on.
 - **A display that somebody has turned off in Display Properties stays off,** as long as enough others are left.
-- **Duplicate has the size and the scale of the first display.** Another one that can show just as many pixels does, and is as sharp. Otherwise the picture is made larger or smaller, as a whole and with the pointer, and black is where the shape is different.
+- **Duplicate has the size and the scale of Main when it is on, otherwise of the first display.** Another one that can show just as many pixels does, and is as sharp. Otherwise the picture is made larger or smaller, as a whole and with the pointer, and black is where the shape is different.
 - **What shows on two displays is there once.** There is one taskbar and one lock screen, and a picture of the screen or a call has it once.
 - **With the lid closed, the other displays go on,** also as the only one of two that showed the same. That counts for one that was off, too, such as with **Only the first**: nobody can see the panel, and nobody is left in the dark. Two or more displays beside a closed laptop have a choice of their own, which begins with what was chosen before.
 
@@ -977,7 +979,7 @@ There is no mouse yet, so there are no buttons, and `Return` is enough. The dial
 
 One dialog in the middle of the screen signs you in: your name, your password, the computer and the keyboard layout, with **Restart** and **Shut down** beside it. If you have chosen [a picture](#users-and-passwords), it stands beside your name. If there are several layouts, a click on it goes on to the next. A balloon at the field says when the password was wrong or Caps Lock is on, and typing goes on meanwhile. Around the dialog is nothing but the blue of the desktop, from the unlock screen on. There is only one desktop, so nothing asks which session to start.
 
-**No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. Everything has the same size from the unlock screen on: the scale that the profile has for the built-in display, or for the only one. Without that, it suits the display.
+**No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. The first picture, the menu of versions, disk unlock and sign-in use the scale of Main when it fits. The firmware decides where it can show the menu. Before sign-in, a new choice takes effect once the system has been prepared and restarted.
 
 The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. Around it is the picture of the [screen saver](#when-nobody-is-there), and that lies over everything when nobody has been there for some minutes. A key that takes it away takes everything along that is typed in one go after it, so a password that somebody types without looking reaches no app.
 

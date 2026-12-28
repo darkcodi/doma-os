@@ -96,6 +96,7 @@ pub type Orders = Box<dyn FnMut(Sent)>;
 
 /// Something below a control that is more than a menu.
 struct Popup {
+    parent: String,
     menu: Which,
     /// The control it hangs on.
     anchor: String,
@@ -236,7 +237,7 @@ impl Bar {
             self.show_turned(cx);
         }
         if key == Some(Pressed::Missed) {
-            self.toggle_popup("taskbar.missed", Which::Missed, cx);
+            self.toggle_popup(BAR, "taskbar.missed", Which::Missed, cx);
         }
         if called && self.model.is_by_key() {
             cx.focus(BAR, START);
@@ -246,6 +247,19 @@ impl Bar {
             self.wait_a_second(cx);
         }
         if displays {
+            if self.popup.as_ref().is_some_and(|popup| {
+                popup.parent.strip_prefix("taskbar@").is_some_and(|name| {
+                    !self
+                        .model
+                        .together()
+                        .parts
+                        .iter()
+                        .skip(1)
+                        .any(|part| part == name)
+                })
+            }) {
+                self.close_popup(cx);
+            }
             self.trials = self.trials.wrapping_add(1);
             if self.model.staying().is_some() {
                 cx.after(Duration::from_secs(1), Msg::Staying(self.trials));
@@ -428,11 +442,11 @@ impl Bar {
         }
     }
 
-    fn toggle_popup(&mut self, anchor: &str, menu: Which, cx: &mut Cx<Msg>) {
+    fn toggle_popup(&mut self, parent: &str, anchor: &str, menu: Which, cx: &mut Cx<Msg>) {
         let was_open = self
             .popup
             .as_ref()
-            .is_some_and(|popup| popup.anchor == anchor);
+            .is_some_and(|popup| popup.anchor == anchor && popup.parent == parent);
         self.close_popup(cx);
         let just_closed = self.closed.take().is_some_and(|(other, when)| {
             let since = cx.now().duration_since(&when);
@@ -446,6 +460,7 @@ impl Bar {
         let sent = self.model.opened(&menu);
         self.send(sent, cx);
         self.popup = Some(Popup {
+            parent: parent.into(),
             menu,
             anchor: anchor.to_owned(),
             hot: None,
@@ -645,12 +660,12 @@ impl Bar {
                 }
             }
             What::Activate => match id {
-                "taskbar.clock" => self.toggle_popup(id, Which::Clock, cx),
-                "tray.volume" => self.toggle_popup(id, Which::Volume, cx),
-                "tray.night-light" => self.toggle_popup(id, Which::Night, cx),
-                "tray.layout" => self.toggle_popup(id, Which::Layout, cx),
-                "tray.battery" => self.toggle_popup(id, Which::Battery, cx),
-                "taskbar.missed" => self.toggle_popup(id, Which::Missed, cx),
+                "taskbar.clock" => self.toggle_popup(&event.window, id, Which::Clock, cx),
+                "tray.volume" => self.toggle_popup(&event.window, id, Which::Volume, cx),
+                "tray.night-light" => self.toggle_popup(&event.window, id, Which::Night, cx),
+                "tray.layout" => self.toggle_popup(&event.window, id, Which::Layout, cx),
+                "tray.battery" => self.toggle_popup(&event.window, id, Which::Battery, cx),
+                "taskbar.missed" => self.toggle_popup(&event.window, id, Which::Missed, cx),
                 "taskbar.changes" => {
                     self.balloon = None;
                     self.act(Act::Changes, cx);
@@ -790,7 +805,18 @@ impl App for Bar {
         };
         // As wide as the display, whatever stands here.
         let size = Extent::Fixed(1440.0, sizes.height);
-        let mut windows = vec![WindowSpec::bar(BAR, bar, size)];
+        let mut windows = vec![WindowSpec::bar(BAR, bar.clone(), size)];
+        // The original bar follows the first display. Each extra one is bound to its own output.
+        for display in self.model.together().parts.iter().skip(1) {
+            let key = format!("taskbar@{display}");
+            let other = doma_toolkit::Bar {
+                name: key.clone(),
+                display: Some(display.clone()),
+                keyboard: BarKeyboard::OnDemand,
+                ..bar.clone()
+            };
+            windows.push(WindowSpec::bar(key, other, size));
+        }
         if let Some(popup) = &self.popup {
             let anchor = match popup.menu {
                 Which::Clock
@@ -801,7 +827,12 @@ impl App for Bar {
                 | Which::Missed => place_of(&popup.anchor),
                 _ => popup.anchor.clone(),
             };
-            windows.push(WindowSpec::popup(popup.key(), BAR, anchor, Extent::Fit));
+            windows.push(WindowSpec::popup(
+                popup.key(),
+                &popup.parent,
+                anchor,
+                Extent::Fit,
+            ));
         }
         if self.level.is_some() {
             let bar = doma_toolkit::Bar {
@@ -893,13 +924,14 @@ impl App for Bar {
             open: self.popup.as_ref().map(|popup| popup.anchor.as_str()),
             hot: self.popup.as_ref().and_then(|popup| popup.hot.as_deref()),
             lit: self.blinks.is_multiple_of(2),
-            place: &self.place,
+            place: (window == BAR).then_some(&self.place),
         };
         if let Some(display) = window.strip_prefix(NUMBER) {
             return shown.number_of(display, cx);
         }
         match (window, &self.popup, self.model.question()) {
             (BAR, ..) => shown.bar(cx),
+            (name, ..) if name.starts_with("taskbar@") => shown.bar(cx),
             (PROJECTION, ..) => match self.model.choosing() {
                 Some(choosing) => shown.projection(choosing, cx),
                 None => View::new(),
@@ -952,6 +984,7 @@ impl App for Bar {
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match event.window.as_str() {
             BAR => self.bar_event(event, cx),
+            name if name.starts_with("taskbar@") => self.bar_event(event, cx),
             PROJECTION => self.projection_event(event, cx),
             STAYING => {
                 let yes = match (event.what, event.id.as_str()) {

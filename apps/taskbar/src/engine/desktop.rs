@@ -125,6 +125,7 @@ mod tests {
     #[test]
     fn the_desktop_is_all_displays_together() {
         let display = |x, y, width, height, scale, rotation, on| Display {
+            main: false,
             name: "one".into(),
             on,
             x,

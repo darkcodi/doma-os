@@ -91,12 +91,10 @@ impl Machine {
 
     /// As the Doma build reads it, and as the activation helper takes it. The same settings give the same bytes.
     ///
-    /// Displays stay out. The session reads those itself, and a new layout must not lead to a new system
-    /// (docs/DECISIONS.md, "Small settings skip the build").
+    /// Only the main display is needed before the session starts.
     pub fn to_json(&self) -> Result<Vec<u8>> {
         let mut machine = self.clone();
-        machine.hardware.displays.clear();
-        machine.hardware.projection.clear();
+        machine.hardware.for_startup();
         serde_json::to_vec(&machine).map_err(|error| Error::failed(error.to_string()))
     }
 }
@@ -710,6 +708,7 @@ mod tests {
     fn a_display_layout_leads_to_the_same_system() {
         let mut other = machine();
         other.hardware.displays = vec![doma_profile::Display {
+            main: false,
             name: "Dell U4025QW".into(),
             on: true,
             x: 0,
@@ -723,6 +722,16 @@ mod tests {
         other.hardware.projection =
             [("one + two".into(), doma_profile::Projection::Duplicate)].into();
         assert_eq!(other.to_json().unwrap(), machine().to_json().unwrap());
+        other.hardware.displays[0].main = true;
+        other.hardware.displays[0].scale = 2.0;
+        let boot = other.to_json().unwrap();
+        assert_ne!(boot, machine().to_json().unwrap());
+        other.hardware.displays[0].x = 1920;
+        assert_eq!(boot, other.to_json().unwrap());
+        assert_eq!(
+            Machine::from_json(&boot).unwrap().hardware.displays[0].scale,
+            2.0
+        );
     }
 
     #[test]

@@ -1927,6 +1927,14 @@
               }
             },
             {
+              "key": "main",
+              "required": false,
+              "default": false,
+              "value": {
+                "is": "switch"
+              }
+            },
+            {
               "key": "x",
               "required": true,
               "value": {

@@ -2,15 +2,26 @@
 # (`scale` in compositor/src/backend/drm/layout.rs), in hundredths. doma.script can't ask the display. It can only see whether
 # there is a picture, so the answer is a link to one, such as /run/doma-splash/125.png. udev runs this for each display.
 #
-# size.sh [DRM OUT]
-export PATH=/bin LC_ALL=C
+# size.sh [DRM OUT LIDS]
+export LC_ALL=C
+if [ -z "${1:-}" ]; then export PATH=/bin; fi
+drm=${1:-/sys/class/drm} out=${2:-/run/doma-splash} lids=${3:-/proc/acpi/button/lid}
+# A closed panel may still be offered by the firmware. Tell Plymouth its native mode, when known.
+rm -f "$out"/closed-*.png
+for lid in "$lids"/*/state; do
+  [ -r "$lid" ] && read -r _ state < "$lid" && [ "$state" = closed ] || continue
+  for panel in "$drm"/card*-{eDP,LVDS,DSI}-*/modes; do
+    [ -r "$panel" ] && read -r mode < "$panel" && [[ $mode =~ ^[0-9]+x[0-9]+$ ]] || continue
+    mkdir -p "$out"
+    ln -sf /etc/plymouth/doma/100/keyboard.png "$out/closed-$mode.png"
+  done
+done
 # The owner has chosen one (nix/modules/splash.nix).
 if [ -z "${1:-}" ] && read -r found 2> /dev/null < /etc/plymouth/doma/scale; then
   mkdir -p /run/doma-splash
   ln -sf "/etc/plymouth/doma/$found/keyboard.png" "/run/doma-splash/$found.png"
   exit 0
 fi
-drm=${1:-/sys/class/drm} out=${2:-/run/doma-splash}
 # udev hears of a card a moment before the kernel has made its connectors.
 case ${DEVPATH##*/} in
   *-*) ;;
@@ -46,5 +57,5 @@ for connector in "$drm"/card*-*; do
 done
 [ -n "$found" ] || exit 0
 mkdir -p "$out"
-rm -f "$out"/*.png
+rm -f "$out"/[0-9]*.png
 ln -s "/etc/plymouth/doma/$found/keyboard.png" "$out/$found.png"

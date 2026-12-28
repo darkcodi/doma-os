@@ -26,6 +26,7 @@ pub(super) fn split(displays: Vec<doma_profile::Display>) -> (Vec<Display>, Vec<
 
 fn in_the_profile(display: Display) -> doma_profile::Display {
     doma_profile::Display {
+        main: false,
         name: display.name,
         on: true,
         x: display.x,
@@ -47,7 +48,11 @@ impl State {
                 .displays
                 .described()
                 .into_iter()
-                .map(in_the_profile)
+                .map(|d| {
+                    let mut display = in_the_profile(d);
+                    display.main = self.displays.main.as_ref() == Some(&display.name);
+                    display
+                })
                 .collect(),
             unconfirmed: left.is_some(),
             // Rounded up: nobody should be shown a zero while there is time.
@@ -57,5 +62,45 @@ impl State {
             copies: self.displays.copies().map(|copy| copy.name()).collect(),
             was: self.projection_before_trial(),
         }
+    }
+}
+
+#[test]
+fn startup_keeps_the_main_panel_off_until_the_external_display_is_unplugged() {
+    use crate::backend::drm::layout::{Mode, Plugged, Wish};
+
+    let screen = |name: &str| {
+        in_the_profile(Display {
+            name: name.into(),
+            ..Display::default()
+        })
+    };
+    let mut panel = screen("eDP-1");
+    panel.main = true;
+    panel.on = false;
+    let mut hardware = doma_profile::Hardware {
+        displays: vec![panel, screen("DP-3")],
+        ..Default::default()
+    };
+    hardware.for_startup();
+    let (on, off) = split(hardware.displays);
+    let mut wish = Wish::default();
+    wish.replace(on, off, None);
+    let plugged = ["eDP-1", "DP-3"].map(|name| Plugged {
+        name: name.into(),
+        built_in: name == "eDP-1",
+        size: (0, 0),
+        modes: vec![Mode {
+            width: 1920,
+            height: 1080,
+            refresh: 60_000,
+            preferred: true,
+            interlaced: false,
+        }],
+    });
+    for (screens, expected) in [(&plugged[..], "DP-3"), (&plugged[..1], "eDP-1")] {
+        let placed = wish.resolve(screens, false, false);
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].display.name, expected);
     }
 }

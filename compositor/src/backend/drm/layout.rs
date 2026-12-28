@@ -201,6 +201,17 @@ impl Wish {
     /// The layout for what is plugged in, the first display first. `lid_closed` turns the panel of the laptop off if there is
     /// another display, also one that was off. `dark` allows that nothing is on, which only a layout on trial may do.
     pub fn resolve(&self, plugged: &[Plugged], lid_closed: bool, dark: bool) -> Vec<Placed> {
+        self.resolve_for(plugged, lid_closed, dark, None)
+    }
+
+    /// Duplicate uses Main as its source, so the password can stay there while copies are covered.
+    pub fn resolve_for(
+        &self,
+        plugged: &[Plugged],
+        lid_closed: bool,
+        dark: bool,
+        main: Option<&str>,
+    ) -> Vec<Placed> {
         let usable = self.meant(plugged, lid_closed);
         let wants = |display: &&Plugged| !matches!(self.known.get(&display.name), Some(None));
         let mut on: Vec<&Plugged> = usable.iter().copied().filter(wants).collect();
@@ -234,7 +245,12 @@ impl Wish {
             on = usable;
         }
         let copies = match show {
-            Some(Projection::Duplicate) if on.len() > 1 => on.split_off(1),
+            Some(Projection::Duplicate) if on.len() > 1 => {
+                if let Some(index) = on.iter().position(|d| Some(d.name.as_str()) == main) {
+                    on.swap(0, index);
+                }
+                on.split_off(1)
+            }
             _ => Vec::new(),
         };
 
@@ -816,6 +832,17 @@ mod tests {
 
     const OFFICE: &str = "Example Office 27 2";
     const WIDE: &str = "Example Wide 40 1";
+
+    #[test]
+    fn main_screen_is_the_source_of_a_duplicate() {
+        let mut wish = Wish::default();
+        let desk = [office(), wide()];
+        assert!(wish.project(&desk, false, Projection::Duplicate));
+        let main = desk[1].name.as_str();
+        let placed = wish.resolve_for(&desk, false, false, Some(main));
+        assert_eq!(placed[0].display.name, main);
+        assert_eq!(placed[1].same_as.as_deref(), Some(main));
+    }
 
     #[test]
     fn four_things_can_show_on_several_displays() {

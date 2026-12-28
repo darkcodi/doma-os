@@ -466,8 +466,18 @@ impl State {
                 displays,
                 projection,
             } => {
+                let main = displays.iter().find(|d| d.main).map(|d| d.name.clone());
+                let before = std::mem::replace(&mut self.displays.main, main);
                 let (on, off) = super::displays::split(displays);
                 let done = self.prefer_displays(on, off, projection);
+                if done.is_err() {
+                    self.displays.main = before;
+                } else if before != self.displays.main {
+                    self.tell_displays();
+                    if self.is_covered() {
+                        self.update_keyboard_focus(smithay::utils::SERIAL_COUNTER.next_serial());
+                    }
+                }
                 self.answer_displays(id, request, done);
             }
             ToCompositor::NightLight { warmth } => {

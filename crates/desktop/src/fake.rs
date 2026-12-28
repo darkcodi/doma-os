@@ -381,6 +381,7 @@ impl State {
             lock: LockState::Open,
             layouts: (vec!["English (US)".into()], 0),
             displays: vec![Display {
+                main: false,
                 name: "FAKE-1".into(),
                 on: true,
                 x: 0,
