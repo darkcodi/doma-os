@@ -20,6 +20,11 @@ impl State {
         if before == self.desktop.lid {
             return;
         }
+        match (closed, alone) {
+            (true, true) => tracing::info!("The lid is closed, and there is no other display"),
+            (true, false) => tracing::info!("The lid is closed, and another display goes on"),
+            (false, _) => tracing::info!("The lid is open"),
+        }
         let line = self.describe_lid();
         self.desktop.lines.tell(Topic::Lid, &line);
         match alone {

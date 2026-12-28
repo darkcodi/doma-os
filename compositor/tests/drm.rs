@@ -5,6 +5,8 @@
 //! display shows, seen from outside.
 
 mod common;
+#[path = "vm/lid.rs"]
+mod lid;
 #[path = "vm/touchpad.rs"]
 mod touchpad;
 
@@ -25,6 +27,7 @@ use doma_compositor::{
     seat::LEFT,
 };
 use doma_screens::protocol::Display;
+use lid::Lid;
 use touchpad::Touchpad;
 
 /// Only a machine that exists for this has this folder.
@@ -759,6 +762,51 @@ fn displays_go_off_when_nobody_is_there_and_come_back_with_a_key() {
     wait(&session, "they are on after sleeping", |_| lit() == 2);
     app.paint("One", BLUE);
     Photo::until(0, "windows go on", |photo| photo.pixel(100, 100) == BLUE);
+}
+
+/// In its dock, a laptop goes on with a closed lid, whatever is plugged in and out then.
+#[test]
+#[ignore = "takes over the displays"]
+fn a_closed_lid_leaves_the_other_displays_as_they_are() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut lid = Lid::plug_in();
+    wait(&session, "the lid is there", |_| {
+        written(&format!("{} is there", lid::NAME)) > 0
+    });
+    let first = displays(&session);
+    let card = Pretended::card("dock", 1);
+    let count = |session: &Session| displays(session).len();
+    wait(&session, "the dock is there", |it| count(it) > first.len());
+    let docked = displays(&session);
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let x = docked.last().unwrap().x + 40;
+    session.put("One", x, 40);
+
+    lid.close(true);
+    wait(&session, "somebody hears of the lid", |_| {
+        written("The lid is closed") > 0
+    });
+    session.rest();
+    assert_eq!(displays(&session), docked);
+    assert!(!session.call(|state| state.displays_are_off()));
+    card.plug(0, false);
+    wait(&session, "the dock is gone", |it| count(it) == first.len());
+    card.plug(0, true);
+    wait(&session, "the dock is back", |it| *displays(it) == docked);
+    assert_eq!(session.place("One"), (x, 40, 300, 200));
+
+    lid.close(false);
+    wait(&session, "it is open again", |_| {
+        written("The lid is open") > 0
+    });
+    assert_eq!(displays(&session), docked);
+    drop(card);
+    wait(&session, "the dock is gone for good", |it| {
+        displays(it) == first
+    });
 }
 
 #[test]
