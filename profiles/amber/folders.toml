@@ -8,14 +8,13 @@ folders = [
   "~/Downloads",
   "~/Music",
   "~/Pictures",
+  "~/Projects", # The films. Renders go to ~/Scratch, which is cleared.
   "~/Videos",
   "~/.config",
   "~/.local/share",
   "~/.local/state",
   "~/.ssh",
   "~/.gnupg",
-  # The films. Renders go to ~/Scratch, which is cleared.
-  "~/Projects",
 ]
 
 [files]

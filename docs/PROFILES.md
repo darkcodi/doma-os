@@ -168,14 +168,14 @@ An entry under `[keep]` makes a folder survive restarts, along with everything i
 
 A new profile starts with a set of these entries, so that nobody loses work to a clean start:
 
-- **Personal folders:** Desktop, Documents, Downloads, Music, Pictures and Videos
+- **Personal folders:** Desktop, Documents, Downloads, Music, Pictures, Projects and Videos
 - **App settings, data and sign-ins:** `~/.config`, `~/.local/share`, `~/.local/state`, `~/.ssh` and `~/.gnupg`
 
-They are ordinary entries that you can see. ([Proposed](DECISIONS.md#filled-in-by-these-docs), like the exact list)
+Doma creates these folders if they are missing. You can change the entries in your profile. An update leaves your list alone.
 
 ### What is kept without an entry
 
-The image of 0.1.0 made profiles with the personal folders alone. Firefox forgot its sign-ins at every restart, and nobody would guess which folder that is about. So Doma itself knows what belongs to apps, and a profile doesn't have to say it:
+The image of 0.1.0 kept only the six personal folders it came with. Firefox forgot its sign-ins at every restart, and nobody would guess which folder that is about. So Doma itself knows what belongs to apps, and a profile doesn't have to say it:
 
 | What | At a restart |
 | --- | --- |

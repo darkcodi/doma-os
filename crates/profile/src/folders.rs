@@ -86,6 +86,7 @@ pub fn default_folders() -> Vec<String> {
         "~/Downloads",
         "~/Music",
         "~/Pictures",
+        "~/Projects",
         "~/Videos",
         "~/.config",
         "~/.local/share",

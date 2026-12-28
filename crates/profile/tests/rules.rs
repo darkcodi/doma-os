@@ -215,6 +215,7 @@ mod folders_to_keep {
                 "~/Downloads",
                 "~/Music",
                 "~/Pictures",
+                "~/Projects",
                 "~/Videos",
                 "~/.config",
                 "~/.local/share",
@@ -2291,7 +2292,7 @@ mod amber {
     }
 
     #[test]
-    fn it_keeps_what_a_new_profile_keeps_and_the_films() {
+    fn it_keeps_what_a_new_profile_keeps() {
         let rules = setup_of(None).keep.folders;
         for folder in default_folders() {
             assert_eq!(
@@ -2300,7 +2301,6 @@ mod amber {
                 "{folder}"
             );
         }
-        assert_eq!(folder_state(&rules, "~/Projects"), FolderState::Persistent);
         assert_eq!(folder_state(&rules, "~/Scratch"), FolderState::Temporary);
     }
 
@@ -2379,7 +2379,6 @@ mod amber {
                 "Night light until 06:30",
                 "Time zone: Europe/Lisbon",
                 "~/.cache/cycles is kept",
-                "~/Projects is kept",
                 "~/Projects/harbor is in the repo",
                 "~/Projects/harbor/contract.pdf is left out of the repo",
                 "Your name: Amber",
