@@ -202,6 +202,15 @@ pub fn test() {
     let forgets = old == "0.2.1";
     machine().start_and_let_it_restart();
     started_after(1);
+    // As the installer does it. A disk that was made without a firmware has only what every firmware starts.
+    machine()
+        .succeed("NIXOS_INSTALL_BOOTLOADER=1 /run/current-system/bin/switch-to-configuration boot");
+    let menu = || {
+        machine().succeed(
+            "efibootmgr | grep -c '^Boot....\\* Doma'; sha256sum < /boot/EFI/doma/menu.efi",
+        )
+    };
+    let menu_of_the_release = menu();
     let first = fact("first");
 
     subtest("The last release, with one version in History");
@@ -390,6 +399,7 @@ pub fn test() {
     sign_in();
     assert_eq!(running(), system);
     // The menu before the start is the one of this version, and has a line for it.
+    machine().log(&format!("the menus: {menu_of_the_release:?}, {:?}", menu()));
     assert_eq!(began_with(), "Doma");
     machine().succeed(
         "cmp /boot/EFI/doma/menu.efi \
