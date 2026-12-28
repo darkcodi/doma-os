@@ -904,6 +904,7 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "night-light",
                 "open-with",
                 "system.keyboard",
+                "keyboard",
                 "system.time-zone",
                 "system.automatic-time",
                 "away",
@@ -1846,6 +1847,10 @@ impl Session {
                                 .into(),
                         },
                     );
+                    // The layouts are among its options. How the keys behave is not.
+                    if self.keyboard.keys.is_some() {
+                        self.send_keyboard();
+                    }
                     self.send_shortcuts();
                     self.send_displays();
                     self.send_pointing();
@@ -2058,6 +2063,16 @@ impl Session {
                 })
                 .collect();
             link.send(&ToCompositor::SetShortcuts { list });
+        }
+    }
+
+    fn send_keyboard(&self) {
+        if let Some((_, link)) = &self.link {
+            link.send(&ToCompositor::SetKeyboard {
+                layouts: self.keyboard.layouts.clone(),
+                variants: self.keyboard.variants.clone(),
+                keys: self.keyboard.keys.clone(),
+            });
         }
     }
 
@@ -2542,13 +2557,8 @@ impl Session {
         }
         // The system still has the old layouts until its next version is there. This session needn't wait for that.
         if let Some(keyboard) = self.setup.keyboard.clone().filter(|k| *k != self.keyboard) {
-            if let Some((_, link)) = &self.link {
-                link.send(&ToCompositor::SetKeyboard {
-                    layouts: keyboard.layouts.clone(),
-                    variants: keyboard.variants.clone(),
-                });
-            }
             self.keyboard = keyboard;
+            self.send_keyboard();
         }
         if self.setup.pointing != before.pointing {
             self.send_pointing();

@@ -1647,6 +1647,14 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
         json!({"type": "set-keyboard", "layouts": "us,de", "variants": ",neo"})
     );
 
+    // The same line has how the keys behave.
+    let mut held = setup(true, "us,de(neo)");
+    held["keyboard"] = json!({"repeat-after": 250});
+    stage.setup(held);
+    stage.order(&service, json!({"changed": ["keyboard.repeat-after"]}));
+    let sent = stage.wait("compositor", "set-keyboard").await;
+    assert_eq!(sent.data["line"]["keys"]["repeat-after"], 250);
+
     // Another compositor knows nothing of all that.
     let session = stage.session().await;
     session.replace(b.to_str().unwrap()).await.unwrap();
@@ -1656,6 +1664,9 @@ async fn displays_night_light_and_keyboard_follow_the_profile() {
         })
         .await;
     assert_eq!(compositor.option("--keyboard"), Some("us,de"));
+    let sent = stage.wait("compositor", "set-keyboard").await;
+    assert_eq!(sent.build, "b");
+    assert_eq!(sent.data["line"]["keys"]["repeat-after"], 250);
     let sent = stage.wait("compositor", "set-displays").await;
     assert_eq!(sent.build, "b");
     let sent = stage.wait("compositor", "night-light").await;

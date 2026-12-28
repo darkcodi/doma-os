@@ -25,6 +25,7 @@
 mod alive;
 mod displays;
 mod early;
+mod keys;
 mod layers;
 mod lid;
 mod lines;
@@ -55,6 +56,7 @@ pub struct Desktop {
     alive: alive::Alive,
     nobody: nobody::Nobody,
     lid: lid::Lid,
+    layouts: keys::Layouts,
     lines: lines::Lines,
     saved: saved::Saved,
     early: early::Early,
@@ -85,10 +87,12 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
         alive: alive::Alive::default(),
         nobody: nobody::Nobody::new(std::env::var_os("DOMA_SCREEN").is_some()),
         lid: lid::Lid::default(),
+        layouts: keys::Layouts::default(),
         lines: lines::Lines::new(),
         saved: saved::Saved::default(),
         early: early::Early::default(),
     };
+    state.tell_layouts();
     state.start_counting();
     saved::start(state, options.state.clone());
     Ok(())

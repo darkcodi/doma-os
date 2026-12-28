@@ -14,7 +14,7 @@ impl State {
         if !(at.x.is_finite() && at.y.is_finite()) {
             return;
         }
-        self.spoil_taps();
+        self.seat.nothing_was_tapped();
         // There is no pointer while a finger is used.
         self.redraw_pointer();
         self.cursor.visible = false;

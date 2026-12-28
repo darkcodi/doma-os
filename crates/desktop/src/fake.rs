@@ -213,6 +213,17 @@ impl Fake {
         self.inner.lock().set_lock(state);
     }
 
+    /// Other keyboard layouts, by name, and the one in use.
+    pub fn set_layouts(&self, names: &[&str], current: u32) {
+        let mut state = self.inner.lock();
+        state.layouts = (
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            current,
+        );
+        let line = state.described_layouts();
+        state.tell(Topic::Keyboard, &line);
+    }
+
     pub fn windows(&self) -> Vec<Window> {
         self.inner.lock().windows.clone()
     }
@@ -326,6 +337,8 @@ struct State {
     watchers: BTreeMap<ProgramId, BTreeSet<Topic>>,
     windows: Vec<Window>,
     lock: LockState,
+    /// The keyboard layouts, and the one in use.
+    layouts: (Vec<String>, u32),
     displays: Vec<Display>,
     trial: Option<Trial>,
     tokens: u32,
@@ -354,6 +367,7 @@ impl State {
                 window(3, "org.blender.Blender", "Untitled", true),
             ],
             lock: LockState::Open,
+            layouts: (vec!["English (US)".into()], 0),
             displays: vec![Display {
                 name: "FAKE-1".into(),
                 on: true,
@@ -471,12 +485,17 @@ impl State {
                 }
                 self.server.answer(id, request, Ok(()));
             }
+            ToCompositor::SetLayout { layout } => {
+                if (layout as usize) < self.layouts.0.len() {
+                    self.layouts.1 = layout;
+                    self.tell(Topic::Keyboard, &self.described_layouts());
+                }
+            }
             // Written down, and there is nothing to see here.
             ToCompositor::Hello { .. }
             | ToCompositor::Done(_)
             | ToCompositor::AskForAnswer { .. }
             | ToCompositor::WindowMenu { .. }
-            | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
             | ToCompositor::SetShortcuts { .. }
@@ -521,6 +540,7 @@ impl State {
                     unused: false,
                 },
                 Topic::Displays => self.described(),
+                Topic::Keyboard => self.described_layouts(),
                 Topic::Lid => ToProgram::Lid {
                     closed: false,
                     alone: false,
@@ -540,6 +560,13 @@ impl State {
             if topics.contains(&topic) {
                 self.server.send(*id, line);
             }
+        }
+    }
+
+    fn described_layouts(&self) -> ToProgram {
+        ToProgram::Keyboard {
+            layouts: self.layouts.0.clone(),
+            current: self.layouts.1,
         }
     }
 

@@ -2,6 +2,8 @@
 
 use std::{os::fd::OwnedFd, path::PathBuf, time::Duration};
 
+use doma_profile::CapsLock;
+pub use doma_profile::NextLayout;
 use doma_screens::protocol::Display;
 
 /// Where windows are shown.
@@ -59,6 +61,10 @@ pub struct Keyboard {
     pub delay: i32,
     /// Repeats per second. 0 turns repeating off.
     pub rate: i32,
+    /// On when a session begins, and whenever this changes.
+    pub num_lock: bool,
+    /// What goes on to the next of several layouts.
+    pub next_layout: NextLayout,
 }
 
 impl Default for Keyboard {
@@ -71,7 +77,45 @@ impl Default for Keyboard {
             options: None,
             delay: 400,
             rate: 30,
+            num_lock: false,
+            next_layout: NextLayout::default(),
         }
+    }
+}
+
+impl Keyboard {
+    /// These layouts, with keys that behave as a profile wants it. Without that, as if it said nothing.
+    pub fn of(layout: String, variant: String, keys: Option<doma_profile::Keyboard>) -> Keyboard {
+        let keys = keys.unwrap_or_default();
+        // With a single layout there is nothing to go on to, and the key stays what it is.
+        let several = layout.contains(',');
+        // The names are those of xkeyboard-config.
+        let caps_lock = match (keys.next_layout, keys.caps_lock) {
+            (NextLayout::CapsLock, _) if several => Some("grp:caps_toggle"),
+            (_, CapsLock::Capitals) => None,
+            (_, CapsLock::Ctrl) => Some("ctrl:nocaps"),
+            (_, CapsLock::Esc) => Some("caps:escape"),
+            (_, CapsLock::Nothing) => Some("caps:none"),
+        };
+        Keyboard {
+            layout,
+            variant,
+            options: caps_lock.map(str::to_owned),
+            delay: keys.repeat_after.try_into().unwrap_or(i32::MAX),
+            rate: keys.repeats_per_second.try_into().unwrap_or(i32::MAX),
+            num_lock: keys.num_lock,
+            next_layout: keys.next_layout,
+            ..Keyboard::default()
+        }
+    }
+
+    /// Each layout with its variant, in order.
+    pub(crate) fn layouts(&self) -> Vec<(&str, &str)> {
+        let mut variants = self.variant.split(',');
+        let layouts = self.layout.split(',');
+        layouts
+            .map(|layout| (layout, variants.next().unwrap_or_default()))
+            .collect()
     }
 }
 

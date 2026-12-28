@@ -52,7 +52,13 @@ pub enum ToCompositor {
         warmth: Option<u32>,
     },
     /// Other keyboard layouts, written as in `--keyboard` and `--keyboard-variant`.
-    SetKeyboard { layouts: String, variants: String },
+    SetKeyboard {
+        layouts: String,
+        variants: String,
+        /// `keyboard` of the setup, as it is. The compositor takes what it knows of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keys: Option<serde_json::Value>,
+    },
     /// Turns the touchpad on or off, or the other way round without `on`.
     Touchpad {
         #[serde(default, skip_serializing_if = "Option::is_none")]

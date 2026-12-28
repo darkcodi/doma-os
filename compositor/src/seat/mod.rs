@@ -37,6 +37,8 @@ use smithay::{
     utils::{Logical, Point},
 };
 
+use doma_profile::NextLayout;
+
 use crate::{
     decor::Spot,
     desktop::Touch,
@@ -47,7 +49,7 @@ use crate::{
 };
 
 pub use pointer::{Owner, Under};
-use shortcuts::{Shortcuts, Tap, Twice};
+use shortcuts::{Pair, Shortcuts, Tap, Twice};
 
 /// The left button, as in `linux/input-event-codes.h`.
 pub const LEFT: u32 = 0x110;
@@ -180,6 +182,12 @@ pub struct Seat {
     twice: Twice,
     /// `Ctrl` was just pressed twice.
     tapped_twice: bool,
+    /// Two keys that go on to the next layout.
+    pair: Pair,
+    /// They were let go just now.
+    goes_on: bool,
+    /// What was set last.
+    settings: Keyboard,
     /// What the key that comes next may do.
     pub(crate) may: May,
     /// A letter went to an app just now.
@@ -215,24 +223,35 @@ impl Seat {
     pub(crate) fn new(display: &DisplayHandle, keyboard: &Keyboard) -> Result<Self, NoSuchLayout> {
         let mut state = SeatState::new();
         let mut handle = state.new_wl_seat(display, "seat0");
+        let mut settings = keyboard.clone();
         let keys = handle
             .add_keyboard(xkb(keyboard), keyboard.delay, keyboard.rate)
             .or_else(|error| {
                 tracing::error!("{}: {error}", NoSuchLayout(keyboard.layout.clone()));
-                handle.add_keyboard(xkb(&Keyboard::default()), keyboard.delay, keyboard.rate)
+                settings = Keyboard {
+                    delay: keyboard.delay,
+                    rate: keyboard.rate,
+                    ..Keyboard::default()
+                };
+                handle.add_keyboard(xkb(&settings), keyboard.delay, keyboard.rate)
             })
             .map_err(|_| NoSuchLayout(Keyboard::default().layout))?;
+        let mut shortcuts = Shortcuts::default();
+        shortcuts.set_next_layout(settings.next_layout == NextLayout::SuperSpace);
         Ok(Seat {
             pointer: handle.add_pointer(),
             touch: handle.add_touch(),
             keyboard: keys,
             state,
             handle,
-            shortcuts: Shortcuts::default(),
+            shortcuts,
             tap: Tap::default(),
             tapped: false,
             twice: Twice::default(),
             tapped_twice: false,
+            pair: Pair::default(),
+            goes_on: false,
+            settings,
             may: May::Anything,
             typed: false,
             swallowed: HashSet::new(),
@@ -286,6 +305,13 @@ impl Seat {
     /// Where the last finger was.
     pub fn finger_location(&self) -> Point<f64, Logical> {
         self.finger
+    }
+
+    /// Something else happened while keys were held that mean something alone.
+    fn nothing_was_tapped(&mut self) {
+        self.tap.spoil();
+        self.twice.spoil();
+        self.pair.spoil();
     }
 
     pub(crate) fn state_mut(&mut self) -> &mut SeatState<State> {
@@ -350,16 +376,10 @@ impl State {
         }
     }
 
-    /// Something else than a key happened, so a key that is held isn't pressed alone.
-    fn spoil_taps(&mut self) {
-        self.seat.tap.spoil();
-        self.seat.twice.spoil();
-    }
-
     /// Ends whatever a person is in the middle of: a menu, a drag, a tap on `Super`. Used before the session is covered and
     /// when the devices go away.
     pub fn cancel_input(&mut self) {
-        self.spoil_taps();
+        self.seat.nothing_was_tapped();
         self.dismiss_popups();
         self.close_window_menu();
         self.cancel_window_switch();

@@ -2468,6 +2468,7 @@ mod lines {
         desk.client.send(&ToCompositor::SetKeyboard {
             layouts: "de".into(),
             variants: String::new(),
+            keys: None,
         });
         desk.sync();
         assert_eq!(layouts(&session), ["English (US)"]);
@@ -3054,6 +3055,55 @@ mod lines {
         assert_eq!(group(&lock), Some(1));
     }
 
+    #[test]
+    fn the_taskbar_hears_which_layouts_there_are_and_which_is_in_use() {
+        let session = start(&["400x300"]);
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Keyboard]);
+        let mut hears = |names: &[&str], current: u32| {
+            let wanted: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            desk.until("the layouts", |line| match line {
+                ToProgram::Keyboard {
+                    layouts,
+                    current: now,
+                } => (*layouts == wanted && *now == current).then_some(()),
+                _ => None,
+            });
+        };
+        hears(&["English (US)"], 0);
+        let mut client = Desk::of(&session, "session");
+        client.client.send(&ToCompositor::SetKeyboard {
+            layouts: "us,de".into(),
+            variants: ",".into(),
+            keys: None,
+        });
+        hears(&["English (US)", "German"], 0);
+        client.client.send(&ToCompositor::SetLayout { layout: 1 });
+        hears(&["English (US)", "German"], 1);
+        session.inputs([key_down(keys::SUPER), key_down(keys::SPACE)]);
+        session.inputs([key_up(keys::SPACE), key_up(keys::SUPER)]);
+        hears(&["English (US)", "German"], 0);
+    }
+
+    /// A password is typed there, too.
+    #[test]
+    fn the_keys_for_the_next_layout_work_on_the_lock_screen() {
+        let session = start_with(&["400x300"], |options| {
+            options.keyboard.layout = "us,de".into();
+            options.locked = true;
+        });
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(1, WHITE);
+        session.inputs([key_down(keys::SUPER), key_down(keys::SPACE)]);
+        session.inputs([key_up(keys::SPACE), key_up(keys::SUPER)]);
+        lock.roundtrip();
+        let group = lock.last(|seen| match seen {
+            Seen::Modifiers { group, .. } => Some(*group),
+            _ => None,
+        });
+        assert_eq!(group, Some(1));
+    }
+
     /// The names of the keyboard layouts that are set, in order.
     fn layouts(session: &Session) -> Vec<String> {
         session.call(|state| {
@@ -3074,6 +3124,7 @@ mod lines {
             desk.client.send(&ToCompositor::SetKeyboard {
                 layouts: new.into(),
                 variants: variants.into(),
+                keys: None,
             });
             desk.sync();
             layouts(&session)

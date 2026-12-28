@@ -1,5 +1,6 @@
 //! Which keys do what: a table that is set from outside, the few keys that are built in, and the taps on `Super` and `Ctrl`.
 
+use doma_profile::NextLayout;
 use smithay::{
     backend::input::InputTime,
     input::keyboard::{Keysym, ModifiersState, keysyms, xkb},
@@ -125,6 +126,8 @@ pub enum BuiltIn {
     Windows,
     /// As a tap on `Super`.
     MainMenu,
+    /// Goes on to the next of several keyboard layouts.
+    NextLayout,
     /// Text consoles, on real displays.
     Console(i32),
     /// `Esc` while a window is moved or resized.
@@ -200,6 +203,22 @@ impl Shortcuts {
             }
         }
         problems
+    }
+
+    /// Whether `Super+Space` goes on to the next layout.
+    pub fn set_next_layout(&mut self, on: bool) {
+        let keys = Combo {
+            held: Held {
+                logo: true,
+                ..Held::default()
+            },
+            key: Keysym::space,
+        };
+        self.built_in
+            .retain(|(_, what)| *what != BuiltIn::NextLayout);
+        if on {
+            self.built_in.push((keys, BuiltIn::NextLayout));
+        }
     }
 
     /// The first of these ways to read a key press that means something. The owner's table comes before what is built in.
@@ -284,6 +303,46 @@ fn is_ctrl(key: Keysym) -> bool {
     matches!(key.raw(), keysyms::KEY_Control_L | keysyms::KEY_Control_R)
 }
 
+/// Notices when two keys such as Ctrl and Shift are pressed together and let go, and nothing else happens in between. So all that
+/// has them in it, such as `Alt+Shift+Tab` and `Ctrl+Shift+T`, stays what it is.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pair {
+    /// Only these two were pressed since no key was held.
+    clean: bool,
+    both: bool,
+}
+
+impl Pair {
+    /// A key goes down, by what it is without Shift. `held` says how many are, with this one.
+    pub fn pressed(&mut self, wanted: NextLayout, key: Keysym, held: usize) {
+        let ours = is_of_pair(wanted, key);
+        self.clean = ours && (held == 1 || self.clean);
+        self.both = self.clean && held == 2;
+    }
+
+    /// A key goes up. Returns whether that was all.
+    pub fn released(&mut self) -> bool {
+        let done = self.clean && self.both;
+        *self = Pair::default();
+        done
+    }
+
+    /// Something else happened: a click, scrolling, a touch.
+    pub fn spoil(&mut self) {
+        *self = Pair::default();
+    }
+}
+
+fn is_of_pair(wanted: NextLayout, key: Keysym) -> bool {
+    let shift = matches!(key.raw(), keysyms::KEY_Shift_L | keysyms::KEY_Shift_R);
+    match wanted {
+        // The right one writes letters on many keyboards.
+        NextLayout::LeftAltShift => shift || key.raw() == keysyms::KEY_Alt_L,
+        NextLayout::CtrlShift => shift || is_ctrl(key),
+        _ => false,
+    }
+}
+
 fn is_super(key: Keysym) -> bool {
     matches!(key.raw(), keysyms::KEY_Super_L | keysyms::KEY_Super_R)
 }
@@ -360,6 +419,45 @@ mod tests {
         assert_eq!(shortcuts.find(&[way(more, 'b')]), None);
         assert_eq!(shortcuts.find(&[way(Held::default(), 'b')]), None);
         assert!(shortcuts.find(&[way(SUPER, 'b')]).is_some());
+    }
+
+    #[test]
+    fn two_keys_alone_change_the_layout_and_with_a_third_they_dont() {
+        let wanted = NextLayout::LeftAltShift;
+        let mut pair = Pair::default();
+        for (first, second) in [
+            (Keysym::Alt_L, Keysym::Shift_L),
+            (Keysym::Shift_R, Keysym::Alt_L),
+        ] {
+            pair.pressed(wanted, first, 1);
+            pair.pressed(wanted, second, 2);
+            assert!(pair.released());
+            // The other one comes up, too.
+            assert!(!pair.released());
+        }
+        // Alt+Shift+Tab, and Alt+Tab with Shift on the way back.
+        pair.pressed(wanted, Keysym::Alt_L, 1);
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        pair.pressed(wanted, Keysym::Tab, 3);
+        assert!(!pair.released() && !pair.released());
+        pair.pressed(wanted, Keysym::Alt_L, 1);
+        pair.pressed(wanted, Keysym::Tab, 2);
+        assert!(!pair.released());
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        assert!(!pair.released());
+        // One of them alone, a click in between, and the key for a third letter.
+        pair.pressed(wanted, Keysym::Shift_L, 1);
+        assert!(!pair.released());
+        pair.pressed(wanted, Keysym::Alt_L, 1);
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        pair.spoil();
+        assert!(!pair.released());
+        pair.pressed(wanted, Keysym::Alt_R, 1);
+        pair.pressed(wanted, Keysym::Shift_L, 2);
+        assert!(!pair.released());
+        pair.pressed(NextLayout::CtrlShift, Keysym::Control_R, 1);
+        pair.pressed(NextLayout::CtrlShift, Keysym::Shift_L, 2);
+        assert!(pair.released());
     }
 
     #[test]

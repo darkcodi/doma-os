@@ -458,13 +458,12 @@ impl State {
                     tracing::debug!("Not every display can show the night light.");
                 }
             }
-            ToCompositor::SetKeyboard { layouts, variants } => {
-                // The rest as at the start, where the session manager also says no more than these two.
-                let keyboard = Keyboard {
-                    layout: layouts,
-                    variant: variants,
-                    ..Keyboard::default()
-                };
+            ToCompositor::SetKeyboard {
+                layouts,
+                variants,
+                keys,
+            } => {
+                let keyboard = Keyboard::of(layouts, variants, keys);
                 if let Err(error) = self.set_keyboard(&keyboard) {
                     tracing::warn!("{error}");
                 }
@@ -618,6 +617,7 @@ impl State {
                     Some(ToProgram::FullScreen { on })
                 }
                 Topic::Lid => Some(self.describe_lid()),
+                Topic::Keyboard => Some(self.describe_layouts()),
                 Topic::Super => {
                     // Right after sign-in, a tap is quicker than the taskbar.
                     let tapped = self.desktop.lines.tapped.take();
@@ -913,6 +913,7 @@ impl State {
                 context.set_layout(Layout(layout));
             }
         });
+        self.tell_layouts();
     }
 
     fn answer_displays(

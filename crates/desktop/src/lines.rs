@@ -1,7 +1,7 @@
 //! Every line on `desktop.sock`.
 
 use crate::{Clicks, Pointing};
-use doma_profile::Display;
+use doma_profile::{Display, Keyboard};
 use doma_screens::protocol::{Node, Window};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -104,8 +104,19 @@ pub enum ToCompositor {
         warmth: Option<u32>,
     },
     /// Other keyboard layouts from now on, written as in the options `--keyboard` and `--keyboard-variant`: `us,de` and
-    /// `intl,`. If one of them doesn't exist, all stays as it was. Only from the session manager.
-    SetKeyboard { layouts: String, variants: String },
+    /// `intl,`. If one of them doesn't exist, all stays as it was. The layout in use stays in use if it is still among them.
+    /// Only from the session manager.
+    SetKeyboard {
+        layouts: String,
+        variants: String,
+        /// How the keys behave. Num Lock is only touched if this says something else about it than before.
+        #[serde(
+            default,
+            deserialize_with = "keys",
+            skip_serializing_if = "Option::is_none"
+        )]
+        keys: Option<Keyboard>,
+    },
     /// Turns the touchpad on or off, or the other way round without `on`. The answer is a [`ToProgram::Touchpad`], if there is
     /// a touchpad. Only from the session manager.
     Touchpad {
@@ -329,6 +340,11 @@ pub enum ToProgram {
     },
     /// Nobody has touched the computer for as long as [`ToCompositor::Away`] says, so it may sleep. Only to the session manager.
     Sleep,
+    /// The keyboard layouts by name, such as `German`, and the one in use, counted from 0. On `watch`, and on every change.
+    Keyboard {
+        layouts: Vec<String>,
+        current: u32,
+    },
     /// The lid of a laptop. On `watch`, also if there is none, and on every change.
     Lid {
         closed: bool,
@@ -395,6 +411,7 @@ impl ToProgram {
             | ToProgram::Lock { .. }
             | ToProgram::Away { .. }
             | ToProgram::Sleep
+            | ToProgram::Keyboard { .. }
             | ToProgram::Lid { .. }
             | ToProgram::LockScreenStuck { .. }
             | ToProgram::Displays { .. }
@@ -402,6 +419,12 @@ impl ToProgram {
             | ToProgram::Unknown => None,
         }
     }
+}
+
+/// How the keys behave. If a newer build says something about them that this one doesn't know, the layouts still count.
+fn keys<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Keyboard>, D::Error> {
+    let keys = Option::<Value>::deserialize(from)?;
+    Ok(keys.and_then(|keys| serde_json::from_value(keys).ok()))
 }
 
 /// Reads displays and leaves out what only a newer build knows about them. The profile's own way to read a [`Display`] refuses
@@ -558,6 +581,8 @@ pub enum Topic {
     Clicks,
     /// Only for the session manager.
     FullScreen,
+    /// The layouts of the keyboard. For the taskbar.
+    Keyboard,
     #[serde(other, skip_serializing)]
     Unknown,
 }

@@ -12,6 +12,8 @@ use smithay::{
     utils::{IsAlive, SERIAL_COUNTER, Serial},
 };
 
+use doma_profile::NextLayout;
+
 use super::{
     May, NoSuchLayout,
     shortcuts::{BuiltIn, Combo, Held, Match},
@@ -89,6 +91,8 @@ const PRINT_THIS: u32 = 210;
 struct Ours {
     keys: bool,
     power: bool,
+    /// Going on to the next layout. A password is typed on a lock screen, too.
+    layout: bool,
 }
 
 /// A key that goes down or up.
@@ -96,8 +100,8 @@ struct Ours {
 struct Stroke {
     code: Keycode,
     pressed: bool,
-    /// No other one is held.
-    alone: bool,
+    /// How many other ones are held.
+    others: usize,
     time: InputTime,
 }
 
@@ -124,17 +128,19 @@ impl State {
             KeyState::Released
         };
         let held = keyboard.pressed_keys();
-        let alone = held.iter().all(|other| *other == code);
+        let others = held.iter().filter(|other| **other != code).count();
         let before = keyboard.modifier_state();
         // A lock screen gets every key, and so does a window that asked for it, such as a preview of another desktop.
+        let shares = !crate::thirdparty::wants_every_key(self);
         let ours = Ours {
-            keys: !self.greeter && !self.is_covered() && !crate::thirdparty::wants_every_key(self),
+            keys: !self.greeter && !self.is_covered() && shares,
+            layout: shares,
             power: self.has_the_button(),
         };
         let stroke = Stroke {
             code,
             pressed,
-            alone,
+            others,
             time,
         };
         let serial = SERIAL_COUNTER.next_serial();
@@ -172,6 +178,11 @@ impl State {
         if !pressed && self.seat.going_on.is_some_and(|(key, _)| key == code) {
             self.go_no_further();
         }
+        if std::mem::take(&mut self.seat.goes_on) {
+            self.next_layout();
+        }
+        // A key can change it without us: Caps Lock, or one that the layout itself has for it.
+        self.tell_layouts();
         if std::mem::take(&mut self.seat.tapped) {
             self.sees_what_is_there();
             if self.windows_stay() {
@@ -204,7 +215,7 @@ impl State {
         let Stroke {
             code,
             pressed,
-            alone,
+            others,
             time,
         } = stroke;
         let symbol = key.modified_sym();
@@ -212,6 +223,7 @@ impl State {
             // The app saw Super go down, so it also sees it come up.
             self.seat.tapped = self.seat.tap.released(symbol) && ours.keys;
             self.seat.tapped_twice = self.seat.twice.released(symbol, time) && ours.keys;
+            self.seat.goes_on = self.seat.pair.released() && ours.layout;
             return if self.seat.swallowed.remove(&code) {
                 FilterResult::Intercept(None)
             } else {
@@ -219,12 +231,16 @@ impl State {
             };
         }
         if self.seat.may == May::Nothing {
-            self.spoil_taps();
+            self.seat.nothing_was_tapped();
             self.seat.swallowed.insert(code);
             return FilterResult::Intercept(None);
         }
-        self.seat.tap.pressed(symbol, alone);
-        self.seat.twice.pressed(symbol, alone, time);
+        self.seat.tap.pressed(symbol, others == 0);
+        self.seat.twice.pressed(symbol, others == 0, time);
+        // With Shift, Alt is Meta.
+        let plain = key.raw_syms().first().copied().unwrap_or(symbol);
+        let wanted = self.seat.settings.next_layout;
+        self.seat.pair.pressed(wanted, plain, others + 1);
         let mut found =
             console(modifiers, &key).map(|number| Match::BuiltIn(BuiltIn::Console(number)));
         // Whatever has the keyboard, it may be stuck.
@@ -257,6 +273,14 @@ impl State {
             && code.raw() != PRINT_THIS + OFFSET
         {
             found = self.seat.shortcuts.find(&readings(modifiers, &key));
+        }
+        let next = Some(Match::BuiltIn(BuiltIn::NextLayout));
+        if found.is_none() && ours.layout && !ours.keys {
+            found = self.seat.shortcuts.find(&readings(modifiers, &key));
+            found = found.filter(|found| Some(found) == next.as_ref());
+        }
+        if found == next && key.xkb().lock().is_ok_and(|xkb| xkb.layouts().count() < 2) {
+            found = None;
         }
         let goes_on_switching = matches!(
             found,
@@ -395,6 +419,7 @@ impl State {
                 self.leave_taskbar();
                 self.toggle_desktop();
             }
+            Match::BuiltIn(BuiltIn::NextLayout) => self.next_layout(),
             Match::BuiltIn(BuiltIn::NextWindow) => self.switch_window(false),
             Match::BuiltIn(BuiltIn::PreviousWindow) => self.switch_window(true),
             Match::BuiltIn(for_the_window) => {
@@ -423,20 +448,80 @@ impl State {
         }
     }
 
-    /// Changes the layout of all keyboards. Apps hear about it at once.
+    /// Changes the layouts of all keyboards and how their keys behave. Apps hear about it at once. The layout in use stays in use
+    /// if it is still there.
     pub fn set_keyboard(&mut self, settings: &Keyboard) -> Result<(), NoSuchLayout> {
+        let before = self.seat.settings.clone();
         let keyboard = self.seat.keyboard.clone();
-        keyboard
-            .set_xkb_config(self, super::xkb(settings))
-            .map_err(|_| NoSuchLayout(settings.layout.clone()))?;
-        keyboard.change_repeat_info(settings.rate, settings.delay);
+        let locks = keyboard.modifier_state();
+        let mut locks = (locks.num_lock, locks.caps_lock);
+        if before.num_lock != settings.num_lock {
+            locks.0 = settings.num_lock;
+        }
+        // With another meaning, nobody could turn it off any more.
+        locks.1 &= before.options == settings.options;
+        let used = self.layout_in_use();
+        let used = before.layouts().get(used as usize).copied();
+        let same_keys = Keyboard {
+            delay: before.delay,
+            rate: before.rate,
+            num_lock: before.num_lock,
+            next_layout: before.next_layout,
+            ..settings.clone()
+        } == before;
+        if !same_keys {
+            keyboard
+                .set_xkb_config(self, super::xkb(settings))
+                .map_err(|_| NoSuchLayout(settings.layout.clone()))?;
+        }
+        let place = settings
+            .layouts()
+            .iter()
+            .position(|layout| Some(*layout) == used);
+        self.lock_modifiers(locks, place.unwrap_or(0) as u32);
+        if (before.rate, before.delay) != (settings.rate, settings.delay) {
+            keyboard.change_repeat_info(settings.rate, settings.delay);
+        }
+        let by_space = settings.next_layout == NextLayout::SuperSpace;
+        self.seat.shortcuts.set_next_layout(by_space);
+        self.seat.settings = settings.clone();
+        self.tell_layouts();
         Ok(())
+    }
+
+    fn layout_in_use(&mut self) -> u32 {
+        let keyboard = self.seat.keyboard.clone();
+        keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock();
+            xkb.map_or(0, |xkb| xkb.active_layout().0)
+        })
+    }
+
+    /// Num Lock and Caps Lock are on or off, and this layout is in use.
+    fn lock_modifiers(&mut self, (num, caps): (bool, bool), layout: u32) {
+        let keyboard = self.seat.keyboard.clone();
+        let now = keyboard.modifier_state().serialized;
+        keyboard.with_xkb_state(self, |mut context| {
+            let mut locked = now.locked;
+            if let Ok(xkb) = context.xkb().lock() {
+                // SAFETY: as in `readings`.
+                let keymap = unsafe { xkb.keymap() };
+                for (name, on) in [("Mod2", num), ("Lock", caps)] {
+                    let place = keymap.mod_get_index(name);
+                    if place < keymap.num_mods() {
+                        locked = locked & !(1 << place) | u32::from(on) << place;
+                    }
+                }
+            }
+            context.set_modifier_mask(now.depressed, now.latched, locked, layout);
+        });
     }
 
     /// Goes on to the next of several layouts.
     pub fn next_layout(&mut self) {
         let keyboard = self.seat.keyboard.clone();
         keyboard.with_xkb_state(self, |mut context| context.cycle_next_layout());
+        self.tell_layouts();
     }
 
     /// Gives the keyboard to whoever should have it: the cover, a layer that insists, a layer that was clicked, or the active

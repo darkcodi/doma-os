@@ -279,7 +279,7 @@ impl State {
     }
 
     pub(super) fn button(&mut self, button: u32, pressed: bool, time: InputTime) {
-        self.spoil_taps();
+        self.seat.nothing_was_tapped();
         let pointer = self.seat.pointer.clone();
         let mut event = ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
@@ -500,7 +500,7 @@ impl State {
     }
 
     pub(super) fn scroll(&mut self, frame: AxisFrame) {
-        self.spoil_taps();
+        self.seat.nothing_was_tapped();
         let pointer = self.seat.pointer.clone();
         if let Some(surface) = pointer.current_focus()
             && !self.has_room(&surface, true)
@@ -512,7 +512,7 @@ impl State {
     }
 
     pub(super) fn gesture(&mut self, gesture: Gesture) {
-        self.spoil_taps();
+        self.seat.nothing_was_tapped();
         let pointer = self.seat.pointer.clone();
         let serial = SERIAL_COUNTER.next_serial();
         match gesture {

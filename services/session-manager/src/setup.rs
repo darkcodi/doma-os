@@ -355,7 +355,11 @@ impl Setup {
         };
         let keyboard = setup.get("system").and_then(|system| {
             let layouts = system.get("keyboard")?.as_str()?;
-            Keyboard::parse(layouts)
+            let keys = setup.get("keyboard").cloned();
+            Some(Keyboard {
+                keys,
+                ..Keyboard::parse(layouts)?
+            })
         });
         // With no screen saver at all, nothing covers the displays before the password is needed.
         let no_picture = setup
@@ -429,6 +433,9 @@ fn known<T: Default + Serialize + serde::de::DeserializeOwned>(section: &serde_j
 pub struct Keyboard {
     pub layouts: String,
     pub variants: String,
+    /// How the keys behave, as the setup has it. Only the compositor has to understand it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<serde_json::Value>,
 }
 
 impl Default for Keyboard {
@@ -436,6 +443,7 @@ impl Default for Keyboard {
         Keyboard {
             layouts: "us".into(),
             variants: String::new(),
+            keys: None,
         }
     }
 }
@@ -443,22 +451,30 @@ impl Default for Keyboard {
 impl Keyboard {
     /// The one that the running system was built with.
     pub fn of_system(system: &Path) -> Keyboard {
-        Self::from_file(&system.join("doma/setup.json"), &["system", "keyboard"])
+        Self::from_file(
+            &system.join("doma/setup.json"),
+            "/system/keyboard",
+            "/keyboard",
+        )
     }
 
     /// The one for signing in. The profile service writes it down for the greeter, which can't read a profile.
     pub fn of_greeter(persistent: &Path) -> Keyboard {
-        Self::from_file(&persistent.join("doma/greeter/greeter.json"), &["keyboard"])
+        Self::from_file(
+            &persistent.join("doma/greeter/greeter.json"),
+            "/keyboard",
+            "/keys",
+        )
     }
 
-    fn from_file(path: &Path, keys: &[&str]) -> Keyboard {
+    /// Where the layouts and the behavior of the keys are in a file.
+    fn from_file(path: &Path, layouts: &str, keys: &str) -> Keyboard {
         let read = || -> Option<Keyboard> {
             let text = std::fs::read_to_string(path).ok()?;
-            let mut value = &serde_json::from_str::<serde_json::Value>(&text).ok()?;
-            for key in keys {
-                value = value.get(key)?;
-            }
-            Keyboard::parse(value.as_str()?)
+            let file = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+            let keyboard = Keyboard::parse(file.pointer(layouts)?.as_str()?)?;
+            let keys = file.pointer(keys).cloned();
+            Some(Keyboard { keys, ..keyboard })
         };
         read().unwrap_or_default()
     }
@@ -490,6 +506,7 @@ impl Keyboard {
         Some(Keyboard {
             layouts: layouts.join(","),
             variants,
+            keys: None,
         })
     }
 }
@@ -649,9 +666,14 @@ mod tests {
         let write = |name: &str, text: &str| {
             std::fs::write(folder.path().join("doma").join(name), text).unwrap();
         };
-        write("setup.json", r#"{"system":{"keyboard":"de(neo)"}}"#);
+        write(
+            "setup.json",
+            r#"{"system":{"keyboard":"de(neo)"},"keyboard":{"num-lock":true}}"#,
+        );
         write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
         assert_eq!(Keyboard::of_system(folder.path()).variants, "neo");
+        let keys = Keyboard::of_system(folder.path()).keys.unwrap();
+        assert_eq!(keys["num-lock"], true);
         assert_eq!(Keyboard::of_greeter(folder.path()).layouts, "fr");
 
         assert_eq!(Setup::displays_of_system(folder.path()), None);

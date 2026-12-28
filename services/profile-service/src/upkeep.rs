@@ -21,6 +21,9 @@ struct Greeter {
     version: u32,
     users: Vec<User>,
     keyboard: String,
+    /// How the keys behave: what Caps Lock does counts for a password, too.
+    #[serde(default)]
+    keys: doma_profile::Keyboard,
     language: String,
 }
 
@@ -74,6 +77,7 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
             full_name: account.and_then(|account| account.full_name),
         }],
         keyboard: loaded.setup.system.keyboard.clone(),
+        keys: loaded.setup.keyboard,
         language: loaded.setup.system.language.clone(),
     };
     service
