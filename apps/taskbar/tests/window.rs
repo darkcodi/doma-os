@@ -991,7 +991,8 @@ fn a_click_on_the_letters_opens_the_layouts() {
     desk.app.click("tray.layout");
     desk.save("layouts");
     desk.app.click("tray.layout.2");
-    assert_eq!(desk.orders(), [Order::Layout(1)]);
+    let told = desk.app.told_desktop.last();
+    assert_eq!(told, Some(&ToCompositor::SetLayout { layout: 1 }));
     assert_eq!(desk.app.windows().len(), 1);
 }
 
