@@ -16,8 +16,10 @@ pub struct Saved {
     pub habits: Habits,
     /// The folder that was open last comes last.
     pub folders: Vec<SavedLook>,
-    /// Which boot `leftovers` is about.
+    /// Which boot `leftovers` and `open` are about.
     pub boot: String,
+    /// Which sign-in the windows belong to. Older versions only saved the boot.
+    pub session: Option<String>,
     /// Empty folders that go with the next restart, where kept folders were before they moved.
     pub leftovers: Vec<String>,
     /// What was being copied or moved. If Explorer finds something here at its start, it was cut off.
@@ -148,6 +150,7 @@ impl Explorer {
             habits: self.habits.clone(),
             folders: self.looks.0.clone(),
             boot: boot.into(),
+            session: None,
             leftovers: self
                 .leftovers
                 .iter()
@@ -279,9 +282,12 @@ impl Explorer {
 
 impl Saved {
     /// Drops what was only true until the last restart.
-    pub fn in_boot(mut self, boot: &str) -> Self {
-        if self.boot != boot {
+    pub fn in_session(mut self, boot: &str, session: Option<&str>) -> Self {
+        if boot.is_empty() || self.boot != boot {
+            self.open.clear();
             self.leftovers.clear();
+        } else if self.session.is_some() && self.session.as_deref() != session {
+            self.open.clear();
         }
         self
     }

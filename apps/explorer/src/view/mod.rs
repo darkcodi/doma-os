@@ -238,6 +238,7 @@ pub struct ExplorerApp<W: World> {
     /// Answers that are still missing. Explorer doesn't end before.
     missing: usize,
     boot: String,
+    session: Option<String>,
     walls: Walls,
     small: Thumbnails,
     /// The icons of apps that aren't part of Doma.
@@ -285,17 +286,21 @@ impl<W: World> ExplorerApp<W> {
         world.listen(cx);
         let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
         let boot = boot.trim().to_owned();
-        let saved: Saved = start.saved_as();
+        let session = std::env::var("XDG_SESSION_ID").ok();
+        let saved = start
+            .saved_as::<Saved>()
+            .in_session(&boot, session.as_deref());
         let again = !saved.open.is_empty() && start.args.is_empty();
         let walls = Walls::new(world.profile(), cx.sender());
         let mut app = ExplorerApp {
-            files: Explorer::new(home, saved.in_boot(&boot)),
+            files: Explorer::new(home, saved),
             world,
             leads: HashMap::new(),
             typed: String::new(),
             typing: 0,
             missing: 0,
             boot,
+            session,
             walls,
             small: Thumbnails::new(cx, || Msg::Small),
             pictures: Pictures::default(),
@@ -1144,7 +1149,9 @@ impl<W: World> App for ExplorerApp<W> {
     }
 
     fn save(&self) -> serde_json::Value {
-        serde_json::to_value(self.files.save(&self.boot)).unwrap_or_default()
+        let mut saved = self.files.save(&self.boot);
+        saved.session.clone_from(&self.session);
+        serde_json::to_value(saved).unwrap_or_default()
     }
 }
 

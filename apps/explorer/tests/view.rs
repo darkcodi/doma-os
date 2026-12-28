@@ -1358,6 +1358,39 @@ fn desk(name: &'static str, data: Data) -> Screen {
 }
 
 #[test]
+fn folder_windows_return_only_in_the_same_session() {
+    let mut s = desk("desk-sign-in", HOME);
+    s.app.double_click("desktop.item.Home");
+    s.app.wait();
+    let mut saved = s.app.saved();
+    let keys = |s: &Screen| {
+        s.app
+            .windows()
+            .iter()
+            .map(|w| w.key.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&s), ["desktop", "~"]);
+
+    // A replacement of Explorer during this session keeps the folder.
+    s.app.restart_with(saved.clone());
+    s.app.wait();
+    assert_eq!(keys(&s), ["desktop", "~"]);
+
+    let mut earlier = saved.clone();
+    earlier["app"]["session"] = "previous-sign-in".into();
+    s.app.restart_with(earlier);
+    s.app.wait();
+    assert_eq!(keys(&s), ["desktop"]);
+
+    // After a reboot the sign-in number can be the same again.
+    saved["app"]["boot"] = "previous-boot".into();
+    s.app.restart_with(saved);
+    s.app.wait();
+    assert_eq!(keys(&s), ["desktop"]);
+}
+
+#[test]
 fn the_desktop_looks_like_the_mock() {
     let mut s = desk(
         "desk",

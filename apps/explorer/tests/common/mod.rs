@@ -384,7 +384,7 @@ impl Stage {
         let saved = serde_json::to_string(&self.files.save("boot")).unwrap();
         let saved: Saved = serde_json::from_str(&saved).unwrap();
         let Stage { dir, service, .. } = self;
-        Self::on(dir, service, saved.in_boot("boot"))
+        Self::on(dir, service, saved.in_session("boot", None))
     }
 
     /// The same, and what was held back is held back from the start.
