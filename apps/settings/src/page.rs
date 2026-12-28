@@ -42,6 +42,9 @@ pub trait Page: 'static {
     /// refused, the window stays open. Otherwise [`Page::hide`] comes next.
     fn leave(&mut self, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
 
+    /// This tab is the one that shows now. Comes after [`Page::show`], and again whenever somebody picks one.
+    fn turned(&mut self, _tab: usize, _desk: &Desk, _cx: &mut Cx<Self::Msg>) {}
+
     /// The window has closed. A page out of sight does nothing: stop watching here, by dropping what [`Cx::watch`]
     /// returned. When the window opens again, it is a new one.
     fn hide(&mut self) {}
@@ -387,6 +390,7 @@ pub trait AnyPage: 'static {
     fn key(&self) -> &'static str;
     fn show(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
+    fn turned(&mut self, tab: usize, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn hide(&mut self);
     fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>);
     fn message(&mut self, message: AnyMessage, desk: &Desk, cx: &mut Cx<AnyMessage>);
@@ -422,6 +426,10 @@ impl<P: Page> AnyPage for P {
 
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<AnyMessage>) {
         cx.within(boxed, |cx| Page::leave(self, desk, cx))
+    }
+
+    fn turned(&mut self, tab: usize, desk: &Desk, cx: &mut Cx<AnyMessage>) {
+        cx.within(boxed, |cx| Page::turned(self, tab, desk, cx))
     }
 
     fn hide(&mut self) {

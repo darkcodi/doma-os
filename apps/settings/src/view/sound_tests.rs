@@ -5,6 +5,7 @@ use crate::app::MAIN;
 use crate::pages::devices::tests::system::Computer;
 use crate::testing::Fake;
 use doma_platform::sound::{FakeSound, Sound as _, SoundApp};
+use doma_toolkit::MouseButton;
 use std::sync::Arc;
 
 const SOUND: &str = "doma:settings/sound";
@@ -127,6 +128,99 @@ fn a_microphone_is_only_on_while_a_window_shows_it() {
         assert_eq!(sound.listeners(), 0, "{page}");
     }
     assert_eq!(screen.app.active_window(), MAIN);
+}
+
+#[test]
+fn a_microphone_is_off_while_nobody_sees_its_level() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    screen.wait_for_value("settings.sound.level", "62%");
+    // Minimized, or behind the lock screen
+    screen.app.show_window("sound", false);
+    screen.app.wait();
+    assert_eq!(sound.listeners(), 0);
+    // What changes meanwhile doesn't turn it on.
+    sound.pull("built-in-socket");
+    screen.app.wait();
+    assert_eq!(sound.listeners(), 0);
+    screen.app.show_window("sound", true);
+    screen.wait_for_value("settings.sound.level", "62%");
+    // The other tab has no level.
+    screen.app.call(&["doma:settings/sound/devices"]);
+    screen.app.wait();
+    assert_eq!(sound.listeners(), 0);
+    screen.app.restart();
+    screen.app.wait();
+    assert_eq!(sound.listeners(), 0, "after a restart");
+    screen.app.call(&["doma:settings/sound/input"]);
+    screen.wait_for_value("settings.sound.level", "62%");
+    assert_eq!(sound.listeners(), 1);
+}
+
+#[test]
+fn a_slider_that_is_held_never_changes_another_device() {
+    let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
+    screen.choose("settings.sound.output", "settings.sound.output.1");
+    assert_eq!(screen.sound("volume"), "40%");
+    screen.app.point_at("settings.sound.volume", 0.8, 0.5);
+    screen.app.press_button(MouseButton::Left);
+    screen.app.wait();
+    let before = sound.script().calls().len();
+    sound.pull("built-in-socket");
+    screen.wait_for_value("settings.sound.output", "Built-in loudspeakers");
+    let now = screen.sound("volume");
+    screen.app.point_at("settings.sound.volume", 1.0, 0.5);
+    screen.app.wait();
+    assert_eq!(sound.script().calls().len(), before);
+    assert_eq!(screen.sound("volume"), now);
+    // Whoever takes it again means this one.
+    screen.app.release_button(MouseButton::Left);
+    screen.app.point_at("settings.sound.volume", 0.5, 0.5);
+    screen.app.press_button(MouseButton::Left);
+    screen.app.release_button(MouseButton::Left);
+    screen.app.wait();
+    assert_eq!(sound.script().calls().len(), before + 1);
+}
+
+#[test]
+fn an_app_can_stop_and_start_while_its_slider_is_held() {
+    let (mut screen, sound) = open(FakeSound::pretend(), VOLUME);
+    let id = "settings.volume.app.firefox";
+    screen.app.point_at(id, 0.5, 0.5);
+    screen.app.press_button(MouseButton::Left);
+    screen.app.wait();
+    sound.play(apps(["Audacity"]));
+    screen.app.wait_until("it has gone", |app| !app.has(id));
+    let calls = sound.script().calls().len();
+    screen
+        .app
+        .point_at("settings.volume.app.audacity", 0.5, 0.9);
+    screen.app.wait();
+    sound.play(apps(["Audacity", "Firefox"]));
+    screen.app.wait_until("it is back", |app| app.has(id));
+    screen.app.point_at(id, 0.5, 0.9);
+    screen.app.wait();
+    assert_eq!(sound.script().calls().len(), calls);
+    assert_eq!(screen.value("settings.volume.app.audacity"), "100%");
+    screen.app.release_button(MouseButton::Left);
+    assert!(!screen.app.has("settings.trouble"));
+}
+
+#[test]
+fn apps_can_call_themselves_what_they_want() {
+    let (mut screen, sound) = open(FakeSound::pretend(), VOLUME);
+    let mut all = apps(["Player", "x.mute", "Player ", "\u{5d0}\u{5d1} \u{1f3b5}"]);
+    all[1].title = Some("W".repeat(200));
+    all[1].percent = 130;
+    sound.play(all);
+    let odd = "settings.volume.app.x.mute";
+    screen.wait_for_value(odd, "130%");
+    screen.pictures("volume-odd");
+    screen.focus(odd);
+    screen.press("Down");
+    screen.click(&format!("{odd}.mute"));
+    let calls = sound.script().calls();
+    let last = ["set-app-volume x.mute 95", "set-app-muted x.mute true"];
+    assert_eq!(calls[calls.len() - 2..], last);
 }
 
 #[test]

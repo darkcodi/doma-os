@@ -46,6 +46,10 @@ impl ControlPanel {
             state: State::restored(saved).unwrap_or_default(),
         };
         app.act(cx, |frame, cx| frame.start(saved, cx));
+        let shown: Vec<_> = app.frame.shown().collect();
+        for page in shown {
+            app.turned(page, cx);
+        }
         // It was stopped with its windows open, and goes on with them.
         let again = app.state.open || app.frame.shown().next().is_some();
         if !again || !start.args.is_empty() {
@@ -102,6 +106,12 @@ impl ControlPanel {
         }
     }
 
+    /// Tells a page which of its tabs shows.
+    fn turned(&mut self, page: &str, cx: &mut Cx<Msg>) {
+        let tab = self.state.tab(page);
+        self.act(cx, |frame, cx| frame.turned(page, tab, cx));
+    }
+
     fn open_page(&mut self, page: &str, place: Option<&str>, cx: &mut Cx<Msg>) {
         let Some(shown) = self.frame.page_named(page) else {
             return;
@@ -118,6 +128,7 @@ impl ControlPanel {
                 frame.go_to(page, place, cx);
             }
         });
+        self.turned(page, cx);
         cx.raise(page);
     }
 
@@ -319,6 +330,7 @@ impl ControlPanel {
             }
             (SHEET, What::Change(Value::Choice(tab))) => {
                 self.state.tabs.insert(event.window.clone(), *tab);
+                self.turned(&event.window, cx);
             }
             _ => return false,
         }

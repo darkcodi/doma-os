@@ -242,6 +242,8 @@ struct Fader<'a> {
 }
 
 fn fader(one: Fader<'_>, level: Option<View>) -> View {
+    // What is cut off mustn't count for the bar below the columns: a film can have a long name.
+    let line = |words: View| words.cut_end().text_center().clip().width(NAME);
     let says = format!("{}%", one.percent);
     let whole = match one.name.as_str() {
         "" => one.title.to_owned(),
@@ -255,14 +257,10 @@ fn fader(one: Fader<'_>, level: Option<View>) -> View {
     );
     let slides = slides.upright().value(says.as_str());
     column([
-        text(one.title).strong().cut_end().text_center().width(NAME),
+        line(text(one.title).strong()),
         icon(one.sign, 32.0),
         // The line stays without a name, so that all sliders are at the same height.
-        text(one.name)
-            .cut_end()
-            .text_center()
-            .width(NAME)
-            .height(16.0),
+        line(text(one.name)).height(16.0),
         row([slides].into_iter().chain(level))
             .gap(6.0)
             .align(Align::Stretch)
@@ -389,11 +387,17 @@ pub fn event(page: &mut Sounds, event: &Event, cx: &mut Cx<Msg>) {
         }
         (What::Change(Value::Number(percent)), id) => {
             if let Some(of) = about(page, id) {
-                page.set_volume(of, percent.round().clamp(0.0, 100.0) as u8, cx);
+                page.pull(id, of, percent.round().clamp(0.0, 100.0) as u8, cx);
             }
         }
+        (What::Submit, _) => page.let_go(),
+        (What::Shown(shown), "") => page.rest(!shown, cx),
         (What::Change(Value::Bool(muted)), id) => {
-            if let Some(of) = about(page, id) {
+            // Only the ticks of Volume Control are called after their sliders.
+            let slider = id
+                .strip_suffix(MUTE)
+                .filter(|id| id.starts_with("settings.volume."));
+            if let Some(of) = about(page, slider.unwrap_or(id)) {
                 page.set_muted(of, *muted, cx);
             }
         }
@@ -403,14 +407,9 @@ pub fn event(page: &mut Sounds, event: &Event, cx: &mut Cx<Msg>) {
 
 /// What a slider or a tick belongs to.
 fn about(page: &Sounds, id: &str) -> Option<Of> {
-    let of = id.strip_suffix(MUTE).unwrap_or(id);
-    match (id, of) {
-        (OUTPUT_VOLUME | OUTPUT_MUTE, _) | (_, ALL) => {
-            page.output().map(|one| Of::Output(one.id.clone()))
-        }
-        (INPUT_VOLUME | INPUT_MUTE, _) | (_, MICROPHONE) => {
-            page.input().map(|one| Of::Input(one.id.clone()))
-        }
-        (_, of) => of.strip_prefix(APP).map(|app| Of::App(app.to_owned())),
+    match id {
+        OUTPUT_VOLUME | OUTPUT_MUTE | ALL => page.output().map(|one| Of::Output(one.id.clone())),
+        INPUT_VOLUME | INPUT_MUTE | MICROPHONE => page.input().map(|one| Of::Input(one.id.clone())),
+        id => id.strip_prefix(APP).map(|app| Of::App(app.to_owned())),
     }
 }

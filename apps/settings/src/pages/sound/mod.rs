@@ -2,7 +2,8 @@
 //!
 //! Both windows show the same: the loudspeaker and the microphone in use. Sounds and Multimedia also has the lists to choose
 //! from and the devices, and Volume Control has a column for each app that plays. All of it comes from PipeWire, which also
-//! remembers it, so nothing here is in the profile. The microphone is only on while one of the two is open.
+//! remembers it, so nothing here is in the profile. The microphone is only on while somebody can see its level: not on the other
+//! tab, not in a minimized window, and not behind the lock screen.
 
 pub mod parts;
 
@@ -63,6 +64,10 @@ pub struct Sounds {
     sound: Option<Arc<dyn Sound>>,
     starting: bool,
     visible: bool,
+    /// Nobody sees the window: it is minimized, or the lock screen is over it.
+    resting: bool,
+    /// The tab with the level shows.
+    has_level: bool,
     follows: Vec<Watch>,
     /// `None` until PipeWire has answered.
     state: Option<SoundState>,
@@ -72,6 +77,8 @@ pub struct Sounds {
     level: Option<u8>,
     /// The Bluetooth microphone that somebody wants to try all the same.
     tries: Option<String>,
+    /// The slider that somebody holds, and what it was about when they took it.
+    held: Option<(String, Of)>,
     asked: BTreeMap<Of, Asked>,
     testing: bool,
     parts: Vec<Part>,
@@ -96,6 +103,8 @@ impl Sounds {
             sound: None,
             starting: false,
             visible: false,
+            resting: false,
+            has_level: true,
             follows: Vec::new(),
             state: None,
             plays: None,
@@ -103,6 +112,7 @@ impl Sounds {
             hears: None,
             level: None,
             tries: None,
+            held: None,
             asked: BTreeMap::new(),
             testing: false,
             parts: Vec::new(),
@@ -249,14 +259,38 @@ impl Sounds {
         }
     }
 
+    /// Somebody moves this slider. If a device goes while its slider is held, the next one takes its place in the window. It
+    /// must not get the volume that was meant for the other one.
+    pub fn pull(&mut self, slider: &str, of: Of, percent: u8, cx: &mut Cx<Msg>) {
+        let held = self
+            .held
+            .get_or_insert_with(|| (slider.to_owned(), of.clone()));
+        if held.0 != slider {
+            *held = (slider.to_owned(), of.clone());
+        }
+        if held.1 == of {
+            self.set_volume(of, percent, cx);
+        }
+    }
+
+    pub fn let_go(&mut self) {
+        self.held = None;
+    }
+
+    /// Nobody sees the window any more, or somebody does again.
+    pub fn rest(&mut self, resting: bool, cx: &mut Cx<Msg>) {
+        self.resting = resting;
+        self.listen(cx);
+    }
+
     pub fn try_microphone(&mut self, cx: &mut Cx<Msg>) {
         self.tries = self.input().map(|input| input.id.clone());
         self.listen(cx);
     }
 
-    /// Listens to the microphone in use, and to no other one.
+    /// Listens to the microphone in use, and to no other one, while somebody can see how loud it is.
     fn listen(&mut self, cx: &mut Cx<Msg>) {
-        let input = self.input();
+        let input = self.input().filter(|_| self.has_level && !self.resting);
         let wanted =
             input.filter(|input| !input.bluetooth || self.tries.as_ref() == Some(&input.id));
         let wanted = wanted.map(|input| input.id.clone());
@@ -354,6 +388,11 @@ impl Page for Sounds {
     fn show(&mut self, _: &Desk, cx: &mut Cx<Msg>) {
         self.visible = true;
         self.follow(cx);
+    }
+
+    fn turned(&mut self, tab: usize, _: &Desk, cx: &mut Cx<Msg>) {
+        self.has_level = self.key == VOLUME || tab != HARDWARE_TAB;
+        self.listen(cx);
     }
 
     fn hide(&mut self) {

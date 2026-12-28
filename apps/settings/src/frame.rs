@@ -98,6 +98,13 @@ impl Frame {
         true
     }
 
+    /// The window of a page shows this tab now.
+    pub fn turned(&mut self, key: &str, tab: usize, cx: &mut Cx<Msg>) {
+        if let Some(at) = self.find(key) {
+            self.with(at, cx, |page, desk, cx| page.turned(tab, desk, cx));
+        }
+    }
+
     /// Gives the keyboard to a place on a page that shows.
     pub fn go_to(&mut self, key: &str, place: &str, cx: &mut Cx<Msg>) {
         let Some(at) = self.find(key) else { return };
