@@ -1,0 +1,146 @@
+//! Another password in Users and Passwords, as its owner does it. The power fails right before the disk has the new one, and
+//! then the old one signs in. The second time all of it goes well: the new one unlocks the screen, signs in after a restart,
+//! and opens the passwords that apps have saved.
+
+use doma_machines::*;
+
+const HASH: &str = "/persistent/doma/accounts/amber.hash";
+const NEW: &str = "correct horse";
+
+/// Fills in all three fields and clicks on **OK**.
+fn change(old: &str, new: &str) {
+    click("settings", id("settings.users.password"));
+    shows("settings", id("settings.users.old").is("focused", true));
+    for text in [old, new, new] {
+        machine().send_chars(format!("{text}\t"));
+    }
+    shows("settings", id("settings.users.ok").is("disabled", false));
+    click("settings", id("settings.users.ok"));
+}
+
+fn as_amber(command: &str) -> String {
+    format!(
+        "runuser -u amber -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus timeout 20 {command}"
+    )
+}
+
+pub fn test() {
+    machine().start();
+    started();
+    start_fresh();
+    let old = machine().succeed(format!("cat {HASH}"));
+    machine().succeed(as_amber(
+        "sh -c 'printf sesame | secret-tool store --label=Mail account mail'",
+    ));
+
+    subtest("A wrong old password changes nothing");
+    open_page("Users and Passwords");
+    change("ember", NEW);
+    shows(
+        "settings",
+        id("settings.users.wrong").is("name", "The old password isn't right"),
+    );
+    photo("01-wrong");
+    assert_eq!(machine().succeed(format!("cat {HASH}")), old);
+    press("esc");
+
+    subtest("The power fails before the disk has the new one, and the old one signs in");
+    // Its window says until then that both have to be remembered.
+    machine().succeed(
+        "mkdir -p /run/systemd/system/doma-keep-password.service.d && cd $_ && \
+         printf '[Service]\\nTimeoutStartSec=infinity\\nExecStartPre=/run/current-system/sw/bin/sleep infinity\\n' > slow.conf && \
+         systemctl daemon-reload",
+    );
+    // Only the password is on its way when the power goes.
+    machine().succeed("sync");
+    change("amber", NEW);
+    shows(
+        "settings",
+        id("settings.users.step")
+            .is(
+                "name",
+                "Storing it for the next start. Until this is done, remember both.",
+            )
+            .patience(SOON),
+    );
+    photo("02-storing");
+    assert_eq!(machine().succeed(format!("cat {HASH}")), old);
+    machine().crash();
+    machine().start();
+    started();
+    sign_in();
+
+    subtest("The second time, it is stored before the window says so");
+    open_page("Users and Passwords");
+    change("amber", NEW);
+    shows(
+        "settings",
+        id("settings.users.ended")
+            .is(
+                "name",
+                "Your password is changed. Doma has tried it, and it signs you in.",
+            )
+            .patience(SOON),
+    );
+    photo("03-done");
+    // Nothing else may have to happen after these words.
+    machine().crash();
+    machine().start();
+    started();
+
+    subtest("The old one opens nothing any more, and the new one signs in");
+    greeter();
+    machine().send_chars("amber\n");
+    shows(
+        "greeter",
+        id("greeter.message").is("value", "wrong").user("greeter"),
+    );
+    sign_in_with(NEW);
+    assert_ne!(machine().succeed(format!("cat {HASH}")), old);
+
+    subtest("The name and a picture show on the lock screen, and the new password unlocks it");
+    open_page("Users and Passwords");
+    click("settings", id("settings.users.name"));
+    press("ctrl-a");
+    machine().send_chars("Amber Ito\t");
+    shows(
+        "settings",
+        id("settings.users.of").is("name", "Password for Amber Ito"),
+    );
+    click("settings", id("settings.users.picture"));
+    click("settings", id("settings.users.picture.lighthouse"));
+    shows(
+        "settings",
+        id("settings.users.picture.lighthouse").is("checked", true),
+    );
+    press("esc");
+    machine().wait_until_succeeds("grep -q lighthouse /persistent/doma/greeter/greeter.json");
+    press("meta_l-l");
+    // The space bar only brings the dialog.
+    press("spc");
+    shows("lock", id("lock.password").is("focused", true));
+    shows("lock", id("lock.who").is("value", "Amber Ito"));
+    shows("lock", id("lock.picture-of").is("name", "Lighthouse"));
+    photo("04-locked");
+    machine().send_chars(format!("{NEW}\n"));
+    shows("lock", id("lock.password").is("gone", true));
+
+    subtest("An ordinary change takes the passwords of apps along");
+    machine().succeed(as_amber(
+        "sh -c 'printf open | secret-tool store --label=Chat account chat'",
+    ));
+    change(NEW, "amber");
+    shows("settings", id("settings.users.ended").patience(SOON));
+    restart();
+    greeter();
+    shows(
+        "greeter",
+        id("greeter.picture-of")
+            .is("name", "Lighthouse")
+            .user("greeter"),
+    );
+    photo("05-greeter");
+    sign_in();
+    let look_up = as_amber("secret-tool lookup account chat");
+    machine().wait_until_succeeds(format!(r#"test "$({look_up})" = open"#));
+}
