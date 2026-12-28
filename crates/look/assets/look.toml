@@ -972,7 +972,7 @@ storage = [466, 340]
 computers = [452, 372]
 git = [452, 308]
 power = [440, 300]
-sound = [336, 240]
+sound = [372, 330]
 volume = [388, 180]
 
 [size.paint]

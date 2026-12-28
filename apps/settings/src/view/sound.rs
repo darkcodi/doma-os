@@ -160,10 +160,10 @@ fn audio(page: &Sounds) -> View {
 /// What the microphone hears. A headset without a cable is only listened to if somebody asks for it.
 fn level(page: &Sounds) -> View {
     if page.can_try() {
-        let why = "Music in the headset may sound worse meanwhile.";
+        let why = "Music may sound worse meanwhile.";
         return row([
             button(TRY, "Try the microphone").rigid(),
-            text(why).id("settings.sound.try.note").soft(),
+            text(why).id("settings.sound.try.note").soft().rigid(),
         ])
         .gap(8.0);
     }
@@ -357,7 +357,8 @@ fn control(page: &Sounds) -> View {
     let output = output.into_iter().flat_map(|output| [output, line()]);
     let input = input.into_iter().flat_map(|input| [line(), input]);
     let columns = output.chain([apps]).chain(input);
-    column([row(columns).gap(8.0).align(Align::Start)])
+    let columns = row(columns).gap(8.0).align(Align::Start);
+    column([columns.paddings(4.0, 4.0, 0.0, 4.0)])
 }
 
 // --- What a click does -------------------------------------------------------------------------------------------------
