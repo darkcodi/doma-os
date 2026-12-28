@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Activation, Computer, Listener, Network, PROFILE, Prompt, Signal, git, in_time};
-use doma_bus::types::{Job, JobState, Reach, Status, Visit};
+use doma_bus::types::{Job, JobState, PendingState, Reach, Status, Version, Visit};
 use doma_profile::{Change, Computers};
 use serde_json::{Value, json};
 use std::fs;
@@ -774,7 +774,8 @@ async fn the_way_back_is_in_the_menu_without_the_version_itself() {
     session.activate().await;
     session.commit("Printing").await;
     session.change(&[add("gimp")]).await;
-    *session.helper.needs_restart.lock().unwrap() = true;
+    // Another kernel.
+    fs::write(session.system(1).join("kernel"), "").unwrap();
     session.visit(&session.id("Steam")).await;
     let on_the_visit = in_time(async {
         loop {
@@ -848,6 +849,546 @@ async fn a_version_gets_the_wifi_password_of_today() {
     let status = session.computer.status().await;
     assert_eq!(status.visiting.unwrap().message, "Wi-Fi");
     assert_eq!(session.helper.calls().len(), calls + 3);
+}
+
+/// The first version of a computer names what its installation runs.
+fn is_installed(computer: &Computer) {
+    computer.is_installed();
+    computer.git(&["add", "--all"]);
+    computer.git(&["commit", "--quiet", "--amend", "--no-edit"]);
+}
+
+const WIFI: &str = "\n[[wifi]]\nname = \"Home\"\npassword = \"wifi-home\"\n";
+
+/// The same with a password for the Wi-Fi.
+fn is_installed_with_wifi(computer: &Computer) {
+    computer.write(".config/doma/doma.toml", format!("{PROFILE}{WIFI}"));
+    is_installed(computer);
+}
+
+/// The same with an earlier version, which has a service and no Wi-Fi.
+fn is_installed_with_two_versions(computer: &Computer) {
+    let printing = format!("{PROFILE}\n[services]\nprinting = true\n");
+    computer.write(".config/doma/doma.toml", printing);
+    computer.git(&["add", "--all"]);
+    computer.git(&["commit", "--quiet", "--amend", "--no-edit"]);
+    computer.write(".config/doma/doma.toml", format!("{PROFILE}{WIFI}"));
+    computer.is_installed();
+    computer.git(&["add", "--all"]);
+    computer.git(&["commit", "--quiet", "--message", "Install"]);
+}
+
+const BUILT: [&str; 2] = ["prepare", "switch now"];
+
+impl Session {
+    fn running(&self) -> PathBuf {
+        self.computer.outside("system").canonicalize().unwrap()
+    }
+
+    async fn printing(&mut self) {
+        let printing = set("services.printing", json!(true));
+        self.change(&[printing]).await;
+        self.activate().await;
+        self.commit("Printing").await;
+    }
+
+    async fn password(&self, password: &[u8]) {
+        self.computer.set_secret("wifi-home", password).await;
+    }
+
+    /// The system of the installation says that it has these passwords.
+    fn first_one_has(&self, passwords: &Value) {
+        let list = self.system(1).join("doma/passwords.json");
+        fs::write(list, passwords.to_string()).unwrap();
+    }
+
+    /// Those of today, as such a system would say it.
+    fn passwords(&self) -> Value {
+        let secret = self.computer.home(".config/doma/secrets/wifi-home.age");
+        json!({"wifi-home": common::sha256(&fs::read(secret).unwrap())})
+    }
+
+    /// What the helper was asked on the way there.
+    async fn there_and_back(&mut self, version: &str) -> Vec<String> {
+        let calls = self.helper.calls().len();
+        self.visit(version).await;
+        let calls = self.helper.calls().split_off(calls);
+        self.end_visit().await;
+        calls
+    }
+
+    async fn reach(&self, version: &str) -> Reach {
+        let profile = self.computer.proxy().await;
+        let visit = in_time(profile.compare(version)).await.unwrap();
+        let visit: Visit = serde_json::from_str(&visit).unwrap();
+        visit.version.reach
+    }
+
+    async fn states(&self) -> Vec<PendingState> {
+        let status = self.computer.status().await;
+        status.pending.iter().map(|one| one.state).collect()
+    }
+}
+
+/// The way through the menu and the one from History lead to the same system, also if nobody here has built it.
+#[tokio::test]
+async fn the_first_visit_leads_to_the_system_of_the_installation() {
+    let mut session = Session::empty(is_installed).await;
+    let start = session.computer.git(&["rev-parse", "HEAD"]);
+    session.change(&[add("krita")]).await;
+    let krita = session.commit("Krita").await;
+    let all = [(3, "Printing"), (2, "Krita"), (1, "Start")];
+    session.helper.menu_is(2, &all[1..]).await;
+    // Newer versions of everything, and one more service.
+    let lock = common::lock('2');
+    session.computer.write(".config/doma/flake.lock", lock);
+    session.printing().await;
+    session.helper.menu_is(3, &all).await;
+    let installed = session.system(1);
+    assert_ne!(session.running(), installed);
+
+    let profile = session.computer.proxy().await;
+    let versions = in_time(profile.versions(0)).await.unwrap();
+    let versions: Vec<Version> = serde_json::from_str(&versions).unwrap();
+    assert_eq!(versions[1].reach, Reach::RightAway);
+    let calls = session.helper.calls().len();
+    session.visit(&krita).await;
+    assert_eq!(session.helper.calls()[calls..], ["switch again 1 now"]);
+    assert_eq!(session.running(), installed);
+    assert_eq!(session.computer.settled().await, ["firefox", "krita"]);
+    assert!(session.states().await.is_empty());
+    session.helper.menu_is(2, &all).await;
+    session.visit(&start).await;
+    assert_eq!(session.computer.settled().await, ["firefox"]);
+    assert_eq!(session.helper.calls().len(), calls + 1);
+    session.end_visit().await;
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 2 now");
+
+    // The other way leads there as well, and stays there.
+    let calls = session.helper.calls().len();
+    session.starts(Some(3), Some(2)).await;
+    session.is_told().await;
+    session.is_built().await;
+    assert_eq!(session.helper.calls()[calls..], ["go to 3 next-boot"]);
+    assert_eq!(session.running(), installed);
+
+    // Once that system isn't one of the versions any more, another one is built.
+    session.end_visit().await;
+    let known = |one: &doma_bus::types::Generation| *one.system != *installed.as_os_str();
+    session.helper.generations.lock().unwrap().retain(known);
+    assert_eq!(session.there_and_back(&krita).await, BUILT);
+}
+
+/// The same with another kernel: until the restart, everything can still be taken back.
+#[tokio::test]
+async fn the_system_of_the_installation_can_wait_for_a_restart() {
+    let mut session = Session::empty(is_installed).await;
+    let start = session.id("Start");
+    session.helper.menu_is(1, &ALL[3..]).await;
+    session.printing().await;
+    fs::write(session.system(1).join("kernel"), "").unwrap();
+    session.starts(None, None).await;
+    let profile = session.computer.proxy().await;
+    let visit = in_time(profile.compare(&start)).await.unwrap();
+    let visit: Visit = serde_json::from_str(&visit).unwrap();
+    assert_eq!(visit.version.reach, Reach::Restart);
+    let why = "It needs a restart, because the kernel is different.";
+    assert_eq!(visit.restart.as_deref(), Some(why));
+    session.visit(&start).await;
+    let last = session.helper.calls().last().unwrap().clone();
+    assert_eq!(last, "switch again 1 next-boot");
+    assert_eq!(session.states().await, [PendingState::NeedsRestart]);
+    session.end_visit().await;
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 2 now");
+    assert!(session.states().await.is_empty());
+}
+
+/// The first system with sets of apps, which Doma 0.2.1 has built. If the helper makes it once more, it is another one.
+#[tokio::test]
+async fn the_first_visit_leads_to_the_system_that_an_older_doma_has_built() {
+    let mut session = Session::empty(|_| {}).await;
+    session.change(&[add("steam")]).await;
+    session.activate().await;
+    let steam = session.commit("Steam").await;
+    let all = [(3, "Printing"), (2, "Steam"), (1, "Start")];
+    session.helper.menu_is(2, &all[1..]).await;
+    session.computer.stop().await;
+    session.computer.notes_it_like_an_older_one();
+    *session.helper.has_forgotten.lock().unwrap() = true;
+    session.computer.start().await;
+    session.listener = session.computer.listen().await;
+    session.printing().await;
+    session.helper.menu_is(3, &all).await;
+    let calls = session.helper.calls().len();
+    session.visit(&steam).await;
+    assert_eq!(session.helper.calls()[calls..], ["switch again 1 now"]);
+    assert_eq!(session.running(), session.system(1));
+}
+
+/// After a visit to a version from before, its helper can still be there.
+#[tokio::test]
+async fn with_an_older_helper_a_visit_builds() {
+    let mut session = Session::new().await;
+    let krita = session.id("Krita");
+    let again = ["switch again 1 now"];
+    assert_eq!(session.there_and_back(&krita).await, again);
+    *session.helper.older.lock().unwrap() = Some(0);
+    assert_eq!(session.there_and_back(&krita).await, BUILT);
+}
+
+/// An installation can have passwords in its system. It only counts as the right one if it says that they are those of today.
+#[tokio::test]
+async fn an_installation_has_to_say_which_passwords_it_has() {
+    let mut session = Session::empty(is_installed_with_wifi).await;
+    let start = session.id("Start");
+    session.computer.set_up_secrets().await;
+    session.password(b"correct horse").await;
+    session.printing().await;
+    let today = session.passwords();
+    let again = ["switch again 1 now"];
+    session.first_one_has(&today);
+    assert_eq!(session.there_and_back(&start).await, again);
+
+    // It has none, or one more that isn't there any more. Or it is from before systems said that.
+    let mut more = today.clone();
+    more["old"] = json!("0".repeat(64));
+    for says in [json!({}), more, json!("")] {
+        session.first_one_has(&says);
+        assert_eq!(session.reach(&start).await, Reach::Build, "{says}");
+    }
+    let list = session.system(1).join("doma/passwords.json");
+    fs::remove_file(list).unwrap();
+    assert_eq!(session.reach(&start).await, Reach::Build);
+    assert_eq!(session.there_and_back(&start).await, BUILT);
+}
+
+/// A password that was deleted by hand is still in the system. The Wi-Fi names it in all versions.
+#[tokio::test]
+async fn a_system_with_a_password_that_is_gone_is_the_wrong_one() {
+    let mut session = Session::empty(is_installed_with_wifi).await;
+    let start = session.id("Start");
+    session.computer.set_up_secrets().await;
+    session.password(b"correct horse").await;
+    session.first_one_has(&session.passwords());
+    session.printing().await;
+    let secret = session.computer.home(".config/doma/secrets/wifi-home.age");
+    fs::remove_file(secret).unwrap();
+    session.commit("Gone").await;
+    assert_eq!(session.there_and_back(&start).await, BUILT);
+}
+
+/// Nobody knows whether the password in there is that of today. So it stays the system that somebody has chosen. Once a visit has
+/// found that it is, a new password shows.
+#[tokio::test]
+async fn the_menu_stays_with_an_installation_until_a_password_changes() {
+    let mut session = Session::empty(is_installed_with_wifi).await;
+    session.computer.set_up_secrets().await;
+    session.password(b"correct horse").await;
+    let version = session.commit("Password").await;
+    let all = [(3, "Printing"), (2, "Password"), (1, "Start")];
+    session.helper.menu_is(2, &all[1..]).await;
+    session.printing().await;
+    session.helper.menu_is(3, &all).await;
+    let from_the_menu = async |session: &mut Session| {
+        let calls = session.helper.calls().len();
+        session.starts(Some(1), Some(2)).await;
+        session.is_told().await;
+        session.is_built().await;
+        let calls = session.helper.calls().split_off(calls);
+        session.end_visit().await;
+        calls
+    };
+    let stays = ["go to 1 next-boot"];
+    assert_eq!(from_the_menu(&mut session).await, stays);
+
+    session.first_one_has(&session.passwords());
+    let again = ["switch again 1 now"];
+    assert_eq!(session.there_and_back(&version).await, again);
+    assert_eq!(from_the_menu(&mut session).await, stays);
+    session.password(b"battery staple").await;
+    let built = ["go to 1 next-boot", "prepare", "switch now"];
+    assert_eq!(from_the_menu(&mut session).await, built);
+}
+
+/// A Return only compares the settings. So it says nothing about the password in the system that it leads to.
+#[tokio::test]
+async fn a_return_with_a_restart_says_nothing_about_passwords() {
+    let mut session = Session::empty(is_installed_with_two_versions).await;
+    let (install, start) = (session.id("Install"), session.id("Start"));
+    session.computer.set_up_secrets().await;
+    session.password(b"correct horse").await;
+    session.commit("Password").await;
+    *session.helper.needs_restart.lock().unwrap() = true;
+    session.visit(&start).await;
+    session.starts(None, None).await;
+    session.end_visit().await;
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 1 next-boot");
+    let states = session.states().await;
+    assert!(states.iter().all(|one| *one == PendingState::NeedsRestart));
+    session.starts(None, None).await;
+    *session.helper.needs_restart.lock().unwrap() = false;
+    let latest = set("system.kernel", json!("latest"));
+    session.change(&[latest]).await;
+    session.activate().await;
+    session.commit("Kernel").await;
+    assert_eq!(session.there_and_back(&install).await, BUILT);
+}
+
+/// A restart brings everything that Your changes names, although the system has another password than that of today.
+#[tokio::test]
+async fn a_return_to_an_installation_with_an_older_password_only_needs_a_restart() {
+    let mut session = Session::empty(is_installed_with_two_versions).await;
+    let start = session.id("Start");
+    session.computer.set_up_secrets().await;
+    session.password(b"correct horse").await;
+    session.first_one_has(&session.passwords());
+    session.password(b"battery staple").await;
+    session.commit("Password").await;
+    *session.helper.needs_restart.lock().unwrap() = true;
+    session.visit(&start).await;
+    session.starts(None, None).await;
+    session.end_visit().await;
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 1 next-boot");
+    let needs_restart = [PendingState::NeedsRestart; 2];
+    assert_eq!(session.states().await, needs_restart);
+    // With yet another one, there is something to activate again.
+    session.password(b"one more").await;
+    assert_eq!(session.states().await, [PendingState::Waiting; 2]);
+}
+
+/// Doma 0.2.1 has noted it with all apps, and this one notes it without them as well.
+#[tokio::test]
+async fn a_system_with_two_keys_waits_for_a_restart_under_both() {
+    let mut session = Session::empty(|_| {}).await;
+    session.change(&[add("steam")]).await;
+    session.activate().await;
+    let steam = session.commit("Steam").await;
+    let all = [(3, "Printing"), (2, "Steam"), (1, "Start")];
+    session.helper.menu_is(2, &all[1..]).await;
+    session.computer.stop().await;
+    session.computer.notes_it_like_an_older_one();
+    session.computer.start().await;
+    session.listener = session.computer.listen().await;
+    session.printing().await;
+    session.helper.menu_is(3, &all).await;
+    let its = session.system(1);
+    // Another kernel.
+    fs::write(its.join("kernel"), "").unwrap();
+    session.visit(&steam).await;
+    let last = session.helper.calls().last().unwrap().clone();
+    assert_eq!(last, "switch again 1 next-boot");
+    let systems = session.state("systems.json");
+    let waits = systems.as_object().unwrap().values().map(|line| {
+        let is_it = line["system"] == json!(its);
+        assert_eq!(line["waits-since"].is_string(), is_it, "{systems}");
+        is_it
+    });
+    assert_eq!(waits.filter(|is_it| *is_it).count(), 2);
+    assert_eq!(session.states().await, [PendingState::NeedsRestart]);
+}
+
+/// A version gets the password of today as well. The second time, its system is there.
+#[tokio::test]
+async fn a_visit_takes_no_system_with_an_older_password() {
+    let mut session = Session::empty(|_| {}).await;
+    session.computer.set_up_secrets().await;
+    session.password(b"correct horse").await;
+    let home = json!([{"name": "Home", "password": "wifi-home"}]);
+    session.change(&[set("wifi", home)]).await;
+    session.activate().await;
+    let wifi = session.commit("Wi-Fi").await;
+    session.printing().await;
+    let first = ["switch again 1 now"];
+    assert_eq!(session.there_and_back(&wifi).await, first);
+    session.password(b"battery staple").await;
+    assert_eq!(session.there_and_back(&wifi).await, BUILT);
+    let sent = session.helper.passwords.lock().unwrap().clone();
+    let [first, .., last] = &sent[..] else {
+        panic!("{sent:?}")
+    };
+    assert_ne!(last["secrets"]["wifi-home"], first["secrets"]["wifi-home"]);
+    let second = ["switch again 4 now"];
+    assert_eq!(session.there_and_back(&wifi).await, second);
+}
+
+/// Nobody has signed in after the restart, and the computer is started once more.
+#[tokio::test]
+async fn a_visit_with_a_restart_is_there_after_each_start() {
+    let mut session = Session::new().await;
+    let krita = session.id("Krita");
+    // Another kernel.
+    fs::write(session.system(1).join("kernel"), "").unwrap();
+    session.starts(None, None).await;
+    session.visit(&krita).await;
+    let calls = session.helper.calls();
+    assert_eq!(calls.last().unwrap(), "switch again 1 next-boot");
+    let (computer, helper) = (&mut session.computer, &session.helper);
+    computer.is_started(helper, None, None, "unlimited").await;
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert_eq!(status.visiting.unwrap().id, krita);
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+    assert_eq!(session.running(), session.system(1));
+    assert_eq!(session.helper.calls(), calls);
+
+    session.end_visit().await;
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 2 next-boot");
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert!(status.visiting.is_none() && status.pending.is_empty());
+    assert_eq!(session.running(), session.system(2));
+}
+
+/// The power fails before the helper has done anything, or once it has done everything and nobody has heard of it.
+#[tokio::test]
+async fn a_visit_that_the_power_ends_leads_there_or_back() {
+    let mut session = Session::new().await;
+    let krita = session.id("Krita");
+    let before = session.computer.doma_toml();
+    let (home, there) = (session.system(2), session.system(1));
+    let calls = session.helper.calls().len();
+    // It never goes on.
+    let _held = session.helper.holds();
+    let profile = session.computer.proxy().await;
+    in_time(profile.visit(&krita)).await.unwrap();
+    session.asks_for(calls + 1).await;
+    assert_ne!(session.computer.doma_toml(), before);
+    *session.helper.wait.lock().unwrap() = None;
+    let (computer, helper) = (&mut session.computer, &session.helper);
+    computer.is_started(helper, None, None, "unlimited").await;
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert!(status.visiting.is_none() && status.pending.is_empty());
+    assert_eq!(session.computer.doma_toml(), before);
+    assert_eq!(session.running(), home);
+
+    let _held = session.helper.holds_answers();
+    let profile = session.computer.proxy().await;
+    in_time(profile.visit(&krita)).await.unwrap();
+    let runs = session.computer.outside("system");
+    let is_there = move || runs.canonicalize().is_ok_and(|runs| runs == there);
+    let waits = tokio::task::spawn_blocking(move || common::kill_when(is_there, 0));
+    waits.await.unwrap();
+    *session.helper.answers.lock().unwrap() = None;
+    let (computer, helper) = (&mut session.computer, &session.helper);
+    computer.is_started(helper, None, None, "unlimited").await;
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert_eq!(status.visiting.unwrap().id, krita);
+    assert!(status.pending.is_empty(), "{:?}", status.pending);
+    assert_eq!(session.running(), session.system(1));
+    session.end_visit().await;
+    assert_eq!(session.helper.calls().last().unwrap(), "go to 2 now");
+    assert_eq!(session.running(), home);
+    assert_eq!(session.computer.doma_toml(), before);
+}
+
+/// The same if only the service ends: whatever the helper has done by then, Return leads home.
+#[tokio::test]
+async fn a_visit_that_a_kill_ends_has_a_way_back() {
+    for helper_is_done in [false, true] {
+        let mut session = Session::new().await;
+        let krita = session.id("Krita");
+        let before = session.computer.doma_toml();
+        let (home, there) = (session.running(), session.system(1));
+        let calls = session.helper.calls().len();
+        // Neither ever goes on.
+        match helper_is_done {
+            true => drop(session.helper.holds_answers()),
+            false => drop(session.helper.holds()),
+        }
+        let profile = session.computer.proxy().await;
+        in_time(profile.visit(&krita)).await.unwrap();
+        session.asks_for(calls + 1).await;
+        if helper_is_done {
+            let runs = session.computer.outside("system");
+            let is_there = move || runs.canonicalize().is_ok_and(|runs| runs == there);
+            let waits = tokio::task::spawn_blocking(move || common::kill_when(is_there, 0));
+            waits.await.unwrap();
+        }
+        session.computer.stop().await;
+        *session.helper.wait.lock().unwrap() = None;
+        *session.helper.answers.lock().unwrap() = None;
+        session.computer.start().await;
+        session.listener = session.computer.listen().await;
+        let status = session.computer.status().await;
+        assert_eq!(status.visiting.unwrap().id, krita);
+        session.end_visit().await;
+        let status = session.computer.status().await;
+        assert!(status.visiting.is_none() && status.pending.is_empty());
+        assert_eq!(session.running(), home);
+        assert_eq!(session.computer.doma_toml(), before);
+    }
+}
+
+/// Kept, it is where the computer is from then on, also after something newer that was taken back.
+#[tokio::test]
+async fn a_version_from_before_that_is_kept_stays() {
+    let mut session = Session::new().await;
+    session.visit(&session.id("Krita")).await;
+    let profile = session.computer.proxy().await;
+    in_time(profile.keep_version()).await.unwrap();
+    let kept = session.system(1);
+    session.starts(None, None).await;
+    let status = session.computer.status().await;
+    assert!(status.visiting.is_none() && status.pending.is_empty());
+    assert_eq!(session.running(), kept);
+
+    *session.helper.needs_restart.lock().unwrap() = true;
+    let latest = set("system.kernel", json!("latest"));
+    session.change(&[latest]).await;
+    session.activate().await;
+    assert_eq!(session.states().await, [PendingState::NeedsRestart]);
+    let calls = session.helper.calls().len();
+    let as_before = Change::Unset {
+        key: "system.kernel".into(),
+        computers: Computers::All,
+    };
+    session.change(&[as_before]).await;
+    session.asks_for(calls + 1).await;
+    // The number that the visit has made, and not the one from before it.
+    assert_eq!(session.helper.calls()[calls..], ["go to 3 now"]);
+    session.starts(None, None).await;
+    assert_eq!(session.running(), kept);
+    assert!(session.states().await.is_empty());
+}
+
+/// What is about the owner and this computer is that of today. The first visit after a change builds, and after that, both ways lead
+/// to what was built.
+#[tokio::test]
+async fn a_visit_takes_no_system_with_an_older_keyboard_or_account() {
+    let mut session = Session::new().await;
+    let krita = session.id("Krita");
+    let again = ["switch again 1 now"];
+    assert_eq!(session.there_and_back(&krita).await, again);
+    let account = [
+        set("account.name", json!("amber")),
+        set("account.full-name", json!("Amber Fields")),
+    ];
+    let changes = [
+        ("Keyboard", &[set("system.keyboard", json!("de"))][..]),
+        ("Account", &account),
+    ];
+    for (key, changes) in changes {
+        session.change(changes).await;
+        session.activate().await;
+        session.commit(key).await;
+        assert_eq!(session.reach(&krita).await, Reach::Build, "{key}");
+        assert_eq!(session.there_and_back(&krita).await, BUILT, "{key}");
+        assert_eq!(session.reach(&krita).await, Reach::RightAway, "{key}");
+        let built = session.helper.generations.lock().unwrap()[0].number;
+        let again = session.there_and_back(&krita).await;
+        assert_eq!(again, [format!("switch again {built} now")], "{key}");
+
+        let calls = session.helper.calls().len();
+        session.starts(Some(built), Some(3)).await;
+        session.is_told().await;
+        session.is_built().await;
+        let calls = session.helper.calls().split_off(calls);
+        assert!(!calls.contains(&"prepare".to_owned()), "{key}: {calls:?}");
+        assert_eq!(session.running(), session.system(built), "{key}");
+        session.end_visit().await;
+    }
 }
 
 /// The system of a version doesn't have to know the Wi-Fi of today.

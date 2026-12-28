@@ -66,6 +66,8 @@ pub enum Target {
     System(PathBuf),
     /// One that is there already.
     Generation(u64),
+    /// The system of one that is there already. Becomes a new generation as well.
+    SystemOf(u64),
 }
 
 /// How the change ended, for the helper. It is left in a file, because the helper may have been replaced meanwhile.
@@ -115,7 +117,9 @@ impl<'a> Changer<'a> {
 
         let system = match target {
             Target::System(system) => self.places.in_store(system)?,
-            Target::Generation(number) => generations::find(self.places, *number)?.system,
+            Target::Generation(number) | Target::SystemOf(number) => {
+                generations::find(self.places, *number)?.system
+            }
         };
         let program = switcher(&system);
         if !program.exists() {
@@ -219,7 +223,7 @@ impl<'a> Changer<'a> {
         let newest = all.last();
         let known = match target {
             // Nix doesn't make two versions in a row of the same system either.
-            Target::System(_) => newest.filter(fine),
+            Target::System(_) | Target::SystemOf(_) => newest.filter(fine),
             Target::Generation(number) => all
                 .iter()
                 .find(|one| one.number == *number)

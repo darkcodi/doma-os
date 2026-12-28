@@ -11,6 +11,7 @@ use futures_util::StreamExt;
 use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
 
 #[tokio::test]
 async fn an_approved_snapshot_becomes_the_running_system() {
@@ -358,6 +359,217 @@ async fn there_and_back() {
             .iter()
             .all(|call| !call.starts_with("nix "))
     );
+}
+
+/// As from History: a version from before gets a new number, like any other that somebody switches to.
+#[tokio::test]
+async fn a_version_from_before_is_switched_to_like_a_new_one() {
+    let mut computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    for name in ["Kept", "Left"] {
+        computer.new_version(name).await;
+    }
+    let systems = async |computer: &Computer| -> Vec<(u64, String)> {
+        let versions = computer.versions().await.into_iter();
+        versions.map(|one| (one.number, one.system)).collect()
+    };
+    let before = systems(&computer).await;
+    let [(4, left), (3, kept), ..] = &before[..] else {
+        panic!("{before:?}")
+    };
+    let asked = computer.calls().len();
+    let runs = || fs::read_link(computer.path("run/current-system")).unwrap();
+
+    // Like any other change, it leaves everything as it was if it doesn't work.
+    let ends = Path::new(kept).join("ends-switch");
+    fs::write(&ends, "1").unwrap();
+    proxy.switch_again(3, "now").await.unwrap_err();
+    assert_eq!(systems(&computer).await, before);
+    assert_eq!(runs(), Path::new(left));
+    fs::remove_file(ends).unwrap();
+
+    proxy.switch_again(3, "now").await.unwrap();
+    assert_eq!(runs(), Path::new(kept));
+    let after = systems(&computer).await;
+    assert_eq!(after[0], (5, kept.clone()));
+    assert_eq!(after[1..], before);
+    // Asked twice, it is still the same version.
+    proxy.switch_again(3, "next-boot").await.unwrap();
+    assert_eq!(systems(&computer).await, after);
+    // Nix has nothing to work out for it.
+    let calls = computer.calls().split_off(asked);
+    assert!(calls.iter().all(|call| !call.starts_with("nix ")));
+
+    // One that didn't start gets new tries.
+    computer.reboot_without_success();
+    proxy.switch_again(4, "next-boot").await.unwrap();
+    computer.reboot_without_success();
+    proxy.switch_again(4, "next-boot").await.unwrap();
+    let numbers = computer.numbers().await;
+    assert_eq!(numbers[1..], [6, 5, 4, 3, 2, 1]);
+    assert!(numbers[0] > 6);
+
+    // If the next one doesn't start, systemd-boot takes the newest that does. That has to be the version that was kept.
+    proxy.switch_again(3, "now").await.unwrap();
+    computer.reboot();
+    computer.restart().await;
+    computer.new_version("New").await;
+    assert_eq!(systems(&computer).await[1].1, *kept);
+    computer.proxy().await.tidy(0).await.unwrap();
+    // And one that ran before that.
+    let stay = systems(&computer).await;
+    assert_eq!((stay.len(), &stay[1].1), (3, kept));
+}
+
+fn runs(computer: &Computer) -> PathBuf {
+    fs::canonicalize(computer.path("run/current-system")).unwrap()
+}
+
+fn starts(computer: &Computer) -> PathBuf {
+    fs::canonicalize(computer.path("profiles/system")).unwrap()
+}
+
+/// NixOS writes only the newest 20 versions into the boot menu. One that is no longer among them comes back to its top, and so do
+/// the lines that name its system.
+#[tokio::test]
+async fn a_version_that_the_boot_menu_has_forgotten_is_at_its_top_again() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    for name in ["Kept", "Left"] {
+        computer.new_version(name).await;
+    }
+    let link = |number: u64| computer.path(&format!("profiles/system-{number}-link"));
+    let system = |number: u64| fs::read_link(link(number)).unwrap();
+    let (kept, left) = (system(3), system(4));
+    for number in 5..=30 {
+        symlink(&left, link(number)).unwrap();
+    }
+    proxy.go_to(30, "now").await.unwrap();
+    let offer = [(7, 1_798_000_000, kept.to_str().unwrap(), "Kept")];
+    proxy.offer_versions(0, &offer).await.unwrap();
+
+    for when in ["next-boot", "now"] {
+        proxy.switch_again(3, when).await.unwrap();
+        assert_eq!(system(31), kept);
+        assert_eq!(computer.numbers().await[0], 31);
+        let default = fs::read_link(computer.path("profiles/system")).unwrap();
+        assert_eq!(default, Path::new("system-31-link"));
+        let menu = computer.read("state/versions");
+        assert!(menu.contains("\ncommit 7 31 "), "{menu}");
+    }
+    // What ran before is the next one in the menu, for the case that this one doesn't start.
+    assert_eq!(runs(&computer), kept);
+    assert_eq!(system(30), left);
+
+    // Something new is taken back before the restart that it needs.
+    computer.rename_profile("Taken back");
+    let new = computer.prepare(&computer.snapshot()).await.unwrap();
+    proxy.switch(&new.id, "next-boot").await.unwrap();
+    proxy.go_to(31, "now").await.unwrap();
+    assert_eq!(starts(&computer), kept);
+    assert_eq!(computer.numbers().await[..2], [32, 31]);
+}
+
+/// The program that switches is killed, or the power fails before the boot menu is written.
+#[tokio::test]
+async fn a_switch_to_a_version_from_before_can_end_at_any_moment() {
+    let mut computer = Computer::started().await;
+    for name in ["Kept", "Left"] {
+        computer.new_version(name).await;
+    }
+    let link = |number: u64| computer.path(&format!("profiles/system-{number}-link"));
+    let (kept, left) = (
+        fs::read_link(link(3)).unwrap(),
+        fs::read_link(link(4)).unwrap(),
+    );
+    for (dies, when) in [("dies-switch", "now"), ("dies-boot", "next-boot")] {
+        fs::write(kept.join(dies), "").unwrap();
+        let answer = error(computer.proxy().await.switch_again(3, when).await);
+        let why = "The change was interrupted. Doma went back to the version before.";
+        assert_eq!(answer, ("Failed".into(), why.into()), "{when}");
+        assert_eq!(runs(&computer), left);
+        assert_eq!(starts(&computer), left);
+        assert_eq!(computer.numbers().await, [4, 3, 2, 1]);
+        fs::remove_file(kept.join(dies)).unwrap();
+    }
+
+    // Number 5 is on the list, and the boot menu has never heard of it. So the computer starts with number 4.
+    let note = serde_json::json!({
+        "boot": "an earlier start", "default": 4, "running": left, "newest": 4, "live": false,
+    });
+    computer.write("state/under-way.json", &note.to_string());
+    symlink(&kept, link(5)).unwrap();
+    fs::remove_file(computer.path("profiles/system")).unwrap();
+    symlink("system-5-link", computer.path("profiles/system")).unwrap();
+    computer.reboot_into(4);
+    computer.restart().await;
+    assert_eq!(runs(&computer), left);
+    computer.proxy().await.switch_again(3, "now").await.unwrap();
+    assert_eq!(runs(&computer), kept);
+    assert_eq!(starts(&computer), kept);
+    // The number that didn't start has no tries left, as far as anybody knows. This one is new and at the top.
+    let versions = computer.versions().await;
+    assert!(
+        versions[0].current && versions[0].number > 5,
+        "{versions:?}"
+    );
+    assert!(!computer.path("state/under-way.json").exists());
+}
+
+/// The number is all that a caller says about the system.
+#[tokio::test]
+async fn whoever_lies_about_a_version_from_before_changes_nothing() {
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    computer.new_version("Three").await;
+    computer.new_version("Four").await;
+    // It has another kernel than the running one.
+    let kernel = computer.path("profiles/system-3-link/kernel");
+    fs::remove_file(&kernel).unwrap();
+    symlink(computer.path("store/kernel-b"), kernel).unwrap();
+    let own = computer.path("mine");
+    fs::create_dir_all(own.join("bin")).unwrap();
+    fs::write(own.join("bin/switch-to-configuration"), "").unwrap();
+    let link = |number: u64| computer.path(&format!("profiles/system-{number}-link"));
+    // Outside of the store, and something in it that isn't a system.
+    symlink(&own, link(7)).unwrap();
+    let other = computer.path("store").join(format!("{:032}-other", 7));
+    fs::create_dir_all(other.join("doma")).unwrap();
+    fs::write(other.join("doma/snapshot.json"), r#"{"id":"sha256-x"}"#).unwrap();
+    symlink(&other, link(8)).unwrap();
+    let state = || {
+        let default = fs::read_link(computer.path("profiles/system")).unwrap();
+        (default, computer.running(), computer.calls())
+    };
+    let before = state();
+    for (number, when, why) in [
+        (0, "now", "NotFound"),
+        (6, "now", "NotFound"),
+        (7, "now", "NotFound"),
+        (u64::MAX, "next-boot", "NotFound"),
+        (8, "now", "Refused"),
+        // It is there, but nothing says that Doma has made it.
+        (1, "now", "Refused"),
+        // Only with a restart, whatever a caller says.
+        (3, "now", "Refused"),
+        (3, "never", "Refused"),
+        (3, "", "Refused"),
+    ] {
+        let answer = error(proxy.switch_again(number, when).await);
+        assert_eq!(answer.0, why, "{number} {when:?}: {}", answer.1);
+        assert_eq!(state(), before, "{number} {when:?}");
+    }
+    // Nobody gets further with something else than a number.
+    let body = (own.to_str().unwrap(), "now");
+    let call = computer.connection.call_method(
+        Some(doma_bus::ACTIVATION.bus),
+        doma_bus::ACTIVATION.path,
+        Some(doma_bus::ACTIVATION.interface),
+        "SwitchAgain",
+        &body,
+    );
+    call.await.unwrap_err();
+    assert_eq!(state(), before);
 }
 
 #[tokio::test]
@@ -808,6 +1020,7 @@ async fn strangers_get_nothing() {
         );
         assert_eq!(error(proxy.generations().await).0, "Denied");
         assert_eq!(error(proxy.go_to(1, "now").await).0, "Denied");
+        assert_eq!(error(proxy.switch_again(1, "now").await).0, "Denied");
         assert_eq!(error(proxy.tidy(0).await).0, "Denied");
         assert_eq!(error(proxy.name_versions(&[(1, "x")]).await).0, "Denied");
         assert_eq!(error(proxy.offer_versions(1, &[]).await).0, "Denied");

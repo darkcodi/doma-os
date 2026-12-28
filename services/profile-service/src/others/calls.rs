@@ -403,6 +403,7 @@ async fn build_and_switch(
     };
     let next = builds::Next {
         prepared: &prepared,
+        again: None,
         running,
         set: set.as_ref(),
         // What the owner has changed meanwhile isn't in there, and counts at once.

@@ -66,6 +66,8 @@ struct To {
     system: Option<PathBuf>,
     #[arg(long)]
     generation: Option<u64>,
+    #[arg(long)]
+    system_of: Option<u64>,
 }
 
 fn main() -> ExitCode {
@@ -92,10 +94,11 @@ fn carry_out(places: &Places, change: Change) -> Result<()> {
             target,
             outcome,
         } => {
-            let target = match (target.system, target.generation) {
-                (Some(system), _) => Target::System(system),
-                (None, Some(generation)) => Target::Generation(generation),
-                (None, None) => return Err(Error::refused("There is nothing to switch to.")),
+            let target = match (target.system, target.generation, target.system_of) {
+                (Some(system), ..) => Target::System(system),
+                (_, Some(generation), _) => Target::Generation(generation),
+                (.., Some(generation)) => Target::SystemOf(generation),
+                _ => return Err(Error::refused("There is nothing to switch to.")),
             };
             (changer.switch(&target, when), outcome)
         }

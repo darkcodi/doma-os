@@ -106,12 +106,10 @@ pub fn test() {
     go_to_harbor();
     has(false, false, false);
     photo("03-on-a-visit");
-    // The system from before the service. The first time, it is built, because Doma knows only the systems that it has built
-    // itself, and this computer began with one.
-    let visited = running();
-    assert_ne!(visited, three);
+    // The system from before the service, which this computer began with. The menu before the start leads there, too.
+    assert_eq!(running(), one);
 
-    subtest("The second time, nothing has to be built");
+    subtest("The second time, it is the same");
     come_back();
     // The window hears of it when the profile is back, and the system comes right after that.
     has(true, true, true);
@@ -119,7 +117,7 @@ pub fn test() {
     click("history", id("history.version.2"));
     go_to_harbor();
     has(false, false, false);
-    assert_eq!(running(), visited);
+    assert_eq!(running(), one);
 
     subtest("And back, with everything as it was");
     come_back();

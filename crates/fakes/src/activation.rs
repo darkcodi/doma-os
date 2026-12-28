@@ -314,6 +314,23 @@ impl Shared {
                 "This version isn't ready to be activated. It has to be built first.".into(),
             )
         })?;
+        self.make_newest(system, Some(snapshot), when).await
+    }
+
+    async fn switch_again(&self, number: u64, when: &str) -> Result<(), Error> {
+        let when = When::parse(when).map_err(doma_bus::Error::from)?;
+        let found = self.systems().find(number).cloned();
+        let found = found
+            .ok_or_else(|| Error::NotFound("This version isn't on the disk any more.".into()))?;
+        self.make_newest(found.system, found.snapshot, when).await
+    }
+
+    async fn make_newest(
+        &self,
+        system: PathBuf,
+        snapshot: Option<String>,
+        when: When,
+    ) -> Result<(), Error> {
         self.start(&system, when).await?;
         let mut systems = self.systems();
         // As with a real one: the same system twice in a row is one version.
@@ -326,7 +343,7 @@ impl Shared {
             systems.generations.push(Generation {
                 number,
                 system: system.clone(),
-                snapshot: Some(snapshot),
+                snapshot,
                 time: self.screen.now(),
             });
         }
@@ -496,6 +513,12 @@ impl Activation {
         let done = self.shared.go_to(generation, &when).await;
         let arguments = json!([generation, when]);
         self.shared.calls.note("GoTo", arguments, done)
+    }
+
+    async fn switch_again(&self, generation: u64, when: String) -> Result<(), Error> {
+        let done = self.shared.switch_again(generation, &when).await;
+        let arguments = json!([generation, when]);
+        self.shared.calls.note("SwitchAgain", arguments, done)
     }
 
     async fn name_versions(&self, names: Vec<(u64, String)>) -> Result<(), Error> {
