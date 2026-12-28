@@ -114,6 +114,8 @@ impl State {
         let clock = displays::clock();
         let [red, green, blue] = options.backdrop;
         let seat = Seat::new(&display_handle, &options.keyboard)?;
+        let mut windows = Windows::default();
+        windows.wm.set_covered(options.locked);
         Ok(State {
             thirdparty: thirdparty::ThirdParty::new(&display_handle, &loop_handle, seat.handle()),
             answers: Default::default(),
@@ -128,7 +130,7 @@ impl State {
             backend: None,
             displays: Displays::default(),
             trials: Trials::default(),
-            windows: Windows::default(),
+            windows,
             decor: Box::new(Bare),
             popups: PopupManager::default(),
             // From the very first frame.

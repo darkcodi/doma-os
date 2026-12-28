@@ -157,7 +157,7 @@ impl Wm {
             maximized: window.maximized,
             fullscreen: window.fullscreen.is_some(),
             resizing,
-            hidden: self.layout.dark || !self.is_shown(id),
+            hidden: self.layout.dark || self.covered || !self.is_shown(id),
         })
     }
 

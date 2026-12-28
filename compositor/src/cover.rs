@@ -2,7 +2,8 @@
 //!
 //! While the session is covered, [`State::items`] lists the surfaces of the cover and nothing else. Drawing, pictures, the
 //! pointer, the keyboard and frame callbacks all go through that list, so there is no second place that could show or reach
-//! something behind it. A display without a surface shows the plain backdrop.
+//! something behind it. A display without a surface shows the plain backdrop. Windows are told that nobody sees them, so that
+//! one that listens to a microphone stops.
 //!
 //! Who may cover and uncover is decided in [`crate::desktop`]. The compositor never uncovers by itself, also not when the
 //! program that drew the cover is gone.
@@ -30,6 +31,8 @@ impl State {
             return;
         }
         self.cover = Some(Cover::default());
+        self.windows.wm.set_covered(true);
+        self.windows_changed();
         self.cancel_input();
         self.displays.forget_cover();
         self.layout_changed();
@@ -43,6 +46,8 @@ impl State {
         if self.cover.take().is_none() {
             return;
         }
+        self.windows.wm.set_covered(false);
+        self.windows_changed();
         self.layout_changed();
         self.redraw_all();
         self.tell(Notice::Covered(false));

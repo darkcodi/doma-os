@@ -81,6 +81,8 @@ pub struct Wm {
     /// After a restart: the window that was active and gets the focus when it is back, unless the owner picks another one.
     waking: Option<WindowId>,
     layout: Layout,
+    /// The lock screen lies over everything.
+    covered: bool,
     places: Places,
     frames: Frames,
     drag: Option<Drag>,
@@ -100,6 +102,7 @@ impl Default for Wm {
             set_aside: Vec::new(),
             waking: None,
             layout: Layout::default(),
+            covered: false,
             places: Places::default(),
             frames: Frames::default(),
             drag: None,
@@ -122,7 +125,12 @@ impl Wm {
     pub fn first_ask(&self, new: &NewWindow) -> Ask {
         let mut trial = self.clone();
         let id = trial.open(new.clone());
-        trial.ask(id).unwrap_or_default()
+        let ask = trial.ask(id).unwrap_or_default();
+        // An app that is told to rest may never draw its first picture. It hears that right after it.
+        Ask {
+            hidden: false,
+            ..ask
+        }
     }
 
     /// Opens a window, usually when its first picture is there. It comes to the front and becomes active, unless
@@ -729,6 +737,12 @@ impl Wm {
     pub fn set_displays(&mut self, displays: Vec<Display>) {
         self.layout.set(displays);
         self.settle();
+    }
+
+    /// Whether something lies over all windows, such as the lock screen. They stay where they are, and rest meanwhile.
+    pub fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+        self.touched = true;
     }
 
     /// Room along the edges of a display that new and maximized windows keep free.
