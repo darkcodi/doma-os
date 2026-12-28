@@ -4,7 +4,7 @@
 //! The installer fetches the missing parts of a system with it, and Try Doma the image.
 
 use sha2::{Digest, Sha256};
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -126,6 +126,11 @@ impl Wanted {
             .truncate(false)
             .open(&part)
             .map_err(at(&part))?;
+        // Two at once would write into each other's bytes. Some disks know no locks, and there it goes on without one.
+        if let Err(TryLockError::WouldBlock) = file.try_lock() {
+            let busy = io::Error::other("another window is downloading it already");
+            return Err(at(&part)(busy));
+        }
 
         let (mut fruitless, mut turn) = (0, 0);
         let mut counted = 0;

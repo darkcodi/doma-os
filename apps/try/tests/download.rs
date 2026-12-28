@@ -182,3 +182,19 @@ fn a_disk_that_is_full_is_said_in_plain_words() {
     let why = "There is no room left on the disk.";
     assert_eq!(done, Err(Failed::Because(why.into())));
 }
+
+#[test]
+fn a_second_window_leaves_the_download_to_the_first() {
+    let set = set(&[Mood::Good]);
+    fs::create_dir_all(&set.places.downloads).unwrap();
+    let part = set.places.downloads.join("doma-0.2.3.iso.part");
+    let first = fs::File::create(&part).unwrap();
+    first.lock().unwrap();
+    let (done, _) = set.fetch();
+    let Err(Failed::Because(why)) = done else {
+        panic!("{done:?}");
+    };
+    assert!(why.contains("another window"), "{why}");
+    drop(first);
+    assert!(set.fetch().0.is_ok());
+}
