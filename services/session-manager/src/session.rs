@@ -604,6 +604,10 @@ async fn session(
     }
     let mut power = Power::go_on(before.power, Instant::now(), today());
     power.set_wishes(setup.power.clone(), Instant::now());
+    power.needs_password(
+        !setup.away.never_password,
+        !setup.away_on_battery.never_password,
+    );
     if let Some(seconds) = get("DOMA_LOW_BATTERY_SECONDS")
         && let Some(seconds) = seconds.to_str().and_then(|seconds| seconds.parse().ok())
     {
@@ -2561,6 +2565,10 @@ impl Session {
         let button = self.power.power_button();
         self.power
             .set_wishes(self.setup.power.clone(), Instant::now());
+        self.power.needs_password(
+            !self.setup.away.never_password,
+            !self.setup.away_on_battery.never_password,
+        );
         // Before anything starts that goes by it. Without a profile, whatever is there stays.
         if (first || self.setup.open_with != before.open_with)
             && has_said

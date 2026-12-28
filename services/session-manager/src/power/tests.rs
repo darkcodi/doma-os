@@ -776,16 +776,21 @@ fn a_time_awake_is_over_when_it_is_also_if_the_computer_slept() {
     assert!(!world.power.stays_awake());
 }
 
-/// The same as `lid = "nothing"`, for as long as the computer stays awake.
+/// The computer goes on with a closed lid for as long as it stays awake, and locks, because nobody is there.
 #[test]
-fn a_closed_lid_does_nothing_while_somebody_wants_that() {
+fn a_closed_lid_only_locks_while_the_computer_stays_awake() {
     const MINUTE: Duration = Duration::from_secs(60);
     let ask = |world: &mut World, ask: Ask| {
         world.power.ask(ask, world.now, 0).unwrap();
         world.settle();
     };
     let lid = |world: &World| world.power.answer().0.awake.map(|awake| awake.closed_lid);
-    for (wish, then) in [(Sleep, vec![]), (Lock, vec![Order::Lid(Lock)])] {
+    for (wish, then) in [
+        (Sleep, vec![]),
+        // It is locked already.
+        (Lock, vec![]),
+        (ShutDown, vec![Order::Lid(ShutDown)]),
+    ] {
         let mut world = with_a_lid(Wishes {
             lid: wish,
             lid_on_battery: wish,
@@ -814,13 +819,16 @@ fn a_closed_lid_does_nothing_while_somebody_wants_that() {
         assert_eq!((lid(&world), world.power.deadline()), (Some(true), due));
         ask(&mut world, awake(15));
         assert_eq!(lid(&world), Some(true));
-        assert_eq!(world.lid(true), [Order::Lid(Nothing)]);
+        // With another display, somebody still sees something.
+        assert_eq!(world.lid(false), []);
+        assert_eq!(world.lid(true), [Order::Lid(Lock)]);
         assert_eq!(world.power.holds_the_lid(), Some(true));
+        assert!(world.power.stays_awake());
 
         // The time ends in a bag.
         world.pass(14 * MINUTE);
         assert_eq!(world.power.holds_the_lid(), Some(true));
-        assert_eq!(world.orders(), []);
+        assert_eq!(world.orders(), [], "once");
         world.pass(MINUTE);
         assert_eq!(done(&mut world), then);
 
@@ -851,6 +859,46 @@ fn a_closed_lid_does_nothing_while_somebody_wants_that() {
         ask(&mut world, Ask::ClosedLid(false));
         assert_eq!(lid(&world), None, "turning it off begins nothing");
     }
+}
+
+#[test]
+fn a_closed_lid_locks_once_for_each_time_and_only_where_a_password_is_needed() {
+    let awake = |plugged_in, on_battery| {
+        let mut world = with_a_lid(Wishes::default());
+        world.power.needs_password(plugged_in, on_battery);
+        world.power.ask(Ask::ClosedLid(true), world.now, 0).unwrap();
+        world.settle();
+        world.orders();
+        world
+    };
+    let mut world = awake(true, true);
+    for _ in 0..2 {
+        assert_eq!(world.lid(true), [Order::Lid(Lock)]);
+        assert_eq!(world.lid(true), []);
+        assert_eq!(world.lid(false), [], "not when it opens");
+    }
+
+    // At the desk no password is needed, and on the train it is.
+    let mut world = awake(false, true);
+    assert_eq!(world.lid(true), [Order::Lid(Nothing)]);
+    assert_eq!(world.power.holds_the_lid(), Some(true));
+    world.plug(false);
+    world.settle();
+    assert_eq!(world.orders().last(), Some(&Order::Lid(Lock)));
+
+    let mut world = awake(false, false);
+    assert_eq!(world.lid(true), [Order::Lid(Nothing)]);
+    world.plug(false);
+    world.settle();
+    assert!(!world.orders().contains(&Order::Lid(Lock)));
+    assert!(world.power.stays_awake());
+
+    // Whoever has chosen that the lid does nothing has meant it.
+    let mut world = with_a_lid(Wishes {
+        lid: Nothing,
+        ..Wishes::default()
+    });
+    assert_eq!(world.lid(true), [Order::Lid(Nothing)]);
 }
 
 #[test]

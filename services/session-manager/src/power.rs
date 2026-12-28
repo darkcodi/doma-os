@@ -81,6 +81,8 @@ pub struct Notes {
 pub struct Power {
     /// `None` without a profile. Then nothing happens by itself.
     wishes: Option<setup::Power>,
+    /// Whether somebody who comes back has to type the password, plugged in and on battery.
+    needs_password: [bool; 2],
     /// `None` until UPower has said something, or was found missing.
     computer: Option<PowerState>,
     modes: ModeState,
@@ -125,6 +127,7 @@ impl Power {
         });
         Power {
             wishes: None,
+            needs_password: [true; 2],
             computer: None,
             modes: ModeState::default(),
             lid: None,
@@ -176,7 +179,11 @@ impl Power {
 
     fn lid_wish(&self) -> Option<PowerAction> {
         if self.awake.is_some_and(|(awake, _)| awake.closed_lid) {
-            return Some(PowerAction::Nothing);
+            // The computer goes on, but nobody is there to look after it.
+            return Some(match self.needs_password[usize::from(self.on_battery())] {
+                true => PowerAction::Lock,
+                false => PowerAction::Nothing,
+            });
         }
         let wishes = self.wishes.as_ref()?;
         Some(match self.on_battery() {
@@ -251,6 +258,11 @@ impl Power {
     }
 
     // ---- News ----
+
+    /// Whether the password is needed after nobody was there. The profile can turn that off.
+    pub fn needs_password(&mut self, plugged_in: bool, on_battery: bool) {
+        self.needs_password = [plugged_in, on_battery];
+    }
 
     /// The profile is new or different.
     pub fn set_wishes(&mut self, wishes: Option<setup::Power>, now: Instant) {
