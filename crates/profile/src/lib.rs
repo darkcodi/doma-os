@@ -9,6 +9,7 @@ mod load;
 mod merge;
 mod model;
 mod origin;
+mod pointing;
 mod problem;
 mod restart;
 mod schemes;
@@ -28,6 +29,7 @@ pub use model::{
     Software, Speed, Startup, Storage as Retention, System, Wallpaper, Wifi,
 };
 pub use origin::*;
+pub use pointing::*;
 pub use problem::*;
 pub use restart::*;
 pub use schemes::*;

@@ -36,6 +36,14 @@
     ],
     "temporary": []
   },
+  "mouse": {
+    "acceleration": true,
+    "double-click": 400,
+    "left-handed": false,
+    "one-click": false,
+    "reverse-wheel": false,
+    "speed": 0
+  },
   "name": "A small desktop",
   "network": {
     "certificates": [],
@@ -103,6 +111,20 @@
     "keyboard": "us",
     "language": "en_US.UTF-8",
     "time-zone": "UTC"
+  },
+  "touchpad": {
+    "ignore-while-typing": true,
+    "off-with-mouse": false,
+    "on": true,
+    "page-follows-fingers": true,
+    "right-button": "corner",
+    "speed": 0,
+    "tap": true
+  },
+  "trackpoint": {
+    "middle-button": "scroll",
+    "on": true,
+    "speed": 0
   },
   "wifi": []
 }

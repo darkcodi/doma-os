@@ -121,6 +121,9 @@ A setting that declares no scope can't be exported.
 | --- | --- | --- | --- |
 | Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file, when the picture comes and the password is needed, the screen saver | `system` | `profile` | `live` |
 | When the displays switch off and the computer sleeps, lid, power button, speed and battery | `host` | `profile` | `live` |
+| Speed of the mouse, everything about the touchpad and the TrackPoint | `host` | `profile` | `live` |
+| Whether one click opens files | `system` | `profile` | `live` |
+| Left-handed, acceleration, direction of the wheel, speed of a double-click | `private` | `profile` | `live` |
 | Which photos the screen saver shows, power schemes of your own | `private` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
@@ -340,6 +343,39 @@ A scheme is a name for six values: when the displays switch off, when the comput
 **What you change below a scheme counts for this computer only,** as the times themselves do. With several computers, the scheme then has values of its own in `hosts/<name>/doma.toml`, and on the others it stays as it was. **Save as…** is for all of them.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys, and the values of the other three schemes)
+
+## Mouse, touchpad and TrackPoint
+
+```toml
+[mouse]
+left-handed = false         # Left and right change places, also on the touchpad and the TrackPoint
+one-click = false           # One click opens files and folders, and pointing at one selects it
+double-click = 400          # Milliseconds between the two clicks, from 200 to 900
+speed = 0                   # From -10 to 10
+acceleration = true
+reverse-wheel = false       # Turning the wheel moves the page and not the scroll bar
+
+[touchpad]
+on = true                   # The key of the touchpad writes this, too
+off-with-mouse = false      # Off while a mouse is plugged in. A TrackPoint is no mouse
+ignore-while-typing = true
+speed = 0
+tap = true                  # A tap is a click, one with two fingers the right button
+right-button = "corner"     # The lower right one. Or "two-fingers": a press with two of them
+page-follows-fingers = true # As on a phone. Otherwise the scroll bar follows, as with a wheel
+
+[trackpoint]
+on = true
+speed = 0
+middle-button = "scroll"    # Scrolls while it is held. Or "button"
+```
+
+These are the values that count if the profile says nothing. `mouse.speed`, `[touchpad]` and `[trackpoint]` belong to one computer, as in [Power](#power). The rest is the same on all of them, because the owner has the same hands everywhere. Of all this, only `one-click` is shared with somebody else.
+
+- **A device that isn't there** is ignored, and one that is plugged in later is set up at once.
+- **`one-click` and `double-click` count in Doma's own windows,** and `double-click` also for the titles of all windows. Other apps have their own settings for that.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ## Files in your repository
 

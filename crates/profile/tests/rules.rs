@@ -1153,6 +1153,48 @@ mod differences_in_plain_words {
                 "[power-schemes.Train]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
                 "Power scheme Train saved",
             ),
+            (
+                "",
+                "[mouse]\nleft-handed = true",
+                "Buttons of the mouse: left-handed",
+            ),
+            (
+                "",
+                "[mouse]\none-click = true",
+                "What opens files and folders: one click",
+            ),
+            (
+                "",
+                "[mouse]\ndouble-click = 650",
+                "Double-click: within 650 milliseconds",
+            ),
+            ("", "[mouse]\nspeed = 3", "Speed of the mouse: +3"),
+            (
+                "",
+                "[mouse]\nreverse-wheel = true",
+                "Direction of the wheel: turned around",
+            ),
+            ("", "[touchpad]\non = false", "Touchpad: off"),
+            (
+                "",
+                "[touchpad]\noff-with-mouse = true",
+                "Touchpad while a mouse is plugged in: off",
+            ),
+            (
+                "",
+                "[touchpad]\nright-button = \"two-fingers\"",
+                "Right button of the touchpad: a press with two fingers",
+            ),
+            (
+                "",
+                "[trackpoint]\nspeed = -10",
+                "Speed of the TrackPoint: -10",
+            ),
+            (
+                "",
+                "[trackpoint]\nmiddle-button = \"button\"",
+                "Middle button of the TrackPoint: only a button",
+            ),
             ("", "[night-light]\nwarmth = 3000", "Night light: 3000 K"),
             ("", "[night-light]\nwarmth = 4000", "Night light: 4000 K"),
             (
@@ -1381,6 +1423,9 @@ mod differences_in_plain_words {
             "[power]\nlid = \"lock\"\nspeed = \"full\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",
             "[power-on-battery]\nlid = \"lock\"\nspeed = \"full\"\ndarker = false",
             "[power-schemes.\"a.b\"]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
+            "[mouse]\nleft-handed = true\none-click = true\ndouble-click = 200\nspeed = 1\nacceleration = false\nreverse-wheel = true",
+            "[touchpad]\non = false\noff-with-mouse = true\nignore-while-typing = false\nspeed = 1\ntap = false\nright-button = \"two-fingers\"\npage-follows-fingers = false",
+            "[trackpoint]\non = false\nspeed = 1\nmiddle-button = \"button\"",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
             "[services]\nprinting = true\nremote-sign-in = true",

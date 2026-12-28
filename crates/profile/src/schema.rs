@@ -3,7 +3,10 @@
 //! The schema is data. The same checks therefore work for the schema of this build and for the one that came with
 //! another build, whose code never runs.
 
-use crate::{Activation, PowerAction, Problem, SCHEMA, Scene, Scope, Speed, Storage};
+use crate::{
+    Activation, DOUBLE_CLICKS, MiddleButton, PowerAction, Problem, RightButton, SCHEMA, SPEEDS,
+    Scene, Scope, Speed, Storage,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::net::IpAddr;
@@ -443,6 +446,75 @@ fn needs(key: &str, value: Kind) -> Field {
     }
 }
 
+/// Mice, touchpads and TrackPoints. What depends on the device belongs to one computer, and what the owner is used to is the same on
+/// all of them.
+fn pointing() -> Vec<Entry> {
+    let entry = |key: &str, scope, value, default: Json| {
+        entry(key, scope, Storage::Profile, Activation::Live, value).starts_as(default)
+    };
+    let mine = |key: &str, value, default: Json| entry(key, Scope::Private, value, default);
+    let each = |key: &str, value, default: Json| entry(key, Scope::Host, value, default);
+    let speed = || integer((*SPEEDS.start()).into(), (*SPEEDS.end()).into());
+    let pause = integer(
+        (*DOUBLE_CLICKS.start()).into(),
+        (*DOUBLE_CLICKS.end()).into(),
+    );
+    let mouse = crate::Mouse::default();
+    let touchpad = crate::Touchpad::default();
+    let trackpoint = crate::TrackPoint::default();
+    vec![
+        mine("mouse.left-handed", Kind::Switch, mouse.left_handed.into()),
+        entry(
+            "mouse.one-click",
+            Scope::System,
+            Kind::Switch,
+            mouse.one_click.into(),
+        ),
+        mine("mouse.double-click", pause, mouse.double_click.into()),
+        each("mouse.speed", speed(), mouse.speed.into()),
+        mine(
+            "mouse.acceleration",
+            Kind::Switch,
+            mouse.acceleration.into(),
+        ),
+        mine(
+            "mouse.reverse-wheel",
+            Kind::Switch,
+            mouse.reverse_wheel.into(),
+        ),
+        each("touchpad.on", Kind::Switch, touchpad.on.into()),
+        each(
+            "touchpad.off-with-mouse",
+            Kind::Switch,
+            touchpad.off_with_mouse.into(),
+        ),
+        each(
+            "touchpad.ignore-while-typing",
+            Kind::Switch,
+            touchpad.ignore_while_typing.into(),
+        ),
+        each("touchpad.speed", speed(), touchpad.speed.into()),
+        each("touchpad.tap", Kind::Switch, touchpad.tap.into()),
+        each(
+            "touchpad.right-button",
+            one_of_all(&RightButton::ALL),
+            name_of(&touchpad.right_button).into(),
+        ),
+        each(
+            "touchpad.page-follows-fingers",
+            Kind::Switch,
+            touchpad.page_follows_fingers.into(),
+        ),
+        each("trackpoint.on", Kind::Switch, trackpoint.on.into()),
+        each("trackpoint.speed", speed(), trackpoint.speed.into()),
+        each(
+            "trackpoint.middle-button",
+            one_of_all(&MiddleButton::ALL),
+            name_of(&trackpoint.middle_button).into(),
+        ),
+    ]
+}
+
 /// The keys have to be those of [`Setup`](crate::Setup) and [`Hardware`](crate::Hardware). A test compares them.
 fn current() -> Schema {
     use Activation::{Live, Reboot, Rebuild};
@@ -614,6 +686,7 @@ fn current() -> Schema {
             },
         ),
     ];
+    profile.extend(pointing());
     profile.extend(SERVICES.iter().map(|&(name, on, sensitive)| Entry {
         sensitive,
         ..system(&format!("services.{name}"), Rebuild, Kind::Switch).starts_as(on)

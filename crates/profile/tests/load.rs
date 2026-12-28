@@ -579,6 +579,10 @@ mod mistakes {
                 "doma.toml:5: \"picture\" in [away] has to be between 1 and 1440 minutes, or \"never\", not 0",
             ),
             (
+                "[mouse]\nspeed = 11\n",
+                "doma.toml:5: \"speed\" in [mouse] has to be between -10 and 10, not 11",
+            ),
+            (
                 "[power]\nlow-battery = 51\n",
                 "doma.toml:5: \"low-battery\" in [power] has to be between 1 and 50 percent, or \"never\", not 51",
             ),

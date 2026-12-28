@@ -35,6 +35,12 @@ pub struct Setup {
     #[serde(default)]
     pub power_schemes: BTreeMap<String, PowerScheme>,
     #[serde(default)]
+    pub mouse: crate::Mouse,
+    #[serde(default)]
+    pub touchpad: crate::Touchpad,
+    #[serde(default)]
+    pub trackpoint: crate::TrackPoint,
+    #[serde(default)]
     pub software: Software,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.

@@ -674,6 +674,234 @@
       }
     },
     {
+      "key": "mouse.left-handed",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.one-click",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.double-click",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 400,
+      "value": {
+        "is": "integer",
+        "min": 200,
+        "max": 900,
+        "step": 1
+      }
+    },
+    {
+      "key": "mouse.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 0,
+      "value": {
+        "is": "integer",
+        "min": -10,
+        "max": 10,
+        "step": 1
+      }
+    },
+    {
+      "key": "mouse.acceleration",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "mouse.reverse-wheel",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.on",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.off-with-mouse",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.ignore-while-typing",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 0,
+      "value": {
+        "is": "integer",
+        "min": -10,
+        "max": 10,
+        "step": 1
+      }
+    },
+    {
+      "key": "touchpad.tap",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "touchpad.right-button",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "corner",
+      "value": {
+        "is": "choice",
+        "of": [
+          "corner",
+          "two-fingers"
+        ]
+      }
+    },
+    {
+      "key": "touchpad.page-follows-fingers",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "trackpoint.on",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "trackpoint.speed",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": 0,
+      "value": {
+        "is": "integer",
+        "min": -10,
+        "max": 10,
+        "step": 1
+      }
+    },
+    {
+      "key": "trackpoint.middle-button",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "scroll",
+      "value": {
+        "is": "choice",
+        "of": [
+          "scroll",
+          "button"
+        ]
+      }
+    },
+    {
       "key": "services.printing",
       "scope": "system",
       "storage": "profile",

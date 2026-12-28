@@ -51,6 +51,28 @@ darker = false
 plugged-in = { displays-off = 5, sleep = "never", speed = "as-needed" }
 on-battery = { displays-off = 2, sleep = 10, speed = "save-power" }
 
+[mouse]
+left-handed = true
+one-click = true
+double-click = 650
+speed = -4
+acceleration = false
+reverse-wheel = true
+
+[touchpad]
+on = false
+off-with-mouse = true
+ignore-while-typing = false
+speed = 3
+tap = false
+right-button = "two-fingers"
+page-follows-fingers = false
+
+[trackpoint]
+on = false
+speed = 10
+middle-button = "button"
+
 [software]
 apps = [
   "firefox",

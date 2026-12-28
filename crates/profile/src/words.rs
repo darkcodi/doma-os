@@ -689,6 +689,149 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     screen_saver(old, new, out);
     power(old, new, out);
+    pointing(old, new, out);
+}
+
+/// Mice, touchpads and TrackPoints.
+fn pointing(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let mut said = |differs: bool, key: &str, what: &str, value: &str| {
+        if differs {
+            out.push(Said::new(key, rank::SYSTEM, what).then(": ", value.to_owned()));
+        }
+    };
+    let speed = |speed: i32| {
+        if speed == 0 {
+            "0".into()
+        } else {
+            format!("{speed:+}")
+        }
+    };
+
+    let (was, is) = (&old.mouse, &new.mouse);
+    let value = if is.left_handed {
+        "left-handed"
+    } else {
+        "right-handed"
+    };
+    said(
+        was.left_handed != is.left_handed,
+        "mouse.left-handed",
+        "Buttons of the mouse",
+        value,
+    );
+    let value = if is.one_click {
+        "one click"
+    } else {
+        "a double-click"
+    };
+    said(
+        was.one_click != is.one_click,
+        "mouse.one-click",
+        "What opens files and folders",
+        value,
+    );
+    let value = format!("within {} milliseconds", is.double_click);
+    said(
+        was.double_click != is.double_click,
+        "mouse.double-click",
+        "Double-click",
+        &value,
+    );
+    said(
+        was.speed != is.speed,
+        "mouse.speed",
+        "Speed of the mouse",
+        &speed(is.speed),
+    );
+    let value = on_or_off(is.acceleration);
+    said(
+        was.acceleration != is.acceleration,
+        "mouse.acceleration",
+        "Acceleration of the mouse",
+        value,
+    );
+    let value = if is.reverse_wheel {
+        "turned around"
+    } else {
+        "as usual"
+    };
+    said(
+        was.reverse_wheel != is.reverse_wheel,
+        "mouse.reverse-wheel",
+        "Direction of the wheel",
+        value,
+    );
+
+    let (was, is) = (&old.touchpad, &new.touchpad);
+    said(was.on != is.on, "touchpad.on", "Touchpad", on_or_off(is.on));
+    let value = on_or_off(!is.off_with_mouse);
+    said(
+        was.off_with_mouse != is.off_with_mouse,
+        "touchpad.off-with-mouse",
+        "Touchpad while a mouse is plugged in",
+        value,
+    );
+    let value = on_or_off(!is.ignore_while_typing);
+    said(
+        was.ignore_while_typing != is.ignore_while_typing,
+        "touchpad.ignore-while-typing",
+        "Touchpad while somebody types",
+        value,
+    );
+    said(
+        was.speed != is.speed,
+        "touchpad.speed",
+        "Speed of the touchpad",
+        &speed(is.speed),
+    );
+    let value = if is.tap { "a click" } else { "nothing" };
+    said(
+        was.tap != is.tap,
+        "touchpad.tap",
+        "A tap on the touchpad",
+        value,
+    );
+    said(
+        was.right_button != is.right_button,
+        "touchpad.right-button",
+        "Right button of the touchpad",
+        is.right_button.title(),
+    );
+    let value = if is.page_follows_fingers {
+        "the page follows"
+    } else {
+        "the scroll bar follows"
+    };
+    said(
+        was.page_follows_fingers != is.page_follows_fingers,
+        "touchpad.page-follows-fingers",
+        "Two fingers on the touchpad",
+        value,
+    );
+
+    let (was, is) = (&old.trackpoint, &new.trackpoint);
+    said(
+        was.on != is.on,
+        "trackpoint.on",
+        "TrackPoint",
+        on_or_off(is.on),
+    );
+    said(
+        was.speed != is.speed,
+        "trackpoint.speed",
+        "Speed of the TrackPoint",
+        &speed(is.speed),
+    );
+    let value = match is.middle_button {
+        crate::MiddleButton::Scroll => "scrolls",
+        crate::MiddleButton::Button => "only a button",
+    };
+    said(
+        was.middle_button != is.middle_button,
+        "trackpoint.middle-button",
+        "Middle button of the TrackPoint",
+        value,
+    );
 }
 
 fn screen_saver(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
