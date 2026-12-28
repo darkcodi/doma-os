@@ -1584,6 +1584,7 @@ fn warning(level: BatteryLevel, then: PowerAction) -> Option<BatteryWarning> {
         then,
         seconds: (then != PowerAction::Nothing).then_some(60),
         answered: false,
+        percent: None,
     })
 }
 

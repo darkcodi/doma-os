@@ -158,6 +158,7 @@ async fn a_battery_that_is_nearly_empty_asks_and_stops_when_it_is_plugged_in() {
         then: PowerAction::Nothing,
         seconds: None,
         answered: false,
+        percent: Some(10),
     };
     until(&stage, "it is low", |now| now.warning == Some(low)).await;
     stage.battery(5.2).await;

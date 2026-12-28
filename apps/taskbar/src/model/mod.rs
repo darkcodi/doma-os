@@ -1291,7 +1291,7 @@ impl Taskbar {
         }
         match (&power.warning, self.warned) {
             (Some(warning), None) if battery::is_balloon(warning) && !warning.answered => {
-                let (title, text) = battery::balloon(battery);
+                let (title, text) = battery::balloon(battery, warning.percent);
                 self.warned = Some(0);
                 self.one(Order::Warn { title, text })
             }

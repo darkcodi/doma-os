@@ -65,6 +65,8 @@ struct Warning {
     answered: bool,
     /// The time was up, and it has happened.
     acted: bool,
+    /// How full the battery was then.
+    percent: Option<u8>,
 }
 
 /// What another session manager has to know.
@@ -124,6 +126,7 @@ impl Power {
                 .map(|seconds| now + Duration::from_secs(seconds.into())),
             answered: warning.answered,
             acted: false,
+            percent: warning.percent,
         });
         Power {
             wishes: None,
@@ -245,6 +248,7 @@ impl Power {
             seconds: None,
             // There is nothing to ask any more, either way.
             answered: warning.answered || warning.acted,
+            percent: warning.percent,
         });
         let now = PowerNow {
             modes: self.modes.modes.clone(),
@@ -474,6 +478,7 @@ impl Power {
                 due: waits.then(|| now + self.to_answer),
                 answered: false,
                 acted: false,
+                percent: Some(battery.percent),
             });
         }
     }

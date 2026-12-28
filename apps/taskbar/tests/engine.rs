@@ -662,6 +662,7 @@ async fn what_the_session_manager_says_about_power_is_shown_and_answered() {
             then,
             seconds: None,
             answered: false,
+            percent: None,
         })
     };
     *manager.now.lock().unwrap() = PowerNow {

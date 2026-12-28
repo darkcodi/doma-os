@@ -106,8 +106,12 @@ pub fn is_balloon(warning: &BatteryWarning) -> bool {
 }
 
 /// The title and the words of the balloon.
-pub fn balloon(battery: &Battery) -> (String, String) {
-    let left = battery.minutes().map_or_else(String::new, |minutes| {
+/// `percent`: what the session manager has seen, if it says so. The warning can be here before the battery's own news, and then the
+/// minutes aren't those of now.
+pub fn balloon(battery: &Battery, percent: Option<u8>) -> (String, String) {
+    let percent = percent.unwrap_or(battery.percent);
+    let minutes = battery.minutes().filter(|_| percent == battery.percent);
+    let left = minutes.map_or_else(String::new, |minutes| {
         let are = if matches!(minutes, 1 | 60) {
             "is"
         } else {
@@ -116,7 +120,7 @@ pub fn balloon(battery: &Battery) -> (String, String) {
         format!("About {} {are} left. ", lasting(minutes))
     });
     (
-        format!("The battery is low: {}%", battery.percent),
+        format!("The battery is low: {percent}%"),
         format!("{left}Plug this computer in soon."),
     )
 }
@@ -296,7 +300,7 @@ mod tests {
 
     #[test]
     fn the_balloon_says_how_long_is_left_if_somebody_knows() {
-        let says = |minutes| balloon(&battery(10, false, minutes));
+        let says = |minutes| balloon(&battery(10, false, minutes), Some(10));
         let (title, words) = says(Some(25));
         assert_eq!(title, "The battery is low: 10%");
         assert_eq!(
@@ -308,6 +312,10 @@ mod tests {
             "About 1 hour is left. Plug this computer in soon."
         );
         assert_eq!(says(None).1, "Plug this computer in soon.");
+        // The warning was faster than what the battery says itself.
+        let (title, text) = balloon(&battery(62, false, Some(190)), Some(48));
+        assert_eq!(title, "The battery is low: 48%");
+        assert_eq!(text, "Plug this computer in soon.");
     }
 
     #[test]
@@ -317,6 +325,7 @@ mod tests {
             then,
             seconds: Some(60),
             answered: false,
+            percent: None,
         };
         let says = |warning: &BatteryWarning, seconds| {
             let question = message(warning, seconds, Some(&battery(5, false, Some(14))));

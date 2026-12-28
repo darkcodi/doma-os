@@ -167,6 +167,7 @@ impl FakePowerControl {
                 then,
                 seconds,
                 answered: false,
+                percent: None,
             });
         });
     }

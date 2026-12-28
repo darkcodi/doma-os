@@ -844,6 +844,10 @@ pub struct BatteryWarning {
     /// Somebody has chosen **Stay on**, so there is nothing to ask any more.
     #[serde(default)]
     pub answered: bool,
+    /// How full the battery was when this came. Whoever shows it may not have heard of that yet: after a sleep, it can be much less
+    /// than before. `None` from an older session manager.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
 }
 
 /// The later ones are worse.
