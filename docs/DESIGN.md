@@ -87,7 +87,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Alt+F4`, `Super+Q` | Close the window |
 | `Alt+Space` | Open the window menu |
 | `Alt` alone, `F10` | Open the first menu of the window, and go on with the arrow keys |
-| `Super+Up`, `Super+Down` | Maximize, and restore or minimize |
+| `Super+Up`, `Super+Down` | Maximize, and restore or minimize. In full screen, the first does nothing and the second minimizes |
 | `Super+Left`, `Super+Right` | Put the window onto the left or right half of the screen. The same key again takes it to the nearer half of the display on that side, and the other one back to where it was |
 | `Super+Shift` with an arrow | Move the window to [the display on that side](#windows-on-several-displays) |
 | `Super+D` | Show the desktop, and bring the windows back |

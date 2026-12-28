@@ -441,8 +441,12 @@ impl State {
                 let corner = info.content.origin();
                 self.open_window_menu(id, (f64::from(corner.x), f64::from(corner.y)).into());
             }
-            BuiltIn::WindowUp if !info.maximized => self.toggle_maximized(id),
-            BuiltIn::WindowDown if info.maximized || info.half.is_some() => self.restore_window(id),
+            // In full screen nobody would see it, and the window would come back to another place than it left.
+            BuiltIn::WindowUp if info.maximized || info.fullscreen => {}
+            BuiltIn::WindowUp => self.toggle_maximized(id),
+            BuiltIn::WindowDown if (info.maximized || info.half.is_some()) && !info.fullscreen => {
+                self.restore_window(id)
+            }
             BuiltIn::WindowDown => self.minimize_window(id),
             BuiltIn::WindowHalf(half) => self.halve_window(id, half),
             BuiltIn::WindowTo(side) => self.send_window(id, side),

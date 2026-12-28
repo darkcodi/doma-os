@@ -95,6 +95,35 @@ fn super_and_an_arrow_put_the_window_onto_a_half_and_its_app_is_told() {
 }
 
 #[test]
+fn in_full_screen_the_arrows_leave_the_half_alone() {
+    let session = with_frames(&["800x600"]);
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let one = session.window("One");
+    let info = || session.call(move |state| state.windows.info(one).unwrap());
+    let fill = |on| {
+        session.call(move |state| {
+            state.windows.wm.set_fullscreen(one, on, None);
+            state.windows_changed();
+        });
+    };
+    with_super(&session, keys::LEFT_ARROW);
+    fill(true);
+    for arrow in [keys::RIGHT_ARROW, keys::LEFT_ARROW, keys::UP_ARROW] {
+        with_super(&session, arrow);
+        assert!(info().fullscreen && !info().minimized);
+    }
+    // As with any other window in full screen.
+    with_super(&session, keys::DOWN_ARROW);
+    assert!(info().minimized);
+    session.call(move |state| state.activate_window(one));
+    fill(false);
+    app.roundtrip();
+    app.roundtrip();
+    assert_eq!(outer(&session, "One"), Rect::new(0, 0, 400, 600));
+}
+
+#[test]
 fn the_menu_of_a_window_on_a_half_can_take_it_back() {
     let session = with_frames(&["800x600"]);
     let mut app = session.app();
