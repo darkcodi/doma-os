@@ -191,8 +191,17 @@ pub(super) fn start(state: &mut State, folder: Option<PathBuf>) {
 
 /// Adds the windows that were there before and aren't any more, each between the same ones as then.
 fn put_back(now: &mut SavedWindows, before: SavedWindows) {
+    let is_there = |now: &SavedWindows, id: u64| now.windows.iter().any(|window| window.id == id);
+    if before.active.is_some_and(|active| !is_there(now, active)) {
+        // With the active one gone, others became active one after the other. Nobody has used those.
+        for window in &mut now.windows {
+            if let Some(old) = before.windows.iter().find(|old| old.id == window.id) {
+                window.used = old.used;
+            }
+        }
+    }
     for (at, old) in before.windows.into_iter().enumerate() {
-        if now.windows.iter().any(|window| window.id == old.id) {
+        if is_there(now, old.id) {
             continue;
         }
         if before.active == Some(old.id) {
@@ -323,6 +332,21 @@ mod tests {
         }
         now.group();
         assert_eq!(now, all(3, &[1, 2, 3, 5, 6]));
+    }
+
+    #[test]
+    fn a_window_is_not_used_by_being_left_over() {
+        let mut before = all(3, &[1, 2, 3]);
+        for window in &mut before.windows {
+            window.used = window.id * 10;
+        }
+        // 3 closed and 1 became active, although 2 was used later.
+        let mut now = all(1, &[1, 2]);
+        (now.windows[0].used, now.windows[1].used) = (31, 20);
+        put_back(&mut now, before.clone());
+        now.group();
+        before.group();
+        assert_eq!(now, before);
     }
 
     #[test]
