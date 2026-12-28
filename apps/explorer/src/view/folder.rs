@@ -154,6 +154,7 @@ impl Drawing<'_> {
             .selection(self.selection)
             .many()
             .typing()
+            .files()
             .carries()
             .accepts(&[FILES]);
         let icons = if view == IconView::Large {
@@ -235,6 +236,7 @@ impl Drawing<'_> {
             .selection(self.selection)
             .many()
             .typing()
+            .files()
             .carries()
             .accepts(&[FILES])
             .show(cx, |at| {

@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic};
 use doma_desktop::{
-    Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, WindowAction,
-    code,
+    Client, ClientEvent, Commands, Counts, Refusal, Repaint, ToCompositor, ToProgram, Topic,
+    WindowAction, code,
 };
 use doma_screens::protocol::Node;
 
@@ -64,6 +64,10 @@ impl Desktop {
                 },
             )
             .map_err(|error| error.to_string())?;
+        let mut client = client;
+        client.send(&ToCompositor::Watch {
+            what: vec![Topic::Clicks],
+        });
         let desktop = Desktop {
             client,
             waiting: Vec::new(),
@@ -98,6 +102,7 @@ impl Shell {
         self.by_person |= line == ToProgram::Super;
         match line {
             ToProgram::Welcome { .. } => {}
+            ToProgram::Clicks(clicks) => self.host.clicks = clicks,
             ToProgram::Describe { on } => {
                 self.host.describing = on;
                 for win in &mut self.host.wins {

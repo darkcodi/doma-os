@@ -1,5 +1,6 @@
 //! Every line on `desktop.sock`.
 
+use crate::{Clicks, Pointing};
 use doma_profile::Display;
 use doma_screens::protocol::{Node, Window};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -111,6 +112,9 @@ pub enum ToCompositor {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// How mice, touchpads and TrackPoints behave from now on, also those that are plugged in later. Only from the session manager,
+    /// which knows the profile.
+    SetPointing(Pointing),
     /// What happens when nobody has touched the computer for so many seconds. Without a number: never. Each counts from the last
     /// touch, and what is due by now happens at once. Only from the session manager, which knows the profile and whether the
     /// computer is plugged in.
@@ -184,6 +188,7 @@ impl ToCompositor {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::SetPointing(_)
             | ToCompositor::Away { .. }
             | ToCompositor::KeepAwake { .. }
             | ToCompositor::LockPicture { .. }
@@ -206,6 +211,7 @@ impl ToCompositor {
                 | ToCompositor::NightLight { .. }
                 | ToCompositor::SetKeyboard { .. }
                 | ToCompositor::Touchpad { .. }
+                | ToCompositor::SetPointing(_)
                 | ToCompositor::Away { .. }
                 | ToCompositor::KeepAwake { .. }
                 | ToCompositor::Stay
@@ -303,6 +309,8 @@ pub enum ToProgram {
     Touchpad {
         on: bool,
     },
+    /// What a click does. On `watch`, and on every change.
+    Clicks(Clicks),
     /// What the compositor shows. On `watch`, on every change, and as the answer to `lock`.
     Lock {
         state: LockState,
@@ -378,6 +386,7 @@ impl ToProgram {
             | ToProgram::Super
             | ToProgram::Shortcut { .. }
             | ToProgram::Touchpad { .. }
+            | ToProgram::Clicks(_)
             | ToProgram::Lock { .. }
             | ToProgram::Away { .. }
             | ToProgram::Sleep
@@ -540,6 +549,8 @@ pub enum Topic {
     Displays,
     /// Only for the session manager.
     Lid,
+    /// How a double-click is counted, and whether one click opens files. For whoever shows windows.
+    Clicks,
     #[serde(other, skip_serializing)]
     Unknown,
 }

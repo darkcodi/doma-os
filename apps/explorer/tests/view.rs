@@ -1279,6 +1279,25 @@ fn the_desktop_looks_like_the_mock() {
 }
 
 #[test]
+fn one_click_opens_icons_and_folders_if_the_owner_wants_that() {
+    let mut s = desk("desk-one-click", &[]);
+    s.app.set_clicks(doma_toolkit::Clicks {
+        one_click: true,
+        ..Default::default()
+    });
+    s.app.hover("desktop.item.Trash");
+    s.app.pass(std::time::Duration::from_secs(1));
+    assert!(s.app.node("desktop.item.Trash").selected);
+    s.app.click("desktop.item.Home");
+    s.app.wait();
+    let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["desktop", "~"]);
+    s.app.click("explorer.item.Projects");
+    s.app.wait();
+    assert_eq!(s.app.windows()[1].title, "Projects");
+}
+
+#[test]
 fn the_desktop_is_a_folder_too() {
     let mut s = desk("desk-files", &[("Desktop/thought.txt", 20, "24 10:00")]);
     assert!(!s.app.has("desktop.item.Projects"));

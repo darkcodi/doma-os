@@ -19,7 +19,7 @@ pub use carried::{Carried, FILES};
 pub(crate) use carried::{TAKES, taken};
 pub use columns::{Column, Columns};
 pub use icons::{IconView, Icons, icon_cell, picture_cell, renamed_cell};
-pub use items::{Dropped, Items};
+pub use items::{Dropped, Items, RESTING};
 pub use list::{Group, List, header};
 pub(crate) use mount::Mount;
 pub use mount::{renamed_thumbnail, thumbnail_cell};

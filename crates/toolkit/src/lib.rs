@@ -193,7 +193,7 @@ pub use cells::{Cell, CellForm, CellRow, CellSize, Cells, text_of};
 pub use collections::*;
 pub use control::*;
 pub use controls::*;
-pub use doma_desktop::WindowAction;
+pub use doma_desktop::{Clicks, WindowAction};
 pub use draw::{DrawCx, Drawn, Mood, Op, surface};
 pub use event::*;
 pub use forms::*;

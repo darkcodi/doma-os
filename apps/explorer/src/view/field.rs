@@ -56,9 +56,15 @@ struct Hold {
     now: Point,
     /// The item to select alone when the button is let go, because the press was on one of several.
     later: Option<usize>,
+    /// The item to open when the button is let go.
+    opens: Option<usize>,
     /// What was selected before the frame.
     before: Selection,
 }
+
+/// The item that the pointer rests on, to select it after a moment.
+#[derive(Default)]
+struct Rests(Option<usize>);
 
 /// Where the icons that are on their way out were taken.
 #[derive(Default)]
@@ -92,6 +98,7 @@ impl Field {
     fn press(&self, at: Point, button: MouseButton, count: u32, cx: &mut InputCx) -> bool {
         let mods = cx.mods();
         let item = self.places.at(at);
+        cx.state::<Rests>().0 = None;
         if button == MouseButton::Left {
             let before = if mods.is_none() {
                 Selection::none()
@@ -105,6 +112,15 @@ impl Field {
                 before,
                 ..Hold::default()
             };
+        }
+        let one_click = cx.one_click() && mods.is_none() && button == MouseButton::Left;
+        if one_click && count > 1 {
+            // The first of the two has opened it already.
+            *cx.state::<Hold>() = Hold::default();
+            return true;
+        }
+        if one_click {
+            cx.state::<Hold>().opens = item;
         }
         match (item, button) {
             (None, _) => {
@@ -135,12 +151,17 @@ impl Field {
     fn moved(&self, at: Point, cx: &mut InputCx) -> bool {
         let far = cx.px(cx.look().size.window.drag_after);
         let hold = cx.state::<Hold>();
-        let Some(from) = hold.from else { return false };
+        let Some(from) = hold.from else {
+            if cx.one_click() {
+                self.rest_at(at, cx);
+            }
+            return false;
+        };
         if hold.pull == Pull::Nothing {
             if (at.x - from.x).abs() + (at.y - from.y).abs() < far {
                 return true;
             }
-            hold.later = None;
+            (hold.later, hold.opens) = (None, None);
             if hold.item.is_some() {
                 hold.pull = Pull::Files;
                 *cx.state::<Taken>() = Taken(from);
@@ -159,6 +180,14 @@ impl Field {
             }
         }
         true
+    }
+
+    /// Where one click opens an icon, pointing at it selects it, after a moment.
+    fn rest_at(&self, at: Point, cx: &mut InputCx) {
+        let item = self.places.at(at);
+        if std::mem::replace(&mut cx.state::<Rests>().0, item) != item && item.is_some() {
+            cx.wake_after(RESTING);
+        }
     }
 
     /// Something is dragged over it, in these forms.
@@ -225,12 +254,15 @@ impl Field {
         }));
     }
 
-    fn let_go(&self, cx: &mut InputCx) {
+    fn let_go(&self, inside: bool, cx: &mut InputCx) {
         let hold = std::mem::take(cx.state::<Hold>());
         if hold.pull == Pull::Nothing
             && let Some(item) = hold.later
         {
             self.select(item, Mods::NONE, cx);
+        }
+        if let Some(item) = hold.opens.filter(|_| inside) {
+            cx.tell(What::Open(item));
         }
     }
 
@@ -340,8 +372,19 @@ impl Control for Field {
         match input {
             Input::Press { button, at, count } => self.press(*at, *button, *count, cx),
             Input::Move { at } => self.moved(*at, cx),
-            Input::Release { .. } => {
-                self.let_go(cx);
+            Input::Release { inside, .. } => {
+                self.let_go(*inside, cx);
+                true
+            }
+            Input::Leave => {
+                cx.state::<Rests>().0 = None;
+                false
+            }
+            Input::Wake => {
+                let rests = cx.state::<Rests>().0.filter(|_| cx.window_is_active());
+                if let Some(item) = rests.filter(|item| !self.selection.contains(*item)) {
+                    self.select(item, Mods::NONE, cx);
+                }
                 true
             }
             Input::Lost => {

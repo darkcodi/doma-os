@@ -23,8 +23,8 @@
 //! ```
 
 use crate::{
-    Command, Commands, LockState, Refusal, Screen, Server, ServerEvent, ToCompositor, ToProgram,
-    Token, Topic, VERSION, WindowAction, code,
+    Clicks, Command, Commands, LockState, Refusal, Screen, Server, ServerEvent, ToCompositor,
+    ToProgram, Token, Topic, VERSION, WindowAction, code,
 };
 use crate::{Mode, ProgramId};
 use doma_profile::Display;
@@ -484,6 +484,7 @@ impl State {
             | ToCompositor::NightLight { .. }
             | ToCompositor::SetKeyboard { .. }
             | ToCompositor::Touchpad { .. }
+            | ToCompositor::SetPointing(_)
             | ToCompositor::Away { .. }
             | ToCompositor::KeepAwake { .. }
             | ToCompositor::LockPicture { .. }
@@ -524,6 +525,7 @@ impl State {
                     closed: false,
                     alone: false,
                 },
+                Topic::Clicks => ToProgram::Clicks(Clicks::default()),
                 Topic::Super | Topic::Shortcuts | Topic::Unknown => continue,
             };
             self.server.send(id, &line);

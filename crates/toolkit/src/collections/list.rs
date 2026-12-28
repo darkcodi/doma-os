@@ -65,6 +65,7 @@ pub(super) struct Base {
     pub wide_menu: bool,
     pub carries: bool,
     pub tells_use: bool,
+    pub files: bool,
     pub drops: Vec<String>,
     pub groups: Vec<Group>,
     /// Room above the first row and at the left of all, in logical pixels.
@@ -116,6 +117,13 @@ macro_rules! shared {
             /// [`What::Leave`](crate::What::Leave) when the keyboard goes to another control or window.
             pub fn tells_use(mut self) -> $name {
                 self.base.tells_use = true;
+                self
+            }
+
+            /// Its items are files and folders. If the owner has chosen that in Mouse Properties, one click opens one of them,
+            /// and pointing at it selects it. Everything else that is opened needs a double-click.
+            pub fn files(mut self) -> $name {
+                self.base.files = true;
                 self
             }
 
@@ -397,6 +405,7 @@ impl Base {
             wide_menu: self.wide_menu,
             carries: self.carries,
             tells_use: self.tells_use,
+            files: self.files,
             drops: Drops {
                 kinds: self.drops,
                 into,

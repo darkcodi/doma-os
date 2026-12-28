@@ -3,6 +3,8 @@
 
 use std::{any::Any, fmt::Debug, time::Duration};
 
+use doma_desktop::Clicks;
+
 use crate::{
     app::{Menu, MenuItem},
     art::Art,
@@ -470,6 +472,7 @@ pub struct InputCx<'a> {
     pub(crate) menu_of: Option<&'a str>,
     /// What is dragged came out of this control.
     pub(crate) own_drag: bool,
+    pub(crate) clicks: Clicks,
     pub(crate) asks: Vec<Ask>,
 }
 
@@ -515,6 +518,12 @@ impl InputCx<'_> {
     /// Whether its window has the keyboard, whichever control it goes to.
     pub fn window_is_active(&self) -> bool {
         self.active
+    }
+
+    /// Whether the owner wants one click to open files and folders, and pointing at one to select it. Otherwise a double-click
+    /// opens them. [`List`](crate::List) and [`Icons`](crate::Icons) do that by themselves if they show [files](crate::List::files).
+    pub fn one_click(&self) -> bool {
+        self.clicks.one_click
     }
 
     pub fn is_disabled(&self) -> bool {

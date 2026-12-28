@@ -28,7 +28,7 @@ mod server;
 
 pub use client::*;
 /// What the lines are made of. Whoever sends or reads them needs no other crate.
-pub use doma_profile::Display;
+pub use doma_profile::{Clicks, Display, Pointing};
 pub use doma_screens::protocol::{Node, Rect, Window};
 pub use lines::*;
 pub use server::*;

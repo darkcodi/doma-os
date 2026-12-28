@@ -13,8 +13,7 @@ use crate::{
     layout::{children, hit_of},
 };
 
-/// Two presses within this time and distance are a double-click.
-const DOUBLE_CLICK_MS: u32 = 400;
+/// Two presses within this distance are a double-click, if they are also [quick enough](doma_desktop::Clicks::double_click).
 const DOUBLE_CLICK_PX: f32 = 4.0;
 /// How long an arrow of a scroll bar is held before it goes on by itself, and how fast it then goes.
 const REPEAT_AFTER: Duration = Duration::from_millis(300);
@@ -242,7 +241,8 @@ impl Host {
         let count = match self.wins[win].last_press {
             Some(last)
                 if last.button == button
-                    && time.wrapping_sub(last.time) <= DOUBLE_CLICK_MS
+                    && time.wrapping_sub(last.time)
+                        <= self.clicks.double_click.clamp(100, 2000)
                     && (last.at.x - at.x).abs() <= near
                     && (last.at.y - at.y).abs() <= near =>
             {
@@ -693,6 +693,7 @@ impl Host {
                 .drag
                 .as_ref()
                 .is_some_and(|drag| drag.from == Some((window.id, own.key))),
+            clicks: self.clicks,
             asks: Vec::new(),
         };
         let result = work(&mut cx);

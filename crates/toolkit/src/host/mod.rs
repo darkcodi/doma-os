@@ -329,6 +329,8 @@ pub(crate) struct Host {
     next_id: WinId,
     /// The app's state may have changed since the windows were last asked for.
     stale: bool,
+    /// What a click does, as the desktop says it.
+    pub clicks: doma_desktop::Clicks,
     pub mods: Mods,
     /// Who asked for the clipboard: a control, or the app in the name of one.
     pasting: Vec<(WinId, u64, bool)>,
@@ -401,6 +403,7 @@ impl Host {
             requests: Vec::new(),
             next_id: 1,
             stale: true,
+            clicks: doma_desktop::Clicks::default(),
             mods: Mods::NONE,
             pasting: Vec::new(),
             pasting_files: Vec::new(),

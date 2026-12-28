@@ -735,6 +735,11 @@ impl<A: App> Harness<A> {
         self.click_with(id, MouseButton::Left, Mods::NONE);
     }
 
+    /// The owner has chosen other clicks in Mouse Properties.
+    pub fn set_clicks(&mut self, clicks: doma_desktop::Clicks) {
+        self.host.clicks = clicks;
+    }
+
     #[track_caller]
     pub fn right_click(&mut self, id: &str) {
         self.click_with(id, MouseButton::Right, Mods::NONE);

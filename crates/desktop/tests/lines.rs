@@ -43,6 +43,7 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"away","password":600,"after-sleep":true}"#,
         r#"{"type":"away"}"#,
         r#"{"type":"keep-awake","displays":false,"sleep":true}"#,
+        r#"{"type":"set-pointing","left-handed":true,"double-click":650,"one-click":true,"mouse-speed":-3,"mouse-acceleration":false,"reverse-wheel":true,"touchpad":false,"touchpad-off-with-mouse":true,"quiet-while-typing":false,"touchpad-speed":4,"tap":false,"two-finger-press":true,"page-follows-fingers":false,"trackpoint":false,"trackpoint-speed":10,"trackpoint-scrolls":false}"#,
         r#"{"type":"touchpad","on":true}"#,
     ]
     .map(str::to_owned)
@@ -77,6 +78,7 @@ fn to_program() -> Vec<String> {
         r#"{"type":"super"}"#,
         r#"{"type":"shortcut","id":"Super+B"}"#,
         r#"{"type":"touchpad","on":false}"#,
+        r#"{"type":"clicks","double-click":400,"one-click":false}"#,
         r#"{"type":"lock","state":"open"}"#,
         r#"{"type":"lock","state":"covered"}"#,
         r#"{"type":"lock","state":"locked"}"#,
@@ -367,6 +369,7 @@ fn some_lines_are_only_for_the_session_manager() {
             "night-light",
             "set-keyboard",
             "touchpad",
+            "set-pointing",
             "away",
             "keep-awake",
         ];

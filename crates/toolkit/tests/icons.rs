@@ -39,6 +39,7 @@ impl Album {
             .selection(&self.selection)
             .many()
             .typing()
+            .files()
             .free(places)
             .accepts(&[FILES])
             .groups([
@@ -70,6 +71,7 @@ impl App for Album {
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match event.what {
             What::Select(selection) => self.selection = selection,
+            What::Open(at) => self.log.push(format!("open {}", self.names[at])),
             What::Typed(typed) => {
                 let name = |at: usize| self.names[at].as_str();
                 if let Some(next) = typed.pick(&self.selection, self.names.len(), name) {
@@ -254,4 +256,70 @@ fn places_are_the_same_at_every_scale() {
         assert_eq!(corner(&app, "Picture 2"), first, "at {scale}");
         painted(&mut app);
     }
+}
+
+const ONE_CLICK: Clicks = Clicks {
+    double_click: 400,
+    one_click: true,
+};
+
+#[test]
+fn one_click_opens_an_item_if_the_owner_wants_that() {
+    let mut app = album();
+    app.click("item.Folder");
+    app.double_click("item.Picture 1");
+    assert_eq!(log(&app), "open Picture 1");
+
+    app.set_clicks(ONE_CLICK);
+    app.click("item.Folder");
+    assert_eq!(log(&app), "open Picture 1, open Folder");
+    // Somebody who is used to two clicks doesn't open it twice.
+    app.double_click("item.Picture 2");
+    assert_eq!(log(&app), "open Picture 1, open Folder, open Picture 2");
+    // Keys that select more go on doing that, and what is dragged isn't opened.
+    app.click_with("item.Picture 3", MouseButton::Left, Mods::CTRL);
+    assert_eq!(selected(&app), ["Picture 2", "Picture 3"]);
+    drag(&mut app, "Picture 2", 0.0, 90.0);
+    assert_eq!(log(&app), "open Picture 1, open Folder, open Picture 2");
+}
+
+#[test]
+fn pointing_at_an_item_selects_it_after_a_moment() {
+    let pass = |app: &mut Harness<Album>| app.pass(std::time::Duration::from_secs(1));
+    let mut app = album();
+    app.hover("item.Folder");
+    pass(&mut app);
+    assert!(selected(&app).is_empty());
+
+    app.set_clicks(ONE_CLICK);
+    // On the way to another one, nothing is selected.
+    app.hover("item.Picture 1");
+    app.hover("item.Picture 2");
+    assert!(selected(&app).is_empty());
+    pass(&mut app);
+    assert_eq!(selected(&app), ["Picture 2"]);
+    // One of several stays one of several, so that all of them can be dragged.
+    app.click_with("item.Folder", MouseButton::Left, Mods::CTRL);
+    app.hover("item.Picture 2");
+    pass(&mut app);
+    assert_eq!(selected(&app), ["Folder", "Picture 2"]);
+    assert_eq!(log(&app), "");
+}
+
+#[test]
+fn a_slow_double_click_counts_if_the_owner_wants_that() {
+    let mut app = album();
+    // The harness has 1000 milliseconds between two clicks.
+    let mut opens = |double_click: u32| {
+        app.set_clicks(Clicks {
+            double_click,
+            ..Clicks::default()
+        });
+        app.click("item.Picture 9");
+        app.click("item.Picture 1");
+        app.click("item.Picture 1");
+        log(&app)
+    };
+    assert_eq!(opens(900), "");
+    assert_eq!(opens(1000), "open Picture 1");
 }

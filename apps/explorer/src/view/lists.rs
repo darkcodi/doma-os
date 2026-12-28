@@ -36,6 +36,7 @@ pub fn computer(files: &Explorer, rows: &BTreeSet<usize>, cx: &ViewCx) -> Parts 
     let list = Icons::new(LIST, all.len())
         .name(COMPUTER)
         .selection(&selection(rows))
+        .files()
         .show(cx, |at| {
             let node = &all[at];
             let name = files.name_of_node(node);
