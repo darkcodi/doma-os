@@ -210,6 +210,7 @@ impl System {
                 let control = self.power_control()?;
                 control.stay_awake(awake.is_some(), minutes).await
             }
+            Wish::Print(_) => return Err(refusal("The print service does that.")),
             // The profile service does this one.
             Wish::Night(_) => return Err(refusal("Night light belongs to the profile.")),
         };

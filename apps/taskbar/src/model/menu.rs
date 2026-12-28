@@ -21,6 +21,7 @@ pub enum Menu {
     Bluetooth,
     /// The private network.
     Tailscale,
+    Printer,
     Volume,
     Night,
     Battery,
@@ -45,6 +46,8 @@ pub enum Kind {
     Check(bool),
     Radio(bool),
     Separator,
+    /// The command that opens something, in bold.
+    Strong,
     /// Small and soft, above the lines it is about.
     Heading,
     /// Words that can't be chosen.
@@ -216,6 +219,7 @@ impl Taskbar {
             Menu::Start => self.start(),
             Menu::Wifi => self.wifi(&self.shown_networks()),
             Menu::Tailscale => self.tailscale(),
+            Menu::Printer => self.printer(),
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),
@@ -482,6 +486,53 @@ impl Taskbar {
             entries.extend(exits(&tailscale));
         }
         entries.extend([Entry::separator(), tailscale_settings()]);
+        entries
+    }
+
+    /// What a click on the sign of the printer opens.
+    fn printer(&self) -> Vec<Entry> {
+        use doma_printing::Act as Do;
+        let open = Entry::new(
+            "tray.printer.open",
+            "Open Printers",
+            Act::Open("printers".into()),
+        );
+        let Some(printing) = self.system().printing else {
+            return vec![Entry::note("Nothing is printed."), open.kind(Kind::Strong)];
+        };
+        let id = printing.id.clone();
+        let wish = |act: Do| Act::Wish(Wish::Print(act));
+        let mut entries = vec![
+            Entry::new(
+                "tray.printer.queue",
+                printing.name.as_str(),
+                Act::Queue(id.clone()),
+            )
+            .icon(Icon::look("print"))
+            .kind(Kind::Strong),
+            Entry::new(
+                "tray.printer.document",
+                printing.line.as_str(),
+                Act::Queue(id.clone()),
+            ),
+        ];
+        if printing.needs_somebody || printing.paused {
+            entries.push(Entry::note(printing.does.as_str()));
+        }
+        entries.extend([
+            Entry::separator(),
+            Entry::new(
+                "tray.printer.cancel",
+                "Cancel this document",
+                wish(Do::Cancel(printing.document)),
+            ),
+            match printing.paused {
+                false => Entry::new("tray.printer.pause", "Pause printing", wish(Do::Pause(id))),
+                true => Entry::new("tray.printer.go-on", "Go on printing", wish(Do::GoOn(id))),
+            },
+            Entry::separator(),
+            open.kind(Kind::Strong),
+        ]);
         entries
     }
 

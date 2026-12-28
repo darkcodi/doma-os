@@ -5,6 +5,7 @@
 
 mod clock;
 pub mod desktop;
+pub mod printing;
 pub mod received;
 mod services;
 mod system;
@@ -103,11 +104,18 @@ pub async fn run(setup: Setup, mut orders: mpsc::UnboundedReceiver<Sent>, tell: 
             }
         });
     }
+    let look_for_printers = Arc::new(tokio::sync::Notify::new());
+    tasks.spawn(printing::follow(
+        session_bus.clone(),
+        look_for_printers.clone(),
+        tell.clone(),
+    ));
     let hands = Arc::new(Hands {
         session_bus,
         system: known,
         places,
         to_items,
+        look_for_printers,
         catalog: Mutex::default(),
         tell: tell.clone(),
     });
@@ -127,6 +135,8 @@ struct Hands {
     system: Arc<OnceCell<System>>,
     places: Arc<Places>,
     to_items: mpsc::UnboundedSender<sni::Request>,
+    /// Printing may have been turned on.
+    look_for_printers: Arc<tokio::sync::Notify>,
     /// What was told last.
     catalog: Mutex<Option<Catalog>>,
     tell: Tell,
@@ -227,9 +237,11 @@ impl Hands {
             }
             Order::Apply(changes) => services::apply(self.bus()?, &changes).await.map(done),
             Order::KeepVersion => services::keep_version(self.bus()?).await.map(done),
+            Order::System(Wish::Print(act)) => printing::act(&act).await.map(done),
             Order::System(wish) => self.system()?.make(wish).await.map(done),
             Order::LookForNetworks => self.system()?.look().await.map(done),
             Order::ReadApps => {
+                self.look_for_printers.notify_one();
                 self.read_apps().await;
                 Ok(Reply::Done)
             }

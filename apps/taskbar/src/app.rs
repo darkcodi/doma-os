@@ -996,6 +996,7 @@ fn items(entries: &[Entry], pictures: &Pictures) -> Vec<MenuItem> {
                 Sort::Check(on) => {
                     MenuItem::new(entry.id.as_str(), entry.text.as_str()).checked(on)
                 }
+                Sort::Strong => MenuItem::new(entry.id.as_str(), entry.text.as_str()).bold(),
                 Sort::Radio(on) => MenuItem::new(entry.id.as_str(), entry.text.as_str()).chosen(on),
                 _ => MenuItem::new(entry.id.as_str(), entry.text.as_str()),
             };

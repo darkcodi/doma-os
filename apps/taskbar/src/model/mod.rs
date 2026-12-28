@@ -28,8 +28,8 @@ use programs::{Named, Naming, Places};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use tray::{
-    Battery, Bluetooth, DARKEST, Item, ItemStatus, Key, Light, Network, Night, Opens, Shows, Sign,
-    Sound, System, Tailscale, Use, Wireless, Wish, next_brightness,
+    Battery, Bluetooth, DARKEST, Item, ItemStatus, Key, Light, Network, Night, Opens, Printing,
+    Shows, Sign, Sound, System, Tailscale, Use, Wireless, Wish, next_brightness,
 };
 use windows::{Area, Window, WindowRow, Windows};
 
@@ -71,6 +71,7 @@ pub enum News {
     Network(Option<Network>),
     Bluetooth(Option<Bluetooth>),
     Tailscale(Option<Tailscale>),
+    Printing(Option<Printing>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
     /// Whether this computer has a lid that can be closed.
@@ -243,6 +244,8 @@ pub enum Act {
     Open(String),
     /// A page of Control Panel.
     Settings(String),
+    /// What waits for a printer.
+    Queue(String),
     /// Opens Search with this text.
     Search(String),
     /// Opens a file with its app.
@@ -865,6 +868,7 @@ impl Taskbar {
             }
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
             News::Tailscale(tailscale) => self.system.tailscale = tailscale,
+            News::Printing(printing) => self.system.printing = printing,
             News::Sound(sound) => self.system.sound = sound,
             News::Battery(battery) => {
                 self.system.battery = battery;
@@ -1016,6 +1020,7 @@ impl Taskbar {
                     on_or_off(awake.is_some())
                 )
             }
+            Order::System(Wish::Print(_)) => "The printer didn't do that".into(),
             Order::End(_) => "The app is still there".into(),
             Order::Ssh(_) => "The terminal didn't open".into(),
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
@@ -1096,6 +1101,10 @@ impl Taskbar {
             Act::Open(app) => self.one(Order::Open {
                 app,
                 files: Vec::new(),
+            }),
+            Act::Queue(printer) => self.one(Order::Open {
+                app: "printers".into(),
+                files: vec![format!("doma:printers/queue/{printer}")],
             }),
             Act::Settings(page) => self.one(Order::Open {
                 app: "settings".into(),
@@ -1529,6 +1538,7 @@ impl Taskbar {
             "tray.wifi" => Menu::Wifi,
             "tray.bluetooth" => Menu::Bluetooth,
             "tray.tailscale" => Menu::Tailscale,
+            "tray.printer" => Menu::Printer,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
             "tray.battery" => Menu::Battery,

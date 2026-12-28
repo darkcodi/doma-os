@@ -469,7 +469,7 @@ impl Shown<'_> {
                 marked(on.then_some(signs::DOT), words).checked(*on),
                 Kit::MenuItemRadio,
             ),
-            Sort::Command => usable(marked(None, words), Kit::MenuItem),
+            Sort::Command | Sort::Strong => usable(marked(None, words), Kit::MenuItem),
             Sort::Slider(value, silent) => level(entry, *value, *silent),
             Sort::Battery(sign, runs) => row([
                 icon(*sign, 32.0),

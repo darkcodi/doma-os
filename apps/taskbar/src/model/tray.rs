@@ -15,6 +15,8 @@ pub struct System {
     pub bluetooth: Option<Bluetooth>,
     /// The private network. `None` while it is off.
     pub tailscale: Option<Tailscale>,
+    /// While something is printed or waits for a printer.
+    pub printing: Option<Printing>,
     pub sound: Option<Sound>,
     pub battery: Option<Battery>,
     pub has_lid: bool,
@@ -26,6 +28,22 @@ pub struct System {
     /// Whether the microphone hears. `None`: there is none. The tray has no sign for it.
     pub microphone: Option<bool>,
     pub keyboard_light: Option<Light>,
+}
+
+/// What a printer does, for the sign and its menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Printing {
+    /// The printer, as the print service calls it, and as people do.
+    pub id: String,
+    pub name: String,
+    /// The number of the document.
+    pub document: i32,
+    /// `“Shot list.pdf”, page 2 of 5`
+    pub line: String,
+    /// `Printing page 2 of 5`, or what is wrong.
+    pub does: String,
+    pub needs_somebody: bool,
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -394,6 +412,8 @@ pub enum Wish {
     Tailscale(bool),
     /// Sends everything to the internet through this device, or through none.
     Exit(Option<String>),
+    /// Something about a printer or a document.
+    Print(doma_printing::Act),
     /// **Save power now**, or not any longer.
     SavePower(bool),
     /// **Stay on**, although the battery is nearly empty.
@@ -508,6 +528,8 @@ impl Wish {
                     warning.answered = true;
                 }
             }
+            // The print service says so at once.
+            Wish::Print(_) => {}
             Wish::Exit(id) => {
                 if let Some(tailscale) = &mut system.tailscale {
                     let chosen = tailscale
@@ -588,6 +610,17 @@ fn in_thirds(percent: u8, icons: [&'static str; 3]) -> &'static str {
 pub fn signs(system: &System) -> Vec<Sign> {
     let sign = Sign::new;
     let mut signs = Vec::new();
+    if let Some(printing) = &system.printing {
+        signs.push(Sign {
+            badge: printing.needs_somebody.then_some("badge-warning"),
+            ..sign(
+                "tray.printer",
+                "print",
+                &printing.name,
+                super::uncapital(&printing.does),
+            )
+        });
+    }
     if let Some(network) = &system.network {
         match &network.wifi {
             Some(wifi) => {
@@ -760,6 +793,7 @@ mod tests {
             }),
             night: Some(Night::Warm),
             tailscale: None,
+            printing: None,
             brightness: None,
             microphone: None,
             keyboard_light: None,

@@ -187,6 +187,7 @@ fn the_menu_is_that_of_the_mock() {
             "Notepad",
             "Paint",
             "Picture Viewer",
+            "Printers",
             "Search",
             "Share",
             "Software",
@@ -1792,4 +1793,58 @@ fn a_laptop_stays_awake_even_with_the_lid_closed_if_somebody_wants_that() {
     bar.choose(&Menu::Awake, "tray.awake.off");
     bar.choose(&Menu::Awake, "tray.awake.0");
     assert_eq!(hint(&bar), "Staying awake");
+}
+
+#[test]
+fn a_printer_has_a_sign_only_while_something_waits_for_it() {
+    use doma_printing::Act as Do;
+    let mut bar = bar();
+    assert_eq!(sign(&bar, "tray.printer"), None);
+    let printing = Printing {
+        id: "hp".into(),
+        name: "HP LaserJet Pro M404".into(),
+        document: 7,
+        line: "“Shot list.pdf”, page 2 of 5".into(),
+        does: "Printing page 2 of 5".into(),
+        needs_somebody: false,
+        paused: false,
+    };
+    bar.hear(News::Printing(Some(printing.clone())));
+    let shown = sign(&bar, "tray.printer").unwrap();
+    assert_eq!(shown.hint, "HP LaserJet Pro M404: printing page 2 of 5");
+    assert_eq!(shown.badge, None);
+    assert_eq!(
+        lines(&bar.menu(&Menu::Printer)),
+        [
+            "HP LaserJet Pro M404",
+            "“Shot list.pdf”, page 2 of 5",
+            "-",
+            "Cancel this document",
+            "Pause printing",
+            "-",
+            "Open Printers",
+        ]
+    );
+    let choose = |bar: &mut Taskbar, id: &str| one(bar.choose(&Menu::Printer, id)).1;
+    assert_eq!(
+        choose(&mut bar, "tray.printer.cancel"),
+        Order::System(Wish::Print(Do::Cancel(7)))
+    );
+    assert_eq!(
+        choose(&mut bar, "tray.printer.queue"),
+        Order::Open {
+            app: "printers".into(),
+            files: vec!["doma:printers/queue/hp".into()],
+        }
+    );
+    bar.hear(News::Printing(Some(Printing {
+        does: "Has no paper".into(),
+        needs_somebody: true,
+        ..printing
+    })));
+    let shown = sign(&bar, "tray.printer").unwrap();
+    assert_eq!(shown.badge, Some("badge-warning"));
+    assert_eq!(shown.value, "has no paper");
+    bar.hear(News::Printing(None));
+    assert_eq!(sign(&bar, "tray.printer"), None);
 }
