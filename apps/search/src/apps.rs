@@ -320,4 +320,27 @@ mod tests {
         assert!(apps.shown().all(|a| a.id != "welcome"));
         assert_eq!(apps.shown().last().unwrap().id, "zed");
     }
+
+    #[test]
+    fn printing_is_found_by_the_words_of_windows_and_scanning_leads_nowhere() {
+        let apps = Apps::new(Vec::new());
+        let knows = |word: &str| {
+            let of = |app: &&App| app.words.iter().any(|known| known.starts_with(word));
+            apps.shown()
+                .filter(of)
+                .map(|app| app.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        for word in [
+            "printer",
+            "print",
+            "queue",
+            "spooler",
+            "printers and faxes",
+            "add printer",
+        ] {
+            assert!(knows(word).contains(&"printers"), "{word}");
+        }
+        assert!(knows("scan").is_empty());
+    }
 }
