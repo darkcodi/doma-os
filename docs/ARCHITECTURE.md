@@ -99,7 +99,11 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 
 **Firefox looks like Doma,** with nothing but what Firefox has for that: a policy that sets preferences and shows the menu bar, and two style sheets, for its window and for its own pages. `nix/firefox` makes them. Whenever Firefox makes a profile, `doma-firefox-look` puts links to the sheets into the folder `chrome` in it. Firefox itself isn't changed, so any version of it works. A part that a newer version calls something else looks like Mozilla's again, and `vm-firefox` says which.
 
-What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light. An empty `userChrome.css` in `chrome` takes away only the edges and pictures of the window. If you just delete a link, it comes back.
+What you set goes first: preferences in Firefox, `programs.firefox` in Nix code of your own, and a `userChrome.css` or `userContent.css` that you put into a profile. To have Firefox as Mozilla draws it, choose another theme under **Extensions and Themes**, such as Light, or **Dark** above them, or turn off **Use Linux system theme** below the theme Default. Doma's look is back at once with the theme **Default**, with **Device** above the themes and with **Use Linux system theme** on, and that is how Firefox starts. An empty `userChrome.css` in `chrome` takes away only the edges and pictures of the window. If you just delete a link, it comes back.
+
+A style sheet can ask which theme there is, but a preference can't. So the colors, edges, icons and heights are all in the sheets, and with another theme none of them is left. These preferences stay: the scroll bars of Windows 2000, also in web pages, the color of what is selected or ticked, Firefox's own compact size, the menu bar, and that the title bar is Doma's.
+
+The policy also skips the pages that Firefox shows at its first start, which ask to make it the default, to choose a theme and to add extensions. They are in the settings, and so is taking over the data of another browser, under **Account and sync** and in the menu **File**. What Firefox has to say about privacy and the data it sends still appears.
 
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 

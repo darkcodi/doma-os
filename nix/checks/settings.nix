@@ -711,12 +711,14 @@ let
           inherit (plain.systemd) user;
         in
         {
-          inherit (policies) DisplayMenuBar;
+          inherit (policies) DisplayMenuBar UserMessaging;
           preferences = map (name: policies.Preferences.${name}) [
             "browser.tabs.inTitlebar"
-            "ui.-moz-dialog"
+            "ui.themedScrollbar"
             "toolkit.legacyUserProfileCustomizations.stylesheets"
           ];
+          # A color in here counts with every theme of Firefox, not only with Doma's look. So there are only those that pages show.
+          with-every-theme = lib.filter (lib.hasPrefix "ui.") (lib.attrNames policies.Preferences);
           sheets = map (name: lib.hasInfix "--doma-face: " etc."firefox/doma/${name}.css".text) [
             "userChrome"
             "userContent"
@@ -730,6 +732,7 @@ let
         };
       expected = {
         DisplayMenuBar = "default-on";
+        UserMessaging.SkipOnboarding = true;
         preferences = [
           {
             Status = "default";
@@ -746,6 +749,17 @@ let
             Type = "boolean";
             Value = true;
           }
+        ];
+        with-every-theme = [
+          "ui.accentcolor"
+          "ui.accentcolortext"
+          "ui.highlight"
+          "ui.highlighttext"
+          "ui.scrollArrowStyle"
+          "ui.themedScrollbar"
+          "ui.themedScrollbarThumb"
+          "ui.themedScrollbarThumbActive"
+          "ui.themedScrollbarThumbHover"
         ];
         sheets = [
           true
@@ -769,7 +783,7 @@ let
               policies = {
                 DisplayMenuBar = "never";
                 Homepage.StartPage = "none";
-                Preferences."ui.panelAnimations".Value = 1;
+                Preferences."ui.scrollArrowStyle".Value = 1;
               };
             };
           };
@@ -779,8 +793,8 @@ let
           inherit (policies) DisableAppUpdate DisplayMenuBar Homepage;
           preferences = map (name: policies.Preferences.${name}.Value) [
             "browser.uidensity"
-            "ui.panelAnimations"
-            "ui.tooltipRadius"
+            "ui.scrollArrowStyle"
+            "browser.tabs.inTitlebar"
           ];
           is-from-nixos = own.environment.etc."firefox/policies/policies.json".text == null;
         };
