@@ -283,6 +283,10 @@ fn a_start_that_fails_says_why_and_can_be_tried_again() {
     assert_eq!(title(&app), "This computer can do it");
     next(&mut app);
     assert_eq!(work.asked(), ["fetch", "start", "fetch"]);
+    // And there may be new work to save.
+    next(&mut app);
+    assert_eq!(title(&app), "Save your work");
+    assert!(app.node(ids::NEXT).disabled);
 
     // Nobody typed the password.
     let (mut app, _) = open_with(

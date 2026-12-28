@@ -159,7 +159,11 @@ impl Try {
             Page::Download => Page::Computer,
             Page::Save => Page::Download,
             Page::Ready => Page::Save,
-            Page::Failed if self.has_saved => Page::Computer,
+            Page::Failed if self.has_saved => {
+                // Somebody may work on before they try again.
+                self.has_saved = false;
+                Page::Computer
+            }
             // It was the last time that failed, before this window was opened.
             Page::Failed => Page::First,
             page => page,
