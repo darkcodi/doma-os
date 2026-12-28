@@ -144,6 +144,9 @@ pub trait Profile {
     fn diff(&self, changes: &[&str]) -> zbus::Result<String>;
     /// Commits the changes with these IDs, or all of them. Returns the version's ID.
     fn commit(&self, message: &str, changes: &[&str]) -> zbus::Result<String>;
+    /// Starts, stops or restarts a service of the system: `docker` and `start`, `stop` or `restart`. Returns once that is done. It
+    /// lasts until the next restart, and nothing of it is in the profile.
+    fn service(&self, name: &str, act: &str) -> zbus::Result<()>;
     /// Starts a push. Returns a job ID. The job ends with `needs-changes` if the repository has newer versions.
     fn push(&self) -> zbus::Result<String>;
     /// Looks for versions from other computers. Returns a job ID.
@@ -395,6 +398,10 @@ pub trait Activation {
     /// What versions are called in History, by their number, for the menu before the start. The others keep their names. An
     /// older helper doesn't know this.
     fn name_versions(&self, names: &[(u64, &str)]) -> zbus::Result<()>;
+    /// Starts, stops or restarts a service of the system, by the name that systemd has for it, without `.service`: `docker` and
+    /// `stop`. Returns once systemd is done with it. Only Doma's profile service may ask, because it asks the owner when a program from
+    /// outside wants this. An older helper doesn't know this.
+    fn service(&self, name: &str, act: &str) -> zbus::Result<()>;
     /// Removes generations older than this, never the current one or the one before.
     fn tidy(&self, days: u32) -> zbus::Result<u32>;
     #[zbus(signal)]

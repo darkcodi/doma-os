@@ -881,3 +881,68 @@ async fn the_menu_before_the_start_gets_the_names_that_the_owner_says() {
         ["version 3 Printing", two, "version 1 Harbor"]
     );
 }
+
+#[tokio::test]
+async fn a_service_stops_only_for_domas_profile_service() {
+    use doma_units::fake::{FakeSystemd, runs};
+    let computer = Computer::started().await;
+    let bus = computer.other_caller().await;
+    let systemd = FakeSystemd::serve(
+        &bus,
+        [("docker", runs("Docker")), ("greetd", runs("Sign-in"))],
+    )
+    .await
+    .unwrap();
+    let proxy = computer.proxy().await;
+    // This test runs as the owner, and so does every program of theirs. That isn't enough.
+    let (name, text) = error(proxy.service("docker", "stop").await);
+    assert_eq!(name, "Denied");
+    assert!(text.contains("asks you first"), "{text}");
+    // Another program with that name, somewhere else.
+    let liar = computer.path("bin/doma-profile-service");
+    symlink(std::env::current_exe().unwrap(), &liar).unwrap();
+    assert_eq!(error(proxy.service("docker", "stop").await).0, "Denied");
+    assert_eq!(systemd.asked(), Vec::<String>::new());
+
+    // From here on, this test is the profile service of the running system.
+    let programs = computer
+        .path("run/current-system")
+        .canonicalize()
+        .unwrap()
+        .join("sw/bin");
+    fs::create_dir_all(&programs).unwrap();
+    symlink(
+        std::env::current_exe().unwrap(),
+        programs.join("doma-profile-service"),
+    )
+    .unwrap();
+    for name in [
+        "../x",
+        "docker.service greetd.service",
+        "-.mount",
+        "docker.service",
+        "",
+        "--all",
+        "graphical.target",
+        "dock*",
+    ] {
+        assert_eq!(
+            error(proxy.service(name, "stop").await).0,
+            "NotFound",
+            "{name}"
+        );
+    }
+    for act in ["", "mask", "stop --force", "Stop", "kill"] {
+        assert_eq!(
+            error(proxy.service("docker", act).await).0,
+            "Refused",
+            "{act}"
+        );
+    }
+    assert_eq!(error(proxy.service("nobody", "start").await).0, "NotFound");
+    assert_eq!(systemd.asked(), Vec::<String>::new());
+    proxy.service("docker", "stop").await.unwrap();
+    proxy.service("greetd", "restart").await.unwrap();
+    assert_eq!(systemd.asked(), ["stop docker", "restart greetd"]);
+    assert!(!systemd.unit("docker").unwrap().active);
+}

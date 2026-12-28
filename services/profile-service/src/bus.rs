@@ -3,7 +3,7 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{arrivals, builds, changes, folders, others, own, visits};
+use crate::{arrivals, builds, changes, folders, others, own, services, visits};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -205,6 +205,17 @@ impl Interface {
     ) -> Result<String, Error> {
         let caller = Caller::new(bus, &header);
         Ok(builds::activate(&self.service, &caller, &snapshot).await?)
+    }
+
+    async fn service(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        name: String,
+        act: String,
+    ) -> Result<(), Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(services::act(&self.service, &caller, &name, &act).await?)
     }
 
     async fn undo(&self, change: String) -> Result<(), Error> {

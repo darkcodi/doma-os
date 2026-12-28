@@ -9,6 +9,7 @@
 //! | [`flake`] | The small flake that Nix evaluates. Also for the profile service, the preview and the installer |
 //! | [`nix`] | Works out and builds a system, at low priority and with a memory limit |
 //! | `programs` | Where the finished programs of a fork are |
+//! | [`services`] | Starting and stopping one service of the system |
 //! | `finished` | Whether those that were downloaded are the ones that the source names |
 //! | [`machine`] | What a switch would do, without doing it |
 //! | [`initrd`] | Which parts of a version only show at the next start |
@@ -33,3 +34,4 @@ pub mod nix;
 pub mod places;
 mod program;
 mod programs;
+pub mod services;

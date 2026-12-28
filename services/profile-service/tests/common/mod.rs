@@ -658,6 +658,11 @@ impl Activation {
         self.named.notify_one();
     }
 
+    async fn service(&self, name: String, act: String) {
+        let call = format!("service {name} {act}");
+        self.calls.lock().unwrap().push(call);
+    }
+
     async fn go_to(&self, generation: u64, when: String) {
         let call = format!("go to {generation} {when}");
         self.calls.lock().unwrap().push(call);

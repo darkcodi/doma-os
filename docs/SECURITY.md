@@ -161,6 +161,8 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 Four programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in and one remembers which radios are off. [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The last one takes no requests at all, and can write to nothing but its own folder and the switches of the radios.
 
+The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. As with every such prompt, that keeps you informed and is no barrier, because `sudo systemctl stop` runs at once.
+
 The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
 
 ## The private network

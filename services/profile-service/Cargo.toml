@@ -30,6 +30,7 @@ doma-preview.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true
+doma-units.workspace = true
 doma-updates.workspace = true
 futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
@@ -51,4 +52,5 @@ zeroize = "1.9"
 [dev-dependencies]
 doma-picture-reader.workspace = true
 image.workspace = true
+doma-units = { workspace = true, features = ["fake"] }
 tokio = { workspace = true, features = ["test-util"] }

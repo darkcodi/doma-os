@@ -672,6 +672,30 @@ impl Interface {
         Ok(self.helper.check(user)?)
     }
 
+    /// Whether Doma's profile service asks. It has asked the owner, if a program from outside wanted this. Any other program of the
+    /// owner could go past that question here.
+    async fn speaks_for_the_owner(
+        &self,
+        header: &Header<'_>,
+        connection: &zbus::Connection,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let Some(sender) = header.sender() else {
+            return Err(Error::denied("The caller has no name.").into());
+        };
+        let known = zbus::fdo::DBusProxy::new(connection)
+            .await?
+            .get_connection_credentials(sender.to_owned().into())
+            .await
+            .ok();
+        let user = known.as_ref().and_then(|known| known.unix_user_id());
+        let process = known.as_ref().and_then(|known| known.process_id());
+        Ok(crate::services::may_ask(
+            &self.helper.places,
+            user,
+            process,
+        )?)
+    }
+
     async fn prepare_from(
         &self,
         header: &Header<'_>,
@@ -813,6 +837,19 @@ impl Interface {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
         Ok(self.helper.tidy(days).await?)
+    }
+
+    async fn service(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        name: String,
+        act: String,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count();
+        self.check(&header, connection).await?;
+        self.speaks_for_the_owner(&header, connection).await?;
+        Ok(crate::services::act(connection, &name, &act).await?)
     }
 
     #[zbus(signal)]

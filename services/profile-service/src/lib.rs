@@ -38,6 +38,7 @@ pub mod own;
 pub mod photo;
 pub mod places;
 pub mod service;
+mod services;
 pub mod upkeep;
 pub mod visits;
 pub mod watch;
