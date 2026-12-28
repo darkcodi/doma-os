@@ -21,8 +21,11 @@ use crate::surroundings::{PATIENCE, Shared, within};
 /// apps still have everything that it leaves.
 const DESKTOP: u64 = 1000;
 
-/// So much memory stays with the desktop, whoever else wants some. Not locked: as long as it isn't needed there, others have it. The
-/// whole of Doma takes 200 MB after signing in, and the rest is for the pictures of windows.
+/// So much memory stays with the desktop, whoever else wants some. As long as it isn't needed there, others have it. The whole of
+/// Doma takes 200 MB after signing in, and the rest is for the pictures of windows.
+///
+/// It is `MemoryMin` and not the softer `MemoryLow`. A kernel of today (`CONFIG_LRU_GEN`) passes over a group with that one only
+/// once, and then takes everything from it. `tests/groups.rs` has seen it.
 const PROTECTED: u64 = 300 << 20;
 /// With up to 4 GB of memory, apps need it more. Then it is one part in so many of all, 160 MB at most.
 const PART: u64 = 25;
@@ -64,7 +67,7 @@ pub async fn desktop_goes_first(system_bus: &Connection) -> Result<()> {
     let systemd = SystemProxy::new(system_bus).await?;
     let all = rustix::system::sysinfo();
     let memory = protected(all.totalram as u64 * u64::from(all.mem_unit));
-    let memory = ("MemoryLow", Variant::from(memory));
+    let memory = ("MemoryMin", Variant::from(memory));
     let own = [("CPUWeight", Variant::from(DESKTOP)), memory.clone()];
     within(PATIENCE, systemd.set_unit_properties(scope, true, &own)).await?;
     // A group has no more than what those around it have: `user.slice`, and that of this person in it.

@@ -7,7 +7,8 @@ if [ -e /out/stays ]; then
   { kill -0 "$left" && systemctl is-active --quiet user@1000.service; } || { echo "$left should go on after signing out"; echo 1 > /out/code; }
   # And once it has ended, nothing keeps the session.
   kill -KILL "$left"
-  for _ in {1..300}; do systemctl is-active --quiet user@1000.service || break; sleep .1; done
+  # systemd gives this script 45 seconds in all.
+  while [ $SECONDS -lt 35 ] && systemctl is-active --quiet user@1000.service; do sleep .2; done
   if systemctl is-active --quiet user@1000.service; then
     echo "something still keeps the session"; loginctl; systemctl status user-1000.slice; echo 1 > /out/code
   fi

@@ -257,8 +257,8 @@ async fn the_memory_of_the_desktop_stays_when_an_app_takes_all() {
     let protected = groups::protected(all);
     for group in [&*desktop, "/user.slice", "/user.slice/user-1000.slice"] {
         // In whole pages.
-        let low: u64 = read(group, "memory.low").parse().unwrap();
-        assert!(protected - low < 4096, "{group}: {low} of {protected}");
+        let min: u64 = read(group, "memory.min").parse().unwrap();
+        assert!(protected - min < 4096, "{group}: {min} of {protected}");
     }
 
     // Two that rest: one is a part of the desktop, and the other one an app.
@@ -267,12 +267,20 @@ async fn the_memory_of_the_desktop_stays_when_an_app_takes_all() {
     shared.separate("rests", app.pid).await;
     let own = holder(part.pid, megabytes).await;
     let other = holder(app.pid, megabytes).await;
-    // And an app that takes nearly all there is.
-    let much = (all >> 20) * 9 / 10;
-    let takes = start(&format!("sleep 1; {}", rests(much)));
+    // And an app that takes more than there is. What it holds can be compressed, or there would be no way to make room but to
+    // take it from the desktop after all.
+    let much = all * 5 / 4;
+    let takes = format!("sleep 1; (head -c {much} /dev/zero; sleep 1000) | tail -c {much}");
+    let takes = start(&takes);
     shared.separate("takes", takes.pid).await;
-    let what = "the app that rests is moved away";
-    until(what, || swapped(other) > megabytes * 1024 / 2).await;
+    let group = group_of(takes.pid).unwrap();
+    let held = |name| read(&group, name).parse::<u64>().unwrap();
+    let has_all = || held("memory.current") + held("memory.swap.current") > much;
+    until("the app has it all", has_all).await;
+    assert!(
+        held("memory.swap.current") > 200 << 20,
+        "there was enough for all"
+    );
     println!(
         "of {megabytes} MB each: {} KB of the desktop are compressed, and {} KB of the app",
         swapped(own),
