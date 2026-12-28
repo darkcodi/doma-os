@@ -21,5 +21,11 @@ tracing.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+sha2.workspace = true
 skrifa = "0.50"
 tempfile.workspace = true
+
+# Makes the 9 in `assets/fonts/tahoma.ttf`. Its tests look at that file.
+[[example]]
+name = "repair_nine"
+test = true
