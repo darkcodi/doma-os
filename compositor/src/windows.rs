@@ -431,6 +431,11 @@ impl State {
         else {
             return;
         };
+        // On another display, the scale comes before the size. What shows X11 apps would count the size at the old one.
+        let content = self.windows.wm.info(id).map(|info| from_rect(info.content));
+        if let Some(output) = content.and_then(|content| self.displays.showing(content)) {
+            crate::displays::set_scale(toplevel.wl_surface(), output);
+        }
         self.apply(&toplevel, ask);
         let serial = toplevel.send_pending_configure();
         if let Some(entry) = self
