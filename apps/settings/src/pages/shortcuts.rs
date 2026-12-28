@@ -40,6 +40,16 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
         "Restore or minimize the window",
     ),
     (
+        "Super+Left",
+        &["Super+Left"],
+        "Put the window onto the left half",
+    ),
+    (
+        "Super+Right",
+        &["Super+Right"],
+        "Put the window onto the right half",
+    ),
+    (
         "Super+Shift+Left",
         &["Shift+Super+Left"],
         "Move the window to the display on the left",
@@ -433,6 +443,8 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Super+D" => "shows the desktop",
         "Super+Up" => "maximizes the window",
         "Super+Down" => "restores or minimizes the window",
+        "Super+Left" => "puts the window onto the left half",
+        "Super+Right" => "puts the window onto the right half",
         "Shift+Super+Left" => "moves the window to the display on the left",
         "Shift+Super+Right" => "moves the window to the display on the right",
         "Shift+Super+Up" => "moves the window to the display above",
@@ -629,6 +641,8 @@ mod tests {
                 ("Super+D", "Show the desktop"),
                 ("Super+Up", "Maximize the window"),
                 ("Super+Down", "Restore or minimize the window"),
+                ("Super+Left", "Put the window onto the left half"),
+                ("Super+Right", "Put the window onto the right half"),
                 (
                     "Super+Shift+Left",
                     "Move the window to the display on the left"
@@ -723,6 +737,10 @@ mod tests {
             (
                 "Super+Down",
                 Some("Now restores or minimizes the window. Saving replaces that."),
+            ),
+            (
+                "Super+Left",
+                Some("Now puts the window onto the left half. Saving replaces that."),
             ),
             (
                 "Super+Shift+Right",

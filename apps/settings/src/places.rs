@@ -574,6 +574,9 @@ pub const PLACES: &[Place] = &[
             "hotkey",
             "key combination",
             "move window to other display",
+            "half of the screen",
+            "windows side by side",
+            "snap",
         ],
     ),
     place(
