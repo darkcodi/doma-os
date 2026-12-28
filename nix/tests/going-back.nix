@@ -16,6 +16,8 @@
           "foot"
           "tailscale"
         ];
+        # The installer writes every setting that leads to a system, also this one, which is on by itself.
+        settings.services.tailscale-incoming = true;
         # What a system says that the installer has made. Without it, Doma can't know that a version leads to it, and builds another.
         more.doma.recorded = {
           "snapshot.json" = builtins.toFile "snapshot.json" (
