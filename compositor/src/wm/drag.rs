@@ -38,6 +38,11 @@ impl Drag {
     pub fn resizes(&self) -> bool {
         matches!(self.kind, Kind::Resize(_))
     }
+
+    /// The app has given its window this size by itself.
+    pub fn has_size(&mut self, size: Size) {
+        self.content = Rect::at(self.content.origin(), size);
+    }
 }
 
 impl Wm {
@@ -139,6 +144,15 @@ impl Wm {
             Kind::Resize(edges) => self.resize_by(&drag, way, edges),
         }
         self.settle();
+    }
+
+    /// Whether somebody moves this window and there is more than one display. Then it stays with the pointer, which is always on
+    /// one. If its title had to be within reach on the way, it would jump over the taskbar or a corner between two displays.
+    /// It is brought within reach when it is let go.
+    pub(super) fn is_carried(&self, id: WindowId) -> bool {
+        let several = self.layout.all().len() > 1;
+        let held = self.drag.as_ref().filter(|drag| drag.window == id);
+        several && held.is_some_and(|drag| drag.kind == Kind::Move)
     }
 
     /// Whether a window is being moved or resized.

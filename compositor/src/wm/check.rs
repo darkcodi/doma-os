@@ -81,7 +81,7 @@ impl Wm {
 
     fn check_places(&self) -> Result<(), String> {
         for (id, window) in &self.windows {
-            if !window.here || window.fullscreen.is_some() {
+            if !window.here || window.fullscreen.is_some() || self.is_carried(*id) {
                 continue;
             }
             let content = self.content(window);

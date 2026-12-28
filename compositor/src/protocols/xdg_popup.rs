@@ -6,6 +6,7 @@ use smithay::{
         find_popup_root_surface, get_popup_toplevel_coords,
     },
     input::pointer::Focus,
+    output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
     wayland::shell::xdg::{PopupSurface, PositionerState},
@@ -37,25 +38,20 @@ impl State {
         popup.send_repositioned(token);
     }
 
-    /// Finds the place its positioner asks for, moved as far as it allows so that all of it is on one display.
-    pub(crate) fn place_popup(&self, popup: &PopupSurface) {
+    /// Finds the place its positioner asks for, moved as far as it allows so that all of it is on one display. Returns that one.
+    pub(crate) fn place_popup(&self, popup: &PopupSurface) -> Option<Output> {
         let kind = PopupKind::Xdg(popup.clone());
-        let Ok(root) = find_popup_root_surface(&kind) else {
-            return;
-        };
-        let Some(origin) = self.popup_origin(&root) else {
-            return;
-        };
-        let parent = origin + get_popup_toplevel_coords(&kind);
+        let root = find_popup_root_surface(&kind).ok()?;
+        let parent = self.popup_origin(&root)? + get_popup_toplevel_coords(&kind);
         popup.with_pending_state(|state| {
             // The display with the menu entry or button it belongs to. That needn't be the one with most of the window.
             let anchor = parent + state.positioner.get_anchor_point();
-            if let Some(output) = self.displays.near(anchor.to_f64()) {
-                let mut area = crate::displays::geometry(output);
-                area.loc -= parent;
-                state.geometry = state.positioner.get_unconstrained_geometry(area);
-            }
-        });
+            let output = self.displays.near(anchor.to_f64())?;
+            let mut area = crate::displays::geometry(output);
+            area.loc -= parent;
+            state.geometry = state.positioner.get_unconstrained_geometry(area);
+            Some(output.clone())
+        })
     }
 
     /// Where the popups of this surface count from.
@@ -104,14 +100,14 @@ impl State {
         if let PopupKind::Xdg(popup) = &popup
             && !popup.is_initial_configure_sent()
         {
-            // Before the place, or a menu would count that at another scale and draw its first picture twice. The active window can be
-            // on another display than the taskbar.
-            let root = find_popup_root_surface(&PopupKind::Xdg(popup.clone()));
-            if let Some(output) = root.ok().and_then(|root| self.expected_display(&root)) {
+            // Once more, because a popup of a layer has no parent before this.
+            let placed = self.place_popup(popup);
+            let root = || find_popup_root_surface(&PopupKind::Xdg(popup.clone())).ok();
+            // The app hears the scale before the place, or a menu would count that at another scale and draw its first picture
+            // twice. The active window can be on another display than the taskbar.
+            if let Some(output) = placed.or_else(|| self.expected_display(&root()?)) {
                 crate::displays::set_scale(popup.wl_surface(), &output);
             }
-            // Once more, because a popup of a layer has no parent before this.
-            self.place_popup(popup);
             if let Err(error) = popup.send_configure() {
                 tracing::debug!("A popup couldn't be configured: {error}");
             }

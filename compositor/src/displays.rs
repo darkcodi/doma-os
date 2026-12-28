@@ -11,7 +11,7 @@ use smithay::{
     backend::renderer::element::RenderElementStates,
     desktop::{
         layer_map_for_output,
-        utils::{OutputPresentationFeedback, with_surfaces_surface_tree},
+        utils::{OutputPresentationFeedback, bbox_from_surface_tree, with_surfaces_surface_tree},
     },
     output::{Mode, Output, Scale},
     reexports::{
@@ -81,6 +81,9 @@ impl Entry {
         self.same_as.as_ref().unwrap_or(&self.output)
     }
 }
+
+/// The far edge of a display already belongs to the next one, and this is just inside.
+const INSIDE: f64 = 1.0 / 256.0;
 
 /// All displays. The first one is the main one, with the taskbar and the icons.
 #[derive(Debug, Default)]
@@ -196,13 +199,61 @@ impl Displays {
             return at;
         };
         let area = geometry(output).to_f64();
-        // Just inside: the far edge already belongs to the next display.
-        const INSIDE: f64 = 1.0 / 256.0;
         (
             at.x.clamp(area.loc.x, area.loc.x + area.size.w - INSIDE),
             at.y.clamp(area.loc.y, area.loc.y + area.size.h - INSIDE),
         )
             .into()
+    }
+
+    /// Where the pointer gets to. It goes on to another display where one begins, and slides along the edge everywhere else.
+    /// Without that, a quick movement beside a corner would end somewhere on the next display.
+    pub fn slide(&self, from: Point<f64, Logical>, to: Point<f64, Logical>) -> Point<f64, Logical> {
+        let (mut from, mut to) = (self.confine(from), to);
+        if !(to.x.is_finite() && to.y.is_finite()) || self.at(to).is_some() {
+            return to;
+        }
+        // Each display on the way is left once, and each direction ends at most at one edge.
+        for _ in 0..self.entries.len() + 2 {
+            let Some(output) = self.at(from) else { break };
+            let area = geometry(output).to_f64();
+            if area.contains(to) {
+                return to;
+            }
+            let way = to - from;
+            let part = |way: f64, at: f64, start: f64, end: f64| match way {
+                way if way > 0.0 => (end - at) / way,
+                way if way < 0.0 => (start - at) / way,
+                _ => f64::INFINITY,
+            };
+            let (right, bottom) = (area.loc.x + area.size.w, area.loc.y + area.size.h);
+            let across = part(way.x, from.x, area.loc.x, right);
+            let along = part(way.y, from.y, area.loc.y, bottom);
+            let sideways = across <= along;
+            let edge = from + way.upscale(across.min(along).clamp(0.0, 1.0));
+            // Rounded sizes can leave a gap of a pixel.
+            let next = [INSIDE, 1.5].into_iter().find_map(|by| {
+                let beyond = match sideways {
+                    true => Point::from((edge.x + by.copysign(way.x), edge.y)),
+                    false => Point::from((edge.x, edge.y + by.copysign(way.y))),
+                };
+                self.at(beyond).map(|_| beyond)
+            });
+            if let Some(beyond) = next {
+                from = beyond;
+                continue;
+            }
+            from = (
+                edge.x.clamp(area.loc.x, right - INSIDE),
+                edge.y.clamp(area.loc.y, bottom - INSIDE),
+            )
+                .into();
+            match sideways {
+                true => to.x = from.x,
+                false => to.y = from.y,
+            }
+        }
+        self.confine(to)
     }
 
     /// What a new client would hear about each display, in the words of `doma screen` and the profile.
@@ -721,13 +772,14 @@ impl State {
         let outputs: Vec<Output> = self.displays.outputs().cloned().collect();
         let mut seen = std::collections::HashSet::new();
         for item in self.items() {
-            let surfaces = item
-                .popups()
-                .into_iter()
-                .map(|(popup, at)| (popup.wl_surface().clone(), at))
-                .chain(item.root());
+            // A menu near the edge can be on another display than most of its window.
+            let popups = item.popups().into_iter().map(|(popup, at)| {
+                let display = self.display_of_popup(popup.wl_surface(), at);
+                (popup.wl_surface().clone(), at, display)
+            });
             let main = self.main_display(&item);
-            for (surface, at) in surfaces {
+            let root = item.root().map(|(surface, at)| (surface, at, main));
+            for (surface, at, main) in popups.chain(root) {
                 seen.insert(surface.clone());
                 for output in &outputs {
                     let area = geometry(output);
@@ -761,6 +813,15 @@ impl State {
             }
             set_scale(surface, output);
         }
+    }
+
+    pub(crate) fn display_of_popup(
+        &self,
+        surface: &WlSurface,
+        at: Point<i32, Logical>,
+    ) -> Option<Output> {
+        let area = bbox_from_surface_tree(surface, at);
+        self.displays.showing(area).cloned()
     }
 
     pub(crate) fn main_display(&self, item: &Item) -> Option<Output> {

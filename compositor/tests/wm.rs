@@ -5,7 +5,7 @@
 
 use doma_compositor::wm::{
     Ask, Changes, Display, Drawn, Edges, Frame, Frames, Hints, Hit, Info, Insets, NewWindow, Part,
-    Point, Rect, Refusal, SavedPlaces, SavedWindows, Size, WindowId, Wm,
+    Point, Rect, Refusal, SavedPlaces, SavedWindows, Side, Size, WindowId, Wm,
 };
 
 const BORDER: i32 = 4;
@@ -912,16 +912,176 @@ fn a_layout_that_is_taken_back_leaves_no_trace() {
 fn a_window_can_be_sent_to_another_display() {
     let mut desk = Desk::with(vec![Display::new("main", 1600, 1000), second("tv", 1600)]);
     let a = desk.open("a");
-    let at = desk.content(a).origin();
-    desk.wm.send_to_display(a, "tv").unwrap();
+    // The right half of the display.
+    let half = Rect::new(800 + BORDER, BORDER + TITLE, 800, 1000);
+    let half = Rect {
+        width: half.width - 2 * BORDER,
+        height: half.height - 2 * BORDER - TITLE,
+        ..half
+    };
+    desk.wm.move_to(a, half.origin());
+    desk.wm.resize_to(a, half.size());
     desk.turn();
-    assert_eq!(desk.wm.display_of(a).unwrap().name, "tv");
-    assert_eq!(desk.content(a).origin(), at.plus(Point::new(1600, 0)));
-    desk.wm.toggle_maximized(a);
+    assert_eq!(desk.content(a), half);
+    let dialog = desk.dialog(a, true);
+    desk.wm.send_to_display(dialog, "tv").unwrap();
+    desk.turn();
+    let there = desk.wm.drawn()[0].outer;
+    assert_eq!(there, Rect::new(1600 + 640, 0, 640, 800));
+    let over = desk.wm.drawn()[1].outer;
+    assert_eq!(there.x + there.width / 2, over.x + over.width / 2);
+    desk.wm.close(dialog);
+
+    assert_eq!(desk.wm.display_beside(a, Side::Right), None);
+    assert_eq!(desk.wm.display_beside(a, Side::Left).unwrap().name, "main");
+    assert_eq!(desk.wm.other_display(a).unwrap().name, "main");
     desk.wm.send_to_display(a, "main").unwrap();
     desk.turn();
-    assert!(desk.content(a).width > 1500, "it fills the other one now");
+    assert_eq!(desk.content(a), half, "exactly as before");
+
+    desk.wm.toggle_maximized(a);
+    desk.wm.send_to_display(a, "tv").unwrap();
+    desk.turn();
+    assert!(desk.info(a).maximized);
+    assert_eq!(desk.content(a).width, 1280, "it fills the other one now");
+    desk.wm.set_fullscreen(a, true, None);
+    desk.wm.send_to_display(a, "main").unwrap();
+    desk.turn();
+    assert_eq!(desk.wm.covering("main"), Some(a));
+    desk.wm.set_fullscreen(a, false, None);
+    desk.wm.toggle_maximized(a);
+    desk.turn();
+    assert_eq!(desk.content(a), half);
     assert_eq!(desk.wm.send_to_display(a, "gone"), Err(Refusal::NoDisplay));
+}
+
+#[test]
+fn a_window_that_is_larger_than_the_other_display_fits_on_it_and_gets_its_size_back() {
+    let mut desk = Desk::with(vec![Display::new("main", 1600, 1000), second("tv", 1600)]);
+    let a = desk.open("a");
+    desk.wm.resize_to(a, Size::new(1900, 990));
+    desk.wm.move_to(a, Point::new(-300, 40));
+    desk.turn();
+    let before = desk.content(a);
+    desk.wm.send_to_display(a, "tv").unwrap();
+    desk.turn();
+    let tv = desk.wm.displays()[1].area();
+    assert!(tv.covers(desk.wm.drawn()[0].outer));
+    desk.wm.send_to_display(a, "main").unwrap();
+    desk.turn();
+    assert_eq!(desk.content(a), before);
+    // A calculator is as large everywhere, and stays in its corner.
+    let size = Size::new(200, 150);
+    let b = desk.open_as(NewWindow {
+        size,
+        hints: limits(size, size),
+        ..new("calculator")
+    });
+    let corner = Point::new(1600 - BORDER, 1000 - BORDER).minus(Point::new(200, 150));
+    desk.wm.move_to(b, corner);
+    desk.turn();
+    desk.wm.send_to_display(b, "tv").unwrap();
+    desk.turn();
+    let there = desk.content(b);
+    assert_eq!(there.size(), size);
+    assert_eq!(
+        (there.right(), there.bottom()),
+        (2880 - BORDER, 800 - BORDER)
+    );
+}
+
+/// The taskbar is in between, and beside the lower display is nothing.
+#[test]
+fn a_window_that_is_dragged_from_one_display_to_another_never_jumps() {
+    let below = Display {
+        x: 300,
+        y: 1000,
+        ..Display::new("below", 1280, 800)
+    };
+    let mut desk = Desk::with(vec![Display::new("main", 1600, 1000), below]);
+    desk.wm.reserve("main", Insets::new(0, 0, 0, 30));
+    let a = desk.open("a");
+    desk.wm.move_to(a, Point::new(260, 600));
+    desk.turn();
+    let from = desk.title(a);
+    let start = desk.content(a);
+    assert!(desk.wm.begin_move(a, from));
+    for way in 0..500 {
+        desk.wm.drag_to(from.plus(Point::new(0, way)));
+        desk.turn();
+        assert_eq!(desk.content(a), start.moved(Point::new(0, way)));
+    }
+    desk.wm.end_drag();
+    desk.turn();
+    assert_eq!(desk.wm.display_of(a).unwrap().name, "below");
+
+    // Let go behind the taskbar, its title comes back into sight.
+    let from = desk.title(a);
+    desk.drag(a, from, Point::new(from.x, 985));
+    let title = desk.info(a).title_bar;
+    let seen = |display: &Display| title.common(display.usable());
+    let seen: Vec<_> = desk.wm.displays().iter().filter_map(seen).collect();
+    assert!(seen.iter().any(|seen| seen.height >= 12), "{title:?}");
+}
+
+/// Such as an app that rounds to other pixels at the scale of the next display.
+#[test]
+fn an_app_that_changes_its_size_while_it_is_dragged_keeps_it() {
+    let mut desk = Desk::with(vec![Display::new("main", 1600, 1000), second("tv", 1600)]);
+    let a = desk.open("a");
+    let from = desk.title(a);
+    desk.wm.begin_move(a, from);
+    desk.wm.drag_to(from.plus(Point::new(1000, 0)));
+    desk.turn();
+    let corner = desk.content(a).origin();
+    desk.wm.committed(a, Size::new(380, 290), true);
+    desk.wm.take_changes();
+    assert_eq!(desk.content(a).origin(), corner);
+    desk.wm.drag_to(from.plus(Point::new(1010, 0)));
+    let changes = desk.wm.take_changes();
+    assert!(
+        changes
+            .asks
+            .iter()
+            .all(|(_, ask)| ask.size == Some(Size::new(380, 290))),
+        "nobody asks for the old size: {:?}",
+        changes.asks
+    );
+    assert_eq!(
+        desk.content(a),
+        Rect::at(corner.plus(Point::new(10, 0)), Size::new(380, 290))
+    );
+}
+
+#[test]
+fn a_display_that_goes_ends_a_resize_and_a_drag_goes_on() {
+    let main = || Display::new("main", 1600, 1000);
+    let mut desk = Desk::with(vec![main(), second("tv", 1600)]);
+    let a = desk.open_as(NewWindow {
+        display: Some("tv".into()),
+        ..new("a")
+    });
+    let before = desk.content(a);
+    let corner = Point::new(before.right(), before.bottom());
+    assert!(desk.wm.begin_resize(a, corner, BOTTOM_RIGHT));
+    desk.wm.set_displays(vec![main()]);
+    desk.turn();
+    assert_eq!(desk.wm.dragging(), None);
+    desk.wm.drag_to(Point::new(1599, 700));
+    desk.turn();
+    assert_eq!(desk.content(a).size(), before.size());
+
+    desk.wm.set_displays(vec![main(), second("tv", 1600)]);
+    desk.turn();
+    assert_eq!(desk.content(a), before);
+    let from = desk.title(a);
+    assert!(desk.wm.begin_move(a, from));
+    desk.wm.set_displays(vec![main()]);
+    desk.turn();
+    // The pointer is on the display that is left, and holds the title where it did.
+    desk.wm.drag_to(Point::new(1000, 500));
+    desk.turn();
+    assert_eq!(desk.title(a), Point::new(1000, 500));
 }
 
 // Remembered places

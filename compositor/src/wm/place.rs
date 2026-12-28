@@ -69,6 +69,42 @@ pub(super) fn beside(size: Size, near: Point, title: i32, taken: &[Point], room:
     inside(Rect::at(spot, size), room)
 }
 
+/// Where a window goes on another display: as large and as far along as it was, both in proportion to the room there. `fit` makes
+/// a size out of one that would be in proportion. All of it is on the display then, as far as there is room.
+pub(super) fn carried(outer: Rect, from: Rect, to: Rect, fit: impl Fn(Size) -> Size) -> Rect {
+    let part = |of: i32, now: i32, before: i32| {
+        let before = f64::from(before.max(1));
+        (f64::from(of) * f64::from(now) / before).round() as i32
+    };
+    let size = fit(Size::new(
+        part(outer.width, to.width, from.width),
+        part(outer.height, to.height, from.height),
+    ));
+    // What is at the right edge is there again, and what is in the middle, too, also with a size that is always the same.
+    let side =
+        |at: i32, now: i32, before: i32, room: i32, was: i32| match (room - now, was - before) {
+            (free, had) if had > 0 => part(at, free.max(0), had),
+            _ => 0,
+        };
+    let corner = Point::new(
+        to.x + side(
+            outer.x - from.x,
+            size.width,
+            outer.width,
+            to.width,
+            from.width,
+        ),
+        to.y + side(
+            outer.y - from.y,
+            size.height,
+            outer.height,
+            to.height,
+            from.height,
+        ),
+    );
+    inside(Rect::at(corner, size), to)
+}
+
 /// How far a window has to move so that enough of its handle is in one of the rooms. The shortest way counts.
 pub(super) fn reach(handle: Rect, rooms: impl Iterator<Item = Rect>) -> Point {
     let into = |room: Rect| {
@@ -139,6 +175,26 @@ mod tests {
             beside(size, Point::new(0, 0), 20, &taken, ROOM),
             Rect::new(0, 0, 1000, 700)
         );
+    }
+
+    #[test]
+    fn a_window_keeps_its_part_of_the_room_on_another_display() {
+        let large = Rect::new(1000, -100, 2000, 1400);
+        let any = |size| size;
+        let carry = |outer| carried(outer, ROOM, large, any);
+        assert_eq!(carry(ROOM), large);
+        assert_eq!(
+            carry(Rect::new(500, 0, 500, 700)),
+            Rect::new(2000, -100, 1000, 1400),
+            "the right half"
+        );
+        let window = Rect::new(120, 80, 301, 203);
+        assert_eq!(carried(carry(window), large, ROOM, any), window);
+        // One that always has the same size stays in its corner, and one over the edge comes back.
+        let same = |_| Size::new(200, 100);
+        let corner = carried(Rect::new(800, 600, 200, 100), ROOM, large, same);
+        assert_eq!((corner.right(), corner.bottom()), (3000, 1300));
+        assert!(large.covers(carry(Rect::new(-90, 650, 200, 100))));
     }
 
     #[test]

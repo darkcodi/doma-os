@@ -164,6 +164,8 @@ pub(super) struct Window {
     pub hold_bottom: bool,
     /// A dialog that nobody has moved stays in the middle of its parent when it grows.
     pub centered: bool,
+    /// Where it was before it was sent to another display, and where it came to. As long as it is still there, it finds its way back.
+    pub sent: Option<(Spot, Spot)>,
     pub attention: bool,
     pub silent: bool,
     /// False after a restart, until the app has connected again. Such a window keeps its place in every list, but nobody sees

@@ -839,6 +839,7 @@ impl State {
             WindowAction::Minimize => self.minimize_window(id),
             WindowAction::Maximize => self.maximize_window(id),
             WindowAction::Restore => self.restore_window(id),
+            WindowAction::OtherDisplay => self.send_window_on(id),
             WindowAction::Unknown => {}
         }
     }

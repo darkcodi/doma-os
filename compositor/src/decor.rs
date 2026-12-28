@@ -70,6 +70,8 @@ pub struct Dress {
     pub dialog: bool,
     pub can_maximize: bool,
     pub can_resize: bool,
+    /// There is another display that it can go to.
+    pub can_go: bool,
     /// Somebody else's desktop that is being tried.
     pub preview: bool,
     /// What this frame says about the window, such as `Preview`. Usually empty.

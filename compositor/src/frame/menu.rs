@@ -14,6 +14,8 @@ pub enum Choice {
     Restore,
     Move,
     Size,
+    /// To the other display.
+    Go,
     Minimize,
     Maximize,
     Close,
@@ -25,9 +27,18 @@ impl Choice {
             Choice::Restore => "Restore",
             Choice::Move => "Move",
             Choice::Size => "Size",
+            Choice::Go => "Move to the other display",
             Choice::Minimize => "Minimize",
             Choice::Maximize => "Maximize",
             Choice::Close => "Close",
+        }
+    }
+
+    /// For the tests and for agents.
+    fn id(self) -> String {
+        match self {
+            Choice::Go => "other-display".into(),
+            _ => self.name().to_lowercase(),
         }
     }
 
@@ -37,6 +48,7 @@ impl Choice {
             Choice::Restore => 'r',
             Choice::Move => 'm',
             Choice::Size => 's',
+            Choice::Go => 'o',
             Choice::Minimize => 'n',
             Choice::Maximize => 'x',
             Choice::Close => 'c',
@@ -89,6 +101,7 @@ impl Menu {
             (Choice::Restore, !away),
             (Choice::Move, away),
             (Choice::Size, away || !dress.can_resize),
+            (Choice::Go, minimized),
             (Choice::Minimize, minimized),
             (Choice::Maximize, dress.maximized || !dress.can_maximize),
         ];
@@ -96,6 +109,7 @@ impl Menu {
         let some = all
             .into_iter()
             .filter(|(choice, _)| !dress.dialog || *choice == Choice::Move)
+            .filter(|(choice, _)| dress.can_go || *choice != Choice::Go)
             .map(|(choice, off)| (Some(choice), off));
         let choices = some.chain([(None, true), (Some(Choice::Close), false)]);
 
@@ -257,13 +271,14 @@ impl Menu {
         let lines = self.lines.iter().enumerate();
         lines
             .filter_map(|(at, line)| {
-                let name = line.choice?.name();
+                let choice = line.choice?;
+                let name = choice.name();
                 let area = line
                     .area
                     .moved(self.at)
                     .moved(Point::default().minus(content));
                 Some(Node {
-                    id: format!("window.{app}.menu.{}", name.to_lowercase()),
+                    id: format!("window.{app}.menu.{}", choice.id()),
                     role: "menu-item".into(),
                     name: name.into(),
                     bounds: doma_screens::protocol::Rect {

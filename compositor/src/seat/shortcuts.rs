@@ -6,6 +6,8 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState, keysyms, xkb},
 };
 
+use crate::wm::Side;
+
 /// What is held while the key goes down. Other modifiers, such as Caps Lock, don't matter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct Held {
@@ -120,6 +122,8 @@ pub enum BuiltIn {
     WindowUp,
     /// Takes it back if it is maximized, and minimizes it otherwise.
     WindowDown,
+    /// Moves it to the display on this side.
+    WindowTo(Side),
     /// Minimizes all windows, or brings them back.
     ShowDesktop,
     /// Shows all windows in the box of `Alt+Tab`, which stays until one is chosen. Again, and it closes.
@@ -154,8 +158,8 @@ impl Default for Shortcuts {
         // Smithay has no name for this one.
         const APP_SELECT: u32 = 0x1008_1244;
         use keysyms::{
-            KEY_Down, KEY_F4, KEY_Tab, KEY_Up, KEY_XF86LaunchA, KEY_XF86LaunchB, KEY_XF86TaskPane,
-            KEY_d, KEY_space,
+            KEY_Down, KEY_F4, KEY_Left, KEY_Right, KEY_Tab, KEY_Up, KEY_XF86LaunchA,
+            KEY_XF86LaunchB, KEY_XF86TaskPane, KEY_d, KEY_space,
         };
         let combo = |ctrl, alt, shift, logo, key| Combo {
             held: Held {
@@ -167,6 +171,7 @@ impl Default for Shortcuts {
             key: Keysym::new(key),
         };
         let plain = |key| combo(false, false, false, false, key);
+        let super_shift = |key| combo(false, false, true, true, key);
         Shortcuts {
             set: Vec::new(),
             built_in: vec![
@@ -178,6 +183,10 @@ impl Default for Shortcuts {
                 (combo(false, true, false, false, KEY_space), WindowMenu),
                 (combo(false, false, false, true, KEY_Up), WindowUp),
                 (combo(false, false, false, true, KEY_Down), WindowDown),
+                (super_shift(KEY_Left), WindowTo(Side::Left)),
+                (super_shift(KEY_Right), WindowTo(Side::Right)),
+                (super_shift(KEY_Up), WindowTo(Side::Up)),
+                (super_shift(KEY_Down), WindowTo(Side::Down)),
                 (combo(false, false, false, true, KEY_d), ShowDesktop),
                 // Keys with a picture. The kernel calls them `KEY_SCALE`, `KEY_APPSELECT`, `KEY_CYCLEWINDOWS` and
                 // `KEY_ALL_APPLICATIONS`.

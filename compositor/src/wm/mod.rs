@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub use changes::Changes;
-pub use display::{Display, Spot};
+pub use display::{Display, Side, Spot};
 pub use frame::{Drawn, Frame, Frames};
 pub use geometry::{Edges, Insets, Point, Rect, Size};
 pub use remember::{SavedPlace, SavedPlaces};
@@ -202,6 +202,7 @@ impl Wm {
                 hold_right: false,
                 hold_bottom: false,
                 centered: false,
+                sent: None,
                 attention: false,
                 silent: false,
                 here: true,
@@ -275,10 +276,8 @@ impl Wm {
     /// the latest [`Ask`] by then. Without that, the size is only what an app that is a little late has just drawn.
     pub fn committed(&mut self, id: WindowId, size: Size, up_to_date: bool) {
         let size = size.limited();
-        let resizing = self
-            .drag
-            .as_ref()
-            .is_some_and(|drag| drag.resizes() && drag.window == id);
+        let held = self.drag.as_ref().filter(|drag| drag.window == id);
+        let resizing = held.is_some_and(Drag::resizes);
         let before = self.windows.get(&id).map(|window| self.outer(window));
         let Some(window) = self.windows.get_mut(&id).filter(|window| window.here) else {
             return;
@@ -308,8 +307,15 @@ impl Wm {
                         .entry(id)
                         .and_modify(|window| window.spot.size = size);
                     self.knows_size(id);
-                    self.center(id);
-                    self.grow_inwards(id, before.unwrap_or_default());
+                    match self.drag.as_mut().filter(|drag| drag.window == id) {
+                        // Such as an app that has another size at the scale of the next display. Whoever moves it goes on
+                        // with that one.
+                        Some(drag) => drag.has_size(size),
+                        None => {
+                            self.center(id);
+                            self.grow_inwards(id, before.unwrap_or_default());
+                        }
+                    }
                 }
             }
         }
@@ -475,35 +481,111 @@ impl Wm {
         }
     }
 
-    /// Moves the window to another display, to the same place on it. A dialog goes alone.
+    /// Moves the window to another display, to the same part of it and with the same part of its size. One that fills its
+    /// display fills the other one. Its dialogs come along, and a dialog takes its window along, as far as they are on the same
+    /// display.
     pub fn send_to_display(&mut self, id: WindowId, display: &str) -> Result<(), Refusal> {
-        let window = self.here(id).ok_or(Refusal::Gone)?;
-        let content = self.target(window);
-        let from = self.layout.showing(self.outer(window));
-        let to = self.layout.named(display).ok_or(Refusal::NoDisplay)?;
-        let spot = if window.maximized {
-            Spot {
-                display: to.name.clone(),
-                ..window.spot.clone()
-            }
-        } else {
-            Spot {
-                display: to.name.clone(),
-                offset: content.origin().minus(from.area().origin()).limited(),
-                size: content.size(),
-                area: from.size(),
-            }
-        };
-        self.place(id, spot);
-        if let Some(window) = self.windows.get_mut(&id) {
-            window.centered = false;
-            if let Some(fullscreen) = &mut window.fullscreen {
-                fullscreen.display = Some(display.to_owned());
-            }
+        let from = self.display_of(id).ok_or(Refusal::Gone)?.clone();
+        let to = self
+            .layout
+            .named(display)
+            .ok_or(Refusal::NoDisplay)?
+            .clone();
+        if from.name == to.name {
+            return Ok(());
         }
-        self.remember(id);
+        let root = self.root(id);
+        let together: Vec<WindowId> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|other| self.root(*other) == root)
+            .filter(|other| {
+                let display = self.display_of(*other);
+                display.is_some_and(|display| display.name == from.name)
+            })
+            .collect();
+        // From the back to the front, so that a window is there before its dialog looks for the middle of it.
+        for id in together {
+            self.carry(id, &from, &to);
+            self.remember(id);
+        }
         self.settle();
         Ok(())
+    }
+
+    fn carry(&mut self, id: WindowId, from: &Display, to: &Display) {
+        self.end_resize(id);
+        let Some(window) = self.windows.get(&id) else {
+            return;
+        };
+        let followed = window
+            .parent
+            .and_then(|parent| self.display_of(parent))
+            .is_some_and(|display| display.name == to.name);
+        if window.centered && followed {
+            return self.find_place(id, None);
+        }
+        let own = window.spot.clone();
+        // What fills one display can have its place on another one.
+        let belongs = window.fullscreen.is_none() || self.layout.find(&own).0.name == from.name;
+        // Nobody has touched it since it came from there, so it goes back to exactly where it was.
+        let back = window.sent.as_ref().filter(|(before, after)| {
+            *after == own && before.display == to.name && before.area == to.size()
+        });
+        let spot = if !belongs {
+            own.clone()
+        } else if let Some((before, _)) = back {
+            before.clone()
+        } else if own.size.is_empty() {
+            Spot {
+                display: to.name.clone(),
+                ..own.clone()
+            }
+        } else {
+            let border = self.frames.normal.border;
+            let limits = self.limits(window);
+            let room = to.usable().shrunk(border).size();
+            let home = self.home(window);
+            let fit = |outer: Size| {
+                let size = match limits.fixed() {
+                    true => home.size(),
+                    false => Rect::at(Point::default(), outer).shrunk(border).size(),
+                };
+                let size = limits.clamp(size.min(room));
+                Rect::at(Point::default(), size).grown(border).size()
+            };
+            let outer = place::carried(home.grown(border), from.usable(), to.usable(), fit);
+            let content = outer.shrunk(border);
+            Spot {
+                display: to.name.clone(),
+                offset: content.origin().minus(to.area().origin()).limited(),
+                size: content.size(),
+                area: to.size(),
+            }
+        };
+        self.place(id, spot.clone());
+        if let Some(window) = self.windows.get_mut(&id) {
+            window.centered = false;
+            window.sent = belongs.then_some((own, spot));
+            if let Some(fullscreen) = &mut window.fullscreen {
+                fullscreen.display = Some(to.name.clone());
+            }
+        }
+    }
+
+    /// The display on this side of the one that the window is on.
+    pub fn display_beside(&self, id: WindowId, side: Side) -> Option<&Display> {
+        self.layout.beside(self.display_of(id)?, side)
+    }
+
+    /// Where **Move to the other display** leads: to the next one in their order, and from the last one to the first.
+    pub fn other_display(&self, id: WindowId) -> Option<&Display> {
+        let here = self.display_of(id)?;
+        let all = self.layout.all();
+        let at = all.iter().position(|display| display.name == here.name)?;
+        let next = &all[(at + 1) % all.len()];
+        (next.name != here.name).then_some(next)
     }
 
     /// Whether anybody can maximize it.
@@ -550,7 +632,15 @@ impl Wm {
             return;
         };
         if let Some(parent) = window.parent.and_then(|parent| self.here(parent)) {
-            let over = self.outer(parent);
+            // Its app may not have drawn it yet in the size that it has now.
+            let over = match parent.fullscreen {
+                Some(_) => self.outer(parent),
+                None => {
+                    let size = self.target(parent).size();
+                    let border = self.frame(parent).border;
+                    Rect::at(self.content(parent).origin(), size).grown(border)
+                }
+            };
             let room = self.layout.showing(over).usable();
             let size = self.new_size(window, room);
             self.settle_in(id, place::inside(place::centered(size, over), room));
@@ -735,7 +825,16 @@ impl Wm {
     ///
     /// Every window goes back to its spot if that is there again, and is moved into sight if it isn't.
     pub fn set_displays(&mut self, displays: Vec<Display>) {
+        let resized = |wm: &Wm| {
+            let drag = wm.drag.as_ref().filter(|drag| drag.resizes())?;
+            Some(wm.layout.find(&wm.here(drag.window)?.spot).0.area())
+        };
+        let before = resized(self);
         self.layout.set(displays);
+        // The edge isn't where the pointer holds it any more.
+        if before != resized(self) {
+            self.end_drag();
+        }
         self.settle();
     }
 
@@ -842,6 +941,7 @@ impl Wm {
                     hold_right: false,
                     hold_bottom: false,
                     centered: false,
+                    sent: None,
                     attention: window.attention,
                     silent: false,
                     here: false,
@@ -1078,6 +1178,9 @@ impl Wm {
         }
         if window.hold_bottom {
             content.y = target.bottom() - content.height;
+        }
+        if self.is_carried(window.id) {
+            return content;
         }
         let handle = self.frame(window).handle(content);
         content.moved(place::reach(

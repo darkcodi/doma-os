@@ -143,7 +143,7 @@ impl State {
             .as_ref()
             .is_some_and(|(surface, _)| !self.has_room(surface, true))
         {
-            let to = self.seat.pointer_location() + delta;
+            let to = self.pointer_way(delta);
             if let Some(to) = crate::thirdparty::hold_pointer(self, to) {
                 self.pointer_moved_to(to, time);
             }
@@ -158,11 +158,16 @@ impl State {
                 time,
             },
         );
-        let to = self.seat.pointer_location() + delta;
+        let to = self.pointer_way(delta);
         match crate::thirdparty::hold_pointer(self, to) {
             Some(to) => self.pointer_moved_to(to, time),
             None => pointer.frame(self),
         }
+    }
+
+    fn pointer_way(&self, delta: Point<f64, Logical>) -> Point<f64, Logical> {
+        let from = self.seat.pointer_location();
+        self.displays.slide(from, from + delta)
     }
 
     pub(super) fn pointer_moved_to(&mut self, at: Point<f64, Logical>, time: InputTime) {

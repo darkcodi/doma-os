@@ -444,6 +444,7 @@ impl State {
             BuiltIn::WindowUp if !info.maximized => self.toggle_maximized(id),
             BuiltIn::WindowDown if info.maximized => self.toggle_maximized(id),
             BuiltIn::WindowDown => self.minimize_window(id),
+            BuiltIn::WindowTo(side) => self.send_window(id, side),
             _ => {}
         }
     }

@@ -683,7 +683,8 @@ impl State {
                 return self.act(id, WindowAction::Activate);
             }
             WindowAction::Restore => window.maximized = false,
-            WindowAction::Unknown => return,
+            // It has one display.
+            WindowAction::OtherDisplay | WindowAction::Unknown => return,
         }
         self.set_window(window);
     }

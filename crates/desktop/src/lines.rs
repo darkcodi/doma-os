@@ -683,6 +683,8 @@ pub enum WindowAction {
     Maximize,
     /// Show a minimized window as it was before, or take a maximized one back to its place.
     Restore,
+    /// Move it to the next display, if there is more than one.
+    OtherDisplay,
     #[serde(other, skip_serializing)]
     Unknown,
 }
