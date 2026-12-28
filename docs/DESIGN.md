@@ -77,6 +77,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 - **A maximized window** fills everything above the taskbar and keeps its title bar. Only a full screen, such as a film, covers the taskbar too.
 - **A minimized window** is in the taskbar and nowhere else.
 - **A question or a property sheet** has only the button to close it, and stays in front of the window that it belongs to.
+- **A menu, a list or a tooltip** is above all windows and the taskbar, also if it belongs to the desktop or to a window further back. Only a question of Doma and an app that fills the screen stay above what opens behind them.
 
 | Keys | What they do |
 | --- | --- |

@@ -181,7 +181,7 @@ fn copy(picture: &Picture, frame: &Frame) -> Result<(), CaptureFailureReason> {
 /// The list of windows.
 impl State {
     /// Whether the owner is asked something in it. Such a window can't be picked, and freezes what is shared.
-    fn is_question(&self, item: &Item) -> bool {
+    pub(crate) fn is_question(&self, item: &Item) -> bool {
         match item {
             Item::Layer { layer, .. } => layer.namespace() == QUESTION,
             Item::Window(shown) => self.is_question_window(shown.id),

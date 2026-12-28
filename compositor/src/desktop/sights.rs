@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use doma_desktop::{Seen, Sight, ToProgram, Topic};
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
+    desktop::utils::bbox_from_surface_tree,
     utils::{Logical, Rectangle},
 };
 
@@ -97,16 +98,21 @@ impl State {
         all.collect()
     }
 
-    /// Windows of which at least a part isn't covered. Behind a lock screen, [`State::items`] has none.
+    /// Windows of which at least a part isn't covered, or that have something open. Behind a lock screen, [`State::pile`] has
+    /// none.
     fn seen_windows(&self) -> BTreeSet<WindowId> {
-        let items = self.items();
+        let pile = self.pile();
         let mut seen = BTreeSet::new();
         for output in self.displays.outputs() {
             let display = displays::geometry(output);
             let mut covered: Vec<Area> = Vec::new();
-            for item in &items {
+            for piece in &pile {
+                let item = &*piece.item;
                 if let Item::Window(shown) = item {
-                    let whole = shown.fullscreen.unwrap_or(shown.whole);
+                    let whole = match &piece.popup {
+                        Some((popup, at)) => bbox_from_surface_tree(popup.wl_surface(), *at),
+                        None => shown.fullscreen.unwrap_or(shown.whole),
+                    };
                     if let Some(part) = whole.intersection(display) {
                         let left = covered.iter().copied();
                         let left = Rectangle::subtract_rects_many_in_place(vec![part], left);
@@ -114,6 +120,10 @@ impl State {
                             seen.insert(shown.id);
                         }
                     }
+                }
+                // A menu is small and hides hardly anything.
+                if piece.popup.is_some() {
+                    continue;
                 }
                 let hides = hides(item).into_iter();
                 covered.extend(hides.filter_map(|area| area.intersection(display)));

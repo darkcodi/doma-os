@@ -637,6 +637,156 @@ mod places {
         assert_eq!(active(&session), Some(session.window("One")));
     }
 
+    fn list((x, y): (i32, i32), size: (i32, i32)) -> app::Place {
+        app::Place {
+            anchor: (x, y, 10, 10),
+            size,
+            reactive: false,
+        }
+    }
+
+    /// The wallpaper, a taskbar over all of the lower edge, and a window that leaves the first 100 pixels free.
+    fn covered_desktop() -> (Session, Part, App) {
+        let session = start(&["800x600"]);
+        let mut parts = Part::connect(&session.shell_socket());
+        let all = Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right;
+        parts.layer(
+            "desktop",
+            Spot::new(Layer::Background, (0, 0)).at(all).with_keys(),
+            BLUE,
+        );
+        let edge = Anchor::Bottom | Anchor::Left | Anchor::Right;
+        parts.layer("taskbar", Spot::new(Layer::Top, (0, 30)).at(edge), WHITE);
+        let mut app = session.app();
+        app.window("Large", (700, 540), RED);
+        session.put("Large", 100, 20);
+        (session, parts, app)
+    }
+
+    #[test]
+    fn a_menu_of_the_desktop_lies_over_the_windows_and_the_taskbar() {
+        let (session, mut parts, mut app) = covered_desktop();
+        // Near the lower edge, so that it reaches over both.
+        session.click(20.0, 500.0);
+        parts.until("the click arrives", |parts| {
+            parts.saw(&Seen::Button(LEFT, false))
+        });
+        let serial = parts.notes.press;
+        parts.menu(
+            "menu",
+            "desktop",
+            list((50, 390), (200, 200)),
+            serial,
+            GREEN,
+        );
+        for (x, y) in [(70, 450), (200, 450), (200, 590)] {
+            assert_eq!(pixel(&session, x, y), GREEN, "{x}, {y}");
+        }
+        assert_eq!(pixel(&session, 400, 450), RED);
+        assert_eq!(pixel(&session, 400, 590), WHITE);
+
+        app.take();
+        parts.take();
+        session.click(200.0, 450.0);
+        parts.until("the menu is clicked", |parts| {
+            parts.saw(&Seen::Button(LEFT, false))
+        });
+        let entered = parts.last(|seen| match seen {
+            Seen::PointerEnter { on, .. } => Some(on.clone()),
+            _ => None,
+        });
+        assert_eq!(entered.as_deref(), Some("menu"));
+        app.roundtrip();
+        assert!(!app.saw(&Seen::Button(LEFT, true)));
+
+        session.click(400.0, 300.0);
+        parts.until("the menu closes", |parts| {
+            parts.saw(&Seen::PopupDone("menu".into()))
+        });
+        app.until("the window is clicked", |app| {
+            app.saw(&Seen::Button(LEFT, true))
+        });
+    }
+
+    #[test]
+    fn a_tooltip_of_a_window_further_back_lies_over_the_one_in_front() {
+        let (session, _parts, mut front) = covered_desktop();
+        let mut back = session.app();
+        back.window("Back", (300, 200), GREEN);
+        session.put("Back", 0, 370);
+        front.window("Front", (400, 500), RED);
+        session.put("Front", 200, 30);
+        // Over the window in front and the taskbar.
+        back.popup("Tip", "Back", list((150, 180), (200, 40)), BLUE, None);
+        for (x, y) in [(170, 565), (300, 565), (300, 590)] {
+            assert_eq!(pixel(&session, x, y), BLUE, "{x}, {y}");
+        }
+        assert_eq!(pixel(&session, 250, 450), RED, "the window stays behind");
+        back.take();
+        session.input(motion(300.0, 565.0));
+        back.until("the tooltip has the pointer", |back| {
+            back.last(|seen| match seen {
+                Seen::PointerEnter { on, .. } => Some(on == "Tip"),
+                _ => None,
+            }) == Some(true)
+        });
+
+        // A film isn't disturbed by what is behind it.
+        front.toplevel("Front").set_fullscreen(None);
+        front.roundtrip();
+        front.roundtrip();
+        assert_eq!(pixel(&session, 300, 565), RED);
+    }
+
+    /// Or an app could paint its own words over it.
+    #[test]
+    fn nothing_that_an_app_opens_covers_a_question_of_doma() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 0, 0);
+        let mut doma = Part::connect(&session.shell_socket());
+        doma.prepare_window("confirm", (300, 200), WHITE);
+        doma.toplevel("confirm").set_app_id("confirm".into());
+        doma.show_window("confirm");
+        session.put("confirm", 100, 50);
+        app.popup("Trick", "One", list((50, 60), (200, 100)), BLUE, None);
+        assert_eq!(pixel(&session, 80, 100), BLUE);
+        assert_eq!(pixel(&session, 200, 100), WHITE);
+        doma.take();
+        session.click(200.0, 100.0);
+        doma.until("the question gets the click", |doma| {
+            doma.saw(&Seen::Button(LEFT, true))
+        });
+    }
+
+    #[test]
+    fn what_is_open_reaches_over_the_windows_of_the_next_display_and_never_over_the_lock_screen() {
+        let session = start(&["400x300", "400x300"]);
+        let mut app = session.app();
+        app.window("One", (200, 100), RED);
+        session.put("One", 180, 50);
+        app.popup("List", "One", list((100, 20), (100, 100)), BLUE, None);
+        app.window("Two", (300, 200), GREEN);
+        session.put("Two", 401, 20);
+        assert_eq!(pixel(&session, 350, 100), BLUE);
+        // The list stays, and its window goes on.
+        session.put("One", 250, 50);
+        app.window("Three", (100, 200), WHITE);
+        session.put("Three", 300, 20);
+        session.rest();
+        assert_eq!(pixel(&session, 380, 100), BLUE);
+        assert_eq!(
+            session.picture("HEADLESS-2").pixel(20, 100),
+            Some(BLUE),
+            "above the window there"
+        );
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        assert_plain(&session, "HEADLESS-1", WHITE);
+        assert_plain(&session, "HEADLESS-2", WHITE);
+    }
+
     #[test]
     fn a_part_opens_on_the_display_that_is_in_use_or_the_one_it_asks_for() {
         let session = start(&["800x600", "400x300"]);
@@ -3054,6 +3204,16 @@ mod lines {
         session.put("mail", 401, 40);
         assert_eq!(sights(&mut watcher, names), [Seen, Seen, Front]);
         session.put("mail", 400, 40);
+        assert_eq!(sights(&mut watcher, names), [Seen, Hidden, Front]);
+        // What it opens is in front of the window that covers it.
+        let tip = app::Place {
+            anchor: (0, 0, 10, 10),
+            size: (50, 50),
+            reactive: false,
+        };
+        apps[1].popup("Tip", "video", tip, BLUE, None);
+        assert_eq!(sights(&mut watcher, names), [Seen, Seen, Front]);
+        apps[1].close("Tip");
         assert_eq!(sights(&mut watcher, names), [Seen, Hidden, Front]);
 
         // A new title or picture is no news.

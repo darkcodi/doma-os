@@ -97,13 +97,15 @@ impl State {
             return Under::Menu(menu.window);
         }
         let hits = self.decor_hits(at);
-        for item in self.items() {
-            for (popup, corner) in item.popups() {
-                if let Some(under) = surface_under(&item, popup.wl_surface(), at, corner) {
+        for piece in self.pile() {
+            let item = &*piece.item;
+            if let Some((popup, corner)) = &piece.popup {
+                if let Some(under) = surface_under(item, popup.wl_surface(), at, *corner) {
                     return under;
                 }
+                continue;
             }
-            if let Item::Window(shown) = &item
+            if let Item::Window(shown) = item
                 && let Some((window, part)) = hits.iter().copied().find(|(id, _)| *id == shown.id)
             {
                 return Under::Decor(Spot {
@@ -113,11 +115,11 @@ impl State {
                 });
             }
             if let Some((root, corner)) = item.root()
-                && let Some(under) = surface_under(&item, &root, at, corner)
+                && let Some(under) = surface_under(item, &root, at, corner)
             {
                 return under;
             }
-            if let Item::Window(shown) = &item
+            if let Item::Window(shown) = item
                 && shown
                     .fullscreen
                     .is_some_and(|area| area.to_f64().contains(at))
