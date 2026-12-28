@@ -51,7 +51,9 @@ impl Pretended {
                 charge,
                 minutes: minutes.filter(|minutes| lasts && *minutes > 0),
                 level: match (charge, percent) {
-                    (Charge::Discharging, 0..=5) => Level::Critical,
+                    // As `nix/modules/power.nix` tells UPower.
+                    (Charge::Discharging, 0..=2) => Level::Empty,
+                    (Charge::Discharging, 3..=5) => Level::Critical,
                     (Charge::Discharging, 6..=10) => Level::Low,
                     _ => Level::Fine,
                 },
@@ -189,6 +191,8 @@ mod tests {
             (Level::Low, Turn::InUse)
         );
 
+        // Each of them hears of the file by itself.
+        until(&session, |state| state.batteries.len() == 1).await;
         session.limit_charging(true).await.unwrap();
         let limit = |state: &PowerState| state.charge_limit.is_some_and(|limit| limit.on);
         assert_eq!(until(&taskbar, limit).await.battery.unwrap().percent, 7);

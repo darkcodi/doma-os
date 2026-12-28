@@ -130,8 +130,12 @@ pub fn message(
     let level = match warning.level {
         BatteryLevel::Low => "low",
         BatteryLevel::NearlyEmpty => "nearly empty",
+        BatteryLevel::Empty => "empty",
     };
-    let text = match battery.map(|battery| (battery.percent, battery.minutes())) {
+    // How long it would still last doesn't matter any more once it is empty.
+    let is_empty = warning.level == BatteryLevel::Empty;
+    let lasts = |battery: &Battery| battery.minutes().filter(|_| !is_empty);
+    let text = match battery.map(|battery| (battery.percent, lasts(battery))) {
         Some((percent, Some(minutes))) => {
             let left = lasting(minutes);
             format!("The battery is {level}: {percent}%, about {left}.")
@@ -155,6 +159,12 @@ pub fn message(
         button("battery.stay-on", "Stay on", act, default)
     };
     let (more, buttons) = match warning.then {
+        // Nobody can stop it now, except with a plug.
+        _ if is_empty => (
+            "Plug this computer in now, or it turns itself off in a few seconds. What isn't saved is lost."
+                .into(),
+            vec![button("battery.ok", "OK", Act::Wish(Wish::StayOn), true)],
+        ),
         PowerAction::Sleep => (
             format!(
                 "Plug this computer in, or it goes to sleep {when}. What is open stays open, but only for some hours."
@@ -335,6 +345,15 @@ mod tests {
         assert!(more.ends_with("in 60 seconds. What isn't saved is lost."));
         assert_eq!(buttons, "Shut down now [Stay on]");
         assert!(!is_balloon(&off));
+
+        let empty = warning(BatteryLevel::Empty, PowerAction::ShutDown);
+        let (text, more, buttons) = says(&empty, None);
+        assert_eq!(text, "The battery is empty: 5%.");
+        assert_eq!(
+            more,
+            "Plug this computer in now, or it turns itself off in a few seconds. What isn't saved is lost."
+        );
+        assert_eq!(buttons, "[OK]", "there is nothing to choose");
 
         let nothing = warning(BatteryLevel::NearlyEmpty, PowerAction::Nothing);
         assert_eq!(says(&nothing, None).2, "[OK]");

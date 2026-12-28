@@ -810,11 +810,14 @@ pub struct BatteryWarning {
     pub answered: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The later ones are worse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BatteryLevel {
     /// `power.low-battery`: a balloon.
     Low,
     /// `power.nearly-empty`: a question in front of everything.
     NearlyEmpty,
+    /// The system below Doma turns the computer off in a few seconds, whatever anybody has chosen. Only a plug stops that.
+    Empty,
 }

@@ -96,8 +96,10 @@ pub enum Level {
     #[default]
     Fine,
     Low,
-    /// The computer goes to sleep or shuts down soon.
+    /// It is nearly empty.
     Critical,
+    /// UPower turns the computer off in a few seconds.
+    Empty,
 }
 
 /// The batteries.
@@ -307,7 +309,8 @@ fn battery(summary: Object<'_>) -> Option<Battery> {
         minutes: seconds.and_then(minutes),
         level: match summary.number(DEVICE, "WarningLevel") {
             Some(3) => Level::Low,
-            Some(4 | 5) => Level::Critical,
+            Some(4) => Level::Critical,
+            Some(5) => Level::Empty,
             _ => Level::Fine,
         },
     })

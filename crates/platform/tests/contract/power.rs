@@ -53,6 +53,7 @@ async fn follows_the_battery(world: &dyn World) {
         battery(82, Charge::Discharging, Some(120), Level::Fine),
         battery(9, Charge::Discharging, Some(15), Level::Low),
         battery(3, Charge::Discharging, None, Level::Critical),
+        battery(2, Charge::Discharging, None, Level::Empty),
     ] {
         world.battery(next).await;
         until(&mut state, |s| s.battery == next && !s.plugged_in).await;
@@ -185,6 +186,7 @@ impl World for Real {
             Level::Fine => 1u32,
             Level::Low => 3,
             Level::Critical => 4,
+            Level::Empty => 5,
         };
         set("Type", 2u32.into()).await;
         set("IsPresent", true.into()).await;

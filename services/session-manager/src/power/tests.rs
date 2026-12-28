@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::setup::Power as Wishes;
-use doma_platform::power::{Battery, ChargeLimit, Level};
+use doma_platform::power::ChargeLimit;
 use doma_profile::Percent::{At, Never};
 use doma_profile::PowerAction::{Lock, Nothing, ShutDown, Sleep};
 use doma_profile::Speed::{AsNeeded, Full, SavePower};
@@ -68,7 +68,12 @@ impl World {
     }
 
     fn percent(&mut self, percent: u8) {
-        self.battery.battery.as_mut().unwrap().percent = percent;
+        let battery = self.battery.battery.as_mut().unwrap();
+        battery.percent = percent;
+        battery.level = match percent {
+            0..=2 => Level::Empty,
+            _ => Level::Fine,
+        };
         self.say();
     }
 
@@ -108,6 +113,7 @@ impl World {
 
 const LOW: BatteryLevel = BatteryLevel::Low;
 const EMPTY: BatteryLevel = BatteryLevel::NearlyEmpty;
+const GONE: BatteryLevel = BatteryLevel::Empty;
 const GOES_TO_SLEEP: [Order; 1] = [Order::Leave(How::Sleep)];
 
 /// Both levels, once each, and a minute after the second one.
@@ -174,13 +180,17 @@ fn whoever_stays_on_isnt_asked_again() {
     world.power.ask(Ask::StayOn).unwrap();
     world.settle();
     assert_eq!(world.warning(), Some((EMPTY, None, true)));
-    for percent in [4, 3, 2] {
+    for percent in [4, 3] {
         world.percent(percent);
         world.pass(1000 * SECOND);
     }
     world.power.has_woken(world.now);
     world.pass(1000 * SECOND);
-    assert_eq!(world.orders(), []);
+    assert_eq!((world.orders(), world.warning().unwrap().2), (vec![], true));
+    // It is really empty, and that is news.
+    world.percent(2);
+    assert_eq!(world.warning(), Some((GONE, None, false)));
+    world.percent(5);
     world.plug(true);
     world.plug(false);
     assert_eq!(world.warning(), Some((EMPTY, Some(60), false)));
@@ -211,6 +221,31 @@ fn it_wakes_with_four_percent() {
     world.plug(true);
     world.pass(1000 * SECOND);
     assert_eq!((world.orders(), world.warning()), (vec![], None));
+}
+
+/// UPower turns the computer off 20 seconds after that and asks nobody. So nobody is promised a minute or a sleep.
+#[test]
+fn an_empty_battery_leaves_nothing_to_choose() {
+    let mut world = World::new(Wishes::default());
+    world.plug(false);
+    world.percent(5);
+    world.pass(60 * SECOND);
+    assert_eq!(world.orders(), GOES_TO_SLEEP);
+    // Some hours later, somebody opens the lid.
+    world.power.has_woken(world.now);
+    world.percent(2);
+    assert_eq!(world.warning(), Some((GONE, None, false)));
+    assert_eq!(world.power.answer().0.warning.unwrap().then, ShutDown);
+    world.pass(1000 * SECOND);
+    assert_eq!(world.orders(), []);
+    // They have seen it.
+    world.power.ask(Ask::StayOn).unwrap();
+    world.settle();
+    world.percent(1);
+    world.wish(|wishes| wishes.when_nearly_empty = Nothing);
+    assert_eq!(world.warning(), Some((GONE, None, true)));
+    world.plug(true);
+    assert_eq!(world.warning(), None);
 }
 
 #[test]
@@ -252,11 +287,15 @@ fn the_levels_and_what_happens_are_those_of_the_profile() {
         ..Wishes::default()
     });
     world.plug(false);
-    world.percent(1);
+    world.percent(3);
     assert_eq!(world.warning(), None);
     // The other way round there is only one.
     world.wish(|wishes| (wishes.low_battery, wishes.nearly_empty) = (At(5), At(8)));
     assert_eq!(world.warning().unwrap().0, EMPTY);
+    // Nobody can want no warning of the end.
+    world.wish(|wishes| (wishes.low_battery, wishes.nearly_empty) = (Never, Never));
+    world.percent(2);
+    assert_eq!(world.warning().unwrap().0, GONE);
 }
 
 #[test]
@@ -549,6 +588,29 @@ fn charging_stops_early_except_for_once() {
     assert_eq!(world.limits(), None);
     let refused = world.power.ask(Ask::ChargeFully(true)).unwrap_err();
     assert_eq!(refused.code, Code::Refused, "it always does");
+}
+
+/// Windows or TLP has told the laptop to stop at 60%, and its own controller remembers that. UPower then says where charging stops, and
+/// that this is off, because it hasn't done it itself.
+#[test]
+fn a_limit_of_another_system_goes_if_nobody_wants_one() {
+    let mut world = World::new(Wishes::default());
+    world.battery.charge_limit = Some(ChargeLimit {
+        on: false,
+        stops_at: 60,
+    });
+    for percent in [58, 59, 60] {
+        world.percent(percent);
+    }
+    assert_eq!(world.orders(), [Order::LimitCharging(false)]);
+    // Once is enough: what the plug does and what is wished for changes nothing about that.
+    world.plug(false);
+    world.plug(true);
+    assert_eq!(world.orders(), []);
+    world.wish(|wishes| wishes.stop_charging_at_80 = true);
+    assert_eq!(world.limits(), Some(true));
+    world.wish(|wishes| wishes.stop_charging_at_80 = false);
+    assert_eq!(world.limits(), Some(false));
 }
 
 /// Or it would ask forever, each time that the battery says something.

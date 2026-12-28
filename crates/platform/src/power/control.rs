@@ -145,6 +145,7 @@ impl FakePowerControl {
         let (then, seconds) = match level {
             BatteryLevel::Low => (PowerAction::Nothing, None),
             BatteryLevel::NearlyEmpty => (PowerAction::Sleep, Some(60)),
+            BatteryLevel::Empty => (PowerAction::ShutDown, None),
         };
         self.change(|now| {
             now.warning = Some(BatteryWarning {

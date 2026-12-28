@@ -1227,7 +1227,7 @@ impl Taskbar {
                 self.one(Order::Warn { title, text })
             }
             // The message says more than that.
-            (Some(warning), Some(id)) if warning.level == BatteryLevel::NearlyEmpty && id != 0 => {
+            (Some(warning), Some(id)) if warning.level > BatteryLevel::Low && id != 0 => {
                 self.warned = Some(0);
                 self.one(Order::TakeBack(id))
             }

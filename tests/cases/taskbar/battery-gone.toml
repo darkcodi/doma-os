@@ -1,0 +1,45 @@
+# docs/DESIGN.md, "Power Options": at 2% the system turns the computer off, whatever anybody has chosen before.
+schema = 1
+title = "Whoever has chosen to stay on still hears that the computer turns itself off now"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 5, "minutes": 14}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "click"
+target = { id = "battery.stay-on" }
+
+[[step]]
+do = "wait"
+target = { id = "battery.stay-on" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = [
+  "bash",
+  "-c",
+  '''echo '{"percent": 2, "minutes": 3}' > ~/.local/state/doma/laptop''',
+]
+
+[[step]]
+do = "wait"
+target = { id = "alert.question", name = "The battery is empty: 2%." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "battery.ok" }
+
+[[expect]]
+do = "wait"
+target = { id = "battery.ok" }
+until = { gone = true }
+timeout-ms = 10000

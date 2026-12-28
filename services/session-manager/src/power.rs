@@ -10,7 +10,7 @@
 use crate::machine::{Code, How, Refusal};
 use crate::setup;
 use doma_bus::types::{BatteryLevel, BatteryWarning, PowerNow};
-use doma_platform::power::{Charge, PowerState, SpeedState};
+use doma_platform::power::{Battery, Charge, Level, PowerState, SpeedState};
 use doma_profile::{Percent, PowerAction, Speed};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -87,6 +87,8 @@ pub struct Power {
     warning: Option<Warning>,
     /// What was asked for, so that a computer that refuses isn't asked again and again.
     limit_asked: Option<bool>,
+    /// The computer was told once that nobody wants charging to stop early.
+    limit_cleared: bool,
     speed_asked: Option<Speed>,
     told: (PowerNow, Option<Instant>),
     to_answer: Duration,
@@ -120,6 +122,7 @@ impl Power {
             charging_fully: notes.charging_fully,
             warning,
             limit_asked: None,
+            limit_cleared: false,
             speed_asked: None,
             told: (PowerNow::default(), None),
             to_answer: TO_ANSWER,
@@ -236,10 +239,10 @@ impl Power {
             self.charging_fully = false;
         }
         // A warning that shows goes by what counts now.
-        let percent = percent(self.computer.as_ref());
+        let battery = running_from(self.computer.as_ref());
         self.warning = self
             .warning
-            .filter(|warning| percent.is_none_or(|percent| wishes.reached(warning.level, percent)));
+            .filter(|warning| battery.is_none_or(|battery| wishes.reached(warning.level, battery)));
         if let Some(warning) = &mut self.warning
             && warning.then != wishes.then(warning.level)
         {
@@ -375,7 +378,7 @@ impl Power {
     }
 
     fn look_at_the_battery(&mut self, now: Instant) {
-        let Some(percent) = percent(self.computer.as_ref()) else {
+        let Some(battery) = running_from(self.computer.as_ref()) else {
             // Plugged in, or there is none. While nobody knows, a warning from before stays.
             if self.computer.is_some() {
                 self.warning = None;
@@ -385,22 +388,24 @@ impl Power {
         let Some(wishes) = &self.wishes else {
             return;
         };
-        let levels = [BatteryLevel::NearlyEmpty, BatteryLevel::Low];
+        let levels = [
+            BatteryLevel::Empty,
+            BatteryLevel::NearlyEmpty,
+            BatteryLevel::Low,
+        ];
         let level = levels
             .into_iter()
-            .find(|level| wishes.reached(*level, percent));
+            .find(|level| wishes.reached(*level, battery));
+        // Each comes once, and an earlier one doesn't come after a later one.
         let had = self.warning.map(|warning| warning.level);
-        // Each comes once, and the lower one doesn't come after the other.
-        let is_new = match (level, had) {
-            (None, _) | (Some(_), Some(BatteryLevel::NearlyEmpty)) => false,
-            (Some(level), had) => Some(level) != had,
-        };
-        if let Some(level) = level.filter(|_| is_new) {
+        if let Some(level) = level.filter(|level| had.is_none_or(|had| had < *level)) {
             let then = wishes.then(level);
+            // Once it is empty, UPower turns the computer off by itself, and nobody can say no.
+            let waits = then != PowerAction::Nothing && level != BatteryLevel::Empty;
             self.warning = Some(Warning {
                 level,
                 then,
-                due: (then != PowerAction::Nothing).then(|| now + self.to_answer),
+                due: waits.then(|| now + self.to_answer),
                 answered: false,
                 acted: false,
             });
@@ -423,9 +428,13 @@ impl Power {
         let wishes = self.wishes.as_ref()?;
         let limit = self.computer.as_ref()?.charge_limit?;
         let wanted = wishes.stop_charging_at_80 && !self.charging_fully;
-        if limit.on == wanted || self.limit_asked == Some(wanted) {
+        // A laptop remembers a limit that Windows or another Linux has set, and UPower only knows of its own. So it says that none is
+        // on while the battery stops at 60% for ever. Told that there is none, it takes away any.
+        let is_unsure = !wanted && !self.limit_cleared;
+        if limit.on == wanted && !is_unsure || self.limit_asked == Some(wanted) {
             return None;
         }
+        self.limit_cleared |= !wanted;
         self.limit_asked = Some(wanted);
         Some(wanted)
     }
@@ -453,10 +462,10 @@ impl Power {
     }
 }
 
-/// How full the battery is, while the computer runs from it.
-fn percent(computer: Option<&PowerState>) -> Option<u8> {
+/// The battery, while the computer runs from it.
+fn running_from(computer: Option<&PowerState>) -> Option<Battery> {
     let state = computer.filter(|state| state.available && !state.plugged_in)?;
-    Some(state.battery?.percent)
+    state.battery
 }
 
 /// Really, and not only as full as it may get.
@@ -479,18 +488,21 @@ pub fn seconds_until(due: Option<Instant>, now: Instant) -> Option<u32> {
 }
 
 impl setup::Power {
-    fn reached(&self, level: BatteryLevel, percent: u8) -> bool {
+    fn reached(&self, level: BatteryLevel, battery: Battery) -> bool {
         let at = match level {
             BatteryLevel::Low => self.low_battery,
             BatteryLevel::NearlyEmpty => self.nearly_empty,
+            // That is for UPower to say, and no wish changes it.
+            BatteryLevel::Empty => return battery.level == Level::Empty,
         };
-        matches!(at, Percent::At(at) if percent <= at)
+        matches!(at, Percent::At(at) if battery.percent <= at)
     }
 
     fn then(&self, level: BatteryLevel) -> PowerAction {
         match level {
             BatteryLevel::Low => self.when_low,
             BatteryLevel::NearlyEmpty => self.when_nearly_empty,
+            BatteryLevel::Empty => PowerAction::ShutDown,
         }
     }
 }
