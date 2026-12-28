@@ -21,9 +21,9 @@ The rest of this page says what the desktop and its apps do. The sketches show w
 
 ## How it should feel
 
-- **Everyday changes are immediate.** Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, at the bottom of the display, and typing goes on meanwhile. [Other keys with a picture](#keys-with-a-picture) answer in the same way.
+- **Everyday changes are immediate.** An app is there as soon as it is downloaded. Drag a second monitor to the left of your laptop and the layout changes at once. Night light, wallpaper and volume respond without a system rebuild. The keys for the volume and the brightness show their slider for a moment, at the bottom of the display, and typing goes on meanwhile. [Other keys with a picture](#keys-with-a-picture) answer in the same way.
 - **Scrolling follows the fingers.** What two fingers push on a touchpad goes on for a moment after they are lifted, slows down and stands. Whoever rests them before lifting them, clicks or puts them down again stops it at once. A wheel moves three lines with each notch, and nothing goes on after it.
-- **Slow changes say where they stand.** Installing an app needs a build. **Your changes** lists it as not active until you activate it.
+- **Slow changes say where they stand.** Turning on a service needs a build. **Your changes** lists it as not active until you activate it.
 - **Risky changes undo themselves.** If you don't confirm a new display layout in time, the previous one comes back.
 - **Nothing disappears by surprise.** Explorer shows what won't survive a restart, before the restart.
 - **Words are plain.** Apps are called **Doma Explorer**, **Control Panel** and **Software**. Nix vocabulary stays out of the interface.
@@ -172,6 +172,8 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Signs of third-party apps | Whatever the app has there |
 
 A right-click on the clock has **Adjust date and time**, which opens that page of [Control Panel](#control-panel).
+
+**Pointing at the first sign** also says what is under way, such as *Getting Blender ready* or *Building Steam*.
 
 **Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. What you missed is behind the bell. That there are changes to commit is said once, and then the number in the tray is enough.
 
@@ -353,7 +355,7 @@ Software offers everything in nixpkgs. Well-known apps come first, with a title 
 
 1. Find Blender and choose **Try**. It runs in a temporary session: it can open your files, but its own settings are thrown away when you close it. Your profile doesn't change.
 2. Choose **Install** to keep it. If you have several computers, Doma asks which ones should have it. All of them are ticked at first.
-3. Doma adds Blender to the profile and builds the change. It asks before activating it. With the [app layer](FAST_CHANGES.md#1-apps-get-a-layer-of-their-own), this step falls away: Blender will be there as soon as it is downloaded.
+3. Doma adds Blender to the profile and downloads it. The list says **Downloading**, and beside the app is a bar. Then Blender is in the Start menu and in Search. There is nothing to activate, and [no other app changes](ARCHITECTURE.md#which-version-an-app-has).
 
 ```text
 ┌────────────────────────────────────┐
@@ -368,7 +370,11 @@ Software offers everything in nixpkgs. Well-known apps come first, with a title 
 └────────────────────────────────────┘
 ```
 
-You can install an app on your laptop from your desktop. It arrives there once the laptop [gets the changes](#your-changes), so the laptop can be switched off in the meantime. **Remove** works the same way in reverse.
+You can install an app on your laptop from your desktop. It arrives there once the laptop [gets the changes](#your-changes), so the laptop can be switched off in the meantime. **Remove** works the same way in reverse, and also ends a download that isn't over yet.
+
+**A few apps need a part of the system,** such as Steam ([why](ARCHITECTURE.md#apps-that-need-a-part-of-the-system)). Software says so before the click: *It needs a part of the system. Doma builds a new version first, and you activate it.* Such an app waits in **Your changes** until you do.
+
+**If an app can't be had,** Software and **Your changes** say why, such as *The download broke off. Nothing has changed, and what has arrived is kept.* All other apps come and stay as if nothing had happened.
 
 ### Doma Update
 
@@ -423,7 +429,7 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. History is in the Start menu under **Programs**, **System apps**.
 
 1. Click a version. History shows what would change, and whether that works right away or needs a restart.
-2. Choose **Go to this version**, and the desktop changes while you watch. **Back** and **Forward** move one version at a time.
+2. Choose **Go to this version**, and the desktop changes while you watch. **Back** and **Forward** move one version at a time. If only settings and apps differ, that takes no longer than a moment, because the system stays the same.
 
 ```text
 ┌────────────────────────────────────────────────────────────────┐
@@ -451,7 +457,7 @@ Going back is a visit. Newer versions stay on the timeline, and Your changes say
 
 Changes you hadn't committed become a version of their own before you leave, so you can return to them too. If you change a setting during a visit, Doma asks whether to keep this version first.
 
-Earlier versions stay on the disk for 7 days, unless you change that in Control Panel, and the one before the current version always stays. Older ones remain on the timeline. Going there takes longer, because Doma has to download or build them again.
+Earlier versions stay on the disk for 7 days, with their apps, unless you change that in Control Panel. The one before the current version always stays. Older ones remain on the timeline. Going there takes longer, because Doma has to download or build them again.
 
 Some things stay as they are, whichever version you visit:
 
@@ -466,7 +472,7 @@ Some things stay as they are, whichever version you visit:
 The sign in the tray opens this window. It answers four questions, and keeps them apart because each has a different answer:
 
 - **What is new from my other computers?** Commits in your repository that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If two computers changed the same setting or file, Doma asks which one to keep.
-- **What isn't active yet?** Changes that still need a build, a sign-in or a restart. After an update, a part such as the unlock screen can be left over that only shows at the next start. It waits here with **Restart…**, and nothing else has to wait for it.
+- **What isn't active yet?** Changes that still need a build, a sign-in or a restart. An app that is being downloaded is here with a bar, and leaves the list by itself. After an update, a part such as the unlock screen can be left over that only shows at the next start. It waits here with **Restart…**, and nothing else has to wait for it.
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
 
@@ -714,7 +720,7 @@ Whoever likes another terminal better installs it and names its desktop file in 
 
 When the computer is turned on, a quiet picture shows for one second: the dialog of the unlock screen with the three houses at night, **Starting Doma**, and **Press Space for other versions.** Then Doma starts. The unlock screen has the same dialog at the same place and in the same size, so nothing jumps.
 
-`Space` opens the versions, below the houses. Each commit is one, with its system, its apps and its settings. It has its name from [History](#history), its day and its time. The third column says **Started last**, **New**, **Didn’t start yet** or **Didn’t start**. Changes that aren't committed yet have one entry of their own, at the top. The arrow keys choose, `Return` starts, and `Esc` goes on as if nobody had come. **Other systems** leads to the plain list of systemd-boot, and **Firmware settings** to those of the computer.
+`Space` opens the versions, below the houses. Each commit is one, with its system, its apps and its settings. It has its name from [History](#history), its day and its time. The third column says **Started last**, **New**, **Didn’t start yet** or **Didn’t start**. Changes that aren't committed have one line of their own, at the top: **Not committed yet**. Whoever chooses a version finds all of it after signing in. An earlier one is a visit, as in History. *Your files stay as they are.* stands below the list. [Some versions](ARCHITECTURE.md#from-the-menu-before-the-start) can't be started from here, only visited in History. The arrow keys choose, `Return` starts, and `Esc` goes on as if nobody had come. **Other systems** leads to the plain list of systemd-boot, and **Firmware settings** to those of the computer.
 
 If the last start went wrong, the menu opens by itself and says so: *“System update” didn’t start.* After ten seconds it goes on by itself with the version that systemd-boot would take, so nobody has to be there. A version that didn’t start stays in the list, and only starts if somebody chooses it.
 
@@ -743,7 +749,9 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Action | Doma shows first | If you do nothing |
 | --- | --- | --- |
 | Move a display | The new layout, with a countdown | The previous layout returns |
-| Install or remove an app | What will change, once it is built | It waits in Your changes |
+| Install an app | On which computers, if you have several. That it needs a build, for [the few that do](#software) | Nothing is installed |
+| Remove an app | Which shortcuts go with it, and that your files stay | It stays |
+| Activate a new version of the system | What will change, and whether it needs a restart | It waits in Your changes |
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
 | Restart | What is new, temporary and will be erased, but [nothing that apps make again](PROFILES.md#what-is-kept-without-an-entry). **Keep after restart** and **Don't warn again** are right there | Nothing restarts |
 | Try someone's desktop | How it differs from yours, and a reminder that trying it means trusting its author | Nothing starts |
@@ -766,13 +774,27 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Include in repository | Put the file into your repository. Your other computers get it, and it goes along when you share | Track, stage |
 | Encrypted, Encrypt contents | Only your own computers can read it, and it stays behind when you share | Vault, sealed |
 | Not active yet | In the profile but not in the running system | Dirty, pending switch |
-| Version | A commit and the system built from it | Revision, generation, derivation |
+| Version | A commit, with its system, its apps and its settings | Revision, generation, derivation |
+| Downloading, Getting Blender ready | An app is on its way, and comes by itself | Realising, substituting, app set |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Try | Use without keeping | Sandbox, dev shell |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | Only on this computer | Put the setting into this computer's own file | Host-specific, override |
 | Get changes | Fetch what your other computers pushed, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
+
+**These words came with the [app layer](ARCHITECTURE.md#the-app-layer), and the owner hasn't seen them yet.** Most of them were in Doma before, at another place:
+
+| Words | Where |
+| --- | --- |
+| *It needs a part of the system. Doma builds a new version first, and you activate it.* | Software, before **Install** |
+| *Downloading*, *Being removed* | Software and **Your changes**, at an app |
+| *Getting Blender ready*, *Taking Krita out*, *Getting your apps ready*, *Taking 2 apps out* | Beside the bar in Software, and at the first sign in the tray |
+| *Not committed yet* | The menu before the start |
+| *Your files stay as they are.* It was *Only the system changes. Your files stay as they are.* | The menu before the start |
+| *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
+| *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Use on This Machine** |
+| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps* or *to install and remove apps* | The confirmation prompt |
 
 ## A name for every control
 
