@@ -748,7 +748,7 @@ fn the_desktop_hears_which_tab_shows() {
             ToCompositor::Runs { pid, .. } => pid,
             _ => None,
         });
-        shows.last()
+        shows.collect::<Vec<_>>().pop()
     };
     let groups = desk.groups.lock().unwrap().clone();
     assert_eq!(shows(&mut desk), Some(groups[1]));

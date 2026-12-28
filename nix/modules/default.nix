@@ -24,6 +24,7 @@
     ./clipboard.nix
     ./clock.nix
     ./firefox.nix
+    ./first.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix

@@ -213,3 +213,73 @@ async fn z_after_signing_out_a_program_from_terminal_goes_on() {
         .unwrap();
     std::fs::write("/out/stays", shell.pid.to_string()).unwrap();
 }
+
+/// What of a process is in compressed memory, in KB.
+fn swapped(pid: u32) -> u64 {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let mut lines = status.lines();
+    let line = lines.find_map(|line| line.strip_prefix("VmSwap:")).unwrap();
+    line.trim_end_matches("kB").trim().parse().unwrap()
+}
+
+/// Something that holds so many MB and rests. Nothing of that can be compressed.
+fn rests(megabytes: u64) -> String {
+    let bytes = megabytes << 20;
+    format!("(head -c {bytes} /dev/urandom; sleep 1000) | tail -c {bytes}")
+}
+
+/// Of a program and all that it has started, the one that holds the most.
+async fn holder(pid: u32, megabytes: u64) -> u32 {
+    let mut reader = Reader::default();
+    let limit = Instant::now() + SOON;
+    loop {
+        let look = reader.look();
+        let mut all = look.below(pid as i32).into_iter();
+        if let Some(found) = all.find(|process| process.memory >= megabytes << 20) {
+            return found.pid as u32;
+        }
+        assert!(Instant::now() < limit, "nobody holds {megabytes} MB");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the small virtual machine"]
+async fn the_memory_of_the_desktop_stays_when_an_app_takes_all() {
+    let (bus, system) = (
+        Connection::session().await.unwrap(),
+        Connection::system().await.unwrap(),
+    );
+    let shared = Shared::connect(&bus, true, BTreeMap::new()).await.unwrap();
+    groups::desktop_goes_first(&system).await.unwrap();
+    let desktop = group_of(std::process::id()).unwrap();
+    let all = Reader::default().look().computer.memory;
+    let protected = groups::protected(all);
+    for group in [&*desktop, "/user.slice", "/user.slice/user-1000.slice"] {
+        // In whole pages.
+        let low: u64 = read(group, "memory.low").parse().unwrap();
+        assert!(protected - low < 4096, "{group}: {low} of {protected}");
+    }
+
+    // Two that rest: one is a part of the desktop, and the other one an app.
+    let megabytes = (protected >> 20) / 2;
+    let (part, app) = (start(&rests(megabytes)), start(&rests(megabytes)));
+    shared.separate("rests", app.pid).await;
+    let own = holder(part.pid, megabytes).await;
+    let other = holder(app.pid, megabytes).await;
+    // And an app that takes nearly all there is.
+    let much = (all >> 20) * 9 / 10;
+    let takes = start(&format!("sleep 1; {}", rests(much)));
+    shared.separate("takes", takes.pid).await;
+    let what = "the app that rests is moved away";
+    until(what, || swapped(other) > megabytes * 1024 / 2).await;
+    println!(
+        "of {megabytes} MB each: {} KB of the desktop are compressed, and {} KB of the app",
+        swapped(own),
+        swapped(other)
+    );
+    assert_eq!(swapped(own), 0);
+    for program in [part, app, takes] {
+        process::signal_group(program.pid, Signal::Kill);
+    }
+}

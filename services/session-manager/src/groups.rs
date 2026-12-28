@@ -21,6 +21,12 @@ use crate::surroundings::{PATIENCE, Shared, within};
 /// apps still have everything that it leaves.
 const DESKTOP: u64 = 1000;
 
+/// So much memory stays with the desktop, whoever else wants some. Not locked: as long as it isn't needed there, others have it. The
+/// whole of Doma takes 200 MB after signing in, and the rest is for the pictures of windows.
+const PROTECTED: u64 = 300 << 20;
+/// With up to 4 GB of memory, apps need it more. Then it is one part in so many of all, 160 MB at most.
+const PART: u64 = 25;
+
 /// What a tab of Terminal starts with. After that comes the number of its shell. No app: it has no name for portals and for the
 /// watcher, which takes nothing that runs in there for stuck.
 pub const TAB: &str = "doma-tab-";
@@ -45,7 +51,7 @@ fn own_group() -> Option<String> {
     doma_processes::group(Path::new("/proc"), std::process::id() as i32)
 }
 
-/// Lets the group of this session go before everybody else's. It lasts until the session is gone, and stays with a session manager
+/// Lets the group of this session go before everybody else's, and keeps memory for it. It lasts until the session is gone, and stays with a session manager
 /// that takes over.
 pub async fn desktop_goes_first(system_bus: &Connection) -> Result<()> {
     let group = own_group().context("The kernel doesn't say in which group this is.")?;
@@ -56,9 +62,25 @@ pub async fn desktop_goes_first(system_bus: &Connection) -> Result<()> {
         "{group} isn't the group of a session."
     );
     let systemd = SystemProxy::new(system_bus).await?;
-    let weight = [("CPUWeight", Variant::from(DESKTOP))];
-    within(PATIENCE, systemd.set_unit_properties(scope, true, &weight)).await?;
+    let all = rustix::system::sysinfo();
+    let memory = protected(all.totalram as u64 * u64::from(all.mem_unit));
+    let memory = ("MemoryLow", Variant::from(memory));
+    let own = [("CPUWeight", Variant::from(DESKTOP)), memory.clone()];
+    within(PATIENCE, systemd.set_unit_properties(scope, true, &own)).await?;
+    // A group has no more than what those around it have: `user.slice`, and that of this person in it.
+    for around in group.split('/').filter(|name| name.ends_with(".slice")) {
+        let set = systemd.set_unit_properties(around, true, std::slice::from_ref(&memory));
+        within(PATIENCE, set).await?;
+    }
     Ok(())
+}
+
+/// How much of `all` memory is kept for the desktop.
+pub fn protected(all: u64) -> u64 {
+    match all > 4 << 30 {
+        true => PROTECTED,
+        false => all / PART,
+    }
 }
 
 /// Gives each of these programs a group of its own. They are shells in tabs of Terminal.
@@ -225,4 +247,17 @@ pub fn stay_for(groups: &[PathBuf]) -> Result<()> {
         news.next()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_computer_keeps_less_for_the_desktop() {
+        let mb = |bytes: u64| bytes >> 20;
+        // What the kernel says of 20 GB, 8 GB, 4 GB and 2 GB, of which it keeps some for itself.
+        let of = [19_800, 7_700, 3_800, 1_900].map(|all| mb(protected(all << 20)));
+        assert_eq!(of, [300, 300, 152, 76]);
+    }
 }
