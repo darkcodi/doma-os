@@ -1,0 +1,135 @@
+# docs/DESIGN.md, "The print window": without a printer, and with printing turned off, the pages become a file.
+schema = 1
+title = "A text from Notepad becomes a PDF, with printing turned off"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p ~/Documents; printf 'bread\\n6 eggs\\n' > ~/Documents/shopping.txt; exec doma-notepad ~/Documents/shopping.txt"]
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Alt+P"
+
+[[step]]
+do = "wait"
+target = { window = "print", id = "print.pages.all" }
+until = { name = "All, 1 page" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "print", id = "print.go" }
+until = { name = "Save…" }
+
+# Then nothing happens any more.
+[[step]]
+do = "settle"
+quiet-ms = 2000
+timeout-ms = 30000
+
+[[step]]
+do = "stats"
+for-ms = 5000
+program = "print"
+frames = 0
+wakeups = 0
+
+[[step]]
+do = "click"
+target = { window = "print", id = "print.go" }
+
+[[step]]
+do = "wait"
+target = { window = "portal", id = "chooser.name" }
+until = { focused = true, value = "shopping.pdf" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "for the shop"
+
+[[step]]
+do = "click"
+target = { window = "portal", id = "chooser.accept" }
+
+[[step]]
+do = "wait"
+target = { window = "print", id = "print.go" }
+until = { gone = true }
+timeout-ms = 20000
+
+# The dialog began where the owner's documents are. Whatever the name says, it ends in .pdf.
+[[step]]
+do = "file"
+path = "~/Documents/for the shop.pdf"
+exists = true
+timeout-ms = 20000
+
+# The same name once more, without its ending. Then the dialog asks before that file is gone.
+[[step]]
+do = "press"
+keys = "Alt+P"
+
+[[step]]
+do = "wait"
+target = { window = "print", id = "print.pages.all" }
+until = { name = "All, 1 page" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "print", id = "print.go" }
+
+[[step]]
+do = "wait"
+target = { window = "portal", id = "chooser.name" }
+until = { focused = true, value = "shopping.pdf" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "for the shop"
+
+[[step]]
+do = "click"
+target = { window = "portal", id = "chooser.accept" }
+
+[[step]]
+do = "wait"
+target = { window = "portal", id = "chooser.name" }
+until = { focused = true, value = "for the shop.pdf" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "portal", id = "chooser.accept" }
+
+[[step]]
+do = "wait"
+target = { id = "chooser.question.yes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "chooser.question.yes" }
+
+[[expect]]
+do = "wait"
+target = { window = "print", id = "print.go" }
+until = { gone = true }
+timeout-ms = 20000

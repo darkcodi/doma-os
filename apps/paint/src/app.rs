@@ -85,6 +85,9 @@ pub enum Msg {
     /// The name of a window for the one that asks for a file.
     Asks(String, Wanted, Option<Next>, String),
     Chosen(String, Wanted, Option<Next>, Result<Chosen, String>),
+    /// The same for the print window.
+    Prints(String, String),
+    Printed(String, Result<(), String>),
     /// With the number of what was written.
     Written(String, u64, PathBuf, Option<Next>, Result<(), String>),
     Puff(String, u64),
@@ -239,6 +242,13 @@ impl Paint {
         self.choose(at, Wanted::Save(name, form), then, cx);
     }
 
+    /// Shows the print window. It belongs to this one.
+    fn print(&mut self, at: usize, cx: &mut Cx<Msg>) {
+        self.sheets[at].busy = Some("Print the picture.");
+        let key = self.sheets[at].key.clone();
+        cx.window_handle(key.clone(), move |handle| Msg::Prints(key, handle));
+    }
+
     fn write(&mut self, at: usize, path: PathBuf, then: Option<Next>, cx: &mut Cx<Msg>) {
         let tools = &self.tools;
         let sheet = &mut self.sheets[at];
@@ -349,6 +359,7 @@ impl Paint {
                 sheet.finish(tools);
                 self.save_as(at, None, cx);
             }
+            "paint.print" => self.print(at, cx),
             "paint.undo" => sheet.undo(tools),
             "paint.redo" => sheet.redo(tools),
             "paint.copy" => self.copy(at, cx),
@@ -763,6 +774,25 @@ impl App for Paint {
                     (Err(why), _) => {
                         self.sheets[at].dialog = problem("No file can be chosen now".into(), why);
                     }
+                }
+            }
+            Msg::Prints(key, handle) => {
+                let Some(at) = self.at(&key) else { return };
+                let tools = &self.tools;
+                let sheet = &mut self.sheets[at];
+                sheet.finish(tools);
+                let title = sheet.file.as_deref().map_or("Untitled".into(), called);
+                let (image, outside) = (sheet.whole(tools), self.outside.clone());
+                cx.work(move || Msg::Printed(key, outside.print(title, image.all(), handle)));
+            }
+            Msg::Printed(key, done) => {
+                let Some(at) = self.at(&key) else { return };
+                self.sheets[at].busy = None;
+                if let Err(why) = done {
+                    tracing::warn!("{why}");
+                    let why = "Your picture is still here. Try it again.".into();
+                    let what = "The print window didn’t open".into();
+                    self.sheets[at].dialog = problem(what, why);
                 }
             }
             Msg::Written(key, id, path, then, done) => {

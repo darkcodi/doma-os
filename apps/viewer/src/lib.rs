@@ -23,5 +23,6 @@ pub fn places(home: &std::path::Path) -> outside::Places {
         data: home.join("data"),
         looks: home.join("explorer.json"),
         apps: doma_explorer::outside::apps::Apps::new(Vec::new(), vec![home.join("data")]),
+        print: std::sync::Arc::new(|_| Ok(())),
     }
 }

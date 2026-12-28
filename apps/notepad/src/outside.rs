@@ -12,6 +12,7 @@ use std::{
     },
 };
 
+use doma_printing::window;
 use serde_json::{Value, json};
 use tokio::{io::AsyncWriteExt, process::Command, sync::Mutex};
 use zbus::OwnedFd;
@@ -56,6 +57,10 @@ pub trait Outside: Send + Sync + 'static {
     fn remember(&self, file: &Path);
     /// Where drafts are kept.
     fn drafts(&self) -> PathBuf;
+    /// Shows the print window with this text, and waits until it is gone. The error is for the log.
+    fn print(&self, ask: &window::Ask, text: &[Arc<str>]) -> Result<(), String> {
+        window::show(ask, text.iter().map(|part| part.as_bytes()))
+    }
 }
 
 /// The real one.

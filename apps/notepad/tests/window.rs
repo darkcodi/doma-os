@@ -10,6 +10,7 @@ use std::{
 };
 
 use doma_notepad::{APP, Answer, Ask, Notepad, Outside, TEXT, format::Format};
+use doma_printing::window;
 use doma_toolkit::*;
 use serde_json::{Value as Json, json};
 
@@ -22,6 +23,9 @@ struct World {
     asked: Mutex<Vec<Ask>>,
     held: Mutex<Option<String>>,
     recent: Mutex<Vec<PathBuf>>,
+    /// What went to the print window, and whether it opens.
+    printed: Mutex<Vec<(window::Ask, String)>>,
+    is_broken: std::sync::atomic::AtomicBool,
 }
 
 impl Outside for World {
@@ -46,6 +50,15 @@ impl Outside for World {
 
     fn drafts(&self) -> PathBuf {
         self.folder.join("drafts")
+    }
+
+    fn print(&self, ask: &window::Ask, text: &[Arc<str>]) -> Result<(), String> {
+        let all = (ask.clone(), text.concat());
+        self.printed.lock().unwrap().push(all);
+        match self.is_broken.load(std::sync::atomic::Ordering::Relaxed) {
+            true => Err("no program".into()),
+            false => Ok(()),
+        }
     }
 }
 
@@ -330,6 +343,45 @@ fn a_file_that_somebody_else_changes_is_never_overwritten_unseen() {
     app.press("Alt+S");
     app.wait();
     assert_eq!(fs::read(&file).unwrap(), b"soap!");
+}
+
+#[test]
+fn a_text_goes_to_the_print_window_with_what_is_selected() {
+    let desk = Desk::new();
+    let file = desk.file("list.txt", "bread\r\neggs\r\n");
+    let mut app = desk.start(&[&file]);
+    app.press("Alt+P");
+    app.wait();
+    for _ in 0..5 {
+        app.press("Shift+Right");
+    }
+    app.click("notepad.menu.file");
+    app.click("notepad.print");
+    app.wait();
+    let printed = std::mem::take(&mut *desk.world.printed.lock().unwrap());
+    let whole = window::Content::Text {
+        bytes: 11,
+        selected: None,
+        even: false,
+    };
+    assert_eq!(
+        (&printed[0].0.what, printed[0].1.as_str()),
+        (&whole, "bread\neggs\n")
+    );
+    assert_eq!(
+        (printed[0].0.app.as_str(), printed[0].0.title.as_str()),
+        ("notepad", "list.txt")
+    );
+    let window::Content::Text { selected, .. } = &printed[1].0.what else {
+        panic!("no text")
+    };
+    assert_eq!(*selected, Some(0..5));
+    // It doesn’t open, and the text says so instead of nothing.
+    let broken = &desk.world.is_broken;
+    broken.store(true, std::sync::atomic::Ordering::Relaxed);
+    app.press("Ctrl+P");
+    app.wait();
+    assert_eq!(app.windows().len(), 2);
 }
 
 #[test]

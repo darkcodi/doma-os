@@ -69,6 +69,8 @@ pub struct Viewer {
     seen: Rc<Cell<bool>>,
     has_properties: bool,
     notice: Option<String>,
+    /// The print window is open.
+    pub(crate) is_printing: bool,
     /// The other apps that open such a file, and the file that they were looked up for.
     pub(crate) others: Vec<Opener>,
     looked_up: Option<PathBuf>,
@@ -85,6 +87,9 @@ pub enum Msg {
     Trashed(PathBuf, Result<(), String>),
     Turned(PathBuf, Result<(), String>),
     Copied(Carried),
+    /// This file goes to the print window, turned so often. The window has a name that it knows.
+    Prints(PathBuf, u8, String),
+    Printed(Result<(), String>),
     /// The other apps for a file.
     Others(PathBuf, Vec<Opener>),
     /// Something outside of the viewer. It says something only if it didn't work.
@@ -127,6 +132,7 @@ impl Viewer {
             seen: Rc::default(),
             has_properties: false,
             notice: None,
+            is_printing: false,
         };
         let files: Vec<PathBuf> = start.args.iter().map(PathBuf::from).collect();
         let files = if files.is_empty() {
@@ -386,6 +392,14 @@ impl Viewer {
                 self.set_mode(mode, cx);
             }
             ("copy", _, Some(file)) => cx.work(move || Msg::Copied(outside::copied(&file))),
+            ("print", Some(_), Some(file)) if self.is_current() && !self.is_printing => {
+                self.is_printing = true;
+                if self.mode != Mode::Window {
+                    self.set_mode(Mode::Window, cx);
+                }
+                let turns = self.turns(&file);
+                cx.window_handle(MAIN, move |handle| Msg::Prints(file, turns, handle));
+            }
             ("delete", _, Some(file)) => {
                 let places = self.places.clone();
                 cx.work(move || {
@@ -465,6 +479,7 @@ impl Viewer {
             (Key::Char('r'), true) if press.mods.ctrl => "turn-right",
             (Key::Char('c'), true) if press.mods.ctrl => "copy",
             (Key::Char('s'), true) if press.mods.ctrl => "save-turn",
+            (Key::Char('p'), true) if press.mods.ctrl => "print",
             _ => return false,
         };
         self.command(command, cx);
@@ -638,6 +653,17 @@ impl App for Viewer {
                 self.notice = Some(why);
             }
             Msg::Copied(carried) => cx.copy_as(carried),
+            Msg::Prints(file, turns, handle) => {
+                let print = self.places.print.clone();
+                cx.work(move || Msg::Printed(print(outside::to_print(&file, turns, handle))));
+            }
+            Msg::Printed(done) => {
+                self.is_printing = false;
+                if let Err(why) = done {
+                    tracing::warn!("{why}");
+                    self.notice = Some("The print window didn't open. Try it again.".into());
+                }
+            }
             Msg::Others(file, others) => {
                 if self.looked_up == Some(file) {
                     self.others = others;

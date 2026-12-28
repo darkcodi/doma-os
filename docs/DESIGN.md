@@ -673,7 +673,20 @@ The folder of Windows 2000: **Add Printer** first, then an icon for each printer
 
 **The sign in the tray** is there only while something is printed or waits, with a yellow mark if the printer needs somebody. Its menu cancels the document, pauses the printer and opens the folder. **A balloon says what is wrong in plain words,** once for each thing: *Canon TS5300 has no paper. “Boarding pass” waits for it, and goes on by itself.* It goes away when that is over, and a click on it shows what waits.
 
-Not every printer says which page it is on, how many a document has, or how much toner is left. Then those words are missing. Notepad, Paint and Picture Viewer can't print yet, and scanning isn't part of Doma.
+Not every printer says which page it is on, how many a document has, or how much toner is left. Then those words are missing. Scanning isn't part of Doma.
+
+### The print window
+
+Notepad (`Alt+P`), Paint (`Ctrl+P`) and Picture Viewer (`Ctrl+P`, a button in the row and the right-click menu) open the same window with **Print…**. At the left are the printer, the pages, the paper and the margins, and at the right is the page as it comes out. Every change shows there at once, so there is no **Page Setup**.
+
+- **Only what fits shows.** **On both sides** is there if the printer can do it, and **Without colors** only for a printer with colors. A text has pages to choose from: all, what is selected, or only some, such as *2* or *1-3, 5*. A picture has a size: as large as the page allows, or its own at 96 pixels to an inch, if that fits. One that is wider than high turns the page by itself.
+- **PDF file is always in the list of printers,** also without a printer and with printing turned off. The button says **Save…** then and opens the dialog for files, which asks before it replaces one. Letters in the file are outlines of Doma's own font and can be searched and copied.
+- **Margins** are 2 cm, 1 cm, 3 cm or none, and never less than what the printer can reach. The name of the file at the top and the number of the page at the bottom can be left out.
+- **It remembers** paper, margins, both sides and the two lines, for each app. Pages, copies and the direction start fresh each time. The printer is always the default one, so that nothing comes out in the wrong room.
+- **After Print the window is gone,** and the sign in the tray shows the rest. If something goes wrong before that, a small window says what.
+- **A long text holds nothing up.** The window opens with the first page and counts beside that. Until it is done, it says **All** without a number.
+
+Picture Viewer prints a picture in its full size, up to 48 million pixels, and turned as it shows. Of one that moves, that is the first picture. Firefox and other third-party apps have print windows of their own.
 
 ### Event Viewer
 
@@ -782,7 +795,7 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**: a gre
 
 ### Notepad
 
-The Notepad of Windows 2000, for a shopping list, a letter that nobody has to print, or `doma.toml`. It is in the Start menu under **Programs**, **System apps**, Search finds it as *text editor*, too, and it opens every file with plain text unless you have chosen another app for them.
+The Notepad of Windows 2000, for a shopping list, a letter, or `doma.toml`. It is in the Start menu under **Programs**, **System apps**, Search finds it as *text editor*, too, and it opens every file with plain text unless you have chosen another app for them.
 
 - **One window for each file.** No tabs, no line numbers, no colors for code. Whoever writes programs installs an editor for that. Opening a file that is open already shows its window.
 - **A file stays as it is.** Its encoding, its line ends, its rights, its owner and the links to it stay. The status bar says which line you are in, how lines end and what the encoding is. Old encodings are guessed, and **View > Read again as** corrects a wrong guess. **Save as** has both to choose from.
@@ -792,7 +805,7 @@ The Notepad of Windows 2000, for a shopping list, a letter that nobody has to pr
 - **Large files work.** A letter takes no longer in 100 MB than in a note. Above 256 MB or 20 million lines, Notepad says that it can't open the file. A line with more than 8,000 letters goes on in the next row, as in Windows 2000, even if long lines aren't wrapped.
 - **Few things to choose,** and all of them are in the menu **View**: whether long lines are wrapped, letters of one width, their size, and the status bar.
 
-The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. Doma has no printing yet, so Notepad doesn't offer it.
+The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. **Print…** opens [the print window](#the-print-window).
 
 ### Paint
 
@@ -833,7 +846,7 @@ Paint of Windows 2000, in the Start menu under **Programs**, **System apps**. It
 - **What was copied stays on the clipboard** after the window is closed, until something else is copied.
 - **It remembers** the tools with their sizes, and the colors. A double-click on one of the 28 changes it.
 
-Left out on purpose: layers, filters, slanting, printing, and setting a wallpaper, which Control Panel does. Text has the two weights of Doma's own font. Picture Viewer stays the app that a double-click on a picture opens. Paint is under **Open with**.
+**Print…** opens [the print window](#the-print-window). Left out on purpose: layers, filters, slanting, and setting a wallpaper, which Control Panel does. Text has the two weights of Doma's own font. Picture Viewer stays the app that a double-click on a picture opens. Paint is under **Open with**.
 
 ### Picture Viewer
 
@@ -844,9 +857,9 @@ A double-click on a picture in Explorer opens it here. It is the Picture and Fax
 - **Slide show** covers the display and goes on every five seconds, and the display stays on meanwhile. `F11` is the same without going on by itself. `Esc` leads back.
 - **A turn is for looking,** and it is remembered until the viewer closes. **Save turned** in the right-click menu writes it into the file, for JPEG photos. It only changes the note that says how the camera was held, so the photo loses nothing.
 - **Delete** moves the picture to the Trash and shows the next one.
-- **The right-click menu** also has **Copy**, **Open with**, **Set as wallpaper**, **Open its folder** and **Properties**.
+- **The right-click menu** also has **Print…**, which opens [the print window](#the-print-window) and is a button, too, **Copy**, **Open with**, **Set as wallpaper**, **Open its folder** and **Properties**.
 
-It shows JPEG, PNG, GIF and WebP, also those that move, BMP, TIFF, ICO, SVG, AVIF, HEIC and JPEG XL. Of the others, such as the raw files of cameras, it says that Doma can't show this kind of picture yet. Printing isn't there, because Doma itself has nothing that prints. PDFs and films open in other apps.
+It shows JPEG, PNG, GIF and WebP, also those that move, BMP, TIFF, ICO, SVG, AVIF, HEIC and JPEG XL. Of the others, such as the raw files of cameras, it says that Doma can't show this kind of picture yet. PDFs and films open in other apps.
 
 ### Terminal
 

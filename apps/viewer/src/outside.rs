@@ -1,8 +1,10 @@
 //! What others do for the viewer: Explorer shows a file and puts it into the Trash, and the profile keeps the wallpaper.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use doma_explorer::{disk::trash, home::Home, model::Opener, outside::apps::Apps};
+use doma_printing::window;
 use doma_profile::Change;
 use doma_toolkit::Carried;
 use serde_json::json;
@@ -11,7 +13,7 @@ use serde_json::json;
 const LARGEST_COPY: u64 = 32 << 20;
 
 /// The home folder and the places in it, as a test can have them, too.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Places {
     pub home: PathBuf,
     /// `~/.local/share`, or what `XDG_DATA_HOME` says.
@@ -20,6 +22,8 @@ pub struct Places {
     pub looks: PathBuf,
     /// What is installed.
     pub apps: Apps,
+    /// Shows the print window, and waits until it is gone.
+    pub print: Arc<dyn Fn(window::Ask) -> Result<(), String> + Send + Sync>,
 }
 
 impl Places {
@@ -32,6 +36,7 @@ impl Places {
                 .unwrap_or_else(|| home.join(".local/share")),
             looks: crate::folder::explorers_state(&home),
             apps: Apps::from_environment(&home),
+            print: Arc::new(|ask| window::show(&ask, [])),
             home,
         }
     }
@@ -45,6 +50,17 @@ pub fn to_trash(places: &Places, file: &Path) -> Result<(), String> {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         format!("“{name}” can't be moved to the Trash: {why}.")
     })
+}
+
+/// The file for the print window, which has it read once more, in its full size.
+pub fn to_print(file: &Path, turns: u8, handle: String) -> window::Ask {
+    let title = file.file_name().unwrap_or_default();
+    window::Ask {
+        app: "viewer".into(),
+        window: handle,
+        title: title.to_string_lossy().into_owned(),
+        what: window::Content::file(file, turns),
+    }
 }
 
 /// The file, and what is in it for programs that take pictures. Nothing is made anew for that.

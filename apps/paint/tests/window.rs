@@ -22,6 +22,8 @@ const RED: Pixel = [255, 0, 0, 255];
 const BLACK: Pixel = [0, 0, 0, 255];
 const WHITE: Pixel = [255; 4];
 
+type Printed = (String, (i32, i32), Pixel);
+
 /// Somebody who always chooses the same file, and remembers what was asked.
 #[derive(Default)]
 struct Hand {
@@ -29,6 +31,8 @@ struct Hand {
     asked: Mutex<Vec<(Wanted, String)>>,
     /// Why the computer shouldn't shut down.
     holds: Mutex<Vec<String>>,
+    /// What went to the print window: its name, its size, and its first pixel.
+    printed: Mutex<Vec<Printed>>,
     folder: PathBuf,
 }
 
@@ -45,6 +49,15 @@ impl Outside for Hand {
 
     fn drafts(&self) -> PathBuf {
         self.folder.join("drafts")
+    }
+
+    fn print(&self, title: String, picture: Flat, _: String) -> Result<(), String> {
+        let size = (picture.width, picture.height);
+        self.printed
+            .lock()
+            .unwrap()
+            .push((title, size, picture.pixels[0]));
+        Ok(())
     }
 }
 
@@ -753,4 +766,21 @@ fn a_file_that_is_dropped_opens_beside_what_is_there() {
         .map(|window| window.title.clone())
         .collect();
     assert_eq!(titles, ["Untitled - Paint", "a b.png - Paint"]);
+}
+
+#[test]
+fn the_whole_picture_goes_to_the_print_window() {
+    let mut desk = Desk::with_screen(320, 200);
+    desk.app.press("Ctrl+P");
+    desk.app.wait();
+    desk.app.click("paint.menu.file");
+    desk.app.click("paint.print");
+    desk.app.wait();
+    let printed = desk.hand.printed.lock().unwrap();
+    let one = (
+        "Screen 2026-12-27 10.41.07.png".to_owned(),
+        (320, 200),
+        screen(320, 200).pixels[0],
+    );
+    assert_eq!(*printed, [one.clone(), one]);
 }

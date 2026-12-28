@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use doma_printing::window;
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +45,9 @@ pub enum Msg {
     Show(u64),
     Saved(u64, Box<Written>, Result<Stamp, Refused>),
     Picked(u64, Ask, Result<Answer, String>),
+    /// The window has a name that the print window knows.
+    Prints(u64, String),
+    Printed(u64, Result<(), String>),
     /// Time to write a draft.
     Keep(u64),
     Kept(u64, u64, Duration),
@@ -122,7 +126,7 @@ pub(crate) struct Doc {
     /// The file belongs to somebody else, or nobody may write it.
     pub guarded: bool,
     pub saving: bool,
-    /// A dialog for files is open.
+    /// A dialog for files or the print window is open.
     picking: bool,
     /// Closes once it is saved.
     closes: bool,
@@ -611,6 +615,48 @@ impl Notepad {
         }
     }
 
+    // --- Printing ----------------------------------------------------------------------------------------------------
+
+    /// Asks for a name of the window first, so that the print window can belong to it.
+    fn print(&mut self, number: u64, cx: &mut Context) {
+        let Some(doc) = self.at(number) else { return };
+        if doc.picking || doc.stage != Stage::Ready || doc.is_no_text() {
+            return;
+        }
+        doc.picking = true;
+        cx.window_handle(doc.key(), move |handle| Msg::Prints(number, handle));
+    }
+
+    fn prints(&mut self, number: u64, window: String, cx: &mut Context) {
+        let even = self.settings.even;
+        let Some(doc) = self.at(number) else { return };
+        let parts = doc.paper.parts();
+        let ask = window::Ask {
+            app: APP.id.into(),
+            window,
+            title: doc.name(),
+            what: window::Content::Text {
+                bytes: parts.iter().map(|part| part.len() as u64).sum(),
+                selected: Some(doc.paper.selected()).filter(|range| !range.is_empty()),
+                even,
+            },
+        };
+        let outside = self.outside.clone();
+        cx.work(move || Msg::Printed(number, outside.print(&ask, &parts)));
+    }
+
+    fn printed(&mut self, number: u64, done: Result<(), String>) {
+        let Some(doc) = self.at(number) else { return };
+        doc.picking = false;
+        if let Err(error) = done {
+            tracing::warn!("{error}");
+            doc.asking = Some(Asking::Trouble(
+                "The print window didn’t open.".into(),
+                "Your text is still here. Try it again.".into(),
+            ));
+        }
+    }
+
     // --- Closing ----------------------------------------------------------------------------------------------------
 
     fn close(&mut self, number: u64, cx: &mut Context) {
@@ -783,6 +829,7 @@ impl Notepad {
             }
             "save" => self.save(number, false, cx),
             "save-as" => self.pick_place(number, cx),
+            "print" => self.print(number, cx),
             "close" => self.close(number, cx),
             "undo" => doc.paper.undo(),
             "redo" => doc.paper.redo(),
@@ -899,6 +946,7 @@ impl Notepad {
             (Some('s'), true) => "save-as",
             (Some('f'), _) => "find",
             (Some('h'), _) => "replace",
+            (Some('p'), _) => "print",
             (Some('g'), _) => "go-to",
             (Some('w'), _) => "close",
             _ => return,
@@ -972,6 +1020,8 @@ impl Notepad {
             }
             Msg::Saved(number, written, done) => self.saved(number, *written, done, cx),
             Msg::Picked(number, ask, answer) => self.picked(number, ask, answer, cx),
+            Msg::Prints(number, window) => self.prints(number, window, cx),
+            Msg::Printed(number, done) => self.printed(number, done),
             Msg::Keep(number) => self.keep(number, cx),
             Msg::Kept(number, state, took) => self.kept(number, state, took, cx),
             Msg::Recent(files) => self.recent = files,

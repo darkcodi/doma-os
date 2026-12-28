@@ -1,0 +1,59 @@
+# docs/DESIGN.md, "The print window": it takes the default printer, and after Print the window is gone and the rest is in the
+# folder Printers.
+schema = 1
+title = "A picture from Picture Viewer goes to the printer"
+fixture = "pictures"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake cups quiet"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake cups-wish well canon; do :; done"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "exec doma-viewer ~/Pictures/'1 sea.svg'"]
+
+[[step]]
+do = "wait"
+target = { window = "viewer", id = "viewer.picture" }
+until = { value = "320x200 100% 1/3" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "viewer", id = "viewer.print" }
+
+[[step]]
+do = "wait"
+target = { window = "print", id = "print.state" }
+until = { name = "Ready. In the network, Study" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "print", id = "print.place" }
+until = { name = "The picture is 27.7 × 17.3 cm on paper" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "print", id = "print.go" }
+
+[[step]]
+do = "wait"
+target = { window = "print", id = "print.go" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["printers", "doma:printers/queue/HP_LaserJet_Pro_M404"]
+
+[[step]]
+do = "wait"
+target = { id = "queue.count" }
+until = { name = "1 document" }
+timeout-ms = 20000

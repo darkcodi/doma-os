@@ -35,6 +35,7 @@ const SMALLER: Command = ("viewer.zoom-out", "Zoom out", "zoom-out", "-");
 const LEFT: Command = ("viewer.turn-left", "Turn left", "turn-left", "Ctrl+L");
 const RIGHT: Command = ("viewer.turn-right", "Turn right", "turn-right", "Ctrl+R");
 const DELETE: Command = ("viewer.delete", "Move to Trash", "delete", "Delete");
+const PRINT: Command = ("viewer.print", "Print…", "print", "Ctrl+P");
 const COPY: Command = ("viewer.copy", "Copy", "copy", "Ctrl+C");
 const FULL: Command = ("viewer.full-screen", "Full screen", "full-screen", "F11");
 const SAVE_TURN: Command = ("viewer.save-turn", "Save turned", "save", "Ctrl+S");
@@ -90,6 +91,7 @@ pub fn menu(app: &Viewer) -> Vec<MenuItem> {
         item(WALLPAPER).enabled(is_there),
         item(FOLDER).enabled(!app.row.is_empty()),
         MenuItem::line(),
+        item(PRINT).enabled(is_there && !app.is_printing),
         item(COPY).enabled(!app.row.is_empty()),
         item(DELETE).enabled(!app.row.is_empty()),
         MenuItem::line(),
@@ -167,6 +169,7 @@ pub fn main(app: &Viewer, cx: &ViewCx) -> View {
         button(RIGHT).enabled(is_there),
         tool_line(),
         button(DELETE).enabled(!app.row.is_empty()),
+        button(PRINT).enabled(is_there && !app.is_printing),
         button(COPY).enabled(!app.row.is_empty()),
     ];
     let sizes = &cx.look().size.viewer;

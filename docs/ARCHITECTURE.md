@@ -228,6 +228,8 @@ CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/c
 
 A printer in the network that needs no driver is found over Avahi, which runs while printing is on. One on USB speaks the same language with `ipp-usb`, which udev starts when it is plugged in. CUPS leaves out what its own computer announces, so **Add Printer** asks Avahi for that one itself (`crates/printing/src/here.rs`). CUPS asks each new printer what it can do and makes what it needs from the answer.
 
+Notepad, Paint and Picture Viewer print with one program, `doma-print`. An app starts it, writes what it wants as one line of JSON to its standard input, and then the text or the pixels, so nothing of it is ever in a file. It makes a PDF (`crates/pages`) and hands that to CUPS in one request, with title, copies, sides, colors and paper. Each letter is in the PDF once, as an outline with the text that it stands for.
+
 With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 
 ## Where a setting can be
@@ -525,7 +527,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, printers, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
+apps/           one crate each: explorer, taskbar, changes, settings, software, updates, history, search, about, devices, events, printers, print, calculator, minesweeper, solitaire, notepad, paint, terminal, viewer, greeter, lock, welcome
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
 crates/
@@ -535,6 +537,7 @@ crates/
   platform/     adapters for networking, Bluetooth, sound, sessions, Tailscale and Nix
   switches/     the kernel's switches for radios
   printing/     what Doma asks CUPS, in IPP over its socket
+  pages/        a text or a picture on pages, drawn and as a PDF
   screens/      virtual screens, control tree and replays
   tunes/        the sounds, worked out from numbers while Doma is built
 design/         the approved design, as a picture that clicks
