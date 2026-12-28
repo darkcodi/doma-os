@@ -120,11 +120,11 @@ A setting that declares no scope can't be exported.
 | Setting | Scope | Storage | Activation |
 | --- | --- | --- | --- |
 | Keyboard shortcuts, night light, wallpaper, folders in the Start menu, which app opens a file, when the picture comes and the password is needed, the screen saver | `system` | `profile` | `live` |
-| When the displays switch off and the computer sleeps, lid, power button, speed and battery | `host` | `profile` | `live` |
+| When the displays switch off and the computer sleeps, lid, power button, power mode and battery | `host` | `profile` | `live` |
 | Speed of the mouse, everything about the touchpad and the TrackPoint | `host` | `profile` | `live` |
 | Whether one click opens files | `system` | `profile` | `live` |
 | Left-handed, acceleration, direction of the wheel, speed of a double-click, size of the pointer, `Ctrl` twice | `private` | `profile` | `live` |
-| Which photos the screen saver shows, power schemes of your own | `private` | `profile` | `live` |
+| Which photos the screen saver shows | `private` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
@@ -319,12 +319,12 @@ trash = "none"
 
 ## Power
 
-What the lid and the keys do, how fast the computer is, and what happens when the battery runs out:
+What the lid and the keys do, the power mode, and what happens when the battery runs out:
 
 ```toml
 [power]                     # While the computer is plugged in, and for what is the same anyway
 lid = "sleep"               # Or "lock", "shut-down", "nothing"
-speed = "as-needed"         # Or "save-power", "full"
+mode = "balanced"           # Or "power-saver", "performance"
 power-button = "ask"        # Or "sleep", "lock", "shut-down", "nothing"
 moon-key = "sleep"          # The same
 low-battery = 10            # Percent, up to 50, or "never". A balloon says so
@@ -335,34 +335,19 @@ stop-charging-at-80 = false # Batteries that are rarely full last for more years
 
 [power-on-battery]          # While it isn't plugged in
 lid = "sleep"
-speed = "save-power"
+mode = "power-saver"
 darker = true               # The display is a little darker than you have set it
 ```
 
-These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, `doma profile set` needs `--here` or `--only`, and they are never shared. What a computer doesn't have, such as a lid, a battery or a full speed, is ignored there. **As long as there is a single computer,** its settings are in `doma.toml` like everything else. So they are what a second computer begins with, until you change them there.
+These are the values that count if the profile says nothing. **All of them belong to one computer,** because a desktop has no lid. With several computers, each has its own in `hosts/<name>/doma.toml`, `doma profile set` needs `--here` or `--only`, and they are never shared. What a computer doesn't have, such as a lid, a battery or the mode Performance, is ignored there. **As long as there is a single computer,** its settings are in `doma.toml` like everything else. So they are what a second computer begins with, until you change them there.
 
 - **`lid = "nothing"` leaves the computer on in a bag,** where it gets hot. Its display is off then. With another display plugged in, a closed lid only switches the laptop's own one off. If that other display goes while the lid is closed, the lid does what you have chosen, and also if you unplug the computer and have chosen something else for its battery. If a program from outside Doma sets `"nothing"`, [Doma asks you first](SECURITY.md#sensitive-settings).
 - **The two warnings come once each,** and again only after the computer was plugged in. If it sleeps because of its battery and wakes up without being plugged in, it asks once more and sleeps a minute later.
-- **How fast it is** is up to power-profiles-daemon. A computer without anything of the kind has no choice there, and Control Panel shows none.
+- **`mode`** is up to power-profiles-daemon. `power-saver` is slower, `balanced` is fast when there is something to do, and `performance` is as fast as the computer can be. If a computer doesn't have the one that you have chosen, it runs as `balanced`. One without anything of the kind has no choice, and Control Panel says so. A mode that you choose in the taskbar counts only for now and isn't written here.
 - **`stop-charging-at-80`** counts for all batteries of the computer. It uses the limits that UPower has for the computer, usually from 75% to 80%. With `false`, a limit that Windows or another Linux has left in the laptop is taken away. **Charge fully** ends once the battery is full, or when you unplug the computer the next time.
 - **`darker`** makes the display darker by about a third when you unplug the computer, and as bright as before when you plug it in. If you have set the brightness yourself meanwhile, yours stays.
 - **At 2%, the computer turns itself off,** whatever you have chosen. The system below Doma does that, and a message says so a few seconds before. So a warning at 1% or 2% never comes.
 - **`lock` always asks for the password,** also if it is turned off otherwise.
-
-### Power schemes
-
-A scheme is a name for six values: when the displays switch off, when the computer sleeps, and how fast it is, each plugged in and on battery. Doma has *Laptop*, which are the first values, *Desk*, *Presentation* and *Battery saver*. Yours are in the profile, for all your computers, and are never shared:
-
-```toml
-[power-schemes]
-"My train" = { plugged-in = { displays-off = 15, sleep = "never", speed = "as-needed" }, on-battery = { displays-off = 2, sleep = 10, speed = "save-power" } }
-```
-
-**A scheme is never in force itself.** Choosing one writes its values to `away`, `away-on-battery`, `power` and `power-on-battery`, and those count. Power Options shows the name of the scheme whose values they are. So the name and what really happens can't contradict each other. One of yours with the name of a scheme that Doma has takes its place, and deleting it brings the first one back.
-
-**What you change below a scheme counts for this computer only,** as the times themselves do. With several computers, the scheme then has values of its own in `hosts/<name>/doma.toml`, and on the others it stays as it was. **Save as…** is for all of them.
-
-([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys, and the values of the other three schemes)
 
 ## Mouse, touchpad and TrackPoint
 
@@ -507,7 +492,7 @@ Included files aren't part of a snapshot. They travel next to it, because they d
 
 - **One writer.** The GUI and the `doma profile` command go through the same service.
 - **Small edits.** A click changes only the lines it has to. Comments, order and spacing stay. Lists are written one entry per line, so a new app is one added line.
-- **No lines for nothing.** Whoever tries a power scheme or a screen saver and goes back to the first one has nothing to commit: in `away`, `power`, `screen-saver` and the sections for the battery, Doma writes no line for what counts anyway. A line that you wrote yourself stays, and so does one with a comment.
+- **No lines for nothing.** Whoever tries a power mode or a screen saver and goes back to the first one has nothing to commit: in `away`, `power`, `screen-saver` and the sections for the battery, Doma writes no line for what counts anyway. A line that you wrote yourself stays, and so does one with a comment.
 - **Whole files.** An edit replaces the file in one step, so a crash never leaves half a profile.
 - **Your edits count.** If the file changed since Doma read it, Doma reads it again before writing.
 

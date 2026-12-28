@@ -169,7 +169,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
 | Volume | A small panel with the slider, the loudspeakers and the microphones to choose from, and the ways to **Volume Control…** and **Sounds and Multimedia…**. Nothing listens to the microphone there, and without one there is nothing about it. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
-| Battery | A panel with what is left and for how long, each battery by itself, **Save power now**, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
+| Battery | A panel with what is left and for how long, each battery by itself, the three [power modes](#power-options) with a mark at the one in force, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
 | Cup of coffee | A menu for [Stay awake](#stay-awake): for how long, and **Allow sleep**. It is there on every computer, grey while that is off, and says until when |
 | Bell | Notifications that you missed |
 | Two letters, white on navy blue | A menu with the [keyboard layouts](#the-keyboard), and a choice counts at once. It is the first sign, and only there with more than one layout |
@@ -384,15 +384,16 @@ A speed is written when the knob is let go, everything else at once. While the w
 
 #### Power Options
 
-The window of Windows 2000 with four tabs: **Power Schemes**, **Alarms**, **Power Meter** and **Advanced**. There is no hibernation, and no word about it. A computer without a battery has no Alarms and no Power Meter, and one without a lid says nothing about lids.
+The window of Windows 2000 with four tabs: **Power Mode**, **Alarms**, **Power Meter** and **Advanced**. There is no hibernation, and no word about it. A computer without a battery has no Alarms and no Power Meter, and one without a lid says nothing about lids.
 
-- **Power Schemes** has the times for the displays and for sleeping and the speed, plugged in and on battery. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A scheme is [a name for these values](PROFILES.md#power-schemes), and what you change belongs to the scheme that shows, on this computer. **Save as…** keeps them under a name for all your computers, and **Delete** takes away one of yours. On a computer without a battery, *Laptop* is called *Normal*, and *Battery saver* is called *Power saver*. If the values belong to no scheme, the list says **None of these**. Where the computer has only one speed, there is nothing about it.
+- **Power Mode** has two groups, each with a column for *Plugged in* and one for *On battery*. **Power mode** is **Power saver**, **Balanced** or **Performance**, with a few words about each. At first it is Balanced while the computer is plugged in, and Power saver on battery. **When nobody uses this computer** has the times for the displays and for sleeping. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A mode has no times of its own. One that this computer doesn't have can't be chosen, and a line says so.
+- **For now, the mode is also in the panel of the battery** in the tray. Whoever chooses one there gets it whether the computer is plugged in or not, until they sign out or choose the one that Power Options has for that moment. The profile stays as it is, and Power Options says in a line that another mode counts.
 - **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything and counts the seconds, and a minute later the computer sleeps. **Sleep now** and **Stay on** are its answers, and closing it is **Stay on**. It goes away by itself when the computer is plugged in. **Alarm action…** says in sentences what an alarm shows and does, and there it can also shut the computer down or do nothing. An alarm that does something always asks first. Neither can be set below 3%.
 - **At 2% there is nothing to choose any more.** The system turns the computer off a few seconds later. The message then only says so, and to plug it in, also if somebody has chosen **Stay on** or turned the alarms off.
 - **On a locked screen, nothing of this shows.** The message waits behind it, and what is typed for the password doesn't reach it. The computer sleeps all the same.
 - **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**. Beside that, **Charge fully once** makes an exception, for a journey. A computer that can't stop earlier says so in a line, and one that stops at another number shows that.
 - **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery. The lid has one choice for both. If somebody has set two with the command, the list shows both.
-- **Search** finds it also by *battery*, *lid*, *sleep*, *hibernate*, *charge limit*, *screen timeout*, *brightness* and other words that people use for what is in there.
+- **Search** finds it also by *battery*, *lid*, *sleep*, *hibernate*, *power plan*, *performance*, *charge limit*, *screen timeout*, *brightness* and other words that people use for what is in there.
 
 #### Stay awake
 
@@ -403,7 +404,7 @@ For a talk, a film or a long download: no screen saver, no password, no dark dis
 - **Even with the lid closed** is only there on a computer with a lid. As long as it has a tick, a closed lid does what **Do nothing** does in [Power Options](#power-options), whatever is chosen there: the display goes off, the computer goes on, and **nothing locks**. Alone, it turns Stay awake on until somebody turns it off. Another time keeps the tick. The end takes it away, and it isn't remembered. **If the lid is closed when it ends, the lid does what the profile says at once,** so usually the computer goes to sleep and locks: it may be in a bag.
 - **The panel of the battery** has one line, **Stay awake** with a tick, which turns it on until somebody turns it off, and off again. How long is up to the cup.
 - **What somebody does counts as always:** `Super+L`, **Lock**, the lid without that tick, the key with the moon, and an empty battery. Behind a lock screen that somebody asked for, the displays go off after their time, and only the computer doesn't sleep.
-- **Power Schemes** has the same tick, and one line that the times above don't count now, and until when.
+- **Power Mode** in Power Options has the same tick, and one line that the times above don't count now, and until when.
 - **Search** finds it by *stay awake*, *presentation*, *caffeine* and *don't sleep*.
 
 #### Sounds and Multimedia
