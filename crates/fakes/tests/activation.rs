@@ -115,10 +115,16 @@ async fn versions_come_and_go() {
     assert_eq!(error(proxy.go_to(9, "now").await).0, "NotFound");
     assert_eq!(error(proxy.switch("0-0", "now").await).0, "NotFound");
     assert_eq!(error(proxy.switch(&first.id, "later").await).0, "Refused");
+    assert_eq!(error(proxy.switch_again(9, "now").await).0, "NotFound");
+    assert_eq!(error(proxy.switch_again(3, "later").await).0, "Refused");
 
     // 3 runs and 2 was before it. 1 is what the computer was started with.
     assert_eq!(proxy.tidy(0).await.unwrap(), 0);
-    proxy.switch(&first.id, "now").await.unwrap();
+    // The system of version 2 once more, and nobody has to prepare it.
+    proxy.switch_again(2, "now").await.unwrap();
+    let four = &screen.generations().await[0];
+    assert_eq!((four.number, four.current), (4, true));
+    assert_eq!(four.system, first.system);
     proxy.switch(&second.id, "now").await.unwrap();
     assert_eq!(proxy.tidy(7).await.unwrap(), 0);
     assert_eq!(proxy.tidy(0).await.unwrap(), 2);

@@ -8,9 +8,6 @@ use common::{
 };
 use doma_bus::types::{Incoming, Job, JobState, Pending, PendingState, Reach, Status, Version};
 use doma_profile::{Activation as Takes, Change, Computers, Profile};
-use doma_profile_service::builds::{self, Keys};
-use doma_profile_service::places::Places;
-use doma_profile_service::service::Loaded;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -768,18 +765,11 @@ async fn versions_with_the_same_system_share_it() {
         .unwrap();
     session.activate().await;
     session.commit("Printing").await;
-    let systems = |session: &Session| {
-        let generations = session.helper.generations.lock().unwrap().clone();
-        let systems: Vec<String> = generations.into_iter().map(|one| one.system).collect();
-        systems
-    };
-    let [_, with_steam] = &systems(&session)[..] else {
-        panic!()
-    };
+    let calls = session.helper.calls().len();
     let end = session.visit(&krita).await;
     assert_eq!(end.state, JobState::Done, "{end:?}");
     // Nobody has built one for Krita. It is the one from before.
-    assert_eq!(&systems(&session)[0], with_steam);
+    assert_eq!(session.helper.calls()[calls..], ["switch again 1 now"]);
     assert_eq!(session.computer.apps(), ["firefox", "krita"]);
 }
 
@@ -875,25 +865,6 @@ async fn a_visit_that_cant_begin_leaves_the_one_from_before() {
     assert_eq!(fs::read_to_string(&origin).unwrap(), before);
 }
 
-/// Where the service would note the system of the present profile.
-fn keys(computer: &Computer) -> Keys {
-    let places = Places {
-        home: computer.home(""),
-        profile: computer.home(".config/doma"),
-        state: computer.home(".local/state/doma"),
-        system: computer.outside("system"),
-        about: computer.outside("system.json"),
-        greeter: computer.outside("greeter"),
-        programs: computer.outside("build/bin"),
-        apps: computer.outside("apps/amber"),
-        profiles: computer.outside("profiles"),
-        firmware: computer.outside("efivars"),
-    };
-    let loaded = Loaded::read(&places).unwrap().unwrap();
-    let machine = builds::machine(&places, &loaded);
-    builds::keys(&places, &places.profile, &loaded.setup, &machine).unwrap()
-}
-
 /// Doma 0.2.1 notes a system by all of its apps. It has built the first one that leaves them out.
 #[tokio::test]
 async fn a_system_that_an_older_doma_has_built_is_found_with_other_apps() {
@@ -902,13 +873,7 @@ async fn a_system_that_an_older_doma_has_built_is_found_with_other_apps() {
     session.activate().await;
     session.commit("Two").await;
     session.computer.stop().await;
-    let path = ".local/state/doma/systems.json";
-    let keys = keys(&session.computer);
-    let mut systems: Value = serde_json::from_str(&session.computer.read(path)).unwrap();
-    let noted = systems.as_object_mut().unwrap();
-    let ready = noted.remove(&keys.apart).unwrap();
-    noted.insert(keys.inside, ready);
-    session.computer.write(path, systems.to_string());
+    session.computer.notes_it_like_an_older_one();
     session.computer.start().await;
     session.listener = session.computer.listen().await;
 
@@ -925,11 +890,7 @@ async fn a_system_that_an_older_doma_has_built_is_found_with_other_apps() {
     );
     let calls = session.helper.calls().len();
     session.visit(&krita).await;
-    let calls = session.helper.calls().split_off(calls);
-    assert_eq!(calls, ["prepare", "switch now"]);
-    let generations = session.helper.generations.lock().unwrap();
-    let systems: Vec<&str> = generations.iter().map(|one| &*one.system).collect();
-    assert_eq!(systems[0], systems[2]);
+    assert_eq!(session.helper.calls()[calls..], ["switch again 1 now"]);
 }
 
 // While other work goes on.

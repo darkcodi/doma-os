@@ -376,6 +376,9 @@ pub trait Activation {
     fn generations(&self) -> zbus::Result<String>;
     /// Switches to a generation that is still on the disk.
     fn go_to(&self, generation: u64, when: &str) -> zbus::Result<()>;
+    /// The same as `switch` for the system of a generation that is still on the disk, so nothing has to be prepared. Like any other
+    /// system that `switch` leads to, it gets a new number. An older helper doesn't know this.
+    fn switch_again(&self, generation: u64, when: &str) -> zbus::Result<()>;
     /// What versions are called in History, by their number, for the menu before the start. The others keep their names. An
     /// older helper doesn't know this.
     fn name_versions(&self, names: &[(u64, &str)]) -> zbus::Result<()>;

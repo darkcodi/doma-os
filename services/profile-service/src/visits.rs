@@ -12,6 +12,7 @@ use crate::caller::Caller;
 use crate::changes::gather;
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
+use crate::notes::Notes;
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use crate::sets::{self, Set};
@@ -76,7 +77,7 @@ pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
             }
         };
         if let Some(leads) = leads {
-            version.reach = present.reach(&service.places, &leads);
+            version.reach = present.reach(&service.places, &version.id, &leads);
         }
     }
     if !left.is_empty() {
@@ -84,10 +85,10 @@ pub fn versions(service: &Arc<Service>, limit: u32) -> Result<Vec<Version>> {
         std::thread::spawn(move || {
             let mut found = left
                 .iter()
-                .filter_map(|id| find_out(&service, id, &present.keys));
+                .filter_map(|id| Some((id, find_out(&service, id, &present.keys)?)));
             // Whoever shows the timeline then asks for it again. Looks through all of them in any case.
-            let news = found.by_ref().fold(false, |news, leads| {
-                news | (present.reach(&service.places, &leads) != Reach::Build)
+            let news = found.by_ref().fold(false, |news, (id, leads)| {
+                news | (present.reach(&service.places, id, &leads) != Reach::Build)
             });
             if news {
                 service.tell(News::Status);
@@ -130,6 +131,7 @@ struct Present {
     /// The running system is the one that the present profile leads to.
     is_active: bool,
     systems: Systems,
+    notes: Notes,
 }
 
 impl Present {
@@ -138,19 +140,41 @@ impl Present {
             keys: present_keys(service, loaded)?,
             is_active: builds::not_active(&service.places, loaded)?.is_empty(),
             systems: builds::systems(&service.places),
+            notes: Notes::read(&service.places),
         })
     }
 
-    /// How far away something is, if both its system and its apps are there.
-    fn reach(&self, places: &Places, leads: &Leads) -> Reach {
+    /// The system that is ready for a version, if it isn't the running one.
+    fn ready(&self, places: &Places, version: &str, leads: &Leads) -> Option<builds::Ready> {
+        let built = leads.keys.find(&self.systems).map(|(_, ready)| ready);
+        // Most of them are the same, and then there is nothing to read.
+        let is_right = |system: &&PathBuf| {
+            built.is_none_or(|built| built.system != **system)
+                && builds::is_made_for(places, system, &leads.keys)
+        };
+        match self
+            .notes
+            .of(version)
+            .map(|note| &note.system)
+            .filter(is_right)
+        {
+            Some(system) => Some(builds::Ready::from_before(system.clone(), None)),
+            None => built.cloned(),
+        }
+    }
+
+    /// How far away a version is, if both its system and its apps are there.
+    fn reach(&self, places: &Places, version: &str, leads: &Leads) -> Reach {
         // The running one may have been built elsewhere, as by the installer.
         let (system, reach) = if self.is_active && self.keys.is_same(&leads.keys, places) {
-            (&places.system, Reach::RightAway)
-        } else if let Some((_, ready)) = leads.keys.find(&self.systems) {
-            (&ready.system, reach(places, ready))
+            (places.system.clone(), Reach::RightAway)
+        } else if let Some(ready) = self.ready(places, version, leads) {
+            let reach = reach(places, &ready);
+            (ready.system, reach)
         } else {
             return Reach::Build;
         };
+        let system = &system;
         // One without a maker has its apps in it.
         let has_apps = sets::maker(system).is_none_or(|maker| {
             sets::known(places, &maker, &leads.apps).is_some()
@@ -208,11 +232,12 @@ pub fn compare(service: &Service, version: &str) -> Result<Visit> {
     {
         let present = Present::of(service, &loaded)?;
         let leads = laid.leads();
-        visit.version.reach = present.reach(&service.places, &leads);
+        let (places, id) = (&service.places, visit.version.id.clone());
+        visit.version.reach = present.reach(places, &id, &leads);
         if visit.version.reach == Reach::Restart
-            && let Some((_, ready)) = leads.keys.find(&present.systems)
+            && let Some(ready) = present.ready(places, &id, &leads)
         {
-            let reasons = builds::why_restart(&service.places, ready).unwrap_or_default();
+            let reasons = builds::why_restart(places, &ready).unwrap_or_default();
             visit.restart = Some(needs_restart_because(&reasons, Differs::Different));
         }
     }
@@ -485,10 +510,13 @@ pub(crate) async fn go(
         };
         let ready = match same {
             true => None,
-            false => Some(make_ready(service, job, &laid).await?),
+            false => Some(match from_before(service, version, &laid).await? {
+                Some((prepared, generation)) => (prepared, Some(generation)),
+                None => (make_ready(service, job, &laid).await?, None),
+            }),
         };
         let system = match &ready {
-            Some(prepared) => PathBuf::from(&prepared.system),
+            Some((prepared, _)) => PathBuf::from(&prepared.system),
             None => service.places.system.clone(),
         };
         let apps = &laid.loaded.setup.software.apps;
@@ -504,7 +532,7 @@ pub(crate) async fn go(
             job.can_be_cancelled();
             continue;
         };
-        let Some(prepared) = ready else {
+        let Some((prepared, again)) = ready else {
             if let Some(running) = running {
                 builds::stay_with(service, running).await?;
             }
@@ -528,6 +556,7 @@ pub(crate) async fn go(
         job.say("Switching to this version", None);
         let next = Next {
             prepared: &prepared,
+            again,
             running,
             set: set.as_ref(),
             with_apps: Some(laid.loaded.setup.software.apps.clone()),
@@ -541,6 +570,49 @@ pub(crate) async fn go(
         "keeps-changing",
         "Your profile keeps changing, so Doma can't go to another version. Try again when nothing writes to it.",
     ))
+}
+
+/// Looks for the system that the menu before the start would start for this version, so that both ways lead to the same one. `None` if
+/// it is gone, doesn't have what is of today, or if the helper is that of an older Doma.
+async fn from_before(
+    service: &Arc<Service>,
+    version: &str,
+    laid: &Arc<LaidOut>,
+) -> Result<Option<(Prepared, Generation)>> {
+    let (id, laid) = (version.to_owned(), Arc::clone(laid));
+    let find = service.apart(move |service| {
+        let places = &service.places;
+        let notes = Notes::read(places);
+        let system = notes.of(&id).map(|note| note.system.clone());
+        let system = system.filter(|system| builds::is_made_for(places, system, &laid.keys));
+        Ok(system.map(|system| (needs_restart(places, &system), system)))
+    });
+    let (Some((needs_restart, system)), Some(bus)) =
+        (find.await?, service.helper(doma_bus::ACTIVATION).await?)
+    else {
+        return Ok(None);
+    };
+    let helper = ActivationProxy::new(&bus).await?;
+    let list: Vec<Generation> = serde_json::from_str(&helper.generations().await?)?;
+    let is_it = |one: &Generation| Path::new(&one.system) == system;
+    let Some(generation) = list.into_iter().find(is_it) else {
+        return Ok(None);
+    };
+    // Nothing starts "never". Whoever knows the method refuses that, and does nothing.
+    let asked = helper.switch_again(generation.number, "never").await;
+    if !matches!(asked, Err(zbus::Error::MethodError(name, ..)) if name == "os.doma.Error.Refused")
+    {
+        return Ok(None);
+    }
+    let prepared = Prepared {
+        id: String::new(),
+        snapshot: generation.snapshot.clone().unwrap_or_default(),
+        system: generation.system.clone(),
+        needs_restart,
+        restarts: Vec::new(),
+        reasons: Vec::new(),
+    };
+    Ok(Some((prepared, generation)))
 }
 
 /// Makes the system of a version ready: the one that was built for it earlier, or else a new one.

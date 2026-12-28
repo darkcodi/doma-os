@@ -413,6 +413,12 @@ Either way it is a visit. Newer versions stay, **Your changes** says which one y
 
 Going to a version takes four steps ([proposed](DECISIONS.md#filled-in-by-these-docs)). Before the first one, Doma makes the system and the apps of that version ready, and downloads or builds what isn't on the disk any more. Until then, nothing has changed.
 
+The system is the one that the [note](#from-the-menu-before-the-start) of that version names, also if it came with the installation or an older Doma has built it. So the first visit needs no build and no network for it. Doma makes another one ready if that one is gone, or if something has changed since that doesn't travel in time, such as a Wi-Fi password, the language or the keyboard.
+
+The profile service only tells the activation helper the number of a version of the system (`SwitchAgain`). The helper looks for its system itself, and then does everything as with one that was just built: a new number, new tries, and the way back if anything fails. NixOS puts only the newest 20 numbers into the boot menu, so with its old number, a version could be missing there. A helper of version 0.2.3 or older doesn't know this, and then the visit builds.
+
+An installation can have passwords in its system, too: with the recovery key, the installer builds in those of your repository. Each system says which ones it has, by the hashes of their encrypted files (`doma/passwords.json`). Up to version 0.2.3, a system doesn't say that. If a version names a password, and its system doesn't say that it has the one of today, History builds another one. A choice in the menu before the start stays with the one that is there.
+
 1. Save uncommitted changes as a version of their own. It stays on this computer.
 2. Put the profile of the chosen version on disk, as far as it concerns this computer. Commits, your own files, hardware settings, secrets, the lists of kept folders and included files don't change.
 3. Apply the settings that need no build.

@@ -141,7 +141,7 @@ impl Builds {
 pub struct Ready {
     /// The snapshot it was built from.
     pub snapshot: String,
-    /// What the helper calls it.
+    /// What the helper calls it. Empty if nobody has built it here.
     pub prepared: String,
     /// Its place in the Nix store.
     pub system: PathBuf,
@@ -161,6 +161,20 @@ pub struct Ready {
 }
 
 impl Ready {
+    /// One that is on the disk already, although nothing is noted about it, such as that of the installation.
+    pub fn from_before(system: PathBuf, snapshot: Option<String>) -> Ready {
+        Ready {
+            snapshot: snapshot.unwrap_or_default(),
+            prepared: String::new(),
+            system,
+            needs_restart: true,
+            reasons: Vec::new(),
+            waits_since: None,
+            with_apps: None,
+            made: timestamp(),
+        }
+    }
+
     fn of(prepared: &Prepared) -> Ready {
         Ready {
             snapshot: prepared.snapshot.clone(),
@@ -197,6 +211,10 @@ pub type Systems = BTreeMap<String, Ready>;
 /// Before the number of a generation, for a system that nobody knows the profile of.
 const BY_NUMBER: &str = "generation-";
 
+/// Before the key of a profile, for a system that wasn't built for it here, and that came together with it after a visit or a Return.
+/// After a Return, only the settings were compared, and not the files, such as passwords. So it is ready only while it waits.
+const BY_SETTINGS: &str = "settings-";
+
 fn systems_path(places: &Places) -> PathBuf {
     places.state.join("systems.json")
 }
@@ -225,6 +243,11 @@ fn remember(places: &Places, how: impl FnOnce(&mut Systems)) -> Result<()> {
 
 fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
+}
+
+/// The hash of a file, if it is there.
+fn hash_of(path: &Path) -> Option<String> {
+    Some(hash(&std::fs::read(path).ok()?))
 }
 
 /// The computer that a system is for.
@@ -276,6 +299,16 @@ impl Keys {
         find(&self.apart).or_else(|| find(&self.inside))
     }
 
+    /// The same, or the one that starts next and came together with this profile.
+    fn find_next<'a>(&'a self, systems: &'a Systems) -> Option<&'a Ready> {
+        let came_along = systems.iter().find(|(key, ready)| {
+            let key = key.strip_prefix(BY_SETTINGS);
+            ready.waits() && key == Some(self.of_system(&ready.system))
+        });
+        let ready = came_along.map(|(_, ready)| ready);
+        ready.or_else(|| Some(self.find(systems)?.1))
+    }
+
     /// Whether both lead to the same system, as far as that can be said before it is built: like the running one, it either has
     /// its apps in it or not.
     pub fn is_same(&self, other: &Keys, places: &Places) -> bool {
@@ -288,14 +321,35 @@ impl Keys {
 
 /// The [`Keys`] of a profile. `folder` holds it, or another version of it.
 pub fn keys(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> Result<Keys> {
+    let file = |format: Format, name: &str| match format {
+        _ if format.names_file(name) => hash_of(&folder.join(name)),
+        Format::Secret => password(places, &machine.computer, name),
+        _ => None,
+    };
+    let lock = hash_of(&folder.join("flake.lock"));
+    keys_with(places, setup, machine, lock, &file)
+}
+
+/// The hash of an encrypted password. Passwords never travel in time, so it is always that of today.
+fn password(places: &Places, computer: &str, name: &str) -> Option<String> {
+    let own = format!("hosts/{computer}/secrets/{name}.age");
+    let paths = [own, format!("secrets/{name}.age")];
+    paths
+        .iter()
+        .find_map(|path| hash_of(&places.profile.join(path)))
+}
+
+/// `file` has the hash of a file that a setting names, such as a certificate or a password.
+fn keys_with(
+    places: &Places,
+    setup: &Setup,
+    machine: &Machine,
+    lock: Option<String>,
+    file: &dyn Fn(Format, &str) -> Option<String>,
+) -> Result<Keys> {
     let all = serde_json::to_value(setup)?;
     let mut parts = BTreeMap::new();
     let mut files = BTreeMap::new();
-    let read = Read {
-        folder,
-        profile: &places.profile,
-        computer: &machine.computer,
-    };
     for entry in &Schema::current().profile {
         if entry.activation < Activation::Rebuild {
             continue;
@@ -305,7 +359,7 @@ pub fn keys(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) ->
             .split('.')
             .try_fold(&all, |value, name| value.get(name));
         if let Some(value) = value {
-            files_in(&entry.value, value, &read, &mut files);
+            files_in(&entry.value, value, file, &mut files);
             parts.insert(entry.key.clone(), value.clone());
         }
     }
@@ -313,7 +367,7 @@ pub fn keys(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) ->
     let whole = json!({
         "setup": {},
         "files": files,
-        "lock": std::fs::read(folder.join("flake.lock")).ok().map(|lock| hash(&lock)),
+        "lock": lock,
         "local-build": others::local_build(places),
         "machine": machine,
     });
@@ -335,46 +389,79 @@ pub fn keys(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) ->
     })
 }
 
+/// Whether a system that a version was noted with is still the one that it leads to: it says itself that it was made from these
+/// settings, for this computer and with the files and passwords of today. In doubt it isn't, and nothing but a build helps.
+pub fn is_made_for(places: &Places, system: &Path, keys: &Keys) -> bool {
+    let is_it = |its: &Keys| its.of_system(system) == keys.of_system(system);
+    made_from(places, system).is_some_and(|its| its.iter().any(is_it))
+}
+
+/// The [`Keys`] of a system, by what it says about itself. There are two, because the first profile begins with the lock file that
+/// the system of the installation brings, and that isn't the one in its snapshot.
+fn made_from(places: &Places, system: &Path) -> Option<[Keys; 2]> {
+    let doma = system.join("doma");
+    let says = |name: &str| std::fs::read(doma.join(name)).ok();
+    let setup: Setup = serde_json::from_slice(&says("setup.json")?).ok()?;
+    let machine = Machine::from_json(&says("hardware.json")?).ok()?;
+    let snapshot: Value = serde_json::from_slice(&says("snapshot.json")?).ok()?;
+    // Up to version 0.2.3, a system doesn't say which passwords it has.
+    let passwords = says("passwords.json");
+    let passwords = passwords
+        .map(|text| serde_json::from_slice::<BTreeMap<String, String>>(&text))
+        .transpose()
+        .ok()?;
+    // Nobody knows what was in the folder then.
+    if snapshot["build"]["from"] == "folder" || others::local_build(places).is_some() {
+        return None;
+    }
+    // Also one that no setting names.
+    let is_of_today = |(name, its): (&String, &String)| {
+        password(places, &machine.computer, name).as_ref() == Some(its)
+    };
+    if !passwords.iter().flatten().all(is_of_today) {
+        return None;
+    }
+    let frozen = |name: &str| Some(snapshot["files"][name]["sha256"].as_str()?.to_owned());
+    let file = |format: Format, name: &str| match (format, &passwords) {
+        _ if format.names_file(name) => frozen(name),
+        (Format::Secret, Some(passwords)) => passwords.get(name).cloned(),
+        (Format::Secret, None) => Some("unknown".into()),
+        _ => None,
+    };
+    let with = |lock| keys_with(places, &setup, &machine, lock, &file).ok();
+    Some([
+        with(frozen("flake.lock"))?,
+        with(hash_of(&doma.join("flake.lock")))?,
+    ])
+}
+
 /// The files that a setting names, such as certificates and passwords, by the hash of their content.
-fn files_in(kind: &Kind, value: &Value, read: &Read, found: &mut BTreeMap<String, String>) {
+fn files_in(
+    kind: &Kind,
+    value: &Value,
+    file: &dyn Fn(Format, &str) -> Option<String>,
+    found: &mut BTreeMap<String, String>,
+) {
     match (kind, value) {
         (Kind::Text { format }, Value::String(name)) => {
-            let bytes = match format {
-                _ if format.names_file(name) => std::fs::read(read.folder.join(name)).ok(),
-                // Passwords never travel in time, so they are those of today.
-                Format::Secret => {
-                    let own = format!("hosts/{}/secrets/{name}.age", read.computer);
-                    let places = [own, format!("secrets/{name}.age")];
-                    let mut there = places.iter().map(|path| read.profile.join(path));
-                    there.find_map(|path| std::fs::read(path).ok())
-                }
-                _ => return,
-            };
-            if let Some(bytes) = bytes {
-                found.insert(name.clone(), hash(&bytes));
+            if let Some(hash) = file(*format, name) {
+                found.insert(name.clone(), hash);
             }
         }
         (Kind::List { of, .. }, Value::Array(items)) => {
             items
                 .iter()
-                .for_each(|item| files_in(of, item, read, found));
+                .for_each(|item| files_in(of, item, file, found));
         }
         (Kind::Table { fields, .. }, Value::Object(table)) => {
             for field in fields {
                 if let Some(value) = table.get(&field.key) {
-                    files_in(&field.value, value, read, found);
+                    files_in(&field.value, value, file, found);
                 }
             }
         }
         _ => {}
     }
-}
-
-/// Where [`files_in`] looks.
-struct Read<'a> {
-    folder: &'a Path,
-    profile: &'a Path,
-    computer: &'a str,
 }
 
 /// What the running system was made from.
@@ -561,7 +648,9 @@ pub fn has_other_files(places: &Places, keys: &Keys) -> bool {
     let its = systems
         .iter()
         .filter(|(key, ready)| ready.system == running && !key.starts_with(BY_NUMBER));
-    let its: Vec<&String> = its.map(|(key, _)| key).collect();
+    let its: Vec<&str> = its
+        .map(|(key, _)| key.strip_prefix(BY_SETTINGS).unwrap_or(key))
+        .collect();
     !its.is_empty() && its.iter().all(|key| *key != keys.of_system(&running))
 }
 
@@ -591,7 +680,7 @@ fn of_the_system(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
         return Ok(Vec::new());
     }
     let keys = present_keys(service, loaded)?;
-    let ready = keys.find(&systems(places)).map(|(_, ready)| ready.clone());
+    let ready = keys.find_next(&systems(places)).cloned();
     let now = service.builds.now();
     let is_it = |its: &Keys| its.is_same(&keys, places);
     let failed = now.failed.clone().filter(|failed| is_it(&failed.keys));
@@ -808,7 +897,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
         return Ok(going.job);
     }
     let systems = systems(&service.places);
-    let ready = keys.find(&systems).map(|(_, ready)| ready);
+    let ready = keys.find_next(&systems);
     if let Some(ready) = ready.filter(|ready| ready.system.exists()) {
         // Such as after an update, which was built before it got into the profile.
         let result = json!({"snapshot": ready.snapshot});
@@ -1099,6 +1188,8 @@ impl Switched {
 /// What a switch leads to.
 pub struct Next<'a> {
     pub prepared: &'a Prepared,
+    /// The generation that has this system already. Then nobody has prepared it.
+    pub again: Option<Generation>,
     /// What runs then.
     pub running: Running,
     /// The set of apps that goes with it. `None`: the one that is there.
@@ -1112,6 +1203,7 @@ pub struct Next<'a> {
 pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> {
     let Next {
         prepared,
+        again,
         running,
         set,
         with_apps,
@@ -1128,7 +1220,10 @@ pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> 
     };
     // An app that is on its way has to wait, or it would be made for the system from before.
     let turn = apps::turn(service).await;
-    helper.switch(&prepared.id, when).await?;
+    match &again {
+        Some(again) => helper.switch_again(again.number, when).await?,
+        None => helper.switch(&prepared.id, when).await?,
+    }
     if !prepared.needs_restart
         && let Err(failure) = apps::take(service, set).await
     {
@@ -1152,13 +1247,13 @@ pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> 
     let system = PathBuf::from(&prepared.system);
     service
         .apart(move |service| {
+            if let Some(again) = &again
+                && let Err(failure) = note_before(service, again, true)
+            {
+                tracing::warn!("The system from before isn't noted: {failure}");
+            }
             remember(&service.places, |systems| {
-                for ready in systems.values_mut() {
-                    // Only one of them starts next.
-                    let is_it = waits && ready.system == system;
-                    ready.waits_since = is_it.then(boot);
-                    ready.with_apps = with_apps.clone().filter(|_| is_it);
-                }
+                starts_next(systems, waits.then_some(&*system), with_apps.as_ref());
             })?;
             if !waits {
                 running.write(&service.places)?;
@@ -1190,14 +1285,7 @@ pub async fn stay_with(service: &Arc<Service>, running: u64) -> Result<()> {
     let helper = ActivationProxy::new(&bus).await?;
     helper.go_to(running, "now").await?;
     service
-        .apart(|service| {
-            remember(&service.places, |systems| {
-                for ready in systems.values_mut() {
-                    ready.waits_since = None;
-                    ready.with_apps = None;
-                }
-            })
-        })
+        .apart(|service| remember(&service.places, |systems| starts_next(systems, None, None)))
         .await?;
     service.apps.matter.notify_one();
     Ok(())
@@ -1206,36 +1294,45 @@ pub async fn stay_with(service: &Arc<Service>, running: u64) -> Result<()> {
 /// Notes that a system starts next which ran here before, because of a Return. `leads_there` says whether the present profile
 /// leads to it. If not, something wasn't active when the visit began.
 pub fn waits_again(service: &Service, before: &Generation, leads_there: bool) -> Result<()> {
-    let loaded = service.loaded()?;
     let places = &service.places;
-    let keys = present_keys(service, &loaded)?;
-    let system = PathBuf::from(&before.system);
-    let apps = loaded.setup.software.apps.clone();
+    let system = Path::new(&before.system);
+    let is_known =
+        |(key, ready): (&String, &Ready)| ready.system == system && !key.starts_with(BY_NUMBER);
+    // It can be from the installer, which notes nothing here.
+    if !systems(places).iter().any(is_known) {
+        note_before(service, before, leads_there)?;
+    }
+    let apps = &service.loaded()?.setup.software.apps;
     remember(places, |systems| {
-        let mut known = systems.iter().filter(|(_, ready)| ready.system == system);
-        // It can be from the installer, which notes nothing here.
-        let key = match known.next() {
-            Some((key, _)) => key.clone(),
-            None if leads_there => keys.of_system(&system).to_owned(),
-            None => format!("{BY_NUMBER}{}", before.number),
-        };
-        let ready = systems.entry(key.clone()).or_insert_with(|| Ready {
-            snapshot: before.snapshot.clone().unwrap_or_default(),
-            prepared: String::new(),
-            system,
-            needs_restart: true,
-            reasons: Vec::new(),
-            waits_since: None,
-            with_apps: None,
-            made: timestamp(),
-        });
-        ready.waits_since = Some(boot());
-        ready.with_apps = Some(apps);
-        for (_, ready) in systems.iter_mut().filter(|(its, _)| **its != key) {
-            ready.waits_since = None;
-            ready.with_apps = None;
-        }
+        starts_next(systems, Some(system), Some(apps));
     })
+}
+
+/// Notes a system that ran here before, and that came together with the present profile.
+fn note_before(service: &Service, before: &Generation, leads_there: bool) -> Result<()> {
+    let system = Path::new(&before.system);
+    let keys = present_keys(service, &*service.loaded()?)?;
+    let key = keys.of_system(system);
+    remember(&service.places, |systems| {
+        if systems.get(key).is_some_and(|ready| ready.system == system) {
+            return;
+        }
+        let key = match leads_there {
+            true => format!("{BY_SETTINGS}{key}"),
+            false => format!("{BY_NUMBER}{}", before.number),
+        };
+        let ready = Ready::from_before(system.to_owned(), before.snapshot.clone());
+        systems.insert(key, ready);
+    })
+}
+
+/// Only one system starts next. `None` is the running one. It can be there under several keys.
+fn starts_next(systems: &mut Systems, next: Option<&Path>, with_apps: Option<&Vec<String>>) {
+    for ready in systems.values_mut() {
+        let is_it = next == Some(&*ready.system);
+        ready.waits_since = is_it.then(boot);
+        ready.with_apps = with_apps.filter(|_| is_it).cloned();
+    }
 }
 
 /// All apps of the profile when a visit, a Return or **Restore** has brought a system that waits for a restart.
@@ -1408,6 +1505,7 @@ impl Step {
             job.say("Switching to the new version", None);
             let next = Next {
                 prepared: &prepared,
+                again: None,
                 running,
                 set: set.as_ref(),
                 with_apps: None,

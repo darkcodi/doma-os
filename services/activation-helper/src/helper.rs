@@ -412,6 +412,27 @@ impl Helper {
         Ok(())
     }
 
+    /// Switches to the system of a version that is still on the disk, as [`Helper::switch`] does with one that was prepared. Only the
+    /// number comes from the caller, and whoever carries it out looks for the system once more.
+    pub async fn switch_again(&self, generation: u64, when: &str) -> Result<()> {
+        let when = When::parse(when)?;
+        let system = generations::find(&self.places, generation)?.system;
+        // The same that a new one has to say.
+        if generations::snapshot_of(&system).is_none() {
+            return Err(Error::refused(
+                "This version doesn't say what it was made from, so Doma can't switch to it again.",
+            ));
+        }
+        self.change(vec![
+            "switch".into(),
+            when.name().into(),
+            "--system-of".into(),
+            generation.to_string().into(),
+        ])
+        .await?;
+        Ok(())
+    }
+
     /// Notes what versions are called in History.
     pub async fn name_versions(&self, names: Vec<(u64, String)>) -> Result<()> {
         let places = self.places.clone();
@@ -831,6 +852,18 @@ impl Interface {
         self.check(&header, connection).await?;
         counted.changes();
         Ok(self.helper.go_to(generation, &when).await?)
+    }
+
+    async fn switch_again(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        generation: u64,
+        when: String,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        let _counted = self.helper.count();
+        self.check(&header, connection).await?;
+        Ok(self.helper.switch_again(generation, &when).await?)
     }
 
     async fn name_versions(

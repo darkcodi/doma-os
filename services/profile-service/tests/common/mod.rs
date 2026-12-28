@@ -11,8 +11,12 @@
 use doma_bus::types::{Applied, Ask, Folder, Job, JobState};
 use doma_bus::{ProfileProxy, types};
 use doma_profile::{Change, Profile, Setup};
+use doma_profile_service::builds;
+use doma_profile_service::places::Places;
+use doma_profile_service::service::Loaded;
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -72,6 +76,11 @@ impl Drop for Computer {
 
 /// Which apps are a part of a system.
 const NEEDS: &str = include_str!("../../../../crates/profile/src/needs-system.txt");
+
+/// As `nix/from-folder.nix` says which passwords a system has.
+pub fn sha256(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
 
 /// The hash of a name in a store.
 fn hash(text: &str) -> String {
@@ -181,6 +190,51 @@ impl Computer {
     /// The running system is from before there were sets of apps. It has all of them in it.
     pub fn is_older(&self) {
         fs::remove_file(self.outside("system/doma/make-apps.nix")).unwrap();
+    }
+
+    /// The running system says what it was made from, as that of an installation does. It names the same versions as the profile
+    /// that begins with it, in other words than its snapshot. Only for a computer without the service.
+    pub fn is_installed(&self) {
+        let (profile, doma) = (self.home(".config/doma"), self.outside("system/doma"));
+        fs::write(profile.join("flake.lock"), lock('1')).unwrap();
+        fs::write(doma.join("flake.lock"), lock('1')).unwrap();
+        let setup = Profile::load(&profile, None).unwrap().setup(None).unwrap();
+        fs::write(doma.join("setup.json"), serde_json::to_vec(&setup).unwrap()).unwrap();
+        let snapshot = serde_json::json!({
+            "id": "sha256-installation",
+            "files": {"flake.lock": {"sha256": "that of the image"}},
+        });
+        fs::write(doma.join("snapshot.json"), snapshot.to_string()).unwrap();
+        let platform = format!("{}-linux", std::env::consts::ARCH);
+        let hardware =
+            serde_json::json!({"computer": "desktop", "hardware": {"platform": platform}});
+        fs::write(doma.join("hardware.json"), hardware.to_string()).unwrap();
+    }
+
+    /// The system of the present profile is noted as Doma 0.2.1 did it: by all apps of the profile, although it leaves them out.
+    pub fn notes_it_like_an_older_one(&self) {
+        let places = Places {
+            home: self.home(""),
+            profile: self.home(".config/doma"),
+            state: self.home(".local/state/doma"),
+            system: self.outside("system"),
+            about: self.outside("system.json"),
+            greeter: self.outside("greeter"),
+            programs: self.outside("build/bin"),
+            apps: self.outside("apps/amber"),
+            profiles: self.outside("profiles"),
+            firmware: self.outside("efivars"),
+        };
+        let loaded = Loaded::read(&places).unwrap().unwrap();
+        let machine = builds::machine(&places, &loaded);
+        let keys = builds::keys(&places, &places.profile, &loaded.setup, &machine).unwrap();
+        fs::remove_file(self.outside("system/doma/passwords.json")).unwrap();
+        let path = ".local/state/doma/systems.json";
+        let mut systems: serde_json::Value = serde_json::from_str(&self.read(path)).unwrap();
+        let noted = systems.as_object_mut().unwrap();
+        let ready = noted.remove(&keys.apart).unwrap();
+        noted.insert(keys.inside, ready);
+        self.write(path, systems.to_string());
     }
 
     /// At the first start, the apps of the profile are there, as after an installation.
@@ -854,9 +908,9 @@ impl Helper {
 pub struct Activation {
     /// Snapshots and what was done with them, in order.
     pub calls: Arc<Mutex<Vec<String>>>,
-    /// If set, `Prepare` waits for this after it has told how far it is.
+    /// If set, `Prepare` waits for this after it has told how far it is, and `SwitchAgain` before it does anything.
     pub wait: Arc<Mutex<Option<Arc<Notify>>>>,
-    /// If set, the answer to `GoTo` waits for this. Everything has happened by then.
+    /// If set, the answers to `GoTo` and `SwitchAgain` wait for this. Everything has happened by then.
     pub answers: Arc<Mutex<Option<Arc<Notify>>>>,
     pub fails: Arc<Mutex<Option<String>>>,
     pub switch_fails: Arc<Mutex<Option<String>>>,
@@ -888,6 +942,8 @@ pub struct Activation {
     pub makes_older: Arc<Mutex<bool>>,
     /// The number of the generation that starts by default.
     default: Arc<Mutex<Option<u64>>>,
+    /// It has forgotten what it made ready until now, and what it makes from the same is another system.
+    pub has_forgotten: Arc<Mutex<bool>>,
 }
 
 /// `OfferVersions`: `here`, and number, name and system of each version.
@@ -946,6 +1002,11 @@ impl Activation {
     /// Serves it on the bus of this computer. If another one is there, it follows when that ends.
     pub async fn on(&self, computer: &Computer) -> zbus::Connection {
         *self.root.lock().unwrap() = computer.folder.path().to_owned();
+        if computer.outside("system/doma/setup.json").exists() && self.calls().is_empty() {
+            let system = computer.outside("system").canonicalize().unwrap();
+            self.numbers(system.display().to_string(), "sha256-installation".into());
+            self.runs(1);
+        }
         let connection = computer.other().await;
         let name = doma_bus::ACTIVATION;
         connection
@@ -967,12 +1028,12 @@ impl Activation {
         self.prepared.lock().unwrap().last().unwrap().clone()
     }
 
-    /// `Prepare` waits until the returned function is called.
+    /// `Prepare` and `SwitchAgain` wait until the returned function is called.
     pub fn holds(&self) -> impl FnOnce() + use<> {
         Activation::hold(&self.wait)
     }
 
-    /// The same for the answer to `GoTo`.
+    /// The same for the answers to `GoTo` and `SwitchAgain`.
     pub fn holds_answers(&self) -> impl FnOnce() + use<> {
         Activation::hold(&self.answers)
     }
@@ -997,7 +1058,23 @@ impl Activation {
     /// Makes a system from a snapshot, as the Doma build in it would.
     fn make(&self, id: &str, snapshot: &Path, hardware: &[u8]) -> PathBuf {
         let root = self.root.lock().unwrap().clone();
-        let system = root.join(format!("store/{}-nixos-system-desktop", hash(id)));
+        let how = match *self.has_forgotten.lock().unwrap() {
+            true => "anew",
+            false => "",
+        };
+        let secrets = root.join("home/.config/doma/secrets");
+        let passwords: BTreeMap<String, String> = fs::read_dir(secrets)
+            .into_iter()
+            .flatten()
+            .filter_map(|file| {
+                let path = file.unwrap().path();
+                let is_one = path.extension().is_some_and(|ending| ending == "age");
+                let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+                is_one.then(|| (name, sha256(&fs::read(path).unwrap())))
+            })
+            .collect();
+        let name = hash(&format!("{id}{how}{passwords:?}"));
+        let system = root.join(format!("store/{name}-nixos-system-desktop"));
         if system.exists() {
             return system;
         }
@@ -1009,6 +1086,8 @@ impl Activation {
             }
         }
         fs::write(doma.join("hardware.json"), hardware).unwrap();
+        let passwords = serde_json::to_vec(&passwords).unwrap();
+        fs::write(doma.join("passwords.json"), passwords).unwrap();
         if !*self.makes_older.lock().unwrap() {
             give_maker(&root, &system, &revision(snapshot));
         }
@@ -1019,6 +1098,42 @@ impl Activation {
             symlink(packages, system.join("sw")).unwrap();
         }
         system
+    }
+
+    /// Gives a system a new number, and lets it start by default. Returns the number.
+    fn numbers(&self, system: String, snapshot: String) -> u64 {
+        let number = {
+            let mut generations = self.generations.lock().unwrap();
+            let number = generations.first().map_or(1, |newest| newest.number + 1);
+            let generation = types::Generation {
+                number,
+                system,
+                snapshot: Some(snapshot),
+                time: "2026-12-24T14:05:00+01:00".into(),
+                current: false,
+                booted: false,
+            };
+            generations.insert(0, generation);
+            number
+        };
+        self.starts_next(number);
+        number
+    }
+
+    fn make_newest(
+        &self,
+        system: String,
+        snapshot: String,
+        when: &str,
+    ) -> Result<(), doma_bus::Error> {
+        if let Some(why) = self.switch_fails.lock().unwrap().take() {
+            return Err(doma_bus::Error::Failed(why));
+        }
+        let number = self.numbers(system, snapshot);
+        if when == "now" {
+            self.run(number);
+        }
+        Ok(())
     }
 
     /// Lets a generation run.
@@ -1135,29 +1250,31 @@ impl Activation {
             .lock()
             .unwrap()
             .iter()
-            .find(|p| p.id == prepared)
+            .rfind(|p| p.id == prepared)
             .cloned();
         let found = found.ok_or_else(|| doma_bus::Error::NotFound("Never prepared.".into()))?;
-        if let Some(why) = self.switch_fails.lock().unwrap().take() {
-            return Err(doma_bus::Error::Failed(why));
+        self.make_newest(found.system, found.snapshot, &when)
+    }
+
+    async fn switch_again(&self, generation: u64, when: String) -> Result<(), doma_bus::Error> {
+        if self.older.lock().unwrap().is_some() {
+            let unknown = zbus::fdo::Error::UnknownMethod("SwitchAgain".into());
+            return Err(zbus::Error::from(unknown).into());
         }
-        let number = {
-            let mut generations = self.generations.lock().unwrap();
-            let number = generations.len() as u64 + 1;
-            let generation = types::Generation {
-                number,
-                system: found.system,
-                snapshot: Some(found.snapshot),
-                time: "2026-12-24T14:05:00+01:00".into(),
-                current: false,
-                booted: false,
-            };
-            generations.insert(0, generation);
-            number
-        };
-        self.starts_next(number);
-        if when == "now" {
-            self.run(number);
+        doma_activation_helper::change::When::parse(&when)?;
+        let call = format!("switch again {generation} {when}");
+        self.calls.lock().unwrap().push(call);
+        let wait = self.wait.lock().unwrap().clone();
+        if let Some(wait) = wait {
+            wait.notified().await;
+        }
+        let known = self.generations.lock().unwrap().clone();
+        let found = known.into_iter().find(|one| one.number == generation);
+        let found = found.ok_or_else(|| doma_bus::Error::NotFound("It is gone.".into()))?;
+        self.make_newest(found.system, found.snapshot.unwrap(), &when)?;
+        let wait = self.answers.lock().unwrap().clone();
+        if let Some(wait) = wait {
+            wait.notified().await;
         }
         Ok(())
     }

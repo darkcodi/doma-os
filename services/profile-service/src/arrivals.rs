@@ -481,6 +481,7 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
     if built.leads_to(&present) {
         let next = Next {
             prepared: &prepared,
+            again: None,
             running: present,
             set: set.as_ref(),
             with_apps: None,
