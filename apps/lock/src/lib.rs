@@ -23,6 +23,7 @@ pub mod card;
 pub mod checker;
 pub mod clock;
 pub mod cover;
+pub mod face;
 pub mod field;
 pub mod known;
 pub mod layouts;

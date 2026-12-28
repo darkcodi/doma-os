@@ -5,12 +5,14 @@
 
 use crate::card::{CAPS_LOCK, Card, Note, PASSWORD};
 use crate::clock::Clock;
+use crate::face::{self, face};
 use crate::field::{hidden_field, open_field};
 use crate::layouts::Layouts;
+use doma_profile::Portrait;
 use doma_toolkit::{
     Align, Control, DrawCx, Input, InputCx, Kit, Len, MeasureCx, Paint, Part, Point, Rect, Size,
-    Space, State, TextSpec, Type, View, ViewCx, What, balloon, button, buttons, click, column,
-    form, label, line, row, separator, spacer, stack, tall_banner, text,
+    Space, State, TextSpec, Track, Type, View, ViewCx, What, balloon, button, buttons, click,
+    column, form, label, line, row, separator, spacer, stack, tall_banner, text,
 };
 
 /// The words that are different on the greeter and on the lock screen.
@@ -46,6 +48,8 @@ pub struct Dialog<'a> {
     pub version: &'a str,
     /// At the right of the banner, where somebody looks at the time.
     pub clock: Option<&'a Clock>,
+    /// Beside all of it, if they have chosen one.
+    pub picture: Option<Portrait>,
     /// Beside **Name**: who it is, or a way to say it.
     pub who: View,
     pub computer: Option<&'a str>,
@@ -106,12 +110,14 @@ impl Dialog<'_> {
             let [above, _, _, side] = sizes.padding;
             // Its tail ends in the field for the password, on the second line of the form.
             let field = title + sizes.banner + above + look.size.field.height + sizes.line_gap;
-            balloon
-                .width(sizes.window[0] - 2.0 * side - sizes.label)
-                .at(
-                    left + frame.frame + side + sizes.label,
-                    top + frame.frame + field + look.size.field.height - 4.0,
-                )
+            let before = match self.picture {
+                Some(_) => face::size(look) + sizes.picture_gap + sizes.label_beside,
+                None => sizes.label,
+            };
+            balloon.width(sizes.window[0] - 2.0 * side - before).at(
+                left + frame.frame + side + before,
+                top + frame.frame + field + look.size.field.height - 4.0,
+            )
         });
         let words = self.words;
         let window = column([
@@ -188,6 +194,16 @@ impl Dialog<'_> {
         ])
         .gap(0.0)
         .line_gap(sizes.line_gap);
+        let form = match self.picture {
+            None => form,
+            Some(_) => {
+                let form = form.label_width(Track::Is(Len::Px(sizes.label_beside)));
+                let face = face(words.id("picture-of"), self.picture, cx.look());
+                row([face, form.grow()])
+                    .align(Align::Start)
+                    .gap(sizes.picture_gap)
+            }
+        };
 
         let submit = button(words.id(words.submit_id), words.submit)
             .on_return()
@@ -265,6 +281,15 @@ fn keyboard(words: Words, layouts: &Layouts) -> Option<View> {
         true => view.tooltip("Next keyboard layout"),
         false => view,
     })
+}
+
+/// The same in a window of the session, where the taskbar is the place to change it.
+pub fn layout_in_use(id: impl Into<String>, layouts: &Layouts) -> Option<View> {
+    let sign = Keyboard {
+        short: layouts.short(),
+        more: false,
+    };
+    Some(View::of(id, Kit::Label, sign).name(layouts.name()?))
 }
 
 /// `EN` on blue, and the name beside it.

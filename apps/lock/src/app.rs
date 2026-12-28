@@ -59,8 +59,9 @@ impl Start {
         let system = System::here();
         let me = Person::me();
         let name = known.name_of(&me.account).unwrap_or(&me.name).to_owned();
+        let picture = known.picture_of(&me.account);
         Start {
-            person: Person { name, ..me },
+            person: Person { name, ..me }.with_picture(picture),
             computer: computer(state_folder().as_deref(), &system),
             version: version(system.release()),
             checker: Program::here(),
@@ -396,6 +397,7 @@ impl App for LockScreen {
             words: WORDS,
             version: &self.version,
             clock: Some(&self.clock),
+            picture: self.lock.person.picture,
             who: fixed_field(WORDS.id("who"), "Name", &self.lock.person.name),
             computer: self.lock.computer.as_deref(),
             card,

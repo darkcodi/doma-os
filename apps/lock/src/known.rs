@@ -7,6 +7,7 @@
 //! nothing in it can stop the greeter: it then shows less.
 
 use crate::person::{Account, Person, System};
+use doma_profile::Portrait;
 use rustix::fs::{FileType, Mode, OFlags};
 use serde::Deserialize;
 use std::io::Read;
@@ -27,6 +28,9 @@ pub struct User {
     pub name: String,
     #[serde(default)]
     pub full_name: Option<String>,
+    /// The name of one of Doma's pictures, or of one that only a newer Doma has.
+    #[serde(default)]
+    pub picture: Option<String>,
 }
 
 /// Where it is. On a virtual screen, `DOMA_PERSISTENT` names another place than `/persistent`.
@@ -57,11 +61,20 @@ impl Known {
             .filter(|name| !name.is_empty())
     }
 
+    /// The picture that an account has. A name that nobody knows counts as none.
+    pub fn picture_of(&self, account: &str) -> Option<Portrait> {
+        let user = self.users.iter().find(|user| user.name == account)?;
+        Portrait::named(user.picture.as_deref()?)
+    }
+
     /// Everyone in the file, whether they have an account or not.
     pub fn everybody(&self) -> Vec<Person> {
         let people = self.users.iter();
         people
-            .map(|user| Person::new(&user.name, user.full_name.as_deref()))
+            .map(|user| {
+                Person::new(&user.name, user.full_name.as_deref())
+                    .with_picture(self.picture_of(&user.name))
+            })
             .collect()
     }
 
@@ -85,9 +98,12 @@ impl Known {
         });
         accounts
             .iter()
-            .map(|account| match self.name_of(&account.account) {
-                Some(name) => Person::new(&account.account, Some(name)),
-                None => account.person(),
+            .map(|account| {
+                let person = match self.name_of(&account.account) {
+                    Some(name) => Person::new(&account.account, Some(name)),
+                    None => account.person(),
+                };
+                person.with_picture(self.picture_of(&account.account))
             })
             .collect()
     }
@@ -139,6 +155,28 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
     }
 
     #[test]
+    fn a_picture_that_nobody_knows_is_none() {
+        let folder = tempfile::tempdir().unwrap();
+        let picture = |more: &str| {
+            let text =
+                format!(r#"{{"version":1,"users":[{{"name":"ana","full-name":"Ana"{more}}}]}}"#);
+            std::fs::write(folder.path().join("greeter.json"), text).unwrap();
+            let people = Known::read(folder.path()).people(&System::default(), ACCOUNTS);
+            assert_eq!(people[0].name, "Ana");
+            people[0].picture
+        };
+        assert_eq!(picture(r#","picture":"cat""#), Some(Portrait::Cat));
+        for more in [
+            "",
+            r#","picture":null"#,
+            r#","picture":"dragon""#,
+            r#","picture":"../cat""#,
+        ] {
+            assert_eq!(picture(more), None, "{more}");
+        }
+    }
+
+    #[test]
     fn a_missing_or_broken_file_keeps_nobody_out() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("greeter.json");
@@ -161,6 +199,7 @@ ana:x:1000:100:Ana Lindqvist:/home/ana:/bin/sh
             users: vec![User {
                 name: "somebody-else".into(),
                 full_name: Some("Somebody Else".into()),
+                picture: None,
             }],
         };
         let people = known.people(&System::default(), ACCOUNTS);

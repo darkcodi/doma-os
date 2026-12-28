@@ -8,7 +8,7 @@ use doma_lock::checker::Program;
 use doma_lock::clock::Clock;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
-use doma_profile::{Scene, ScreenSaver};
+use doma_profile::{Portrait, Scene, ScreenSaver};
 use doma_toolkit::{
     App, Control, Cx, DrawCx, Event, Harness, Key, KeyPress, Kit, Mods, Sender, View, ViewCx,
     WindowSpec,
@@ -57,13 +57,48 @@ impl Screen {
         saver: ScreenSaver,
         home: &Path,
     ) -> Screen {
+        Screen::whole(
+            Person::new("ana", Some("Ana")),
+            keyboard,
+            checker,
+            saver,
+            home,
+        )
+    }
+
+    /// The dialog of this person.
+    fn of(person: Person) -> Screen {
+        let saver = ScreenSaver {
+            shows: Scene::None,
+            ..ScreenSaver::default()
+        };
+        let keyboard = ["English (US)"];
+        let mut screen = Screen::whole(
+            person,
+            &keyboard,
+            Ok(fake()),
+            saver,
+            "/nonexistent".as_ref(),
+        );
+        screen.says(LockState::Locked);
+        screen.nobody_is_there(false, false);
+        screen
+    }
+
+    fn whole(
+        person: Person,
+        keyboard: &[&str],
+        checker: Result<Program, String>,
+        saver: ScreenSaver,
+        home: &Path,
+    ) -> Screen {
         let home = home.to_owned();
         let sender = Rc::new(RefCell::new(None));
         let give = sender.clone();
         let app = Harness::new(INFO, move |_, cx| {
             *give.borrow_mut() = Some(cx.sender());
             let start = Start {
-                person: Person::new("ana", Some("Ana")),
+                person: person.clone(),
                 computer: Some("desktop".into()),
                 version: "Version 1.0".into(),
                 checker: checker.clone(),
@@ -634,6 +669,34 @@ fn a_clock_that_nobody_sees_stands_still() {
     assert_eq!(screen.app.node("lock.clock").name, "14:15");
     screen.app.pass(Duration::from_secs(61));
     assert_eq!(screen.app.node("lock.clock").name, "14:16");
+}
+
+/// The picture that somebody has chosen stands beside the name, and the balloon still points into the field.
+#[test]
+fn a_picture_stands_beside_the_name() {
+    let screen = Screen::new();
+    assert!(!screen.app.has("lock.picture-of"));
+    let field = |screen: &Screen| screen.app.node("lock.password").bounds;
+    let without = field(&screen);
+    let person = Person::new("ana", Some("Ana Sommer")).with_picture(Some(Portrait::SailingBoat));
+    let mut screen = Screen::of(person);
+    assert_eq!(screen.app.node("lock.picture-of").name, "Sailing boat");
+    assert_eq!(field(&screen).y, without.y);
+    screen.enter("ember");
+    screen.until(WRONG);
+    let balloon = screen.app.node("lock.message").bounds;
+    let field = field(&screen);
+    assert!(
+        balloon.x >= field.x && balloon.x < field.x + 4.0,
+        "{balloon:?} {field:?}"
+    );
+    for scale in [2.0, 1.5, 1.0] {
+        screen.app.set_scale(scale);
+        if let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) {
+            let path = folder.join(format!("lock-with-a-picture-{scale}.png"));
+            screen.app.save_picture(path).unwrap();
+        }
+    }
 }
 
 /// Pictures to look at: `DOMA_PICTURES=folder cargo test -p doma-lock --test screen pictures`.

@@ -1,5 +1,6 @@
 //! Who sits here, and at which computer.
 
+use doma_profile::Portrait;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,8 @@ pub struct Person {
     pub account: String,
     /// `Ana`, or the name of the account if there is no other.
     pub name: String,
+    /// What stands beside the name. `None` if they have chosen nothing, or one that this Doma doesn't know.
+    pub picture: Option<Portrait>,
 }
 
 impl Person {
@@ -18,7 +21,12 @@ impl Person {
         Person {
             account: account.to_owned(),
             name: name.unwrap_or(account).to_owned(),
+            picture: None,
         }
+    }
+
+    pub fn with_picture(self, picture: Option<Portrait>) -> Person {
+        Person { picture, ..self }
     }
 
     /// Whoever runs this program.

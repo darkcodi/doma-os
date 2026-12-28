@@ -199,12 +199,13 @@ sizes! {
     /// The pages of Control Panel in windows of their own.
     SheetsSize {
         wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
-        shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], computers: [f32; 2], power: [f32; 2],
+        shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], computers: [f32; 2], power: [f32; 2], users: [f32; 2],
         git: [f32; 2], sound: [f32; 2], volume: [f32; 2], mouse: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {
         window: [f32; 2], banner: f32, padding: [f32; 4], label: f32, line_gap: f32, language: [f32; 2], button: f32,
+        picture: f32, picture_gap: f32, label_beside: f32,
     }
     /// Paint.
     PaintSize {

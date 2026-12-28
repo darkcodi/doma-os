@@ -237,6 +237,7 @@ impl App for GreeterScreen {
             words: WORDS,
             version: &greeter.version,
             clock: None,
+            picture: greeter.person().and_then(|person| person.picture),
             who: self.who(),
             computer: greeter.computer.as_deref(),
             card: &greeter.card,

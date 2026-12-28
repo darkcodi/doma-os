@@ -975,6 +975,7 @@ power = [440, 300]
 sound = [372, 330]
 volume = [388, 180]
 mouse = [390, 365]
+users = [378, 238]
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other
@@ -1023,6 +1024,9 @@ label = 76
 line-gap = 8
 language = [20, 16]
 button = 80
+picture = 48              # the one that somebody has chosen, without its frame
+picture-gap = 14
+label-beside = 70         # the words, if there is a picture at their left
 
 
 # The size of a new window, without its frame, which adds 8 across and 27 down

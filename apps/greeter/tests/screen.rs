@@ -8,6 +8,7 @@ use doma_greeter::greeter::STARTING;
 use doma_lock::card::{CHECKING, WRONG};
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
+use doma_profile::Portrait;
 use doma_toolkit::{Harness, Key, KeyPress, Kind, Mods, Sender};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -36,7 +37,11 @@ impl Screen {
             let start = Start {
                 people: people
                     .iter()
-                    .map(|name| Person::new(&name.to_lowercase(), Some(name)))
+                    .map(|name| {
+                        // Who has chosen one is up to the test.
+                        let picture = (*name == "Ana Sommer").then_some(Portrait::SailingBoat);
+                        Person::new(&name.to_lowercase(), Some(name)).with_picture(picture)
+                    })
                     .collect(),
                 computer: Some("desktop".into()),
                 version: "Version 1.0".into(),
@@ -263,6 +268,20 @@ fn sleep_empties_the_field() {
     screen
         .app
         .wait_until("the greeter ends", |app| app.has_quit());
+}
+
+#[test]
+fn a_picture_stands_beside_who_has_chosen_one() {
+    let mut screen = Screen::with(&["Ana Sommer", "Bo"], TWO);
+    assert_eq!(screen.app.node("greeter.picture-of").name, "Sailing boat");
+    if let Some(folder) = std::env::var_os("DOMA_PICTURES").map(PathBuf::from) {
+        let path = folder.join("greeter-with-a-picture.png");
+        screen.app.save_picture(path).unwrap();
+    }
+    screen.app.click("greeter.who");
+    screen.app.press("Down");
+    screen.app.press("Return");
+    assert!(!screen.app.has("greeter.picture-of"));
 }
 
 /// Pictures to look at: `DOMA_PICTURES=folder cargo test -p doma-greeter --test screen pictures`.
