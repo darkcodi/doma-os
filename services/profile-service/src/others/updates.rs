@@ -319,21 +319,12 @@ fn in_folder(service: &Service, at: jiff::Timestamp, watch: &Handle) -> Result<O
     watch.say("Checking the Doma folder", None);
     let present = Present::of(service)?;
     let snapshot = builds::freeze(service, &places.profile, &present.loaded)?;
-    let current = places.recorded("snapshot.json");
-    let running: Manifest =
-        serde_json::from_slice(&std::fs::read(&current).map_err(Failure::io(&current))?)?;
     let next = snapshot.manifest()?;
     watch.check()?;
     if next.build != Build::Folder || present.build() != folder {
         return Err(Error::Changed.into());
     }
-    let source = |(name, _): &(&String, &_)| Path::new(name).starts_with(DOMA_SOURCE);
-    let same = running.build == Build::Folder
-        && running
-            .files
-            .iter()
-            .filter(source)
-            .eq(next.files.iter().filter(source));
+    let same = running_source(places, &next)?;
     if same && present.lock.is_some() {
         return Ok(None);
     }
@@ -352,6 +343,60 @@ fn in_folder(service: &Service, at: jiff::Timestamp, watch: &Handle) -> Result<O
         });
     }
     Ok(Some(found))
+}
+
+fn running_source(places: &Places, next: &Manifest) -> Result<bool> {
+    let current = places.recorded("snapshot.json");
+    let running: Manifest =
+        serde_json::from_slice(&std::fs::read(&current).map_err(Failure::io(&current))?)?;
+    let source = |(name, _): &(&String, &_)| Path::new(name).starts_with(DOMA_SOURCE);
+    Ok(running.build == Build::Folder
+        && running
+            .files
+            .iter()
+            .filter(source)
+            .eq(next.files.iter().filter(source)))
+}
+
+/// Install means the contents of the chosen folder at the click. Everything outside the source
+/// still has to match the check. Only the snapshot frozen here goes to the builder and the switch.
+fn folder_at_click(
+    service: &Service,
+    offer: &Found,
+    checked: &str,
+) -> Result<Option<builds::Wanted>> {
+    let places = &service.places;
+    let wanted = builds::wanted(service)?;
+    let present = Present::of(service)?;
+    let Some(folder) = &present.folder else {
+        return Err(Error::Changed.into());
+    };
+    offer.can_be_taken(folder, present.lock.as_deref())?;
+    // The choice may have changed and changed back while the snapshot was being frozen.
+    if wanted.snapshot.build_folder.as_deref() != Some(folder.as_str()) {
+        return Err(Error::Changed.into());
+    }
+    let next = wanted.snapshot.manifest()?;
+    if next.build != Build::Folder {
+        return Err(Error::Changed.into());
+    }
+    if next.id != checked {
+        let before = Snapshot::open(&places.snapshots(), checked)?.manifest()?;
+        let profile = |(name, _): &(&String, &_)| !Path::new(name).starts_with(DOMA_SOURCE);
+        if before.build != next.build
+            || before.schema != next.schema
+            || before.entry != next.entry
+            || before.format != next.format
+            || !before
+                .files
+                .iter()
+                .filter(profile)
+                .eq(next.files.iter().filter(profile))
+        {
+            return Err(Error::Changed.into());
+        }
+    }
+    Ok((!running_source(places, &next)?).then_some(wanted))
 }
 
 /// Makes the lock file fit the Doma build that the profile names. Whoever chooses another build only changes its name, and
@@ -473,12 +518,13 @@ async fn get(service: &Arc<Service>, known: Option<Vec<String>>) -> Result<Strin
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
         let mut found = handle.unless_cancelled(service.apart(wanted)).await?;
-        if let Some(snapshot) = found.folder_snapshot.as_deref() {
+        if let Some(snapshot) = found.folder_snapshot.clone() {
             let Some(known) = known else {
                 return Err(Failure::refused(
                     "Install the changes from the folder in Doma Update.",
                 ));
             };
+            let offer = found.clone();
             let check = service.apart(move |service| {
                 let loaded = service.loaded()?;
                 let pending = builds::pending(service, &loaded)?;
@@ -487,16 +533,16 @@ async fn get(service: &Arc<Service>, known: Option<Vec<String>>) -> Result<Strin
                 }) {
                     return Err(Error::Changed.into());
                 }
-                builds::wanted(service)
+                folder_at_click(service, &offer, &snapshot)
             });
-            let wanted = handle.unless_cancelled(check).await?;
-            if wanted.snapshot.id != snapshot {
-                return Err(Error::Changed.into());
-            }
-            let apps = wanted.snapshot.setup.software.apps.clone();
-            let prepared = builds::build_now(&service, &handle, &wanted).await?;
-            let switched =
-                super::calls::switch_to(&service, &handle, true, apps, wanted, prepared).await?;
+            let switched = if let Some(wanted) = handle.unless_cancelled(check).await? {
+                let apps = wanted.snapshot.setup.software.apps.clone();
+                let prepared = builds::build_now(&service, &handle, &wanted).await?;
+                super::calls::switch_to(&service, &handle, true, apps, wanted, prepared).await?
+            } else {
+                // The edits were undone after the check.
+                json!({"needs-restart": false})
+            };
             let folders = folders(&service.places);
             if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&found)) {
                 found.folder_snapshot = None;

@@ -245,3 +245,70 @@ async fn folder_updates_build_only_changed_source_and_switch_in_one_click() {
     assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
     assert!(shown().await.list.is_empty());
 }
+
+#[tokio::test]
+async fn folder_install_freezes_edits_at_the_click_but_still_checks_the_profile() {
+    let computer = Computer::with(MINE).await;
+    a_doma_folder(&computer);
+    let helper = Activation::default();
+    let _served = helper.on(&computer).await;
+    let _prompt = Prompt::on(&computer, "yes").await;
+    let profile = computer.proxy().await;
+    let mut jobs = computer.listen().await;
+    let folder = computer.home("src/doma").display().to_string();
+    let opened: Opened =
+        serde_json::from_str(&profile.open_on("", "", &folder).await.unwrap()).unwrap();
+    let job = profile.use_here(&opened.snapshot, &[]).await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    let before = helper.calls();
+    let source = "src/doma/flake.nix";
+    let original = computer.read(source);
+    computer.write(source, format!("{original} # first edit"));
+    let job = profile.look_for_updates().await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+
+    // An identical tree at another path isn't the folder that was checked.
+    let local = ".local/state/doma/local.toml";
+    let choice = computer.read(local);
+    let other = computer.home("src/other");
+    std::os::unix::fs::symlink(&folder, &other).unwrap();
+    computer.write(local, choice.replace(&folder, other.to_str().unwrap()));
+    let job = profile.install_updates(vec![]).await.unwrap();
+    let done = jobs.end_of(&job).await;
+    assert_eq!(done.code.as_deref(), Some("changed"), "{done:?}");
+    assert_eq!(helper.calls(), before);
+    computer.write(local, choice);
+
+    // Changes to the profile, even ones that need no build, still require another check.
+    computer.write(source, format!("{original} # second edit"));
+    computer.write(".config/doma/doma.toml", MINE.replace("Mine", "Other"));
+    let job = profile.install_updates(vec![]).await.unwrap();
+    let done = jobs.end_of(&job).await;
+    assert_eq!(done.code.as_deref(), Some("changed"), "{done:?}");
+    assert_eq!(helper.calls(), before);
+    computer.write(".config/doma/doma.toml", MINE);
+
+    // An edit after the check goes into the build. No new check or second click is needed.
+    let job = profile.install_updates(vec![]).await.unwrap();
+    let done = jobs.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(&helper.calls()[before.len()..], ["prepare", "switch now"]);
+    let job = profile.look_for_updates().await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    let shown: doma_bus::types::Updates =
+        serde_json::from_str(&profile.updates().await.unwrap()).unwrap();
+    assert!(shown.list.is_empty(), "the second edit should be running");
+
+    let before = helper.calls();
+    let current = computer.read(source);
+    computer.write(source, original);
+    let job = profile.look_for_updates().await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    computer.write(source, current);
+    let job = profile.install_updates(vec![]).await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    assert_eq!(helper.calls(), before, "nothing to rebuild after a revert");
+    let shown: doma_bus::types::Updates =
+        serde_json::from_str(&profile.updates().await.unwrap()).unwrap();
+    assert!(shown.list.is_empty());
+}
