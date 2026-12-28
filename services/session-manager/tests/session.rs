@@ -1711,6 +1711,35 @@ async fn what_happens_when_nobody_is_there_follows_the_profile_and_the_plug() {
     assert_eq!(told(&mut stage, battery).await.build, "b");
 }
 
+/// The owner has turned the password off, for everything that this computer can run from.
+#[tokio::test]
+async fn without_a_password_sleeping_locks_nothing() {
+    let mut stage = Stage::new().await;
+    stage.build("a", LATE);
+    let setup = |on_battery: serde_json::Value| json!({"away": {"password": "never"}, "away-on-battery": {"password": on_battery}});
+    stage.setup(setup(json!(10)));
+    stage.sign_in("a").await;
+    let service = stage.started("profile-service").await;
+    // Somebody may open it on a train.
+    told(&mut stage, json!({"type": "away", "after-sleep": true})).await;
+    stage.setup(setup(json!("never")));
+    stage.order(&service, json!({"changed": ["away-on-battery.password"]}));
+    told(&mut stage, json!({"type": "away"})).await;
+    let session = stage.session().await;
+    session.leave("sleep").await.unwrap();
+    stage.wait("logind", "suspend").await;
+    assert!(!session.locked().await.unwrap());
+    session.lock().await.unwrap();
+    assert!(session.locked().await.unwrap());
+
+    let mut stage = Stage::new().await;
+    stage.has_no_battery();
+    stage.build("a", LATE);
+    stage.setup(setup(json!(10)));
+    stage.sign_in("a").await;
+    told(&mut stage, json!({"type": "away"})).await;
+}
+
 /// Nobody has a password yet, for example while Doma is being installed.
 #[tokio::test]
 async fn without_a_profile_nothing_happens_by_itself() {

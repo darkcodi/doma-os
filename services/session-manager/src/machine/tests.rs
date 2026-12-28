@@ -1292,6 +1292,33 @@ fn sleep_waits_until_the_session_is_covered() {
     assert_eq!(world.count(&Effect::SleepMayGo), 1);
 }
 
+/// The owner has turned the password off. Whoever asks for the lock still gets it, and it outlives sleeping.
+#[test]
+fn without_a_password_sleeping_locks_nothing() {
+    let mut world = World::with(desktop("a"), &[("a", "compositor", Does::Deaf)]);
+    world.machine.lock_with_sleep(false);
+    let how = How::Sleep;
+    let ticket = world.ask(Request::Leave { how, anyway: false });
+    let answer = Ok(());
+    world.send(Event::MayLeave {
+        ticket,
+        how,
+        answer,
+    });
+    assert_eq!(world.count(&Effect::Sleep { ticket }), 1);
+    world.send(Event::SleepComing);
+    assert_eq!(world.count(&Effect::SleepMayGo), 1);
+    assert!(!world.machine.locked());
+
+    // As fast as somebody closes the lid after `Super+L`.
+    world.ask(Request::Lock);
+    world.send(Event::SleepComing);
+    assert_eq!(world.count(&Effect::SleepMayGo), 1);
+    world.says(LockState::Covered);
+    assert_eq!(world.count(&Effect::SleepMayGo), 2);
+    assert!(world.machine.locked());
+}
+
 #[test]
 fn leaving_stops_everything_once_and_ends() {
     let mut world = World::with(desktop("a"), &[("a", "explorer", Does::Stubborn)]);

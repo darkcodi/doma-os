@@ -118,6 +118,8 @@ enum News {
     Plays(bool),
     /// The computer runs from its battery, or is plugged in.
     OnBattery(bool),
+    /// Whether the computer has a battery at all.
+    HasBattery(bool),
     Setup {
         loaded: Loaded,
         first: bool,
@@ -239,6 +241,8 @@ struct Session {
     sleep_blocked: bool,
     plays: bool,
     on_battery: bool,
+    /// Also while nobody has said so.
+    has_battery: bool,
     /// What [`clock::follow`] goes by.
     clock: watch::Sender<Clock>,
     no_profile: bool,
@@ -519,6 +523,9 @@ async fn session(
         tokio::spawn(async move {
             let follow = async {
                 let bus = surroundings::system_bus().await?;
+                if let Ok(has) = surroundings::has_battery(&bus).await {
+                    let _ = battery.send(News::HasBattery(has));
+                }
                 let tell = move |on| drop(battery.send(News::OnBattery(on)));
                 surroundings::follow_battery(bus, tell).await?;
                 anyhow::Ok(())
@@ -565,6 +572,7 @@ async fn session(
         sleep_blocked: false,
         plays: false,
         on_battery: false,
+        has_battery: true,
         clock,
         no_profile: false,
         bus,
@@ -731,6 +739,8 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "system.time-zone",
                 "system.automatic-time",
                 "away",
+                "screen-saver",
+                "power",
             ];
             ours.iter().any(|name| key.starts_with(name)) || key == "system"
         };
@@ -1811,7 +1821,9 @@ impl Session {
     // ---- When nobody is there ----
 
     /// Tells the compositor, which has the clock, after how long what happens.
-    fn send_away(&self) {
+    fn send_away(&mut self) {
+        let locks_with_sleep = self.locks_with_sleep();
+        self.machine.lock_with_sleep(locks_with_sleep);
         let Some((_, link)) = &self.link else {
             return;
         };
@@ -1834,9 +1846,19 @@ impl Session {
             password: away.password,
             displays_off: away.displays_off,
             sleep: away.sleep,
-            // As before every sleep, see `Event::SleepComing`. Whatever the profile says about the minutes.
-            after_sleep: matches!(self.mode, Mode::Real) && self.machine.can_lock(),
+            // As before every sleep, see `Event::SleepComing`.
+            after_sleep: matches!(self.mode, Mode::Real)
+                && self.machine.can_lock()
+                && locks_with_sleep,
         });
+    }
+
+    /// Whether the password is needed after sleeping. Not if the owner has turned it off, for everything that this computer can
+    /// run from: whoever wants it on battery doesn't want a laptop that was closed at the desk and opened by somebody else on a
+    /// train. A profile that nobody can read turns nothing off.
+    fn locks_with_sleep(&self) -> bool {
+        let off_on_battery = !self.has_battery || self.setup.away_on_battery.never_password;
+        !(self.setup.away.never_password && off_on_battery)
     }
 
     fn send_awake(&self) {
@@ -1941,6 +1963,10 @@ impl Session {
             News::Plays(plays) => {
                 self.plays = plays;
                 self.send_awake();
+            }
+            News::HasBattery(has_battery) => {
+                self.has_battery = has_battery;
+                self.send_away();
             }
             News::OnBattery(on_battery) => {
                 self.on_battery = on_battery;

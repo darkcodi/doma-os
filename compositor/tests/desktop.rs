@@ -1443,6 +1443,29 @@ mod nobody {
         assert_eq!(last_state(&mut desk), Covered);
     }
 
+    /// Then the session manager says nothing about sleeping. Whoever locks still needs the password.
+    #[test]
+    fn without_a_password_a_computer_that_wakes_up_is_open() {
+        let sleep = |session: &Session, time| {
+            session.call(move |state| state.pass_sleep(minutes(time)));
+        };
+        let (session, _app, mut desk) = alone([5, 0, 0, 0]);
+        sleep(&session, 600);
+        assert_eq!(last_state(&mut desk), Open);
+        // Also behind the picture, which nobody has to take away.
+        pass(&session, 5);
+        assert!(covered(&session));
+        sleep(&session, 600);
+        assert_eq!(last_state(&mut desk), Open);
+        assert!(!covered(&session));
+        desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.sync();
+        sleep(&session, 600);
+        assert_eq!(last_state(&mut desk), Covered);
+        session.input(motion(60.0, 60.0));
+        assert!(covered(&session));
+    }
+
     /// `Ctrl+Alt+F3`, and somebody works there.
     #[test]
     fn while_another_session_is_in_front_it_locks_but_never_sleeps() {

@@ -82,6 +82,8 @@ pub struct World {
     pub blocked: Arc<Mutex<String>>,
     /// See [`Stage::plug`].
     pub on_battery: Arc<Mutex<bool>>,
+    /// It has no battery at all. Only before the sign-in.
+    pub no_battery: Arc<Mutex<bool>>,
 }
 
 pub const PARTS: &[&str] = &[
@@ -167,6 +169,10 @@ impl Stage {
                 Timedate { tell: tell.clone() },
             )
             .serve_at("/org/freedesktop/UPower", Upower(world.clone()))
+            .serve_at(
+                "/org/freedesktop/UPower/devices/DisplayDevice",
+                Batteries(world.clone()),
+            )
             .serve_at("/org/freedesktop/Notifications", Notifications { tell })
             .name("org.freedesktop.UPower")
             .name("org.freedesktop.systemd1")
@@ -482,6 +488,11 @@ impl Stage {
             .unwrap();
     }
 
+    /// A computer that has to be plugged in all the time. Only before the sign-in.
+    pub fn has_no_battery(&self) {
+        *self.world.no_battery.lock().unwrap() = true;
+    }
+
     /// Puts the plug in, or takes it out.
     pub async fn plug(&self, plugged_in: bool) {
         *self.world.on_battery.lock().unwrap() = !plugged_in;
@@ -749,6 +760,16 @@ impl Upower {
     #[zbus(property)]
     fn on_battery(&self) -> bool {
         *self.0.on_battery.lock().unwrap()
+    }
+}
+
+struct Batteries(World);
+
+#[zbus::interface(name = "org.freedesktop.UPower.Device")]
+impl Batteries {
+    #[zbus(property)]
+    fn is_present(&self) -> bool {
+        !*self.0.no_battery.lock().unwrap()
     }
 }
 

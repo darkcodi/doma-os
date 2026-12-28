@@ -10,8 +10,8 @@
 //! **Locking doesn't depend on anything that could fail or be late.** The state of the lock changes in this process, before
 //! anything is drawn and before any other program hears of it. The timer isn't trusted either: every touch first looks at the
 //! clock, so nobody gets in because they were quicker than a timer. That clock goes on while the computer sleeps, and a computer
-//! that wakes up is locked, see [`State::notice_sleep`]. And no program can take the picture away. Only
-//! [`State::somebody_is_there`] does, which only input and waking up lead to.
+//! that wakes up is locked unless the owner has turned the password off, see [`State::notice_sleep`]. And no program can take the
+//! picture away. Only [`State::somebody_is_there`] does, which only input and waking up lead to.
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -45,7 +45,7 @@ pub(super) struct Nobody {
     others: Held,
     /// Another session has the displays and the keyboard. Somebody may be busy there, and nobody here hears of it.
     elsewhere: bool,
-    /// The session is locked after every sleep. The session manager says whether there is a lock screen for that.
+    /// The session is locked after every sleep. The session manager says whether there is a lock screen for that, and a password.
     locks_after_sleep: bool,
     /// How long the computer had slept when that was looked at last.
     slept: Duration,
@@ -199,7 +199,8 @@ impl State {
         self.desktop.nobody.slept_in_tests += time;
     }
 
-    /// Whether the session is locked whenever the computer has slept. For the session manager, and for tests.
+    /// Whether the session is locked whenever the computer has slept. Not if the owner has turned the password off. For the session
+    /// manager, and for tests.
     pub fn lock_after_sleep(&mut self, locks: bool) {
         self.desktop.nobody.locks_after_sleep = locks;
     }
@@ -227,11 +228,17 @@ impl State {
         }
         let now = self.away_clock();
         let nobody = &mut self.desktop.nobody;
+        let locks = nobody.locks_after_sleep;
         let is_late = nobody.away.take_due(now).contains(&Moment::Password);
         // Nobody is asked to sleep again because of the hours that it has just slept.
         nobody.away.touch(now);
-        if is_late || nobody.locks_after_sleep || self.desktop.lock.state == LockState::Picture {
+        let has_password = nobody.away.has(Moment::Password);
+        let was_picture = self.desktop.lock.state == LockState::Picture;
+        if is_late || locks || was_picture && has_password {
             self.lock_session();
+        } else {
+            // The owner has turned the password off. Whoever opens the lid wants to go on.
+            self.end_picture();
         }
     }
 

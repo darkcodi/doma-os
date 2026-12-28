@@ -111,6 +111,11 @@ impl Away {
         Some(since.saturating_add(after))
     }
 
+    /// Whether this moment comes at all.
+    pub fn has(&self, moment: Moment) -> bool {
+        self.times.of(moment).is_some()
+    }
+
     /// When the next moment comes. This is what the timer is set for.
     pub fn next(&self) -> Option<Duration> {
         ALL.into_iter().filter_map(|moment| self.due(moment)).min()

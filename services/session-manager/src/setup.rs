@@ -146,6 +146,8 @@ pub struct Away {
     pub password: Option<u32>,
     pub displays_off: Option<u32>,
     pub sleep: Option<u32>,
+    /// The owner has turned the password off: it says `never`. `false` if it says nothing at all, or nothing that can be read.
+    pub never_password: bool,
 }
 
 impl Away {
@@ -160,6 +162,7 @@ impl Away {
             password: seconds("password"),
             displays_off: seconds("displays-off"),
             sleep: seconds("sleep"),
+            never_password: section.get("password").is_some_and(|when| when == "never"),
         }
     }
 }
@@ -270,14 +273,21 @@ impl Setup {
             let layouts = system.get("keyboard")?.as_str()?;
             Keyboard::parse(layouts)
         });
+        // With no screen saver at all, nothing covers the displays before the password is needed.
+        let no_picture = setup
+            .get("screen-saver")
+            .and_then(|saver| saver.get("shows"))
+            .is_some_and(|shows| shows == "none");
+        let away = |key: &str| {
+            let away = setup.get(key).map(Away::parse).unwrap_or_default();
+            let picture = away.picture.filter(|_| !no_picture);
+            Away { picture, ..away }
+        };
         Ok(Setup {
             keyboard,
             night_light: setup.get("night-light").and_then(NightLight::parse),
-            away: setup.get("away").map(Away::parse).unwrap_or_default(),
-            away_on_battery: setup
-                .get("away-on-battery")
-                .map(Away::parse)
-                .unwrap_or_default(),
+            away: away("away"),
+            away_on_battery: away("away-on-battery"),
             clock: setup.get("system").map(Clock::parse).unwrap_or_default(),
             open_with: setup
                 .get("open-with")
@@ -400,6 +410,26 @@ mod tests {
         );
         assert_eq!(Setup::parse("{}").unwrap(), Setup::default());
         assert!(Setup::parse("[]").is_err());
+    }
+
+    #[test]
+    fn a_password_is_only_off_if_the_profile_says_so() {
+        let away = |json: &str| Setup::parse(json).unwrap().away;
+        assert!(away(r#"{"away":{"picture":5,"password":"never"}}"#).never_password);
+        for other in [
+            "{}",
+            r#"{"away":{}}"#,
+            r#"{"away":{"password":0}}"#,
+            r#"{"away":{"password":[]}}"#,
+        ] {
+            assert!(!away(other).never_password, "{other}");
+        }
+        let nothing_shows =
+            away(r#"{"away":{"picture":5,"password":10},"screen-saver":{"shows":"none"}}"#);
+        assert_eq!(
+            (nothing_shows.picture, nothing_shows.password),
+            (None, Some(600))
+        );
     }
 
     #[test]

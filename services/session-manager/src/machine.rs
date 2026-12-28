@@ -537,6 +537,8 @@ struct Lock {
     unproven: bool,
     /// Nobody is there, and the picture covers the session. The first touch opens it again: it isn't locked.
     picture: bool,
+    /// The owner has turned the password off, so sleeping is no reason to lock.
+    sleeps_open: bool,
     waiting: Vec<Waiter>,
 }
 
@@ -829,7 +831,7 @@ impl Machine {
                 answer,
             } => match answer {
                 Ok(()) if how == How::Sleep => {
-                    if self.can_lock() {
+                    if self.locks_before_sleep() {
                         self.cover(Some(Waiter::Sleep { ticket }), now);
                     } else {
                         self.effects.push(Effect::Sleep { ticket });
@@ -847,7 +849,7 @@ impl Machine {
                 }
             }
             Event::SleepComing => {
-                if self.can_lock() {
+                if self.locks_before_sleep() {
                     self.cover(Some(Waiter::Inhibitor), now);
                 } else {
                     self.effects.push(Effect::SleepMayGo);
@@ -1103,6 +1105,16 @@ impl Machine {
             Phase::Running => &self.plan,
         };
         target.has(Role::Lock) && self.plan.has(Role::Lock)
+    }
+
+    /// Whether sleeping needs the password afterwards. `false` if the owner has turned it off. Whoever asks for the lock still gets
+    /// it, and a session that is locked already stays locked.
+    pub fn lock_with_sleep(&mut self, locks: bool) {
+        self.lock.sleeps_open = !locks;
+    }
+
+    fn locks_before_sleep(&self) -> bool {
+        self.can_lock() && (self.lock.locked || !self.lock.sleeps_open)
     }
 
     fn may_lock(&self) -> Result<(), Refusal> {

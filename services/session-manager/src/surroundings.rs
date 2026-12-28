@@ -115,6 +115,23 @@ trait Upower {
     fn on_battery(&self) -> zbus::Result<bool>;
 }
 
+/// UPower's own summary of all batteries.
+#[proxy(
+    interface = "org.freedesktop.UPower.Device",
+    default_service = "org.freedesktop.UPower",
+    default_path = "/org/freedesktop/UPower/devices/DisplayDevice"
+)]
+trait Batteries {
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn is_present(&self) -> zbus::Result<bool>;
+}
+
+/// Whether the computer has a battery at all.
+pub async fn has_battery(system_bus: &Connection) -> zbus::Result<bool> {
+    let batteries = BatteriesProxy::new(system_bus).await?;
+    within(PATIENCE, batteries.is_present()).await
+}
+
 /// Calls `tell` with whether the computer runs from its battery, now and whenever that changes. What the battery itself says every
 /// minute isn't heard here. Without UPower, the computer counts as plugged in.
 pub async fn follow_battery(system_bus: Connection, tell: impl Fn(bool)) -> zbus::Result<()> {
