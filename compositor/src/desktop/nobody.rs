@@ -60,8 +60,8 @@ pub(super) struct Nobody {
     slept_in_tests: Duration,
     /// When it rings, and the timer.
     timer: Option<(Duration, RegistrationToken)>,
-    /// What those who watch have heard last: the picture shows, and the displays are off.
-    told: (bool, bool),
+    /// What those who watch have heard last: the picture shows, the displays are off, and nobody uses a dialog that has no picture.
+    told: (bool, bool, bool),
     /// What is still held down after it brought the session back. Letting go of it is nobody's business either.
     buttons: BTreeSet<u32>,
     fingers: BTreeSet<u32>,
@@ -196,18 +196,20 @@ impl State {
         nobody.asked = Some(Point::default());
     }
 
+    /// Whether the session is locked and nobody uses the dialog for the password.
+    fn leaves_dialog_alone(&self) -> bool {
+        let is_time = |moment| self.desktop.nobody.away.has_passed(moment);
+        let is_locked = !matches!(
+            self.desktop.lock.state,
+            LockState::Open | LockState::Picture
+        );
+        is_locked && (is_time(Moment::Picture) || is_time(Moment::PictureAgain))
+    }
+
     /// Whether the picture is in front of everything, with a dialog behind it or without one.
     fn shows_picture(&self) -> bool {
-        let nobody = &self.desktop.nobody;
-        let is_time = |moment| nobody.away.has_passed(moment);
-        match self.desktop.lock.state {
-            LockState::Open => false,
-            LockState::Picture => true,
-            _ => {
-                !nobody.has_no_picture
-                    && (is_time(Moment::Picture) || is_time(Moment::PictureAgain))
-            }
-        }
+        self.desktop.lock.state == LockState::Picture
+            || !self.desktop.nobody.has_no_picture && self.leaves_dialog_alone()
     }
 
     /// Shows the picture as if nobody had been there for long enough. For the session manager.
@@ -227,8 +229,10 @@ impl State {
             return tracing::warn!("A program that isn't the lock screen says what it shows.");
         }
         self.desktop.nobody.has_no_picture = !picture;
-        if picture {
-            self.somebody_leaves();
+        match picture {
+            true => self.somebody_leaves(),
+            // The dialog is there at once, and somebody may be typing already. It is left alone after its time and not before.
+            false => (self.desktop.nobody.away).take_back(Moment::PictureAgain),
         }
     }
 
@@ -351,7 +355,8 @@ impl State {
         self.desktop.nobody.away.set_locked(is_locked);
         self.moments_pass();
         self.set_away_timer();
-        let tells = (self.shows_picture(), self.displays.are_off());
+        let unused = self.desktop.nobody.has_no_picture && self.leaves_dialog_alone();
+        let tells = (self.shows_picture(), self.displays.are_off(), unused);
         let nobody = &mut self.desktop.nobody;
         if std::mem::replace(&mut nobody.told, tells) != tells {
             let line = self.describe_nobody();
@@ -360,10 +365,11 @@ impl State {
     }
 
     pub(super) fn describe_nobody(&self) -> ToProgram {
-        let (picture, displays_off) = self.desktop.nobody.told;
+        let (picture, displays_off, unused) = self.desktop.nobody.told;
         ToProgram::Away {
             picture,
             displays_off,
+            unused,
         }
     }
 

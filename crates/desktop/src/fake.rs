@@ -517,6 +517,7 @@ impl State {
                 Topic::Away => ToProgram::Away {
                     picture: false,
                     displays_off: false,
+                    unused: false,
                 },
                 Topic::Displays => self.described(),
                 Topic::Lid => ToProgram::Lid {

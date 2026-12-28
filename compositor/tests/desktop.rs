@@ -1170,6 +1170,41 @@ mod nobody {
         );
     }
 
+    /// Whether nobody uses a dialog that has no picture, each time that those who watch were told.
+    fn unused(desk: &mut Desk) -> Vec<bool> {
+        desk.sync();
+        let unused = |line: ToProgram| match line {
+            ToProgram::Away { unused, .. } => Some(unused),
+            _ => None,
+        };
+        desk.take().into_iter().filter_map(unused).collect()
+    }
+
+    /// Whoever wants no picture gets no picture back after a while. The lock screen hears of that time all the same, and forgets
+    /// what was typed.
+    #[test]
+    fn without_a_picture_the_lock_screen_hears_that_nobody_uses_its_dialog() {
+        let (session, mut desk, _lock) = locked_by_hand([5, 10, 0, 0]);
+        let me = std::process::id();
+        desk.client.send(&ToCompositor::LockScreen { pid: me });
+        unused(&mut desk);
+        desk.client
+            .send(&ToCompositor::LockPicture { shows: false });
+        desk.sync();
+        // Not at once: whoever has locked the session may be typing already.
+        assert_eq!(unused(&mut desk), [false]);
+        seconds(&session, 29);
+        session.tap(keys::A);
+        seconds(&session, 29);
+        assert!(unused(&mut desk).is_empty());
+        seconds(&session, 1);
+        assert_eq!(unused(&mut desk), [true]);
+        pass(&session, 100);
+        assert!(unused(&mut desk).is_empty());
+        session.tap(keys::B);
+        assert_eq!(unused(&mut desk), [false]);
+    }
+
     /// The first movement takes it away, but not the one of the hand that has clicked on the button.
     #[test]
     fn a_preview_shows_the_picture_and_needs_no_password() {

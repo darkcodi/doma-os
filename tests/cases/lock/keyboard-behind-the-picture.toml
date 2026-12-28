@@ -1,0 +1,50 @@
+# A button had the keyboard when the picture came back.
+schema = 1
+title = "Behind the picture, letters always go into the field for the password"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+L"
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "space"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+[[step]]
+do = "leave-alone"
+minutes = 1
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 5000

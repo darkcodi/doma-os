@@ -83,6 +83,7 @@ fn to_program() -> Vec<String> {
         r#"{"type":"lock","state":"abandoned"}"#,
         r#"{"type":"lock","state":"picture"}"#,
         r#"{"type":"away","picture":true,"displays-off":false}"#,
+        r#"{"type":"away","picture":false,"displays-off":true,"unused":true}"#,
         r#"{"type":"sleep"}"#,
         r#"{"type":"lock-screen-stuck","pid":4711}"#,
         r#"{"type":"leave","how":"sign-out"}"#,

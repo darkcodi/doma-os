@@ -116,9 +116,14 @@ impl Screen {
     }
 
     fn nobody_is_there(&mut self, picture: bool, displays_off: bool) {
+        self.away(picture, displays_off, false);
+    }
+
+    fn away(&mut self, picture: bool, displays_off: bool, unused: bool) {
         self.app.from_desktop(&ToProgram::Away {
             picture,
             displays_off,
+            unused,
         });
     }
 
@@ -472,6 +477,51 @@ fn escape_and_a_pause_lead_back_to_the_picture_with_an_empty_field() {
     assert_eq!(screen.app.node("lock.picture").name, "14:05");
     screen.nobody_is_there(false, false);
     assert!(!screen.app.has("lock.message") && screen.app.node("lock.password").focused);
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+/// Nobody sees behind the picture that a button has the keyboard. Return would press that, and not check the password.
+#[test]
+fn behind_the_picture_the_password_has_the_keyboard_again() {
+    let mut screen = Screen::new();
+    let away: [fn(&mut Screen); 3] = [
+        |screen| screen.nobody_is_there(true, false),
+        |screen| screen.app.press("Escape"),
+        |screen| {
+            press_the_power_button(screen);
+            screen.nobody_is_there(true, false);
+        },
+    ];
+    for leaves in away {
+        screen.nobody_is_there(false, false);
+        screen.app.type_text("a");
+        screen.app.press("Tab");
+        assert!(!screen.app.node("lock.password").focused);
+        leaves(&mut screen);
+        assert!(screen.app.node("lock.password").focused);
+        screen.nobody_is_there(true, false);
+    }
+    screen.enter("amber");
+    screen
+        .app
+        .wait_until("the session opens", |app| app.windows().is_empty());
+}
+
+/// Somebody has typed the password without Return, and was called away. The next one could just press Return.
+#[test]
+fn without_a_picture_what_was_typed_and_left_is_forgotten_too() {
+    let mut screen = Screen::showing(saver(Scene::None));
+    screen.away(false, false, false);
+    screen.app.type_text("amber");
+    screen.away(false, false, true);
+    // That the displays are off now says nothing new, and whoever comes types again.
+    screen.away(false, true, true);
+    screen.app.press("Return");
+    assert!(screen.app.has("lock.password"));
+    screen.away(false, false, false);
     screen.enter("amber");
     screen
         .app

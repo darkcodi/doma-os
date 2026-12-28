@@ -134,6 +134,11 @@ impl Away {
         }
     }
 
+    /// It came before its time, and nobody wants that any more. It comes when it is due.
+    pub fn take_back(&mut self, moment: Moment) {
+        self.passed.retain(|passed| *passed != moment);
+    }
+
     /// Whether this moment comes at all.
     pub fn has(&self, moment: Moment) -> bool {
         self.times.of(moment).is_some()

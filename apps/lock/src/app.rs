@@ -121,6 +121,8 @@ pub struct LockScreen {
     /// Nobody is there: the picture lies over everything, and the displays may be off. `None` until the compositor has said so.
     picture: Option<bool>,
     displays_off: bool,
+    /// There is no picture that could come back, and nobody has used the dialog for as long as that takes.
+    unused: bool,
     home: PathBuf,
     /// `None` until the profile is read.
     saver: Option<ScreenSaver>,
@@ -154,6 +156,7 @@ impl LockScreen {
             state: None,
             picture: None,
             displays_off: false,
+            unused: false,
             home: start.home,
             saver: None,
             behind: Behind::new(cx.sender(), start.tries),
@@ -295,9 +298,13 @@ impl LockScreen {
         }
     }
 
-    /// Nobody is there any more. Whoever comes next begins with an empty field.
+    /// Nobody is there any more. Whoever comes next begins with an empty field, and types into it, whatever had the keyboard before:
+    /// behind the picture nobody sees that.
     fn forget(&mut self, cx: &mut Cx<Msg>) {
         self.asking = None;
+        if let Some(window) = &self.active {
+            cx.focus(window.clone(), "lock.password");
+        }
         if !self.lock.card.is_busy() {
             let next = self.lock.cancel();
             self.follow(next, cx);
@@ -407,9 +414,12 @@ impl App for LockScreen {
             ToProgram::Away {
                 picture,
                 displays_off,
+                unused,
             } => {
                 let before = self.picture.replace(*picture);
-                if *picture && before == Some(false) && self.is_locked() {
+                let was_unused = std::mem::replace(&mut self.unused, *unused);
+                let comes_back = *picture && before == Some(false);
+                if (comes_back || *unused && !was_unused) && self.is_locked() {
                     self.forget(cx);
                 }
                 self.leave_no_picture(cx);
@@ -448,6 +458,7 @@ impl App for LockScreen {
             (_, What::Cancel) => {
                 let next = self.lock.cancel();
                 self.follow(next, cx);
+                cx.focus(event.window, "lock.password");
                 // Whoever does that is leaving. The picture comes when the compositor says so, which then knows that the next
                 // key takes it away.
                 if self.scene() != Scene::None {

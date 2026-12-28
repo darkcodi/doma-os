@@ -314,6 +314,10 @@ pub enum ToProgram {
         picture: bool,
         /// All displays are switched off.
         displays_off: bool,
+        /// The picture would show by now, but the lock screen has none, see [`ToCompositor::LockPicture`]. Nobody has used its dialog
+        /// for a while, so whoever has typed half a password there is gone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unused: bool,
     },
     /// Nobody has touched the computer for as long as [`ToCompositor::Away`] says, so it may sleep. Only to the session manager.
     Sleep,
