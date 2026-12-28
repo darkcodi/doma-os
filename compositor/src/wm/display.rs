@@ -162,6 +162,7 @@ impl Layout {
     }
 
     /// The nearest display on this side of another one. One that is straight ahead comes before one that is only beyond a corner.
+    /// Each is beside the other, so the opposite side leads back: a wide one above isn't on the right only because it is wider.
     pub fn beside(&self, from: &Display, side: Side) -> Option<&Display> {
         let here = from.area();
         self.displays
@@ -173,13 +174,13 @@ impl Layout {
                 let (up, down) = (here.y - there.bottom(), there.y - here.bottom());
                 let (across, along) = (left.max(right).max(0), up.max(down).max(0));
                 let (ahead, aside, half) = match side {
-                    Side::Left => (left, along, there.width / 2),
-                    Side::Right => (right, along, there.width / 2),
-                    Side::Up => (up, across, there.height / 2),
-                    Side::Down => (down, across, there.height / 2),
+                    Side::Left => (left, along, there.width.min(here.width) / 2),
+                    Side::Right => (right, along, there.width.min(here.width) / 2),
+                    Side::Up => (up, across, there.height.min(here.height) / 2),
+                    Side::Down => (down, across, there.height.min(here.height) / 2),
                 };
                 // Rounded sizes can overlap by a pixel.
-                (ahead > -half).then_some(((aside, ahead), display))
+                (ahead > -half).then_some(((aside, ahead.abs()), display))
             })
             .min_by_key(|(way, _)| *way)
             .map(|(_, display)| display)
@@ -274,6 +275,23 @@ mod tests {
         assert_eq!(beside("dock", Side::Right), Some("far"));
         assert_eq!(beside("above", Side::Down), Some("panel"));
         assert_eq!(beside("above", Side::Right), Some("dock"));
+        // A wide one above starts at the same edge, another one lies above and to the right, and a third one is really there.
+        let mut above = Layout::default();
+        let panel = at("panel", 0, 0, 1280, 720);
+        above.set(vec![panel.clone(), at("wide", 0, -1440, 3440, 1440)]);
+        let beside = |layout: &Layout, from: &str, side| {
+            let display = layout.beside(layout.named(from).unwrap(), side);
+            display.map(|display| display.name.clone())
+        };
+        assert_eq!(beside(&above, "panel", Side::Right), None);
+        assert_eq!(beside(&above, "panel", Side::Up).as_deref(), Some("wide"));
+        assert_eq!(beside(&above, "wide", Side::Down).as_deref(), Some("panel"));
+        let corner = at("corner", 1000, -1440, 2560, 1440);
+        above.set(vec![panel, corner, at("dock", 1280, 0, 1920, 1080)]);
+        assert_eq!(
+            beside(&above, "panel", Side::Right).as_deref(),
+            Some("dock")
+        );
         // Two that show the same are beside neither.
         let mut same = Layout::default();
         same.set(vec![at("one", 0, 0, 800, 600), at("two", 0, 0, 800, 600)]);
