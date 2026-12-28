@@ -119,8 +119,8 @@ pub struct Row {
     pub value: &'static str,
     /// How far it is on its way into persistent storage.
     pub percent: Option<u8>,
-    /// `Included`, `Encrypted` or nothing.
-    pub repo: &'static str,
+    /// The closest rule, including one inherited from a folder.
+    pub repo: Repo,
     /// The folder it is in, if the list goes through several.
     pub place: String,
     /// Of a file. Empty for a folder.
@@ -316,11 +316,7 @@ impl Folder {
         let short = around.home.short(&path);
         Row {
             id: format!("explorer.item.{}", shown(&entry.name)),
-            kind: match entry.kind {
-                // Encrypted text is something to keep to oneself.
-                Kind::Text if repo == Repo::Encrypted => Kind::Key,
-                kind => kind,
-            },
+            kind: entry.kind,
             folder: entry.folder,
             temporary: lasting.is_temporary(),
             after_restart: match lasting {
@@ -330,7 +326,7 @@ impl Folder {
             },
             value: lasting.value(),
             percent: short.as_deref().and_then(around.keeping),
-            repo: repo.words(),
+            repo,
             place: match (&self.finding, path.parent()) {
                 (Some(_), Some(folder)) => around.home.whereabouts(folder),
                 _ => String::new(),

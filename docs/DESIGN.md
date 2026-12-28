@@ -229,7 +229,7 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 - **Properties** has the pie, and for Local Disk **Make Room…**, which opens Storage in Control Panel.
 - The numbers are read when the window opens, when somebody comes back to it, and when a drive or the files change through Explorer. They count as the makers of disks do, so 512 GB are 512 GB.
 
-**Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no mark. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
+**Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no clock. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
 **Links.** The icon of a link has a small arrow, at the lower left or, if the clock is there, at the lower right. If what it leads to isn't there, its name is pale in a window, and opening it says so and offers to delete the link.
 
@@ -253,7 +253,9 @@ A folder that is already kept with its parent doesn't get a second rule. Its tic
 **In your repository.** Nothing in your home folder is in your repository until you put it there. Right-click a file or folder for two more ticks:
 
 - **Include in repository** adds it to your private repository. It is there again after a new installation.
-- **Encrypted** makes sure that nobody else can read it, not even the Git host. In the details, its name is green.
+- **Encrypted** makes sure that nobody else can read it, not even the Git host.
+
+In **Large Icons**, the Git sign at the lower right beside a file or folder means **Included**. A lock above it means **Also encrypted**. The pane at the left explains the signs. Thumbnails show the same pair beside the frame. In small icons, the list and the details, the signs stand side by side. Names keep their usual color. The signs follow the closest rule, including one on a parent folder. Commit and push are separate steps.
 
 If a file looks like it holds keys or passwords, Doma suggests encrypting it. In the details, the column **Repository** says **Included** or **Encrypted** next to such files. [Profiles](PROFILES.md#files-in-your-repository) says more, and has the commands for a terminal.
 

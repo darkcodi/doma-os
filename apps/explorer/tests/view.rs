@@ -1739,3 +1739,51 @@ fn pictures_show_themselves_in_frames_and_in_the_pane() {
     s.app.wait();
     s.look("large");
 }
+
+#[test]
+fn repository_marks_follow_the_closest_rule_in_every_view() {
+    let mut s = screen(
+        "repository",
+        &[
+            ("Work/Plans/", 1, "22 10:00"),
+            ("Work/Notes.txt", 80, "22 10:00"),
+            ("Work/Local.txt", 20, "22 10:00"),
+        ],
+        &["~/Work"],
+        |service| {
+            service.keeps(&["~/Work"]);
+            service.includes("~/Work", true);
+            service.includes("~/Work/Plans", false);
+            service.leaves_out("~/Work/Local.txt");
+        },
+    );
+    for shape in [
+        "large-icons",
+        "thumbnails",
+        "small-icons",
+        "list",
+        "details",
+    ] {
+        s.app
+            .invoke("~/Work", &format!("explorer.view.{shape}"), "click", None)
+            .unwrap();
+        s.app.wait();
+        s.look(shape);
+        assert!(s.app.has("explorer.git.Plans"));
+        assert!(!s.app.has("explorer.lock.Plans"));
+        assert!(!s.app.has("explorer.git.Local.txt"));
+        assert!(!s.app.has("explorer.lock.Local.txt"));
+        if shape == "details" {
+            assert!(s.app.has("explorer.list.column.repository"));
+        }
+        let git = s.app.node("explorer.git.Notes.txt").bounds;
+        let lock = s.app.node("explorer.lock.Notes.txt").bounds;
+        if matches!(shape, "large-icons" | "thumbnails") {
+            assert_eq!(git.x, lock.x);
+            assert_eq!(git.y, lock.y + lock.height);
+            assert_eq!(git.y, s.app.node("explorer.git.Plans").bounds.y);
+        } else {
+            assert!(git.x + git.width <= lock.x);
+        }
+    }
+}

@@ -4,10 +4,53 @@ use crate::disk::read::Entry;
 use crate::home::Home;
 use crate::kinds::Kind;
 use crate::model::{COLUMNS, Explorer, Folder, Place, Reading, Rename, Row, Sort, View as Shape};
+use crate::rules::Repo;
 use crate::words::Now;
 use doma_toolkit::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
+
+/// The Git sign always means included. The lock adds encryption to it.
+fn marked(picture: View, file: &Row, view: Shape, cx: &ViewCx) -> View {
+    if !file.repo.is_in() {
+        return picture;
+    }
+    let side = cx.look().size.icon_small;
+    let mark = |image: &str, words: &str| {
+        // Search results can have the same name in different folders.
+        let path = file.id.strip_prefix("explorer.item.").unwrap_or(&file.id);
+        icon(image, side)
+            .id(format!("explorer.{image}.{path}"))
+            .role(Kit::Image)
+            .name(words)
+            .tooltip(words)
+    };
+    let git = mark("git", "Included in the repository");
+    let lock = (file.repo == Repo::Encrypted).then(|| mark("lock", "Encrypted in the repository"));
+    match view {
+        Shape::LargeIcons => {
+            // Leave as much room on the left so the icon still sits above the name.
+            let marks = column([lock.unwrap_or_else(|| gap(side)), git]).rigid();
+            row([View::new().width(side).rigid(), picture, marks])
+                .align(Align::End)
+                .gap(2.0)
+        }
+        Shape::Thumbnails => {
+            let sizes = &cx.look().size.cells;
+            let marks = column([lock.unwrap_or_else(|| gap(side)), git]).rigid();
+            let top = sizes.top + sizes.mount - 2.0 * side;
+            row([picture, marks.margins(top, 0.0, 0.0, 0.0)])
+                .align(Align::Start)
+                .gap(2.0)
+        }
+        // Only one line fits beside an icon of 16.
+        _ => row([picture, git])
+            .children(lock)
+            .align(Align::Center)
+            .gap(2.0)
+            .rigid(),
+    }
+}
 
 /// The ID of the files in a window, however they show.
 pub const LIST: &str = "explorer.list";
@@ -136,11 +179,9 @@ impl Drawing<'_> {
             temporary: row_.temporary,
             dims: true,
         };
-        let icon = picture(icon, row_.link);
+        let icon = marked(picture(icon, row_.link), row_, self.folder.look.view, cx);
         match self.field(entry, cx) {
-            None => named_with(icon, row_.name.as_str())
-                .encrypted(row_.repo == "Encrypted")
-                .when(row_.cut || row_.broken, View::soft),
+            None => named_with(icon, row_.name.as_str()).when(row_.cut || row_.broken, View::soft),
             Some(field) => renamed(icon, field),
         }
     }
@@ -200,6 +241,7 @@ impl Drawing<'_> {
             }
             None => picture(icon_, row_.link),
         };
+        let shown = marked(shown, row_, Shape::LargeIcons, cx);
         let cell = match self.field(entry, cx) {
             Some(field) => renamed_cell(shown, field, cx),
             None => picture_cell(shown, &row_.name, cx),
@@ -220,7 +262,7 @@ impl Drawing<'_> {
             Some(field) => renamed_thumbnail(picture, icon, row_.link, field, cx),
             None => thumbnail_cell(picture, icon, row_.link, &row_.name, cx),
         };
-        cell.when(row_.cut || row_.broken, View::soft)
+        marked(cell, row_, Shape::Thumbnails, cx).when(row_.cut || row_.broken, View::soft)
     }
 
     /// The small picture of a file, once it is there.
@@ -263,7 +305,7 @@ impl Drawing<'_> {
                     Sort::Changed => text(row.changed.as_str()),
                     Sort::Created => text(row.created.as_str()),
                     Sort::AfterRestart => after.take().unwrap_or_default(),
-                    Sort::Repository => text(row.repo),
+                    Sort::Repository => text(row.repo.words()),
                 }));
                 item(columns.row(cx, cells), &row)
             })
@@ -355,7 +397,6 @@ pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx)
             let now = Now(cx.now().clone());
             let row = files.row(folder, one, &now);
             lines.push(heading(row.name));
-            // An encrypted text has the icon of a key, but it is a text as before.
             let kind = one.kind.words();
             let much = if row.folder { row.items } else { row.size };
             lines.push(paragraph(match (row.broken, much.is_empty()) {
@@ -394,11 +435,11 @@ pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx)
         return lines;
     }
     let kept = files.persistence(folder);
-    let heading = match kept.waits.is_empty() {
+    let summary = match kept.waits.is_empty() {
         true => kept.words.clone(),
         false => "Waiting for the following processes to close their files:".into(),
     };
-    let words = paragraph(heading)
+    let words = paragraph(summary)
         .id("explorer.persistence")
         .value(kept.value)
         .profile_key("keep.folders");
@@ -430,11 +471,22 @@ pub fn about(files: &Explorer, folder: &Folder, small: &Thumbnails, cx: &ViewCx)
         }
     }
     if let [one] = chosen.as_slice() {
-        let words = match folder.state_of(&one.name).1.words() {
-            "" => return lines,
-            words => format!("{words} in the repository."),
+        let repo = folder.state_of(&one.name).1;
+        if repo.is_in() {
+            let words = format!("{} in the repository.", repo.words());
+            lines.push(paragraph(words).id("explorer.repository"));
+        }
+    }
+    if folder.path.starts_with(files.home().path()) {
+        let key = |image: &str, words: &str| {
+            row([icon(image, cx.look().size.icon_small), text(words)])
+                .align(Align::Center)
+                .gap(4.0)
         };
-        lines.push(paragraph(words).id("explorer.repository"));
+        lines.push(gap(12.0));
+        lines.push(heading("Repository".into()));
+        lines.push(key("git", "Included").margins(4.0, 0.0, 3.0, 0.0));
+        lines.push(key("lock", "Also encrypted"));
     }
     lines
 }

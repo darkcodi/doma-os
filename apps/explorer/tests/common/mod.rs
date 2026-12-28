@@ -630,7 +630,9 @@ impl Stage {
         let much = if row.folder { row.items } else { row.size };
         format!(
             "{} | {} | {} | {much}",
-            row.name, row.after_restart, row.repo
+            row.name,
+            row.after_restart,
+            row.repo.words()
         )
     }
 
