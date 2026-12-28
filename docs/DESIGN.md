@@ -116,7 +116,7 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | --- | --- |
 | Loudspeaker, crossed-out microphone, sun | Volume, microphone, brightness |
 | Play, stop, back, forward | For the app that is playing, or the one that did last |
-| Projector | Opens the page Displays of Control Panel |
+| Projector | Opens the tab Settings of Display Properties |
 | Antenna or airplane | Turns the radios off and on. The kernel does that by itself, also before anybody has signed in, and Doma shows what has become of it |
 | Gear | Opens Control Panel |
 | Magnifier | Opens [Search](#search), or closes it |

@@ -10,7 +10,7 @@ wait-ready = true
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/time", "doma:settings/wifi", "doma:settings/storage", "doma:settings/services"]
+command = ["settings", "doma:settings/time", "doma:settings/wifi", "doma:settings/storage", "doma:settings/display/screen-saver", "doma:settings/services"]
 
 [[step]]
 do = "wait"

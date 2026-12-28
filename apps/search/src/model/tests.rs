@@ -75,10 +75,10 @@ fn every_kind_of_thing_opens_in_its_own_way() {
         ),
         (
             "night",
-            "Night light | Control Panel, Displays | Control Panel",
+            "Night light | Control Panel, Display Properties | Control Panel",
             opened(
                 "settings",
-                &["doma:settings/displays/night-light"],
+                &["doma:settings/display/night-light"],
                 "Control Panel",
             ),
         ),
@@ -165,9 +165,11 @@ fn the_menus_of_the_app_in_front_are_searched() {
     desktop.search_for("prop");
     let rows = [
         "System Properties | Apps",
+        "Display Properties | Control Panel | Control Panel",
         "Properties | Doma Explorer, File | Commands",
     ];
     assert_eq!(desktop.rows(), rows);
+    desktop.press("Down");
     desktop.press("Down");
     desktop.press("Return");
     let run = Effect::RunCommand {
@@ -211,11 +213,19 @@ fn other_words_and_slips_lead_there_too() {
     for typed in ["explorer", "exp", "doma ex"] {
         assert_eq!(first(typed), "Doma Explorer | Apps", "{typed}");
     }
-    assert_eq!(first("monitor"), "Displays | Control Panel | Control Panel");
-    assert_eq!(
-        first("background"),
-        "Wallpaper | Control Panel, Appearance | Control Panel"
-    );
+    // Each tab of Display Properties, under the names that people know it by.
+    for (typed, name) in [
+        ("monitor", "Displays"),
+        ("displays", "Displays"),
+        ("background", "Wallpaper"),
+        ("appearance", "Appearance"),
+        ("screen saver", "Screen saver"),
+        ("lock screen", "Lock screen"),
+        ("night light", "Night light"),
+    ] {
+        let expected = format!("{name} | Control Panel, Display Properties | Control Panel");
+        assert_eq!(first(typed), expected, "{typed}");
+    }
     assert_eq!(first("blendr"), "Blender | Apps");
     assert_eq!(first("commit"), "Your changes | Apps");
     assert_eq!(
