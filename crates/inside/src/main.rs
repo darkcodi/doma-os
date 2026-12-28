@@ -4,6 +4,7 @@
 //! - `fill-folder FOLDER LABEL` makes a folder with one of everything that a home folder can have in it.
 //! - `look-at [--short] FOLDER...` prints everything about the files in these folders as JSON, `null` for a folder that
 //!   doesn't exist. With `--short`, a checksum in place of all that.
+//! - `hold-console CONSOLE` leaves a console as Plymouth does: in graphics mode, and with nobody who lets go of it.
 //! - `use-bluetooth on|off|state` turns Bluetooth on or off as Doma does it, and prints what it is then.
 //! - `use-tailscale WHAT...` does something with Tailscale as Doma does it, and prints what is known then.
 //! - `doma-compositor` starts the compositor, which then answers `ask-screen` (`nix/tests/lib/seen.nix`).
@@ -12,7 +13,9 @@ mod bluetooth;
 mod tailscale;
 
 use doma_inside::{fill, look, short};
+use rustix::fs::{Mode, OFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::ioctl::{IntegerSetter, ioctl};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -32,6 +35,7 @@ fn main() -> ExitCode {
         Some("ask-screen") => ask_screen(),
         Some("fill-folder") => fill_folder(&words),
         Some("look-at") => look_at(&words),
+        Some("hold-console") => hold_console(&words),
         Some("use-bluetooth") => bluetooth::command(&words),
         Some("use-tailscale") => tailscale::command(&words),
         Some("doma-compositor") => Err(start_compositor(&called, &words)),
@@ -68,6 +72,19 @@ fn fill_folder(words: &[OsString]) -> io::Result<()> {
         return Err(io::Error::other("fill-folder FOLDER LABEL"));
     };
     fill(Path::new(folder), &label.to_string_lossy())
+}
+
+fn hold_console(words: &[OsString]) -> io::Result<()> {
+    /// `KDSETMODE` in linux/kd.h, and `KD_GRAPHICS`.
+    type SetMode = IntegerSetter<0x4b3a>;
+    const GRAPHICS: usize = 1;
+    let [console] = words else {
+        return Err(io::Error::other("hold-console CONSOLE"));
+    };
+    let console = rustix::fs::open(console, OFlags::RDWR | OFlags::NOCTTY, Mode::empty())?;
+    // SAFETY: The kernel takes a number here, and writes nothing.
+    unsafe { ioctl(&console, SetMode::new_usize(GRAPHICS)) }?;
+    Ok(())
 }
 
 fn look_at(words: &[OsString]) -> io::Result<()> {

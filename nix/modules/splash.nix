@@ -188,7 +188,23 @@ in
               # wait for ever until somebody puts that one into text mode, which shows.
               "-${pkgs.coreutils}/bin/timeout 3 ${pkgs.kbd}/bin/chvt 7"
               "-${plymouth} deactivate"
+              # If the first console is in front all the same, nobody lets go of it any more, and the kernel doesn't even
+              # answer whoever wants to leave it. greetd would wait for ever. That was seen once in 300 starts.
+              "-${pkgs.bash}/bin/bash -c '[[ $(< /sys/class/tty/tty0/active) == tty7 ]] || exec ${config.systemd.package}/bin/systemctl start doma-leave-console.service'"
             ];
+          };
+        };
+        # Only for that. In text mode, a console can be left, and systemd puts it there before the program starts. For a moment,
+        # its text may show.
+        doma-leave-console = {
+          description = "Goes from the first console to that of the greeter";
+          restartIfChanged = false;
+          serviceConfig = {
+            Type = "oneshot";
+            TTYPath = "/dev/tty1";
+            TTYReset = true;
+            ExecStart = "${pkgs.kbd}/bin/chvt 7";
+            TimeoutStartSec = 3;
           };
         };
         plymouth-quit = {

@@ -177,6 +177,13 @@ pub fn test() {
 
     subtest("After a restart, amber signs in and finds it, and the other one is gone");
     let first = restart();
+    // As Plymouth has left it once: the first console is in front, and nobody lets go of it.
+    greeter();
+    machine().succeed("systemctl stop greetd && rm --force /run/doma-greeter/ready");
+    machine().succeed("timeout 10 chvt 1 && hold-console /dev/tty1");
+    machine().fail("timeout 2 chvt 7");
+    machine().succeed("systemctl start greetd");
+    machine().succeed("grep --line-regexp tty7 /sys/class/tty/tty0/active");
     sign_in();
     same(
         &sample,
