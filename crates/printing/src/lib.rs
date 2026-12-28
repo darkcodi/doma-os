@@ -11,6 +11,7 @@ mod cups;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod follow;
+mod here;
 mod http;
 pub mod ipp;
 mod page;

@@ -1,6 +1,6 @@
 //! The sentences about printers and documents: what is wrong, and what one does right now.
 
-use crate::cups::{Document, Look, Paper, Printer, Stage, State};
+use crate::cups::{Document, Look, Paper, Printer, Stage, State, from_address};
 use crate::{Trouble, ipp};
 
 /// What is wrong with a printer.
@@ -177,7 +177,7 @@ pub fn paper(printer: &Printer) -> String {
 /// Whether it is plugged in and not in the network, as far as its address says so.
 pub fn is_on_usb(printer: &Printer) -> bool {
     let address = printer.address.to_ascii_lowercase();
-    let name = address.replace("%20", " ");
+    let name = from_address(&address);
     // A printer on USB that needs no driver answers on this computer, as if it were in the network.
     address.starts_with("usb://")
         || name.contains("(usb)")

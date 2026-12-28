@@ -1,5 +1,6 @@
 # The real CUPS with a virtual printer that needs no driver (`crates/machines/src/tests/printing.rs`). `ippeveprinter` comes with
-# CUPS and answers as a printer with IPP Everywhere does. It is on the same computer, as one on USB is for `ipp-usb`.
+# CUPS and answers as a printer with IPP Everywhere does. It is on the same computer and has the same sort of name, as one on USB with
+# `ipp-usb`.
 {
   pkgs,
   desktop,
@@ -34,7 +35,7 @@
         serviceConfig = {
           StateDirectory = "pages";
           Restart = "on-failure";
-          ExecStart = "${lib.getBin pkgs.cups}/bin/ippeveprinter -p 8631 -2 -k -d /var/lib/pages -M Doma -m Virtual -s 10,5 \"Harbor Printer\"";
+          ExecStart = "${lib.getBin pkgs.cups}/bin/ippeveprinter -p 8631 -2 -k -d /var/lib/pages -M Doma -m Virtual -s 10,5 \"Harbor Printer (USB)\"";
         };
       };
       environment.systemPackages = [ config.services.printing.package ];

@@ -224,7 +224,7 @@ CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/c
 - **It says when something changes.** Doma asks it once to send a signal on the system bus for every change, and it remembers that across restarts. The taskbar and the folder listen there and look only then. The signal that CUPS starts or ends is ignored, or looking would start it again without an end. While it tries in vain to reach a printer, it says so every few seconds, and then Doma looks less and less often, at last every 20 seconds.
 - **Nothing looks for printers all the time.** `cups-browsed` is off. Only **Add Printer** looks, while its list shows, and so does an app while it asks where to print.
 
-A printer in the network that needs no driver is found over Avahi, which runs while printing is on. One on USB speaks the same language with `ipp-usb`, which udev starts when it is plugged in. CUPS asks each new printer what it can do and makes what it needs from the answer.
+A printer in the network that needs no driver is found over Avahi, which runs while printing is on. One on USB speaks the same language with `ipp-usb`, which udev starts when it is plugged in. CUPS leaves out what its own computer announces, so **Add Printer** asks Avahi for that one itself (`crates/printing/src/here.rs`). CUPS asks each new printer what it can do and makes what it needs from the answer.
 
 With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 

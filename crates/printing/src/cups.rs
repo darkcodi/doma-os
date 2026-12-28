@@ -1,5 +1,6 @@
-//! What Doma asks the print service, and what it makes of the answers.
+//!    let known = |name: String| What Doma asks the print service, and what it makes of the answers.
 
+use crate::here::{self, Here};
 use crate::ipp::{Attribute, Group, Message, clean, op, tag};
 use crate::{Trouble, http, page};
 use std::path::{Path, PathBuf};
@@ -180,16 +181,20 @@ pub struct Cups {
     socket: PathBuf,
     user: String,
     patience: Duration,
+    /// Whether Avahi is asked, too.
+    is_real: bool,
 }
 
 impl Cups {
     pub fn here() -> Cups {
         let on_a_screen = std::env::var_os("DOMA_SCREEN").is_some_and(|name| !name.is_empty());
         let folder = std::env::var_os("XDG_RUNTIME_DIR").filter(|_| on_a_screen);
-        Cups::at(match folder {
+        let is_real = folder.is_none();
+        let cups = Cups::at(match folder {
             Some(folder) => PathBuf::from(folder).join(ON_A_SCREEN),
             None => SOCKET.into(),
-        })
+        });
+        Cups { is_real, ..cups }
     }
 
     pub fn at(socket: impl Into<PathBuf>) -> Cups {
@@ -197,6 +202,7 @@ impl Cups {
             socket: socket.into(),
             user: me(),
             patience: PATIENCE,
+            is_real: false,
         }
     }
 
@@ -361,12 +367,21 @@ impl Cups {
 
     /// Looks for printers for some seconds, and tells about each as soon as it has answered.
     ///
-    /// CUPS asks the network (over Avahi) and the USB ports. It doesn't call at every address of the network.
+    /// CUPS asks the network (over Avahi) and the USB ports. It doesn't call at every address of the network, and it leaves out
+    /// what this computer announces, which is where a printer on USB without a driver is.
     pub async fn find(
         &self,
         seconds: u16,
         mut tell: impl FnMut(Vec<Found>) + Send,
     ) -> Result<Vec<Found>, Trouble> {
+        let here = match self.is_real {
+            true => here::printers().await,
+            false => Vec::new(),
+        };
+        let here: Vec<Found> = here.iter().filter_map(announced).collect();
+        if !here.is_empty() {
+            tell(here.clone());
+        }
         let request = Message::request(op::GET_DEVICES)
             .with(Attribute::number(tag::INTEGER, "timeout", seconds.into()))
             .with(Attribute::texts(
@@ -380,7 +395,7 @@ impl Cups {
             let whole = message.groups.len().saturating_sub(1);
             if whole > known {
                 known = whole;
-                tell(devices(&message.groups[..whole]));
+                tell(devices(&here, &message.groups[..whole]));
             }
         });
         let patience = self.patience + Duration::from_secs(seconds.into());
@@ -390,7 +405,7 @@ impl Cups {
             Err(Trouble::NotFound) | Ok(()) => {}
             Err(trouble) => return Err(trouble),
         }
-        Ok(devices(&answer.groups))
+        Ok(devices(&here, &answer.groups))
     }
 
     /// Adds a printer that needs no driver, and returns its ID. CUPS asks the printer what it can do, and only if that works, it
@@ -554,7 +569,7 @@ fn in_address(name: &str) -> String {
 }
 
 /// The other way round.
-fn from_address(name: &str) -> String {
+pub(crate) fn from_address(name: &str) -> String {
     let mut bytes = Vec::new();
     let mut rest = name.as_bytes();
     while let Some((&byte, after)) = rest.split_first() {
@@ -741,9 +756,9 @@ fn is_driverless(address: &str) -> bool {
 
 /// What the groups of an answer about devices are. A printer on USB can be in there twice, with a driver and without one, and
 /// so can one in the network. The one without a driver counts.
-fn devices(groups: &[Group]) -> Vec<Found> {
+fn devices(here: &[Found], groups: &[Group]) -> Vec<Found> {
     let groups = groups.iter().filter(|group| group.tag == tag::PRINTER);
-    let mut all: Vec<Found> = Vec::new();
+    let mut all = here.to_vec();
     for found in groups.filter_map(device).take(MOST_PRINTERS) {
         let same = all.iter_mut().find(|known| {
             known.address == found.address
@@ -766,18 +781,31 @@ fn devices(groups: &[Group]) -> Vec<Found> {
 }
 
 fn device(group: &Group) -> Option<Found> {
-    let address = group.text("device-uri")?;
+    let line = |name: &str| clean(group.text(name).unwrap_or_default());
+    found(
+        group.text("device-uri")?,
+        line("device-make-and-model"),
+        line("device-info"),
+        line("device-location"),
+    )
+}
+
+/// One that this computer announces. CUPS finds it by this address, although it doesn't list it.
+fn announced(here: &Here) -> Option<Found> {
+    let (name, domain) = (in_address(&here.name), in_address(&here.domain));
+    let address = format!("dnssd://{name}._ipp._tcp.{domain}/");
+    let (model, place) = (here.model.clone(), here.place.clone());
+    found(&address, model, clean(&here.name), place)
+}
+
+fn found(address: &str, model: String, info: String, place: String) -> Option<Found> {
     let (scheme, _) = address.split_once(':')?;
     // CUPS also names ways to print that no printer has answered on.
     if !address.contains("://") || clean(address) != address {
         return None;
     }
-    let line = |name: &str| clean(group.text(name).unwrap_or_default());
     let known = |name: String| Some(name).filter(|name| !name.is_empty() && name != "Unknown");
-    let (model, info) = (
-        known(line("device-make-and-model")),
-        known(line("device-info")),
-    );
+    let (model, info) = (known(model), known(info));
     let on_usb = |name: &str| name.ends_with("(USB)") || name.ends_with("[USB]");
     let usb = scheme == "usb" || info.as_deref().is_some_and(on_usb);
     // What it calls itself is what its owner may have changed. On USB there is only the model.
@@ -788,7 +816,7 @@ fn device(group: &Group) -> Option<Found> {
     Some(Found {
         address: address.into(),
         name: name.trim_end().trim_end_matches(" Series").to_owned(),
-        place: line("device-location"),
+        place,
         usb,
         needs_driver: !is_driverless(address),
         same: same.chars().filter(|c| c.is_alphanumeric()).collect(),
@@ -815,4 +843,39 @@ pub fn address_of(typed: &str) -> Option<String> {
     // Where every printer without a driver answers.
     let path = if path.is_empty() { "ipp/print" } else { path };
     Some(format!("{scheme}://{host}/{path}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_printer_that_ipp_usb_announces_is_the_one_on_the_usb_port() {
+        let here = Here {
+            name: "Xerox B230 (USB)".into(),
+            domain: "local".into(),
+            model: "Xerox B230".into(),
+            place: String::new(),
+        };
+        let here = announced(&here).unwrap();
+        let port = Group::new(
+            tag::PRINTER,
+            [
+                Attribute::text(tag::URI, "device-uri", "usb://Xerox/B230?serial=2"),
+                Attribute::text(tag::TEXT, "device-make-and-model", "Xerox B230"),
+                Attribute::text(tag::TEXT, "device-info", "Xerox B230"),
+            ],
+        );
+        let all = devices(&[here], &[port]);
+        let [found] = all.as_slice() else {
+            panic!("{all:?}");
+        };
+        assert_eq!(found.name, "Xerox B230");
+        assert!(found.usb && !found.needs_driver);
+        let added = Printer {
+            address: found.address.clone(),
+            ..Printer::default()
+        };
+        assert!(crate::words::is_on_usb(&added), "{}", found.address);
+    }
 }
