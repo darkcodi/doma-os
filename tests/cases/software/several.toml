@@ -16,16 +16,16 @@ do = "run"
 command = ["software"]
 wait-ready = true
 
+# Only what is installed, or on its way.
+[[step]]
+do = "click"
+target = { id = "software.tabs.1" }
+
 [[step]]
 do = "wait"
 target = { id = "software.app.firefox" }
 until = { value = "Installed" }
 timeout-ms = 20000
-
-# Only what is installed, or on its way.
-[[step]]
-do = "click"
-target = { id = "software.tabs.1" }
 
 [[step]]
 do = "run"

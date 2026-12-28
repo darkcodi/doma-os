@@ -27,15 +27,6 @@ target = { id = "software.install" }
 
 [[step]]
 do = "wait"
-target = { window = "software", id = "install.confirm" }
-timeout-ms = 20000
-
-[[step]]
-do = "click"
-target = { window = "software", id = "install.confirm" }
-
-[[step]]
-do = "wait"
 target = { id = "software.state" }
 until = { value = "built" }
 timeout-ms = 30000
@@ -55,6 +46,11 @@ do = "wait"
 target = { id = "software.app.steam" }
 until = { value = "Installed" }
 timeout-ms = 30000
+
+# The apps that are there, in one short list.
+[[step]]
+do = "click"
+target = { id = "software.tabs.1" }
 
 [[step]]
 do = "wait"

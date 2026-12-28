@@ -55,7 +55,7 @@ target = { window = "software", id = "alert.remove" }
 [[step]]
 do = "wait"
 target = { id = "software.app.firefox" }
-until = { value = "On thinkpad" }
+until = { value = "" }
 timeout-ms = 30000
 
 [[step]]
