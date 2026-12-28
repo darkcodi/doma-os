@@ -118,8 +118,11 @@ pub fn test() {
     // What an activation does with units that the new version doesn't have.
     machine().succeed("systemctl stop cups.service cups.socket");
     machine().fail("test -e /run/cups/cups.sock");
-    // After an activation, the profile service speaks up. It does so for every change of the profile, too.
-    in_session("doma profile set night-light.on false");
+    // The taskbar looks after an activation, and when the Start menu opens. The folder looks when the profile service speaks
+    // up, which it does after both, an activation and a change of the profile.
+    click("taskbar", id("taskbar.start"));
     shows("taskbar", id("tray.printer").is("gone", true));
+    press("esc");
+    in_session("doma profile set night-light.on false");
     shows("printers", id("printers.off").name("Printing is off"));
 }
