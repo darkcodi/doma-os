@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use doma_hardware::devices::Device;
 use doma_platform::bluetooth::{Bluetooth, FakeBluetooth};
+use doma_platform::keyboard_light::{FakeKeyboardLight, KeyboardLight};
 use doma_platform::network::{FakeNetwork, Network};
 use doma_platform::power::{FakePower, FakePowerControl, Power, PowerControl};
 use doma_platform::region::{FakeRegion, Region};
@@ -32,6 +33,9 @@ pub struct Computer {
     pub sound: Arc<FakeSound>,
     /// Mice and the like. Nothing is plugged in until a test says so.
     pub inputs: watch::Sender<Vec<Device>>,
+    /// That of a ThinkPad.
+    pub keyboard_light: Arc<FakeKeyboardLight>,
+    pub keyboards: Vec<Device>,
     /// `None` until a test starts one.
     pub desktop: Option<Arc<Desktop>>,
     /// Instead of the desktop: screens without a socket.
@@ -123,6 +127,16 @@ impl System for Computer {
     fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>> {
         let inputs = self.inputs.subscribe();
         Box::pin(async move { Ok(inputs) })
+    }
+
+    fn keyboard_light(&self) -> Answer<Arc<dyn KeyboardLight>> {
+        let light = self.keyboard_light.clone();
+        Box::pin(async move { Ok(light as Arc<dyn KeyboardLight>) })
+    }
+
+    fn keyboards(&self) -> Answer<Vec<Device>> {
+        let keyboards = self.keyboards.clone();
+        Box::pin(async move { Ok(keyboards) })
     }
 
     fn open_page(&self, address: String) -> Answer<()> {

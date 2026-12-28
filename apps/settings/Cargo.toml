@@ -18,6 +18,7 @@ doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-devices = { path = "../devices" }
 doma-hardware = { workspace = true, features = ["fake"] }
+doma-layouts.workspace = true
 doma-lock = { path = "../lock" }
 doma-look.workspace = true
 doma-pictures.workspace = true

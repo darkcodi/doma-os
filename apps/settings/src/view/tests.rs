@@ -10,6 +10,7 @@ use crate::gallery;
 use crate::page::{AnyPage, Cx, Page};
 use crate::pages::devices::tests::system::{Computer, Kept};
 use crate::pages::display::Display;
+use crate::pages::keyboard::Keyboard;
 use crate::pages::mouse::Mouse;
 use crate::pages::of_the_profile;
 use crate::pages::power::Power;
@@ -115,6 +116,7 @@ impl Screen {
                 gallery,
                 system.clone(),
             )));
+            pages.push(Box::new(Keyboard::new(system.clone())));
             pages.push(Box::new(Mouse::new(system.clone())));
             pages.push(Box::new(Power::new(system.clone())));
             pages.push(Box::new(Sounds::new(folders.clone(), system.clone())));
@@ -205,6 +207,14 @@ impl Screen {
         self.fake.file("doma.toml")
     }
 
+    /// At every scale that a laptop has. The layout review looks at them, too.
+    pub fn pictures(&mut self, name: &str) {
+        for scale in [1.0, 2.0, 1.5] {
+            self.app.set_scale(scale);
+            self.picture(&format!("{name}-{scale}"));
+        }
+    }
+
     /// Checks that nothing was forgotten to be drawn, and keeps a picture if somebody wants to look.
     pub fn picture(&mut self, name: &str) {
         let window = self.app.active_window().to_owned();
@@ -245,7 +255,9 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 12] = [
+const PAGES: [&str; 14] = [
+    "keyboard",
+    "region",
     "tailscale",
     "display",
     "mouse",

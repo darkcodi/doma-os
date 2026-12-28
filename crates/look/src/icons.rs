@@ -50,7 +50,6 @@ const SAME: &[(&str, &str)] = &[
     ("firefox-esr", "firefox"),
     ("firefox-nightly", "firefox"),
     ("gamepad", "steam"),
-    ("keyboard", "shortcuts"),
     ("mail", "thunderbird"),
     ("network", "computers"),
     ("package", "archive"),

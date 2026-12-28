@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use doma_hardware::devices::Device;
 use doma_platform::bluetooth::Bluetooth;
+use doma_platform::keyboard_light::KeyboardLight;
 use doma_platform::network::Network;
 use doma_platform::power::{Power, PowerControl};
 use doma_platform::region::Region;
@@ -44,6 +45,12 @@ pub trait System: Send + Sync + 'static {
 
     /// What is plugged in to type on and to point with, now and after every change.
     fn inputs(&self) -> Answer<watch::Receiver<Vec<Device>>>;
+
+    /// The light of the keys, which not every keyboard has.
+    fn keyboard_light(&self) -> Answer<Arc<dyn KeyboardLight>>;
+
+    /// What there is to type on, by the names that Device Manager has.
+    fn keyboards(&self) -> Answer<Vec<Device>>;
 
     /// Shows a web page in the browser.
     fn open_page(&self, address: String) -> Answer<()>;

@@ -976,6 +976,8 @@ sound = [372, 330]
 volume = [388, 180]
 mouse = [390, 365]
 users = [378, 238]
+keyboard = [372, 330]
+region = [372, 290]
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other

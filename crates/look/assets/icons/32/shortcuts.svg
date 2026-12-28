@@ -1,39 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<defs><linearGradient id="shortcuts-32-1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2EFE6"/><stop offset="0.5" stop-color="#D8D3C4"/><stop offset="1" stop-color="#B9B3A1"/></linearGradient><linearGradient id="shortcuts-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.46" stop-color="#8B8570"/><stop offset="0.54" stop-color="#1F1D17"/></linearGradient></defs>
-<path d="M16 9V6.5C16 4.5 18 4.5 20 4.5H26" fill="none" stroke="#1F1D17" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M16 9V6.5C16 4.5 18 4.5 20 4.5H26" fill="none" stroke="#A39D8B" stroke-linecap="round"/>
-<path d="M2.5 8.5H29.5L30.5 9.5V25.5L29.5 26.5H2.5L1.5 25.5V9.5Z" fill="url(#shortcuts-32-1)" stroke="url(#shortcuts-32-2)"/>
-<path d="M2.5 25V9.5H29.5" fill="none" stroke="#FFFFFF"/>
-<rect x="2" y="24" width="28" height="2" fill="#A39D8B"/>
-<rect x="3" y="11" width="26" height="12" fill="#C4BEAD"/>
-<rect x="4" y="11" width="4" height="3" fill="#8E8876"/>
-<rect x="4" y="11" width="3" height="2" fill="#FFFFFF"/>
-<rect x="8" y="11" width="4" height="3" fill="#8E8876"/>
-<rect x="8" y="11" width="3" height="2" fill="#FFFFFF"/>
-<rect x="12" y="11" width="4" height="3" fill="#8E8876"/>
-<rect x="12" y="11" width="3" height="2" fill="#FFFFFF"/>
-<rect x="16" y="11" width="4" height="3" fill="#8E8876"/>
-<rect x="16" y="11" width="3" height="2" fill="#FFFFFF"/>
-<rect x="20" y="11" width="4" height="3" fill="#8E8876"/>
-<rect x="20" y="11" width="3" height="2" fill="#FFFFFF"/>
-<rect x="24" y="11" width="4" height="3" fill="#8E8876"/>
-<rect x="24" y="11" width="3" height="2" fill="#FFFFFF"/>
-<rect x="4" y="15" width="6" height="3" fill="#8E8876"/>
-<rect x="4" y="15" width="5" height="2" fill="#FFFFFF"/>
-<rect x="10" y="15" width="4" height="3" fill="#8E8876"/>
-<rect x="10" y="15" width="3" height="2" fill="#FFFFFF"/>
-<rect x="14" y="15" width="4" height="3" fill="#8E8876"/>
-<rect x="14" y="15" width="3" height="2" fill="#FFFFFF"/>
-<rect x="18" y="15" width="4" height="3" fill="#8E8876"/>
-<rect x="18" y="15" width="3" height="2" fill="#FFFFFF"/>
-<rect x="22" y="15" width="6" height="3" fill="#8E1F17"/>
-<rect x="22" y="15" width="5" height="2" fill="#F7A497"/>
-<rect x="4" y="19" width="4" height="3" fill="#8E8876"/>
-<rect x="4" y="19" width="3" height="2" fill="#FFFFFF"/>
-<rect x="8" y="19" width="4" height="3" fill="#0A246A"/>
-<rect x="8" y="19" width="3" height="2" fill="#8CBCEF"/>
-<rect x="12" y="19" width="12" height="3" fill="#8E8876"/>
-<rect x="12" y="19" width="11" height="2" fill="#FFFFFF"/>
-<rect x="24" y="19" width="4" height="3" fill="#8E8876"/>
-<rect x="24" y="19" width="3" height="2" fill="#FFFFFF"/>
+<path fill="#4F4A3E" d="M3 2h14l2 2v13l-2 2H3l-2-2V4z"/>
+<path fill="#A39D8B" d="M3 3h14l1 1v13l-1 1H3l-1-1V4z"/>
+<path fill="#D8D3C4" d="M4 3h12l1 1v10l-1 1H4l-1-1V4z"/>
+<path fill="#F7F5EE" d="M5 4h10l1 1v8l-1 1H5l-1-1V5z"/>
+<path fill="#303030" d="M6 6h4v1H7v3h3v1H6zM11 6h1v5h-1zM12 6h2v1h-2z"/>
+<path fill="#4F4A3E" d="M12 10h16l3 3v15l-3 3H12l-3-3V13z"/>
+<path fill="#A39D8B" d="M12.500 11h15l2.500 2.500v14l-2.500 2.500h-15l-2.500-2.500v-14z"/>
+<path fill="#D8D3C4" d="M13 11h14l2 2v12l-2 2H13l-2-2V13z"/>
+<path fill="#F7F5EE" d="M14 12h12l2 2v9l-2 2H14l-2-2v-9z"/>
+<path fill="#0A246A" d="M14 24v-3.500c0-3.500 2.200-5.500 5.500-5.500V12.500l6.500 5-6.500 5V20c-2.300 0-3 1.300-3 4z"/>
+<path fill="#3A6FD8" d="M15 23v-2.500c0-3 2-4.500 5.500-4.500v-1.500l4 3-4 3V19c-3.500 0-5 1-5 4z"/>
 </svg>

@@ -5,8 +5,11 @@ pub mod computers;
 pub mod devices;
 pub mod display;
 pub mod git;
+pub mod keyboard;
+pub mod locales;
 pub mod mouse;
 pub mod power;
+pub mod region;
 pub mod saver;
 pub mod scope;
 pub mod services;
@@ -28,5 +31,6 @@ pub fn of_the_profile(folders: &Folders) -> Vec<Box<dyn AnyPage>> {
         Box::new(storage::Storage::new(folders.clone())),
         Box::new(computers::Computers::new()),
         Box::new(git::Git::new(folders.clone())),
+        Box::new(region::Region),
     ]
 }

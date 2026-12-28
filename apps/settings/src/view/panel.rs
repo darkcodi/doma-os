@@ -441,6 +441,8 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "tailscale" => all.tailscale,
         "display" => all.display,
         "power" => all.power,
+        "keyboard" => all.keyboard,
+        "region" => all.region,
         "mouse" => all.mouse,
         "sound" => all.sound,
         "volume" => all.volume,

@@ -8,7 +8,7 @@ use doma_settings::folders::Folders;
 use doma_settings::gallery;
 use doma_settings::page::AnyPage;
 use doma_settings::pages::{
-    devices, display, mouse, of_the_profile, power, sound, tailscale, time, users,
+    devices, display, keyboard, mouse, of_the_profile, power, sound, tailscale, time, users,
 };
 use doma_settings::words::Clock;
 use std::process::ExitCode;
@@ -28,6 +28,7 @@ fn main() -> ExitCode {
                 gallery,
                 system.clone(),
             )),
+            Box::new(keyboard::Keyboard::new(system.clone())),
             Box::new(mouse::Mouse::new(system.clone())),
             Box::new(power::Power::new(system.clone())),
             Box::new(sound::Sounds::new(folders.clone(), system.clone())),

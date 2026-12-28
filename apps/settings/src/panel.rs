@@ -72,7 +72,7 @@ pub const ITEMS: &[Item] = &[
         ("time", "Date and time", "time"),
         Opens::Page("time"),
         "The date, the time and the time zone.",
-        &["clock", "regional options"],
+        &["clock"],
     ),
     item(
         ("devices", "Device Manager", "devices"),
@@ -122,6 +122,19 @@ pub const ITEMS: &[Item] = &[
         &["system restore", "backup"],
     ),
     item(
+        ("keyboard", "Keyboard Properties", "keyboard"),
+        Opens::Page("keyboard"),
+        "Layouts, the keys that change over, and how held keys repeat.",
+        &[
+            "layout",
+            "input locale",
+            "caps lock",
+            "num lock",
+            "repeat",
+            "text services",
+        ],
+    ),
+    item(
         ("mouse", "Mouse Properties", "mouse"),
         Opens::Page("mouse"),
         "The buttons, how fast the pointer is, and what the touchpad and the TrackPoint do.",
@@ -166,6 +179,18 @@ pub const ITEMS: &[Item] = &[
         Opens::App("printers"),
         "Your printers and what waits for them. New ones are added here, too.",
         &["printers and faxes", "print", "add printer", "print queue"],
+    ),
+    item(
+        ("region", "Regional Options", "internet"),
+        Opens::Page("region"),
+        "The language of your apps, and how numbers, times and dates look.",
+        &[
+            "language",
+            "locale",
+            "regional and language options",
+            "country",
+            "formats",
+        ],
     ),
     item(
         ("services", "Services", "services"),
@@ -284,10 +309,11 @@ pub const CATEGORIES: &[Category] = &[
         key: "devices",
         name: "Printers and Other Devices",
         icon: "print",
-        about: "Mouse, Bluetooth, sound and printing",
+        about: "Keyboard, mouse, sound and printing",
         items: &[
             "bluetooth",
             "devices",
+            "keyboard",
             "mouse",
             "printers",
             "shortcuts",
@@ -301,6 +327,11 @@ pub const CATEGORIES: &[Category] = &[
             ("Choose and try the microphone", At("sound", "input")),
             ("Choose the sounds of Doma", At("sound", "sounds")),
             ("Add a printer", App("printers")),
+            ("Add a keyboard layout", At("keyboard", "add")),
+            (
+                "Choose how held keys repeat",
+                At("keyboard", "repeat-after"),
+            ),
             ("See which keys do what", Page("shortcuts")),
             ("Make a shortcut of your own", At("shortcuts", "add")),
         ],
@@ -360,12 +391,14 @@ pub const CATEGORIES: &[Category] = &[
         key: "time",
         name: "Date and Time",
         icon: "time",
-        about: "The clock and the time zone",
-        items: &["time"],
+        about: "The clock, the time zone and the language",
+        items: &["time", "region"],
         tasks: &[
             ("Change the date and the time", Page("time")),
             ("Choose another time zone", At("time", "zone")),
             ("Set the time from the internet", At("time", "automatic")),
+            ("Choose the language of your apps", At("region", "language")),
+            ("Choose how numbers and dates look", At("region", "formats")),
         ],
     },
     Category {
@@ -747,6 +780,12 @@ mod tests {
         }
         for words in ["find pointer", "where is my mouse"] {
             assert_eq!(first(words), Some("Show where the pointer is"), "{words}");
+        }
+        for words in ["keyboard", "layout", "input locale", "caps lock", "repeat"] {
+            assert_eq!(first(words), Some("Keyboard Properties"), "{words}");
+        }
+        for words in ["language", "region", "regional and language options"] {
+            assert_eq!(first(words), Some("Regional Options"), "{words}");
         }
         assert_eq!(first("nothing like this"), None);
         assert_eq!(first(" "), None);

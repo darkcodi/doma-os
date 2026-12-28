@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use doma_bus::types::Access;
 use doma_bus::{ProfileProxy, SessionProxy, handler};
-use doma_hardware::devices::Device;
+use doma_hardware::devices::{Beside, Device, Devices, Group};
 use doma_platform::bluetooth::{BlueZ, Bluetooth};
+use doma_platform::keyboard_light::{FakeKeyboardLight, KeyboardLight, SystemKeyboardLight};
 use doma_platform::network::{Network, NetworkManager};
 use doma_platform::power::{FakePower, Power, PowerControl, SessionPower, UPower};
 use doma_platform::region::{Region, SystemRegion};
@@ -163,6 +164,30 @@ impl System for Live {
         })
     }
 
+    fn keyboard_light(&self) -> Answer<Arc<dyn KeyboardLight>> {
+        let live = self.clone();
+        Box::pin(async move {
+            if live.rehearsal.is_some() {
+                return Ok(Arc::new(FakeKeyboardLight::new()) as Arc<dyn KeyboardLight>);
+            }
+            let machine = live.machine().await?;
+            let session = std::env::var("XDG_SESSION_ID").ok();
+            let light = SystemKeyboardLight::start(&machine, session.as_deref()).await;
+            Ok(Arc::new(light) as Arc<dyn KeyboardLight>)
+        })
+    }
+
+    fn keyboards(&self) -> Answer<Vec<Device>> {
+        let pretends = self.rehearsal.is_some();
+        Box::pin(async move {
+            let read = move || match pretends {
+                true => thinkpad().unwrap_or_default(),
+                false => typed_on(&doma_hardware::Files::here()),
+            };
+            Ok(tokio::task::spawn_blocking(read).await.unwrap_or_default())
+        })
+    }
+
     fn open_page(&self, address: String) -> Answer<()> {
         let live = self.clone();
         patiently(async move {
@@ -220,6 +245,22 @@ impl System for Live {
             })
         })
     }
+}
+
+fn typed_on(files: &doma_hardware::Files) -> Vec<Device> {
+    let mut all = Devices::read(files, &Beside::default()).all;
+    all.retain(|device| device.group == Group::Keyboards);
+    all
+}
+
+/// The keyboard of the laptop that a virtual screen pretends to be. Its files are only there while they are read.
+fn thinkpad() -> std::io::Result<Vec<Device>> {
+    let place = std::env::var_os("XDG_RUNTIME_DIR");
+    let place = place.map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let folder = place.join(format!("doma-keyboards-{}", std::process::id()));
+    let devices = doma_hardware::fake::thinkpad(&folder).map(|files| typed_on(&files));
+    let _ = std::fs::remove_dir_all(&folder);
+    devices
 }
 
 async fn session(live: &Live) -> Result<SessionProxy<'static>, Fault> {

@@ -11,7 +11,6 @@ use std::sync::Arc;
 const SOUNDS: &str = "doma:settings/sound";
 const SOUND: &str = "doma:settings/sound/output";
 const VOLUME: &str = "doma:settings/volume";
-const SCALES: [f32; 3] = [1.0, 1.5, 2.0];
 
 fn open(sound: FakeSound, address: &str) -> (Screen, Arc<FakeSound>) {
     let sound = Arc::new(sound);
