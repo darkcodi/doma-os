@@ -224,11 +224,16 @@ let
     how-services-start = {
       expr =
         let
-          of = start: (configWith { setup.service-start = start; }).systemd;
+          of =
+            start:
+            (configWith {
+              setup.services.tailscale = true;
+              setup.service-start = start;
+            }).systemd;
           none = of { };
           some = of {
             fwupd = "never";
-            upower = "when-needed";
+            tailscaled = "when-needed";
             colord = "never";
           };
         in
@@ -239,11 +244,11 @@ let
             some.sockets.fwupd.enable
             some.timers.colord.enable
           ];
-          when-needed = some.services.upower.wantedBy;
+          when-needed = some.services.tailscaled.wantedBy;
           before = [
             (none.services.fwupd.enable or true)
             (none.sockets ? fwupd)
-            (none.services.upower.wantedBy == some.services.upower.wantedBy)
+            (none.services.tailscaled.wantedBy == some.services.tailscaled.wantedBy)
           ];
         };
       expected = {
@@ -275,7 +280,7 @@ let
             "polkit"
             "nix-daemon"
             "doma-activation-helper"
-            "getty"
+            "getty@"
             "../x"
             "docker"
           ];

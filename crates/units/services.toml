@@ -452,12 +452,12 @@ base = [
   "systemd-*", "doma-*", "initrd-*", "dbus-*", "user@*", "user-runtime-dir@*", "getty@*", "autovt@*", "serial-getty@*",
   "container-getty@*", "console-getty", "emergency", "rescue", "plymouth-*", "modprobe@*", "kmod-static-nodes", "mount-pstore",
   "quotaon*", "ldconfig", "system-update-cleanup", "debug-shell", "prepare-kexec", "run-agenix*", "agenix*", "home-manager-*",
-  "suid-sgid-wrappers", "resolvconf", "nixos-*", "nix-*", "polkit-*", "reload-systemd-vconsole-setup", "register-nix-paths",
+  "suid-sgid-wrappers", "generate-shutdown-ramfs", "resolvconf", "nixos-*", "nix-*", "polkit-*", "reload-systemd-vconsole-setup", "register-nix-paths",
   "sysroot-*", "ensure-*", "persist-*", "userborn", "sops-*", "zfs-*", "zpool-*", "zed", "lvm2-*", "dm-event", "mdadm*", "mdmonitor*",
   "bcachefs-*", "unlock-*", "multipathd", "iscsi*",
 ]
 system = [
-  "NetworkManager-*", "ModemManager-*", "wpa_supplicant*", "network-*", "logrotate-*", "lastlog2-import", "post-resume", "pre-sleep",
+  "NetworkManager-*", "ModemManager-*", "wpa_supplicant*", "network-*", "logrotate-*", "lastlog2-import", "post-boot", "post-resume", "pre-sleep",
   "sleep-actions", "linger-users", "save-hwclock", "audit*", "acpid", "alsa-store", "tailscaled-*", "cups-*", "fwupd-*", "docker-*",
   "podman-*", "libvirt-*", "libvirtd-*", "virt*", "syncthing-*", "bluetooth-*", "bolt", "btrfs-scrub-*", "colord-*", "run-*",
   "xdg-*", "at-spi-dbus-bus", "dconf", "gvfs-*", "app-*", "pipewire-*", "filter-chain", "session-*", "drkonqi-*", "psi*", "capsule@*",
