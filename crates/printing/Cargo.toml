@@ -15,9 +15,12 @@ workspace = true
 fake = []
 
 [dependencies]
+doma-beside.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 zbus.workspace = true

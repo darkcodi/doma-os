@@ -31,6 +31,8 @@ pub struct Printer {
     pub color: bool,
     pub both_sides: bool,
     pub paper: Vec<&'static str>,
+    /// The smallest edge at the bottom, in hundredths of a millimeter. The others are smaller.
+    pub edge: i32,
     pub toner: Option<i32>,
 }
 
@@ -89,6 +91,8 @@ pub struct World {
     pub asked: Vec<u16>,
     /// What the files looked like that were printed.
     pub files: Vec<Vec<u8>>,
+    /// How each of them was wanted, in the words of IPP.
+    pub orders: Vec<Group>,
 }
 
 const HP: &str = "HP_LaserJet_Pro_M404";
@@ -123,6 +127,7 @@ impl World {
                     model: "HP LaserJet Pro M404dn".into(),
                     both_sides: true,
                     toner: Some(58),
+                    edge: 420,
                     paper: paper(&["na_letter_8.5x11in", "iso_a5_148x210mm", "iso_a4_210x297mm"]),
                     ..printer(HP, "HP LaserJet Pro M404", "Study")
                 },
@@ -324,8 +329,13 @@ impl World {
             op::PRINT_JOB => {
                 at.ok_or(NOT_FOUND)?;
                 self.files.push(document.to_vec());
+                self.orders.extend(request.of(tag::JOB).next().cloned());
                 let title = begin.text("job-name").unwrap_or_default().to_owned();
-                self.print(&id, &title, Some(1));
+                let pages = document.windows(12).filter(|part| part == b"/Type /Page ");
+                let number = self.print(&id, &title, Some((pages.count() as i32).max(1)));
+                self.go_on();
+                let number = Attribute::number(tag::INTEGER, "job-id", number);
+                return Ok(vec![Group::new(tag::JOB, [number])]);
             }
             WISH => {
                 let words = begin.text("doma-wish").unwrap_or_default().to_owned();
@@ -398,6 +408,20 @@ impl World {
                 printer.paper.iter().copied(),
             ),
         ];
+        let a4 = printer.paper.iter().find(|name| name.starts_with("iso_a4"));
+        if let Some(usual) = a4.or(printer.paper.last()) {
+            all.push(Attribute::text(tag::KEYWORD, "media-default", *usual));
+        }
+        for (side, edge) in [
+            ("top", 300),
+            ("right", 300),
+            ("bottom", printer.edge.max(300)),
+            ("left", 300),
+        ] {
+            let name = format!("media-{side}-margin-supported");
+            let edges = [0, edge, edge + 200].map(crate::ipp::Value::Number);
+            all.push(Attribute::new(tag::INTEGER, &name, edges));
+        }
         if let Some(percent) = printer.toner {
             all.extend([
                 Attribute::text(tag::NAME, "marker-names", "Black Cartridge HP CF259A"),

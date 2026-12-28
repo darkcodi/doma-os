@@ -6,6 +6,8 @@
 //!
 //! What it says has names and titles from strangers in it. They are one short line without control characters by the time they
 //! leave this crate. [`words`] has the sentences about them.
+//!
+//! [`window`] is how an app opens the print window.
 
 mod cups;
 #[cfg(feature = "fake")]
@@ -15,10 +17,12 @@ mod here;
 mod http;
 pub mod ipp;
 mod page;
+pub mod window;
 pub mod words;
 
 pub use cups::{
-    Act, Cups, Document, Found, Look, Paper, Printer, Stage, State, Supply, address_of,
+    Act, Cups, Document, Found, Look, Order, Paper, Printer, Sides, Stage, State, Supply,
+    address_of,
 };
 pub use follow::Changes;
 pub use page::test_page;

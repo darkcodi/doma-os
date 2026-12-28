@@ -73,6 +73,12 @@ pub struct Printer {
     pub color: Option<bool>,
     pub both_sides: Option<bool>,
     pub paper: Vec<Paper>,
+    /// How the printer calls each of them.
+    pub sheets: Vec<(Paper, String)>,
+    /// The one that is probably in it.
+    pub usual_paper: Option<Paper>,
+    /// How far from each edge it can print: top, right, bottom, left, in hundredths of a millimeter.
+    pub edges: Option<[u32; 4]>,
     pub supplies: Vec<Supply>,
 }
 
@@ -175,6 +181,73 @@ pub enum Act {
     Cancel(i32),
 }
 
+/// How a sheet is turned for its other side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sides {
+    One,
+    /// Like the pages of a book.
+    LongEdge,
+    /// Like a calendar. A page that lies is read like a book then.
+    ShortEdge,
+}
+
+/// What is printed, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Order {
+    /// The ID of the printer.
+    pub printer: String,
+    /// What the document is called while it waits.
+    pub title: String,
+    pub copies: u32,
+    /// `None` if the printer can only do one.
+    pub sides: Option<Sides>,
+    pub without_colors: bool,
+    /// How the printer calls the paper, from [`Printer::sheets`].
+    pub sheet: Option<String>,
+}
+
+impl Order {
+    fn attributes(&self) -> Vec<Attribute> {
+        let word = |name: &str, value: &str| Attribute::text(tag::KEYWORD, name, value);
+        let copies = i32::try_from(self.copies.clamp(1, 999)).unwrap_or(1);
+        let mut all = vec![
+            Attribute::number(tag::INTEGER, "copies", copies),
+            // All pages of the first copy, and then the second one.
+            word(
+                "multiple-document-handling",
+                "separate-documents-collated-copies",
+            ),
+            // The pages have the size of the paper already.
+            word("print-scaling", "none"),
+        ];
+        all.extend(self.sides.map(|sides| {
+            word(
+                "sides",
+                match sides {
+                    Sides::One => "one-sided",
+                    Sides::LongEdge => "two-sided-long-edge",
+                    Sides::ShortEdge => "two-sided-short-edge",
+                },
+            )
+        }));
+        if self.without_colors {
+            all.push(word("print-color-mode", "monochrome"));
+        }
+        all.extend(self.sheet.as_deref().map(|sheet| word("media", sheet)));
+        all
+    }
+}
+
+/// IPP has room for 255 bytes in a name.
+fn short_title(title: &str) -> String {
+    let title = clean(title);
+    let end = title.floor_char_boundary(200);
+    match title[..end].trim() {
+        "" => "Document".into(),
+        title => title.to_owned(),
+    }
+}
+
 /// The print service of this computer.
 #[derive(Debug, Clone)]
 pub struct Cups {
@@ -257,6 +330,11 @@ impl Cups {
                 "color-supported",
                 "sides-supported",
                 "media-supported",
+                "media-default",
+                "media-top-margin-supported",
+                "media-right-margin-supported",
+                "media-bottom-margin-supported",
+                "media-left-margin-supported",
                 "marker-names",
                 "marker-types",
                 "marker-levels",
@@ -363,6 +441,37 @@ impl Cups {
             _ => "/admin/",
         };
         self.ask(path, request).await.map(drop)
+    }
+
+    /// Prints a PDF, and returns the number of the document.
+    pub async fn print(&self, order: &Order, document: &[u8]) -> Result<i32, Trouble> {
+        let request = Message::request(op::PRINT_JOB)
+            .with(printer_uri(&order.printer))
+            .with(Attribute::text(
+                tag::NAME,
+                "requesting-user-name",
+                self.user.as_str(),
+            ))
+            .with(Attribute::text(
+                tag::NAME,
+                "job-name",
+                short_title(&order.title),
+            ))
+            .with(Attribute::text(
+                tag::MIME,
+                "document-format",
+                "application/pdf",
+            ))
+            .group(Group::new(tag::JOB, order.attributes()));
+        let path = format!("/printers/{}", in_address(&order.printer));
+        let asked = http::ask(&self.socket, &self.user, &path, &request, document, |_| {});
+        // A second for every megabyte: CUPS writes all of it to the disk before it answers.
+        let long = Duration::from_secs(document.len() as u64 >> 20);
+        let answer = tokio::time::timeout(self.patience + long, asked).await;
+        let answer = answer.map_err(|_| Trouble::Late)??;
+        went_well(&answer)?;
+        let number = answer.of(tag::JOB).find_map(|job| job.number("job-id"));
+        Ok(number.unwrap_or(0))
     }
 
     /// Looks for printers for some seconds, and tells about each as soon as it has answered.
@@ -656,6 +765,12 @@ fn printer(group: &Group) -> Option<Printer> {
         .collect();
     paper.sort();
     paper.dedup();
+    let edge =
+        |side: &str| smallest_edge(&group.numbers(&format!("media-{side}-margin-supported")));
+    let edges = [edge("top"), edge("right"), edge("bottom"), edge("left")];
+    let sheets = paper
+        .iter()
+        .filter_map(|paper| Some((*paper, sheet_of(group, *paper)?)));
     let kinds: Vec<&str> = group.texts("marker-types").collect();
     let levels = group.numbers("marker-levels");
     let supplies = group.texts("marker-names").enumerate();
@@ -684,9 +799,35 @@ fn printer(group: &Group) -> Option<Printer> {
             let mut sides = group.texts("sides-supported");
             sides.any(|side| side.starts_with("two-sided"))
         }),
+        sheets: sheets.collect(),
+        usual_paper: group.text("media-default").and_then(paper_of),
+        edges: match edges {
+            [Some(top), Some(right), Some(bottom), Some(left)] => Some([top, right, bottom, left]),
+            _ => None,
+        },
         paper,
         supplies: supplies.take(20).collect(),
     })
+}
+
+/// The smallest edge that stays white. Some printers also name 0, but they print to the edge only if they are asked for that
+/// with every sheet.
+fn smallest_edge(all: &[i32]) -> Option<u32> {
+    let known = all.iter().filter_map(|edge| u32::try_from(*edge).ok());
+    let known = known.filter(|edge| *edge <= 5000);
+    known.clone().filter(|edge| *edge > 0).min().or(known.min())
+}
+
+/// How a printer calls this paper. It can have several names for it, and the usual one is the shortest.
+fn sheet_of(group: &Group, paper: Paper) -> Option<String> {
+    let names = group
+        .texts("media-supported")
+        .filter(|name| paper_of(name) == Some(paper));
+    let fits = |name: &&str| name.len() < 100 && clean(name) == **name;
+    names
+        .filter(fits)
+        .min_by_key(|name| name.len())
+        .map(str::to_owned)
 }
 
 /// CUPS adds what it has made of a printer without a driver, such as "- IPP Everywhere".

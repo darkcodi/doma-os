@@ -2,7 +2,9 @@
 
 use doma_printing::fake::{Device, FakeCups, Manners, PAPER, World};
 use doma_printing::ipp::op;
-use doma_printing::{Act, Cups, Found, Stage, State, Trouble, address_of, words};
+use doma_printing::{
+    Act, Cups, Found, Order, Paper, Sides, Stage, State, Trouble, address_of, words,
+};
 use std::time::Duration;
 
 fn studio(world: World) -> (tempfile::TempDir, FakeCups, Cups) {
@@ -210,4 +212,61 @@ async fn only_a_printer_that_takes_long_to_connect_does_not_answer() {
     assert_eq!(does().await, "Printing");
     service.change(|world| world.jobs[0].begun = now - 120);
     assert_eq!(does().await, "Doesn't answer");
+}
+
+#[tokio::test]
+async fn an_order_says_everything_that_somebody_chose() {
+    let (_folder, service, cups) = studio(World::quiet());
+    let look = cups.look().await.unwrap();
+    let hp = look.printer(HP).unwrap();
+    assert_eq!(hp.usual_paper, Some(Paper::A4));
+    assert_eq!(hp.sheets[0], (Paper::A4, "iso_a4_210x297mm".to_owned()));
+    // The smallest one that isn't 0: to the very edge, it only prints on request.
+    assert_eq!(hp.edges, Some([300, 300, 420, 300]));
+    let order = Order {
+        printer: HP.into(),
+        title: "Boat\u{202e} weekend\n.txt".into(),
+        copies: 3,
+        sides: Some(Sides::ShortEdge),
+        without_colors: true,
+        sheet: Some("iso_a4_210x297mm".into()),
+    };
+    let pages = b"%PDF-1.5 << /Type /Page >> << /Type /Page >>";
+    let number = cups.print(&order, pages).await.unwrap();
+    let document = cups.document(number).await.unwrap();
+    assert_eq!(document.title, "Boat weekend .txt");
+    assert_eq!((document.stage, document.pages), (Stage::Prints, Some(2)));
+    {
+        let world = service.world();
+        let wanted = &world.orders[0];
+        assert_eq!(world.files[0], pages);
+        assert_eq!(wanted.number("copies"), Some(3));
+        let words = ["sides", "print-color-mode", "media", "print-scaling"];
+        assert_eq!(
+            words.map(|name| wanted.text(name).unwrap()),
+            [
+                "two-sided-short-edge",
+                "monochrome",
+                "iso_a4_210x297mm",
+                "none"
+            ]
+        );
+    }
+    // What the printer can't do isn't in there at all.
+    let plain = Order {
+        sides: None,
+        without_colors: false,
+        sheet: None,
+        title: " \n".into(),
+        ..order
+    };
+    let number = cups.print(&plain, pages).await.unwrap();
+    assert_eq!(cups.document(number).await.unwrap().title, "Document");
+    let world = service.world();
+    let wanted = &world.orders[1];
+    assert!(
+        ["sides", "print-color-mode", "media"]
+            .iter()
+            .all(|name| wanted.get(name).is_none())
+    );
 }
