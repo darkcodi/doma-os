@@ -182,6 +182,18 @@ fn a_letter_that_nobody_has_shows_a_box_and_a_control_sign_nothing() {
     assert_eq!(inked(&one(cell('\u{7}', CellForm::default()), 1.5)), 0);
 }
 
+/// They are drawn without a font, because hardly any has them.
+#[test]
+fn signs_that_programs_draw_with_are_no_empty_boxes() {
+    for scale in [1.0, 1.5] {
+        let missing = one(cell('\u{10fffd}', CellForm::default()), scale);
+        for sign in "⎿⏴⏵⏶⏷⏸⏹⏺│".chars() {
+            let own = one(cell(sign, CellForm::default()), scale);
+            assert!(own != missing && inked(&own) > 10, "{sign} at {scale}");
+        }
+    }
+}
+
 #[test]
 fn only_the_cells_that_differ_are_painted() {
     let rows = (0..8).map(|at| row(&format!("{at:030}")));

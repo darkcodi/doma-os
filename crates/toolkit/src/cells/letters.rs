@@ -309,7 +309,7 @@ impl CellLetters {
         if let Some(known) = self.others.get(&(sign, key)) {
             return *known;
         }
-        let stamp = match boxes::draw(sign, size.wide, size.high, size.rule) {
+        let stamp = match boxes::draw(sign, size) {
             Some(mask) => Some(self.add(&Letter {
                 left: 0,
                 top: 0,

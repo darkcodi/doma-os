@@ -1,17 +1,26 @@
-//! Lines, blocks and dots that programs put together to larger drawings. They are drawn up to the edges of their cells, so
-//! that nothing is open between two of them, whatever the font has.
+//! Signs that are drawn here and not taken from a font. Lines, blocks and dots, which programs put together to larger
+//! drawings, go up to the edges of their cells, so that nothing is open between two of them, whatever the font has. `⎿` and
+//! the signs of a player, such as `⏵`, are here because hardly any font has them. Those of a player stand beside words, like
+//! letters.
 
-/// How much of each pixel of a cell is covered. `line` is how thick a thin line is. `None` for every other sign.
-pub(super) fn draw(sign: char, width: i32, height: i32, line: i32) -> Option<Vec<u8>> {
+use super::CellSize;
+
+/// How much of each pixel of a cell of this size is covered. `None` for every sign that a font has to have.
+pub(super) fn draw(sign: char, size: CellSize) -> Option<Vec<u8>> {
+    let (width, height) = (size.wide, size.high);
     let mut mask = Mask {
         width,
         height,
-        line,
+        base: size.base,
+        line: size.rule,
         pixels: vec![0; (width.max(0) * height.max(0)) as usize],
     };
     match sign {
         '─'..='╿' => mask.lines(sign),
+        '⎯' => mask.lines('─'),
         '▀'..='▟' => mask.block(sign),
+        '⎿' => mask.branch(),
+        '⏴'..='⏺' => mask.player(sign),
         '\u{2800}'..='\u{28ff}' => mask.dots(sign as u32 - 0x2800),
         '\u{1fb00}'..='\u{1fb3b}' => mask.sextant(sign as u32 - 0x1fb00 + 1),
         '\u{e0b0}'..='\u{e0b3}' => mask.arrow(sign),
@@ -23,6 +32,9 @@ pub(super) fn draw(sign: char, width: i32, height: i32, line: i32) -> Option<Vec
 struct Mask {
     width: i32,
     height: i32,
+    /// From the top to the line that letters stand on.
+    base: i32,
+    /// How thick a thin line is.
     line: i32,
     pixels: Vec<u8>,
 }
@@ -282,6 +294,53 @@ impl Mask {
         }
     }
 
+    /// Leads down from above to the line that letters stand on, and there to the right.
+    fn branch(&mut self) {
+        let (from, to) = self.lanes(1, self.width)[0];
+        self.fill((from, 0), (to, self.base), 255);
+        let below = (from, self.base - self.line);
+        self.fill(below, (self.width, self.base), 255);
+    }
+
+    /// All of these are equally high, and their middle is that of the letters beside them, a little below that of capitals.
+    fn player(&mut self, sign: char) {
+        /// Where the middle is, between that of small letters and that of capitals, as a part of the way down to the line that it stands on.
+        const MIDDLE: f32 = 0.74;
+        // Free at both sides, so that two of them don't touch.
+        let free = (self.width / 8).max(1);
+        let side = (self.width - 2 * free).max(1).min(self.height);
+        let half = side as f32 / 2.0;
+        let x = (self.width - side) / 2;
+        let y = (self.base as f32 * MIDDLE - half).round() as i32;
+        let y = y.clamp(0, self.height - side);
+        let (middle_x, middle_y) = (x as f32 + half, y as f32 + half);
+        match sign {
+            '⏸' => {
+                // Two bars and what is between them need three pixels, however narrow the cell is.
+                let wide = side.max(3);
+                let bar = (wide - wide / 3) / 2;
+                let x = (self.width - wide) / 2;
+                self.fill((x, y), (x + bar, y + side), 255);
+                self.fill((x + wide - bar, y), (x + wide, y + side), 255);
+            }
+            '⏹' => self.fill((x, y), (x + side, y + side), 255),
+            '⏺' => self.smooth(|x, y| half + 0.5 - (x - middle_x).hypot(y - middle_y)),
+            _ => self.smooth(|x, y| {
+                let (right, down) = (x - middle_x, y - middle_y);
+                // How far it is from the middle to where the sign points, and to the side.
+                let (ahead, aside) = match sign {
+                    '⏴' => (-right, down),
+                    '⏵' => (right, down),
+                    '⏶' => (-down, right),
+                    _ => (down, right),
+                };
+                let slant = 2.0 / 5.0_f32.sqrt();
+                let inside = ((half - ahead) / 2.0 - aside.abs()) * slant;
+                (inside + 0.5).min(half + 0.5 - ahead.abs())
+            }),
+        }
+    }
+
     /// The pointed ends that many prompts have.
     fn arrow(&mut self, sign: char) {
         let (width, height, line) = (self.width as f32, self.height as f32, self.line as f32);
@@ -304,10 +363,20 @@ impl Mask {
 mod tests {
     use super::*;
 
+    fn cell(wide: i32, high: i32, rule: i32) -> CellSize {
+        CellSize {
+            wide,
+            high,
+            base: high * 4 / 5,
+            rule,
+            letter: 0.0,
+        }
+    }
+
     fn picture(sign: char) -> Vec<String> {
-        let (width, height) = (9, 15);
-        let mask = draw(sign, width, height, 1).unwrap();
-        mask.chunks(width as usize)
+        let size = cell(9, 15, 1);
+        let mask = draw(sign, size).unwrap();
+        mask.chunks(size.wide as usize)
             .map(|row| {
                 row.iter()
                     .map(|covered| if *covered > 127 { '#' } else { '.' })
@@ -341,6 +410,8 @@ mod tests {
             ('╮', [1, 0, 0, 1]),
             ('╯', [1, 0, 1, 0]),
             ('╰', [0, 1, 1, 0]),
+            // Its second line is on the line that letters stand on, so no edge below.
+            ('⎿', [0, 1, 1, 0]),
         ] {
             assert_eq!(touches(sign), sides, "{sign}");
         }
@@ -385,26 +456,87 @@ mod tests {
         assert_eq!(covered('▚') + covered('▞'), 9 * 15);
         assert_eq!(covered('▙') + covered('▝'), 9 * 15);
         assert_eq!(covered('\u{28ff}'), 8 * covered('⠁'));
-        assert_eq!(draw('░', 2, 1, 1).unwrap(), [64, 64]);
+        assert_eq!(draw('░', cell(2, 1, 1)).unwrap(), [64, 64]);
+    }
+
+    #[test]
+    fn signs_of_a_player_are_one_family_beside_letters() {
+        assert_eq!(
+            picture('⏵')[5..12],
+            [
+                ".#.......",
+                ".###.....",
+                ".#####...",
+                ".#######.",
+                ".#####...",
+                ".###.....",
+                ".#......."
+            ]
+        );
+        let back = |row: &String| row.chars().rev().collect::<String>();
+        let turned: Vec<_> = picture('⏵').iter().map(back).collect();
+        assert_eq!(picture('⏴'), turned);
+        let (up, mut down) = (picture('⏶'), picture('⏷'));
+        down[5..12].reverse();
+        assert_eq!((&up, &up[5][..]), (&down, "....#...."));
+        for (wide, high) in [(4, 8), (6, 13), (7, 15), (8, 17), (10, 22), (12, 26)] {
+            let size = cell(wide, high, 1);
+            // The first and the last row in which something is covered.
+            let rows = |mask: &[u8]| {
+                let at = |pixel: Option<usize>| pixel.unwrap() as i32 / wide;
+                let first = mask.iter().position(|covered| *covered > 0);
+                (at(first), at(mask.iter().rposition(|covered| *covered > 0)))
+            };
+            let (top, bottom) = rows(&draw('⏹', size).unwrap());
+            assert!(0 < top && bottom < size.base, "at {wide}");
+            for sign in '⏴'..='⏺' {
+                let mask = draw(sign, size).unwrap();
+                assert_eq!(rows(&mask), (top, bottom), "{sign} at {wide}");
+                // So the next one doesn't touch it.
+                let mut edge = mask.iter().skip(wide as usize - 1).step_by(wide as usize);
+                assert!(edge.all(|covered| *covered == 0), "{sign} at {wide}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bars_of_a_pause_never_close() {
+        for wide in 3..40 {
+            let mask = draw('⏸', cell(wide, wide * 2, 1)).unwrap();
+            let mut rows = mask.chunks(wide as usize);
+            let row = rows.find(|row| row.contains(&255)).unwrap();
+            let bars = row.split(|covered| *covered == 0);
+            let bars: Vec<_> = bars.filter(|bar| !bar.is_empty()).collect();
+            assert!(bars.len() == 2 && bars[0] == bars[1], "at {wide}: {row:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_extension_is_drawn_like_a_line() {
+        assert_eq!(picture('⎯'), picture('─'));
+        assert_eq!(picture('⎿')[11], "....#####");
+        assert!(picture('⎿')[12].chars().all(|pixel| pixel == '.'));
     }
 
     #[test]
     fn letters_are_left_to_the_font() {
-        for sign in ['a', '█'.to_ascii_lowercase(), '→', '■', '\u{e0a0}'] {
-            assert_eq!(draw(sign, 9, 15, 1).is_some(), sign == '█', "{sign}");
+        for sign in ['a', '█', '→', '■', '⎾', '⏳', '⏻', '\u{e0a0}'] {
+            assert_eq!(draw(sign, cell(9, 15, 1)).is_some(), sign == '█', "{sign}");
         }
     }
 
     #[test]
     fn no_size_is_too_small() {
         for sign in ('─'..='▟')
+            .chain('⏴'..='⏺')
+            .chain(['⎿', '⎯'])
             .chain('\u{2800}'..='\u{28ff}')
             .chain('\u{1fb00}'..='\u{1fb3b}')
             .chain('\u{e0b0}'..='\u{e0b3}')
         {
-            for (width, height) in [(0, 0), (1, 1), (3, 5), (40, 90)] {
+            for (width, height) in [(0, 0), (1, 1), (2, 4), (3, 5), (40, 90), (90, 40)] {
                 assert_eq!(
-                    draw(sign, width, height, 3).unwrap().len(),
+                    draw(sign, cell(width, height, 3)).unwrap().len(),
                     (width * height) as usize
                 );
             }
