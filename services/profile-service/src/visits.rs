@@ -19,6 +19,7 @@ use doma_bus::ActivationProxy;
 use doma_bus::types::{Generation, Reach, Version, Visit};
 use doma_profile::Profile;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -255,6 +256,10 @@ fn lay_out(service: &Service, version: &str) -> Result<LaidOut> {
 }
 
 /// `visit.json`: the system that ran when the visit began. **Return** leads there, whatever wasn't active then.
+///
+/// The visited version can have an older Doma, and that one reads this file. An older one refuses a setup with a setting that
+/// it doesn't know. So `running` has as much as every version understands, and that is enough to find the way back.
+/// `running-here` has everything.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct Origin {
@@ -270,7 +275,31 @@ impl Origin {
 
     fn read(places: &Places) -> Option<Origin> {
         let text = std::fs::read(Origin::path(places)).ok()?;
-        serde_json::from_slice(&text).ok()
+        Origin::of(&text)
+            .inspect_err(|error| tracing::warn!("Nobody knows where this visit began: {error}"))
+            .ok()
+    }
+
+    fn of(text: &[u8]) -> serde_json::Result<Origin> {
+        let mut file: Value = serde_json::from_slice(text)?;
+        let here = file["running-here"].take();
+        let mut origin: Origin = serde_json::from_value(file)?;
+        // A newer Doma can have written it, too.
+        if let Ok(here) = serde_json::from_value(here) {
+            origin.running = here;
+        }
+        Ok(origin)
+    }
+
+    fn text(&self) -> serde_json::Result<Vec<u8>> {
+        let mut file = serde_json::to_value(self)?;
+        let here = file["running"].clone();
+        let setup = &self.running.setup;
+        file["running"]["setup"] =
+            json!({"schema": setup.schema, "name": setup.name, "build": setup.build});
+        file["running"]["hardware"] = Value::Null;
+        file["running-here"] = here;
+        serde_json::to_vec(&file)
     }
 
     fn forget(places: &Places) {
@@ -445,7 +474,7 @@ fn put_there(
                 .map(|generation| generation.system.clone().into()),
             generation: generation.map(|generation| generation.number),
         };
-        write_whole(&Origin::path(places), &serde_json::to_vec(&origin)?)?;
+        write_whole(&Origin::path(places), &origin.text()?)?;
     }
     let arrived = service.repository()?.visit(version);
     moved(&writer);
@@ -597,4 +626,45 @@ pub fn keep_version(service: &Service) -> Result<String> {
 /// What a version itself changed.
 pub fn changes_in(service: &Service, version: &str) -> Result<Vec<doma_profile::Difference>> {
     Ok(service.repository()?.changes_in(version)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Doma 0.2.1 knows these settings, and refuses a setup with any other.
+    const SINCE_EVER: [&str; 3] = ["schema", "name", "build"];
+
+    #[test]
+    fn an_older_doma_finds_the_way_back_too() {
+        let setup = json!({"schema": 1, "name": "Studio", "build": "0.2.2", "software": {"apps": ["foot"]}});
+        let origin = Origin {
+            generation: Some(4),
+            system: Some("/nix/store/newer".into()),
+            running: Running {
+                setup: serde_json::from_value(setup).unwrap(),
+                lock: Some("abc".into()),
+                hardware: None,
+                from_folder: false,
+            },
+        };
+        let text = origin.text().unwrap();
+        assert_eq!(Origin::of(&text).unwrap(), origin);
+        let mut file: Value = serde_json::from_slice(&text).unwrap();
+        let known = file["running"]["setup"].as_object().unwrap();
+        assert!(known.keys().all(|key| SINCE_EVER.contains(&key.as_str())));
+        // This Doma is the older one now.
+        file["running-here"]["setup"]["from-the-future"] = json!(true);
+        let read = Origin::of(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(
+            (read.generation, read.system),
+            (origin.generation, origin.system)
+        );
+        assert_eq!(read.running.lock, origin.running.lock);
+        // What 0.2.1 has written itself.
+        file["running"]["setup"]["software"] = json!({"apps": ["foot"]});
+        file.as_object_mut().unwrap().remove("running-here");
+        let read = Origin::of(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(read.running, origin.running);
+    }
 }
