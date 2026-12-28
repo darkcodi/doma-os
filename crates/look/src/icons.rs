@@ -56,6 +56,7 @@ const SAME: &[(&str, &str)] = &[
     ("preview", "display"),
     ("printer", "print"),
     ("program", "app"),
+    ("region", "internet"),
     ("sound", "speaker"),
     ("table", "sheet"),
     ("users", "person"),
