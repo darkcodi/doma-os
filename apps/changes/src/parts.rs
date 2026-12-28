@@ -32,9 +32,13 @@ pub fn visit_bar(app: &str, title: &str, enabled: bool, cx: &ViewCx) -> View {
 
 /// Something the owner should know before anything else in the window.
 pub fn notice(app: &str, text: &str, again: bool) -> View {
-    let words = paragraph(text).id(format!("{app}.notice")).grow();
     let again = again.then(|| button(format!("{app}.again"), "Try again"));
-    strip([icon("warning", 16.0), words].into_iter().chain(again))
+    notice_with(app, text, again)
+}
+
+pub(crate) fn notice_with(app: &str, text: &str, action: Option<View>) -> View {
+    let words = paragraph(text).id(format!("{app}.notice")).grow();
+    strip([icon("warning", 16.0), words].into_iter().chain(action))
 }
 
 /// A line below the tools, before the rest of the window.

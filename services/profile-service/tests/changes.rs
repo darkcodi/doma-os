@@ -720,6 +720,7 @@ async fn a_file_that_cant_be_encrypted_holds_up_nothing_else() {
         .unwrap();
     computer.apply(&[add_app("blender")]).await.unwrap();
     let status = computer.status().await;
+    assert!(status.needs_recovery_key);
     let notice = status.notice.unwrap();
     assert!(notice.starts_with("~/.aws/credentials can't go into your repository yet."));
     assert!(notice.contains("recovery key"), "{notice}");
@@ -749,6 +750,7 @@ async fn a_file_that_cant_be_encrypted_holds_up_nothing_else() {
     let files = computer.git(&["ls-files", "secrets"]);
     assert!(files.contains("credentials.age"), "{files}");
     let status = computer.status().await;
+    assert!(!status.needs_recovery_key);
     assert_eq!((status.notice, status.uncommitted.len()), (None, 0));
 }
 
@@ -772,7 +774,9 @@ async fn a_new_computer_can_commit_before_it_may_read_the_secrets() {
     computer.write(".ssh/config", "Host b");
     computer.start().await;
     computer.apply(&[add_app("blender")]).await.unwrap();
-    let notice = computer.status().await.notice.unwrap();
+    let status = computer.status().await;
+    assert!(status.needs_recovery_key);
+    let notice = status.notice.unwrap();
     assert!(notice.contains("~/.ssh/config"), "{notice}");
     let profile = computer.proxy().await;
     in_time(profile.commit("Blender", &[])).await.unwrap();

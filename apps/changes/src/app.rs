@@ -78,7 +78,15 @@ impl YourChanges {
                 .enabled(shown.can_show_diff),
         ])];
         if let Some((text, again)) = &shown.notice {
-            parts.push(parts::notice("changes", text, *again));
+            parts.push(if shown.needs_recovery_key {
+                parts::notice_with(
+                    "changes",
+                    text,
+                    Some(button("changes.recovery", "Recovery key…")),
+                )
+            } else {
+                parts::notice("changes", text, *again)
+            });
         }
         if let Some(visit) = &shown.visit {
             parts.push(parts::visit_bar("changes", &visit.title, visit.enabled, cx));
@@ -599,6 +607,7 @@ impl App for YourChanges {
                 "changes.get-changes" | "changes.new.button" => Action::GetChanges,
                 "changes.push" | "changes.not-pushed.button" => Action::Push,
                 "changes.show-diff" => Action::ShowDiff,
+                "changes.recovery" => Action::RecoveryKey,
                 "changes.commit" => Action::Commit,
                 "changes.discard" => self.discard_selected(),
                 "changes.discard-all" => Action::Discard(self.all()),

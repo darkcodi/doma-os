@@ -86,6 +86,7 @@ pub struct Shown {
     pub visit: Option<VisitBar>,
     /// Something the owner should know, above everything else, and whether asking again can help.
     pub notice: Option<(String, bool)>,
+    pub needs_recovery_key: bool,
     pub new: Line,
     pub waiting: Vec<Waiting>,
     /// How much of the setup is active, in a few words.
@@ -190,6 +191,11 @@ impl Changes {
                 enabled: ready && !self.travelling(),
             }),
             notice: self.notice(),
+            needs_recovery_key: self.trouble.is_none()
+                && self
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| status.needs_recovery_key),
             new: self.new_from(now),
             waiting: self.waiting(),
             active: match self.pending().len() {

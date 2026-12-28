@@ -187,9 +187,9 @@ pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Found> {
 }
 
 impl Found {
-    /// In sentences, the most important first.
-    fn notices(&self) -> Vec<String> {
-        let mut notices = Vec::from_iter(self.waiting.clone());
+    /// Only the first notice is shown. Offer the recovery key only when it helps with that notice.
+    fn add_notices(&self, notices: &mut Vec<String>) -> bool {
+        notices.extend(self.waiting.clone());
         if let [first, more @ ..] = self.cleared_soon.as_slice() {
             let (which, they, are) = match more.len() {
                 0 => (first.clone(), "It", "is"),
@@ -202,12 +202,15 @@ impl Found {
                  clears {them} away. To keep {them}, include {them} again or move {them} to a folder you keep."
             ));
         }
+        let mut needs_key = false;
         if let Some((path, why)) = self.not_encrypted.first() {
+            needs_key = notices.is_empty()
+                && matches!(why.code.as_ref(), "needs-recovery-key" | "not-allowed");
             notices.push(not_encrypted(path, why));
         }
         let gone = self.gone.iter();
         notices.extend(gone.map(|path| format!("{path} is in the profile, but the file is gone.")));
-        notices
+        needs_key
     }
 }
 
@@ -267,7 +270,7 @@ fn compute(service: &Arc<Service>) -> Result<(Status, bool)> {
             let writer = service.write()?;
             if let Now::Good(loaded) = &now {
                 match gather(&writer, loaded) {
-                    Ok(found) => notices.extend(found.notices()),
+                    Ok(found) => status.needs_recovery_key = found.add_notices(&mut notices),
                     Err(failure) => notices.push(failure.text),
                 }
             }

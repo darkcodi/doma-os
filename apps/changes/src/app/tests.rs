@@ -539,3 +539,30 @@ fn long_bad_news_fit_into_a_small_window() {
         failed(world);
     });
 }
+
+#[test]
+fn only_a_recovery_key_warning_opens_users_and_passwords() {
+    for needed in [false, true] {
+        let mut world = World::new();
+        world.needs_recovery_key = needed;
+        world.notice = Some(if needed {
+            "This profile has no recovery key yet.".into()
+        } else {
+            "~/Documents/recovery key.txt is in the profile, but the file is gone.".into()
+        });
+        let stage = Stage::new(world);
+        let mut app = open(&stage);
+        assert_eq!(app.has("changes.recovery"), needed);
+        if needed {
+            app.click("changes.recovery");
+            app.wait();
+            assert_eq!(
+                stage.world.with(|world| world.session.clone()),
+                [Call::OpenApp(
+                    "settings",
+                    vec!["doma:settings/users/recovery-key".into()]
+                )]
+            );
+        }
+    }
+}

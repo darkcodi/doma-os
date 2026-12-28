@@ -38,6 +38,7 @@ pub enum Action {
     Tick(String),
     Message(String),
     ShowDiff,
+    RecoveryKey,
     Commit,
     Push,
     Return,
@@ -296,6 +297,10 @@ impl Changes {
             }
             Action::Take => self.take(&mut asks),
             Action::Choose(choice) => self.choose(choice, &mut asks),
+            Action::RecoveryKey => asks.push(self.service.call(Call::OpenApp(
+                "settings",
+                vec!["doma:settings/users/recovery-key".into()],
+            ))),
             Action::Close(window) => self.close(window, &mut asks),
             Action::Again => {
                 self.trouble = None;

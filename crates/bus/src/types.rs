@@ -35,6 +35,8 @@ pub struct Status {
     /// Something the owner should know, such as a profile that can't be read at sign-in, or that the version chosen in the
     /// menu before the start couldn't be reached.
     pub notice: Option<String>,
+    /// The visible notice is about a file that needs the recovery key before it can be encrypted.
+    pub needs_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

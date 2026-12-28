@@ -26,6 +26,7 @@ pub fn failure(error: doma_secrets::Error) -> Failure {
     use doma_secrets::Error;
     let code = match &error {
         Error::NotAllowed(_) => "not-allowed",
+        Error::NotSetUp | Error::Unseen(_) => "needs-recovery-key",
         Error::KeyChanged(_) => "changed",
         Error::NotFound(_) => "not-found",
         Error::BeingWritten(_) => "keeps-changing",
