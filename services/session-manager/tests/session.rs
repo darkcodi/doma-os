@@ -2466,6 +2466,8 @@ async fn mice_and_touchpads_follow_the_profile_and_the_key_of_the_touchpad_write
     stage.sign_in("a").await;
     let compositor = stage.started("compositor").await;
     let service = stage.started("profile-service").await;
+    // It hears about the key.
+    stage.named("os.doma.App.taskbar").await;
     // What only a newer version knows doesn't matter, and what is missing is as in a new profile.
     let sent = stage.wait("compositor", "set-pointing").await.data["line"].clone();
     let says = |key: &str| sent[key].clone();

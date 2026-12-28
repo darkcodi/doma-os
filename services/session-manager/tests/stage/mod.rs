@@ -553,8 +553,13 @@ impl Stage {
     }
 
     pub async fn session(&self) -> doma_bus::SessionProxy<'static> {
+        self.named(doma_bus::SESSION.bus).await;
+        doma_bus::SessionProxy::new(&self.bus).await.unwrap()
+    }
+
+    /// Waits until somebody has this name on the bus.
+    pub async fn named(&self, name: &str) {
         let bus = zbus::fdo::DBusProxy::new(&self.bus).await.unwrap();
-        let name = doma_bus::SESSION.bus;
         let mut changes = bus
             .receive_name_owner_changed_with_args(&[(0, name)])
             .await
@@ -565,10 +570,9 @@ impl Stage {
                 .await
                 .is_err()
             {
-                self.fail("the session manager isn't on the bus");
+                self.fail(&format!("nobody is {name} on the bus"));
             }
         }
-        doma_bus::SessionProxy::new(&self.bus).await.unwrap()
     }
 
     pub async fn parts(&self) -> HashMap<String, doma_bus::types::Part> {
