@@ -10,11 +10,11 @@ wait-ready = true
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/time", "doma:settings/wifi", "doma:settings/storage", "doma:settings/services"]
+command = ["settings", "doma:settings/time", "doma:settings/wifi", "doma:settings/storage", "doma:settings/keyboard"]
 
 [[step]]
 do = "wait"
-target = { id = "settings.service.printing" }
+target = { id = "settings.keyboard.num-lock" }
 timeout-ms = 20000
 
 # Where the window is and what it shows is written down a few seconds after it opened. That is not rest yet.

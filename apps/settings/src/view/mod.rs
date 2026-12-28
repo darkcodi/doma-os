@@ -18,7 +18,6 @@ pub mod power;
 mod power_tests;
 pub mod region;
 pub mod saver;
-pub mod services;
 pub mod shortcuts;
 pub mod sound;
 pub mod sound_events;

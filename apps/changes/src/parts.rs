@@ -122,7 +122,7 @@ pub fn change_icon(key: &str) -> &'static str {
         "display" | "displays" | "projection" => "displays",
         "wifi" | "network" => "wifi",
         "bluetooth" => "bluetooth",
-        "services" => "services",
+        "services" | "service-start" => "services",
         "storage" => "storage",
         "keep" => "folder",
         "start-menu" => "programs",

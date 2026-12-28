@@ -1068,6 +1068,18 @@ description = 92
 help = 530
 text = 220                 # how high the text for help is
 
+[size.services]             # Services
+name = 180                  # its columns
+about = 250
+state = 62
+starts = 92
+memory = 62
+running = 110               # the parts of the status bar
+total = 130
+label = 76                  # "What it does:", before its value
+time = 54                   # before a line of the journal
+line = 16                   # how high such a line is
+
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
 name = 150                 # its columns
@@ -1105,6 +1117,8 @@ include = [402, 200]
 rename = [364, 128]
 devices = [440, 420]      # Device Manager
 printers = [492, 345]      # Printers
+services = [914, 442]      # Services
+service = [402, 448]       # the properties of one
 queue = [632, 190]         # what waits for a printer
 printer = [320, 345]       # the properties of a printer
 add-printer = [388, 345]

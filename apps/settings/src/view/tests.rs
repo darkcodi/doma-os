@@ -255,7 +255,7 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 14] = [
+const PAGES: [&str; 13] = [
     "keyboard",
     "region",
     "tailscale",
@@ -265,7 +265,6 @@ const PAGES: [&str; 14] = [
     "sound",
     "time",
     "shortcuts",
-    "services",
     "storage",
     "computers",
     "users",
@@ -325,16 +324,16 @@ fn nothing_waits_for_the_profile() {
 fn without_the_profile_service_it_says_so_and_tries_again() {
     let fake = Fake::new();
     fake.vanish();
-    let mut screen = Screen::at(fake, "doma:settings/services");
+    let mut screen = Screen::at(fake, "doma:settings/keyboard/num-lock");
     assert!(screen.name("settings.trouble").contains("can't be reached"));
-    assert!(screen.app.node("settings.service.printing").disabled);
+    assert!(screen.app.node("settings.keyboard.num-lock").disabled);
     screen.picture("gone");
     screen.fake.world_is_back();
     screen.click("settings.try-again");
     assert!(!screen.app.has("settings.trouble"));
     assert_eq!(
-        screen.app.node("settings.service.printing").checked,
-        Some(true)
+        screen.app.node("settings.keyboard.num-lock").checked,
+        Some(false)
     );
 }
 
@@ -492,19 +491,6 @@ fn keys_that_are_taken_or_wrong_say_so() {
     screen.picture("wrong-shortcut");
     screen.click("settings.shortcut.cancel");
     assert!(!screen.app.has("settings.shortcut.keys"));
-}
-
-#[test]
-fn a_service_is_switched_with_the_space_bar() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/services/tailscale");
-    assert!(screen.app.node("settings.service.tailscale").focused);
-    screen.press("Space");
-    assert_eq!(
-        screen.app.node("settings.service.tailscale").checked,
-        Some(true)
-    );
-    assert!(screen.profile().contains("tailscale = true"));
-    assert_eq!(screen.fake.sent("build").len(), 1);
 }
 
 #[test]
@@ -717,19 +703,6 @@ fn the_window_closes_at_once_if_nothing_is_open() {
 #[test]
 fn what_is_only_here_says_so_in_its_line() {
     let mut screen = Screen::new(Fake::new());
-    screen.go("services");
-    screen.app.wait();
-    screen.choose("settings.scope.svc", "settings.scope.here");
-    screen.click("settings.service.printing");
-    screen.choose("settings.scope.svc", "settings.scope.all");
-    screen.click("settings.service.tailscale");
-    assert_eq!(
-        screen.name("settings.service.printing.only-here"),
-        "Only on this computer"
-    );
-    assert!(!screen.app.has("settings.service.tailscale.only-here"));
-    assert!(screen.profile().contains("tailscale = true"));
-    screen.picture("services-only-here");
     screen.go("shortcuts");
     screen.app.wait();
     screen.choose("settings.scope.cut", "settings.scope.here");
@@ -776,40 +749,40 @@ fn without_a_key_all_of_the_words_show() {
 fn a_change_during_a_visit_asks_first() {
     let fake = Fake::new();
     fake.visit("Firefox and printing");
-    let mut screen = Screen::at(fake, "doma:settings/services");
-    screen.click("settings.service.printing");
+    let mut screen = Screen::at(fake, "doma:settings/keyboard/num-lock");
+    screen.click("settings.keyboard.num-lock");
     assert_eq!(screen.app.active_window(), "keep-first");
     screen.picture("keep-first");
     screen.press("Escape");
     assert_eq!(
-        screen.app.node("settings.service.printing").checked,
-        Some(true)
-    );
-    screen.click("settings.service.printing");
-    screen.press("Return");
-    assert_eq!(screen.app.active_window(), "services");
-    assert_eq!(
-        screen.app.node("settings.service.printing").checked,
+        screen.app.node("settings.keyboard.num-lock").checked,
         Some(false)
     );
-    assert!(screen.profile().contains("printing = false"));
+    screen.click("settings.keyboard.num-lock");
+    screen.press("Return");
+    assert_eq!(screen.app.active_window(), "keyboard");
+    assert_eq!(
+        screen.app.node("settings.keyboard.num-lock").checked,
+        Some(true)
+    );
+    assert!(screen.profile().contains("num-lock = true"));
 }
 
 #[test]
 fn a_refusal_shows_below_the_page_until_something_works() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/keyboard/num-lock");
     screen.fake.fail(
         "apply",
         Fault::new("Nothing was changed, because the profile has a problem. doma.toml:7: unknown key \"wallpapper\" in [appearance]. Did you mean \"wallpaper\"?"),
     );
-    screen.click("settings.service.printing");
+    screen.click("settings.keyboard.num-lock");
     assert!(screen.name("settings.trouble").contains("wallpapper"));
     assert_eq!(
-        screen.app.node("settings.service.printing").checked,
-        Some(true)
+        screen.app.node("settings.keyboard.num-lock").checked,
+        Some(false)
     );
     screen.picture("refused");
-    screen.click("settings.service.printing");
+    screen.click("settings.keyboard.num-lock");
     assert!(!screen.app.has("settings.trouble"));
 }
 
@@ -876,7 +849,7 @@ fn a_restart_brings_back_the_page_and_the_form() {
 
 #[test]
 fn at_rest_nothing_is_drawn() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
+    let mut screen = Screen::at(Fake::new(), "doma:settings/keyboard/num-lock");
     let before = screen.app.counts().frames;
     screen.fake.tell(News::Status);
     screen.fake.tell(News::Changed);
@@ -1235,14 +1208,4 @@ fn a_device_of_tailscale_with_the_keyboard_and_with_a_right_click() {
     screen.click("settings.sheet.1");
     screen.click("settings.tailscale.incoming");
     assert!(screen.profile().contains("tailscale-incoming = false"));
-}
-
-#[test]
-fn the_switch_for_tailscale_leads_to_its_page() {
-    let mut screen = Screen::at(Fake::new(), "doma:settings/services");
-    screen.click("settings.service.tailscale.page");
-    assert_eq!(
-        screen.fake.sent("open"),
-        ["settings doma:settings/tailscale"]
-    );
 }

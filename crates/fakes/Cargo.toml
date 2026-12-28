@@ -26,6 +26,7 @@ doma-profile.workspace = true
 # Only for fixtures.
 doma-screens.workspace = true
 doma-snapshot.workspace = true
+doma-units = { workspace = true, features = ["fake"] }
 # For the windows of apps that nobody has installed.
 doma-toolkit.workspace = true
 jiff.workspace = true

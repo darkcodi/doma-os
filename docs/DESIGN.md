@@ -335,7 +335,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 - **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager, Event Viewer and Printers.
+- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, Share, System Properties, Device Manager, Event Viewer, Printers and Services.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 A change counts for all your [computers](PROFILES.md#several-computers), unless you choose **Only on this computer**. The setting then says so, and **Same as the others** takes it back. Displays, what is in Power Options, and speeds and touchpads in Mouse Properties always belong to one computer. With a single computer, none of this appears.
@@ -352,7 +352,6 @@ A change counts for all your [computers](PROFILES.md#several-computers), unless 
 | Keyboard Properties | [How the keys behave](#the-keyboard): how held ones repeat, the layouts and what goes to the next one, and what Caps Lock does |
 | Regional Options | The language of the apps, and how numbers, times and dates look: as in the language, or as in another country. Samples show what that means. Both need an activation, and the window says so |
 | Shortcuts | Which keys open or do what |
-| Services | Switches for what runs in the background, such as printing. Printers has its own button for that one. The one for Tailscale leads to its page |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
 | Computers | The names of your computers and what is different on each. Whether this one gets changes by itself, which is off at first. Here you also remove a computer you no longer have |
 | Git | The addresses of your private profile repository and of the public one for sharing, and the SSH key that opens them. Doma creates a key, and you can choose another. If strangers can read the private one, Doma warns you before the first push |
@@ -741,6 +740,19 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 **Copy for help** makes a text for whoever helps: the minute around a line, the last hour, everything since the start, or what the list shows. Names, addresses and passwords are [left out](SECURITY.md#a-text-for-whoever-helps), and the window shows the whole text before anything is copied.
 
 The owner of the computer may read all of the journal. Somebody who isn't in the group `wheel` sees only what their own programs have written, and a line above the list says that. Lines stay for three months, and take 1 GB at most.
+
+### Services
+
+Services shows what runs in the background, as in Windows 2000: a list with a plain name, what it does, whether it runs, how it starts and its memory. The name that systemd has for it stands beside in grey. At the left is what is known about the selected one, and below the list a tick. The owner chose this on 28 December 2026 over a page of Control Panel and a tab in Task Manager.
+
+- **At first, the list has only what somebody may want or not,** such as Bluetooth, Docker and Printing. **Show the system's services** adds what the system needs, in grey and with a lock. Which ones those are, what they are called and what they do is in one file, `crates/units/services.toml`. What isn't in there came neither with NixOS nor with Doma, so it says *Added by you, in your profile*.
+- **What says nothing stays out,** also with the tick: what did its part of the start and has ended, and templates.
+- **Start, Stop and Restart** count at once and until the next restart. They are in the toolbar, at the left, in the menu **Action**, in the menu of a row and in the properties. If the system needs a service, Doma asks before it stops it and says what happens: *Without NetworkManager, this computer has no network. Stop it?* If the session ends with it, the question says that everything open is lost. Then Doma does it.
+- **Properties** have **Starts**: *By itself*, *When needed* or *Never*. That is a change of the profile, so it needs a build and an activation, and the window says how far that is. *When needed* is there only if a socket, a name on the bus or a timer can start it. What the computer can't start or be repaired without always starts as it comes: systemd's own services, the message bus, the sign-in, polkit, Nix and Doma's helpers. There the choice is grey, with a sentence why. Below are the last lines of the journal, and **All in Event Viewer** shows the others.
+- **Switches of the profile are rows, too.** Printing, Tailscale and Bluetooth are there while they are off, with *Never*, and choosing another way turns them on. **Index files for Search** is one of them: the session reads it itself, so it needs no build.
+- **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
+
+Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
 
 ### Task Manager
 

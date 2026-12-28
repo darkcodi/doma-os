@@ -191,6 +191,7 @@ fn the_menu_is_that_of_the_mock() {
             "Picture Viewer",
             "Printers",
             "Search",
+            "Services",
             "Share",
             "Software",
             "System Properties",

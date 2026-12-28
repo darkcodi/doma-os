@@ -643,7 +643,7 @@ fn what_starts_at_sign_in_is_in_the_profile() {
     app.click("tasks.startup.services");
     assert_eq!(
         laptop.done(),
-        [r#"open settings ["doma:settings/services"]"#]
+        [r#"open services []"#]
     );
 }
 

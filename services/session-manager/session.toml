@@ -136,6 +136,10 @@ name = "printers"
 program = "doma-printers"
 
 [[app]]
+name = "services"
+program = "doma-services"
+
+[[app]]
 name = "notepad"
 program = "doma-notepad"
 

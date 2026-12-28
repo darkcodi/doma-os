@@ -1,0 +1,36 @@
+# docs/PERFORMANCE.md: at rest, nothing wakes up. systemd says when something changes, and the memory is only read while the window is in
+# front.
+schema = 1
+title = "Services costs nothing behind another window"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "systemd"]
+
+[[step]]
+do = "run"
+command = ["services"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "services.row.docker" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["calculator"]
+wait-ready = true
+
+[[step]]
+do = "settle"
+quiet-ms = 65000
+timeout-ms = 90000
+
+[[expect]]
+do = "stats"
+for-ms = 60000
+frames = 0
+wakeups = 0
+cpu-ms = 60

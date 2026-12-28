@@ -24,6 +24,7 @@ doma-profile.workspace = true
 doma-screens = { workspace = true, default-features = false }
 doma-settings = { path = "../settings" }
 doma-toolkit.workspace = true
+doma-units.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 image.workspace = true
 resvg = { version = "0.51", default-features = false }

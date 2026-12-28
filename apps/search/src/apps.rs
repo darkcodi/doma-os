@@ -183,6 +183,22 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         ],
     ),
     (
+        "services",
+        "Services",
+        "services",
+        // The names of the services themselves come from `crates/units`.
+        &[
+            "service",
+            "daemon",
+            "systemd",
+            "systemctl",
+            "stop",
+            "autostart",
+            "index",
+            "services.msc",
+        ],
+    ),
+    (
         "tasks",
         "Task Manager",
         "tasks",
@@ -206,6 +222,15 @@ const PARTS: &[(&str, &str, &str)] = &[
     ("installer", "Install Doma", "installer"),
 ];
 
+/// Whoever looks for `docker` or `syncthing` finds the window that stops them. What the system needs has no business there, and
+/// Printing, Bluetooth and Tailscale have a place of their own.
+fn names_of_services() -> impl Iterator<Item = String> {
+    let wanted = doma_units::table::all()
+        .iter()
+        .filter(|known| known.needs == doma_units::table::Needs::Nobody && known.switch.is_none());
+    wanted.flat_map(|known| [known.unit.to_lowercase(), known.name.to_lowercase()])
+}
+
 /// Every app there is on this computer.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Apps {
@@ -219,7 +244,16 @@ impl Apps {
             id: (*id).into(),
             name: (*name).into(),
             picture: Picture::look(picture),
-            words: words.iter().map(|w| (*w).into()).collect(),
+            words: words
+                .iter()
+                .map(|w| (*w).to_owned())
+                .chain(
+                    (*id == "services")
+                        .then(names_of_services)
+                        .into_iter()
+                        .flatten(),
+                )
+                .collect(),
             class: None,
             hidden: false,
         });
@@ -308,6 +342,25 @@ mod tests {
         assert_eq!(apps.shown().filter(|a| a.id == "settings").count(), 1);
         assert!(apps.shown().all(|a| a.id != "welcome"));
         assert_eq!(apps.shown().last().unwrap().id, "zed");
+    }
+
+    #[test]
+    fn services_are_found_by_their_names() {
+        let apps = Apps::new(Vec::new());
+        let services = apps.find("services").unwrap();
+        for word in [
+            "daemon",
+            "systemd",
+            "stop",
+            "autostart",
+            "docker",
+            "fwupd",
+            "syncthing",
+            "printer search",
+        ] {
+            assert!(services.words.iter().any(|known| known == word), "{word}");
+        }
+        assert!(!services.words.iter().any(|known| known == "greetd"));
     }
 
     #[test]

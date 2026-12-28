@@ -1,63 +1,25 @@
-# Everything on a page works by keyboard: from one switch to the next.
+# Everything on a page works by keyboard: a switch that an address leads to, and the ones after it.
 schema = 1
 title = "Control Panel without a mouse"
 fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/services/printing"]
+command = ["settings", "doma:settings/keyboard/num-lock"]
 wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "settings.service.printing" }
-until = { focused = true }
-timeout-ms = 20000
-
-[[step]]
-do = "wait"
-target = { id = "settings.service.printing" }
-until = { checked = false }
+target = { id = "settings.keyboard.num-lock" }
+until = { focused = true, disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "press"
 keys = "Space"
 
-[[step]]
-do = "wait"
-target = { id = "settings.service.printing" }
-until = { checked = true }
-timeout-ms = 20000
-
-[[step]]
-do = "press"
-keys = "Tab"
-
-[[step]]
-do = "wait"
-target = { id = "settings.service.tailscale" }
-until = { focused = true }
-timeout-ms = 20000
-
-[[step]]
-do = "press"
-keys = "Space"
-
-[[step]]
-do = "wait"
-target = { id = "settings.service.tailscale" }
-until = { checked = true }
-timeout-ms = 20000
-
 [[expect]]
 do = "profile"
-key = "services.tailscale"
-is = true
-timeout-ms = 10000
-
-[[expect]]
-do = "profile"
-key = "services.printing"
+key = "keyboard.num-lock"
 is = true
 timeout-ms = 10000

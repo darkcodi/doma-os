@@ -16,7 +16,6 @@ pub const PAGES: &[(&str, &str)] = &[
     ("volume", "Volume Control"),
     ("time", "Date and time"),
     ("shortcuts", "Shortcuts"),
-    ("services", "Services"),
     ("storage", "Storage"),
     ("computers", "Computers"),
     ("users", "Users and Passwords"),
@@ -585,14 +584,6 @@ pub const PLACES: &[Place] = &[
         "New shortcut",
         &["keys", "keyboard", "hotkey"],
     ),
-    place("services", "", "Services", &["background"]),
-    place("services", "printing", "Switch for printing", &["cups"]),
-    place(
-        "services",
-        "tailscale",
-        "Switch for Tailscale",
-        &["vpn", "tailscale", "switch"],
-    ),
     place("storage", "", "Storage", &["disk", "space", "free", "full"]),
     place(
         "storage",
@@ -725,7 +716,6 @@ fn from_id(id: &str) -> Option<(String, Option<String>)> {
     let (page, place) = match first {
         "page" => (rest, ""),
         "shortcut" => ("shortcuts", rest),
-        "service" => ("services", rest),
         "computer" => ("computers", rest),
         "wallpaper" | "wallpapers" => ("display", "wallpaper"),
         "night-light" => ("display", "night-light"),

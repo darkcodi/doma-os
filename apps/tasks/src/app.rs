@@ -784,8 +784,7 @@ impl TaskManager {
                 self.read_pictures(cx);
             }
             ("tasks.startup.services", What::Activate) => {
-                let page = vec!["doma:settings/services".to_owned()];
-                self.outside.open("settings".into(), page, cx);
+                self.outside.open("services".into(), Vec::new(), cx);
             }
             (problems::LIST, What::Select(chosen)) => {
                 let all = self.watched.iter().flat_map(|watched| &watched.noticed);

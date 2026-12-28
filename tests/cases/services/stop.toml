@@ -1,0 +1,76 @@
+# docs/DESIGN.md, "Services": a service stops and starts through the profile service and the helper, and the list follows systemd.
+schema = 1
+title = "A service is stopped and started, and what the system needs only after a question"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "systemd"]
+
+[[step]]
+do = "run"
+command = ["services"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "services.row.docker" }
+until = { value = "Running By itself" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "services.row.docker" }
+
+[[step]]
+do = "click"
+target = { id = "services.stop" }
+
+[[step]]
+do = "wait"
+target = { id = "services.row.docker" }
+until = { value = "By itself" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "services.start" }
+
+[[step]]
+do = "wait"
+target = { id = "services.row.docker" }
+until = { value = "Running By itself" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "services.system" }
+
+[[step]]
+do = "wait"
+target = { id = "services.row.NetworkManager" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "services.row.NetworkManager" }
+
+[[step]]
+do = "click"
+target = { id = "services.stop" }
+
+[[step]]
+do = "wait"
+target = { id = "ask.question" }
+until = { name = "Without NetworkManager, this computer has no network. Stop it?" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "ask.yes" }
+
+[[expect]]
+do = "wait"
+target = { id = "services.row.NetworkManager" }
+until = { value = "By itself" }
+timeout-ms = 20000

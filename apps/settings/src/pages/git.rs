@@ -966,7 +966,7 @@ mod tests {
         let (bench, _home) = bench(Fake::new());
         let pages: Vec<Box<dyn crate::page::AnyPage>> = vec![
             Box::new(Git::new(page(&bench).folders.clone())),
-            Box::new(crate::pages::services::Services::new()),
+            Box::new(crate::pages::shortcuts::Shortcuts::new()),
         ];
         let mut bench = Bench::new(Fake::new(), pages);
         bench.settle();
@@ -974,7 +974,7 @@ mod tests {
         bench.fake.refuse("apply", "\"codeberg\" isn't an address.");
         bench.on::<Git>(|page, desk, _| page.edit(Which::Private, "codeberg", desk));
         bench.act(|frame, cx| {
-            frame.show("services", cx);
+            frame.show("shortcuts", cx);
             frame.close_wanted("git", cx);
             frame.close_wanted("git", cx);
         });

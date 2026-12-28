@@ -12,10 +12,10 @@ pub mod power;
 pub mod region;
 pub mod saver;
 pub mod scope;
-pub mod services;
 pub mod shortcuts;
 pub mod sound;
 pub mod storage;
+mod switches;
 pub mod tailscale;
 pub mod time;
 pub mod users;
@@ -27,7 +27,6 @@ use crate::page::AnyPage;
 pub fn of_the_profile(folders: &Folders) -> Vec<Box<dyn AnyPage>> {
     vec![
         Box::new(shortcuts::Shortcuts::new()),
-        Box::new(services::Services::new()),
         Box::new(storage::Storage::new(folders.clone())),
         Box::new(computers::Computers::new()),
         Box::new(git::Git::new(folders.clone())),

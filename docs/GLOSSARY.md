@@ -47,6 +47,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Device Manager.** The tree of everything that is built into the computer or plugged into it, with drivers and problems. Its program is `doma-devices`.
 
+**Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
+
 **Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
 
 **Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.

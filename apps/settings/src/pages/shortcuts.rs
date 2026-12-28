@@ -99,6 +99,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("minesweeper", "Minesweeper"),
     ("events", "Event Viewer"),
     ("printers", "Printers"),
+    ("services", "Services"),
     ("solitaire", "Solitaire"),
     ("viewer", "Picture Viewer"),
     ("tasks", "Task Manager"),

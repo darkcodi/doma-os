@@ -5,7 +5,7 @@
 
 use super::devices::system::System;
 use super::scope::Scope;
-use super::services::pending;
+use super::switches::pending;
 use crate::desk::{Desk, Reach};
 use crate::page::{Cx, Latest, Page, Watch};
 use crate::service::Fault;
@@ -184,7 +184,7 @@ impl Tailscale {
     }
 
     fn wanted(&self, desk: &Desk) -> Option<bool> {
-        Some(super::services::is_on(desk.setup()?, KEY))
+        Some(super::switches::is_on(desk.setup()?, KEY))
     }
 
     pub fn scene(&self, desk: &Desk) -> Scene {
@@ -345,11 +345,11 @@ impl Tailscale {
     }
     /// Whether other devices may connect, as the profile has it.
     pub fn incoming(&self, desk: &Desk) -> Option<bool> {
-        Some(super::services::is_on(desk.setup()?, INCOMING_KEY))
+        Some(super::switches::is_on(desk.setup()?, INCOMING_KEY))
     }
 
     pub fn incoming_note(&self, desk: &Desk) -> Option<&'static str> {
-        super::services::note(desk, INCOMING_KEY)
+        super::switches::note(desk, INCOMING_KEY)
     }
 
     /// Everything that isn't as it should be, the worst first.

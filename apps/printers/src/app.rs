@@ -579,7 +579,6 @@ impl Printers {
     }
 
     fn main_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
-        let settings = |place: &str| vec![format!("doma:settings{place}")];
         match (event.id.as_str(), &event.what) {
             ("", What::Close) | ("printers.close", What::Activate) => self.closed = true,
             (view::LIST, What::Select(selection)) => {
@@ -625,7 +624,7 @@ impl Printers {
             }
             ("printers.services", What::Activate) => {
                 self.outside
-                    .open("settings", settings("/services/printing"), cx);
+                    .open("services", vec!["doma:services/cups".into()], cx);
             }
             ("printers.changes" | "printers.committed", What::Activate) => {
                 self.outside.open("changes", Vec::new(), cx)

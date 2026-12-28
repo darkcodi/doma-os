@@ -15,11 +15,11 @@ timeout-ms = 20000
 
 [[step]]
 do = "run"
-command = ["settings", "doma:settings/services/tailscale"]
+command = ["settings", "doma:settings/keyboard/num-lock"]
 
 [[step]]
 do = "wait"
-target = { window = "settings", id = "settings.service.tailscale" }
+target = { window = "settings", id = "settings.keyboard.num-lock" }
 until = { focused = true }
 timeout-ms = 20000
 

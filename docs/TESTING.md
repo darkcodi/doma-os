@@ -35,9 +35,9 @@ Every test of an app also looks at the layout of each window it shows, without a
 ```
 The layout of the window "main" has mistakes. docs/TESTING.md says what to do about them.
 
-settings.service.printing, “Finds printers on your network”, and “Only on this computer” lie on each other, 44 × 4 px
+settings.keyboard.num-lock, “Num Lock is on after the start”, and “Only on this computer” lie on each other, 44 × 4 px
     at 560 × 397: 100% 125% 150% 200%
-    Flaw::Covered, made at apps/settings/src/view/services.rs:27
+    Flaw::Covered, made at apps/settings/src/view/keyboard.rs:147
 ```
 
 The harness lays the window out on trial at all scales that Control Panel offers, as large as it is, as small as it gets, and high enough for all of a page that scrolls. Then it compares the places of all controls, and the pixels that their letters touch. That is arithmetic and needs no reference picture. It says what is broken and never what is ugly.

@@ -448,7 +448,6 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "volume" => all.volume,
         "time" => all.time,
         "shortcuts" => all.shortcuts,
-        "services" => all.services,
         "storage" => all.storage,
         "computers" => all.computers,
         "users" => all.users,
