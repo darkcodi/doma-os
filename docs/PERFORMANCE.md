@@ -54,6 +54,32 @@ Some parts of Doma look at what other programs, the clock or the computer do. No
 
 Whether an app still answers is only asked after a click or a key: one short message, one answer, and a timer that is taken back.
 
+## When there isn't enough for all
+
+[Architecture](ARCHITECTURE.md#who-goes-first) says who goes first. The numbers behind it are from 27 December 2026. They come from stand-ins, on two cores with four threads of a PC, like the laptop: a desktop and an app that need a picture 60 times a second, a video that needs 4 ms of a processor for each of its pictures, and builds with 8 or 24 busy threads. Other builds ran on the same computer. The range has all three runs of 4 seconds.
+
+| Beside it | All apps alike: app late | Video late | As it is now: app late | Video late |
+| --- | ---: | ---: | ---: | ---: |
+| A hidden build with 8 threads | 4–18% | 10–45% | 0% | 0% |
+| A hidden build with 24 threads | 11–34% | 77–100% | 0% | 0% |
+| A build in the tab that shows, and a hidden one | 8–63% | 63–100% | 0% | 0% |
+| A hidden build, and the app in front is busy with 8 threads itself | 18–39% | 93–100% | 2–18% | 1–8% |
+
+The desktop's own pictures were never late in any of them. Nobody waits for the last picture of the app in a run, so that one isn't counted.
+
+**Why seen windows have nearly as much as the one in front.** With 1000 for the app in front and 300 for the others, the video was late in 98 to 100% of its pictures as soon as the app in front was busy itself. With 1000 and 800, that was 0 to 54%, and the app in front lost nothing. A build in a tab that shows must have less than a window, or the video beside it is late in up to 25%.
+
+**Memory,** in a virtual machine with 1.4 GB: an app takes more than there is, while a part of the desktop and another app rest with 28 MB each. Of the desktop, 0 KB were compressed, and of the app 9 to 18 MB. The softer kind of protection (`MemoryLow`) didn't help: 27 of the 28 MB were gone. Until then it had only been tried with a limit for a group, where the kernel does it in another way.
+
+**When memory had run out,** the kernel ended the program that took it all, although a part of the desktop held 300 MB. The rest of that app went on.
+
+| What it costs at rest | |
+| --- | --- |
+| The watcher, 60 seconds beside 51 apps | 0 wakeups |
+| The whole desktop with four windows, 60 seconds (`session.at-rest`) | 0 wakeups, 0 frames |
+| Another window comes to the front | One message to systemd for each app whose place changes |
+| 41 changes within 0.2 seconds | 71 wakeups of the watcher in all |
+
 ## The expensive neighbor
 
 Doma has one cost that other desktops don't: Nix. At rest it costs next to nothing, because its service starts on demand. But when you install an app or update the system, Nix first works out what to build. In [one measurement](https://discourse.nixos.org/t/nix-eats-more-than-1-5-gib-ram-during-updates/79052/5), that took 4.6 seconds and over 800 MiB for a system with GNOME, four times the budget for all of Doma's own programs. For Doma itself, it was [about 10 seconds of processor time](FAST_CHANGES.md#what-is-slow) on 27 December 2026. [Fast changes](FAST_CHANGES.md) is the plan to avoid that. Until then, Nix is kept at a distance:

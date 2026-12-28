@@ -40,7 +40,7 @@ flowchart TB
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
-| Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Sleeps until the kernel has something to say |
+| Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Lets apps that you can see [go before the others](#who-goes-first). Sleeps until the kernel or the compositor has something to say |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
@@ -55,9 +55,31 @@ Underneath, Doma puts an interface on services NixOS already has: NetworkManager
 
 ### Groups of apps
 
-The session manager puts each third-party app into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it.
+The session manager puts each app that isn't Doma's own into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it.
 
-The group belongs to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, and everything that is started in Terminal, stay in the group of the session.
+**What runs in a tab of Terminal has a group of its own, too,** `doma-tab-4711.scope` with the number of its shell. Terminal asks the session manager for it. Nothing ends with that group: closing a tab ends what it always did, and `tmux` or a program with `nohup` goes on. It also goes on after you have signed out. systemd's user manager would end then, and every group of its own with it. So the session manager leaves a small program behind that stays in the session and sleeps until the last of them has ended.
+
+The groups belong to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, except Terminal, stay in the group of the session with the desktop.
+
+### Who goes first
+
+As long as there is enough for all, none of this does anything. When there isn't, for example during a build, the kernel follows this order:
+
+| What runs short | Who goes first | Who sets it |
+| --- | --- | --- |
+| Processors | The compositor's thread for input and pictures, before every ordinary program. Then the group of the desktop, with ten times the weight of all apps together. Nix comes last | The compositor, the session manager, `nix/modules/nix.nix` |
+| Processors, among apps | The app in front (weight 1001), then every other one that you can see (801), then the tab of Terminal that shows (301), then the rest (100) | The watcher |
+| Memory | 300 MB stay with the desktop, and with up to 4 GB of memory a 25th of it. As long as the desktop doesn't need them, others have them. The sound is never compressed | The session manager, `nix/modules/first.nix` |
+| Memory that has run out | What Nix builds ends first, then what runs in Terminal, then apps, then Doma's own apps. The parts of the desktop come last. Of an app, only the program that the kernel picks ends, such as one page of a browser | Whoever starts them |
+
+**What you can see** comes from the compositor. A window is hidden if it is minimized, if others cover all of it, behind the lock screen, and while the displays are off. An app that is hidden and has a program for sound that has to be on time counts as seen, so a call or music goes on. The compositor sends the list only if it is different, and the watcher waits 150 ms for more before it asks systemd, so going through windows with `Alt+Tab` is one change.
+
+- **Weights that somebody has set stay.** Doma's numbers are odd on purpose, because nobody else chooses them. So the watcher knows what is its own, also after one before it was cut off, and touches nothing else.
+- **What is stuck still goes last,** also in front. Once it answers, it has its place in the order again.
+- **Older apps** are behind one program that shows all their windows. The watcher finds them by their names, and one whose name doesn't fit stays with the rest.
+- **What runs in Terminal never goes before a window,** because it is usually the build that everything else has to be protected from.
+
+**The compositor's thread** has the lowest of the kernel's real-time priorities, below that of sound. Only a session from the greeter may have it, and the session manager keeps the right from every program but the compositor. What the compositor starts doesn't inherit it. If the thread runs for 0.2 seconds without a pause, it is an ordinary one at once, and the journal says so. When it has finished it gets its priority back, twice at most. It doesn't come from `rtkit`, because then the kernel would end the whole desktop after such a stretch. Without the right, everything works as before.
 
 ## The toolkit
 

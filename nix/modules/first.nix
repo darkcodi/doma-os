@@ -8,6 +8,11 @@ let
     "pipewire-pulse"
     "wireplumber"
   ];
+  ours = sound ++ [
+    "doma-confirm"
+    "doma-notifications"
+    "doma-portal"
+  ];
 in
 {
   # The desktop has parts among the services of its owner, too, such as sound and balloons. They go before apps.
@@ -32,18 +37,8 @@ in
     }))
     # When memory runs out, an app ends, and none of these. systemd gives its services 200, no less than 100 is allowed here, and
     # an app has 300 (services/session-manager/src/process.rs).
-    (lib.genAttrs
-      (
-        sound
-        ++ [
-          "doma-confirm"
-          "doma-notifications"
-          "doma-portal"
-        ]
-      )
-      (_: {
-        serviceConfig.OOMScoreAdjust = 100;
-      })
-    )
+    (lib.genAttrs ours (_: {
+      serviceConfig.OOMScoreAdjust = 100;
+    }))
   ];
 }

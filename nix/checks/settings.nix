@@ -572,6 +572,28 @@ let
           ]).config.doma.owner;
       expected = true;
     };
+    who-goes-first = {
+      expr = [
+        plain.systemd.user.slices.session.sliceConfig.CPUWeight
+        plain.systemd.user.services.pipewire.serviceConfig.MemorySwapMax
+        plain.systemd.user.services.pipewire.serviceConfig.OOMScoreAdjust
+        plain.systemd.user.services.doma-portal.serviceConfig.OOMScoreAdjust
+        (map (service: lib.any (limit: limit.item == "rtprio" && limit.value == 1) service.limits) [
+          plain.security.pam.services.greetd
+          plain.security.pam.services.systemd-user
+        ])
+      ];
+      expected = [
+        1000
+        0
+        100
+        100
+        [
+          true
+          false
+        ]
+      ];
+    };
     no-password-after-sign-in = {
       expr = [
         plain.security.sudo.wheelNeedsPassword
