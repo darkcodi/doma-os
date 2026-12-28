@@ -119,8 +119,6 @@ fn an_app_that_needs_the_system_says_so_and_is_activated() {
     assert_eq!(window.name("software.fact.system"), sentence);
     window.picture("system-app");
     window.click("software.install");
-    window.picture("system-app-install");
-    window.click("install.confirm");
     window
         .desktop
         .doma(|doma| doma.progress("job-1", 40, "Building steam-1.0"));

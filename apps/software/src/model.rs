@@ -529,7 +529,7 @@ impl Model {
         });
         Some(Detail {
             summary: summary(&app, &standing),
-            install: (!here).then_some(Button {
+            install: (!here && !stays).then_some(Button {
                 enabled: free,
                 default: open.is_none(),
             }),

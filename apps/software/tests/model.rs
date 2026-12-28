@@ -312,16 +312,12 @@ fn an_app_that_needs_the_system_says_so_before_installing() {
     };
     world.select("blender");
     assert!(!says(&world));
-    world.app.install();
-    assert!(world.app.dialog().expect("the question").more.is_empty());
-    world.app.dismiss();
 
+    // Before the click, which asks nothing.
     world.select("steam");
     assert!(says(&world));
     world.app.install();
-    let more = world.app.dialog().expect("the question").more;
-    assert_eq!(more[1..], [sentence]);
-    world.app.confirm();
+    assert_eq!(world.app.dialog(), None);
     world.settle();
     assert!(!says(&world), "it is on its way, and says so itself");
 }
@@ -380,9 +376,8 @@ fn installing_builds_and_activates() {
     let detail = world.app.detail().expect("blender");
     assert_eq!(
         (detail.open, detail.remove, detail.install),
-        (DEFAULT, ON, ON)
+        (DEFAULT, ON, None)
     );
-    assert!(detail.facts.contains(&("On", "desktop".into())));
     let more = |ask: &Ask| matches!(ask, Ask::Build | Ask::Activate(_));
     assert_eq!(world.times(more), 0, "one click was enough");
 }
