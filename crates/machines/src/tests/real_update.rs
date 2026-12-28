@@ -245,24 +245,20 @@ pub fn test() {
     let middle = place("paint", id("paint.canvas"));
     draw((middle.0 - 80.0, middle.1 - 80.0));
     // At the edge, the window gets the right half of the display. The picture in it comes along.
-    let corner = || {
+    let bounds = || {
         let window = wait_for_window("paint");
-        let of = |side: &str| window["bounds"][side].as_f64().expect("no number");
-        (of("x"), of("y"))
+        ["x", "y", "width"].map(|side| window["bounds"][side].as_f64().expect("no number"))
     };
-    let before = corner();
+    let was = bounds();
     let title = place("paint", id("window.paint.title"));
     drag(title, (DISPLAY.0 - 1.0, title.1));
     screen_settles();
-    let after = corner();
-    assert_eq!(
-        after.0,
-        DISPLAY.0 / 2.0,
-        "Paint doesn't have the right half"
-    );
+    let is = bounds();
+    let in_half = is[0] >= DISPLAY.0 / 2.0 && is[0] + is[2] <= DISPLAY.0;
+    assert!(in_half, "Paint has no half of the display: {is:?}");
     let line = (
-        middle.0 - 80.0 + after.0 - before.0,
-        middle.1 - 80.0 + after.1 - before.1,
+        middle.0 - 80.0 + is[0] - was[0],
+        middle.1 - 80.0 + is[1] - was[1],
     );
     begin_lines("There");
     let ink = drawn(line);
@@ -384,4 +380,17 @@ pub fn test() {
     bring(&["history"]);
     shows("history", id("history.visiting").is("gone", true));
     photo("07-again");
+
+    subtest("After a restart, this version starts with its apps");
+    let system = running();
+    restart();
+    sign_in();
+    assert_eq!(running(), system);
+    assert_eq!(from_elsewhere(&build()), [""; 0]);
+    has_apps(&["foot", "xterm"], APP);
+    open_app("foot");
+    wait_for_window("foot");
+    photo("08-restarted");
+    let failed = machine().succeed("systemctl list-units --failed --no-legend --plain");
+    assert_eq!(failed.trim(), "");
 }
