@@ -2,7 +2,7 @@
 //!
 //! [`Cups`] asks it over its socket, in IPP ([`ipp`]). Each question is a connection of its own, because CUPS ends when nobody
 //! is connected and nothing prints, and starts again with the next question. When something changes, it says so on the system
-//! bus, and [`follow`] listens there. So nothing asks again and again, and at rest nobody holds the service awake.
+//! bus, and [`Changes`] listens there. So nothing asks again and again, and at rest nobody holds the service awake.
 //!
 //! What it says has names and titles from strangers in it. They are one short line without control characters by the time they
 //! leave this crate. [`words`] has the sentences about them.
@@ -19,7 +19,7 @@ pub mod words;
 pub use cups::{
     Act, Cups, Document, Found, Look, Paper, Printer, Stage, State, Supply, address_of,
 };
-pub use follow::follow;
+pub use follow::Changes;
 pub use page::test_page;
 
 /// Why the print service didn't do what it was asked for.

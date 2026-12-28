@@ -109,7 +109,7 @@ pub struct Document {
 /// Everything at one moment.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Look {
-    /// By name.
+    /// The default one first, and then by name.
     pub printers: Vec<Printer>,
     /// What isn't over yet, the first one first.
     pub documents: Vec<Document>,
@@ -272,7 +272,13 @@ impl Cups {
             printers,
             documents,
         };
-        let key = |printer: &Printer| (printer.name.to_lowercase(), printer.id.clone());
+        let key = |printer: &Printer| {
+            (
+                !printer.default,
+                printer.name.to_lowercase(),
+                printer.id.clone(),
+            )
+        };
         let now = jiff::Timestamp::now().as_second();
         for at in 0..look.printers.len() {
             if does_not_answer(&look, &look.printers[at], now) {

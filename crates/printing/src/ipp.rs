@@ -327,8 +327,11 @@ impl Reader {
     }
 }
 
+/// What was wanted, and the rest.
+type Taken<'a> = (&'a [u8], &'a [u8]);
+
 /// A length and as many bytes. `None` if they aren't all there yet.
-fn take(from: &[u8]) -> Result<Option<(&[u8], &[u8])>, Unreadable> {
+fn take(from: &[u8]) -> Result<Option<Taken<'_>>, Unreadable> {
     let Some((length, rest)) = from.split_first_chunk::<2>() else {
         return Ok(None);
     };

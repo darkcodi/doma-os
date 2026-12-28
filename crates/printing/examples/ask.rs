@@ -1,5 +1,5 @@
 //! Asks a print service: `cargo run -p doma-printing --example ask -- SOCKET look|find|add ADDRESS NAME|follow|pause ID|…`.
-use doma_printing::{Act, Cups, follow};
+use doma_printing::{Act, Changes, Cups};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -17,11 +17,11 @@ async fn main() {
         "document" => return println!("{:?}", cups.document(number).await),
         "follow" => {
             let begin = std::time::Instant::now();
-            let changed = async || {
+            let mut changes = Changes::of(&cups).await.unwrap();
+            while changes.next(true).await {
                 println!("changed after {:?}", begin.elapsed());
-                true
-            };
-            return println!("{:?}", follow(&cups, changed).await);
+            }
+            return;
         }
         "pause" => Act::Pause(word(2)),
         "go-on" => Act::GoOn(word(2)),

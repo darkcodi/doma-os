@@ -21,7 +21,7 @@ async fn a_look_has_everything_that_the_windows_show() {
     let names: Vec<&str> = look.printers.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(
         names,
-        ["Brother HL-2030", "Canon TS5300", "HP LaserJet Pro M404"]
+        ["HP LaserJet Pro M404", "Brother HL-2030", "Canon TS5300"]
     );
     let hp = look.printer(HP).unwrap();
     assert!(hp.default && hp.both_sides == Some(true) && hp.color == Some(false));
