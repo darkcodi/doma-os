@@ -14,5 +14,26 @@
       "foot"
       "tailscale"
     ];
+    # What a system says that the installer has made. Without it, Doma can't know that a version leads to it, and builds another.
+    more.doma.recorded = {
+      "snapshot.json" = builtins.toFile "snapshot.json" (
+        builtins.toJSON {
+          id = "sha256-installation";
+          format = 1;
+          schema = 1;
+          entry = "doma.toml";
+          build = {
+            from = "release";
+            version = "1.0";
+          };
+          # The profile begins with the lock file of the system, which names the same versions in other words.
+          files."flake.lock" = {
+            sha256 = builtins.hashString "sha256" "that of the image";
+            size = 0;
+          };
+        }
+      );
+      "passwords.json" = builtins.toFile "passwords.json" "{}";
+    };
   };
 }
