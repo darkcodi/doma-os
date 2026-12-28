@@ -809,17 +809,22 @@ impl Host {
     fn reveal_in_others(&mut self, win: usize, element: usize, part: Rect) {
         let own = &self.wins[win].elements[element];
         let on_canvas = part.translate(own.rect.x, own.rect.y);
-        let mut around = own.parent;
+        let (mut around, mut stays) = (own.parent, own.view.sticky);
         while let Some(at) = around {
             if let Some(scrolled) = self.wins[win].elements[at].scroll {
-                let part = on_canvas.translate(
+                let mut part = on_canvas.translate(
                     scrolled.at.x - scrolled.port.x,
                     scrolled.at.y - scrolled.port.y,
                 );
+                if stays {
+                    // The names of the columns are always at the top, and the rows below them stay where they are.
+                    (part.y, part.height) = (scrolled.at.y, 0);
+                }
                 self.scroll_until(win, at, part);
                 return;
             }
-            around = self.wins[win].elements[at].parent;
+            let element = &self.wins[win].elements[at];
+            (around, stays) = (element.parent, element.view.sticky);
         }
     }
 
