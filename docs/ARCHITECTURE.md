@@ -138,7 +138,7 @@ What keeps the computer awake:
 | Firefox, Chromium and mpv with a video, Picture Viewer with a slide show | `zwp_idle_inhibit_manager_v1`, or `org.freedesktop.ScreenSaver` on the session bus | Everything |
 | VLC, games | `org.freedesktop.ScreenSaver` | Everything |
 | Somebody who shares a window or a display | The compositor knows | Everything |
-| [Stay awake](DESIGN.md#stay-awake), for an hour or until somebody turns it off | `StayAwake` of the session manager, which ends it | Everything |
+| [Stay awake](DESIGN.md#stay-awake), for a time or until somebody turns it off | `StayAwake` of the session manager, which ends it | Everything, and with `StayAwakeWithClosedLid` also the lid |
 | Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
 | Explorer with a copy, a move or an archive that takes more than ten seconds, and the installer | The same, with `crates/platform/src/awake.rs`. A copy that waits for an answer keeps nobody awake | Sleep |
 | The activation helper, while it prepares another version or switches to it: an update, an app that is installed | logind, `idle` as a `block`. So whoever closes the lid or chooses **Sleep** still gets it | Sleep |
@@ -153,7 +153,7 @@ On a virtual screen the clock stands still, so an agent isn't locked out while i
 
 ### The lid, the battery and the speed
 
-The session manager decides, and every decision is in `services/session-manager/src/power.rs`. It hears from others when something is new, and never looks by itself. The one timer runs during the minute in which somebody can answer.
+The session manager decides, and every decision is in `services/session-manager/src/power.rs`. It hears from others when something is new, and never looks by itself. Its only timers are the minute in which somebody can answer, and the end of Stay awake.
 
 | What | Who knows it | Who does it |
 | --- | --- | --- |
@@ -164,7 +164,7 @@ The session manager decides, and every decision is in `services/session-manager/
 | How fast the computer is | power-profiles-daemon | power-profiles-daemon |
 | How bright the display is | The kernel | logind |
 
-**A closed lid always leads to something safe.** logind puts the computer to sleep by itself, as on any NixOS. The session only holds it back while the owner has chosen something else, and only if the compositor says how the lid is. So at the sign-in, on a text console, with an older compositor, and if the session manager has crashed, the computer sleeps. The key with the moon works the same way. The power button is always held, and [turns the computer off](DESIGN.md#the-power-button) where nobody can ask.
+**A closed lid always leads to something safe.** logind puts the computer to sleep by itself, as on any NixOS. The session only holds it back while the owner has chosen something else, in Power Options or with [Even with the lid closed](DESIGN.md#stay-awake), and only if the compositor says how the lid is. So at the sign-in, on a text console, with an older compositor, and if the session manager has crashed, the computer sleeps. The same when Stay awake is over while the lid is closed: logind looks at the lid again as soon as nobody holds it back. The key with the moon works the same way. The power button is always held, and [turns the computer off](DESIGN.md#the-power-button) where nobody can ask.
 
 **When the battery is nearly empty,** the session manager waits a minute and then doesn't ask other programs whether they mind. Whoever has chosen **Stay on** isn't asked again until the computer was plugged in. At 2%, UPower turns the computer off, whatever anybody has chosen. It waits 20 seconds with that, and as soon as it says that it has come so far, the session says so in place of any other message, also to somebody who has chosen **Stay on**.
 

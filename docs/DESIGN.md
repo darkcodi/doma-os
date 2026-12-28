@@ -169,8 +169,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Volume | A small panel with the slider, the loudspeakers and the microphones to choose from, and the ways to **Volume Control…** and **Sounds and Multimedia…**. Nothing listens to the microphone there, and without one there is nothing about it. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
 | Battery | A panel with what is left and for how long, each battery by itself, **Save power now**, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
-| Plug | The same choices on a computer without a battery |
-| Cup of coffee | Nothing: a click ends [Stay awake](#stay-awake). It is only there while that is on, and says until when |
+| Cup of coffee | A menu for [Stay awake](#stay-awake): for how long, and **Allow sleep**. It is there on every computer, grey while that is off, and says until when |
 | Bell | Notifications that you missed |
 | Signs of third-party apps | Whatever the app has there |
 
@@ -389,9 +388,13 @@ The window of Windows 2000 with four tabs: **Power Schemes**, **Alarms**, **Powe
 
 #### Stay awake
 
-For a talk, a film or a long download: no screen saver, no password, no dark display and no sleep by themselves. It is in the panel of the battery, or of the plug on a computer without one, as two lines with a tick: **Stay awake** until somebody turns it off, and **Stay awake for one hour**. A cup in the tray says so for as long as it lasts, and a click on it ends it. It also ends with the session, and nothing of it is in the profile.
+For a talk, a film or a long download: no screen saver, no password, no dark display and no sleep by themselves. A cup of coffee in the tray has it, on every computer: grey while it is off and in color while it is on, with **Staying awake until 15:05** beside the pointer, or **until tomorrow, 14:05**. A click opens its menu, with either button. It ends by itself after its time, with **Allow sleep**, and with the session, and nothing of it is in the profile.
 
-- **What somebody does counts as always:** `Super+L`, **Lock**, the lid, the key with the moon, and an empty battery. Behind a lock screen that somebody asked for, the displays go off after their time, and only the computer doesn't sleep.
+- **How long:** *Until I turn it off*, *15 minutes*, *1 hour*, *4 hours* or *1 day*, with a mark at the one that counts. Whoever chooses another one or the same again gets the whole time from now on. It is over when the clock says so, also if the computer has slept meanwhile.
+- **Allow sleep** ends it, and is grey while there is nothing to end. During a time it also says until when that goes.
+- **Even with the lid closed** is only there on a computer with a lid. As long as it has a tick, a closed lid does what **Do nothing** does in [Power Options](#power-options), whatever is chosen there: the display goes off, the computer goes on, and **nothing locks**. Alone, it turns Stay awake on until somebody turns it off. Another time keeps the tick. The end takes it away, and it isn't remembered. **If the lid is closed when it ends, the lid does what the profile says at once,** so usually the computer goes to sleep and locks: it may be in a bag.
+- **The panel of the battery** has one line, **Stay awake** with a tick, which turns it on until somebody turns it off, and off again. How long is up to the cup.
+- **What somebody does counts as always:** `Super+L`, **Lock**, the lid without that tick, the key with the moon, and an empty battery. Behind a lock screen that somebody asked for, the displays go off after their time, and only the computer doesn't sleep.
 - **Power Schemes** has the same tick, and one line that the times above don't count now, and until when.
 - **Search** finds it by *stay awake*, *presentation*, *caffeine* and *don't sleep*.
 
