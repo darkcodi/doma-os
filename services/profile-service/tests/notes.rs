@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Activation, Computer, Listener, Network, PROFILE, Prompt, Signal, git, in_time};
-use doma_bus::types::{Job, JobState, Status};
+use doma_bus::types::{Job, JobState, Reach, Status, Visit};
 use doma_profile::{Change, Computers};
 use serde_json::{Value, json};
 use std::fs;
@@ -971,6 +971,32 @@ async fn the_menu_hears_of_a_set_before_it_goes() {
         .find(|offer| offer.versions.len() < all.len() + 1)
         .unwrap();
     assert_eq!(without.roots, before, "{offers:?}");
+}
+
+/// Each app moves the link by itself. So the set before the present one can be one that no version had.
+#[tokio::test]
+async fn the_version_before_the_last_one_keeps_its_apps() {
+    let mut session = Session::new().await;
+    session.change(&[add("gimp")]).await;
+    session.change(&[remove("krita")]).await;
+    session.commit("GIMP").await;
+    let all: Vec<(u32, &str)> = [&[(5, "GIMP")], &ALL[..]].concat();
+    session.helper.menu_is(5, &all).await;
+    session.computer.stop().await;
+    let sets = session.computer.home(".local/state/doma/app-sets.json");
+    let mut old: Value = serde_json::from_slice(&fs::read(&sets).unwrap()).unwrap();
+    for line in old.as_object_mut().unwrap().values_mut() {
+        let used: jiff::Timestamp = line["used"].as_str().unwrap().parse().unwrap();
+        line["used"] = json!(used - jiff::SignedDuration::from_hours(8 * 24));
+    }
+    fs::write(&sets, old.to_string()).unwrap();
+    session.computer.start().await;
+    // *Printing* and *Krita* have the same apps. Nobody needs those of the first two any more.
+    session.helper.menu_is(5, &all[..3]).await;
+    let profile = session.computer.proxy().await;
+    let krita = in_time(profile.compare(&session.id("Krita"))).await;
+    let krita: Visit = serde_json::from_str(&krita.unwrap()).unwrap();
+    assert_eq!(krita.version.reach, Reach::RightAway);
 }
 
 /// The unit isn't there in a system from before the sets, so nobody has to know any numbers.

@@ -607,6 +607,27 @@ pub async fn forget_sets(service: &Arc<Service>, keys: &[String]) -> Result<()> 
     }
 }
 
+/// The sets of the last version, and of the one before it that was here. The apps can have changed many times in between.
+pub fn sets_that_stay(service: &Service) -> Result<Vec<PathBuf>> {
+    let places = &service.places;
+    if !places.profile.join(".git").exists() {
+        return Ok(Vec::new());
+    }
+    let all = service.repository()?.overview()?;
+    let notes = Notes::read(places);
+    let (last, before): (Vec<&Listed>, Vec<&Listed>) = all
+        .versions
+        .iter()
+        .filter(|version| !version.local)
+        .partition(|version| Some(&version.id) == all.head.as_ref());
+    let set = |version: &&Listed| notes.of(&version.id)?.set.clone();
+    let last = last.iter().find_map(set);
+    Ok(last
+        .into_iter()
+        .chain(before.iter().find_map(set))
+        .collect())
+}
+
 /// Makes the first of these sets that can be made, after everything that the owner waits for. The next one follows after
 /// another look.
 fn make_next(service: &Arc<Service>, missing: Vec<Missing>) {

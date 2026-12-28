@@ -251,7 +251,7 @@ Whatever switches to another system brings the set for it along, and makes it be
 
 ### How long a set stays
 
-A second link keeps each set from being cleared away. It goes when the set hasn't been used for 7 days, or for as long as Control Panel says. Then Nix clears away what nothing else needs. Some sets stay in any case: the present one, the one before it, the one that **Return** leads to, and the last one of each system that can still be started.
+A second link keeps each set from being cleared away. It goes when the set hasn't been used for 7 days, or for as long as Control Panel says. Then Nix clears away what nothing else needs. Some sets stay in any case: the present one, the one before it, those of the last two versions that were here, the one that **Return** leads to, and the last one of each system that can still be started.
 
 ### Systems with their apps inside
 

@@ -164,7 +164,8 @@ fn old_sets(service: &Service, days: u32, ways_back: &[PathBuf]) -> Result<Vec<S
     let present = sets::present(places).map(|set| set.path);
     needed.extend(present.clone());
     needed.extend(Origin::read(places).and_then(|origin| origin.set));
-    // The one before the present one, as for systems.
+    needed.extend(notes::sets_that_stay(service)?);
+    // The one before the present one, as for systems. No version may have had it.
     let others = rooted
         .iter()
         .filter(|(_, set, _)| Some(set) != present.as_ref());
