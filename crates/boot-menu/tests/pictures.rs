@@ -178,6 +178,8 @@ fn everything_fits() {
     menu.has_firmware = true;
     menu.room_for(screens::ROWS);
     save("commits", &screens::menu(&kit, display, &menu), display);
+    let (plain, laptop) = (Kit::new(100), (1280, 800));
+    save("commits-100", &screens::menu(&plain, laptop, &menu), laptop);
     menu.press(Key::End);
     menu.press(Key::Up);
     save(
@@ -207,6 +209,22 @@ fn everything_fits() {
         assert!(drawn.left + drawn.canvas.width <= small.0, "{size}%");
         assert!(drawn.top + drawn.canvas.height <= small.1, "{size}%");
         save(&format!("menu-{size}"), &drawn, small);
+    }
+}
+
+/// Several versions of one day differ in nothing else.
+#[test]
+fn the_time_is_never_cut() {
+    let lines: String = (1..=12)
+        .map(|month| format!("version {month} 2026-{month:02}-28 20:48 Harbor\n"))
+        .collect();
+    let notes = Notes::read(&lines);
+    for size in SIZES {
+        let kit = Kit::new(size);
+        for month in 1..=12 {
+            let made = &notes.of(month).unwrap().made;
+            assert_eq!(kit.cut(made, screens::MADE - 8), *made, "{size}%");
+        }
     }
 }
 

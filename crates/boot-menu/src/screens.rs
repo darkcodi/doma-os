@@ -51,6 +51,9 @@ pub fn quiet(kit: &Kit, (width, height): Size, key: bool) -> Drawn<'_> {
 /// How many versions there is room for.
 pub const ROWS: usize = 7;
 const ROW: i32 = 18;
+/// The widths of the first two columns. A time always fits into the second one.
+const WORDS: i32 = 174;
+pub const MADE: i32 = 96;
 
 const QUESTION: &str = "Which version do you want to start?";
 const WHAT_STAYS: &str = "Your files stay as they are.";
@@ -64,7 +67,7 @@ pub fn menu<'a>(kit: &'a Kit, (width, height): Size, menu: &Menu) -> Drawn<'a> {
     let said = |sentence: Option<&Sentence>| Some(kit.sentence(sentence?, 362));
     let trouble = said(menu.trouble.as_ref());
     canvas.text(21, 143, trouble.as_deref().unwrap_or(QUESTION), INK);
-    list(&mut canvas, [20, 153, 364, 148], [184, 86], menu);
+    list(&mut canvas, [20, 153, 364, 148], menu);
     let countdown = said(menu.countdown().as_ref());
     canvas.text(21, 319, countdown.as_deref().unwrap_or(WHAT_STAYS), INK);
     canvas.groove(20, 331, 364);
@@ -81,8 +84,9 @@ pub fn menu<'a>(kit: &'a Kit, (width, height): Size, menu: &Menu) -> Drawn<'a> {
     }
 }
 
-/// The versions, with the widths of the first two columns.
-fn list(canvas: &mut Canvas, area: Area, [words, made]: [i32; 2], menu: &Menu) {
+/// The versions.
+fn list(canvas: &mut Canvas, area: Area, menu: &Menu) {
+    let (words, made) = (WORDS, MADE);
     let kit = canvas.kit;
     canvas.sunk(area);
     let [x, y, width, height] = [area[0] + 2, area[1] + 2, area[2] - 4, area[3] - 4];
