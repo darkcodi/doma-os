@@ -168,7 +168,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
 | Volume | A small panel with the slider. The speaker has one, two or three waves, one for each third, and a red cross while it is silent |
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
-| Battery | How much is left |
+| Battery | A panel with what is left and for how long, each battery by itself, **Save power now** and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
 | Bell | Notifications that you missed |
 | Signs of third-party apps | Whatever the app has there |
 
@@ -347,10 +347,12 @@ At first the street at night shows, **Doma at night**. In the list are also a vi
 
 The window of Windows 2000 with four tabs: **Power Schemes**, **Alarms**, **Power Meter** and **Advanced**. There is no hibernation, and no word about it. A computer without a battery has no Alarms and no Power Meter, and one without a lid says nothing about lids.
 
-- **Power Schemes** has the times for the displays and for sleeping and the speed, plugged in and on battery. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A scheme is [a name for these values](PROFILES.md#power-schemes), and what you change belongs to the scheme that shows.
-- **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything, and a minute later the computer sleeps. **Stay on** is allowed. The message goes away by itself when the computer is plugged in.
-- **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**.
-- **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery.
+- **Power Schemes** has the times for the displays and for sleeping and the speed, plugged in and on battery. Sleep never comes while the computer is plugged in, and after 20 minutes on battery. A scheme is [a name for these values](PROFILES.md#power-schemes), and what you change belongs to the scheme that shows. **Save as…** keeps them under a name, and **Delete** takes away one of yours. If the values belong to no scheme, the list says **None of these**. Where the computer has only one speed, there is nothing about it.
+- **Alarms:** at 10% a balloon says that the battery is low. It comes once, and again only after the computer was plugged in. At 5% a message stands in front of everything and counts the seconds, and a minute later the computer sleeps. **Sleep now** and **Stay on** are its answers, and closing it is **Stay on**. It goes away by itself when the computer is plugged in. **Alarm action…** says in sentences what an alarm shows and does, and there it can also shut the computer down or do nothing. An alarm that does something always asks first.
+- **On a locked screen, nothing of this shows.** The message waits behind it, and what is typed for the password doesn't reach it. The computer sleeps all the same.
+- **Power Meter** has what is left, each battery by itself and how much it still holds, and **Stop charging at 80%**. Beside that, **Charge fully once** makes an exception, for a journey. A computer that can't stop earlier says so in a line, and one that stops at another number shows that.
+- **Advanced** says what the lid, the power button and the key with the moon do, and whether the display is a little darker on battery. The lid has one choice for both. If somebody has set two with the command, the list shows both.
+- **Search** finds it also by *battery*, *lid*, *sleep* and *hibernate*.
 
 #### Networks
 
