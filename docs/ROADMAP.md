@@ -59,7 +59,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 1 | Design, as a picture that clicks | M0: approved by the owner | |
 | 2 | Profile library and service, `doma profile` | M1: read, check and edit one file | M2: inherited folders, several files, several computers, snapshots. M6: bundles and links |
 | 3 | Compositor | M1: headless, with windows and menus | M3: nested in a window. M4: on a display, in a VM. M7: real graphics cards, several displays, sleep |
-| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M10: middle-click paste, screen readers |
+| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M10: screen readers |
 | 5 | `doma screen` | M1 | M3: one sandbox per task. M10: one live window, and the controls of third-party apps |
 | 6 | Explorer | M1: one window with **Keep after restart** | M2: inherited state. M4: moves real files, and lists what was cleared away. M6: **Include in repository**. M7: **Encrypted**, everyday file work |
 | 7 | `doma dev`, `doma test` and `doma replay` | M2: on a virtual screen | M3: a check of the combined tree. M4: in a VM. M6: from a link |
@@ -240,14 +240,12 @@ New features:
 Smaller gaps:
 
 5. Control Panel changes the hours of the night light.
-6. Middle-click paste in Doma's own text fields.
-7. Dragging between X11 and Wayland apps, and dropping text and pictures from other apps onto Explorer.
 
 Proof outside of virtual machines and stand-ins:
 
-8. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
-9. A build for ARM processors (`aarch64-linux`).
-10. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
+6. Pushing, sharing and **Get changes** with a real Git host, and updates from the real internet.
+7. A build for ARM processors (`aarch64-linux`).
+8. The [acceptance tests](STATUS.md#the-acceptance-tests) that pass only in part.
 
 **Done when** every acceptance test passes in full, an agent sees the one window it was given until the time is up and nothing else, and a second computer opens a profile from a real Git host and reviews its build as an official release.
 
