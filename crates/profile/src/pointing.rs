@@ -23,6 +23,9 @@ pub struct Mouse {
     pub acceleration: bool,
     /// Turning the wheel moves the page and not the scroll bar.
     pub reverse_wheel: bool,
+    pub pointer_size: PointerSize,
+    /// Pressing `Ctrl` twice shows where the pointer is.
+    pub ctrl_shows_pointer: bool,
 }
 
 impl Default for Mouse {
@@ -34,6 +37,42 @@ impl Default for Mouse {
             speed: 0,
             acceleration: true,
             reverse_wheel: false,
+            pointer_size: PointerSize::Normal,
+            ctrl_shows_pointer: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PointerSize {
+    #[default]
+    Normal,
+    Large,
+    VeryLarge,
+}
+
+impl PointerSize {
+    pub const ALL: [PointerSize; 3] = [
+        PointerSize::Normal,
+        PointerSize::Large,
+        PointerSize::VeryLarge,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PointerSize::Normal => "Normal",
+            PointerSize::Large => "Large",
+            PointerSize::VeryLarge => "Very large",
+        }
+    }
+
+    /// In logical pixels, as themes for pointers and `XCURSOR_SIZE` count it: once, twice and three times the drawing.
+    pub fn pixels(self) -> u32 {
+        match self {
+            PointerSize::Normal => 24,
+            PointerSize::Large => 48,
+            PointerSize::VeryLarge => 72,
         }
     }
 }
@@ -151,6 +190,9 @@ pub struct Pointing {
     pub trackpoint_speed: i32,
     /// While the middle button is held, the TrackPoint scrolls.
     pub trackpoint_scrolls: bool,
+    /// In logical pixels, see [`PointerSize::pixels`].
+    pub pointer_size: u32,
+    pub ctrl_shows_pointer: bool,
 }
 
 impl Default for Pointing {
@@ -184,6 +226,8 @@ impl Pointing {
             trackpoint: trackpoint.on,
             trackpoint_speed: trackpoint.speed,
             trackpoint_scrolls: trackpoint.middle_button == MiddleButton::Scroll,
+            pointer_size: mouse.pointer_size.pixels(),
+            ctrl_shows_pointer: mouse.ctrl_shows_pointer,
         }
     }
 }

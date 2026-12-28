@@ -787,6 +787,37 @@
       }
     },
     {
+      "key": "mouse.pointer-size",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": "normal",
+      "value": {
+        "is": "choice",
+        "of": [
+          "normal",
+          "large",
+          "very-large"
+        ]
+      }
+    },
+    {
+      "key": "mouse.ctrl-shows-pointer",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": false,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "touchpad.on",
       "scope": "host",
       "storage": "profile",

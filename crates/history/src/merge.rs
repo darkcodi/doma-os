@@ -505,6 +505,8 @@ pub(crate) fn label(address: &Address) -> String {
         "mouse.speed" => "Speed of the mouse",
         "mouse.acceleration" => "Acceleration of the mouse",
         "mouse.reverse-wheel" => "Direction of the wheel",
+        "mouse.pointer-size" => "Size of the pointer",
+        "mouse.ctrl-shows-pointer" => "Ctrl twice shows the pointer",
         "touchpad.on" => "Touchpad",
         "touchpad.off-with-mouse" => "Touchpad while a mouse is plugged in",
         "touchpad.ignore-while-typing" => "Touchpad while somebody types",

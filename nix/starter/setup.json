@@ -39,9 +39,11 @@
   },
   "mouse": {
     "acceleration": true,
+    "ctrl-shows-pointer": false,
     "double-click": 400,
     "left-handed": false,
     "one-click": false,
+    "pointer-size": "normal",
     "reverse-wheel": false,
     "speed": 0
   },

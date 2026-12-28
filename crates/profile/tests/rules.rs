@@ -1186,6 +1186,16 @@ mod differences_in_plain_words {
                 "[mouse]\nreverse-wheel = true",
                 "Direction of the wheel: turned around",
             ),
+            (
+                "",
+                "[mouse]\npointer-size = \"very-large\"",
+                "Size of the pointer: very large",
+            ),
+            (
+                "",
+                "[mouse]\nctrl-shows-pointer = true",
+                "Ctrl twice shows the pointer: on",
+            ),
             ("", "[touchpad]\non = false", "Touchpad: off"),
             (
                 "",
@@ -1435,7 +1445,7 @@ mod differences_in_plain_words {
             "[power]\nlid = \"lock\"\nspeed = \"full\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",
             "[power-on-battery]\nlid = \"lock\"\nspeed = \"full\"\ndarker = false",
             "[power-schemes.\"a.b\"]\nplugged-in = { displays-off = 5, sleep = 5, speed = \"full\" }\non-battery = { displays-off = 5, sleep = 5, speed = \"full\" }",
-            "[mouse]\nleft-handed = true\none-click = true\ndouble-click = 200\nspeed = 1\nacceleration = false\nreverse-wheel = true",
+            "[mouse]\nleft-handed = true\none-click = true\ndouble-click = 200\nspeed = 1\nacceleration = false\nreverse-wheel = true\npointer-size = \"large\"\nctrl-shows-pointer = true",
             "[touchpad]\non = false\noff-with-mouse = true\nignore-while-typing = false\nspeed = 1\ntap = false\nright-button = \"two-fingers\"\npage-follows-fingers = false",
             "[trackpoint]\non = false\nspeed = 1\nmiddle-button = \"button\"",
             "[sounds]\non = false\nvolume = 1\nstart = \"none\"\nbattery-low = \"assets/a.wav\"",

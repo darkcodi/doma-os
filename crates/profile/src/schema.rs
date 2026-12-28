@@ -4,8 +4,8 @@
 //! another build, whose code never runs.
 
 use crate::{
-    Activation, DOUBLE_CLICKS, MiddleButton, Portrait, PowerAction, Problem, RightButton, SCHEMA,
-    SPEEDS, Scene, Scope, SoundEvent, Speed, Storage,
+    Activation, DOUBLE_CLICKS, MiddleButton, PointerSize, Portrait, PowerAction, Problem,
+    RightButton, SCHEMA, SPEEDS, Scene, Scope, SoundEvent, Speed, Storage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -483,6 +483,16 @@ fn pointing() -> Vec<Entry> {
             "mouse.reverse-wheel",
             Kind::Switch,
             mouse.reverse_wheel.into(),
+        ),
+        mine(
+            "mouse.pointer-size",
+            one_of_all(&PointerSize::ALL),
+            name_of(&mouse.pointer_size).into(),
+        ),
+        mine(
+            "mouse.ctrl-shows-pointer",
+            Kind::Switch,
+            mouse.ctrl_shows_pointer.into(),
         ),
         each("touchpad.on", Kind::Switch, touchpad.on.into()),
         each(

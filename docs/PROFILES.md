@@ -123,7 +123,7 @@ A setting that declares no scope can't be exported.
 | When the displays switch off and the computer sleeps, lid, power button, speed and battery | `host` | `profile` | `live` |
 | Speed of the mouse, everything about the touchpad and the TrackPoint | `host` | `profile` | `live` |
 | Whether one click opens files | `system` | `profile` | `live` |
-| Left-handed, acceleration, direction of the wheel, speed of a double-click | `private` | `profile` | `live` |
+| Left-handed, acceleration, direction of the wheel, speed of a double-click, size of the pointer, `Ctrl` twice | `private` | `profile` | `live` |
 | Which photos the screen saver shows, power schemes of your own | `private` | `profile` | `live` |
 | Apps, services | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
@@ -374,6 +374,8 @@ double-click = 400          # Milliseconds between the two clicks, from 200 to 9
 speed = 0                   # From -10 to 10
 acceleration = true
 reverse-wheel = false       # Turning the wheel moves the page and not the scroll bar
+pointer-size = "normal"     # Or "large" or "very-large"
+ctrl-shows-pointer = false  # Pressing Ctrl twice shows where the pointer is
 
 [touchpad]
 on = true                   # The key of the touchpad writes this, too
@@ -393,6 +395,7 @@ middle-button = "scroll"    # Scrolls while it is held. Or "button"
 These are the values that count if the profile says nothing. `mouse.speed`, `[touchpad]` and `[trackpoint]` belong to one computer, as in [Power](#power). The rest is the same on all of them, because the owner has the same hands everywhere. Of all this, only `one-click` is shared with somebody else.
 
 - **A device that isn't there** is ignored, and one that is plugged in later is set up at once.
+- **`pointer-size` counts for other apps, too.** Some of them follow only when they are started again, see [Design](DESIGN.md#mouse-properties).
 - **`one-click` and `double-click` count in Doma's own windows,** and `double-click` also for the titles of all windows. Other apps have their own settings for that.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)

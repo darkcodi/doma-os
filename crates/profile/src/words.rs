@@ -762,6 +762,19 @@ fn pointing(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         "Direction of the wheel",
         value,
     );
+    said(
+        was.pointer_size != is.pointer_size,
+        "mouse.pointer-size",
+        "Size of the pointer",
+        &is.pointer_size.title().to_lowercase(),
+    );
+    let value = on_or_off(is.ctrl_shows_pointer);
+    said(
+        was.ctrl_shows_pointer != is.ctrl_shows_pointer,
+        "mouse.ctrl-shows-pointer",
+        "Ctrl twice shows the pointer",
+        value,
+    );
 
     let (was, is) = (&old.touchpad, &new.touchpad);
     said(was.on != is.on, "touchpad.on", "Touchpad", on_or_off(is.on));

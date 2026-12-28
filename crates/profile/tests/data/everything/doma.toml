@@ -63,6 +63,8 @@ double-click = 650
 speed = -4
 acceleration = false
 reverse-wheel = true
+pointer-size = "very-large"
+ctrl-shows-pointer = true
 
 [touchpad]
 on = false
