@@ -80,20 +80,19 @@ pub struct Password {
     /// **Show what I type**
     pub shows: bool,
     state: State,
-    /// While this window is open, no other program looks into the memory of this one.
-    _closed: Option<KeptOut>,
+    /// From the first letter on, no other program looks into the memory of this one. Not before: a name that was typed right
+    /// before this window opened may still be on its way to the profile, which wants to know who asks.
+    closed: Option<KeptOut>,
 }
 
 impl Password {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Password {
-        // `doma screen stats` looks into programs on a virtual screen. No password of anybody is typed there.
-        let is_real = std::env::var_os("DOMA_SCREEN").is_none();
         Password {
             typed: Default::default(),
             shows: false,
             state: State::Typing(None),
-            _closed: is_real.then(KeptOut::begin),
+            closed: None,
         }
     }
 
@@ -118,6 +117,10 @@ impl Password {
         let State::Typing(wrong) = &mut self.state else {
             return;
         };
+        // `doma screen stats` looks into programs on a virtual screen. No password of anybody is typed there.
+        if self.closed.is_none() && std::env::var_os("DOMA_SCREEN").is_none() {
+            self.closed = Some(KeptOut::begin());
+        }
         // What was wrong is being changed.
         *wrong = None;
         let typed = &mut self.typed[field as usize];
@@ -302,6 +305,14 @@ mod tests {
                 .iter()
                 .all(|field| password.typed(*field).is_empty())
         );
+    }
+
+    #[test]
+    fn others_are_kept_out_from_the_first_letter_on() {
+        let mut password = Password::new();
+        assert!(password.closed.is_none());
+        password.edit(Field::Old, Edit::Insert(Secret::new("a")));
+        assert!(password.closed.is_some());
     }
 
     #[test]

@@ -69,34 +69,27 @@ pub fn keep_out() {
 }
 
 /// The same as [`keep_out`], and only for as long as this lives. For a program in which somebody types a password now and then,
-/// such as Control Panel. Meanwhile, others can't tell which program it is, so it can't ask them for anything big.
+/// such as Control Panel. Meanwhile, others can't tell which program it is, so it can't ask them for anything big. A crash leaves
+/// no copy on the disk afterwards either, because what was typed may still be somewhere.
 #[derive(Debug)]
-pub struct KeptOut {
-    before: rustix::process::Rlimit,
-}
+pub struct KeptOut(());
 
 impl KeptOut {
     pub fn begin() -> KeptOut {
         use rustix::process::{DumpableBehavior, Resource, Rlimit};
-        let before = rustix::process::getrlimit(Resource::Core);
         let none = Rlimit {
             current: Some(0),
-            maximum: before.maximum,
+            maximum: rustix::process::getrlimit(Resource::Core).maximum,
         };
         let _ = rustix::process::setrlimit(Resource::Core, none);
         let _ = rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable);
-        KeptOut { before }
+        KeptOut(())
     }
 }
 
 impl Drop for KeptOut {
     fn drop(&mut self) {
-        use rustix::process::{DumpableBehavior, Resource, Rlimit};
-        let before = Rlimit {
-            current: self.before.current,
-            maximum: self.before.maximum,
-        };
-        let _ = rustix::process::setrlimit(Resource::Core, before);
+        use rustix::process::DumpableBehavior;
         let _ = rustix::process::set_dumpable_behavior(DumpableBehavior::Dumpable);
     }
 }
@@ -159,6 +152,13 @@ mod tests {
         drop(kept);
         assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::Dumpable);
         assert!(is_known());
+    }
+
+    #[test]
+    fn a_crash_leaves_no_copy_afterwards_either() {
+        use rustix::process::{Resource, getrlimit};
+        drop(KeptOut::begin());
+        assert_eq!(getrlimit(Resource::Core).current, Some(0));
     }
 
     #[test]
