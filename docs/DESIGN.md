@@ -333,6 +333,14 @@ The tab **Screen saver** is the one of Windows 2000, with a small monitor that s
 
 At first the street at night shows, **Doma at night**. In the list are also a village, a lighthouse, your own photos, plain blue and none. The first movement takes the screen saver away. After 5 minutes it comes, after 10 the password is needed, and the displays switch off after 15, or after 10 on battery.
 
+- **The street at night:** everybody is at home except you. The clock on the town hall is right. Once a minute a window lights up or goes dark, and in the small hours hardly any is lit.
+- **When you come back, the lights go on** in the three houses of the logo: the lamp over the door with the first key, then two windows with each letter. After four letters all eight are lit and nothing more happens, so nobody across the room learns how long a password is. After a wrong password all of them are dark. The village and the lighthouse do the same.
+- **The village** has the light of the real hour. When the sun rises and sets comes from the time zone and the date. Where it is cold, snow lies from December to February, and in the south from June to August. The calendar says so and not the weather.
+- **The lighthouse** turns its beam once in an hour, by one step each minute.
+- **Photos** fill the display. The next one comes after the time you have chosen. One that is gone or broken is passed over, and if none is left, the display is plain blue.
+- **The time and the day** are in a quiet corner, large enough to read from a chair. They go away where the dialog is, because that has them.
+- **Nothing burns in.** The picture and the time move aside by one pixel each minute, for an hour, and then back.
+
 **Without a password, sleep doesn't lock either.** Whoever turns the password off isn't asked for it after opening the lid. `Super+L`, **Lock** in the Start menu and **Lock now** still lock, because somebody has asked for that.
 
 #### Power Options
@@ -752,7 +760,13 @@ One dialog in the middle of the screen signs you in: your name, your password, t
 
 **No display goes dark from the unlock screen until the computer is off.** Each picture stays until the next one is complete: the dialog until the desktop is there with its wallpaper and its taskbar, and the desktop until the screen for going down is there. `Ctrl+Alt+F1` to `Ctrl+Alt+F6` lead to a sign-in in text, and `Ctrl+Alt+F7` leads back. Everything has the same size from the unlock screen on: the scale that the profile has for the built-in display, or for the only one. Without that, it suits the display.
 
-The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. When nobody has been there for some minutes, [a picture](PROFILES.md#when-nobody-is-there) lies over everything: the [screen saver](#when-nobody-is-there). A key that takes it away takes everything along that is typed in one go after it, so a password that somebody types without looking reaches no app.
+The lock screen is the same dialog. It says that this computer is locked, by whom, and what time it is. It covers the session until you sign in again, even if the lock screen itself crashes. Around it is the picture of the [screen saver](#when-nobody-is-there), and that lies over everything when nobody has been there for some minutes. A key that takes it away takes everything along that is typed in one go after it, so a password that somebody types without looking reaches no app.
+
+- **Whoever locks the computer is leaving.** So `Super+L`, **Lock** and **Lock now** show the picture and not the dialog. Nobody who walks past reads a name.
+- **Any key or the mouse brings the dialog at once,** and nothing fades. A letter is the first one of the password already. The space bar, `Return` and `Esc` only bring the dialog. After a click on **Lock** or **Preview**, the mouse has to move a little further than a hand that lets go of it.
+- **`Esc`, or 30 seconds without a key or the mouse,** bring the picture back. What was typed is forgotten.
+- **After sleep the dialog is there straight away,** because somebody has opened the lid.
+- **Several displays** all have the picture, and the one with the keyboard has the dialog.
 
 If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Open a profile** from your repository, a file or a link. At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
 

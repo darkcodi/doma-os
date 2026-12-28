@@ -257,7 +257,7 @@ impl TryFrom<serde_json::Value> for Percent {
 pub struct ScreenSaver {
     pub shows: Scene,
     /// A picture, or a folder with pictures, that starts with `~/`. Only for [`Scene::Photos`]. If it is missing, gone or has
-    /// no pictures in it, the first scene shows.
+    /// no pictures in it, the displays are plain blue.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub photos: Option<String>,
     /// After how many seconds another photo comes.

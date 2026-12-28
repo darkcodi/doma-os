@@ -113,8 +113,11 @@ The compositor has the clock, because every movement and every key goes through 
 | --- | --- | --- |
 | The picture | The compositor covers the session, and the lock screen's program draws the picture | Brings the session back, without a password. After a key, what is typed in one go goes nowhere: whoever does that may be typing a password without looking |
 | The password | The session locks, as with `Super+L`. The picture stays | Brings the dialog for the password. A letter is typed into it at once |
+| Nobody uses the dialog for the password for 30 seconds | The picture is in front of it again. It also is when somebody has just locked the session, and it isn't after sleep | The same |
 | The displays go off | They get no signal any more, and nothing is drawn. One that is plugged in now stays off, too | Switches them on, and nothing else |
 | Sleep | The session manager asks logind | Wakes the computer, which is locked. Only if the owner has turned the password off, the session is there at once |
+
+**Nothing waits for the picture.** The lock screen's program makes it on a thread of its own, once a minute, and only the part with your houses again for each letter. Until it is there, or if it can't be made, the display is plain blue with the time, and the dialog works all the same. Should a picture end the program twice in a row, the next one goes without. Nothing is drawn while the displays are off. A whole picture takes 50 ms at 1920 × 1080 and 280 ms at 5120 × 2160 on a fast PC, and that of the village two to three times as long.
 
 **Sleep can fail,** because a driver refuses or another program is in the way. Then the session stays locked and the displays stay off. It is tried again when nobody has been there for twice as long, up to four times: after 30, 60, 120 and 240 minutes, for example. After that the computer stays awake until somebody comes.
 

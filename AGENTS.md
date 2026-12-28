@@ -152,7 +152,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/tasks` | `doma-tasks` | Task Manager. `src/app.rs` says when it looks, `crates/processes` reads the numbers. As root, with `--end`, the program ends what belongs to root |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the main menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
-| `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password |
+| `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password. `apps/lock/src/scene` draws what shows while nobody is there, and `cargo run --release -p doma-lock --example scenes -- FOLDER` saves the pictures and says how long each took |
 | `apps/welcome` | `doma-welcome` | The first sign-in |
 | `apps/installer` | `doma-installer-app` | The window around `crates/installer` |
 

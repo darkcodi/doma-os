@@ -268,7 +268,7 @@ sleep = 20
 
 These are the values that count if the profile says nothing. A computer without a battery only uses `[away]`. In `hosts/laptop/doma.toml`, the same lines count for that computer alone.
 
-- **They come in any order.** With `password = 5` and `picture = 10`, the session locks first, and the picture comes over the locked screen.
+- **They come in any order.** With `password = 5` and `picture = 10`, the session locks first, and the picture comes together with that. Nobody is there, so nobody needs the dialog.
 - **A change counts at once,** also in the middle, and so does plugging in or out. If something is late by then, it happens right away. What has happened already stays until somebody touches the computer.
 - **`password = "never"` turns the password off.** Then nothing locks by itself, and waking up doesn't ask for it either, whatever has put the computer to sleep. `Super+L`, **Lock** and **Lock now** still lock. If it is only turned off for one of the two sections, a computer with a battery still locks before it sleeps, because nobody knows where it is opened again. To lock later or never is a [sensitive setting](SECURITY.md#sensitive-settings): another program can't do that without a question, and a profile from somebody else shows it first.
 - **A video, a game or a shared window holds all of it up,** and music or a download only the sleep. [Architecture](ARCHITECTURE.md#when-nobody-is-there) says how Doma knows. After the end, the minutes count from there.
@@ -290,7 +290,7 @@ random = false
 ```
 
 - **Everything from `photos` on is only for `shows = "photos"`.** It is one picture, or a folder with pictures. Which one it is stays private: it is never shared, and a profile from somebody else can't show your photos.
-- **If the photos are missing,** the street at night shows instead. The same if nobody can read this setting. The lock never depends on it.
+- **If no photo can be shown,** because all of them are gone or broken, the displays are plain blue with the time. If nobody can read this setting, it is the street at night. The lock never depends on it.
 - **With `"none"`,** nothing covers the displays before the password is needed, whatever `picture` says. The dialog for the password then stands on plain blue.
 - **A photo changes together with the clock** if you leave it at 60 seconds. A shorter time wakes the computer more often, but only while the displays are on.
 
