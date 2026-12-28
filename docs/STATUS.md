@@ -123,6 +123,18 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **After Doma's desktop was replaced,** the middle-click selection comes back only once its app has the keyboard again.
 - **Computers with ARM processors** were never built for. Images start only with UEFI.
 
+### Found while 0.2.3 was tested
+
+None of these stops anybody, and none loses data by itself. They come next:
+
+- **A new password and a power cut.** The passwords of apps change to the new one about a second before the disk has it. If the power fails in that second, the old one signs in, and the passwords of apps open with the new one. The disk has to come first.
+- **The black moment** between "Starting Doma" and "Unlock the disk". Nobody has measured yet where it comes from.
+- **Change Password** once opened without a field that has the keyboard, after the screen had been unlocked. A click into the field helps.
+- **A letter can repeat** if the computer is so busy that it notices late that the key is up. That was only seen in overloaded machines of the tests.
+- **Keep after restart** can take long while something large is copied, because it waits until the whole drive has written everything.
+- **The windows Open and Save** can be put onto half of the screen, like a window of their own.
+- **System Properties → Advanced** is nearly empty since Share is gone.
+
 ## What only the owner can check
 
 On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer erases the disk it is given, so back up first.
