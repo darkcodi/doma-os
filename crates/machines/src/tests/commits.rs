@@ -267,13 +267,7 @@ pub fn test() {
     subtest(
         "An update that doesn't start gives way by itself, and the profile stays the newer one",
     );
-    open_page("Services");
-    click("settings", id("settings.service.bluetooth"));
-    shows(
-        "settings",
-        id("settings.service.bluetooth").is("checked", true),
-    );
-    close_page();
+    in_session("doma profile set services.bluetooth true");
     activate();
     commit("Bluetooth");
     let bad = running();
