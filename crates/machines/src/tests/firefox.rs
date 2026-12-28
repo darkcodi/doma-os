@@ -522,12 +522,9 @@ pub fn test() {
         "Firefox doesn't have the color of the person",
         || share(&bars(height), PINK) > 0.05,
     );
-    // Without Doma's, only the grey is left, which comes from the preferences. So everything above does notice.
+    // Without Doma's, no part is left, because no preference has its colors. So everything above does notice.
     let others = others(BARS, &bars(height));
-    assert_eq!(
-        others,
-        BARS[1..].iter().map(|(name, _)| *name).collect::<Vec<_>>()
-    );
+    assert_eq!(others.len(), BARS.len(), "{others:?}");
     photo("06-own");
     quit();
     assert_eq!(amber(format!("cat {own}/userChrome.css")).trim(), sheet);
