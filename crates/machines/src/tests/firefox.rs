@@ -3,6 +3,7 @@
 //! any version of it that still has the names from the style sheets, and otherwise says which part looks like Mozilla's again.
 
 use doma_machines::*;
+use serde_json::json as object;
 use std::thread::sleep;
 
 /// A page without a script, in a color that nothing else has.
@@ -80,13 +81,18 @@ fn has_raised_edge(picture: &Picture, height: usize) -> bool {
 
 /// Whether this icon of Doma is anywhere, pixel by pixel.
 fn has_icon(picture: &Picture, name: &str) -> bool {
+    find_icon(picture, name).is_some()
+}
+
+/// The upper left corner of this icon.
+fn find_icon(picture: &Picture, name: &str) -> Option<(usize, usize)> {
     let icon = icon(name);
     let (width, height) = (
         picture.width.saturating_sub(16),
         picture.height.saturating_sub(16),
     );
     let mut places = (0..=height).flat_map(|top| (0..=width).map(move |left| (left, top)));
-    places.any(|(left, top)| {
+    places.find(|(left, top)| {
         icon.iter()
             .all(|((x, y), color)| picture.at(left + x, top + y) == *color)
     })
@@ -96,6 +102,49 @@ fn has_icon(picture: &Picture, name: &str) -> bool {
 fn has_selection(picture: &Picture) -> bool {
     let is_selected = |y: &usize| in_row(picture, *y, doma("select")) > 80;
     (0..picture.height).filter(is_selected).count() >= 12
+}
+
+/// The switches in Firefox's settings, the upper ones first: where each is, and how much of it has the color of a selection.
+/// A switch is a sunk groove: a line of `shadow`, and below it one of `dark`, which is far shorter than that of a field.
+fn switches(page: &Picture) -> Vec<((usize, usize), f64)> {
+    let [shadow, dark] = ["shadow", "dark"].map(doma);
+    let mut found = Vec::new();
+    for y in 1..page.height.saturating_sub(12) {
+        let is_edge = |x: usize| page.at(x, y) == dark && page.at(x, y - 1) == shadow;
+        let mut x = 0;
+        while x < page.width {
+            let width = (x..page.width).take_while(|x| is_edge(*x)).count();
+            if (20..40).contains(&width) {
+                let groove = page.part(x, y, width, 12);
+                found.push(((x + width / 2, y + 6), share(&groove, doma("select"))));
+            }
+            x += width.max(1);
+        }
+    }
+    found
+}
+
+fn is_on((_, color): &((usize, usize), f64)) -> bool {
+    *color > 0.25
+}
+
+/// The middle of what is chosen out of a few, such as "Device" in "Light", "Dark" and "Device": a button with a black line
+/// around it.
+fn chosen(page: &Picture) -> Option<(usize, usize)> {
+    let ink = doma("ink");
+    for y in 0..page.height {
+        let mut x = 0;
+        while x < page.width {
+            let width = (x..page.width)
+                .take_while(|x| page.at(*x, y) == ink)
+                .count();
+            if width > 60 {
+                return Some((x + width / 2, y + 10));
+            }
+            x += width.max(1);
+        }
+    }
+    None
 }
 
 /// Nobody takes these bars for those of a normal window: they are mostly in other colors than Doma's grey, as Firefox draws them,
@@ -141,6 +190,15 @@ fn inside() -> Picture {
         width.min(picture.width - x),
         height.min(picture.height - y),
     )
+}
+
+/// Opens Firefox as somebody does who clicks its icon.
+fn open_alone() {
+    let session = "os.doma.Session /os/doma/Session os.doma.Session1";
+    in_session(format!(
+        "busctl --user call {session} Open sass firefox 0 ''"
+    ));
+    wait_until(PATIENCE, "Firefox has no window", || window().is_some());
 }
 
 /// Opens the page, and returns how high the bars above it are.
@@ -209,6 +267,35 @@ const SETTINGS: &[Part] = &[
     ("the chosen page in its settings", has_selection),
 ];
 
+/// Of the page with the protection from trackers, where all switches are on at first.
+const SWITCHES: &[Part] = &[("the switches in its settings", |page| {
+    let switches = switches(page);
+    switches.len() > 1 && switches.iter().all(is_on)
+})];
+
+/// What of Doma's look is there, which nothing may be with another theme. Only the scroll bar isn't counted: it stays Doma's.
+fn of_doma(bars: &Picture, page: &Picture) -> Vec<&'static str> {
+    let like_doma = |parts: &'static [Part], picture: &Picture| {
+        let parts = parts
+            .iter()
+            .filter(|(_, is_like_doma)| is_like_doma(picture));
+        parts.map(|(name, _)| *name).collect::<Vec<_>>()
+    };
+    let mut found = like_doma(BARS, bars);
+    found.extend(like_doma(SETTINGS, page));
+    let any = [
+        ("Doma's grey in the bars", share(bars, doma("face")) > 0.02),
+        ("Doma's grey in a page", share(page, doma("face")) > 0.02),
+        ("a raised edge", has_raised_edge(bars, 12)),
+    ];
+    found.extend(
+        any.iter()
+            .filter(|(_, there)| *there)
+            .map(|(name, _)| *name),
+    );
+    found
+}
+
 fn others(parts: &[Part], picture: &Picture) -> Vec<&'static str> {
     let others = parts
         .iter()
@@ -233,8 +320,44 @@ fn bars(height: usize) -> Picture {
     inside.part(0, 0, inside.width, height)
 }
 
-/// Looks at everything before it complains, so that one run names all parts.
-fn looks_like_doma(photos: &str) {
+/// What is below the bars, without the scroll bar.
+fn page(height: usize) -> Picture {
+    let inside = inside();
+    inside.part(0, height, inside.width - 20, inside.height - height)
+}
+
+/// Goes to one of Firefox's own pages.
+fn go(address: &str) {
+    let before = inside();
+    press("ctrl-l");
+    // The address is marked. What comes earlier than that gets lost.
+    wait_until(SOON, "nobody can type an address", || inside() != before);
+    machine().send_chars(format!("{address}\n"));
+}
+
+/// Clicks a place in a page that begins at this height in the window.
+fn click_in_page(height: usize, (x, y): (usize, usize)) {
+    let window = window().expect("there is no window of Firefox");
+    let side = |name: &str| window["bounds"][name].as_f64().unwrap_or_default();
+    point((side("x") + x as f64, side("y") + (height + y) as f64));
+    button("left");
+}
+
+fn wait_for_no_doma(height: usize) {
+    let mut found = Vec::new();
+    let begin = Instant::now();
+    while begin.elapsed() < A_WHILE {
+        found = of_doma(&bars(height), &page(height));
+        if found.is_empty() {
+            return;
+        }
+        sleep(Duration::from_millis(200));
+    }
+    panic!("with another theme, Firefox still has {}", found.join(", "));
+}
+
+/// Looks at everything before it complains, so that one run names all parts. Returns how high the bars are.
+fn looks_like_doma(photos: &str) -> usize {
     let height = open();
     let mut others = like_mozilla(BARS, || bars(height));
     photo(&format!("{photos}-window"));
@@ -251,13 +374,7 @@ fn looks_like_doma(photos: &str) {
         !has_raised_edge(&inside(), 100)
     });
 
-    let before = bars(height);
-    press("ctrl-l");
-    // The address is marked. What comes earlier than that gets lost.
-    wait_until(SOON, "nobody can type an address", || {
-        bars(height) != before
-    });
-    machine().send_chars("about:preferences\n");
+    go("about:preferences");
     wait_until(PATIENCE, "Firefox doesn't show its settings", || {
         let inside = inside();
         in_row(&inside, inside.height - 1, GREEN) == 0
@@ -279,14 +396,32 @@ fn looks_like_doma(photos: &str) {
         version.trim(),
         others.join(", ")
     );
+    height
 }
 
 pub fn test() {
     machine().start();
     started();
-    let page = "<!doctype html><title>Boats</title><body bgcolor='#c0f0d0'>Three boats</body>";
-    machine().write_file(PAGE, page.as_bytes());
+    let html = "<!doctype html><title>Boats</title><body bgcolor='#c0f0d0'>Three boats</body>";
+    machine().write_file(PAGE, html.as_bytes());
     start_fresh();
+
+    subtest("The first start shows the home page, and nobody is asked for a theme");
+    open_alone();
+    // The pages that welcome somebody have colors of their own, and Doma's look isn't in them.
+    let is_home = || {
+        let inside = inside();
+        let page = inside.part(0, inside.height / 3, inside.width - 20, inside.height / 2);
+        share(&page, doma("face")) > 0.6
+    };
+    wait_until(
+        PATIENCE,
+        "there is something else than the home page",
+        is_home,
+    );
+    photo("00-start");
+    let title = text(&window().expect("it was there")["title"]).to_owned();
+    assert!(!title.contains("Welcome"), "{title}");
 
     subtest("The first window that Firefox ever opens looks like Doma");
     looks_like_doma("01-first");
@@ -303,7 +438,55 @@ pub fn test() {
 
     subtest("So does the next one");
     quit();
-    looks_like_doma("02-again");
+    let height = looks_like_doma("02-again");
+
+    subtest("A switch that is on differs from its ground and from one that is off");
+    go("about:preferences#etpCustomize");
+    let unseen = like_mozilla(SWITCHES, || page(height));
+    assert!(unseen.is_empty(), "nobody can see {}", unseen.join(", "));
+    photo("03-switches-on");
+    let before = switches(&page(height));
+    click_in_page(height, before[0].0);
+    wait_until(SOON, "a switch looks the same after a click", || {
+        let now = switches(&page(height));
+        now.len() == before.len() && !is_on(&now[0]) && now[1..].iter().all(is_on)
+    });
+    photo("03-switches-off");
+
+    subtest(
+        "Dark in Firefox's themes is Firefox's own dark look, and Doma's is back without a restart",
+    );
+    go("about:addons");
+    let mut themes = None;
+    wait_until(A_WHILE, "there is no list of themes", || {
+        themes = find_icon(&page(height), "appearance");
+        themes.is_some()
+    });
+    let (x, y) = themes.expect("it was there");
+    click_in_page(height, (x + 8, y + 8));
+    let mut device = None;
+    wait_until(
+        A_WHILE,
+        "nothing is chosen of Light, Dark and Device",
+        || {
+            device = chosen(&page(height));
+            device.is_some()
+        },
+    );
+    click_in_page(height, device.expect("it was there"));
+    press("left");
+    wait_for_no_doma(height);
+    photo("04-dark");
+    press("right");
+    let mut lost = like_mozilla(BARS, || bars(height));
+    lost.extend(like_mozilla(SETTINGS, || page(height)));
+    assert!(
+        lost.is_empty(),
+        "Doma's look isn't back in {}",
+        lost.join(", ")
+    );
+    photo("04-back");
+    quit();
 
     subtest("A private window looks like no other");
     let height = open();
@@ -315,7 +498,7 @@ pub fn test() {
     wait_until(A_WHILE, "a private window looks like a normal one", || {
         is_private(&bars(height), &normal)
     });
-    photo("03-private");
+    photo("05-private");
     press("ctrl-shift-w");
     wait_until(SOON, "the private window is still open", || {
         all_windows().len() == 1 && window().is_some()
@@ -341,7 +524,7 @@ pub fn test() {
         others,
         BARS[1..].iter().map(|(name, _)| *name).collect::<Vec<_>>()
     );
-    photo("04-own");
+    photo("06-own");
     quit();
     assert_eq!(amber(format!("cat {own}/userChrome.css")).trim(), sheet);
 
@@ -362,4 +545,36 @@ pub fn test() {
     });
     let state = in_session("systemctl --user show -P SubState doma-firefox-look.path");
     assert_eq!(state.trim(), "waiting");
+
+    subtest("Whoever has another theme has Firefox as its makers made it");
+    // As if somebody had taken Light at the first start of Doma 0.2.1, which still asked for that.
+    let file = "/etc/firefox/policies/policies.json";
+    let mut policies = json(&machine().succeed(format!("cat {file}")));
+    policies["policies"]["Preferences"]["extensions.activeThemeID"] = object!({
+        "Value": "firefox-compact-light@mozilla.org", "Status": "user", "Type": "string",
+    });
+    machine().write_file("/run/policies.json", policies.to_string().as_bytes());
+    machine().succeed(format!(
+        "mount --bind /run/policies.json $(readlink -f {file}) && rm -r {PROFILES}"
+    ));
+    let height = open();
+    wait_for_no_doma(height);
+    photo("07-light");
+    press("alt-f");
+    press("down");
+    // It covers the green of the page.
+    wait_until(SOON, "the menu doesn't open", || {
+        share(&page(height).part(0, 0, 150, 150), GREEN) < 0.1
+    });
+    wait_for_no_doma(height);
+    assert!(!has_raised_edge(&inside(), 100), "a menu has Doma's edge");
+    photo("07-light-menu");
+    press("esc");
+    press("esc");
+    go("about:preferences");
+    wait_until(PATIENCE, "Firefox doesn't show its settings", || {
+        share(&page(height), GREEN) == 0.0
+    });
+    wait_for_no_doma(height);
+    photo("07-light-settings");
 }

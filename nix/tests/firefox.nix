@@ -12,7 +12,7 @@
   # Every color of Doma, and the icons that the test looks for.
   facts =
     (lib.importTOML ../../crates/look/assets/look.toml).color
-    // lib.genAttrs' [ "back" "menu" "new-tab" "refresh" ] (
+    // lib.genAttrs' [ "appearance" "back" "menu" "new-tab" "refresh" ] (
       name:
       lib.nameValuePair "icon-${name}" (lib.readFile (../../crates/look/assets/icons/16 + "/${name}.svg"))
     );
