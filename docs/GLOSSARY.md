@@ -47,20 +47,15 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Device Manager.** The tree of everything that is built into the computer or plugged into it, with drivers and problems. Its program is `doma-devices`.
 
-**Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
-
-**Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
-
-**Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
-
 **Doma build.** A version of Doma itself: a release or a branch, from the official repository or a fork, or a local source folder.
 
 **Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.
 
 **Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
 
-
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
+
+**Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
 
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
@@ -78,16 +73,17 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
-
 **Lock file.** `flake.lock`, which records the exact version of every input.
 
-**Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved one is in `design/`.
+**Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved design is in `design/`, as pictures of Doma itself.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
+**Print window.** The window that Notepad, Paint and Picture Viewer open with **Print…**. Its program is `doma-print`.
+
+**Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
-
 
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
 
@@ -95,11 +91,13 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 
 **Run ID.** Identifies one test run.
 
-**Source.** Where a profile or a Doma build comes from: a folder or a repository.
-
 **Secret.** An encrypted file or password in your repository. Nobody else can read it.
 
+**Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
+
 **Setup.** What a profile says about the desktop: apps, services, shortcuts and settings. Your files and secrets are the rest of it.
+
+**Source.** Where a profile or a Doma build comes from: a folder or a repository.
 
 **Start menu.** The menu behind the Start button. `Super` opens it, too. The code also calls it the Start menu.
 
@@ -116,6 +114,8 @@ On screen, Doma calls a commit and the system built from it a **version**. Versi
 **Tray.** The right end of the taskbar, with small signs and the time.
 
 **Try.** Use without keeping: an app in a temporary session.
+
+**Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 
