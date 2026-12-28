@@ -398,7 +398,8 @@ async fn build_and_switch(
         prepared: &prepared,
         running,
         set: set.as_ref(),
-        is_visit: false,
+        // What the owner has changed meanwhile isn't in there, and counts at once.
+        with_apps: Some(apps),
     };
     let switched = builds::switch(service, next).await?;
     Ok(switched.result())

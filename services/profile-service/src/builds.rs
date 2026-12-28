@@ -152,8 +152,8 @@ pub struct Ready {
     /// The start of the computer in which it was made the next one to start.
     #[serde(default)]
     pub waits_since: Option<String>,
-    /// All apps of the profile when that happened, if a visit or a Return did it. The profile is there already, and its apps wait
-    /// together with the system.
+    /// All apps of the profile when that happened, if a visit, a Return or **Use on This Machine** did it. The profile is there
+    /// already, and its apps wait together with the system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub with_apps: Option<Vec<String>>,
     /// RFC 3339.
@@ -1101,8 +1101,8 @@ pub struct Next<'a> {
     pub running: Running,
     /// The set of apps that goes with it. `None`: the one that is there.
     pub set: Option<&'a Set>,
-    /// The profile is that of a visit. With a restart, its apps wait as well.
-    pub is_visit: bool,
+    /// All apps of the profile, if they came together with this system, as on a visit. With a restart, they wait as well.
+    pub with_apps: Option<Vec<String>>,
 }
 
 /// Switches to a system that is ready, at once or with the next restart. Its apps follow at once, or before anybody signs in
@@ -1112,7 +1112,7 @@ pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> 
         prepared,
         running,
         set,
-        is_visit,
+        with_apps,
     } = next;
     let bus = service
         .helper(doma_bus::ACTIVATION)
@@ -1147,7 +1147,6 @@ pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> 
         needs_restart: prepared.needs_restart,
     };
     let waits = prepared.needs_restart;
-    let with_apps = is_visit.then(|| running.setup.software.apps.clone());
     let system = PathBuf::from(&prepared.system);
     service
         .apart(move |service| {
@@ -1237,7 +1236,8 @@ pub fn waits_again(service: &Service, before: &Generation, leads_there: bool) ->
     })
 }
 
-/// All apps of the profile when a visit or a Return has brought a system that waits for a restart. `None` if there is none.
+/// All apps of the profile when a visit, a Return or **Use on This Machine** has brought a system that waits for a restart.
+/// `None` if there is none.
 pub fn apps_that_wait(places: &Places) -> Option<Vec<String>> {
     let mut systems = systems(places).into_values().filter(Ready::waits);
     systems.find_map(|ready| ready.with_apps)
@@ -1408,7 +1408,7 @@ impl Step {
                 prepared: &prepared,
                 running,
                 set: set.as_ref(),
-                is_visit: false,
+                with_apps: None,
             };
             let switched = switch(&service, next).await?;
             Ok(switched.result())

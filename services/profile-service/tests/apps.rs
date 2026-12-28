@@ -988,6 +988,39 @@ async fn a_setup_without_its_apps_is_in_the_profile_all_the_same() {
     assert_eq!(setup.software.apps, ["blender"]);
 }
 
+/// Somebody else's setup nearly always brings another kernel. Its apps are for its own system, so they wait together with it, and
+/// until then everything stays as it is.
+#[tokio::test]
+async fn a_setup_that_needs_a_restart_keeps_its_apps_back() {
+    let mut session = Session::with(|computer| computer.write(LOCK, lock('1'))).await;
+    let mira = session.computer.outside("mira");
+    fs::create_dir(&mira).unwrap();
+    fs::write(mira.join("doma.toml"), MIRA).unwrap();
+    fs::write(mira.join("flake.lock"), lock('2')).unwrap();
+    let service = session.computer.proxy().await;
+    let opened = in_time(service.open(mira.to_str().unwrap(), "")).await;
+    let opened: Value = serde_json::from_str(&opened.unwrap()).unwrap();
+    *session.helper.needs_restart.lock().unwrap() = true;
+    *session.helper.reasons.lock().unwrap() = Some(vec!["kernel".into()]);
+    let snapshot = opened["snapshot"].as_str().unwrap();
+    let job = in_time(service.use_here(snapshot, &[])).await;
+    let end = session.end_of(job).await;
+    assert_eq!(end.state, JobState::Done, "{end:?}");
+    assert_eq!(end.result.unwrap()["needs-restart"], true);
+    let status = session.computer.status().await;
+    for app in ["blender", "firefox"] {
+        assert_eq!(of(&status, app).state, PendingState::NeedsRestart, "{app}");
+    }
+
+    // Whatever the owner wants after that counts at once, for the system that runs.
+    session.computer.apply(&[add("gimp")]).await.unwrap();
+    session.job("apps", Some("gimp"), JobState::Done).await;
+    assert_eq!(session.computer.settled().await, ["firefox", "gimp"]);
+    assert_eq!(version(&session.computer, "gimp"), from("gimp", '1'));
+    session.computer.restart(&session.helper).await;
+    has_apps_of(&session.computer, '2', &["blender", "gimp"]).await;
+}
+
 // For the next system.
 
 /// Changes the versions of everything, and builds that. Returns what makes the sets for it.

@@ -483,7 +483,7 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
             prepared: &prepared,
             running: present,
             set: set.as_ref(),
-            is_visit: false,
+            with_apps: None,
         };
         switch(service, next).await?;
     }

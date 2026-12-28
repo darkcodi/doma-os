@@ -484,7 +484,7 @@ pub(crate) async fn go(
             prepared: &prepared,
             running,
             set: set.as_ref(),
-            is_visit: true,
+            with_apps: Some(laid.loaded.setup.software.apps.clone()),
         };
         return match switch(service, next).await {
             Ok(switched) => Ok(switched),
