@@ -433,7 +433,6 @@ async fn its_apps(
     })
 }
 
-/// The first profile of this computer is the one that the owner's other computers have already.
 /// The first profile of this computer is the owner's own, from their repository. This computer takes the place of the one in it:
 /// it has its name from now on, and its hardware and its key for the secrets are the ones that count.
 fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<Value> {

@@ -82,7 +82,7 @@ in
     system.stateVersion = "26.11";
   };
 
-  # And what it says about the one computer it is for. A preview and an image always bring their apps along.
+  # And what it says about the one computer it is for. An image always brings its apps along.
   computer = {
     doma.computer = machine.computer;
     doma.hardware = machine.hardware;

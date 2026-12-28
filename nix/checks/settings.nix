@@ -333,7 +333,7 @@ let
         };
       };
     };
-    # Nothing can be made in a preview or in a live system, so both have their apps for good, and no tools for others.
+    # Nothing can be made in a live system, so it has its apps for good, and no tools for others.
     apps-that-stay-as-they-are = {
       expr =
         let
@@ -350,13 +350,10 @@ let
               makes-a-link = config.systemd.tmpfiles.settings ? doma-apps;
             };
         in
-        lib.genAttrs [ "preview" "installer" ] (name: of folders.amber.${name});
+        lib.genAttrs [ "installer" ] (name: of folders.amber.${name});
       expected =
         lib.genAttrs
-          [
-            "preview"
-            "installer"
-          ]
+          [ "installer" ]
           (_: {
             place = true;
             files = [
@@ -1467,8 +1464,8 @@ let
       });
       expected = link;
     };
-    # It installs its packages when it starts, and in a preview nothing can be installed.
-    packages-of-home-manager-are-in-a-preview = {
+    # It installs its packages when it starts, and where the apps stay as they are, nothing can be installed.
+    packages-of-home-manager-are-there-where-apps-stay = {
       expr =
         map
           (

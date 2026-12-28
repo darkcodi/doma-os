@@ -33,7 +33,7 @@ The first three are worth doing whatever comes out of the fourth. Each moves som
 
 ### 1. Apps get a layer of their own
 
-**Built.** The apps have left the system and are beside it, in the [app layer](ARCHITECTURE.md#the-app-layer). The profile, its format and other computers don't notice anything.
+**Built.** The apps have left the system and are beside it, in the [app layer](ARCHITECTURE.md#the-app-layer). The profile and its format don’t notice anything.
 
 | What the plan said | What it became |
 | --- | --- |

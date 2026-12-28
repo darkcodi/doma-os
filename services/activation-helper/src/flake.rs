@@ -228,7 +228,7 @@ fn odd_passwords(why: &str) -> Error {
 /// An older Doma build doesn't know the difference. Its systems have all apps in them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Apps {
-    /// In the system, which works by itself: for an installation, an image, a preview, and to try a single app.
+    /// In the system, which works by itself: for an installation and an image.
     Inside,
     /// Beside it. The system stays the same whatever apps there are, and the profile service makes the set. For every
     /// system that this computer switches to.

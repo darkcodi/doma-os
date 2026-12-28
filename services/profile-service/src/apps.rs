@@ -455,7 +455,7 @@ pub fn pending(service: &Service, loaded: &Loaded, system: &[Pending]) -> Vec<Pe
         .collect()
 }
 
-/// In a preview, and in the live system of an image.
+/// In the live system of an image.
 fn never_here() -> Reason {
     Reason::of(Path::new(""), &nix::not_here())
 }
@@ -1180,7 +1180,7 @@ async fn make_for_the_next(
 pub enum Exactly {
     /// All that are named, as in a version from History.
     These,
-    /// All that can be had, as in somebody else's setup. An app that is there now is never lost.
+    /// All that can be had, as in a setup that was opened. An app that is there now is never lost.
     AllButTheBroken,
     /// Those that are there now, see [`ForNext`].
     WhatIsThere,

@@ -955,7 +955,7 @@ apps = ["blender"]
 remote-sign-in = true
 "#;
 
-/// Somebody else's setup is in the profile before its system is built. The apps from before stay until that is there, but those
+/// A setup that is used here is in the profile before its system is built. The apps from before stay until that is there, but those
 /// that nobody wants any more don't go on downloading.
 #[tokio::test]
 async fn a_setup_without_its_apps_is_in_the_profile_all_the_same() {
@@ -988,7 +988,7 @@ async fn a_setup_without_its_apps_is_in_the_profile_all_the_same() {
     assert_eq!(setup.software.apps, ["blender"]);
 }
 
-/// Somebody else's setup nearly always brings another kernel. Its apps are for its own system, so they wait together with it, and
+/// A setup from elsewhere can bring another kernel. Its apps are for its own system, so they wait together with it, and
 /// until then everything stays as it is.
 #[tokio::test]
 async fn a_setup_that_needs_a_restart_keeps_its_apps_back() {
@@ -1430,7 +1430,7 @@ async fn a_system_without_a_maker_builds_its_apps_as_ever() {
     assert_eq!(session.computer.set(), set);
 }
 
-/// In a preview, and in the live system of an image.
+/// In the live system of an image.
 #[tokio::test]
 async fn apps_that_are_fixed_stay_as_they_are() {
     let mut session = Session::with(|computer| {

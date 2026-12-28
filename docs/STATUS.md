@@ -14,7 +14,6 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 | The README's example, up to a second computer with the very same set of apps | `vm-story`, passes |
 | Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
 | The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
-| Two computers with one profile get their apps | `vm-two-computers`, passes |
 | After an installation from the offline image, apps come and go without a network | `vm-install`, passes |
 
 **It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
@@ -26,7 +25,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - anything of it on the ThinkPad or the PC: the number of a version in the memory of a real firmware, a real download, a large app such as Blender, or a connection that costs
 - the update from 0.2.1, and going back to it and forth again, with real systems
 - Steam, or another app that needs a part of the system, with the real Nix
-- the installer, both images and a preview, with their apps in a set
+- the installer and both images, with their apps in a set
 - an update of nixpkgs that waits for a restart, with apps installed meanwhile
 - `nix run .#check` as a whole
 

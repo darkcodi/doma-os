@@ -1,7 +1,7 @@
 //! `nix` on a virtual screen, as far as the profile service needs it to get apps: it works sets out and puts them together. The
 //! `sw/bin/nix` of every made-up system leads here.
 //!
-//! Everything else is refused, because nobody can build a system or a preview on a screen. `fake.toml` says which app can't be
+//! Everything else is refused, because nobody can build a system on a screen. `fake.toml` says which app can't be
 //! had, and how long one takes (see [`crate::wishes`]). An app that was there before is on the disk, and takes no time.
 
 use crate::app::is_plain;

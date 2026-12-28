@@ -34,7 +34,7 @@ const MAKER: &str = "doma/make-apps.nix";
 const NEEDS: &str = "doma/needs-system.txt";
 /// The set that a system has brought along, if it is one that works by itself.
 const INSIDE: &str = "doma/apps";
-/// This system has the apps that it was made with, and never others: a preview, or the live system of an image.
+/// This system has the apps that it was made with, and never others: the live system of an image.
 const FIXED: &str = "doma/apps-fixed";
 
 /// The file that makes sets for a system, by its place in the store. `None` for a system from before there were any. That one

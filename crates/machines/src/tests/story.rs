@@ -2,8 +2,7 @@
 //!
 //! On `desktop`, its owner installs an app, gives it a shortcut, picks a wallpaper, commits, pushes, goes back in History and
 //! returns. Then that computer is switched off. `laptop` has never seen a profile. It opens the repository, and has the same
-//! desktop, from nothing but the commit. Nothing of it needs another system, so neither of the two builds one. In
-//! `two_computers.rs`, both do.
+//! desktop, from nothing but the commit. Nothing of it needs another system, so neither of the two builds one.
 
 use doma_machines::*;
 

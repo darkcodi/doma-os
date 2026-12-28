@@ -81,7 +81,7 @@ in
     fixed = lib.mkOption {
       type = lib.types.bool;
       default = false;
-      description = "Whether the apps stay as they are, because nothing can be built here: in a preview and in a live system.";
+      description = "Whether the apps stay as they are, because nothing can be built here: in a live system.";
     };
   };
 

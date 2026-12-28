@@ -387,8 +387,8 @@ A second link keeps each set from being cleared away. It is made once all of the
 
 ### Systems with their apps inside
 
-- **An installation, an image and a preview** have their set in the system. They have to work with nothing else around them. A new computer begins with that set, and makes every other one itself.
-- **In a preview and in the live system of an image, the apps stay as they are,** because nothing can be built there.
+- **An installation and an image** have their set in the system. They have to work with nothing else around them. A new computer begins with that set, and makes every other one itself.
+- **In the live system of an image, the apps stay as they are,** because nothing can be built there.
 - **[A system from before the app layer](#versions-from-before-the-app-layer)** has all apps in it.
 
 ### Where the code is

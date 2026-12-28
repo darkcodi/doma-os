@@ -186,7 +186,11 @@ async fn nix_does_nothing_else_on_a_screen() {
         let output = command.env_clear().args(arguments).output().unwrap();
         (output.status.success(), text(&output))
     };
-    let (worked, said) = ask(&["eval", "--json", "path:/flake#nixosConfigurations.preview"]);
+    let (worked, said) = ask(&[
+        "eval",
+        "--json",
+        "path:/flake#nixosConfigurations.installer",
+    ]);
     assert!(!worked && said.contains("can only get apps"), "{said}");
     assert!(ask(&["store", "gc"]).0);
     // Offers for the menu before the start are only written down.
