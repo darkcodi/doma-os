@@ -18,6 +18,8 @@
 //! | [`region::Region`] | Files in `/etc` and timedated | [`region::FakeRegion`] |
 //! | [`tailscale::Tailscale`] | tailscaled | [`tailscale::FakeTailscale`] |
 //!
+//! [`awake`] is no adapter: with it, an app keeps the computer from falling asleep while it has something to finish.
+//!
 //! They all work alike:
 //!
 //! - `state()` gives a [`Receiver`](tokio::sync::watch::Receiver): what is known now, and a way to wait for the next change.
@@ -32,6 +34,7 @@
 //! The real adapters need a tokio runtime and a [`zbus::Connection`] to the system bus. One connection is enough for all of
 //! them. Sound has a connection of its own to PipeWire. An adapter stops when it is dropped.
 
+pub mod awake;
 pub mod backlight;
 pub mod bluetooth;
 mod client;

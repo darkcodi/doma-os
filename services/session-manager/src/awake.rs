@@ -4,7 +4,7 @@
 //! | Who | How it says so | What waits |
 //! | --- | --- | --- |
 //! | Firefox and Chromium with a video, VLC, games | `org.freedesktop.ScreenSaver` on the session bus | Everything |
-//! | Chromium with music or a download | `org.freedesktop.PowerManagement` on the session bus | Sleep |
+//! | Chromium with music or a download, Explorer with a long copy, the installer | `org.freedesktop.PowerManagement` on the session bus | Sleep |
 //! | Apps in a sandbox | The portal, which passes it on to one of those two (`services/portal`) | As they wish |
 //! | `systemd-inhibit`, and services of the system | logind, `sleep` or `idle`, if it is a `block` | Sleep |
 //! | Whatever plays | PipeWire, asked when it is time to sleep and not before | Sleep |

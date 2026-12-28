@@ -9,6 +9,7 @@ use crate::model::{Act, Answer, Load, Model, News, Page, Question, Saved, Source
 use crate::networks::Networks;
 use crate::run::{ForWindow, Runner};
 use crate::words;
+use doma_platform::awake;
 use doma_toolkit::*;
 use parts::Tables;
 use std::sync::Arc;
@@ -61,6 +62,8 @@ impl Installer {
         });
         let sender = cx.sender();
         let runner = Runner::new(engine, move |news| sender.send(news));
+        let (going_on, why) = (runner.going_on(), "Doma is being installed.");
+        cx.listen(move |_| awake::while_going_on(going_on, "Doma Installer", why));
         let (model, work) = Model::start(start.saved.as_ref());
         let mut installer = Installer {
             model,

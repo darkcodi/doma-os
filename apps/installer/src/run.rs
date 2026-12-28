@@ -6,6 +6,7 @@ use crate::engine::{Engine, Job, Secret};
 use crate::model::{Answer, Ask, Do, News, Ticket};
 use std::collections::HashMap;
 use std::sync::Arc;
+use tokio::sync::watch;
 
 type Send_ = Arc<dyn Fn(News) + Send + Sync>;
 /// One request, from start to end.
@@ -15,6 +16,10 @@ pub struct Runner {
     engine: Arc<dyn Engine>,
     send: Send_,
     jobs: HashMap<Ticket, Job>,
+    /// The one that puts Doma on the disk.
+    installs: Option<Ticket>,
+    /// 1 while it does.
+    going_on: watch::Sender<usize>,
 }
 
 /// What a window has to do itself.
@@ -35,7 +40,14 @@ impl Runner {
             engine,
             send: Arc::new(send),
             jobs: HashMap::new(),
+            installs: None,
+            going_on: watch::Sender::new(0),
         }
+    }
+
+    /// Whether Doma is being installed, so that the computer doesn't fall asleep meanwhile.
+    pub fn going_on(&self) -> watch::Receiver<usize> {
+        self.going_on.subscribe()
     }
 
     /// `run` starts a job beside the window, on a thread of its own.
@@ -66,6 +78,10 @@ impl Runner {
     pub fn heard(&mut self, news: &News) {
         if let News::Answer(ticket, _) | News::Lost(ticket) = news {
             self.jobs.remove(ticket);
+            if self.installs == Some(*ticket) {
+                self.installs = None;
+                self.going_on.send_replace(0);
+            }
         }
     }
 
@@ -77,6 +93,10 @@ impl Runner {
         let report = self.send.clone();
         let job = Job::new(move |what| report(News::Report(ticket, what)));
         self.jobs.insert(ticket, job.clone());
+        if matches!(ask, Ask::Install(_)) {
+            self.installs = Some(ticket);
+            self.going_on.send_replace(1);
+        }
         let engine = self.engine.clone();
         // Sends `Lost` if the thread ends in any other way than with an answer.
         let ending = Ending {

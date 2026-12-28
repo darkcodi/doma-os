@@ -82,9 +82,13 @@ fn from_the_first_page_to_an_installed_system() {
     let mut window = Window::open(Script::default());
     window.ask_the_question();
     assert!(window.computer.written.lock().unwrap().is_empty());
-    window
-        .act(Act::Yes)
-        .until("the end", |m| m.installed.is_some());
+    let going_on = window.runner.going_on();
+    assert_eq!(*going_on.borrow(), 0);
+    // The computer doesn't fall asleep in the middle of it.
+    window.act(Act::Yes);
+    assert_eq!(*going_on.borrow(), 1);
+    window.until("the end", |m| m.installed.is_some());
+    assert_eq!(*going_on.borrow(), 0);
     assert_eq!(
         *window.computer.written.lock().unwrap(),
         [fake::disks()[0].id.clone()]

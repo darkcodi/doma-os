@@ -384,6 +384,8 @@ fn start_bus(root: &Path) -> (Child, String) {
   <policy context="default">
     <allow user="*"/>
     <deny own="*"/>
+    <!-- For a stand-in -->
+    <allow own="org.freedesktop.login1"/>
     <deny send_type="method_call"/>
     <allow send_type="signal"/>
     <allow send_requested_reply="true" send_type="method_return"/>
@@ -393,6 +395,7 @@ fn start_bus(root: &Path) -> (Child, String) {
     <allow receive_type="error"/>
     <allow receive_type="signal"/>
     <allow send_destination="org.freedesktop.DBus"/>
+    <allow send_destination="org.freedesktop.login1"/>
   </policy>
   <include>{}/policy.conf</include>
 </busconfig>"#,

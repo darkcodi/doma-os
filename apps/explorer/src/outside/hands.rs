@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 
 /// How long the end of Explorer waits for copies to be taken back.
 const ENDING: Duration = Duration::from_secs(3);
@@ -38,6 +39,8 @@ struct Inner {
     trash: Trash,
     apps: Apps,
     running: Mutex<HashMap<u64, Running>>,
+    /// How many of them are getting on. One that waits for an answer isn't.
+    going_on: watch::Sender<usize>,
     /// Something in `running` is over.
     ended: Condvar,
     /// Originals behind finished copies.
@@ -59,6 +62,7 @@ struct Inner {
 struct Running {
     stop: Stop,
     answers: Sender<(Answer, bool)>,
+    asks: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -67,6 +71,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// From a transfer to the model and back.
 struct Line<'a> {
+    hands: &'a Inner,
     work: u64,
     tell: &'a dyn Fn(News),
     stop: Stop,
@@ -81,12 +86,15 @@ impl Talk for Line<'_> {
         });
     }
     fn ask(&mut self, question: Question) -> (Answer, bool) {
+        self.hands.asks(self.work, true);
         (self.tell)(News::Question {
             work: self.work,
             question,
         });
         // If nobody is there to answer, nothing is replaced and nothing is lost.
-        self.answers.recv().unwrap_or((Answer::Stop, true))
+        let answer = self.answers.recv().unwrap_or((Answer::Stop, true));
+        self.hands.asks(self.work, false);
+        answer
     }
     fn stopped(&self) -> bool {
         self.stop.is_set()
@@ -112,6 +120,7 @@ impl Hands {
             home,
             apps,
             running: Mutex::default(),
+            going_on: watch::Sender::new(0),
             ended: Condvar::new(),
             held: Mutex::default(),
             drives: Mutex::default(),
@@ -128,6 +137,11 @@ impl Hands {
     pub fn helped_by(self, program: PathBuf) -> Self {
         let _ = self.0.helper.set(program);
         self
+    }
+
+    /// How many copies and the like are getting on.
+    pub fn going_on(&self) -> watch::Receiver<usize> {
+        self.0.going_on.subscribe()
     }
 
     /// Says where drives are mounted.
@@ -415,14 +429,31 @@ impl Inner {
     fn begin(&self, work: u64) -> (Stop, Receiver<(Answer, bool)>) {
         let stop = Stop::default();
         let (answers, heard) = channel();
-        lock(&self.running).insert(
-            work,
-            Running {
-                stop: stop.clone(),
+        self.change_running(|running| {
+            let stop = stop.clone();
+            let new = Running {
+                stop,
                 answers,
-            },
-        );
+                asks: false,
+            };
+            running.insert(work, new);
+        });
         (stop, heard)
+    }
+
+    fn asks(&self, work: u64, asks: bool) {
+        self.change_running(|running| {
+            if let Some(running) = running.get_mut(&work) {
+                running.asks = asks;
+            }
+        });
+    }
+
+    fn change_running(&self, change: impl FnOnce(&mut HashMap<u64, Running>)) {
+        let mut running = lock(&self.running);
+        change(&mut running);
+        let now = running.values().filter(|running| !running.asks).count();
+        self.going_on.send_replace(now);
     }
 
     /// The desktop is there before its folder is.
@@ -458,7 +489,7 @@ impl Inner {
     }
 
     fn is_over(&self, work: u64) {
-        lock(&self.running).remove(&work);
+        self.change_running(|running| drop(running.remove(&work)));
         self.ended.notify_all();
     }
 
@@ -483,6 +514,7 @@ impl Inner {
         tell: &dyn Fn(News),
     ) {
         let mut line = Line {
+            hands: self,
             work,
             tell,
             stop,
@@ -513,6 +545,7 @@ impl Inner {
         tell: &dyn Fn(News),
     ) {
         let mut line = Line {
+            hands: self,
             work,
             tell,
             stop,
@@ -552,6 +585,7 @@ impl Inner {
         make: &dyn Fn(&Path, &mut dyn Talk) -> Result<Made, Refused>,
     ) {
         let mut line = Line {
+            hands: self,
             work,
             tell,
             stop,
@@ -593,6 +627,7 @@ impl Inner {
         tell: &dyn Fn(News),
     ) {
         let mut line = Line {
+            hands: self,
             work,
             tell,
             stop,
@@ -684,6 +719,47 @@ fn set_rights(path: &Path, change: bool, run: bool) -> Result<(), Trouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    /// The computer doesn't fall asleep in the middle of a copy. It may while a question waits for somebody who has gone.
+    #[test]
+    fn a_copy_gets_on_except_while_it_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        fs::create_dir(home.join("into")).unwrap();
+        fs::write(home.join("a"), "new").unwrap();
+        fs::write(home.join("into/a"), "old").unwrap();
+        let apps = Apps::new(vec![home.join(".config")], vec![home.join(".local/share")]);
+        let hands = Hands::new(Home::new(home), &home.join(".local/share"), apps, |_| {});
+        let going_on = hands.going_on();
+        let now = || *going_on.borrow();
+        assert_eq!(now(), 0);
+        let order = Order {
+            what: What::Copy,
+            items: vec![(home.join("a"), "a".into())],
+            into: home.join("into"),
+            free_names: false,
+            hold: false,
+        };
+        let copy = hands.work(Ask::Transfer { work: 1, order }).unwrap();
+        assert_eq!(now(), 1);
+        let seen = RefCell::new(Vec::new());
+        copy(&|news| match news {
+            News::Question { work, .. } => {
+                seen.borrow_mut().push(("asks", now()));
+                let (answer, all) = (Answer::Replace, false);
+                let answer = hands.work(Ask::Answer { work, answer, all }).unwrap();
+                answer(&|_| {});
+            }
+            News::Progress { .. } => seen.borrow_mut().push(("copies", now())),
+            _ => {}
+        });
+        let seen = seen.into_inner();
+        assert!(seen.contains(&("asks", 0)), "{seen:?}");
+        assert_eq!(seen.last(), Some(&("copies", 1)));
+        assert_eq!(fs::read_to_string(home.join("into/a")).unwrap(), "new");
+        assert_eq!(now(), 0);
+    }
 
     #[test]
     fn rights_follow_who_may_read() {

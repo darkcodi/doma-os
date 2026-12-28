@@ -776,6 +776,50 @@ async fn work_ends_when_the_caller_is_gone() {
     in_time(ended).await.unwrap();
 }
 
+/// Stands in for logind. What it is asked for, and the other end of what it gives for that.
+struct Logind(tokio::sync::mpsc::UnboundedSender<([String; 4], std::io::PipeReader)>);
+
+#[zbus::interface(name = "org.freedesktop.login1.Manager")]
+impl Logind {
+    fn inhibit(&self, what: String, who: String, why: String, mode: String) -> zbus::OwnedFd {
+        let (reader, writer) = std::io::pipe().unwrap();
+        self.0.send(([what, who, why, mode], reader)).unwrap();
+        std::os::fd::OwnedFd::from(writer).into()
+    }
+}
+
+/// On battery it falls asleep after 20 minutes, and a download would break off.
+#[tokio::test]
+async fn the_computer_stays_awake_until_a_change_is_done() {
+    let mut computer = Computer::new().await;
+    let hold = computer.pipe("hold");
+    let (asked, mut asks) = tokio::sync::mpsc::unbounded_channel();
+    let bus = &computer.connection;
+    let server = bus.object_server();
+    let place = "/org/freedesktop/login1";
+    server.at(place, Logind(asked)).await.unwrap();
+    bus.request_name("org.freedesktop.login1").await.unwrap();
+    computer.start(600).await;
+    let snapshot = computer.snapshot();
+    let other = computer.other_caller().await;
+    let calling = tokio::spawn(async move { prepare(&other, &snapshot).await });
+    // Opens once the stand-in for Nix is at work.
+    let held = in_time(tokio::task::spawn_blocking(|| File::open(hold).unwrap()));
+    let _held = held.await.unwrap();
+    let ([what, who, _, mode], mut awake) = in_time(asks.recv()).await.unwrap();
+    // `sleep` would also be in the way of somebody who presses the key with the moon.
+    assert_eq!([what, who, mode], ["idle", "Doma", "block"]);
+    rustix::io::ioctl_fionbio(&awake, true).unwrap();
+    let nothing = awake.read(&mut [0]).unwrap_err();
+    assert_eq!(nothing.kind(), std::io::ErrorKind::WouldBlock, "it is held");
+    rustix::io::ioctl_fionbio(&awake, false).unwrap();
+    // The caller goes away, and that is the end of the work.
+    calling.abort();
+    assert!(calling.await.unwrap_err().is_cancelled());
+    let ended = tokio::task::spawn_blocking(move || awake.read_to_end(&mut Vec::new()).unwrap());
+    in_time(ended).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_helper_without_work_ends_by_itself() {
     let mut computer = Computer::new().await;

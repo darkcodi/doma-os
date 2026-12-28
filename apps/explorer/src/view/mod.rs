@@ -19,6 +19,7 @@ use crate::outside::apps::Apps;
 use crate::outside::bus::{self, Call, Services};
 use crate::outside::{Hands, Work};
 use doma_desktop::{ToCompositor, ToProgram, Topic};
+use doma_platform::awake;
 use doma_taskbar::pictures::{self, Pictures};
 use doma_toolkit::*;
 use field::{Said, own_form};
@@ -141,6 +142,11 @@ impl World for RealWorld {
             self.apps.clone(),
             changed,
         ));
+        if let Some(hands) = &self.hands {
+            let going_on = hands.going_on();
+            let why = "Files are being copied, moved or erased.";
+            cx.listen(move |_| awake::while_going_on(going_on, "Explorer", why));
+        }
         let services = self.services.clone();
         cx.listen(move |sender| async move {
             services
