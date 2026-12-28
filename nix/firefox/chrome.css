@@ -169,9 +169,17 @@
       background-color: var(--doma-doc) !important;
     }
     &:not([windowtype="navigator:browser"]) :is(button, menulist) {
+      appearance: none !important;
       border-color: var(--doma-shadow) !important;
       background-color: var(--doma-face) !important;
       color: var(--doma-ink) !important;
+    }
+    &:not([windowtype="navigator:browser"]) button:not(.plain) {
+      border-color: transparent !important;
+      box-shadow: var(--doma-button) !important;
+      &:hover:active {
+        box-shadow: var(--doma-pressed) !important;
+      }
     }
     toolbar:not(#navigator-toolbox *),
     findbar {
