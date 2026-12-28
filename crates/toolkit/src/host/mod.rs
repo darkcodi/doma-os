@@ -566,7 +566,7 @@ impl Host {
             mods: self.mods,
             what,
         };
-        tracing::trace!(?event);
+        tracing::trace!(window = event.window, id, target, what = ?event.what.without_words());
         if matches!(event.what, What::Change(crate::Value::Text(_))) {
             self.has_typed(at, id);
         }
