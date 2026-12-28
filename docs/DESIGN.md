@@ -374,8 +374,9 @@ The window of Windows 2000 with the tabs **Audio** and **Hardware**. The tab Sou
 
 - **Audio** has the loudspeaker and the microphone in use, each with its slider and **Mute**. **Test** plays a short bell at the left and then a higher one at the right, which Doma makes itself. **Say something** shows how loud it is at the microphone. What is built in is called that, and not by the name of its chip.
 - **Volume Control** opens with **Volume…** and from the tray, and is a window of its own: a column for the loudspeaker, one for each app that plays, and one for the microphone. An app with several sounds is one column. It is gone as soon as the app stops, and a line says so if nothing plays. With more than two apps, the columns scroll sideways.
-- **The microphone is only on while one of the two windows is open.** The level comes twelve times a second, and nothing else of what the microphone hears.
+- **The microphone is only on while somebody can see its level.** It goes off when the window closes, on the tab Hardware, while the window is minimized, behind the lock screen, and while the displays are off. The level comes twelve times a second, and nothing else of what the microphone hears.
 - **A Bluetooth headset isn't listened to by itself,** because many can't play well and listen at the same time. **Try the microphone** is in the place of the level.
+- **A slider that is held only changes the device it was taken for.** If that one is pulled out meanwhile, the next one keeps its own volume.
 - **Moving a slider is also the way out of silence,** as in the tray. Only a muted microphone stays muted until somebody turns it on.
 - **Hardware** lists the sound devices, also those without a cable, and leads to Device Manager.
 - **Nothing of this is in the profile.** PipeWire remembers the choice and the volume of each device, also after a restart. A headset that is plugged in takes over, and gives back when it goes.
