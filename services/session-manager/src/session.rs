@@ -2730,6 +2730,10 @@ impl Session {
                 self.ask(Request::Lock, nobody);
                 return;
             }
+            "snip" => {
+                self.open_with_token("snipping".into(), vec!["doma:snipping/area".into()]);
+                return;
+            }
             // The portal can already take pictures for apps, and says itself how it went.
             "screenshot" => {
                 let launch = Launch {

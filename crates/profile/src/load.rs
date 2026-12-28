@@ -59,6 +59,7 @@ const OWN_APPS: &[&str] = &[
     "services",
     "solitaire",
     "viewer",
+    "snipping",
     "tasks",
 ];
 

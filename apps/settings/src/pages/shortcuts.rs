@@ -78,6 +78,7 @@ const BUILT_IN: &[(&str, &[&str], &str)] = &[
         "Change what a second display shows",
     ),
     ("Print", &["Print"], "Take a picture of the screen"),
+    ("Shift+Print", &["Shift+Print"], "Take a picture of an area"),
 ];
 
 /// Doma's own apps that a shortcut can open, by the names that the profile has for them.
@@ -100,6 +101,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("services", "Services"),
     ("solitaire", "Solitaire"),
     ("viewer", "Picture Viewer"),
+    ("snipping", "Snipping Tool"),
     ("tasks", "Task Manager"),
 ];
 
@@ -438,6 +440,7 @@ fn in_use(setup: &Setup, keys: &str) -> Option<String> {
         "Alt+Shift+Tab" => "goes back one window",
         "Super+P" => "changes what a second display shows",
         "Print" => "takes a picture of the screen",
+        "Shift+Print" => "takes a picture of an area",
         "Super+space" if goes_to_next_layout(setup) => "goes to the next keyboard layout",
         keys => pictures::does(keys)?,
     };
@@ -638,6 +641,7 @@ mod tests {
                 ("Alt+Shift+Tab", "Go back one window"),
                 ("Super+P", "Change what a second display shows"),
                 ("Print", "Take a picture of the screen"),
+                ("Shift+Print", "Take a picture of an area"),
             ]
             .map(|(k, t)| (k.to_string(), t.to_string()))
         );

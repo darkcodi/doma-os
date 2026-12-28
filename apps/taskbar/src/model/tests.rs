@@ -193,6 +193,7 @@ fn the_menu_is_that_of_the_mock() {
             "Printers",
             "Search",
             "Services",
+            "Snipping Tool",
             "Software",
             "System Properties",
             "Task Manager",

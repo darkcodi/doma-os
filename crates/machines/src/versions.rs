@@ -220,6 +220,7 @@ pub fn open_app(name: &str) {
         "paint",
         "terminal",
         "viewer",
+        "snipping",
     ];
     if own.contains(&name) {
         click("taskbar", id("menu.folder.System apps"));

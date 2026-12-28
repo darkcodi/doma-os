@@ -101,6 +101,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super+L` | Lock |
 | `Super+Space` | Go to the next [keyboard layout](#the-keyboard), if there is more than one. In every app, and on the lock screen |
 | `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
+| `Shift+Print` | Select an area of the screen in [Snipping Tool](#snipping-tool) |
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
 
@@ -887,6 +888,14 @@ The Notepad of Windows 2000, for a shopping list, a letter, or `doma.toml`. It i
 - **Few things to choose,** and all of them are in the menu **View**: whether long lines are wrapped, letters of one width, their size, and the status bar.
 
 The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, because many hands know them from other systems. The cursor doesn't blink, so nothing wakes up at rest. **Print…** opens [the print window](#the-print-window).
+
+### Snipping Tool
+
+**Snipping Tool** is under **Programs**, **System apps**. Choose **Area**, **Window** or **Full screen**, then **New**. The tool goes away first. With a delay of 3, 5 or 10 seconds there is time to open a menu. For a window, choose its title before the delay starts.
+
+- **Area** freezes the desktop. Drag a rectangle and adjust its edges or corners. **Enter** takes it, **Esc** cancels. The arrow beside **New** offers the last area again as long as the displays have stayed in place.
+- **Arrow**, **Text**, **Pen** and **Box** draw in the chosen color. **More** mixes another one. Click a label with **Text** to change it. **Erase** removes a mark and **Undo** takes back the last change.
+- **Copy** puts the marked picture on the clipboard. **Save** writes a PNG. Only the selected part goes with it.
 
 ### Paint
 

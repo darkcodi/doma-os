@@ -36,6 +36,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Super+Q", "close-window"),
     ("Super+L", "lock"),
     ("Print", "screenshot"),
+    ("Shift+Print", "snip"),
     ("Super+P", "project"),
     ("XF86PowerOff", "power-button"),
     ("XF86Sleep", "moon-key"),
@@ -618,6 +619,8 @@ mod tests {
         assert_eq!(does(&without, "Super+Q"), Action::Do("close-window".into()));
         assert_eq!(does(&without, "Super+E"), Action::Open("explorer".into()));
         assert_eq!(does(&without, "Super+Pause"), Action::Open("about".into()));
+        assert_eq!(does(&without, "Print"), Action::Do("screenshot".into()));
+        assert_eq!(does(&without, "Shift+Print"), Action::Do("snip".into()));
         assert_eq!(
             does(&without, "Ctrl+Alt+Delete"),
             Action::Do("ctrl-alt-del".into())

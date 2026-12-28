@@ -35,9 +35,9 @@ const WINDOW: u32 = 2;
 const OLD: Duration = Duration::from_secs(60 * 60);
 
 /// Rows of red, green, blue and opacity.
-struct Picture {
-    size: (u32, u32),
-    pixels: Vec<u8>,
+pub struct Picture {
+    pub size: (u32, u32),
+    pub pixels: Vec<u8>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -99,7 +99,7 @@ fn together(displays: &[(Display, Picture)]) -> Option<Picture> {
 }
 
 /// A picture of one source, or of the whole desktop.
-fn take(screen: &mut Screen, source: Option<&str>) -> Result<Picture, ScreenError> {
+pub fn take(screen: &mut Screen, source: Option<&str>) -> Result<Picture, ScreenError> {
     let one = |screen: &mut Screen, id: &str| {
         screen.share(id, false)?;
         let (size, pixels) = screen.picture()?;

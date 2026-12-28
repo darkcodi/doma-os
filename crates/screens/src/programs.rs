@@ -41,6 +41,7 @@ pub const OWN_APPS: &[&str] = &[
     "changes",
     "updates",
     "viewer",
+    "snipping",
     "welcome",
 ];
 

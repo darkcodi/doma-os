@@ -116,6 +116,10 @@ name = "viewer"
 program = "doma-viewer"
 
 [[app]]
+name = "snipping"
+program = "doma-snipping"
+
+[[app]]
 name = "devices"
 program = "doma-devices"
 

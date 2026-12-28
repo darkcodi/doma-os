@@ -344,54 +344,54 @@ impl Dialog {
                 code: written,
                 slot,
                 ..
-            } => {
-                let size = &cx.look().size.paint;
-                let color = mixed.color();
-                let part = |id: &str, name: &str, at: usize| {
-                    let field = number_field(id, f64::from(color[at]), 0.0..=255.0);
-                    line(name, field.width(52.0))
-                };
-                let mixer = View::of("paint.mix", Kit::ColorWell, Mixer { mixed: *mixed })
-                    .name("All colors")
-                    .value(code(color))
-                    .size(size.mixer[0] + size.strip + GAP, size.mixer[1]);
-                let beside = View::of(
-                    "paint.mix.now",
-                    Kit::ColorWell,
-                    Plain {
-                        now: color,
-                        before: tools.colors[*slot],
-                    },
-                )
-                .name("The new color above the one before")
-                .value(code(color))
-                .surface(Part::Sunk)
-                .size(60.0, 44.0);
-                let is_code = from_code(written).is_some();
-                let fields = form([
-                    part("paint.mix.red", "Red", 0),
-                    part("paint.mix.green", "Green", 1),
-                    part("paint.mix.blue", "Blue", 2),
-                    line(
-                        "Code",
-                        text_field("paint.mix.code", written.as_str())
-                            .invalid(!is_code)
-                            .width(66.0),
-                    ),
-                ])
-                .label_width(Track::Is(Len::Px(40.0)));
-                asked(
-                    [row([mixer, column([beside, fields]).gap(10.0)])
-                        .gap(14.0)
-                        .align(Align::Start)],
-                    [
-                        button("paint.ok", "OK").on_return().enabled(is_code),
-                        cancel(),
-                    ],
-                )
-            }
+            } => color_picker(mixed, written, tools.colors[*slot], cx),
         }
     }
+}
+
+/// The same mixer for Paint and Snipping Tool. Pass events to the color dialog as usual.
+pub fn color_picker(mixed: &Mixed, written: &str, before: Pixel, cx: &ViewCx) -> View {
+    let size = &cx.look().size.paint;
+    let color = mixed.color();
+    let part = |id: &str, name: &str, at: usize| {
+        let field = number_field(id, f64::from(color[at]), 0.0..=255.0);
+        line(name, field.width(52.0))
+    };
+    let mixer = View::of("paint.mix", Kit::ColorWell, Mixer { mixed: *mixed })
+        .name("All colors")
+        .value(code(color))
+        .size(size.mixer[0] + size.strip + GAP, size.mixer[1]);
+    let beside = View::of(
+        "paint.mix.now",
+        Kit::ColorWell,
+        Plain { now: color, before },
+    )
+    .name("The new color above the one before")
+    .value(code(color))
+    .surface(Part::Sunk)
+    .size(60.0, 44.0);
+    let is_code = from_code(written).is_some();
+    let fields = form([
+        part("paint.mix.red", "Red", 0),
+        part("paint.mix.green", "Green", 1),
+        part("paint.mix.blue", "Blue", 2),
+        line(
+            "Code",
+            text_field("paint.mix.code", written)
+                .invalid(!is_code)
+                .width(66.0),
+        ),
+    ])
+    .label_width(Track::Is(Len::Px(40.0)));
+    asked(
+        [row([mixer, column([beside, fields]).gap(10.0)])
+            .gap(14.0)
+            .align(Align::Start)],
+        [
+            button("paint.ok", "OK").on_return().enabled(is_code),
+            button("paint.cancel", "Cancel").on_escape(),
+        ],
+    )
 }
 
 /// Between the mixer and the strip beside it.

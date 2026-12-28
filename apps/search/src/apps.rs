@@ -143,6 +143,12 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["photo", "image", "slide show", "gallery"],
     ),
     (
+        "snipping",
+        "Snipping Tool",
+        "cut",
+        &["screenshot", "screen capture", "snip", "print screen"],
+    ),
+    (
         "terminal",
         "Terminal",
         "terminal",
@@ -347,6 +353,7 @@ mod tests {
         assert_eq!(name("kdePackages.kate"), Some("Kate"));
         assert_eq!(name("blender"), Some("Blender"));
         assert_eq!(name("explorer"), Some("Doma Explorer"));
+        assert_eq!(name("snipping"), Some("Snipping Tool"));
         assert_eq!(name("welcome"), Some("Welcome to Doma"));
         assert_eq!(name("gimp"), None);
         assert_eq!(name(""), None);

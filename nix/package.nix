@@ -562,6 +562,7 @@ let
     "doma-services"
     "doma-solitaire"
     "doma-viewer"
+    "doma-snipping"
   ];
   cachedApps = ordinaryApps ++ [ "doma-explorer" ];
   # Reuse the same immutable artifacts on the next edit. No previous app source is in this cache.

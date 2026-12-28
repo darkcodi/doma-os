@@ -165,6 +165,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/print` | `doma-print` | The print window that Notepad, Paint and Picture Viewer share. They start it as a program of its own with `doma_printing::window::show`. `src/lib.rs` says what each file does |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |
 | `apps/viewer` | `doma-viewer` | Picture Viewer: one picture and a row of buttons. `src/lib.rs` says what each file does |
+| `apps/snipping` | `doma-snipping` | Snipping Tool. `capture.rs` uses the portal to take pictures, `marks.rs` keeps the annotations without changing the original, and `canvas.rs` draws the selection and editor |
 | `apps/tasks` | `doma-tasks` | Task Manager. `src/app.rs` says when it looks, `crates/processes` reads the numbers. As root, with `--end`, the program ends what belongs to root |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the Start menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |

@@ -1,0 +1,19 @@
+[package]
+name = "doma-snipping"
+description = "Snipping Tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-paint = { path = "../paint" }
+doma-portal = { path = "../../services/portal" }
+doma-toolkit.workspace = true
+kurbo = "0.13"
+serde_json.workspace = true
+tempfile.workspace = true

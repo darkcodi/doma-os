@@ -238,7 +238,7 @@ A `[[shortcut]]` has `keys` and one thing to do:
 | `run` | Runs a shell command | `run = "notify-send Tea"` |
 | `do` | Does something with the desktop itself | `do = "maximize-window"` |
 
-Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `about`, `devices`, `events`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
+Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `about`, `devices`, `events`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `snipping`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
 
 **Older profiles go on working.** Doma reads some names from before 26 December 2026 and never writes them:
 
