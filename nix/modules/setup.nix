@@ -133,7 +133,22 @@ in
       latest = pkgs.linuxPackages_latest;
     }
     .${setup.system.kernel};
-  i18n.defaultLocale = setup.system.language;
+  i18n = {
+    defaultLocale = setup.system.language;
+    # How numbers, times and dates look, and what a page is as large as. A setup from an older build doesn't name it. NixOS makes
+    # the data for every locale that is named here.
+    extraLocaleSettings = lib.optionalAttrs (setup.system.formats or null != null) (
+      lib.genAttrs [
+        "LC_ADDRESS"
+        "LC_MEASUREMENT"
+        "LC_MONETARY"
+        "LC_NUMERIC"
+        "LC_PAPER"
+        "LC_TELEPHONE"
+        "LC_TIME"
+      ] (_: setup.system.formats)
+    );
+  };
   services.xserver.xkb = {
     layout = lib.concatMapStringsSep "," (layout: layout.name) layouts;
     variant = lib.concatMapStringsSep "," (layout: layout.variant) layouts;

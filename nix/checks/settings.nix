@@ -68,6 +68,7 @@ let
         kernel = "latest";
         keyboard = "us(intl),de";
         language = "pt_PT.UTF-8";
+        formats = "de_CH.UTF-8";
         time-zone = "Europe/Lisbon";
       };
       network = {
@@ -337,6 +338,23 @@ let
     language = {
       expr = full.i18n.defaultLocale;
       expected = "pt_PT.UTF-8";
+    };
+    # The words stay in the language, and the data for both is there.
+    formats = {
+      expr = {
+        inherit (full.i18n.extraLocaleSettings) LC_TIME LC_NUMERIC LC_PAPER;
+        has-words = full.i18n.extraLocaleSettings ? LC_MESSAGES;
+        made = lib.elem "de_CH.UTF-8/UTF-8" full.i18n.supportedLocales;
+        without = plain.i18n.extraLocaleSettings;
+      };
+      expected = {
+        LC_TIME = "de_CH.UTF-8";
+        LC_NUMERIC = "de_CH.UTF-8";
+        LC_PAPER = "de_CH.UTF-8";
+        has-words = false;
+        made = true;
+        without = { };
+      };
     };
     # The clock counts without a build, so that nothing may be fixed.
     clock = {

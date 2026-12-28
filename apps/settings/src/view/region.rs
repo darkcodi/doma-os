@@ -66,9 +66,9 @@ pub fn view(page: &Region, desk: &Desk) -> View {
             sample("Paper:", "paper", shown.paper),
         ];
         let tracks = [
-            Track::Is(58.0.into()),
+            Track::Is(54.0.into()),
             Track::Is(112.0.into()),
-            Track::Is(62.0.into()),
+            Track::Is(70.0.into()),
             Track::Share(1.0, 0.0.into()),
         ];
         parts.push(
