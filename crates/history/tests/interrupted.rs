@@ -215,3 +215,17 @@ fn getting_changes() {
     desktop.look(&shared);
     kill_everywhere(&desktop, "get");
 }
+
+/// A git that was killed takes its lock with it, or its note says whose it is. A power cut in the middle of a look does neither.
+#[test]
+fn a_look_that_the_power_has_ended_is_in_nobodys_way() {
+    let (computer, _) = changed();
+    let before = computer.repository.uncommitted().unwrap().len();
+    computer.write(".git/doma/index.lock", "");
+    // Git only needs the lock if there is something new.
+    computer.edit("doma.toml", "Animation studio", "Studio");
+    let repository = Repository::open(&computer.folder(), Options::default()).unwrap();
+    assert_eq!(repository.uncommitted().unwrap().len(), before + 1);
+    repository.commit("After the power cut", &[]).unwrap();
+    assert!(repository.uncommitted().unwrap().is_empty());
+}

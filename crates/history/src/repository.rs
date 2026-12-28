@@ -206,6 +206,9 @@ impl Repository {
         // It's our turn, so what is in there belongs to nobody any more.
         disk::empty(&temporary)?;
         std::fs::create_dir_all(&temporary).map_err(at(&temporary))?;
+        // The same goes for the lock of our own index. A git leaves it behind if the power fails while it looks at the folder,
+        // and nobody could commit any more.
+        let _ = std::fs::remove_file(self.own.join("index.lock"));
         let turn = Turn {
             repository: self,
             temporary,
