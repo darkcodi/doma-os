@@ -167,8 +167,10 @@ impl Wm {
             return;
         };
         let from = self.layout.find(&window.spot).0.clone();
+        // It may belong to a display that is gone. Like after any other drag, it doesn't go back there.
+        let belongs = window.spot.display.clone();
         if let Some(to) = self.layout.named(&goal.display).cloned()
-            && to.name != from.name
+            && to.name != belongs
         {
             self.carry(id, &from, &to);
         }

@@ -1062,6 +1062,46 @@ fn between_two_displays_the_pointer_goes_across_and_a_goal_is_on_its_own_display
 }
 
 #[test]
+fn a_half_that_somebody_drags_to_belongs_to_that_display_from_then_on() {
+    let mut desk = with_dock();
+    let a = desk.open("a");
+    desk.wm.send_to_display(a, "dock").unwrap();
+    desk.turn();
+    let both = desk.wm.displays().to_vec();
+    // The dock is unplugged, and the window is on the first display. There, somebody puts it onto a half.
+    desk.wm.set_displays(both[..1].to_vec());
+    desk.turn();
+    let title = desk.title(a);
+    desk.drag(a, title, Point::new(0, 500));
+    let half = desk.content(a);
+    assert_eq!(desk.info(a).half, Some(Half::Left));
+    desk.wm.set_displays(both);
+    desk.turn();
+    assert_eq!(desk.content(a), half, "as after any other drag");
+}
+
+#[test]
+fn dialogs_stay_in_reach_when_their_window_goes_to_a_half() {
+    let mut desk = with_dock();
+    let a = desk.open("a");
+    let (modal, moved) = (desk.dialog(a, false), desk.dialog(a, false));
+    let title = desk.title(moved);
+    desk.drag(moved, title, Point::new(300, 700));
+    let title = desk.title(a);
+    desk.drag(a, title, Point::new(1600 + 1279, 500));
+    desk.wm.check().unwrap();
+    for dialog in [modal, moved] {
+        desk.wm.to_half(dialog, Half::Left);
+        let title = desk.title(dialog);
+        assert!(desk.wm.begin_move(dialog, title));
+        desk.wm.drag_to(Point::new(0, 400));
+        assert_eq!(desk.wm.outline(), None);
+        desk.wm.cancel_drag();
+        assert_eq!(desk.info(dialog).half, None);
+    }
+}
+
+#[test]
 fn a_half_is_remembered_with_the_size_before() {
     let mut desk = with_taskbar();
     let a = desk.open("editor");
@@ -1902,6 +1942,8 @@ mod random {
         BeginMove(usize),
         BeginResize(usize, u8),
         DragTo(i32, i32),
+        /// To an edge of a display, where it may get a half.
+        DragToEdge(usize, u8, u16),
         EndDrag,
         CancelDrag,
         Replace,
@@ -1995,6 +2037,7 @@ mod random {
             5 => id().prop_map(Op::BeginMove),
             5 => (id(), 0..16u8).prop_map(|(id, edges)| Op::BeginResize(id, edges)),
             10 => spot().prop_map(|(x, y)| Op::DragTo(x, y)),
+            6 => (0..4usize, 0..3u8, any::<u16>()).prop_map(|(display, edge, along)| Op::DragToEdge(display, edge, along)),
             6 => Just(Op::EndDrag),
             2 => Just(Op::CancelDrag),
             1 => Just(Op::Replace),
@@ -2151,6 +2194,20 @@ mod random {
                     }
                 }
                 Op::DragTo(x, y) => wm.drag_to(Point::new(x, y)),
+                Op::DragToEdge(display, edge, along) => {
+                    let all = wm.displays();
+                    if let Some(display) = all.get(display % all.len().max(1)) {
+                        let area = display.area();
+                        let part =
+                            |side: i32| (f64::from(side) * f64::from(along) / 65536.0) as i32;
+                        let (x, y) = (area.x + part(area.width), area.y + part(area.height));
+                        wm.drag_to(match edge {
+                            0 => Point::new(area.x, y),
+                            1 => Point::new(area.right() - 1, y),
+                            _ => Point::new(x, area.y),
+                        });
+                    }
+                }
                 Op::EndDrag => wm.end_drag(),
                 Op::CancelDrag => wm.cancel_drag(),
                 Op::Replace => return self.replace(),
