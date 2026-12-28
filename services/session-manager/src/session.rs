@@ -22,7 +22,7 @@ use crate::night::{self, NightLight};
 use crate::plan::{Kind, Plan, ReadyWhen, Role, Socket};
 use crate::pointers;
 use crate::power::{Ask, Lid, Order, Power, today};
-use crate::process::{self, Environment, Program, Started};
+use crate::process::{self, Environment, Program, Rank, Started};
 use crate::saved::Saved;
 use crate::setup::{self, Action, Away, Keyboard, Setup};
 use crate::sockets::{self, DISPLAY, Sockets, Which};
@@ -1801,6 +1801,10 @@ impl Session {
             folder: self.folder(),
             descriptors: &descriptors,
             belongs_to_us: true,
+            rank: match role {
+                Role::App => Rank::Own,
+                _ => Rank::Part,
+            },
         })
         .with_context(|| format!("{} can't be started.", part.program.display()))?;
         let pid = started.pid;
@@ -2895,6 +2899,7 @@ impl Session {
                 folder,
                 descriptors: &[],
                 belongs_to_us: false,
+                rank: Rank::App,
             })
             .map_err(|e| format!("\"{app}\" can't be started: {e}."))?;
             let pid = started.pid;
@@ -3145,6 +3150,7 @@ async fn start_bus(
         folder: &home,
         descriptors: &[fd],
         belongs_to_us: true,
+        rank: Rank::Part,
     })
     .context("dbus-daemon can't be started.")?
     .pid;

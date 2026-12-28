@@ -9,7 +9,7 @@ use doma_processes::{Reader, group};
 use doma_session_manager::{
     groups,
     machine::Signal,
-    process::{self, Program, Started},
+    process::{self, Program, Rank, Started},
     surroundings::Shared,
 };
 use zbus::Connection;
@@ -17,6 +17,10 @@ use zbus::Connection;
 const SOON: Duration = Duration::from_secs(20);
 
 fn start(script: &str) -> Started {
+    start_as(Rank::App, script)
+}
+
+fn start_as(rank: Rank, script: &str) -> Started {
     let name = |name: &str| (OsString::from(name), std::env::var_os(name).unwrap());
     process::start(&Program {
         path: Path::new("/usr/bin/bash"),
@@ -25,6 +29,7 @@ fn start(script: &str) -> Started {
         folder: Path::new("/"),
         descriptors: &[],
         belongs_to_us: false,
+        rank,
     })
     .unwrap()
 }
@@ -288,6 +293,32 @@ async fn the_memory_of_the_desktop_stays_when_an_app_takes_all() {
     );
     assert_eq!(swapped(own), 0);
     for program in [part, app, takes] {
+        process::signal_group(program.pid, Signal::Kill);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the small virtual machine"]
+async fn when_memory_runs_out_an_app_ends_and_the_desktop_goes_on() {
+    let bus = Connection::session().await.unwrap();
+    let shared = Shared::connect(&bus, true, BTreeMap::new()).await.unwrap();
+    let system = Connection::system().await.unwrap();
+    groups::desktop_goes_first(&system).await.unwrap();
+    let mark = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/oom_score_adj")).unwrap();
+    // A part of the desktop that holds much more than an app next to it.
+    let part = start_as(Rank::Part, &rests(300));
+    let app = start(&rests(100));
+    shared.separate("rests", app.pid).await;
+    let (own, other) = (holder(part.pid, 300).await, holder(app.pid, 100).await);
+    assert_eq!((&*mark(own), &*mark(other)), ("0\n", "300\n"));
+    // An app with a page that takes everything, until there is nothing left. The rest of it goes on.
+    let browser = start("sleep 1003 & tail /dev/zero; echo $? > /tmp/page; wait");
+    shared.separate("browser", browser.pid).await;
+    let killed = number("/tmp/page").await;
+    assert_eq!(killed, 137);
+    assert!(group_of(browser.pid).unwrap().contains("app-doma-browser-"));
+    assert!(group_of(own).is_some(), "the desktop has to stay");
+    for program in [part, app, browser] {
         process::signal_group(program.pid, Signal::Kill);
     }
 }

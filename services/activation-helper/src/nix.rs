@@ -569,6 +569,8 @@ impl Nix {
         limits.extend([
             format!("Slice={SLICE}"),
             "Nice=19".into(),
+            // When memory runs out, this ends before any app does.
+            "OOMScoreAdjust=500".into(),
             "MemorySwapMax=0".into(),
             format!("MemoryMax={}", self.memory),
         ]);
@@ -1058,6 +1060,7 @@ mod tests {
             "CPUWeight=idle",
             "IOWeight=1",
             "Nice=19",
+            "OOMScoreAdjust=500",
             "DynamicUser=yes",
             "ProtectHome=yes",
             "CapabilityBoundingSet=",

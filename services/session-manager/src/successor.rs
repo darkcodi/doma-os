@@ -20,7 +20,7 @@ use crate::bus::Caller;
 use crate::darker::Darkened;
 use crate::machine::{Between, Machine, Signal, Ticket};
 use crate::power;
-use crate::process::{self, Environment, Program, Started};
+use crate::process::{self, Environment, Program, Rank, Started};
 use crate::setup::{Keyboard, Setup};
 use crate::sockets;
 use crate::surroundings::PATIENCE;
@@ -239,6 +239,7 @@ pub fn ask(program: PathBuf, notes: &Notes, environment: &Environment) -> Result
         folder: Path::new("/"),
         descriptors: &[notes.as_fd(), writes.as_fd()],
         belongs_to_us: true,
+        rank: Rank::Part,
     })?;
     Ok(Asked {
         program,

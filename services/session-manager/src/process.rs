@@ -3,10 +3,11 @@
 use crate::journal;
 use crate::machine::{Exit, Signal};
 use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::fs::{Mode, OFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, PidfdFlags, WaitOptions, pidfd_open};
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{CStr, OsString};
 use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
@@ -30,6 +31,32 @@ pub struct Program<'a> {
     pub descriptors: &'a [BorrowedFd<'a>],
     /// It makes no sense without the session manager, and gets `SIGTERM` if that dies.
     pub belongs_to_us: bool,
+    pub rank: Rank,
+}
+
+/// Whom the kernel ends first when memory runs out: whatever holds much, and these before others. What a program starts has the same
+/// rank, and can only give itself a worse one. Behind them come tabs of Terminal (`apps/terminal/src/shell.rs`) and what Nix builds
+/// (`nix/modules/nix.nix`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rank {
+    /// A part of the desktop, which ends last.
+    #[default]
+    Part,
+    /// One of Doma's own apps.
+    Own,
+    /// An app that somebody has installed.
+    App,
+}
+
+impl Rank {
+    /// For `oom_score_adj`: so many thousandths of all memory count on top of what a program really holds.
+    fn mark(self) -> Option<&'static [u8]> {
+        match self {
+            Rank::Part => None,
+            Rank::Own => Some(b"200"),
+            Rank::App => Some(b"300"),
+        }
+    }
 }
 
 /// A program that was started.
@@ -65,6 +92,7 @@ pub fn start(program: &Program) -> io::Result<Started> {
         .map(|fd| fd.as_raw_fd())
         .collect();
     let belongs_to_us = program.belongs_to_us;
+    let mark = program.rank.mark();
     let us = rustix::process::getpid();
     let prepare = move || {
         for &fd in &descriptors {
@@ -72,6 +100,9 @@ pub fn start(program: &Program) -> io::Result<Started> {
             // a copy of ours from that moment.
             let fd = unsafe { BorrowedFd::borrow_raw(fd) };
             fcntl_setfd(fd, FdFlags::empty())?;
+        }
+        if let Some(mark) = mark {
+            put(c"/proc/self/oom_score_adj", mark);
         }
         if belongs_to_us {
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::TERM))?;
@@ -97,6 +128,12 @@ pub fn start(program: &Program) -> io::Result<Started> {
             Err(e.into())
         }
     }
+}
+
+/// Writes into a file of the kernel's, if that is possible. Makes nothing but system calls.
+fn put(file: &CStr, text: &[u8]) {
+    let file = rustix::fs::open(file, OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty());
+    let _ = file.and_then(|file| rustix::io::write(&file, text));
 }
 
 /// Takes over a descriptor that whoever started this program has left open. Each number once, and before this program opens
@@ -245,6 +282,7 @@ mod tests {
             folder: Path::new("/"),
             descriptors: &[],
             belongs_to_us: false,
+            rank: Rank::Part,
         })
         .unwrap()
     }
@@ -277,6 +315,7 @@ mod tests {
             folder: Path::new("/"),
             descriptors: &[fd],
             belongs_to_us: false,
+            rank: Rank::Part,
         })
         .unwrap();
         drop(write);
@@ -300,6 +339,7 @@ mod tests {
             folder: Path::new("/"),
             descriptors: &[],
             belongs_to_us: true,
+            rank: Rank::Part,
         })
         .unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::NotFound);

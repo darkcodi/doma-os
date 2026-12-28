@@ -14,7 +14,7 @@ use rustix::fs::inotify;
 use tokio::sync::mpsc;
 use zbus::{Connection, Variant, proxy};
 
-use crate::process::{self, Environment, Program};
+use crate::process::{self, Environment, Program, Rank};
 use crate::surroundings::{PATIENCE, Shared, within};
 
 /// Ten times as much as all apps together, which have the usual 100. So the desktop gets a processor as soon as it wants one, and
@@ -136,6 +136,8 @@ impl Shared {
             ("CollectMode", Variant::from("inactive-or-failed")),
             // Or systemd takes nobody in later.
             ("Delegate", Variant::from(true)),
+            // If memory runs out, one page of a browser or one program of a build ends, and not all of them.
+            ("OOMPolicy", Variant::from("continue")),
         ];
         let started = async {
             let mut done = systemd.receive_job_removed().await?;
@@ -153,7 +155,7 @@ impl Shared {
             return tracing::debug!("{unit} doesn't start: {e}");
         }
         // Those may have started others meanwhile. What starts from now on is in the scope by itself.
-        for _ in 0..3 {
+        for _ in 0..5 {
             let from = from.clone();
             let looking = tokio::task::spawn_blocking(move || process::started_by(pid, &from));
             let left = looking.await.unwrap_or_default();
@@ -162,7 +164,8 @@ impl Shared {
             }
             let attached = systemd.attach_processes_to_unit(unit, "", &left);
             if let Err(e) = within(PATIENCE, attached).await {
-                return tracing::debug!("{left:?} don't get into {unit}: {e}");
+                // If one of them has just ended, systemd takes none. The next look doesn't find that one any more.
+                tracing::debug!("{left:?} don't get into {unit}: {e}");
             }
         }
     }
@@ -226,6 +229,7 @@ pub async fn stay_for_tabs(program: &Path, environment: &Environment) -> Result<
         folder: Path::new("/"),
         descriptors: &[],
         belongs_to_us: false,
+        rank: Rank::Part,
     })?;
     Ok(())
 }

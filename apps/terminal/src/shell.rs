@@ -138,6 +138,11 @@ impl Shell {
                 ] {
                     libc::signal(signal, libc::SIG_DFL);
                 }
+                // When memory runs out, what runs in here ends before other apps, and those before the desktop. Whoever fills it is
+                // usually a build.
+                let mark = c"/proc/self/oom_score_adj";
+                let mark = rustix::fs::open(mark, OFlags::WRONLY | OFlags::CLOEXEC, Mode::empty());
+                let _ = mark.and_then(|mark| rustix::io::write(&mark, b"400"));
                 rustix::process::setsid()?;
                 rustix::process::ioctl_tiocsctty(rustix::stdio::stdin())?;
                 Ok(())
