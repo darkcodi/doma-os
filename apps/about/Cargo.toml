@@ -32,6 +32,8 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+# A test speaks D-Bus with the service without a bus in between.
+zbus = { workspace = true, features = ["p2p"] }
 doma-hardware = { workspace = true, features = ["fake"] }
 # Tests always have the stand-ins.
 doma-about = { path = ".", features = ["fake"] }
