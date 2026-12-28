@@ -5,10 +5,14 @@ use doma_lock::app::{INFO, LockScreen, Msg, Start};
 use doma_lock::behind::Tries;
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::Program;
+use doma_lock::clock::Clock;
 use doma_lock::person::Person;
 use doma_lock::sleep::Sleep;
 use doma_profile::{Scene, ScreenSaver};
-use doma_toolkit::{Harness, Key, KeyPress, Mods, Sender};
+use doma_toolkit::{
+    App, Control, Cx, DrawCx, Event, Harness, Key, KeyPress, Kit, Mods, Sender, View, ViewCx,
+    WindowSpec,
+};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -332,6 +336,9 @@ fn every_display_is_covered() {
     screen.app.activate_window(WINDOW);
     assert!(has(&screen, WINDOW, "lock.password") && !has(&screen, other, "lock.password"));
     assert!(has(&screen, other, "lock.cover"));
+    // The other one has the picture and the time, which is in the dialog here.
+    let behind = |window: &str| format!(r#""id":"lock.behind","role":"image","name":"{window}"#);
+    assert!(has(&screen, other, &behind("14:05")) && has(&screen, WINDOW, &behind("")));
     // The window follows the keyboard, with what was typed.
     screen.app.type_text("amb");
     screen.app.activate_window(other);
@@ -666,4 +673,57 @@ fn the_power_button_asks_and_says_nothing_private() {
     screen.app.pass(Duration::from_secs(3));
     press_the_power_button(&mut screen);
     assert!(!screen.app.has("lock.password"));
+}
+
+/// The small monitor in Display Properties, which draws a scene by itself.
+struct Monitor(Scene, Clock);
+
+#[derive(Debug, PartialEq)]
+struct Glass(Scene, Clock);
+
+impl Control for Glass {
+    fn draw(&self, cx: &mut DrawCx) {
+        doma_lock::scene::draw(cx, self.0, &self.1);
+    }
+}
+
+impl App for Monitor {
+    type Msg = ();
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        vec![WindowSpec::new("monitor", "Monitor", 200.0, 112.0)]
+    }
+
+    fn view(&self, _: &str, _: &ViewCx) -> View {
+        View::of("monitor.glass", Kit::Image, Glass(self.0, self.1.clone())).pinned(0, 0, 0, 0)
+    }
+
+    fn event(&mut self, _: Event, _: &mut Cx<()>) {}
+}
+
+#[test]
+fn a_small_monitor_shows_every_scene() {
+    let clock = Clock::at(&"2026-12-27T22:10:00+01:00[Europe/Berlin]".parse().unwrap());
+    let mut seen = Vec::new();
+    for shows in Scene::ALL {
+        let clock = clock.clone();
+        let mut app = Harness::new(INFO, move |_, _| Monitor(shows, clock.clone()));
+        app.set_scale(1.5);
+        app.resize("monitor", 200.0, 112.0);
+        let picture = app.picture_of("monitor");
+        assert_eq!((picture.width, picture.height), (300, 168));
+        let is_plain = picture
+            .pixels
+            .iter()
+            .all(|pixel| *pixel == picture.pixels[0]);
+        let is_drawn = doma_lock::scene::is_drawn(shows);
+        assert_eq!(is_plain, !is_drawn, "{shows:?}");
+        if is_drawn {
+            assert!(!seen.contains(&picture), "{shows:?} looks like another one");
+            seen.push(picture);
+        }
+        // Drawn again without a difference.
+        assert_eq!(app.repaint("monitor").1, 0);
+    }
+    assert_eq!(seen.len(), 3);
 }

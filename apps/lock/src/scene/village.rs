@@ -305,21 +305,29 @@ impl Map<'_> {
                     let h = 1.7 * f64::from(level);
                     let front = self.sun.on(earth, FRONT);
                     let side = self.sun.on(earth, SIDE);
-                    self.s.poly(
-                        &[c[0], c[1], self.p(u + TILE, v, z - h), self.p(u, v, z - h)],
-                        &front.css(),
-                        1.0,
-                    );
-                    self.s.poly(
-                        &[
-                            c[1],
-                            c[2],
-                            self.p(u + TILE, v + TILE, z - h),
-                            self.p(u + TILE, v, z - h),
-                        ],
-                        &side.css(),
-                        1.0,
-                    );
+                    // Most tiles have one before them that is as high, and then nobody sees their earth.
+                    let is_open = |side: f64| {
+                        Self::level(x + side * TILE * 0.9 * K, y + TILE * 0.45 * K) < level
+                    };
+                    if is_open(-1.0) {
+                        self.s.poly(
+                            &[c[0], c[1], self.p(u + TILE, v, z - h), self.p(u, v, z - h)],
+                            &front.css(),
+                            1.0,
+                        );
+                    }
+                    if is_open(1.0) {
+                        self.s.poly(
+                            &[
+                                c[1],
+                                c[2],
+                                self.p(u + TILE, v + TILE, z - h),
+                                self.p(u + TILE, v, z - h),
+                            ],
+                            &side.css(),
+                            1.0,
+                        );
+                    }
                 }
                 self.s.poly(&shape, &color.css(), 1.0);
                 if level == 0
