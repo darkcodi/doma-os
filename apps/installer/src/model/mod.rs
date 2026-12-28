@@ -72,6 +72,8 @@ pub enum Ask {
 pub enum News {
     /// The live desktop didn't take other keyboard layouts.
     NotTyped,
+    Zones(std::sync::Arc<doma_toolkit::zones::Zones>),
+    Minute,
     Report(Ticket, Report),
     Answer(Ticket, Box<Answer>),
     /// Whoever worked on this is gone, without an answer.
@@ -108,6 +110,8 @@ pub enum Act {
     Source(Source),
     /// For passwords here, and for the new computer.
     Layout(doma_layouts::Layout),
+    TimeZone(String),
+    FindZone(String),
     ShowNetworks,
     /// By its ID.
     PickNetwork(String),
@@ -305,6 +309,10 @@ pub struct Model {
 
     /// The keyboard layout that the owner has chosen.
     layout: Option<doma_layouts::Layout>,
+    pub time_zone: Option<String>,
+    pub zones: Option<std::sync::Arc<doma_toolkit::zones::Zones>>,
+    pub zone_query: String,
+    pub zone_rows: Vec<usize>,
     /// What the live desktop was told last.
     typed_with: Option<String>,
 
@@ -451,6 +459,15 @@ impl Model {
                 }
             }
             Act::Layout(layout) => self.choose_layout(layout, out),
+            Act::TimeZone(zone)
+                if self.page == Page::TimeZone && jiff::tz::TimeZone::get(&zone).is_ok() =>
+            {
+                self.time_zone = Some(zone)
+            }
+            Act::FindZone(query) if self.page == Page::TimeZone => {
+                self.time_zone = None;
+                self.find_zones(query);
+            }
             Act::ShowNetworks if self.needs_network() => self.turn_to(Page::Network),
             Act::PickNetwork(id) if self.wifi_network(&id).is_some() => {
                 if self.picked_network.as_ref() != Some(&id) {
@@ -482,6 +499,9 @@ impl Model {
 
             Act::PickComputer(name) => {
                 if self.computer(&name).is_some() {
+                    if self.known.as_ref() != Some(&name) {
+                        self.time_zone = None;
+                    }
                     self.known = Some(name);
                 }
             }
@@ -649,6 +669,11 @@ impl Model {
             News::Lost(ticket) => self.hear_lost(ticket),
             News::Network(network) => self.hear_network(*network),
             News::NotTyped => self.typing_failed(),
+            News::Minute => {}
+            News::Zones(zones) => {
+                self.zone_rows = zones.find(&self.zone_query);
+                self.zones = Some(zones);
+            }
         }
         if self.work.is_none() && self.installed.is_none() && !self.closed {
             self.keep_up(&mut out);
@@ -965,6 +990,9 @@ impl Model {
         };
         let ticket = self.ask(out, ask);
         self.offer = Load::Waiting(ticket, Progress::default());
+        if self.version.as_ref() != Some(&id) {
+            self.time_zone = None;
+        }
         self.version = Some(id);
     }
 
@@ -1036,6 +1064,7 @@ impl Model {
 
     /// Another desktop was chosen: nothing that followed from the old one counts any more.
     fn other_desktop(&mut self) {
+        self.time_zone = None;
         self.known = None;
         self.without.clear();
         self.suggest_names();
@@ -1071,7 +1100,7 @@ impl Model {
     /// Starts and stops what follows from the state: the check of the drive runs while the owner fills in the rest.
     fn keep_up(&mut self, out: &mut Vec<Do>) {
         self.follow_the_keyboard(out);
-        if self.page > Page::Computer && self.came_from.is_none() {
+        if self.page > Page::TimeZone && self.came_from.is_none() {
             let wanted = self.wanted();
             if wanted != self.wanted {
                 self.drop_load(out, |m| &mut m.verified);

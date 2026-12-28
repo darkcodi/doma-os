@@ -1,7 +1,6 @@
 //! Date and time: a calendar and a round clock, and the time zones below them.
 
 mod calendar;
-mod dial;
 mod properties;
 
 use super::parts;
@@ -10,7 +9,7 @@ use crate::page::Cx;
 use crate::pages::time::{AUTOMATIC, CLOCK, DateAndTime, FIND, Msg, ZONE, zones};
 use doma_toolkit::{
     Align, Control, Event, Input, InputCx, Key, Kit, List, Part, Value, View, ViewCx, What,
-    check_box, column, heading, label, row, search_field, spacer, text, text_field,
+    check_box, column, dial, heading, label, row, search_field, spacer, text, text_field,
 };
 
 pub use calendar::id as day_id;

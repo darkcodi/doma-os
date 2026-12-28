@@ -64,10 +64,18 @@ fn fill(app: &mut App, id: &str, text: &str) {
     app.type_text(text);
 }
 
-/// Goes on, and past the page with the keyboard, which has a test of its own.
+/// Goes past the keyboard and time zone pages, which have tests of their own.
 fn next(app: &mut App) {
     app.click(ids::NEXT);
     if app.has(ids::KEYBOARD_LIST) {
+        app.click(ids::NEXT);
+    }
+    if app.has(ids::ZONE_FIND) {
+        app.wait();
+        if app.node(ids::NEXT).disabled {
+            fill(app, ids::ZONE_FIND, "UTC");
+            app.click("installer.zone.list.UTC");
+        }
         app.click(ids::NEXT);
     }
 }
@@ -172,6 +180,9 @@ fn a_whole_installation_by_keyboard() {
     app.type_text("german");
     app.press("Return");
     app.press("Return"); // the name is filled in already
+    app.type_text("Berlin");
+    app.press("Down");
+    app.press("Return");
     app.type_text("Ana");
     app.press("Tab");
     app.press("Tab");
@@ -246,7 +257,7 @@ fn the_keyboard_is_chosen_before_the_first_password() {
     // Greek was only looked for, and what is typed there is typed as before.
     assert_eq!(*typed.lock().unwrap(), ["de", "at"]);
     let mut app = app;
-    app.click(ids::NEXT);
+    next(&mut app);
     fill(&mut app, ids::ACCOUNT_FULL_NAME, "Ana Lindqvist");
     passwords(&mut app);
     app.click(ids::NEXT);
@@ -556,6 +567,8 @@ fn a_restarted_window_goes_on() {
         Some("Ana")
     );
     app.click(ids::BACK);
+    assert_eq!(app.node(ids::ZONE_PLACE).name, "UTC");
+    app.click(ids::BACK);
     assert_eq!(
         app.node(ids::COMPUTER_NAME).value.as_deref(),
         Some("studio")
@@ -665,7 +678,7 @@ fn apps_are_unticked_with_the_keyboard() {
     assert!(app.node(ids::BACK).focused);
     app.press("Shift+Tab");
     app.press("Return");
-    assert!(app.has(ids::ACCOUNT_PASSWORD));
+    assert!(app.has(ids::ZONE_FIND));
 }
 
 #[test]
@@ -741,4 +754,53 @@ fn the_networks_hold_still_under_the_pointer() {
     assert_eq!(now, before);
     app.hover(ids::NEXT);
     assert_ne!(names(&app).last().map(String::as_str), Some("Phone"));
+}
+
+#[test]
+fn time_zone_is_required_and_survives_back() {
+    let (mut app, _) = open(quick("offline"));
+    app.wait();
+    next(&mut app);
+    app.click(ids::NEXT);
+    assert!(app.node(ids::ZONE_FIND).focused);
+    assert!(app.node(ids::NEXT).disabled);
+    app.press("Return");
+    assert!(app.has(ids::ZONE_FIND));
+    app.type_text("Berlin");
+    assert!(app.node(ids::NEXT).disabled);
+    app.press("Down");
+    assert!(app.node(ids::ZONE_PLACE).name.starts_with("Berlin"));
+    look(&mut app, "time-search");
+    app.press("Return");
+    assert!(app.has(ids::ACCOUNT_FULL_NAME));
+    app.click(ids::BACK);
+    assert!(app.node(ids::ZONE_PLACE).name.starts_with("Berlin"));
+    fill(&mut app, ids::ZONE_FIND, "UTC");
+    app.click("installer.zone.list.UTC");
+    assert_eq!(app.node(ids::ZONE_PLACE).name, "UTC");
+    app.click(ids::NEXT);
+    assert!(app.has(ids::ACCOUNT_FULL_NAME));
+}
+
+#[test]
+fn time_zone_comes_from_the_computer_being_restored() {
+    let (mut app, _) = open(quick("repository"));
+    to_the_versions(&mut app);
+    next(&mut app);
+    app.click(&ids::computer("thinkpad"));
+    app.click(ids::NEXT);
+    assert!(app.node(ids::ZONE_PLACE).name.starts_with("Tokyo"));
+    assert!(!app.node(ids::NEXT).disabled);
+    app.click(ids::NEXT);
+    assert!(app.has(ids::ACCOUNT_PASSWORD));
+    app.click(ids::BACK);
+    app.click(ids::BACK);
+    app.click(&ids::computer("desktop"));
+    app.click(ids::NEXT);
+    assert!(app.node(ids::ZONE_PLACE).name.starts_with("Berlin"));
+    fill(&mut app, ids::ZONE_FIND, "London");
+    app.click("installer.zone.list.Europe/London");
+    app.click(ids::NEXT);
+    app.click(ids::BACK);
+    assert!(app.node(ids::ZONE_PLACE).name.starts_with("London"));
 }

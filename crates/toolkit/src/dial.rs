@@ -1,6 +1,6 @@
 //! A round clock with two hands, pixel by pixel as the pie of Storage, so that it is as sharp as everything around it.
 
-use doma_toolkit::{Color, Control, DrawCx, Kit, Paint, Rect, View};
+use crate::{Color, Control, DrawCx, Kit, Paint, Rect, View};
 use jiff::civil::Time;
 use std::f64::consts::TAU;
 

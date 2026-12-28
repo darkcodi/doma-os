@@ -61,6 +61,7 @@ fn reports_come_through_and_a_job_can_be_stopped() {
     let stop = job.clone();
     let wanted = Wanted {
         keyboard: None,
+        time_zone: "UTC".into(),
         desktop: Desktop::Drive,
         which: Which::Known {
             name: "desktop".into(),

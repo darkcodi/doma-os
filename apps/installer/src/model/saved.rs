@@ -12,6 +12,7 @@ pub struct Saved {
     pub source: Source,
     /// The keyboard layout that was chosen, as a profile writes it.
     pub layout: Option<String>,
+    pub time_zone: Option<String>,
     pub address: String,
     pub version: Option<String>,
     pub known: Option<String>,
@@ -41,6 +42,7 @@ impl Saved {
             page: field(value, "page"),
             source: field(value, "source"),
             layout: field(value, "layout"),
+            time_zone: field(value, "time-zone"),
             address: field(value, "address"),
             version: field(value, "version"),
             known: field(value, "known"),
@@ -70,6 +72,7 @@ impl Model {
             page: self.came_from.unwrap_or(self.page),
             source: self.source,
             layout: self.layout.as_ref().map(ToString::to_string),
+            time_zone: self.time_zone.clone(),
             address: self.address.clone(),
             version: self.version.clone(),
             known: self.known.clone(),
@@ -88,6 +91,9 @@ impl Model {
     /// needs none of it.
     pub(super) fn restore(&mut self, saved: Saved) {
         self.source = saved.source;
+        self.time_zone = saved
+            .time_zone
+            .filter(|zone| jiff::tz::TimeZone::get(zone).is_ok());
         let layout = saved.layout.as_deref().map(doma_layouts::Layout::read_all);
         self.layout = layout.and_then(|all| all.into_iter().next());
         self.address = saved.address;
@@ -112,6 +118,7 @@ impl Model {
         self.erased = saved.erased;
         // Passwords have to be typed again, and lists have to be read again.
         self.page = saved.page.min(match self.source {
+            Source::Drive if self.time_zone.is_none() => Page::TimeZone,
             Source::Drive => Page::Account,
             Source::Repository => Page::Repository,
         });

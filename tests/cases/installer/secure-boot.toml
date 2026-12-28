@@ -57,6 +57,25 @@ timeout-ms = 20000
 do = "click"
 target = { id = "installer.next" }
 
+# No time zone is chosen on a fresh installation.
+[[step]]
+do = "type"
+text = "Berlin"
+target = { id = "installer.zone.find" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.zone.list.Europe/Berlin" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.zone.list.Europe/Berlin" }
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
 [[step]]
 do = "type"
 text = "Ana Lindqvist"

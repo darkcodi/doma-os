@@ -2,6 +2,7 @@
 
 mod pages;
 mod parts;
+mod time;
 
 use crate::engine::{Engine, Secret, Trouble, TroubleKind};
 use crate::ids;
@@ -44,6 +45,7 @@ pub struct Installer {
     /// The pointer is over the list of networks.
     over_networks: bool,
     tables: Tables,
+    minute_pending: bool,
     closed: bool,
 }
 
@@ -74,6 +76,8 @@ impl Installer {
         let runner = Runner::new(engine, move |news| sender.send(news));
         let (going_on, why) = (runner.going_on(), "Doma is being installed.");
         cx.listen(move |_| awake::while_going_on(going_on, "Doma Installer", why));
+        let now = cx.now().timestamp();
+        cx.work(move || News::Zones(Arc::new(zones::Zones::load(Vec::new(), now))));
         let (model, work) = Model::start(start.saved.as_ref());
         let mut installer = Installer {
             model,
@@ -86,6 +90,7 @@ impl Installer {
             app: Selection::none(),
             over_networks: false,
             tables: Tables::default(),
+            minute_pending: false,
             closed: false,
         };
         // Not where it was the last time. That may have been Cancel, and `Return` would close the window again.
@@ -106,6 +111,7 @@ impl Installer {
         let work = self.model.act(act);
         self.hand_out(work, cx);
         let row = self.follow_the_page();
+        self.follow_zone(cx);
         if self.model.page() != page {
             if let Some(row) = row {
                 cx.reveal(MAIN, ids::KEYBOARD_LIST, row);
@@ -208,6 +214,9 @@ impl App for Installer {
             self.tables.set(&event.id, columns);
             return;
         }
+        if self.in_zones(&event, cx) {
+            return;
+        }
         if self.in_the_apps(&event, cx) {
             return;
         }
@@ -233,8 +242,15 @@ impl App for Installer {
 
     fn message(&mut self, news: News, cx: &mut Cx<News>) {
         self.runner.heard(&news);
+        let loaded = matches!(news, News::Zones(_));
+        if matches!(news, News::Minute) {
+            self.minute_pending = false;
+        }
         let before = pages::refused(&self.model);
         let work = self.model.hear(news);
+        if loaded || !self.minute_pending {
+            self.follow_zone(cx);
+        }
         self.hand_out(work, cx);
         self.follow_the_page();
         // To type it again, wherever the button that tried it was.
@@ -262,6 +278,11 @@ impl App for Installer {
                 .iter()
                 .position(|network| network.name == name || network.id == name),
             ids::KEYBOARD_LIST => self.keyboard.as_ref()?.row_named(name),
+            ids::ZONE_LIST => (0..self.model.zone_rows.len()).position(|at| {
+                self.model
+                    .zone_at(at)
+                    .is_some_and(|zone| zone.key == name || zone.city == name)
+            }),
             ids::DISK_LIST => self
                 .model
                 .disks

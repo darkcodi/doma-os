@@ -118,6 +118,11 @@ timeout-ms = 20000
 do = "click"
 target = { id = "installer.next" }
 
+# Keep the time zone of this computer from the repository.
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
 [[step]]
 do = "type"
 text = "ship ahoy"

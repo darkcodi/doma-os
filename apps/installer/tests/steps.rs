@@ -369,6 +369,7 @@ fn this_computer_takes_the_place_of_one_in_the_profile() {
         bench.open.last().unwrap().1,
         Ask::Verify(Wanted {
             keyboard: None,
+            time_zone: "Europe/Berlin".into(),
             desktop: Desktop::Drive,
             which: Which::Known {
                 name: "desktop".into()
@@ -1039,4 +1040,25 @@ mod keyboard {
         bench.act(Act::Layout(layout("fr")));
         assert_eq!(bench.typed_with.last().unwrap(), "fr,us");
     }
+}
+
+#[test]
+fn the_time_zone_in_the_order_is_the_one_that_was_checked() {
+    let mut bench = Bench::new();
+    bench.up_to_confirm().act(Act::Go(Page::TimeZone));
+    assert_eq!(bench.model.page(), Page::TimeZone);
+    bench.act(Act::TimeZone("Asia/Tokyo".into())).act(Act::Next);
+    assert!(
+        bench
+            .open
+            .iter()
+            .any(|(_, ask)| matches!(ask, Ask::Verify(wanted) if wanted.time_zone == "Asia/Tokyo"))
+    );
+    bench
+        .settle()
+        .act(Act::Go(Page::Confirm))
+        .type_passphrase()
+        .act(Act::Install)
+        .act(Act::Yes);
+    assert_eq!(bench.orders[0].wanted.time_zone, "Asia/Tokyo");
 }

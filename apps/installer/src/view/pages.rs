@@ -18,6 +18,7 @@ pub fn first_field(model: &Model) -> &'static str {
         Page::Desktop if model.source == Source::Drive => ids::SOURCE_DRIVE,
         Page::Desktop => ids::SOURCE_REPOSITORY,
         Page::Keyboard => ids::KEYBOARD_WORDS,
+        Page::TimeZone => ids::ZONE_FIND,
         Page::Repository => ids::REPOSITORY_ADDRESS,
         Page::Computer if model.known.is_none() => ids::COMPUTER_NAME,
         Page::Account if model.account_is_known() => ids::ACCOUNT_PASSWORD,
@@ -71,6 +72,7 @@ pub fn wizard_page(
             return wizard_cover(page(parts), foot);
         }
         Page::Keyboard => keyboard(model, layouts, cx),
+        Page::TimeZone => super::time::page(model, cx),
         Page::Network => network(model, tables, cx),
         Page::Repository => repository(model, tables, cx),
         Page::Computer => computer(model, app, cx),

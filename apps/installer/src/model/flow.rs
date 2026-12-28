@@ -16,6 +16,7 @@ pub enum Page {
     Repository,
     /// A new one or one from the profile, its name and its apps.
     Computer,
+    TimeZone,
     /// Who signs in.
     Account,
     /// 1. Check that the hardware is supported.
@@ -107,7 +108,7 @@ impl Model {
         let mut pages = vec![Desktop, Keyboard];
         pages.extend(self.needs_network().then_some(Network));
         pages.extend((self.source == Source::Repository).then_some(Repository));
-        pages.extend([Computer, Account, Hardware, Drive, Disk, Confirm]);
+        pages.extend([Computer, TimeZone, Account, Hardware, Drive, Disk, Confirm]);
         pages
     }
 
@@ -147,6 +148,34 @@ impl Model {
     /// Whether this app goes onto the computer.
     pub fn has_app(&self, name: &str) -> bool {
         self.known.is_some() || !self.without.contains(name)
+    }
+
+    pub(super) fn find_zones(&mut self, query: String) {
+        if let Some(zones) = &self.zones {
+            self.zone_rows = zones.find(&query);
+        }
+        self.zone_query = query;
+    }
+
+    pub fn zone_at(&self, row: usize) -> Option<&doma_toolkit::zones::Zone> {
+        self.zones.as_ref()?.at(*self.zone_rows.get(row)?)
+    }
+
+    pub fn zone_row(&self) -> Option<usize> {
+        let zones = self.zones.as_ref()?;
+        let zone = zones.get(self.time_zone.as_deref()?)?;
+        self.zone_rows
+            .iter()
+            .position(|&at| zones.at(at) == Some(zone))
+    }
+
+    pub fn saved_zone(&self) -> Option<&str> {
+        let offer = self.offer()?;
+        if !offer.own {
+            return None;
+        }
+        let computer = self.known.as_deref().and_then(|name| self.computer(name));
+        Some(computer.map_or(&offer.time_zone, |computer| &computer.time_zone))
     }
 
     pub fn computer_name(&self) -> &str {
@@ -293,10 +322,12 @@ impl Model {
                 without: self.without.iter().cloned().collect(),
             },
         };
+        let time_zone = self.time_zone.clone()?;
         self.computer_name_problem().is_none().then(|| Wanted {
             desktop,
             which,
             keyboard: self.wanted_layouts(),
+            time_zone,
         })
     }
 
@@ -324,6 +355,8 @@ impl Model {
                 _ => "Reading your repository…".into(),
             },
             Page::Computer => return self.computer_name_problem(),
+            Page::TimeZone if self.time_zone.is_some() => return None,
+            Page::TimeZone => "Choose a time zone.".into(),
             Page::Account => {
                 return self
                     .login_problem()
@@ -425,6 +458,15 @@ impl Model {
 
     pub(super) fn turn_to(&mut self, page: Page) {
         self.page = page;
+        if page == Page::TimeZone {
+            self.find_zones(String::new());
+            if self.time_zone.is_none() {
+                self.time_zone = self
+                    .saved_zone()
+                    .filter(|key| jiff::tz::TimeZone::get(key).is_ok())
+                    .map(str::to_owned);
+            }
+        }
         self.came_from = None;
         self.notice = None;
     }
@@ -454,6 +496,7 @@ impl Model {
         for (key, number, title, page) in before {
             let here = match self.page {
                 Page::Keyboard | Page::Network | Page::Repository => Page::Desktop,
+                Page::TimeZone => Page::Computer,
                 page => page,
             };
             lines.push(Outline {

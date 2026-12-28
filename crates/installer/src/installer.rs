@@ -57,6 +57,8 @@ pub struct Wanted {
     pub which: Which,
     /// The keyboard layouts, as a profile writes them, if the owner has chosen others than the desktop has.
     pub keyboard: Option<String>,
+    /// The time zone the owner chose or confirmed, including UTC.
+    pub time_zone: String,
 }
 
 /// The drive that the installer was started from.

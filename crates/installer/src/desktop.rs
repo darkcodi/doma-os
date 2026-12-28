@@ -31,6 +31,8 @@ pub struct Offer {
     pub full_name: Option<String>,
     /// The keyboard layouts as the profile writes them, such as `us,de`.
     pub layouts: String,
+    /// The zone in the profile, before the owner chooses another.
+    pub time_zone: String,
     /// There are passwords and encrypted files in the repository, which the recovery key opens.
     pub locked_secrets: bool,
 }
@@ -49,6 +51,8 @@ pub struct Known {
     pub apps: Vec<App>,
     /// It can have keyboard layouts of its own.
     pub layouts: String,
+    /// The zone in the profile, before the owner chooses another.
+    pub time_zone: String,
     /// When it last made a version, in the form of RFC 3339.
     pub changed: Option<String>,
 }
@@ -118,6 +122,7 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
         computers.push(Known {
             apps: apps(&setup.software.apps),
             layouts: setup.system.keyboard.clone(),
+            time_zone: setup.system.time_zone.clone(),
             changed: changed(&name),
             name,
         });
@@ -132,6 +137,7 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
         login: account.map(|account| account.name.clone()),
         full_name: account.and_then(|account| account.full_name.clone()),
         layouts: common.system.keyboard.clone(),
+        time_zone: common.system.time_zone.clone(),
         locked_secrets: own && folder.join("secrets/keys.toml").is_file(),
     })
 }
@@ -154,7 +160,7 @@ pub(crate) struct Prepared {
 
 /// Puts the profile together: a copy of `base` with this computer in it. `base` itself stays as it is.
 ///
-/// Other keyboard layouts than the profile has count for this computer alone, unless it is the only one in the profile.
+/// A different keyboard or time zone counts for this computer alone, unless it is the only one in the profile.
 pub(crate) fn prepare(
     places: &Places,
     base: &Path,
@@ -220,16 +226,26 @@ pub(crate) fn prepare(
             })?;
         }
     }
-    if let Some(layouts) = keyboard
-        && profile.setup(Some(name))?.system.keyboard != *layouts
-    {
+    let system = profile.setup(Some(name))?.system;
+    for (key, previous, value) in [
+        ("system.keyboard", system.keyboard, keyboard.as_ref()),
+        (
+            "system.time-zone",
+            system.time_zone,
+            Some(&wanted.time_zone),
+        ),
+    ] {
+        let Some(value) = value.filter(|value| **value != previous) else {
+            continue;
+        };
         let alone = there.iter().all(|there| there == name);
         profile.apply(&Change::Set {
-            key: "system.keyboard".into(),
-            value: layouts.as_str().into(),
-            computers: match alone {
-                true => Computers::All,
-                false => Computers::Only(vec![name.to_owned()]),
+            key: key.into(),
+            value: value.as_str().into(),
+            computers: if alone {
+                Computers::All
+            } else {
+                Computers::Only(vec![name.to_owned()])
             },
         })?;
     }
@@ -267,6 +283,12 @@ pub(crate) fn prepare(
     job.check()?;
 
     let snapshot = snapshot(places, &folder, name)?;
+    if snapshot.setup.system.time_zone != wanted.time_zone {
+        return Err(Error::refused(
+            "The profile has a different time zone.",
+            "Check the time zone in your profile.",
+        ));
+    }
     let login = snapshot
         .setup
         .account

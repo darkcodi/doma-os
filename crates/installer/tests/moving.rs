@@ -385,6 +385,7 @@ fn from_the_owners_repository() {
 
     let wanted = Wanted {
         keyboard: None,
+        time_zone: "Asia/Tokyo".into(),
         desktop: Desktop::Repository {
             address: address.clone(),
             version: versions[0].id.clone(),
@@ -415,6 +416,19 @@ fn from_the_owners_repository() {
         ["desktop", "thinkpad"]
     );
     let profile = doma_profile::Profile::load(&new.kept(".config/doma"), None).unwrap();
+    assert_eq!(
+        profile.setup(Some("thinkpad")).unwrap().system.time_zone,
+        "Asia/Tokyo"
+    );
+    assert_eq!(
+        profile.setup(Some("desktop")).unwrap().system.time_zone,
+        newest
+            .computers
+            .iter()
+            .find(|c| c.name == "desktop")
+            .unwrap()
+            .time_zone
+    );
     let apps = |computer| profile.setup(Some(computer)).unwrap().software.apps;
     assert_eq!(apps("thinkpad"), ["firefox", "inkscape"]);
     assert_eq!(apps("desktop"), ["blender", "firefox", "inkscape"]);
@@ -457,6 +471,7 @@ fn an_earlier_version_of_the_repository() {
     assert_eq!(earlier.apps.len(), 1);
     let wanted = Wanted {
         keyboard: None,
+        time_zone: "UTC".into(),
         desktop: Desktop::Repository {
             address,
             version: versions[1].id.clone(),
@@ -519,6 +534,7 @@ fn from_repository(new: &New, address: &str, which: Which) -> Wanted {
     let versions = new.installer.versions(address, &Job::quiet()).unwrap();
     Wanted {
         keyboard: None,
+        time_zone: "UTC".into(),
         desktop: Desktop::Repository {
             address: address.into(),
             version: versions[0].id.clone(),
@@ -627,6 +643,7 @@ fn room_for_a_system_from_the_repository() {
         installer.verify(
             &Wanted {
                 keyboard: None,
+                time_zone: "UTC".into(),
                 desktop,
                 which,
             },

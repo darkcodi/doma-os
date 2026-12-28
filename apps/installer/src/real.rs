@@ -97,6 +97,7 @@ fn offer(offer: real::Offer) -> Offer {
         name: computer.name,
         apps: apps(computer.apps),
         layouts: computer.layouts,
+        time_zone: computer.time_zone,
         detail: computer
             .changed
             .map(|time| format!("Last change {}", in_a_sentence(&moment(&time))))
@@ -110,6 +111,7 @@ fn offer(offer: real::Offer) -> Offer {
         login: offer.login,
         full_name: offer.full_name,
         layouts: offer.layouts,
+        time_zone: offer.time_zone,
         locked_secrets: offer.locked_secrets,
         apps: apps(offer.apps),
     }
@@ -139,6 +141,7 @@ fn wanted(wanted: &Wanted) -> real::Wanted {
             Which::Known { name } => real::Which::Known { name: name.clone() },
         },
         keyboard: wanted.keyboard.clone(),
+        time_zone: wanted.time_zone.clone(),
     }
 }
 

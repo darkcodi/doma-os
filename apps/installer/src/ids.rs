@@ -44,6 +44,10 @@ pub const COMPUTER_NAME_PROBLEM: &str = "installer.computer.name-problem";
 pub const COMPUTER_PLACE: &str = "installer.computer.place";
 pub const COMPUTER_APPS: &str = "installer.computer.apps";
 
+pub const ZONE_FIND: &str = "installer.zone.find";
+pub const ZONE_LIST: &str = "installer.zone.list";
+pub const ZONE_PLACE: &str = "installer.zone.place";
+
 pub const ACCOUNT_FULL_NAME: &str = "installer.account.full-name";
 pub const ACCOUNT_LOGIN: &str = "installer.account.login";
 pub const ACCOUNT_LOGIN_PROBLEM: &str = "installer.account.login-problem";

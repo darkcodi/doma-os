@@ -215,6 +215,8 @@ pub struct Offer {
     pub full_name: Option<String>,
     /// The keyboard layouts as the profile writes them, such as `us,de`.
     pub layouts: String,
+    /// The zone in the profile, before the owner chooses another.
+    pub time_zone: String,
     /// Passwords and encrypted files in the repository, which the recovery key opens.
     pub locked_secrets: bool,
 }
@@ -233,6 +235,8 @@ pub struct Computer {
     pub apps: Vec<App>,
     /// It can have keyboard layouts of its own.
     pub layouts: String,
+    /// The zone in the profile, before the owner chooses another.
+    pub time_zone: String,
     /// Such as `Last change 12 December`. May be empty.
     pub detail: String,
 }
@@ -313,6 +317,8 @@ pub struct Wanted {
     pub which: Which,
     /// The keyboard layouts, if the owner has chosen others than the desktop has.
     pub keyboard: Option<String>,
+    /// The time zone the owner chose or confirmed, including UTC.
+    pub time_zone: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

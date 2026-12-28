@@ -184,6 +184,7 @@ impl Try {
             installer,
             wanted: Wanted {
                 keyboard: None,
+                time_zone: "UTC".into(),
                 desktop: Desktop::Drive,
                 which,
             },

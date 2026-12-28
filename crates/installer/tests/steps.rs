@@ -28,6 +28,7 @@ fn quiet() -> Job {
 fn new(name: &str) -> Wanted {
     Wanted {
         keyboard: None,
+        time_zone: "UTC".into(),
         desktop: Desktop::Drive,
         which: Which::New {
             name: name.into(),
@@ -124,6 +125,7 @@ fn the_desktop_on_the_drive_offline() {
 
     let wanted = Wanted {
         keyboard: Some("de(nodeadkeys)".into()),
+        time_zone: "Europe/Berlin".into(),
         ..new("thinkpad")
     };
     let confirmed = it.up_to_confirm(wanted);
@@ -190,6 +192,7 @@ fn the_desktop_on_the_drive_offline() {
     );
     // With the keys that the owner has chosen, for the passphrase, too.
     assert_eq!(setup["system"]["keyboard"], "de(nodeadkeys)");
+    assert_eq!(setup["system"]["time-zone"], "Europe/Berlin");
     assert!(
         calls.contains("--system /nix/store/00000000000000000000000000000000-nixos-system-doma")
     );
@@ -215,6 +218,7 @@ fn the_desktop_on_the_drive_offline() {
     let toml = read(home.join(".config/doma/doma.toml"));
     assert!(toml.contains("name = \"ana\"") && toml.contains("blender"));
     assert!(toml.contains("keyboard = \"de(nodeadkeys)\""), "{toml}");
+    assert!(toml.contains("time-zone = \"Europe/Berlin\""), "{toml}");
     let own = read(home.join(".config/doma/hosts/thinkpad/hardware.toml"));
     assert!(
         own.contains(id) && own.contains("graphics = [\"i915\"]"),
@@ -648,6 +652,7 @@ fn a_new_computer_leaves_out_what_was_unticked() {
     };
     let wanted = Wanted {
         keyboard: None,
+        time_zone: "UTC".into(),
         desktop: Desktop::Drive,
         which,
     };
@@ -676,4 +681,15 @@ fn names_cant_become_paths() {
         );
         assert!(it.untouched());
     }
+}
+
+#[test]
+fn a_change_of_time_zone_needs_a_new_check() {
+    let it = Try::offline();
+    it.installer.check_hardware(&quiet()).unwrap();
+    let mut wanted = new("thinkpad");
+    it.installer.verify(&wanted, &quiet()).unwrap();
+    wanted.time_zone = "Europe/Berlin".into();
+    assert!(it.installer.confirm(it.order(wanted)).is_err());
+    assert!(it.untouched());
 }

@@ -67,9 +67,18 @@ impl Bench {
         let goes_on = matches!(act, Act::Next | Act::Back).then(|| act.clone());
         let work = self.model.act(act);
         self.take(work);
-        if let Some(again) = goes_on.filter(|_| !self.sees_keyboard)
+        if let Some(again) = goes_on.clone().filter(|_| !self.sees_keyboard)
             && self.model.page() == Page::Keyboard
         {
+            let work = self.model.act(again);
+            self.take(work);
+        }
+        if let Some(again) = goes_on
+            && self.model.page() == Page::TimeZone
+        {
+            if self.model.time_zone.is_none() {
+                self.act(Act::TimeZone("UTC".into()));
+            }
             let work = self.model.act(again);
             self.take(work);
         }

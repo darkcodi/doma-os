@@ -161,6 +161,7 @@ mod cells;
 mod collections;
 mod control;
 mod controls;
+pub mod dial;
 mod draw;
 mod event;
 mod fallback;
@@ -185,6 +186,7 @@ mod text;
 mod text_input;
 mod trail;
 mod view;
+pub mod zones;
 
 pub use accesskit::Role as Kit;
 pub use app::*;

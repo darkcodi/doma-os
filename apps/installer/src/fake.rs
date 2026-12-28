@@ -397,6 +397,7 @@ pub fn someone_elses() -> Offer {
         build: "1.0".into(),
         apps,
         layouts: "us".into(),
+        time_zone: "UTC".into(),
         ..Offer::default()
     }
 }
@@ -414,18 +415,21 @@ pub fn own() -> Offer {
                 name: "desktop".into(),
                 apps: with(Some(app("blender", "Blender"))),
                 layouts: "us".into(),
+                time_zone: "Europe/Berlin".into(),
                 detail: "Last change today 09:12".into(),
             },
             Computer {
                 name: "thinkpad".into(),
                 apps: with(None),
                 layouts: "us".into(),
+                time_zone: "Asia/Tokyo".into(),
                 detail: "Last change Monday 08:05".into(),
             },
         ],
         login: Some("ana".into()),
         full_name: Some("Ana".into()),
         layouts: "us".into(),
+        time_zone: "Europe/London".into(),
         locked_secrets: true,
     }
 }

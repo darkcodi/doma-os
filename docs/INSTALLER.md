@@ -141,6 +141,15 @@ The profile stays editable, so later updates work as they do on any other Doma m
 
 If you installed from your profile repository, your secrets are there but still locked. [Your recovery key](SECURITY.md#secrets) opens them, during the installation or later in Control Panel, under Users and Passwords. Until then, Doma works without them.
 
+### The time zone
+
+After you choose the computer, choose a city in your time zone. Search by city, country, abbreviation or difference from UTC. The clock shows the local date and time. With the keyboard, use the down arrow to select a result and Enter to continue.
+
+- **A fresh installation starts with nothing selected.** Choose a time zone before going on, even if you want UTC.
+- **When you restore your setup,** the time zone of the computer you chose is selected. Choose **Next** to keep it or choose another one. Going back keeps your choice.
+
+The choice goes into your profile and sets the clock on the new system from its first start. The clock on the live desktop stays as it was.
+
 ### The keyboard
 
 The second page asks for the keyboard, before the first password is typed. It has a search, a picture of the keys and a field to try them. The choice counts at once on the live desktop. It goes into the new profile, so the unlock screen and the sign-in have it, too.
