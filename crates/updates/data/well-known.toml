@@ -1,5 +1,5 @@
-# The apps that most people have heard of, the best known first. Software shows them before anyone has typed anything,
-# and search puts them before others that fit as well.
+# The apps that most people have heard of, the best known first. Software shows them by title before anyone has typed
+# anything, and its search puts them before others that fit as well, in this order. Doma suggests none of them.
 #
 # name     in nixpkgs. A name that nixpkgs no longer has is left out, and `doma-catalog --strict` reports it
 # title    what people call it

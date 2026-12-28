@@ -383,7 +383,8 @@ impl Model {
         apps.into_keys().map(|(_, name)| name).collect()
     }
 
-    /// Finds the selected app in a new list. If it isn't there, the first one is selected instead.
+    /// Finds the selected app in a new list. If it isn't there, the first one is selected instead, but only of what somebody has
+    /// searched for or installed. In the list that Software opens with, the first one would look like a recommendation.
     fn locate(&mut self) {
         let place = match (&self.selected, &self.rows, &self.shelf) {
             (Some(name), Rows::Places(places), Some(shelf)) => shelf
@@ -392,7 +393,8 @@ impl Model {
             (Some(name), Rows::Names(names), _) => names.iter().position(|n| n == name),
             _ => None,
         };
-        self.at = place.or((self.count() > 0).then_some(0));
+        let asked = self.only_installed || !self.words().is_empty();
+        self.at = place.or((asked && self.count() > 0).then_some(0));
     }
 
     fn app(&self, name: &str) -> App {
@@ -471,8 +473,8 @@ impl Model {
                 return String::new();
             };
             return match shelf.count().saturating_sub(self.count()) {
-                0 => "Well-known apps".into(),
-                more => format!("Well-known apps first. Search finds {} more.", about(more)),
+                0 => String::new(),
+                more => format!("Search finds {} more.", about(more)),
             };
         }
         // While a search runs, the last number stays. It would only flicker.

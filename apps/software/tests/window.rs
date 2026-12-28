@@ -64,10 +64,7 @@ impl Window {
 fn blender_is_installed_by_clicking() {
     let mut window = Window::open(FakeDoma::new());
     window.picture("start");
-    assert_eq!(
-        window.name("software.hint"),
-        "Well-known apps first. Search finds 3 more."
-    );
+    assert_eq!(window.name("software.hint"), "Search finds 3 more.");
     assert_eq!(window.value("software.app.firefox"), "Installed");
     window.click("software.app.blender");
     window.picture("blender");
@@ -169,10 +166,12 @@ fn everything_works_from_the_keyboard() {
 #[test]
 fn arrows_walk_through_the_apps() {
     let mut window = Window::open(FakeDoma::new());
+    assert!(!window.app.has("software.title"));
+    window.app.press("Down");
     window.app.press("Down");
     window.app.press("Down");
     window.app.wait();
-    assert_eq!(window.name("software.title"), "GIMP");
+    assert_eq!(window.name("software.title"), "Firefox");
     window.app.press("Up");
     window.app.wait();
     assert_eq!(window.name("software.title"), "Blender");
@@ -197,6 +196,7 @@ fn every_state_has_words() {
     window.picture("nothing");
     window.app.press("Escape");
     window.app.wait();
+    window.click("software.app.firefox");
 
     let gone = Trouble::new(
         Kind::Gone,

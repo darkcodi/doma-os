@@ -170,13 +170,15 @@ impl Software {
         let Some(last) = self.model.count().checked_sub(1) else {
             return;
         };
-        let at = self.model.selected().unwrap_or(0);
+        let at = self.model.selected();
         self.go_to(
-            match press.key {
-                Key::Up => at.saturating_sub(1),
-                Key::PageUp => at.saturating_sub(PAGE),
-                Key::PageDown => (at + PAGE).min(last),
-                _ => (at + 1).min(last),
+            match (at, press.key) {
+                // None is selected at first, and then every key begins with the first one.
+                (None, _) => 0,
+                (Some(at), Key::Up) => at.saturating_sub(1),
+                (Some(at), Key::PageUp) => at.saturating_sub(PAGE),
+                (Some(at), Key::PageDown) => (at + PAGE).min(last),
+                (Some(at), _) => (at + 1).min(last),
             },
             cx,
         );

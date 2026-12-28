@@ -181,7 +181,9 @@ impl Shelf for FakeShelf {
     }
 
     fn well_known(&self) -> Vec<u32> {
-        (0..self.well_known).collect()
+        let mut places: Vec<u32> = (0..self.well_known).collect();
+        places.sort_by_cached_key(|place| self.app(*place).title.to_lowercase());
+        places
     }
 
     fn search(&self, words: &str) -> Vec<u32> {

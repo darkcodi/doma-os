@@ -127,16 +127,13 @@ const DEFAULT: Option<Button> = Some(Button {
 // Finding.
 
 #[test]
-fn well_known_apps_come_first_and_the_rest_is_a_search_away() {
+fn the_list_is_in_the_order_of_names_and_the_rest_is_a_search_away() {
     let world = World::new(FakeDoma::new());
     assert_eq!(world.app.count(), 11);
-    assert_eq!(world.titles()[..2], ["Firefox", "Blender"]);
-    assert_eq!(
-        world.app.hint(),
-        "Well-known apps first. Search finds 3 more."
-    );
+    assert_eq!(world.titles()[..3], ["Audacity", "Blender", "Firefox"]);
+    assert_eq!(world.app.hint(), "Search finds 3 more.");
     assert_eq!(world.app.nothing(), None);
-    assert_eq!(world.app.selected(), Some(0));
+    assert_eq!(world.app.selected(), None, "none looks recommended");
 }
 
 #[test]
@@ -147,8 +144,9 @@ fn the_window_says_something_before_anyone_has_answered() {
     assert_eq!(app.detail(), None);
     app.shelf(Ok(Arc::new(FakeShelf::new())));
     // Apps can be looked at while the profile service is still silent. Installing has to wait.
+    app.select(0);
     let detail = app.detail().expect("the first app");
-    assert_eq!(detail.app.title, "Firefox");
+    assert_eq!(detail.app.title, "Audacity");
     assert_eq!(
         detail.install,
         Some(Button {
@@ -640,6 +638,7 @@ fn removing_works_the_same_way_in_reverse() {
         run: None,
     });
     let mut world = World::new(doma);
+    world.select("firefox");
     world.app.remove();
     let dialog = world.app.dialog().expect("the question");
     assert_eq!(dialog.title, "Remove Firefox");
@@ -939,7 +938,8 @@ fn without_a_profile_apps_can_be_tried_but_not_installed() {
         |ask| *ask == Ask::State,
         Trouble::new(Kind::NotFound, "There is no profile."),
     ));
-    let world = World::new(doma);
+    let mut world = World::new(doma);
+    world.select("firefox");
     let detail = world.app.detail().expect("firefox");
     assert!(
         world
@@ -996,6 +996,7 @@ fn a_visit_can_stay_a_visit() {
     let mut world = World::new(FakeDoma::new());
     world.doma.visit("Firefox and printing");
     world.settle();
+    world.select("firefox");
     world.app.remove();
     world.app.confirm();
     world.app.dismiss();
@@ -1030,6 +1031,7 @@ fn everything_is_where_it_was_after_a_restart() {
 #[test]
 fn a_trial_that_ended_meanwhile_is_forgotten() {
     let mut world = World::new(FakeDoma::new());
+    world.select("firefox");
     world.app.try_app();
     world.settle();
     let saved = world.app.save();

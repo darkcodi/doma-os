@@ -1,4 +1,4 @@
-# Search opens an app that isn't installed in Software (docs/DESIGN.md, "Search"). If Software is open already, its window
+# Another program can name an app that Software shows. If Software is open already, its window
 # shows that app, and there is no second one.
 schema = 1
 title = "Software shows the app that another program asks for, in the window that is open"
@@ -6,13 +6,13 @@ fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["software"]
+command = ["software", "doma:software/firefox"]
 wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "software.title" }
-until = { name = "Firefox" }
+target = { id = "software.app.firefox" }
+until = { value = "Installed" }
 timeout-ms = 20000
 
 [[step]]
