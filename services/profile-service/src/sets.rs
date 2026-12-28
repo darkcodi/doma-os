@@ -391,7 +391,11 @@ pub fn let_go(places: &Places, keys: &[String]) -> Result<()> {
         }
     }
     remember(places, |lines| {
-        lines.retain(|key, _| root(places, key).symlink_metadata().is_ok());
+        // One that has just been made still waits for the disk.
+        lines.retain(|key, _| {
+            let links = [draft(places, key), root(places, key)];
+            links.iter().any(|link| link.symlink_metadata().is_ok())
+        });
     })
 }
 
@@ -505,6 +509,17 @@ mod tests {
             assert_eq!(known(places, maker, &apps).as_ref(), Some(&set));
             assert!(left_over(places, Duration::ZERO).is_empty());
         }
+
+        // Clearing away in the meantime takes nothing from a set that still waits for the disk.
+        let others = ["blender".to_owned()];
+        let waits = super::key(maker, &others);
+        symlink(&set.path, draft(places, &waits)).unwrap();
+        is_made(places, maker, &others, &set).unwrap();
+        let_go(places, &[]).unwrap();
+        assert!(lines(places).contains_key(&waits));
+        keep(places, &waits, &set).unwrap();
+        let_go(places, &[]).unwrap();
+        assert!(lines(places).contains_key(&waits));
 
         // Somebody was interrupted.
         symlink(&set.path, draft(places, "b")).unwrap();

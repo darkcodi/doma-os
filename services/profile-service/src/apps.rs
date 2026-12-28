@@ -44,6 +44,8 @@ pub struct Apps {
     turn: tokio::sync::Mutex<()>,
     /// Working sets out takes a processor and a lot of memory, so that happens one after another.
     working_out: tokio::sync::Mutex<()>,
+    /// Sets that are made and only wait for the disk, by their keys. Whoever wants the same one waits together with them.
+    nearly: Mutex<BTreeMap<String, Set>>,
     downloads: Semaphore,
     /// Rings when other apps may be wanted than there are.
     pub(crate) matter: Notify,
@@ -57,6 +59,7 @@ impl Default for Apps {
             now: Mutex::default(),
             turn: tokio::sync::Mutex::default(),
             working_out: tokio::sync::Mutex::default(),
+            nearly: Mutex::default(),
             downloads: Semaphore::new(SIDE_BY_SIDE),
             matter: Notify::new(),
             steps: watch::Sender::new(0),
@@ -187,6 +190,10 @@ impl Reason {
 impl Apps {
     fn now(&self) -> MutexGuard<'_, State> {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn nearly(&self) -> MutexGuard<'_, BTreeMap<String, Set>> {
+        self.nearly.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn step(&self) {
@@ -1022,15 +1029,27 @@ async fn make_in_turn(
     let (its_maker, its_apps) = (maker.to_owned(), apps.to_vec());
     let find = service.apart(move |service| {
         let places = &service.places;
+        let key = sets::key(&its_maker, &its_apps);
+        // In this order, because it goes from here to there.
+        let nearly = service.apps.nearly().get(&key).cloned();
         let set = sets::known(places, &its_maker, &its_apps);
         if set.is_none() {
             sets::ready_for_roots(places)?;
         }
-        Ok((set, sets::present(places)))
+        Ok((set, nearly, sets::present(places)))
     });
-    let (known, present) = find.await?;
+    let (known, nearly, present) = find.await?;
     if let Some(set) = known {
         return Ok(set);
+    }
+    let key = sets::key(maker, apps);
+    if let Some(set) = nearly {
+        drop(turn);
+        let kept = service.apart(move |service| {
+            sets::keep(&service.places, &key, &set)?;
+            Ok(set)
+        });
+        return job.unless_cancelled(kept).await;
     }
     let nix = nix::nix(&service.places)?;
     let plan = job.unless_cancelled(async {
@@ -1040,7 +1059,6 @@ async fn make_in_turn(
         plan.map_err(in_words)
     });
     let plan = plan.await?;
-    let key = sets::key(maker, apps);
     let draft = sets::draft(&service.places, &key);
     let built = job.unless_cancelled(async {
         let _place = match line {
@@ -1062,13 +1080,15 @@ async fn make_in_turn(
         let set = Set::at(&path).ok_or_else(|| {
             Failure::failed("Nix has made something else than a set of apps. Nothing has changed.")
         })?;
-        // First, so whoever makes the next set takes these apps along, and doesn't wait for the disk before. Without it, the set
-        // is only cleared away at another time.
+        // First, so whoever makes the next set takes these apps along, and doesn't wait for the disk before.
+        service.apps.nearly().insert(key.clone(), set.clone());
+        // Without it, the set is only cleared away at another time.
         if let Err(failure) = sets::is_made(&service.places, &maker, &apps, &set) {
             tracing::warn!("{failure}");
         }
-        sets::keep(&service.places, &key, &set)?;
-        Ok(set)
+        let kept = sets::keep(&service.places, &key, &set);
+        service.apps.nearly().remove(&key);
+        kept.map(|()| set)
     });
     job.unless_cancelled(kept).await
 }
