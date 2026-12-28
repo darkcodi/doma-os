@@ -183,17 +183,16 @@ pub async fn follow(
         // What comes while it is read is for the next time. It has to be taken from the bus now: with 64 signals that nobody takes, no
         // answer gets through any more, and each version that is activated brings hundreds.
         let mut next = Changed::default();
-        let now = match is_there {
-            true => match {
-                let look = reader.look(&changed, is_first);
-                tokio::pin!(look);
-                loop {
-                    tokio::select! {
-                        looked = &mut look => break looked,
-                        Some(signal) = signals.next() => next.note(&signal?),
-                    }
+        let now = if is_there {
+            let look = reader.look(&changed, is_first);
+            tokio::pin!(look);
+            let looked = loop {
+                tokio::select! {
+                    looked = &mut look => break looked,
+                    Some(signal) = signals.next() => next.note(&signal?),
                 }
-            } {
+            };
+            match looked {
                 Ok(services) => Some(services),
                 // It starts itself anew in the middle of this, as an update makes it do, and says so in a moment.
                 Err(error) => {
@@ -201,8 +200,9 @@ pub async fn follow(
                     is_lost = true;
                     None
                 }
-            },
-            false => None,
+            }
+        } else {
+            None
         };
         if is_first || now != last {
             last = now;
