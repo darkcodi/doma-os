@@ -299,8 +299,7 @@ pub fn test() {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         activation("OfferVersions", "ua(uxss)", &words);
         // The path of a unit tells the menu.
-        let last = commits.last().expect("no commits").0;
-        let line = format!("grep '^commit {last} ' /boot/EFI/doma/menu.conf");
+        let line = format!("grep -x 'here {here}' /boot/EFI/doma/menu.conf");
         machine().wait_until_succeeds_within(line, PATIENCE);
         machine().succeed("cat /boot/EFI/doma/menu.conf")
     };
@@ -327,7 +326,6 @@ pub fn test() {
         ("55", "5", "Harbor"),
     ];
     assert_eq!(found, expected);
-    assert!(conf.lines().any(|line| line == "here 58"), "{conf}");
 
     subtest(
         "Without a choice, the computer starts where it was left, and nobody hears of a choice",
@@ -364,8 +362,7 @@ pub fn test() {
 
     subtest("Changes that aren't committed are a line of their own, at the top");
     let with_changes = [&[(0, &*newer, "Not committed yet")], &commits[..]].concat();
-    let conf = offer(0, &with_changes);
-    assert!(conf.lines().any(|line| line == "here 0"), "{conf}");
+    offer(0, &with_changes);
     assert_eq!(choose(1, "menu-not-committed"), (6, Some("58".into())));
     assert_eq!(choose(0, "menu-started-last"), (6, Some("0".into())));
     offer(58, &commits);
