@@ -806,7 +806,12 @@ let
           inherit (plain.systemd) user;
         in
         {
-          inherit (policies) DisplayMenuBar UserMessaging;
+          inherit (policies)
+            DisplayMenuBar
+            FirefoxHome
+            FirefoxSuggest
+            UserMessaging
+            ;
           preferences = map (name: policies.Preferences.${name}) [
             "browser.tabs.inTitlebar"
             "ui.themedScrollbar"
@@ -827,7 +832,22 @@ let
         };
       expected = {
         DisplayMenuBar = "default-on";
-        UserMessaging.SkipOnboarding = true;
+        # Nothing sponsored, and nothing that Mozilla recommends. Not locked.
+        FirefoxHome = {
+          SponsoredTopSites = false;
+          SponsoredStories = false;
+          Stories = false;
+        };
+        FirefoxSuggest = {
+          WebSuggestions = false;
+          SponsoredSuggestions = false;
+        };
+        UserMessaging = {
+          ExtensionRecommendations = false;
+          FeatureRecommendations = false;
+          MoreFromMozilla = false;
+          SkipOnboarding = true;
+        };
         preferences = [
           {
             Status = "default";

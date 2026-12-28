@@ -127,6 +127,8 @@ A style sheet can ask which theme there is, but a preference can't. So the color
 
 The policy also skips the pages that Firefox shows at its first start, which ask to make it the default, to choose a theme and to add extensions. They are in the settings, and so is taking over the data of another browser, under **Account and sync** and in the menu **File**. What Firefox has to say about privacy and the data it sends still appears.
 
+Nothing in Firefox is an advertisement at first: no sponsored shortcuts, stories or suggestions, no shortcuts to shops in a new profile, no news, no recommended extensions, and none of Mozilla's other products in its settings or in a private window. These are first values and not locked. **Settings**, **Home** and **Search** turn most of them on again, and they stay on.
+
 Apps made for one particular desktop, such as GNOME's or KDE's own, get no special support. If they run, good.
 
 Other panels, launchers and lock screens can't plug in. Doma's own parts talk to the compositor through a private interface, which can change whenever both sides do.

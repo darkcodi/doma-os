@@ -6,14 +6,16 @@ let
   look = import ../firefox { inherit lib; };
   folder = lib.removePrefix "/etc/" look.folder;
 
-  policies = {
+  policies = look.policies // {
     DisableAppUpdate = true;
     # Only the first time. Whoever hides it doesn't see it again.
     DisplayMenuBar = "default-on";
     # No pages at the first start that ask to pin it, to choose a theme and to add extensions. Other themes are still in
     # "Extensions and Themes", and bookmarks of other browsers come with "Import From Another Browser" in the menu "File". What
     # somebody has to read, such as the note on privacy, still opens.
-    UserMessaging.SkipOnboarding = true;
+    UserMessaging = look.policies.UserMessaging // {
+      SkipOnboarding = true;
+    };
     Preferences = look.preferences // {
       # Firefox reads the style sheets of a profile only with this.
       "toolkit.legacyUserProfileCustomizations.stylesheets" = {

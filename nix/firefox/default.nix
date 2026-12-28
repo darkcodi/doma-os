@@ -83,6 +83,27 @@ let
   pageIcons = named "icon" (builtins.readFile ./pages.css);
 in
 {
+  # Doma suggests no app and no service, and so Firefox doesn't do it on its behalf either: no sponsored shortcuts and stories, and
+  # nothing that Mozilla recommends. These are Mozilla's own policies. None of them is locked, so they are only the first values, and
+  # whatever somebody turns on in the settings of Firefox stays on.
+  policies = {
+    FirefoxHome = {
+      SponsoredTopSites = false;
+      SponsoredStories = false;
+      Stories = false;
+    };
+    # What the address field offers beside the person's own pages, bookmarks and searches.
+    FirefoxSuggest = {
+      WebSuggestions = false;
+      SponsoredSuggestions = false;
+    };
+    UserMessaging = {
+      ExtensionRecommendations = false;
+      FeatureRecommendations = false;
+      MoreFromMozilla = false;
+    };
+  };
+
   # The preferences for the policy `Preferences`. What the person has set goes first.
   # A preference counts with every theme of Firefox. So whatever a style sheet can say is there and not here: another theme has
   # to look as its makers made it.
@@ -99,6 +120,21 @@ in
       "widget.non-native-theme.scrollbar.style" = 4;
       "widget.non-native-theme.gtk.scrollbar.allow-buttons" = true;
       "ui.scrollArrowStyle" = 4097;
+      # What has no policy of its own. "Support Firefox" in the settings of the home page is the switch for everything sponsored.
+      "browser.newtabpage.activity-stream.showSponsoredCheckboxes" = false;
+      # A new profile begins without shortcuts to shops and networks. They fill up with the pages that somebody opens.
+      "browser.topsites.useRemoteSetting" = false;
+      "browser.newtabpage.activity-stream.default.sites" = "";
+      # Extensions that Mozilla recommends, in the page with the extensions. Its search finds all of them.
+      "browser.discovery.enabled" = false;
+      "extensions.getAddons.showPane" = false;
+      "extensions.htmlaboutaddons.recommendations.enabled" = false;
+      # Other products of Mozilla: in a private window, beside a field for an address, and in the report about trackers.
+      "browser.promo.pin.enabled" = false;
+      "browser.promo.relay.enabled" = false;
+      "browser.vpn_promo.enabled" = false;
+      "browser.contentblocking.report.hide_vpn_banner" = true;
+      "browser.contentblocking.report.show_mobile_app" = false;
     }
   );
 
