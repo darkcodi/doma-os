@@ -4,7 +4,7 @@
 //! log or another filter. It isn't followed, as in Windows 2000, so no line moves away under the pointer.
 
 use crate::help::{self, About, Help};
-use crate::journal::{End, Journal, Limit, PAGE, Page, Query};
+use crate::journal::{End, Journal, Limit, PAGE, Page, Query, Unit};
 use crate::line::{Line, Log};
 use crate::rows::Rows;
 use crate::view;
@@ -60,6 +60,8 @@ pub const TO: [&str; 3] = [
 pub struct Filter {
     /// Errors, warnings, information.
     pub kinds: [bool; 3],
+    /// Only the lines of one service. Services leads here with it.
+    pub unit: Option<Unit>,
     pub source: Option<String>,
     pub words: String,
     /// Places in [`FROM`] and [`TO`].
@@ -71,6 +73,7 @@ impl Default for Filter {
     fn default() -> Filter {
         Filter {
             kinds: [true; 3],
+            unit: None,
             source: None,
             words: String::new(),
             from: 0,
@@ -203,8 +206,27 @@ impl Viewer {
             note: None,
             trouble: None,
         };
+        app.go_to(&start.args);
         app.read_anew(cx);
         app
+    }
+
+    /// `doma:events/service/docker` shows the lines of that service, from all logs. Returns whether it was such an address.
+    fn go_to(&mut self, args: &[String]) -> bool {
+        let place = args
+            .iter()
+            .find_map(|word| word.strip_prefix("doma:events/service/"));
+        let Some(place) = place.filter(|place| !place.is_empty()) else {
+            return false;
+        };
+        let own = place.strip_prefix("session/");
+        let (name, session) = (own.unwrap_or(place).to_owned(), own.is_some());
+        self.log = None;
+        self.filter = Filter {
+            unit: Some(Unit { name, session }),
+            ..Filter::default()
+        };
+        true
     }
 
     // --- Reading --------------------------------------------------------------------------------------------------------
@@ -224,6 +246,7 @@ impl Viewer {
             log: self.log,
             kinds: self.filter.kinds,
             source: self.filter.source.clone(),
+            unit: self.filter.unit.clone(),
             words: self.filter.words.trim().into(),
             since: match self.filter.from {
                 1 => day(7),
@@ -745,6 +768,13 @@ impl App for Viewer {
             Msg::Opened(why) => {
                 self.trouble = why.map(|why| ("System Properties can't be opened", why.into()));
             }
+        }
+    }
+
+    fn called(&mut self, words: Vec<String>, cx: &mut Cx<Msg>) {
+        if self.go_to(&words) {
+            self.close_dialog();
+            self.read_anew(cx);
         }
     }
 

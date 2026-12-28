@@ -229,6 +229,13 @@ fn strip(app: &Viewer, cx: &ViewCx) -> Vec<View> {
         let words = "This is only what your own programs have written, because the rest is for administrators.";
         strips.push(strip(vec![paragraph(words).id("events.only-own").grow()]));
     }
+    if let Some(unit) = &app.filter.unit {
+        let words = format!("Only the lines of the service {}.", unit.name);
+        strips.push(strip(vec![
+            paragraph(words).id("events.only-service").grow(),
+            link("events.show-all", "Show all").rigid(),
+        ]));
+    }
     if let Some(page) = app
         .page
         .as_ref()

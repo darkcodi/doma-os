@@ -245,3 +245,33 @@ fn the_same_line_all_over_doesnt_read_the_whole_journal() {
     assert!(!app.has("events.stopped"));
     assert!(words(&below(&app, "events.line.0")).contains(" times"));
 }
+
+#[test]
+fn services_leads_to_the_lines_of_one_service() {
+    let args = vec!["doma:events/service/bluetooth".to_owned()];
+    let mut app = Harness::with(APP, 1.0, Value::Null, args, |start, cx| {
+        Viewer::with(Journal::Pretended, start, cx)
+    });
+    app.wait();
+    assert_eq!(
+        app.node("events.only-service").name,
+        "Only the lines of the service bluetooth."
+    );
+    let list = words(&app.node("events.list"));
+    assert!(
+        list.contains("bluetoothd") && !list.contains("kernel"),
+        "{list}"
+    );
+    picture(&mut app, "of-a-service");
+    // Another one, while the window is open.
+    app.call(&["doma:events/service/NetworkManager"]);
+    app.wait();
+    let list = words(&app.node("events.list"));
+    assert!(
+        list.contains("NetworkManager") && !list.contains("bluetoothd"),
+        "{list}"
+    );
+    app.click("events.show-all");
+    app.wait();
+    assert!(!app.has("events.only-service"));
+}
