@@ -49,13 +49,6 @@ impl Screen {
             app.has(id) && app.node(id).value.as_deref() == Some(value)
         });
     }
-
-    fn pictures(&mut self, name: &str) {
-        for scale in SCALES {
-            self.app.set_scale(scale);
-            self.picture(&format!("{name}-{scale}"));
-        }
-    }
 }
 
 #[test]
@@ -115,6 +108,12 @@ fn a_test_plays_once_at_a_time() {
     assert_eq!(screen.name("settings.trouble"), words);
 }
 
+/// The one who listens stops on a thread of its own, a moment later.
+fn nobody_listens(screen: &mut Screen, sound: &FakeSound, when: &str) {
+    let what = format!("nobody listens: {when}");
+    screen.app.wait_until(&what, |_| sound.listeners() == 0);
+}
+
 #[test]
 fn a_microphone_is_only_on_while_a_window_shows_it() {
     let (mut screen, sound) = open(FakeSound::pretend(), "");
@@ -132,9 +131,16 @@ fn a_microphone_is_only_on_while_a_window_shows_it() {
             screen.app.wait();
         }
         assert_eq!(sound.listeners(), 1, "{page}");
+        if page == "sound" {
+            screen.app.click("settings.sheet.0");
+            nobody_listens(&mut screen, &sound, "on the tab Sounds");
+            screen.app.click("settings.sheet.1");
+            screen
+                .app
+                .wait_until("it listens again", |_| sound.listeners() == 1);
+        }
         screen.app.close(page);
-        let gone = format!("nobody listens after {page}");
-        screen.app.wait_until(&gone, |_| sound.listeners() == 0);
+        nobody_listens(&mut screen, &sound, page);
     }
     assert_eq!(screen.app.active_window(), MAIN);
 }
@@ -145,8 +151,7 @@ fn a_microphone_is_off_while_nobody_sees_its_level() {
     screen.wait_for_value("settings.sound.level", "62%");
     // Minimized, or behind the lock screen
     screen.app.show_window("sound", false);
-    screen.app.wait();
-    assert_eq!(sound.listeners(), 0);
+    nobody_listens(&mut screen, &sound, "minimized");
     // What changes meanwhile doesn't turn it on.
     sound.pull("built-in-socket");
     screen.app.wait();
@@ -155,11 +160,10 @@ fn a_microphone_is_off_while_nobody_sees_its_level() {
     screen.wait_for_value("settings.sound.level", "62%");
     // The other tab has no level.
     screen.app.call(&["doma:settings/sound/devices"]);
-    screen.app.wait();
-    assert_eq!(sound.listeners(), 0);
+    nobody_listens(&mut screen, &sound, "on the tab Hardware");
     screen.app.restart();
     screen.app.wait();
-    assert_eq!(sound.listeners(), 0, "after a restart");
+    nobody_listens(&mut screen, &sound, "after a restart");
     screen.app.call(&["doma:settings/sound/input"]);
     screen.wait_for_value("settings.sound.level", "62%");
     assert_eq!(sound.listeners(), 1);
