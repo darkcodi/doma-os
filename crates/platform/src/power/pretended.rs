@@ -198,6 +198,7 @@ mod tests {
         assert_eq!(until(&taskbar, limit).await.battery.unwrap().percent, 7);
         std::fs::remove_file(&file).unwrap();
         until(&taskbar, |state| state.battery.is_none()).await;
+        until(&session, |state| state.battery.is_none()).await;
         assert!(session.limit_charging(true).await.is_err());
     }
 }
