@@ -132,6 +132,21 @@ async fn a_printer_is_added_only_if_it_answers() {
 }
 
 #[tokio::test]
+async fn a_printer_that_was_found_by_its_name_is_remembered_by_it() {
+    let (_folder, _service, cups) = studio(World::studio());
+    let address = "dnssd://Xerox%20B230%20%28USB%29._ipp._tcp.local/";
+    let id = cups.add(address, "Xerox B230", "Attic").await.unwrap();
+    let look = cups.look().await.unwrap();
+    let added = look.printer(&id).unwrap();
+    assert_eq!(added.address, address);
+    assert_eq!(
+        (added.name.as_str(), added.place.as_str()),
+        ("Xerox B230", "Attic")
+    );
+    assert!(doma_printing::words::is_on_usb(added));
+}
+
+#[tokio::test]
 async fn names_and_titles_of_strangers_are_harmless() {
     let mut world = World::studio();
     world.printers[0].name = format!("\u{202E}Evil\n{}", "x".repeat(5000));

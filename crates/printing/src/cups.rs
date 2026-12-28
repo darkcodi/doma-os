@@ -550,7 +550,27 @@ impl Cups {
             0x0504 => Err(Trouble::Unreachable),
             // It has answered, but not as a printer that says what it can do.
             0x0400 | 0x0404 | 0x040A | 0x040B | 0x0500 | 0x0501 => Err(Trouble::NeedsDriver),
-            _ => went_well(&answer).map(|()| id),
+            _ => {
+                went_well(&answer)?;
+                self.keep_address(&id, address).await;
+                Ok(id)
+            }
+        }
+    }
+
+    /// CUPS looks up where a printer is that it knows by name, and from then on it only remembers the computer and the port. For
+    /// one on USB, that is this computer, with a name that its owner can change, and a port that another printer can have next
+    /// time. So it gets the name again, and looks it up whenever it prints.
+    async fn keep_address(&self, id: &str, address: &str) {
+        if !address.starts_with("dnssd://") {
+            return;
+        }
+        let address = Attribute::text(tag::URI, "device-uri", address);
+        let request = Message::request(op::ADD_PRINTER)
+            .with(printer_uri(id))
+            .group(Group::new(tag::PRINTER, [address]));
+        if let Err(trouble) = self.ask("/admin/", request).await {
+            tracing::warn!("a printer has the address of today: {trouble:?}");
         }
     }
 

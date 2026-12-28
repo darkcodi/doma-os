@@ -92,6 +92,8 @@ pub fn test() {
     shows("taskbar", id("tray.printer"));
     open_app("printers");
     click("printers", printer());
+    // CUPS remembers a printer by its name, and not by where it was yesterday.
+    shows("printers", named("On USB"));
     press("ret");
     shows("printers", ferry);
     photo("queue");

@@ -308,10 +308,16 @@ impl World {
             op::ADD_PRINTER => {
                 let new = request.of(tag::PRINTER).next().ok_or(0x0400_u16)?;
                 let text = |name: &str| new.text(name).map(str::to_owned);
-                if let Some(address) = text("device-uri") {
+                let is_new = begin.text("ppd-name").is_some();
+                if let Some(address) = text("device-uri").filter(|_| is_new) {
                     if self.away.contains(&address) {
                         return Err(0x0504);
                     }
+                    // As CUPS does: it looks up the name, and remembers what it has found.
+                    let address = match address.starts_with("dnssd://") {
+                        true => "ipp://harbor.local:60000/ipp/print".into(),
+                        false => address,
+                    };
                     self.printers.push(Printer {
                         id: id.clone(),
                         model: text("printer-info").unwrap_or_default(),
@@ -323,8 +329,15 @@ impl World {
                 }
                 let printer = self.printers.iter_mut().find(|printer| printer.id == id);
                 let printer = printer.ok_or(NOT_FOUND)?;
-                printer.name = text("printer-info").unwrap_or_default();
-                printer.place = text("printer-location").unwrap_or_default();
+                if let Some(address) = text("device-uri").filter(|_| !is_new) {
+                    printer.address = address;
+                }
+                if let Some(name) = text("printer-info") {
+                    printer.name = name;
+                }
+                if let Some(place) = text("printer-location") {
+                    printer.place = place;
+                }
             }
             op::PRINT_JOB => {
                 at.ok_or(NOT_FOUND)?;
