@@ -358,7 +358,7 @@ pub enum Risk {
 }
 
 impl Risk {
-    /// The folders that can be kept. Files right in the home folder can't.
+    /// Older services use a single Home marker for loose files. Never keep all of Home for that marker.
     pub fn folders(&self) -> Vec<String> {
         match self {
             Risk::Folders(all) => all.iter().filter(|one| *one != LOOSE).cloned().collect(),
@@ -387,7 +387,7 @@ impl Risk {
                 "Temporary folders are empty after the next start.".into(),
             ),
             Risk::Folders(folders) => (
-                "These have new files and will be gone:",
+                "These will be gone after the next restart:",
                 format!("{}\n{}", folder_names(folders), self.advice()),
             ),
             Risk::Unknown => (
@@ -1077,7 +1077,7 @@ impl Taskbar {
                 _ => "Night light didn't change".into(),
             },
             Order::KeepVersion => "This version wasn't kept".into(),
-            Order::Keep(_) => "The folders aren't kept".into(),
+            Order::Keep(_) => "These files or folders aren't kept".into(),
             Order::LetGo(_) => "Doma goes on asking".into(),
             Order::System(Wish::Wifi(on)) => {
                 format!("Wi-Fi couldn't be turned {}", on_or_off(*on))

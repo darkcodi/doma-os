@@ -85,6 +85,38 @@ pub struct RealWorld {
     apps: Apps,
     hands: Option<Hands>,
     services: Arc<Services>,
+    writes: ProfileWrites,
+}
+
+/// Reserve a turn before spawning. A fast Undo must never overtake the Trash rule removal.
+#[derive(Default)]
+struct ProfileWrites(std::cell::Cell<Option<tokio::sync::oneshot::Receiver<()>>>);
+
+impl ProfileWrites {
+    fn next(
+        &self,
+    ) -> (
+        Option<tokio::sync::oneshot::Receiver<()>>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (done, wait) = tokio::sync::oneshot::channel();
+        (self.0.replace(Some(wait)), done)
+    }
+}
+
+#[test]
+fn undo_waits_for_the_previous_profile_write() {
+    let writes = ProfileWrites::default();
+    let (first, trash) = writes.next();
+    assert!(first.is_none());
+    let (wait, _undo) = writes.next();
+    let mut wait = wait.unwrap();
+    assert_eq!(
+        wait.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    );
+    trash.send(()).unwrap();
+    assert_eq!(wait.try_recv(), Ok(()));
 }
 
 impl RealWorld {
@@ -96,6 +128,7 @@ impl RealWorld {
         RealWorld {
             data: own.unwrap_or_else(|| home.path().join(".local/share")),
             hands: None,
+            writes: ProfileWrites::default(),
             services: Arc::new(Services::new(home.clone(), apps.clone())),
             apps,
             home,
@@ -129,6 +162,18 @@ impl World for RealWorld {
             let tell = move |news| sender.send(Msg::News(news));
             let sending = services.send(work, device, files, tell);
             cx.spawn(async move { Msg::Ended(Some(sending.await)) });
+            return;
+        }
+        if matches!(ask, Ask::Apply { .. }) {
+            let (previous, done) = self.writes.next();
+            cx.spawn(async move {
+                if let Some(previous) = previous {
+                    let _ = previous.await;
+                }
+                let answer = services.answer(ask).await;
+                let _ = done.send(());
+                Msg::Ended(answer)
+            });
             return;
         }
         cx.spawn(async move { Msg::Ended(services.answer(ask).await) });

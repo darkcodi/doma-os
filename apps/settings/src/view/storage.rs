@@ -193,7 +193,7 @@ fn choices(page: &Storage) -> Option<View> {
     let chosen = page.chosen();
     Some(
         row([
-            button(KEEP, "Keep after restart").enabled(chosen.is_some_and(|item| item.folder)),
+            button(KEEP, "Keep after restart").enabled(chosen.is_some()),
             button(LET_GO, "Don't warn again").enabled(chosen.is_some()),
         ])
         .gap(8.0)

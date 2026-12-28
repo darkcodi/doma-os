@@ -1367,6 +1367,16 @@ fn folders(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             what,
         ));
     }
+    let (added, removed) = changed(&old.keep.files, &new.keep.files);
+    for (paths, words) in [(added, "is kept"), (removed, "is no longer kept")] {
+        for path in paths {
+            out.push(Said::new(
+                format!("keep.files.{path}"),
+                rank::FOLDER,
+                format!("{} {words}", place(path)),
+            ));
+        }
+    }
     let (added, removed) = changed(&old.keep.temporary, &new.keep.temporary);
     // Whoever keeps or stops keeping a folder with an entry has read that above.
     let is_news = |path: &&String| !before.contains(path) && !now.contains(path);

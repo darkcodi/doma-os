@@ -118,7 +118,7 @@ impl Counter<'_> {
         if let Some(known) = self.counted.get(short) {
             return *known;
         }
-        if self.rules.survives(short) {
+        if self.rules.survives_as(short, meta.is_file()) {
             return (self.all(path, meta), 0);
         }
         if !meta.is_dir() || !self.rules.survives_below(short) {

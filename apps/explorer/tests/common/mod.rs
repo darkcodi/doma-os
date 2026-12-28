@@ -112,6 +112,12 @@ impl Service {
     fn change(&mut self, change: &Change) {
         match change {
             Change::Keep { folder, .. } => self.setup.keep.folders.push(folder.clone()),
+            Change::KeepFile { path, keep, .. } => {
+                self.setup.keep.files.retain(|file| file != path);
+                if *keep {
+                    self.setup.keep.files.push(path.clone());
+                }
+            }
             Change::Set { key, value, .. } if key.starts_with("open-with.") => {
                 let kind = key["open-with.".len()..].to_owned();
                 let app = value.as_str().unwrap().to_owned();
@@ -149,7 +155,13 @@ impl Service {
                     let rest = old.strip_prefix(from.as_str())?;
                     (rest.is_empty() || rest.starts_with('/')).then(|| format!("{to}{rest}"))
                 };
-                for folder in &mut self.setup.keep.folders {
+                for folder in self
+                    .setup
+                    .keep
+                    .folders
+                    .iter_mut()
+                    .chain(&mut self.setup.keep.files)
+                {
                     if let Some(new) = new(folder) {
                         *folder = new;
                     }

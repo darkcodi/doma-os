@@ -194,12 +194,22 @@ impl Storage {
         self.temporary()?.iter().find(|item| item.name == name)
     }
 
-    /// **Keep after restart**. Only folders can be kept.
+    /// **Keep after restart**
     pub fn keep(&mut self, cx: &mut Cx<Msg>) {
-        if let Some(item) = self.chosen().filter(|item| item.folder) {
-            cx.apply(vec![Change::Keep {
-                folder: format!("~/{}", item.name),
-                computers: Computers::All,
+        if let Some(item) = self.chosen() {
+            let path = format!("~/{}", item.name);
+            let computers = Computers::All;
+            cx.apply(vec![if item.folder {
+                Change::Keep {
+                    folder: path,
+                    computers,
+                }
+            } else {
+                Change::KeepFile {
+                    path,
+                    keep: true,
+                    computers,
+                }
             }]);
         }
     }
@@ -397,16 +407,19 @@ mod tests {
         });
         bench.settle();
         assert_eq!(left(&bench), ["Scratch", "shopping.txt"]);
-        // Only folders can be kept.
+        // A loose file stays in place.
         bench.on::<Storage>(|page, _, cx| {
             page.select(1);
             page.keep(cx);
         });
         bench.settle();
-        assert_eq!(left(&bench), ["Scratch", "shopping.txt"]);
-        bench.on::<Storage>(|page, _, cx| page.let_go(cx));
-        bench.settle();
         assert_eq!(left(&bench), ["Scratch"]);
+        bench.on::<Storage>(|page, _, cx| {
+            page.select(0);
+            page.let_go(cx);
+        });
+        bench.settle();
+        assert!(left(&bench).is_empty());
     }
 
     #[test]

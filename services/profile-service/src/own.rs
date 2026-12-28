@@ -202,6 +202,27 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     }
     for change in changes {
         let mut change = for_this_computer(&before, &mut own, change);
+        // A restart warning can name both files and folders. Older taskbars use Keep for both.
+        if let Change::Keep { folder, computers } = &change
+            && let Ok(path) = check_folder(folder)
+            && places
+                .at_home(&path)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+        {
+            change = Change::KeepFile {
+                path,
+                keep: true,
+                computers: computers.clone(),
+            };
+        }
+        if let Change::KeepFile {
+            path, keep: true, ..
+        } = &change
+            && !crate::folders::is_file(service, &check_folder(path)?)?
+        {
+            return Err(Failure::refused(format!("{path} isn't a regular file.")));
+        }
         if photos.take(places, &profile, &change)? {
             continue;
         }
@@ -262,7 +283,21 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         }
     }
     let named = named_files(&before.profile, changes);
-    profile.save()?;
+    // This runs on a blocking writer thread. Hold the list lock until the new setup is visible
+    // so a background refresh cannot put an older list back after the helper acknowledges it.
+    let _carrying = if before.setup.keep.files != after.keep.files {
+        let turn = service.carrying.blocking_lock();
+        let runtime = tokio::runtime::Handle::current();
+        runtime.block_on(crate::folders::send_carried(service, &after))?;
+        if let Err(problem) = profile.save() {
+            service.folders_changed.notify_one();
+            return Err(problem.into());
+        }
+        Some(turn)
+    } else {
+        profile.save()?;
+        None
+    };
     copies.stay();
     photos.carry_out(places)?;
     let named_now = named_files(&profile, changes);
@@ -354,6 +389,7 @@ fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Chang
         Change::AddApp { computers, .. }
         | Change::RemoveApp { computers, .. }
         | Change::Keep { computers, .. }
+        | Change::KeepFile { computers, .. }
         | Change::StopKeeping { computers, .. }
         | Change::LetGo { computers, .. }
         | Change::AskAgain { computers, .. } => {
@@ -682,7 +718,7 @@ fn item_name(kind: &Kind, id: &Json) -> String {
     };
     match kind {
         Kind::Text {
-            format: Format::Folder,
+            format: Format::Folder | Format::RegularFile,
         } => check_folder(&text).unwrap_or(text),
         Kind::Table { fields, .. }
             if fields.iter().any(|field| {

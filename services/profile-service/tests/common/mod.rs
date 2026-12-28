@@ -876,6 +876,21 @@ impl Helper {
         self.list.lock().unwrap().clone()
     }
 
+    async fn set_carried_files(
+        &self,
+        mut paths: Vec<String>,
+        regular: Vec<String>,
+    ) -> Result<(), doma_bus::Error> {
+        if !regular.is_empty()
+            && let Some(why) = self.fails.lock().unwrap().clone()
+        {
+            return Err(doma_bus::Error::Failed(why));
+        }
+        paths.extend(regular);
+        self.set_carried(paths).await;
+        Ok(())
+    }
+
     async fn set_carried(&self, paths: Vec<String>) {
         *self.carried.lock().unwrap() = paths.clone();
         // Without what comes along on every computer.

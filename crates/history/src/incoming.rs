@@ -171,6 +171,7 @@ impl Turn<'_> {
                 // The folders of apps are kept there without an entry, too.
                 let after = doma_profile::Keep {
                     folders: after.keep.unwrap_or_default(),
+                    files: Vec::new(),
                     temporary: after.may_go,
                 };
                 let after = after.all();
@@ -240,6 +241,18 @@ impl Turn<'_> {
         if let Some(before) = &before
             && let Ok(after) = self.load(store, &tree)?
         {
+            let files = &self.setup(&after).keep.files;
+            let lost_files: Vec<_> = self
+                .setup(before)
+                .keep
+                .files
+                .iter()
+                .filter(|path| !files.contains(path))
+                .cloned()
+                .collect();
+            if !lost_files.is_empty() {
+                self.keep_paths(store, &mut tree, "files", &lost_files)?;
+            }
             let after = &self.setup(&after).keep.all();
             plan.notes
                 .extend(self.cleared_soon(store, &tree, after, &plan.files, &from_all)?);
@@ -363,6 +376,16 @@ impl Turn<'_> {
         tree: &mut Tree,
         folders: &[String],
     ) -> Result<()> {
+        self.keep_paths(store, tree, "folders", folders)
+    }
+
+    fn keep_paths(
+        &self,
+        store: &Store,
+        tree: &mut Tree,
+        key: &str,
+        folders: &[String],
+    ) -> Result<()> {
         let layer = match self.computer() {
             Some(name) if tree.keys().any(|n| n.is_in(&format!("hosts/{name}"))) => {
                 Layer::Computer(name.into())
@@ -380,7 +403,7 @@ impl Turn<'_> {
         entries.set_trailing("\n");
         entries.set_trailing_comma(true);
         let mut section = toml_edit::Table::new();
-        section.insert("folders", toml_edit::value(entries));
+        section.insert(key, toml_edit::value(entries));
         let mut doc = toml_edit::DocumentMut::new();
         doc.insert("keep", toml_edit::Item::Table(section));
 
@@ -390,7 +413,7 @@ impl Turn<'_> {
         };
         let addresses: Vec<Address> = folders
             .iter()
-            .map(|folder| Address::item("keep.folders", folder))
+            .map(|folder| Address::item(&format!("keep.{key}"), folder))
             .collect();
         let text = take(&old, &doc.to_string(), &addresses)
             .ok_or_else(|| Error::NotAlone(name.to_string()))?;

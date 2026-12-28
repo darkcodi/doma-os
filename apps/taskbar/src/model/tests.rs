@@ -887,7 +887,7 @@ fn a_restart_shows_what_would_be_gone() {
     let mut bar = bar();
     let dialog = leaving(&mut bar, at_risk(&["~/Renders", "~/Scratch"]));
     let (title, more) = dialog.risk.words().unwrap();
-    assert_eq!(title, "These have new files and will be gone:");
+    assert_eq!(title, "These will be gone after the next restart:");
     assert!(more.starts_with("Renders, Scratch\n"), "{more}");
     let (_, order) = one(bar.act(Act::ShowFiles));
     assert_eq!(
@@ -921,7 +921,7 @@ fn one_click_keeps_what_would_be_gone_or_stops_the_warning() {
     let dialog = leaving(&mut bar, at_risk(&all));
     assert_eq!(dialog.risk.folders(), ["~/.strange", "~/Scratch"]);
     let (ticket, order) = one(bar.act(Act::KeepRisky));
-    // Files that lie right in the home folder can't be kept.
+    // An older service sends a marker here. Never add a rule for all of Home.
     assert_eq!(
         order,
         Order::Keep(vec!["~/.strange".into(), "~/Scratch".into()])

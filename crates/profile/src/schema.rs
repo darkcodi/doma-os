@@ -150,6 +150,7 @@ pub enum Format {
     Folder,
     /// A file or folder in the home folder.
     HomePath,
+    RegularFile,
     /// A file in the profile, relative to the file that names it.
     Asset,
     /// The same, or the name of a picture that every Doma has: `doma:harbor`.
@@ -810,6 +811,7 @@ fn current() -> Schema {
         )
         .sensitive(),
         system("keep.folders", Live, list(text(Format::Folder))),
+        system("keep.files", Live, list(text(Format::RegularFile))),
         // Nobody else has to know what the owner doesn't mind losing.
         private("keep.temporary", Live, list(text(Format::HomePath))),
         system(
@@ -1033,6 +1035,7 @@ impl Format {
             Format::App => "the name of an app such as \"blender\"",
             Format::Keys => "keys such as \"Super+B\"",
             Format::Folder => "a folder such as \"~/Documents\"",
+            Format::RegularFile => "a file such as \"~/notes.txt\"",
             Format::HomePath => "a path such as \"~/test.txt\"",
             Format::Asset => "a file in the profile such as \"assets/harbor.jpg\"",
             Format::Picture => {
@@ -1079,6 +1082,16 @@ impl Format {
         match self {
             Format::Folder => return crate::check_folder(text).map_err(own_words),
             Format::Keys => return canonical_keys(text).map_err(own_words),
+            Format::RegularFile => {
+                let path = crate::check_folder(text).map_err(own_words)?;
+                if path == "~/" {
+                    return Err(Misfit::Sentence(
+                        "bad-path".into(),
+                        "Choose a file inside Home.".into(),
+                    ));
+                }
+                return Ok(path);
+            }
             Format::HomePath => {
                 return crate::check_folder(text).map_err(|_| {
                     let message = format!(
@@ -1169,7 +1182,11 @@ impl Format {
             Format::Picture => !text.starts_with(FROM_DOMA) || from_doma(text).is_some(),
             Format::Sound => !self.names_file(text) || text.to_ascii_lowercase().ends_with(".wav"),
             // These have checks of their own.
-            Format::Command | Format::Folder | Format::HomePath | Format::Keys => true,
+            Format::Command
+            | Format::Folder
+            | Format::RegularFile
+            | Format::HomePath
+            | Format::Keys => true,
             Format::ProfileName => text.chars().count() <= 80,
             Format::App => text.split('.').all(|part| {
                 part.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')

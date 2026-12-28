@@ -94,7 +94,8 @@ fn pick(setup: &Setup, wanted: impl Fn(&Entry) -> bool) -> Result<Value, Error> 
 pub(crate) fn of_the_desktop(setup: &Setup) -> Result<Value, Error> {
     pick(setup, |entry| {
         // Both lists are about the files of one person, although they go along in a share.
-        entry.scope == Scope::System && !matches!(entry.key.as_str(), "keep.folders" | "files")
+        entry.scope == Scope::System
+            && !matches!(entry.key.as_str(), "keep.folders" | "keep.files" | "files")
     })
 }
 

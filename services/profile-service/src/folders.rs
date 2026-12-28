@@ -64,7 +64,11 @@ fn remember(service: &Service, how: impl FnOnce(&mut Notes)) -> Result<()> {
 pub fn folder(service: &Service, path: &str) -> Result<Folder> {
     let path = check_folder(path)?;
     let setup = service.setup()?;
-    let state = folder_state(&setup.keep.all(), &path);
+    let state = if setup.keep.files.contains(&path) && is_file(service, &path).unwrap_or(false) {
+        FolderState::Persistent
+    } else {
+        folder_state(&setup.keep.all(), &path)
+    };
     let rule = file_rule(&setup.files, &path).map(|(_, rule)| rule);
     let stopped = |folder: &String| {
         path.strip_prefix(folder.as_str())
@@ -80,11 +84,15 @@ pub fn folder(service: &Service, path: &str) -> Result<Folder> {
 }
 
 /// Refuses early what the helper would refuse later. The helper looks again, because this can change.
-fn check_on_disk(service: &Service, path: &str) -> Result<()> {
+pub(crate) fn is_file(service: &Service, path: &str) -> Result<bool> {
     let places = &service.places;
     let mut place = places.home.clone();
     let parts: Vec<&str> = path.trim_start_matches("~/").split('/').collect();
-    for part in parts.iter().filter(|part| !part.is_empty()) {
+    for (index, part) in parts
+        .iter()
+        .enumerate()
+        .filter(|(_, part)| !part.is_empty())
+    {
         place.push(part);
         let about = match std::fs::symlink_metadata(&place) {
             Ok(about) => about,
@@ -106,16 +114,19 @@ fn check_on_disk(service: &Service, path: &str) -> Result<()> {
             };
             return Err(Failure::new("folder-is-link", text));
         }
+        if index + 1 == parts.len() && about.is_file() {
+            return Ok(true);
+        }
         if !about.is_dir() {
             let file = places.from_home(&place).unwrap_or_else(|| path.into());
-            let text = format!("{file} is a file. Only folders can be kept.");
+            let text = format!("{file} isn't a folder or a regular file that Doma can keep.");
             return Err(Failure::new("not-a-folder", text));
         }
     }
-    Ok(())
+    Ok(false)
 }
 
-/// Starts to keep a folder. Returns the job.
+/// Starts to keep a folder or records the path of a regular file. Returns the job.
 pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
     let path = check_folder(path)?;
     let folder = path.clone();
@@ -131,7 +142,18 @@ pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
                 if let Now::Broken { problems, .. } = service.now() {
                     return Err(problems.into());
                 }
-                check_on_disk(service, &folder)?;
+                if is_file(service, &folder)? {
+                    change(
+                        service,
+                        &[Change::KeepFile {
+                            path: folder,
+                            keep: true,
+                            computers: Computers::All,
+                        }],
+                        &Agreed::ToAll,
+                    )?;
+                    return Ok(FolderState::Persistent);
+                }
             }
             Ok(state)
         })
@@ -263,6 +285,23 @@ fn tell(job: &Handle, path: &str, phase: &str, done: u64, total: u64, detail: &s
 /// Takes the rule away. The folder stays until the next restart.
 pub async fn stop_keeping(service: &Arc<Service>, path: &str) -> Result<()> {
     let path = check_folder(path)?;
+    if service.setup()?.keep.files.contains(&path) {
+        service
+            .apart(move |service| {
+                change(
+                    service,
+                    &[Change::KeepFile {
+                        path,
+                        keep: false,
+                        computers: Computers::All,
+                    }],
+                    &Agreed::ToAll,
+                )?;
+                Ok(())
+            })
+            .await?;
+        return Ok(());
+    }
     let folder = path.clone();
     let changed = service
         .apart(move |service| {
@@ -339,10 +378,12 @@ async fn tell_helper(service: &Arc<Service>, missed: &Arc<AtomicBool>) -> Result
     };
     let helper = FoldersProxy::new(&bus).await?;
     // These don't have to wait for a folder that is being moved, which can take until somebody closes a program.
-    let carried = carried(&loaded.setup);
-    helper
-        .set_carried(&carried.iter().map(String::as_str).collect::<Vec<_>>())
-        .await?;
+    {
+        let _turn = service.carrying.lock().await;
+        if let Err(error) = send_carried(service, &service.setup()?).await {
+            tracing::warn!("The folder helper couldn't record the files: {error}");
+        }
+    }
     helper.tidy(loaded.setup.storage.cleared_days).await?;
     // That folder is on the helper's list, and has no rule yet. When it is done, this runs again.
     if service.jobs.is_running("keep") {
@@ -391,6 +432,33 @@ fn wanted_covers(rules: &[String], folder: &str) -> bool {
     folder_state(rules, folder) != FolderState::Temporary
 }
 
+/// The caller holds the list lock until the helper has written both lists.
+pub(crate) async fn send_carried(service: &Service, setup: &doma_profile::Setup) -> Result<()> {
+    let Some(bus) = service.helper(doma_bus::FOLDERS).await? else {
+        return Ok(());
+    };
+    let helper = FoldersProxy::new(&bus).await?;
+    let carried = carried(setup);
+    let paths: Vec<_> = carried.iter().map(String::as_str).collect();
+    let regular: Vec<_> = setup
+        .keep
+        .files
+        .iter()
+        .filter(|path| !carried.contains(path))
+        .map(String::as_str)
+        .collect();
+    match helper.set_carried_files(&paths, &regular).await {
+        Err(zbus::Error::MethodError(name, _, _))
+            if regular.is_empty()
+                && name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" =>
+        {
+            helper.set_carried(&paths).await?
+        }
+        other => other?,
+    }
+    Ok(())
+}
+
 /// Files outside of kept folders that survive a restart, too: included ones (docs/PROFILES.md, "How an included file
 /// behaves"), and what shells and other programs put right into the home folder.
 fn carried(setup: &doma_profile::Setup) -> Vec<String> {
@@ -409,18 +477,10 @@ fn carried(setup: &doma_profile::Setup) -> Vec<String> {
 /// How this module names the files that lie right in the home folder.
 const LOOSE: &str = "~/";
 
-/// Temporary folders with files in them, and [`LOOSE`] if there are files right in the home folder.
+/// Return the individual names so a click can keep exactly the files that were shown.
 pub fn at_risk(service: &Service) -> Result<Vec<String>> {
     let found = Restart::of(&service.setup()?).at_risk(&service.places.home);
-    let mut names: Vec<String> = found
-        .into_iter()
-        .map(|one| match one.path.rsplit_once('/') {
-            Some(("~", _)) if !one.is_folder => LOOSE.into(),
-            // A folder can be kept, and a file in it can't.
-            Some((folder, _)) if !one.is_folder => folder.into(),
-            _ => one.path,
-        })
-        .collect();
+    let mut names: Vec<String> = found.into_iter().map(|one| one.path).collect();
     names.sort();
     names.dedup();
     Ok(names)

@@ -99,6 +99,23 @@ fn one_profile_two_computers() {
 }
 
 #[test]
+fn a_kept_file_stays_here_when_another_computer_drops_the_rule() {
+    let (shared, desktop, thinkpad) = two_computers();
+    let entry = "files = [\"~/note.txt\"]\n";
+    desktop.edit("doma.toml", "[keep]\n", &format!("[keep]\n{entry}"));
+    desktop.commit("Keep the note");
+    desktop.push(&shared);
+    thinkpad.get(&shared);
+    assert_eq!(setup(&thinkpad).keep.files, ["~/note.txt"]);
+    desktop.edit("doma.toml", entry, "");
+    desktop.commit("Let the note go");
+    desktop.push(&shared);
+    thinkpad.get(&shared);
+    assert_eq!(setup(&thinkpad).keep.files, ["~/note.txt"]);
+    assert!(setup(&thinkpad).files.is_empty());
+}
+
+#[test]
 fn a_folder_that_another_computer_stopped_keeping_stays_here() {
     let (shared, desktop, thinkpad) = two_computers();
     desktop.edit("doma.toml", "  \"~/Projects\",\n", "");

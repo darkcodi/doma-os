@@ -169,6 +169,7 @@ impl Default for Job {
 pub(super) struct SavedRules {
     /// Paths below the file, starting with a slash. The file itself is empty.
     pub keep: Vec<String>,
+    pub kept_files: Vec<String>,
     pub files: BTreeMap<String, FileRule>,
 }
 
@@ -585,11 +586,6 @@ impl Explorer {
             (Some(rules), Some(short)) => !rules.kept_at(&short).is_empty(),
             _ => false,
         }
-    }
-
-    /// Moves files into a folder, from a question.
-    pub(super) fn move_into(&mut self, paths: Vec<PathBuf>, into: PathBuf) {
-        self.transfer(paths, into, What::Move, None, Whence::Here);
     }
 
     fn start(&mut self, order: Order, key: Option<&str>, whence: Whence) -> Option<u64> {
@@ -1055,6 +1051,11 @@ impl Explorer {
         };
         let saved = SavedRules {
             keep: rules.kept_at(short).into_iter().filter_map(below).collect(),
+            kept_files: rules
+                .kept_files_at(short)
+                .into_iter()
+                .filter_map(below)
+                .collect(),
             files: rules
                 .entries_at(short)
                 .into_iter()
@@ -1076,7 +1077,7 @@ impl Explorer {
         let safe = |rest: &str| {
             rest.is_empty() || (rest.starts_with('/') && !rest.split('/').any(|part| part == ".."))
         };
-        let changes: Vec<doma_profile::Change> = saved
+        let mut changes: Vec<doma_profile::Change> = saved
             .files
             .iter()
             .filter(|(rest, _)| safe(rest))
@@ -1087,6 +1088,17 @@ impl Explorer {
                 computers: doma_profile::Computers::All,
             })
             .collect();
+        changes.extend(
+            saved
+                .kept_files
+                .iter()
+                .filter(|rest| safe(rest))
+                .map(|rest| doma_profile::Change::KeepFile {
+                    path: format!("{short}{rest}"),
+                    keep: true,
+                    computers: doma_profile::Computers::All,
+                }),
+        );
         if !changes.is_empty() {
             self.ask(Ask::Apply {
                 changes,

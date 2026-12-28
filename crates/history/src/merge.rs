@@ -529,7 +529,7 @@ pub(crate) fn label(address: &Address) -> String {
     let item = address.item.as_deref();
     match (key.as_str(), item) {
         ("shortcut", Some(keys)) => keys.split('+').collect::<Vec<_>>().join(" + "),
-        ("files" | "keep.folders", Some(path)) => path.into(),
+        ("files" | "keep.folders" | "keep.files", Some(path)) => path.into(),
         ("software.apps", Some(app)) => app_title(app),
         ("wifi", Some(name)) => format!("Wi-Fi {name}"),
 

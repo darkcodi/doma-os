@@ -111,6 +111,8 @@ pub struct Service {
     pub(crate) settings_changed: Notify,
     /// Rings when the folder helper may have another list than the profile.
     pub(crate) folders_changed: Notify,
+    /// Keep a stale background update from overwriting a newer list after a click.
+    pub(crate) carrying: tokio::sync::Mutex<()>,
     /// Rings when the profile may lead to another system than before.
     pub(crate) system_matters: Notify,
     /// Another system runs now.
@@ -263,6 +265,7 @@ impl Service {
             files_changed: Notify::new(),
             settings_changed: Notify::new(),
             folders_changed: Notify::new(),
+            carrying: tokio::sync::Mutex::default(),
             system_matters: Notify::new(),
             switched: Notify::new(),
             names_matter: Notify::new(),

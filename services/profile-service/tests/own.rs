@@ -701,6 +701,88 @@ async fn keep_without_a_helper_writes_exactly_one_rule() {
 }
 
 #[tokio::test]
+async fn keeping_a_regular_file_records_its_path_before_replying() {
+    let computer = Computer::with(PROFILE).await;
+    let helper = Helper::default();
+    let _bus = helper.on(&computer).await;
+    computer.write("notes.txt", "not for Git");
+    let profile = computer.proxy().await;
+    let rule = Change::Keep {
+        folder: "~/notes.txt".into(),
+        computers: Computers::All,
+    };
+    *helper.fails.lock().unwrap() = Some("Disk full".into());
+    assert!(computer.apply(std::slice::from_ref(&rule)).await.is_err());
+    assert!(computer.setup().await.keep.files.is_empty());
+    assert!(
+        profile
+            .at_risk()
+            .await
+            .unwrap()
+            .contains(&"~/notes.txt".to_owned())
+    );
+    *helper.fails.lock().unwrap() = None;
+    computer.apply(&[rule]).await.unwrap();
+    assert!(
+        helper
+            .carried
+            .lock()
+            .unwrap()
+            .contains(&"~/notes.txt".to_owned())
+    );
+    assert_eq!(
+        computer.about("~/notes.txt").await.state,
+        FolderState::Persistent
+    );
+    assert!(computer.setup().await.files.is_empty());
+    std::fs::remove_file(computer.home("notes.txt")).unwrap();
+    std::fs::create_dir(computer.home("notes.txt")).unwrap();
+    assert_eq!(
+        computer.about("~/notes.txt").await.state,
+        FolderState::Temporary
+    );
+    std::fs::remove_dir(computer.home("notes.txt")).unwrap();
+    std::os::unix::fs::symlink("/tmp", computer.home("notes.txt")).unwrap();
+    assert_eq!(
+        computer.about("~/notes.txt").await.state,
+        FolderState::Temporary
+    );
+    std::fs::remove_file(computer.home("notes.txt")).unwrap();
+    computer.write("notes.txt", "another save");
+    assert!(
+        !profile
+            .at_risk()
+            .await
+            .unwrap()
+            .contains(&"~/notes.txt".to_owned())
+    );
+    profile.stop_keeping("~/notes.txt").await.unwrap();
+    assert!(
+        !helper
+            .carried
+            .lock()
+            .unwrap()
+            .contains(&"~/notes.txt".to_owned())
+    );
+    assert!(
+        profile
+            .at_risk()
+            .await
+            .unwrap()
+            .contains(&"~/notes.txt".to_owned())
+    );
+    std::os::unix::fs::symlink("notes.txt", computer.home("link")).unwrap();
+    for path in ["~/link", "~/", "~/../other"] {
+        let rule = Change::KeepFile {
+            path: path.into(),
+            keep: true,
+            computers: Computers::All,
+        };
+        assert!(computer.apply(&[rule]).await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn what_cant_be_kept_says_so_at_once() {
     let computer = Computer::with(PROFILE).await;
     computer.write("notes.txt", "");
@@ -710,7 +792,6 @@ async fn what_cant_be_kept_says_so_at_once() {
     let profile = computer.proxy().await;
     for (path, name, says) in [
         ("~/nothing", "NotFound", "~/nothing doesn't exist."),
-        ("~/notes.txt", "Refused", "is a file"),
         ("~/Link", "Refused", "Keep the folder it leads to: ~/Real."),
         ("~/Away/x", "Refused", "leads outside your home folder"),
         ("~/a/../b", "Refused", "\"..\""),
@@ -861,13 +942,19 @@ async fn folders_at_risk_have_files_that_would_be_gone() {
     computer.write("notes.txt", "");
     assert_eq!(
         profile.at_risk().await.unwrap(),
-        ["~/", "~/.strange", "~/Mixed/loose"]
+        ["~/.strange", "~/Mixed/loose", "~/notes.txt"]
     );
     // "Don't warn again" is about what the owner has seen.
-    profile.let_go(&["~/", "~/.strange"]).await.unwrap();
+    profile
+        .let_go(&["~/notes.txt", "~/.strange"])
+        .await
+        .unwrap();
     assert_eq!(profile.at_risk().await.unwrap(), ["~/Mixed/loose"]);
     computer.write("more.txt", "");
-    assert_eq!(profile.at_risk().await.unwrap(), ["~/", "~/Mixed/loose"]);
+    assert_eq!(
+        profile.at_risk().await.unwrap(),
+        ["~/Mixed/loose", "~/more.txt"]
+    );
 }
 
 #[tokio::test]

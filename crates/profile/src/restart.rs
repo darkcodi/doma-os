@@ -148,6 +148,14 @@ impl Restart {
 
     /// Whether this path is there after a restart. It is in a kept folder or in the repository, or it comes along.
     pub fn survives(&self, path: &str) -> bool {
+        self.survives_as(path, true)
+    }
+
+    pub fn survives_as(&self, path: &str, regular: bool) -> bool {
+        (regular && self.keep.files.iter().any(|file| file == path)) || self.survives_tree(path)
+    }
+
+    fn survives_tree(&self, path: &str) -> bool {
         folder_state(&self.folders, path) != FolderState::Temporary
             || file_rule(&self.files, path).is_some_and(|(_, rule)| rule.include)
             || is_at_or_in(path, self.comes_along.iter().map(String::as_str))
@@ -159,14 +167,19 @@ impl Restart {
         let included = self.files.iter().filter(|(_, rule)| rule.include);
         ALWAYS
             .into_iter()
-            .chain(self.folders.iter().map(String::as_str))
+            .chain(
+                self.folders
+                    .iter()
+                    .chain(&self.keep.files)
+                    .map(String::as_str),
+            )
             .chain(included.map(|(path, _)| path.as_str()))
             .any(|path| path.starts_with(&start))
     }
 
     /// Whether it is nothing to warn about: it survives, programs make it again, or the owner said that it may go.
-    fn is_fine(&self, path: &str) -> bool {
-        self.survives(path)
+    fn is_fine(&self, path: &str, regular: bool) -> bool {
+        self.survives_as(path, regular)
             || is_at_or_in(path, MADE_AGAIN.iter().copied())
             || self.keep.may_go(path)
     }
@@ -195,7 +208,7 @@ impl Restart {
             };
             let path = format!("{name}/{}", entry.file_name().to_string_lossy());
             // A restart doesn't touch another disk that is mounted in here.
-            if about.dev() != device || self.is_fine(&path) {
+            if about.dev() != device || self.is_fine(&path, about.is_file()) {
                 continue;
             }
             if about.is_file() {
@@ -223,7 +236,7 @@ impl Restart {
                     continue;
                 };
                 let path = format!("{name}/{}", entry.file_name().to_string_lossy());
-                if about.dev() != device || self.is_fine(&path) {
+                if about.dev() != device || self.is_fine(&path, about.is_file()) {
                     continue;
                 }
                 if about.is_file() {
@@ -254,6 +267,7 @@ mod tests {
         ];
         Keep {
             folders: folders.map(String::from).to_vec(),
+            files: Vec::new(),
             temporary: Vec::new(),
         }
     }
@@ -300,6 +314,7 @@ mod tests {
     fn a_stock_doma_has_nothing_to_lose() {
         let new = Keep {
             folders: crate::default_folders(),
+            files: Vec::new(),
             temporary: Vec::new(),
         };
         for keep in [of_the_first_image(), new] {
@@ -311,6 +326,7 @@ mod tests {
     fn domas_own_folders_are_no_reason_to_warn() {
         let keep = Keep {
             folders: Vec::new(),
+            files: Vec::new(),
             temporary: vec!["~/.config".into(), "~/.local".into()],
         };
         assert_eq!(keep.all(), ["~/.ssh", "~/.gnupg"]);
@@ -356,6 +372,7 @@ mod tests {
     fn an_entry_counts_before_what_may_go() {
         let keep = Keep {
             folders: vec!["~/.config".into()],
+            files: Vec::new(),
             temporary: vec!["~/.config".into(), "~/.bash_history".into()],
         };
         assert!(keep.all().contains(&"~/.config".into()));
@@ -364,6 +381,7 @@ mod tests {
         // With the whole home folder, nothing is left to bring along.
         let all = Keep {
             folders: vec!["~/".into()],
+            files: Vec::new(),
             temporary: Vec::new(),
         };
         assert_eq!(all.all(), ["~/"]);
@@ -374,6 +392,7 @@ mod tests {
         assert!(keep.made_again().is_empty());
         let named = Keep {
             folders: vec!["~/".into(), "~/.cache".into()],
+            files: Vec::new(),
             temporary: Vec::new(),
         };
         assert!(!named.made_again().contains(&"~/.cache".into()));

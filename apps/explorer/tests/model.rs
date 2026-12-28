@@ -923,21 +923,51 @@ fn what_is_kept_already_offers_no_second_rule() {
 }
 
 #[test]
-fn for_a_file_there_are_two_other_ways() {
+fn a_directory_or_link_replacing_a_kept_file_is_temporary() {
+    let mut s = Stage::with(&["folder/child", "note"], |service| {
+        service.setup.keep.files = vec!["~/folder".into(), "~/link".into()];
+    });
+    std::os::unix::fs::symlink("note", s.path("~/link")).unwrap();
+    s.open("~");
+    for name in ["folder", "link"] {
+        assert!(
+            s.line("~", name).contains("Erased"),
+            "{}",
+            s.line("~", name)
+        );
+        assert_eq!(
+            s.item("~", name, "explorer.keep-after-restart")
+                .unwrap()
+                .ticked,
+            Some(false)
+        );
+    }
+}
+
+#[test]
+fn kept_file_stays_in_place_follows_a_rename_and_returns_with_undo() {
     let mut s = home();
     s.open("~");
-    s.choose("~", "shopping.txt", "explorer.keep-after-restart");
-    assert_eq!(s.message().unwrap().0, "Only folders can be kept.");
-    let key = s.last().key.clone();
-    s.click(&key, "alert.move-to-documents");
-    assert!(s.exists("~/Documents/shopping.txt") && !s.exists("~/shopping.txt"));
-    s.write("~/list.txt", "x");
-    s.until("it shows", |s| s.names("~").contains(&"list.txt".into()));
-    s.choose("~", "list.txt", "explorer.keep-after-restart");
-    let key = s.last().key.clone();
-    s.click(&key, "alert.include-in-repository");
-    assert!(!s.is_open("include"));
-    assert_eq!(s.service.rule("~/list.txt"), Some((true, false)));
+    let keep = "explorer.keep-after-restart";
+    s.choose("~", "shopping.txt", keep);
+    assert_eq!(s.message(), None);
+    assert!(s.exists("~/shopping.txt"));
+    assert_eq!(s.service.rule("~/shopping.txt"), None);
+    assert_eq!(s.service.setup.keep.files, ["~/shopping.txt"]);
+    let item = s.item("~", "shopping.txt", keep).unwrap();
+    assert!(!item.off && item.ticked == Some(true));
+    s.choose("~", "shopping.txt", "explorer.rename");
+    s.files.typed("~", "explorer.rename.name", "list.txt");
+    s.files.end_rename("~", true);
+    s.settle();
+    assert_eq!(s.service.setup.keep.files, ["~/list.txt"]);
+    s.choose("~", "list.txt", "explorer.move-to-trash");
+    assert!(s.service.setup.keep.files.is_empty());
+    s.click("~", "explorer.undo");
+    assert!(s.exists("~/list.txt"));
+    assert_eq!(s.service.setup.keep.files, ["~/list.txt"]);
+    s.choose("~", "list.txt", keep);
+    assert!(s.service.setup.keep.files.is_empty());
 }
 
 #[test]

@@ -369,7 +369,20 @@ impl Explorer {
         if paths().any(|path| self.home.is_home(path)) {
             return None;
         }
-        let states: Vec<(Lasting, Repo)> = paths().map(|path| self.state_of(path)).collect();
+        let states: Vec<(Lasting, Repo)> = properties
+            .all
+            .iter()
+            .map(|one| {
+                if let (Some(rules), Some(short)) = (&self.rules, self.home.short(&one.path)) {
+                    (
+                        rules.lasting_for(&short, !one.folder && one.link.is_none()),
+                        rules.repo(&short),
+                    )
+                } else {
+                    self.state_of(&one.path)
+                }
+            })
+            .collect();
         let elsewhere = |(lasting, _): &(Lasting, Repo)| {
             matches!(lasting, Lasting::Elsewhere | Lasting::Unknown)
         };
@@ -599,7 +612,7 @@ impl Explorer {
                     .filter(|one| self.state_of(&one.path).0.is_temporary())
                     .map(|one| (one.path.clone(), one.folder))
                     .collect();
-                self.keep_these(None, temporary);
+                self.keep_these(temporary);
             }
             Some(false) => {
                 let short = sheet.all.iter();

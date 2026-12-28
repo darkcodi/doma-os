@@ -20,6 +20,8 @@ pub const STATE: &str = "~/.local/state/doma";
 /// Days that cleared files stay, unless the owner says otherwise.
 pub const CLEARED_DAYS: u32 = 7;
 
+const MAX_LIST_BYTES: u64 = 16 << 20;
+
 /// `/persistent/doma/folders/<user>.json`.
 ///
 /// ```json
@@ -42,6 +44,9 @@ pub struct List {
     /// Files in the owner's repository that are in no kept folder. Every boot brings them over from the previous root.
     #[serde(default, with = "paths")]
     pub carried: Vec<HomePath>,
+    /// The subset of carried paths that must still be regular files at boot.
+    #[serde(default, with = "paths", skip_serializing_if = "Vec::is_empty")]
+    pub regular: Vec<HomePath>,
     #[serde(default = "week")]
     pub cleared_days: u32,
     /// What a newer helper has written. An older one hands it on.
@@ -85,6 +90,7 @@ impl List {
             folders: Vec::new(),
             stopped: Vec::new(),
             carried: Vec::new(),
+            regular: Vec::new(),
             cleared_days: CLEARED_DAYS,
             more: Default::default(),
         }
@@ -94,7 +100,7 @@ impl List {
     /// one that looks empty.
     pub fn read(folders: &OwnedFd, user: &str) -> Result<Option<List>> {
         for name in [format!("{user}.json"), format!("{user}.json.before")] {
-            let text = disk::read_whole(folders, &name, 16 << 20)
+            let text = disk::read_whole(folders, &name, MAX_LIST_BYTES)
                 .or_say(|| format!("The list of folders for {user} can't be read"))?;
             let Some(text) = text else {
                 continue;
@@ -114,7 +120,12 @@ impl List {
         let mut text = serde_json::to_vec(self)
             .map_err(|e| crate::error::Error::failed(format!("{}: {e}.", say())))?;
         text.push(b'\n');
-        let present = disk::read_whole(folders, &name, 16 << 20).or_say(say)?;
+        if text.len() as u64 > MAX_LIST_BYTES {
+            return Err(crate::error::Error::refused(
+                "The list of files and folders is too large.",
+            ));
+        }
+        let present = disk::read_whole(folders, &name, MAX_LIST_BYTES).or_say(say)?;
         if present.as_ref() == Some(&text) {
             return Ok(());
         }
@@ -224,6 +235,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fd = disk::open_own(dir.path()).unwrap();
         (dir, fd)
+    }
+
+    #[test]
+    fn an_oversized_list_does_not_replace_the_readable_one() {
+        let (_dir, fd) = folder();
+        let mut list = List::new("amber", 1000);
+        list.keep(&path("~/Documents"));
+        list.write(&fd, &NoSteps).unwrap();
+        let mut large = list.clone();
+        large.more.insert(
+            "more".into(),
+            serde_json::Value::String("x".repeat(MAX_LIST_BYTES as usize)),
+        );
+        assert!(large.write(&fd, &NoSteps).is_err());
+        assert_eq!(List::read(&fd, "amber").unwrap().unwrap(), list);
     }
 
     #[test]

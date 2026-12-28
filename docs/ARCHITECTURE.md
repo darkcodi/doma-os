@@ -551,7 +551,9 @@ Doma starts every boot with a clean root filesystem.
 
 Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Control Panel.
 
-**Keep after restart** never loses a file on the way. ([Proposed](DECISIONS.md#filled-in-by-these-docs) steps)
+For [individual files](PROFILES.md#individual-files), the folder helper records the paths alongside those of included files. Each boot brings the latest regular file from the previous root into the new one. If a boot stops halfway, the helper keeps the older root until the file arrives. A completed boot with no file at that path counts as a deletion. An editor can save by renaming a replacement over the old file because the file itself is never a mount point.
+
+For folders, **Keep after restart** never loses a file on the way. ([Proposed](DECISIONS.md#filled-in-by-these-docs) steps)
 
 1. Note in `/persistent` that the folder is about to move.
 2. Copy it there. Compare the copy with the original, and copy again whatever changed in the meantime.

@@ -7,9 +7,6 @@ use std::path::Component;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Then {
     Nothing,
-    /// A folder on its way should stay as it was.
-    Include(Vec<PathBuf>),
-    MoveInto(Vec<PathBuf>, PathBuf),
     /// Into the repository, encrypted, or out of it.
     SetFiles(Vec<PathBuf>, bool),
     Software,
@@ -155,8 +152,6 @@ impl Explorer {
         self.close(key);
         match then {
             Then::Nothing => {}
-            Then::Include(paths) => self.ask_to_include(parent.as_deref(), paths, None),
-            Then::MoveInto(paths, into) => self.move_into(paths, into),
             Then::SetFiles(paths, include) => {
                 self.set_files(&paths, include, include.then_some(true));
             }

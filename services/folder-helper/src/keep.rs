@@ -970,8 +970,29 @@ impl Helper {
                 "{home} is the whole home folder. Keep it instead."
             )));
         }
-        self.change_list(person, |list| list.carried = paths)
-            .map(|_| ())
+        // An older profile service knows only its own part of the list.
+        self.change_list(person, |list| {
+            list.carried = paths;
+            list.carried.extend(list.regular.clone());
+        })
+        .map(|_| ())
+    }
+
+    pub fn set_carried_files(
+        &self,
+        person: &Person,
+        mut paths: Vec<HomePath>,
+        regular: Vec<HomePath>,
+    ) -> Result<()> {
+        if paths.iter().chain(&regular).any(HomePath::is_home) {
+            return Err(Error::refused("Choose a file inside Home."));
+        }
+        paths.extend(regular.iter().cloned());
+        self.change_list(person, |list| {
+            list.carried = paths;
+            list.regular = regular;
+        })
+        .map(|_| ())
     }
 
     /// Whether the marker is about the boot that is going on. If not, the root wasn't replaced this time.

@@ -146,7 +146,7 @@ The time zone is used before you sign in, too, when nobody can read your profile
 
 ## Folders to keep
 
-An entry under `[keep]` makes a folder survive restarts, along with everything in it. A folder without its own rule is `inherited` when a folder above it has one, and `temporary` otherwise.
+An entry under `[keep]` in `folders` makes a folder survive restarts, along with everything in it. A folder without its own rule is `inherited` when a folder above it has one, and `temporary` otherwise.
 
 | Rules in the profile | Folder | State |
 | --- | --- | --- |
@@ -163,6 +163,19 @@ An entry under `[keep]` makes a folder survive restarts, along with everything i
 - A folder inside a kept folder is always kept. An entry under `temporary` doesn't change that.
 - A path starts with `~/`, contains no `..` and doesn't pass through a symbolic link.
 - Going to an older version in [History](DESIGN.md#history) never removes an entry. Neither does [getting changes](ARCHITECTURE.md#getting-changes-from-your-repository).
+
+### Individual files
+
+To keep a file in a temporary folder, choose **Keep after restart** on the file. Its neighbours remain temporary. The profile records the name alone.
+
+```toml
+[keep]
+files = ["~/Scratch/notes.txt"]
+```
+
+The folder helper brings the last saved file over from the previous root. Saving a new version over the old one works as usual. A link or a folder in its place is never brought over by this rule. To take the contents to another computer, choose **Include in repository** separately.
+
+Explorer updates the rule when it moves or renames the file or its parent. Deleting the file in Explorer removes the rule, and Undo brings it back. Other programs leave the rule at the same path. If no file is there, nothing comes back. A new regular file at that path is kept.
 
 ### What a new profile keeps
 
@@ -194,11 +207,11 @@ You have the last word. Take the tick from **Keep after restart** on `~/.config`
 temporary = ["~/.config", "~/Scratch"]
 ```
 
-Doma erases what is in there without a warning. **Don't warn again** puts a folder or file there, and **Keep after restart** takes it out. An entry under `folders` counts before one under `temporary`. To let a folder of apps go by hand, taking it out of `folders` isn't enough: it also has to be under `temporary`.
+Doma erases what is in there without a warning. **Don't warn again** puts a folder or file there, and **Keep after restart** takes it out. An entry under `folders` or `files` counts before one under `temporary`. To let a folder of apps go by hand, taking it out of `folders` isn't enough: it also has to be under `temporary`.
 
 ### What nobody knows
 
-Some apps store their data somewhere else, such as `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Control Panel](DESIGN.md#control-panel) under **Storage**. In both places, one click keeps a folder, or stops the warnings about it.
+Some apps store their data somewhere else, such as `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Control Panel](DESIGN.md#control-panel) under **Storage**. In both places, one click keeps a file or folder, or stops the warnings about it.
 
 ## Shortcuts
 

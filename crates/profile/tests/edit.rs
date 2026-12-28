@@ -2851,3 +2851,25 @@ mod what_people_try_out {
         assert_eq!(picture("desktop"), Minutes::After(8));
     }
 }
+
+#[test]
+fn kept_files_follow_moves_without_adding_contents_to_the_repository() {
+    let mut f = Fixture::new(&[("doma.toml", "[keep]\ntemporary = [\"~/Draft/note\"]\n")]);
+    let rule = |path: &str, keep| Change::KeepFile {
+        path: path.into(),
+        keep,
+        computers: Computers::All,
+    };
+    f.refused(rule("~/", true));
+    f.refused(rule("~/../other", true));
+    f.click(rule("~/Draft/note", true));
+    f.click(moved("~/Draft", "~/Work"));
+    let setup = f.profile.setup(None).unwrap();
+    assert!(setup.files.is_empty() && setup.keep.temporary.is_empty());
+    assert_eq!(setup.keep.files, ["~/Work/note"]);
+    let restart = Restart::of(&setup);
+    assert!(restart.survives("~/Work/note") && restart.survives_below("~/Work"));
+    assert!(!restart.survives("~/Work/note/other") && !restart.survives("~/Work/other"));
+    f.click(rule("~/Work/note", false));
+    assert!(f.profile.setup(None).unwrap().keep.files.is_empty());
+}

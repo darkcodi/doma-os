@@ -7,6 +7,7 @@
 
 use super::*;
 use doma_bus::types::{Job, JobState};
+use doma_profile::{Change, Computers};
 
 /// Where a folder is on its way into persistent storage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,15 +129,16 @@ impl Explorer {
         let these = temporary
             .map(|entry| (folder.path.join(&entry.name), entry.folder))
             .collect();
-        self.keep_these(Some(key), these);
+        self.keep_these(these);
     }
 
     /// Paths, and whether they are folders.
-    pub(super) fn keep_these(&mut self, key: Option<&str>, these: Vec<(PathBuf, bool)>) {
-        let (folders, files): (Vec<_>, Vec<_>) = these.into_iter().partition(|(_, folder)| *folder);
-        for (path, _) in folders {
+    pub(super) fn keep_these(&mut self, these: Vec<(PathBuf, bool)>) {
+        let mut files = Vec::new();
+        for (path, folder) in these {
             match self.home.short(&path) {
-                Some(short) => self.start_keeping(short),
+                Some(short) if folder => self.start_keeping(short),
+                Some(short) => files.push(short),
                 None => self.sorry(
                     &format!("Keep {}", name_of(&path)),
                     format!("{} can't be kept.", name_of(&path)),
@@ -144,57 +146,23 @@ impl Explorer {
                 ),
             }
         }
-        if !files.is_empty() {
-            self.offer_for_files(key, files.into_iter().map(|(path, _)| path).collect());
-        }
+        self.keep_files(files, true);
     }
 
-    /// Only folders can be kept. For a file there are two other ways.
-    fn offer_for_files(&mut self, key: Option<&str>, files: Vec<PathBuf>) {
-        let names: Vec<String> = files.iter().map(|file| name_of(file)).collect();
-        let those = words::those(&names);
-        let kept = self.a_kept_folder();
-        let (it, both) = if files.len() == 1 {
-            ("it", "")
-        } else {
-            ("them", "")
-        };
-        let more = match &kept {
-            Some(folder) => format!(
-                "Move {it} to a kept folder, such as {}, or include {it} in your repo. Both survive a restart.{both}",
-                name_of(folder)
-            ),
-            None => format!("Include {it} in your repo, or keep the folder {it} should be in."),
-        };
-        let mut buttons = vec![
-            AlertButton::plain("Cancel", Then::Nothing),
-            AlertButton::plain("Include in repository", Then::Include(files.clone())),
-        ];
-        if let Some(folder) = kept {
-            buttons.push(AlertButton::main(
-                &format!("Move to {}", name_of(&folder)),
-                Then::MoveInto(files, folder),
-            ));
-        }
-        self.alert(
-            key,
-            Alert {
-                title: format!("Keep {those}"),
-                icon: "folder",
-                text: "Only folders can be kept.".into(),
-                more,
-                buttons,
-            },
-        );
-    }
-
-    /// Documents, or another kept folder that people put files into.
-    fn a_kept_folder(&self) -> Option<PathBuf> {
-        let rules = self.rules.as_ref()?;
-        let plain = |rule: &&String| !rule.contains("/.") && rule.len() > 2;
-        let usual = rules.folders.iter().find(|rule| *rule == "~/Documents");
-        let rule = usual.or_else(|| rules.folders.iter().find(plain))?;
-        self.home.long(rule)
+    fn keep_files(&mut self, files: Vec<String>, keep: bool) {
+        let paths: Vec<_> = files
+            .iter()
+            .filter_map(|path| self.home.long(path))
+            .collect();
+        let changes = files
+            .into_iter()
+            .map(|path| Change::KeepFile {
+                path,
+                keep,
+                computers: Computers::All,
+            })
+            .collect();
+        self.apply(&paths, changes);
     }
 
     pub(super) fn start_keeping(&mut self, short: String) {
@@ -387,8 +355,10 @@ impl Explorer {
     pub(super) fn stop_keeping_these(&mut self, folders: Vec<String>) {
         let Some(rules) = &self.rules else { return };
         let own = folders.into_iter().filter(|short| rules.has_rule(short));
-        let own: Vec<String> = own.collect();
-        for short in own {
+        let (files, folders): (Vec<_>, Vec<_>) =
+            own.partition(|path| rules.kept_files.contains(path));
+        self.keep_files(files, false);
+        for short in folders {
             self.ask_to_stop_keeping(short);
         }
     }

@@ -100,6 +100,7 @@ impl Repo {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rules {
     pub folders: Vec<String>,
+    pub kept_files: Vec<String>,
     pub files: BTreeMap<String, FileRule>,
     /// What the folder helper brings over to every start, such as the history of the terminal.
     pub comes_along: Vec<String>,
@@ -110,6 +111,7 @@ impl Rules {
     pub fn of(setup: &Setup) -> Self {
         Rules {
             folders: setup.keep.all(),
+            kept_files: setup.keep.files.clone(),
             files: setup.files.clone(),
             comes_along: setup.keep.comes_along(),
             cleared_days: setup.storage.cleared_days,
@@ -118,6 +120,10 @@ impl Rules {
 
     /// Whether this path survives a restart. `short` starts with `~/`.
     pub fn lasting(&self, short: &str) -> Lasting {
+        self.lasting_for(short, true)
+    }
+
+    pub fn lasting_for(&self, short: &str, regular: bool) -> Lasting {
         match folder_state(&self.folders, short) {
             FolderState::Persistent => return Lasting::Kept,
             FolderState::Inherited { from } => return Lasting::With(title(&from)),
@@ -126,12 +132,15 @@ impl Rules {
         match file_rule(&self.files, short) {
             Some((entry, rule)) if rule.include && same(&entry, short) => Lasting::InRepo,
             Some((entry, rule)) if rule.include => Lasting::With(title(&entry)),
-            _ => self.brought(short),
+            _ => self.brought(short, regular),
         }
     }
 
     /// The state of something that no rule names.
-    fn brought(&self, short: &str) -> Lasting {
+    fn brought(&self, short: &str, regular: bool) -> Lasting {
+        if regular && self.kept_files.iter().any(|file| same(file, short)) {
+            return Lasting::Kept;
+        }
         let mut above = self.comes_along.iter();
         match above.find(|path| same(path, short) || below(short, path)) {
             Some(path) if same(path, short) => Lasting::Kept,
@@ -158,10 +167,21 @@ impl Rules {
 
     /// Whether this folder itself has a rule under `[keep]`.
     pub fn has_rule(&self, short: &str) -> bool {
-        self.folders.iter().any(|rule| same(rule, short))
+        self.folders
+            .iter()
+            .chain(&self.kept_files)
+            .any(|rule| same(rule, short))
     }
 
-    /// The folders to keep that are this one or in it.
+    pub fn kept_files_at(&self, short: &str) -> Vec<String> {
+        self.kept_files
+            .iter()
+            .filter(|file| same(file, short) || below(file, short))
+            .cloned()
+            .collect()
+    }
+
+    /// Only folders can be mounted. Moving or erasing one needs special handling.
     pub fn kept_at(&self, short: &str) -> Vec<String> {
         let at = |rule: &&String| same(rule, short) || below(rule, short);
         self.folders.iter().filter(at).cloned().collect()
@@ -170,7 +190,11 @@ impl Rules {
     /// The names of kept folders inside a folder that isn't kept itself. It would be wrong to say that everything in it
     /// goes.
     pub fn kept_inside(&self, short: &str) -> Vec<String> {
-        let inside = self.folders.iter().filter(|rule| below(rule, short));
+        let inside = self
+            .folders
+            .iter()
+            .chain(&self.kept_files)
+            .filter(|rule| below(rule, short));
         inside.map(|rule| title(rule)).collect()
     }
 
@@ -185,7 +209,9 @@ impl Rules {
 
     /// Whether anything in the profile names this path or something in it.
     pub fn concerns(&self, short: &str) -> bool {
-        !self.kept_at(short).is_empty() || !self.entries_at(short).is_empty()
+        !self.kept_at(short).is_empty()
+            || !self.kept_files_at(short).is_empty()
+            || !self.entries_at(short).is_empty()
     }
 }
 
@@ -227,6 +253,7 @@ impl InFolder {
             kept: folder_state(&rules.folders, &any) != FolderState::Temporary,
             rules: Some(Rules {
                 folders: rules.folders.iter().filter(own).cloned().collect(),
+                kept_files: rules.kept_files.iter().filter(own).cloned().collect(),
                 files: rules
                     .files
                     .iter()
@@ -238,6 +265,26 @@ impl InFolder {
             }),
             prefix: Some(prefix),
         }
+    }
+
+    /// A directory or link that replaced a regular file doesn't inherit that file's rule.
+    pub fn exclude_non_files(&mut self, entries: &[crate::disk::read::Entry]) {
+        let (Some(rules), Some(prefix)) = (&mut self.rules, &self.prefix) else {
+            return;
+        };
+        if rules.kept_files.is_empty() {
+            return;
+        }
+        let excluded: std::collections::HashSet<_> = entries
+            .iter()
+            .filter(|entry| entry.folder || entry.link.is_some())
+            .filter_map(|entry| entry.text())
+            .collect();
+        rules.kept_files.retain(|file| {
+            !file
+                .strip_prefix(prefix)
+                .is_some_and(|name| excluded.contains(name))
+        });
     }
 
     /// The state of a file with this name in the folder. `None` for a name that isn't text.
@@ -259,7 +306,9 @@ impl InFolder {
             return (lasting, repo);
         }
         let lasting = if folder_state(&rules.folders, &short) == FolderState::Persistent
-            || self.most.0.is_temporary() && !repo.is_in() && !rules.brought(&short).is_temporary()
+            || self.most.0.is_temporary()
+                && !repo.is_in()
+                && !rules.brought(&short, true).is_temporary()
         {
             Lasting::Kept
         } else if self.kept || !rules.has_entry(&short) {
@@ -313,6 +362,7 @@ mod tests {
     fn rules() -> Rules {
         let file = |include, encrypted| FileRule { include, encrypted };
         Rules {
+            kept_files: Vec::new(),
             folders: ["~/Documents", "~/Projects", "~/Sample/Projects", "~/.ssh"]
                 .map(String::from)
                 .to_vec(),

@@ -535,3 +535,59 @@ fn a_root_that_wasnt_replaced() {
         assert_eq!(paths(w, "~/"), ["~/Music"]);
     });
 }
+
+#[test]
+fn kept_files_survive_replacement_and_interrupted_boot_but_not_swaps_or_deletion() {
+    world(
+        "kept_files_survive_replacement_and_interrupted_boot_but_not_swaps_or_deletion",
+        |w| {
+            let files = [
+                "~/Work/note",
+                "~/removed",
+                "~/link",
+                "~/directory",
+                "~/via/link",
+            ];
+            for file in files {
+                w.put(file, "original");
+            }
+            let helper = w.helper();
+            assert!(
+                helper
+                    .set_carried_files(&w.person, vec![], vec![path("~/")])
+                    .is_err()
+            );
+            helper
+                .set_carried_files(&w.person, vec![], files.map(path).to_vec())
+                .unwrap();
+            w.put("~/Work/other", "temporary");
+            w.put("~/Work/new", "saved");
+            fs::rename(w.at("~/Work/new"), w.at("~/Work/note")).unwrap();
+            for file in ["~/removed", "~/link", "~/directory", "~/via/link"] {
+                fs::remove_file(w.at(file)).unwrap();
+            }
+            fs::remove_dir(w.at("~/via")).unwrap();
+            symlink("Work", w.at("~/via")).unwrap();
+            symlink("Work/note", w.at("~/link")).unwrap();
+            w.put("~/directory/private", "temporary");
+            w.power_cut();
+            w.start();
+            w.power_cut();
+            w.start();
+            w.reboot();
+            assert_eq!(w.read("~/Work/note"), "saved");
+            for file in [
+                "~/removed",
+                "~/link",
+                "~/directory",
+                "~/via",
+                "~/Work/other",
+            ] {
+                assert!(fs::symlink_metadata(w.at(file)).is_err(), "{file}");
+            }
+            fs::remove_file(w.at("~/Work/note")).unwrap();
+            w.reboot();
+            assert!(!w.exists("~/Work/note"));
+        },
+    );
+}

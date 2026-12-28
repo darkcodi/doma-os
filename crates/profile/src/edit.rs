@@ -197,6 +197,27 @@ impl Profile {
                 self.keep(&check_folder(folder)?, &scope)?;
                 "keep.folders"
             }
+            Change::KeepFile {
+                path,
+                keep,
+                computers,
+            } => {
+                let scope = self.scope(computers, false)?;
+                let path = check_folder(path)?;
+                let files = entry("keep.files")?;
+                if path == "~/" {
+                    return Err(refuse("bad-path", "Choose a file inside Home."));
+                }
+                if *keep {
+                    self.take_out(entry("keep.temporary")?, &path, &scope)?;
+                    if !self.is_kept_on(&path, &scope)? {
+                        self.add(files, &Json::from(path), &scope)?;
+                    }
+                } else {
+                    self.take_out(files, &path, &scope)?;
+                }
+                "keep.files"
+            }
             Change::StopKeeping { folder, computers } => {
                 let scope = self.scope(computers, false)?;
                 self.stop_keeping(&check_folder(folder)?, &scope)?;
@@ -1445,6 +1466,7 @@ impl Profile {
         };
         Ok(Keep {
             folders: list("keep.folders")?,
+            files: list("keep.files")?,
             temporary: list("keep.temporary")?,
         })
     }
@@ -1462,7 +1484,10 @@ impl Profile {
             Reach::Only(names) => computers = names.iter().map(Some).collect(),
         }
         for computer in computers {
-            if folder_state(&self.folders(computer)?, folder) != FolderState::Temporary {
+            let keep = self.keep_of(computer)?;
+            if keep.files.iter().any(|file| file == folder)
+                || folder_state(&keep.all(), folder) != FolderState::Temporary
+            {
                 return Ok(true);
             }
         }
@@ -1790,6 +1815,7 @@ impl Profile {
             self.make_room(layer, counts, from, to)?;
             self.follow(layer, files, from, to)?;
             self.follow(layer, entry("keep.folders")?, from, to)?;
+            self.follow(layer, entry("keep.files")?, from, to)?;
             self.follow(layer, entry("keep.temporary")?, from, to)?;
         }
 

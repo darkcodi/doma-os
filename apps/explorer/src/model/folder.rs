@@ -277,6 +277,7 @@ impl Folder {
     /// Puts everything in its order. Called whenever the files, the rules or the order change.
     pub(super) fn arrange(&mut self, rules: Option<&Rules>, home: &Home) {
         self.rules = InFolder::new(rules, home, &self.path);
+        self.rules.exclude_non_files(&self.entries);
         self.kept_inside.clear();
         if let (Some(rules), Some(short)) = (rules, home.short(&self.path)) {
             let short = short.trim_end_matches('/').to_owned();

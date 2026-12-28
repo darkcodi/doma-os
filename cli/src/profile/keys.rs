@@ -74,7 +74,7 @@ pub fn value(setup: &Setup, key: &str) -> Result<Value> {
 fn canonical(entry: &Entry, name: &str) -> String {
     match item_format(entry) {
         Some(Format::Keys) => canonical_keys(name).unwrap_or_else(|_| name.to_owned()),
-        Some(Format::Folder | Format::HomePath) => {
+        Some(Format::Folder | Format::RegularFile | Format::HomePath) => {
             paths::in_home(name).unwrap_or_else(|_| name.to_owned())
         }
         _ => name.to_owned(),
@@ -207,6 +207,11 @@ pub fn add(key: &str, item: Option<&str>, does: &Does) -> Result<Change> {
             folder: paths::in_home(item)?,
             computers: Computers::All,
         },
+        "keep.files" => Change::KeepFile {
+            path: paths::in_home(item)?,
+            keep: true,
+            computers: Computers::All,
+        },
         "keep.temporary" => Change::LetGo {
             path: paths::in_home(item)?,
             computers: Computers::All,
@@ -265,6 +270,11 @@ pub fn remove(key: &str, item: &str) -> Result<Change> {
         },
         "keep.folders" => Change::StopKeeping {
             folder: paths::in_home(item)?,
+            computers: Computers::All,
+        },
+        "keep.files" => Change::KeepFile {
+            path: paths::in_home(item)?,
+            keep: false,
             computers: Computers::All,
         },
         "keep.temporary" => Change::AskAgain {

@@ -133,6 +133,7 @@ fn profile(keep: &[&str]) -> Input {
     // The folders of apps are kept without an entry.
     let keep = doma_profile::Keep {
         folders: keep.iter().map(|k| (*k).into()).collect(),
+        files: Vec::new(),
         temporary: Vec::new(),
     };
     Input::Profile {

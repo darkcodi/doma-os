@@ -586,7 +586,7 @@ async fn a_restart_waits_for_nobody_and_loses_nothing_unasked() {
         |bar: &Taskbar, what: &str| risk(bar).is_some_and(|(says, _)| says.starts_with(what));
     assert!(says(&running.bar, "Looking for"));
     late.notify_one();
-    running.until(|bar| says(bar, "These have new files")).await;
+    running.until(|bar| says(bar, "These will be gone")).await;
     assert!(risk(&running.bar).unwrap().1.starts_with("Scratch\n"));
     running.act(Act::Leave);
     let text = |bar: &Taskbar| bar.question().map(|q| q.text).unwrap_or_default();

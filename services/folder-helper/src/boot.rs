@@ -501,7 +501,15 @@ impl Helper {
                     .filter_map(|p| Some(path.below(&p)?.as_bytes().to_vec()))
                     .chain(marker.kept_below(&person.name, path)),
             );
-            if self.carry_from(&old, &root, person, path, &skip, job)? {
+            if self.carry_from(
+                &old,
+                &root,
+                person,
+                path,
+                &skip,
+                list.regular.contains(path),
+                job,
+            )? {
                 brought.push(old);
             }
             // If everything had arrived in that root, its owner has deleted since what isn't there. If not, the power went
@@ -527,6 +535,7 @@ impl Helper {
 
     /// Adds what one previous root has at this path. What is there already is newer and stays. Returns whether that root
     /// had anything.
+    #[allow(clippy::too_many_arguments)]
     fn carry_from(
         &self,
         old: &OwnedFd,
@@ -534,6 +543,7 @@ impl Helper {
         person: &Person,
         path: &HomePath,
         skip: &Skip,
+        regular: bool,
         job: Job<'_>,
     ) -> Result<bool> {
         let say = || format!("{path} can't be brought over from the previous root");
@@ -553,6 +563,10 @@ impl Helper {
         let Some(stat) = disk::look(&from, &name).or_say(say)? else {
             return Ok(false);
         };
+        // A file rule never becomes permission to copy a directory or a link.
+        if regular && !stat.is_file() {
+            return Ok(false);
+        }
         let id = disk::fresh_id().or_say(say)?;
         let desk = self.desk(root, &id)?;
         let result = (|| -> Result<()> {

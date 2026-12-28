@@ -252,6 +252,22 @@ impl Folders {
             .await?)
     }
 
+    async fn set_carried_files(
+        &self,
+        paths: Vec<String>,
+        regular: Vec<String>,
+        #[zbus(header)] header: message::Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), doma_bus::Error> {
+        let _running = Running::new(&self.work);
+        let paths = read_paths(&paths)?;
+        let regular = read_paths(&regular)?;
+        let person = self.person(&header, bus).await?;
+        Ok(self
+            .run(move |helper| helper.set_carried_files(&person, paths, regular))
+            .await?)
+    }
+
     /// Temporary files of earlier boots, as a JSON list of `doma_bus::types::Cleared`.
     async fn cleared(
         &self,

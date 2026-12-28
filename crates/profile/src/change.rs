@@ -60,6 +60,13 @@ pub enum Change {
         #[serde(default)]
         computers: Computers,
     },
+    /// A regular file brought over by name at boot. Its contents stay out of the repository.
+    KeepFile {
+        path: String,
+        keep: bool,
+        #[serde(default)]
+        computers: Computers,
+    },
     StopKeeping {
         folder: String,
         #[serde(default)]

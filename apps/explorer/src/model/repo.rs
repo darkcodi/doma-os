@@ -437,7 +437,7 @@ impl Explorer {
         };
         let entries = rules.entries_at(&short);
         let kept = rules.kept_at(&short);
-        let changes = entries
+        let mut changes: Vec<_> = entries
             .into_iter()
             .map(|(path, _)| Change::SetFile {
                 path,
@@ -446,6 +446,16 @@ impl Explorer {
                 computers: Computers::All,
             })
             .collect();
+        changes.extend(
+            rules
+                .kept_files_at(&short)
+                .into_iter()
+                .map(|path| Change::KeepFile {
+                    path,
+                    keep: false,
+                    computers: Computers::All,
+                }),
+        );
         self.apply(&[path.to_owned()], changes);
         for folder in kept {
             self.ask_to_stop_keeping(folder);

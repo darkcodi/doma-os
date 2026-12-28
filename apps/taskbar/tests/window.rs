@@ -760,7 +760,7 @@ fn the_menu_opens_apps_and_ends_the_session() {
     desk.save("leaving");
     assert_eq!(
         desk.app.node("alert.text").name,
-        "These have new files and will be gone:"
+        "These will be gone after the next restart:"
     );
     desk.app.press("Return");
     assert!(desk.orders().is_empty(), "Return means Cancel here");

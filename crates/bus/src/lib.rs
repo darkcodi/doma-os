@@ -129,10 +129,10 @@ pub trait Profile {
     fn apply(&self, changes: &str) -> zbus::Result<String>;
     /// Returns [`types::Folder`] for a path that starts with `~/`.
     fn folder(&self, path: &str) -> zbus::Result<String>;
-    /// Starts to keep a folder. The rule is written once its files are safe. Returns a job ID.
+    /// Starts to keep a file or folder. The rule takes effect once the helper has recorded it. Returns a job ID.
     fn keep(&self, path: &str) -> zbus::Result<String>;
     fn stop_keeping(&self, path: &str) -> zbus::Result<()>;
-    /// Temporary folders with new files in them, to show before a restart. Paths that start with `~/`.
+    /// Temporary files and folders to show before a restart. Paths that start with `~/`.
     fn at_risk(&self) -> zbus::Result<Vec<String>>;
     /// Nobody asks about these before a restart any more. Takes what `at_risk` returned.
     fn let_go(&self, paths: &[&str]) -> zbus::Result<()>;
@@ -421,6 +421,8 @@ pub trait Folders {
     fn list(&self) -> zbus::Result<Vec<String>>;
     /// Replaces the helper's list of included files outside of kept folders. They come along to the next boot.
     fn set_carried(&self, paths: &[&str]) -> zbus::Result<()>;
+    /// Replace both lists together. Only regular files may come along for the second list.
+    fn set_carried_files(&self, paths: &[&str], regular: &[&str]) -> zbus::Result<()>;
     /// Returns a list of [`types::Cleared`]: temporary files of earlier boots.
     fn cleared(&self, folder: &str) -> zbus::Result<String>;
     /// Brings one back. Never replaces a file: the result has a name of its own if needed, and is returned.

@@ -505,6 +505,16 @@ impl Folders {
         self.calls.note("SetCarried", json!([paths]), done)
     }
 
+    #[zbus(name = "SetCarriedFiles")]
+    async fn on_set_carried_files(
+        &self,
+        mut paths: Vec<String>,
+        regular: Vec<String>,
+    ) -> Result<(), Error> {
+        paths.extend(regular);
+        self.on_set_carried(paths).await
+    }
+
     #[zbus(name = "Cleared")]
     async fn on_cleared(&self, folder: String) -> Result<String, Error> {
         let found = self

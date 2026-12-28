@@ -618,6 +618,9 @@ pub struct Keep {
     /// Paths that start with `~/`. What is kept without an entry isn't among them: see [`Keep::all`].
     #[serde(default)]
     pub folders: Vec<String>,
+    /// Regular files brought over from the previous root, without putting their contents in Git.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     /// Files and folders that may go at a restart, without a question before it.
     #[serde(default)]
     pub temporary: Vec<String>,

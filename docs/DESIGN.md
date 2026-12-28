@@ -239,6 +239,8 @@ An app has the menus **File**, **Edit**, **View**, **Tools** and **Help**, as fa
 | Kept | Has its own rule in the profile | `persistent` |
 | Kept with Projects | A parent folder, here Projects, has the rule | `inherited` |
 
+For a single file, choose **Keep after restart**. The file stays where it is and gets the same tick as a kept folder. Its [rule](PROFILES.md#individual-files) follows it through moves and renames in Explorer.
+
 To keep a folder:
 
 1. Right-click it and choose **Keep after restart**. The same is in the menu **File**, in Properties and at the left of the window.
@@ -1003,7 +1005,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Doma says | It means | Doma doesn't say |
 | --- | --- | --- |
 | Restart | Start the computer again | Reboot, boot |
-| Keep after restart | Add a rule to the profile for this folder | Persist, bind mount |
+| Keep after restart | Add a rule to the profile for this file or folder | Persist, bind mount |
 | Temporary, Erased | Won't survive the next restart | Ephemeral, impermanent |
 | Don't warn again | It may go at every restart, and Doma doesn't ask about it any more | Ignore, dismiss |
 | Include in repository | Put the file into your repository. It is there again after a new installation | Track, stage |

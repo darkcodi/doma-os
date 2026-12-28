@@ -90,15 +90,15 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         entry: Option<String>,
     },
-    /// Say whether a folder survives a restart
+    /// Say whether a file or folder survives a restart
     Folder { path: String },
-    /// Keep a folder after every restart
+    /// Keep a file or folder after every restart
     Keep {
         folder: String,
         #[command(flatten)]
         wait: Wait,
     },
-    /// Stop keeping a folder. It stays until the next restart
+    /// Stop keeping a file or folder. It stays until the next restart
     StopKeeping { folder: String },
     /// Start a new profile
     Create {
