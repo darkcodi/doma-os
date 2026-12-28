@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
+use tempfile::TempDir;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -175,28 +176,42 @@ impl Start {
         self.wait(heard, tell)?;
         say(FromStart::Loading);
         let (kernel, archive) = (work.path().join("kernel"), work.path().join("archive"));
-        let done = power
-            .load(&yes, &kernel, &archive, &entry.words)
-            .map_err(because("This Linux couldn't load Doma into memory"))
-            .and_then(|()| match stop.is_stopped() {
-                true => Err(End::Stopped),
-                false => Ok(()),
-            })
-            .and_then(|()| {
-                // It is in memory now, and its place on the disk is free again before anything ends.
-                work.close()
-                    .map_err(because("The disk can't be cleaned up"))?;
-                say(FromStart::Starting);
-                power
-                    .hand_over(&yes)
-                    .map_err(because("This Linux couldn't hand the computer over"))
-            });
-        done.map_err(|end| match (power.unload(), end) {
-            (Err(error), End::Because(why)) => End::Because(format!(
-                "{why} Doma is still in memory, so the next restart may start it: {error}."
-            )),
-            (_, end) => end,
+        if let Err(error) = power.load(&yes, &kernel, &archive, &entry.words) {
+            let _ = power.unload();
+            return Err(because("This Linux couldn't load Doma into memory")(error));
+        }
+        self.hand_over(&yes, work, say).map_err(|end| {
+            // From here on, a restart would start Doma.
+            let Err(error) = power.unload() else {
+                return end;
+            };
+            let why = match end {
+                End::Because(why) => why + " ",
+                End::Stopped => String::new(),
+            };
+            End::Because(format!(
+                "{why}Doma is still in memory, so the next restart may start it: {error}."
+            ))
         })
+    }
+
+    /// Doma is in memory now.
+    fn hand_over(
+        &self,
+        yes: &Consent,
+        work: TempDir,
+        say: &mut dyn FnMut(FromStart),
+    ) -> Result<(), End> {
+        if self.stop.is_stopped() {
+            return Err(End::Stopped);
+        }
+        // Its place on the disk is free again before anything ends.
+        work.close()
+            .map_err(because("The disk can't be cleaned up"))?;
+        say(FromStart::Starting);
+        self.power
+            .hand_over(yes)
+            .map_err(because("This Linux couldn't hand the computer over"))
     }
 
     /// Until the window says go, and until its person is signed out if it says so.

@@ -303,6 +303,17 @@ fn whatever_stops_after_loading_takes_doma_out_of_memory_again() {
         assert!(!done, "{said:?}");
         assert_eq!(power.done().last().unwrap(), "unload");
     }
+    // If even that fails, somebody has to know it.
+    let power = Arc::new(Written {
+        fails: Some("unload"),
+        while_loading: Some(Stop::default()),
+        ..Written::default()
+    });
+    let (_, said) = set.say(&go, &power);
+    assert!(
+        matches!(said.last(), Some(FromStart::Failed(why)) if why.contains("still in memory")),
+        "{said:?}"
+    );
     // The window is gone by then, so the next one says why.
     let power = Arc::new(Written {
         fails: Some("load"),
