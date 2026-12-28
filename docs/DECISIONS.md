@@ -298,7 +298,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | That installing, updating and `sudo` need no password either | [Security](SECURITY.md#no-passwords-after-sign-in) |
 | Which settings a review lists first, and decoding other people's images separately | [Security](SECURITY.md#sensitive-settings) |
 | Warning about files that usually hold keys, and about a wallpaper from your own pictures | [Sharing](SHARING.md#5-share) |
-| Adding other files to a single bundle or image, and encrypting them | [Sharing](SHARING.md#5-share) |
+| Adding other files to a single bundle or image, and encrypting them. That a whole home folder goes along as it is when it is written | [Sharing](SHARING.md#5-share) |
 | That a profile is checked against the schema of the build it was made with | [Sharing](SHARING.md#1-open) |
 | What **Use on This Machine** does to your own repository and kept folders | [Sharing](SHARING.md#4-use-on-this-machine) |
 | The `doma` commands and their options | [Development](DEVELOPMENT.md#the-commands) |

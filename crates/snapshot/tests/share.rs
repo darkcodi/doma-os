@@ -1860,6 +1860,7 @@ folders = [
   "~/.local/share",
   "~/.local/state",
   "~/none",
+  "~/shut/inside",
 ]
 
 [files]
@@ -1878,9 +1879,17 @@ folders = [
         "Letters/two.txt",
         ".cache/browser/junk",
         "scratch/tmp.bin",
+        ".bashrc",
+        ".mozilla/firefox/logins.json",
+        "shut/inside/x",
+        // An image or a bundle that is being written.
+        "Documents/.doma-image-1/written.iso",
+        "Documents/.doma-1.part",
     ] {
         ada.home(path, "x");
     }
+    let shut = ada.path("ada/shut");
+    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o000)).unwrap();
     let everything = |ada: &Computer| Request {
         other_files: vec!["~/".into()],
         passphrase: Some(SecretString::from("p")),
@@ -1891,8 +1900,10 @@ folders = [
     assert_eq!(
         paths,
         [
+            "~/.bashrc",
             "~/.config/doma/doma.toml",
             "~/.local/share/app/data",
+            "~/.mozilla/firefox/logins.json",
             "~/Documents/plan.txt",
             "~/Letters/one.txt",
             "~/Projects/film/cut.txt",
@@ -1903,7 +1914,11 @@ folders = [
         warning(&ready, "stays-behind", "~/").text,
         "Only what you keep goes along. This doesn't, because the next restart clears it anyway: ~/.cache, ~/scratch, ~/.local/bin, ~/Letters/two.txt, ~/Projects/other."
     );
-    assert_eq!(kinds(&ready, "stays-behind"), ["~/", "~/.local/state/doma"]);
+    assert_eq!(
+        kinds(&ready, "stays-behind"),
+        ["~/", "~/.local/state/doma", "~/shut/inside"]
+    );
+    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o700)).unwrap();
     ready.to_bundle(&ada.path("move.doma"), &mut go_on).unwrap();
 
     // Whoever asks for a folder by its name gets it.
@@ -1913,6 +1928,83 @@ folders = [
     };
     let ready = review(by_name, &mut go_on).unwrap();
     assert_eq!(ready.other_files[0].path, "~/scratch/tmp.bin");
+}
+
+/// The desktop goes on while somebody looks at the review, and an image takes a while to build.
+#[test]
+fn the_whole_home_folder_goes_along_as_it_is_by_then() {
+    let ada = Computer::new(&format!(
+        "{SIMPLE}\n[keep]\nfolders = [\"~/Documents\"]\n[files]\n\"~/Films\" = {{ include = true }}\n"
+    ));
+    ada.home("Documents/plan.txt", "one");
+    ada.home(".config/app/log", "one");
+    ada.home(".config/app/gone", "x");
+    ada.home("Films/film.txt", "a film");
+    let request = Request {
+        other_files: vec!["~/".into()],
+        unencrypted: true,
+        ..ada.request(Form::Image)
+    };
+    let ready = review(request, &mut go_on).unwrap();
+    ada.home(".config/app/log", "one and two");
+    ada.home(".config/app/new", "new");
+    std::fs::remove_file(ada.path("ada/.config/app/gone")).unwrap();
+    // That is where the image is put together: beside the place it goes to.
+    let work = ada.path("ada/Documents/.doma-image-1");
+    std::fs::create_dir(&work).unwrap();
+    let file = work.join("export.doma");
+    ready.to_bundle(&file, &mut go_on).unwrap();
+    let into = ada.path("arrived");
+    let bundle = std::fs::File::open(&file).unwrap();
+    bundle::unpack_other_files(bundle, None, &into, &mut go_on).unwrap();
+    let arrived = look(&into);
+    let text = |path: &str| arrived.get(Path::new(path)).map(|text| &text[..]);
+    assert_eq!(text("Documents/plan.txt"), Some(&b"one"[..]));
+    assert_eq!(text(".config/app/log"), Some(&b"one and two"[..]));
+    assert_eq!(text(".config/app/new"), Some(&b"new"[..]));
+    assert_eq!(text(".config/app/gone"), None);
+    let own = |path: &&PathBuf| path.to_string_lossy().contains(".doma-image");
+    assert_eq!(arrived.keys().find(own), None);
+
+    // What everybody can read is still exactly what was reviewed.
+    ada.home("Films/film.txt", "b film!");
+    let error = ready.to_bundle(&ada.path("b.doma"), &mut go_on);
+    assert!(
+        matches!(error, Err(Error::Changed(paths)) if paths == ["~/Films/film.txt"]),
+        "only that one"
+    );
+}
+
+#[test]
+fn a_home_folder_that_is_kept_as_a_whole_leaves_out_what_programs_make_again() {
+    let ada = Computer::new(&format!("{SIMPLE}\n[keep]\nfolders = [\"~/\"]\n"));
+    for path in [
+        ".cache/browser/junk",
+        ".npm/x",
+        ".local/share/Trash/files/old",
+        "notes",
+    ] {
+        ada.home(path, "x");
+    }
+    let request = Request {
+        other_files: vec!["~/".into(), "~/notes".into()],
+        unencrypted: true,
+        ..ada.request(Form::Bundle)
+    };
+    let ready = review(request, &mut go_on).unwrap();
+    let paths: Vec<&str> = ready.other_files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "~/.config/doma/doma.toml",
+            "~/.local/share/Trash/files/old",
+            "~/notes"
+        ]
+    );
+    assert_eq!(
+        warning(&ready, "stays-behind", "~/").text,
+        "Programs make this again, so it doesn't go along: ~/.cache, ~/.npm."
+    );
 }
 
 #[test]

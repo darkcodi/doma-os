@@ -92,6 +92,8 @@ Doma shows everything that goes along before it leaves your computer. It also na
 
 To take everything from one laptop to the next, build a [bootable image](INSTALLER.md) and add all your files in the review. Write it to a USB drive, and install the new laptop from it.
 
+Under **Other files…**, press **Add** in your home folder without choosing anything. That means all your files: what [survives a restart](PROFILES.md#what-is-kept-without-an-entry), with settings such as `~/.bashrc`. The cache stays behind, a link goes along as a link, and the review names what Doma may not read. Other files have to be the ones you reviewed. A whole home folder goes along as it is when it is written, because programs change something in it all the time. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+
 You get your setup, files, keys and sign-ins. Your profile repository comes along too, with its secrets and history, and the old laptop or your recovery key [opens the secrets](SECURITY.md#secrets). Only temporary files and what belongs to the old computer stay behind, such as its display layout and host keys. In the installer, the new laptop can take the old one's place or join your other computers.
 
 If the old laptop is gone, your [profile repository](INSTALLER.md#installing) and your backups bring everything back.

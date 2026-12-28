@@ -5,6 +5,8 @@ mod common;
 use common::{Activation, Computer, Prompt, git, in_time};
 use doma_bus::types::{JobState, Opened, PendingState, ShareReview};
 use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 const LOCK: &str = r#"{"nodes":{"doma":{"original":{"type":"github","owner":"darkcodi","repo":"doma-os"},"locked":{"type":"github","owner":"darkcodi","repo":"doma-os","rev":"1111111111111111111111111111111111111111","narHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}},"root":{"inputs":{"doma":"doma"}}},"root":"root","version":7}"#;
 
@@ -204,4 +206,91 @@ async fn a_setup_that_cant_be_built_says_so_in_the_tray() {
     *helper.fails.lock().unwrap() = None;
     let job = in_time(service.build()).await.unwrap();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
+}
+
+/// docs/SHARING.md, "Moving to a new computer". The window sends `~/` when somebody presses **Add** in their home folder
+/// without choosing anything.
+#[tokio::test]
+async fn the_whole_home_folder_goes_along() {
+    let computer = Computer::with(common::PROFILE).await;
+    let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+    for (path, text) in [
+        ("Documents/plan.txt", "the plan"),
+        (".bashrc", "alias"),
+        (".config/app/settings", "blue"),
+        (".config/shut/x", "x"),
+        (".cache/junk", "junk"),
+        ("Scratch/x", "x"),
+    ] {
+        computer.write(path, text);
+    }
+    let elsewhere = computer.outside("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join("secret"), "not in the home folder").unwrap();
+    symlink(&elsewhere, computer.home("Documents/link")).unwrap();
+    let shut = computer.home(".config/shut");
+    fs::set_permissions(&shut, PermissionsExt::from_mode(0o000)).unwrap();
+
+    let service = computer.proxy().await;
+    let target = computer.home("Documents/mine.doma");
+    let request = serde_json::json!({
+        "form": "bundle",
+        "target": "~/Documents/mine.doma",
+        "extra": ["~/", "~/Documents"],
+    });
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    writer.write_all(b"four small boats sail").unwrap();
+    drop(writer);
+    let passphrase = vec![zbus::Fd::from(std::os::fd::OwnedFd::from(reader))];
+    let review = in_time(service.review_share(&request.to_string(), passphrase)).await;
+    let review: ShareReview = serde_json::from_str(&review.unwrap()).unwrap();
+    let extra: Vec<&str> = review.extra.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        extra,
+        [
+            "~/.bashrc",
+            "~/.config/app/settings",
+            "~/.config/doma/doma.toml",
+            "~/Documents/link",
+            "~/Documents/plan.txt",
+        ],
+        "each of them once"
+    );
+    let stays: Vec<_> = review.warnings.iter().map(|w| w.path.as_deref()).collect();
+    for path in ["~/", "~/.config/shut", "~/.local/state/doma"] {
+        assert!(stays.contains(&Some(path)), "{path} isn't in {stays:?}");
+    }
+
+    // The desktop goes on while the owner reads that.
+    computer.write(".config/app/settings", "green");
+    let mut listener = computer.listen().await;
+    let job = in_time(service.share(&review.id)).await.unwrap();
+    let done = listener.end_of(&job).await;
+    fs::set_permissions(&shut, PermissionsExt::from_mode(0o700)).unwrap();
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    let arrived = computer.outside("arrived");
+    doma_snapshot::bundle::unpack_other_files(
+        fs::File::open(&target).unwrap(),
+        Some(&"four small boats sail".to_owned().into()),
+        &arrived,
+        &mut |_| true,
+    )
+    .unwrap();
+    let read = |path: &str| fs::read_to_string(arrived.join(path)).unwrap();
+    assert_eq!(read("Documents/plan.txt"), "the plan");
+    assert_eq!(read(".config/app/settings"), "green");
+    assert_eq!(
+        fs::read_link(arrived.join("Documents/link")).unwrap(),
+        elsewhere
+    );
+    for path in [
+        ".cache",
+        "Scratch",
+        ".config/shut",
+        ".local/state/doma",
+        "Documents/mine.doma",
+    ] {
+        let there = fs::symlink_metadata(arrived.join(path));
+        assert!(there.is_err(), "{path}");
+    }
 }

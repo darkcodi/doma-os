@@ -519,7 +519,8 @@ impl Found {
         what && self.from == other.from
             && self.item.path == other.item.path
             && self.item.mode == other.item.mode
-            && self.item.modified == other.item.modified
+            // The time of a folder only says that something was put into it, such as the share itself.
+            && (self.item.what == What::Folder || self.item.modified == other.item.modified)
     }
 }
 
@@ -558,8 +559,9 @@ impl Listing {
         ))
     }
 
-    /// The paths that differ, as far as that can be said without reading the files again.
-    fn differences(&self, now: &Listing) -> Vec<String> {
+    /// The paths that differ, as far as that can be said without reading the files again. `other`: also in the files that go
+    /// along just this once.
+    fn differences(&self, now: &Listing, other: bool) -> Vec<String> {
         fn compare(
             before: &[Found],
             now: &[Found],
@@ -583,12 +585,14 @@ impl Listing {
         }
         let mut differ = BTreeSet::new();
         compare(&self.shared, &now.shared, |i| place(&i.path), &mut differ);
-        compare(
-            &self.other,
-            &now.other,
-            |i| format!("~/{}", i.shown()),
-            &mut differ,
-        );
+        if other {
+            compare(
+                &self.other,
+                &now.other,
+                |i| format!("~/{}", i.shown()),
+                &mut differ,
+            );
+        }
         if self.author != now.author {
             differ.insert("Your name".into());
         }
@@ -697,10 +701,20 @@ fn list(request: &Request) -> Result<Listing, Error> {
             // All your files. What the next restart clears isn't worth taking along.
             _ if path == Path::new("") => {
                 let kept = kept_places(request, &full);
+                let again = full.keep.made_again();
+                let again = again.iter().map(|path| in_home(path).to_owned());
+                let again: BTreeSet<PathBuf> =
+                    again.filter(|path| home.look(path).is_ok()).collect();
                 for path in &kept {
-                    if home.look(path).is_ok() {
-                        home.collect(path, &Rules::Other, &mut other, &mut stays)?;
-                    }
+                    home.collect(path, &Rules::Other { not: &again }, &mut other, &mut stays)?;
+                }
+                if !again.is_empty() {
+                    let again: Vec<String> = again.iter().map(|path| shown(path)).collect();
+                    let text = format!(
+                        "Programs make this again, so it doesn't go along: {}.",
+                        at_most(20, &again)
+                    );
+                    stays.push(Warning::new("stays-behind", Some("~/"), text));
                 }
                 let temporary = home.others(&kept)?;
                 if !temporary.is_empty() {
@@ -711,7 +725,12 @@ fn list(request: &Request) -> Result<Listing, Error> {
                     stays.push(Warning::new("stays-behind", Some("~/"), text));
                 }
             }
-            _ => home.collect(path, &Rules::Other, &mut other, &mut stays)?,
+            _ => {
+                let all = Rules::Other {
+                    not: &BTreeSet::new(),
+                };
+                home.collect(path, &all, &mut other, &mut stays)?;
+            }
         }
     }
 
@@ -818,11 +837,11 @@ fn something_goes(shared: &BTreeMap<Vec<u8>, Found>, path: &Path) -> bool {
             .is_some_and(|(path, _)| path.starts_with(&folder))
 }
 
-/// Everything in the home folder that survives a restart: folders to keep, included files and the profile itself. Without
-/// those that are in another one anyway.
+/// Everything in the home folder that survives a restart: folders to keep, what comes along without one, included files and
+/// the profile itself. Without those that are in another one anyway.
 fn kept_places(request: &Request, full: &Setup) -> BTreeSet<PathBuf> {
-    let kept = full.keep.all();
-    let folders = kept.iter();
+    let (kept, along) = (full.keep.all(), full.keep.comes_along());
+    let folders = kept.iter().chain(&along);
     let files = full.files.iter().filter(|(_, rule)| rule.include);
     let all: BTreeSet<PathBuf> = folders
         .chain(files.map(|(path, _)| path))
@@ -1267,11 +1286,14 @@ enum Rules<'a> {
         rules: &'a BTreeMap<String, FileRule>,
         git: bool,
     },
-    /// All of them, as they are.
-    Other,
+    /// All of them, as they are, but not in these places.
+    Other { not: &'a BTreeSet<PathBuf> },
 }
 
 const TOO_LONG: &str = "Its path is too long to be written anywhere else.";
+
+/// What Doma calls something that it is still writing, such as the bundle or image that this share becomes.
+const UNFINISHED: &[u8] = b".doma-";
 
 impl Home {
     fn open(request: &Request) -> Result<Home, Error> {
@@ -1393,7 +1415,7 @@ impl Home {
     ) -> Result<(), Error> {
         let own = |own: &Own| match rules {
             Rules::Shared { .. } => true,
-            Rules::Other => !own.movable,
+            Rules::Other { .. } => !own.movable,
         };
         for place in start.ancestors() {
             if let Ok(stat) = self.look(place)
@@ -1457,6 +1479,10 @@ impl Home {
                     );
                     continue;
                 }
+                Err(Errno::LOOP) => {
+                    stay("It is reached through a link, and a link brings nothing along from behind it.".into());
+                    continue;
+                }
                 Err(e) => return Err(io_error(shown(&path))(e.into())),
             };
             let failed = |e: Errno| io_error(shown(&path))(e.into());
@@ -1477,7 +1503,7 @@ impl Home {
                     },
                     None,
                 ),
-                Rules::Other => (
+                Rules::Other { .. } => (
                     bytes.to_vec(),
                     stat.st_mode & 0o777,
                     Some(stat.st_mtime as i64),
@@ -1542,12 +1568,17 @@ impl Home {
                                 ));
                             }
                         }
-                        Rules::Other if !bytes.is_empty() => {
+                        Rules::Other { .. } if !bytes.is_empty() => {
                             add(What::Folder, mode, Origin::Nothing)
                         }
-                        Rules::Other => {}
+                        Rules::Other { .. } => {}
                     }
-                    todo.extend(names.iter().rev().map(|n| path.join(OsStr::from_bytes(n))));
+                    let names = names.iter().rev().filter(|n| !n.starts_with(UNFINISHED));
+                    let inside = names.map(|n| path.join(OsStr::from_bytes(n)));
+                    todo.extend(inside.filter(|path| match rules {
+                        Rules::Other { not } => !not.contains(path),
+                        Rules::Shared { .. } => true,
+                    }));
                 }
                 _ => {
                     // Programs leave sockets lying around everywhere. In a copy of a whole home folder, that is noise.
@@ -1944,23 +1975,61 @@ impl Review {
     /// Whether anything is different from what was reviewed. Compares everything but the content of files, which
     /// every export compares with its hash while it copies.
     pub fn check_unchanged(&self) -> Result<(), Error> {
+        self.now().map(|_| ())
+    }
+
+    /// What there is now, if it is what was reviewed. Only a whole home folder may differ, see [`Review::other_now`].
+    fn now(&self) -> Result<Listing, Error> {
         let now = list(&self.request)?;
-        let differ = self.listing.differences(&now);
+        let differ = self.listing.differences(&now, !self.takes_home());
         if differ.is_empty() {
-            Ok(())
+            Ok(now)
         } else {
             Err(Error::Changed(differ))
         }
     }
 
-    fn begin(&self, forms: &[Form]) -> Result<Sources, Error> {
+    /// Whether the owner added all their files.
+    fn takes_home(&self) -> bool {
+        let mut other = self.request.other_files.iter();
+        other.any(|path| check_folder(path).is_ok_and(|path| path == "~/"))
+    }
+
+    /// The other files with their hashes. Those of a whole home folder go along as they are now: programs write there all the
+    /// time, and an image takes an hour to build, so it would never be what it was in the review.
+    fn other_now(
+        &self,
+        now: Vec<Found>,
+        sources: &Sources,
+        progress: &mut Progress,
+    ) -> Result<Vec<Found>, Error> {
+        let known = &self.listing.other;
+        if !self.takes_home() {
+            return Ok(known.clone());
+        }
+        let mut other = Vec::with_capacity(now.len());
+        for mut found in now {
+            let at = known.binary_search_by(|f| f.item.path.cmp(&found.item.path));
+            match at {
+                Ok(at) if known[at].same(&found) => other.push(known[at].clone()),
+                _ => {
+                    let mut go_on = |_| progress(0);
+                    let head = found.read(&sources.home, &sources.profile, &mut go_on)?;
+                    other.extend(head.map(|_| found));
+                }
+            }
+        }
+        Ok(other)
+    }
+
+    fn begin(&self, forms: &[Form]) -> Result<(Sources, Listing), Error> {
         if !forms.contains(&self.form) {
             return Err(Error::Refused(
                 "This was reviewed for another way of sharing. Look at the review again.".into(),
             ));
         }
-        self.check_unchanged()?;
-        self.sources()
+        let now = self.now()?;
+        Ok((self.sources()?, now))
     }
 
     fn sources(&self) -> Result<Sources, Error> {
@@ -1972,7 +2041,7 @@ impl Review {
 
     /// Writes the share as a folder. `folder` must not exist or be empty.
     pub fn to_folder(&self, folder: &Path, progress: &mut Progress) -> Result<(), Error> {
-        let sources = self.begin(&[Form::Folder])?;
+        let (sources, _) = self.begin(&[Form::Folder])?;
         let mut new = NewFolder::shared(folder)?;
         for found in &self.listing.shared {
             let content = sources.open(found)?;
@@ -1983,11 +2052,13 @@ impl Review {
 
     /// Writes the share, and other files if there are any, into a single file that must not exist yet.
     pub fn to_bundle(&self, file: &Path, progress: &mut Progress) -> Result<(), Error> {
-        let sources = self.begin(&[Form::Bundle, Form::Image])?;
+        let (sources, now) = self.begin(&[Form::Bundle, Form::Image])?;
+        let others = self.other_now(now.other, &sources, progress)?;
         // Other files can be keys. If nothing protects them, at least the permissions do.
-        let private = self.request.unencrypted && !self.listing.other.is_empty();
+        let private = self.request.unencrypted && !others.is_empty();
         let mut out = new_file(file, if private { 0o600 } else { 0o666 })?;
-        let (items, other) = (self.listing.items(), self.listing.other_items());
+        let items = self.listing.items();
+        let other: Vec<Item> = others.iter().map(|f| f.item.clone()).collect();
         let open_from = |list: &[Found], item: &Item| {
             let at = list.binary_search_by(|f| f.item.path.cmp(&item.path));
             match at {
@@ -1995,7 +2066,7 @@ impl Review {
                 Err(_) => Err(bundle::Error::Changed(item.shown())),
             }
         };
-        let mut open_other = |item: &Item| open_from(&self.listing.other, item);
+        let mut open_other = |item: &Item| open_from(&others, item);
         let extra = (!other.is_empty()).then(|| bundle::Extra {
             items: &other,
             open: &mut open_other,
@@ -2036,7 +2107,7 @@ impl Review {
 
     /// Publishes the share as one commit on top of the versions shared before.
     pub fn to_git(&self, target: &GitTarget, progress: &mut Progress) -> Result<Published, Error> {
-        let sources = self.begin(&[Form::Git])?;
+        let (sources, _) = self.begin(&[Form::Git])?;
         let author = self.listing.author.as_deref().ok_or_else(|| {
             Error::Refused(
                 "A shared version carries your name, and Doma doesn't know it yet. Enter it in your profile.".into(),
