@@ -134,6 +134,8 @@ pub struct View {
     pub lead: Option<bool>,
     pub control: Option<Rc<dyn Control>>,
     pub children: Vec<View>,
+    /// The sound of a message, when its window opens. See [`Cx::sound`](crate::Cx::sound).
+    pub sound: Option<&'static str>,
     /// What only looks like a mistake, as bits of [`Flaw`](crate::Flaw). See [`View::on_purpose`].
     pub on_purpose: u8,
     /// Where in the source it was made. Only in development builds.

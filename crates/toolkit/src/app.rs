@@ -911,6 +911,7 @@ pub(crate) enum Wish<M> {
     Copy(Carried),
     OfferMarked(String),
     Ring(String),
+    Sound(&'static str),
     PasteFiles {
         window: String,
     },
@@ -1038,6 +1039,12 @@ impl<M: Send + 'static> Cx<'_, M> {
     /// Something in this window wants to be seen. The taskbar marks it unless somebody is using it, and nothing makes a sound.
     pub fn ring(&mut self, window: impl Into<String>) {
         self.wishes.push(Wish::Ring(window.into()));
+    }
+
+    /// Something has happened that has a sound, such as `trash`: the name of a `doma_profile::SoundEvent`. The session decides
+    /// whether anybody hears it. Messages say so by themselves, see [`dialog`](crate::dialog).
+    pub fn sound(&mut self, event: &'static str) {
+        self.wishes.push(Wish::Sound(event));
     }
 
     /// Offers what was just selected to the middle button, here and in other programs. The clipboard stays as it is.

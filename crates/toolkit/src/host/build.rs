@@ -165,6 +165,16 @@ impl Host {
         }
         win.elements = elements;
         win.tree_changed = true;
+        // Once for each window, also if it opens again on another desktop.
+        let sound = win.elements.iter().find_map(|one| one.view.sound);
+        if let Some(sound) = sound
+            && matches!(win.spec.kind, Kind::Dialog { .. })
+            && !win.trial
+            && !std::mem::replace(&mut win.sounded, true)
+        {
+            self.requests.push(super::Request::Sound(sound));
+        }
+        let win = &mut self.wins[at];
         for element in &win.elements {
             if let Some(to) = element.view.scroll.and_then(|scroll| scroll.to_across) {
                 win.memory.state::<ScrollPos>(element.key).x = f64::from(to) / f64::from(win.scale);

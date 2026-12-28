@@ -54,3 +54,9 @@ do = "wait"
 target = { id = "trash.note" }
 until = { name = "The Trash is empty" }
 timeout-ms = 10000
+
+# It asks with a sound. The paper comes a second later at the earliest, and nobody in here waits that long.
+[[expect]]
+do = "file"
+path = "~/.local/state/doma/sounds"
+contains = "question 100%"

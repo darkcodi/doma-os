@@ -1015,6 +1015,9 @@ impl<W: World> App for ExplorerApp<W> {
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        if let Msg::News(News::Erased(Ok(()))) | Msg::Ended(Some(News::Erased(Ok(())))) = &message {
+            cx.sound("trash");
+        }
         match message {
             Msg::Ended(news) => {
                 self.missing = self.missing.saturating_sub(1);

@@ -838,10 +838,14 @@ fn questions_look_like_the_mock() {
     s.look("trash");
     s.click("trash.empty");
     s.look("empty-trash");
+    assert_eq!(s.app.sounds, ["question"]);
     s.press("Escape");
     s.click("trash.item.0");
     s.click("trash.put-back");
     assert!(s.home.join("Builds").exists());
+    s.click("trash.empty");
+    s.click("alert.erase");
+    assert_eq!(s.app.sounds, ["question", "question", "trash"]);
 }
 
 #[test]

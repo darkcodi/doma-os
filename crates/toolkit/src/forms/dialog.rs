@@ -31,6 +31,8 @@ use super::progress;
 ///
 /// The button for `Return` comes last, at the right. Mark the one for `Esc` too: that key then uses it, and without one
 /// the app gets `What::Cancel`. The window is a [`WindowSpec::dialog`] or [`WindowSpec::alert`].
+///
+/// With the picture of a question, a warning or a mistake, its window has a sound when it opens.
 #[track_caller]
 pub fn dialog(
     icon: impl Into<String>,
@@ -39,6 +41,13 @@ pub fn dialog(
 ) -> View {
     let sizes = &Look::built_in().size.message;
     let [top, right, bottom, left] = sizes.padding;
+    let icon = icon.into();
+    let sound = match icon.as_str() {
+        "question" => Some("question"),
+        "warn" | "warning" => Some("warning"),
+        "error" => Some("wrong"),
+        _ => None,
+    };
     let picture = crate::controls::icon(icon, 32.0).align_self(Align::Start);
     let words = crate::column(content).grow();
     let above = crate::row([picture, words.paddings(2.0, 0.0, 0.0, 0.0)])
@@ -46,10 +55,11 @@ pub fn dialog(
         .gap(sizes.icon_gap)
         .paddings(top, right, 0.0, left)
         .grow();
-    crate::column([above, buttons(foot).paddings(0.0, right, bottom, left)])
+    let view = crate::column([above, buttons(foot).paddings(0.0, right, bottom, left)])
         .gap(look_gap())
         .min_height(sizes.height)
-        .grow()
+        .grow();
+    View { sound, ..view }
 }
 
 /// Puts the buttons of a [`dialog`] into the middle of the window, as in every message box.
@@ -106,7 +116,11 @@ pub fn alert(
         button.lay.min_width.get_or_insert(Len::Px(sizes.buttons));
         button
     });
-    let view = in_the_middle(dialog(icon, std::iter::once(words).chain(more), foot));
+    let foot: Vec<View> = foot.collect();
+    // With another picture, such as that of what it is about, it is a question if there is something to choose.
+    let asks = (foot.len() > 1).then_some("question");
+    let mut view = in_the_middle(dialog(icon, std::iter::once(words).chain(more), foot));
+    view.sound = view.sound.or(asks);
     view.id(id).name(question).role(Kit::AlertDialog)
 }
 

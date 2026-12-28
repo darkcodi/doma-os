@@ -54,7 +54,13 @@ fn message(alert: &Alert, cx: &ViewCx) -> View {
             .when(one.main, View::on_return)
             .when(one.main, View::first_focus)
     });
-    boxed(alert.icon, "alert", &alert.text, &alert.more, buttons, cx)
+    let view = boxed(alert.icon, "alert", &alert.text, &alert.more, buttons, cx);
+    // Such as the one with the picture of the Trash.
+    let asks = (alert.buttons.len() > 1).then_some("question");
+    View {
+        sound: view.sound.or(asks),
+        ..view
+    }
 }
 
 /// `<id>.text`, `<id>.more` and buttons in the middle. Each line of `more` is a paragraph of its own: `<id>.more.1` …

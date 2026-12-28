@@ -59,6 +59,8 @@ pub(crate) enum Request {
     OfferMarked(String),
     /// This window wants to be seen.
     Ring(WinId),
+    /// Tell the session that this has happened. It may play something.
+    Sound(&'static str),
     /// Answer with [`Host::pasted_marked`].
     PasteMarked,
     /// Answer with [`Host::pasted_files`].
@@ -190,6 +192,8 @@ pub(crate) struct Win {
     /// Somebody reads the tree, and it is different.
     pub tree_changed: bool,
     pub opened: bool,
+    /// Its message has had its sound.
+    pub sounded: bool,
     /// It is only laid out to look for mistakes, and nobody sees it.
     pub trial: bool,
 }
@@ -578,6 +582,7 @@ impl Host {
                 Wanted::After { time, token } => self.alarm(time, Alarm::App(token)),
                 Wanted::Copy(carried) => self.requests.push(Request::Copy(carried)),
                 Wanted::OfferMarked(text) => self.requests.push(Request::OfferMarked(text)),
+                Wanted::Sound(event) => self.requests.push(Request::Sound(event)),
                 Wanted::Ring(window) => {
                     if let Some(at) = self.with_key(&window) {
                         self.requests.push(Request::Ring(self.wins[at].id));
@@ -849,6 +854,7 @@ impl Host {
             reveal_parts: Vec::new(),
             tree_changed: true,
             opened: false,
+            sounded: false,
             trial: false,
         }
     }
