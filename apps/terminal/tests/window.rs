@@ -445,6 +445,8 @@ fn a_link_opens_with_ctrl_and_nothing_else() {
         "for i in $(seq 400); do printf '{link}'; done; printf '\\033]0;done\\007'; read x"
     ));
     desk.app.wait_until("all of it", |app| {
+        // The title can be there before the last lines are drawn, and they move what is under the pointer.
+        app.pass(Duration::from_secs(1));
         app.windows()[0].title.starts_with("done")
     });
     desk.app.click(SCREEN);
