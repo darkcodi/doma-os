@@ -212,11 +212,9 @@ pub trait Backend: Any {
 
 /// Starts the backend that the options ask for, with its displays.
 pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), BackendError> {
-    let nested = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty());
-    let backend: Box<dyn Backend> = match options.mode {
+    let backend: Box<dyn Backend> = match options.mode.chosen() {
         Mode::Headless => Box::new(headless::Headless::start(state, options)?),
         Mode::Nested => nested::start(state, options)?,
-        Mode::Auto if nested => nested::start(state, options)?,
         Mode::Drm | Mode::Auto => drm::start(state, options)?,
     };
     tracing::info!("Drawing in the {} mode", backend.name());

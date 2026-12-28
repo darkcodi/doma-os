@@ -454,7 +454,7 @@ impl Satellite {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let numbers: Vec<_> = self.place.sockets.iter().map(AsRawFd::as_raw_fd).collect();
-        // SAFETY: between fork and exec, this only makes one system call per socket, which is allowed there. The sockets are
+        // SAFETY: between fork and exec, this only makes one system call per socket and one more, which is allowed there. The sockets are
         // open, because the parent holds them until `spawn` returns.
         unsafe {
             command.pre_exec(move || {
@@ -462,6 +462,7 @@ impl Satellite {
                     let socket = std::os::fd::BorrowedFd::borrow_raw(*number);
                     rustix::io::fcntl_setfd(socket, rustix::io::FdFlags::empty())?;
                 }
+                crate::on_time::not_for_others();
                 Ok(())
             });
         }

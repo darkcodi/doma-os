@@ -1803,6 +1803,7 @@ impl Session {
             belongs_to_us: true,
             rank: match role {
                 Role::App => Rank::Own,
+                Role::Compositor => Rank::Compositor,
                 _ => Rank::Part,
             },
         })

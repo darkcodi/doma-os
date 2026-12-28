@@ -5,7 +5,7 @@ use crate::machine::{Exit, Signal};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
-use rustix::process::{Pid, PidfdFlags, WaitOptions, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, Resource, Rlimit, WaitOptions, pidfd_open, setrlimit};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, OsString};
 use std::io;
@@ -39,6 +39,9 @@ pub struct Program<'a> {
 /// (`nix/modules/nix.nix`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rank {
+    /// A part of the desktop, and the only program that may put itself before all others on the processors
+    /// (`compositor/src/on_time.rs`).
+    Compositor,
     /// A part of the desktop, which ends last.
     #[default]
     Part,
@@ -52,7 +55,7 @@ impl Rank {
     /// For `oom_score_adj`: so many thousandths of all memory count on top of what a program really holds.
     fn mark(self) -> Option<&'static [u8]> {
         match self {
-            Rank::Part => None,
+            Rank::Compositor | Rank::Part => None,
             Rank::Own => Some(b"200"),
             Rank::App => Some(b"300"),
         }
@@ -93,6 +96,7 @@ pub fn start(program: &Program) -> io::Result<Started> {
         .collect();
     let belongs_to_us = program.belongs_to_us;
     let mark = program.rank.mark();
+    let may_be_on_time = program.rank == Rank::Compositor;
     let us = rustix::process::getpid();
     let prepare = move || {
         for &fd in &descriptors {
@@ -100,6 +104,14 @@ pub fn start(program: &Program) -> io::Result<Started> {
             // a copy of ours from that moment.
             let fd = unsafe { BorrowedFd::borrow_raw(fd) };
             fcntl_setfd(fd, FdFlags::empty())?;
+        }
+        if !may_be_on_time {
+            // Sound asks `rtkit` for it. With this right, it would take the little that the compositor may have.
+            let none = Rlimit {
+                current: Some(0),
+                maximum: Some(0),
+            };
+            let _ = setrlimit(Resource::Rtprio, none);
         }
         if let Some(mark) = mark {
             put(c"/proc/self/oom_score_adj", mark);

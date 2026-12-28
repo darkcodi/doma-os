@@ -106,6 +106,7 @@ pub mod displays;
 pub mod frame;
 pub mod input;
 pub mod notice;
+pub mod on_time;
 pub mod options;
 pub mod pace;
 pub mod picture;

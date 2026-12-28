@@ -47,7 +47,8 @@ enum Tests {
     Displays(displays::Displays),
     /// The adapters for Wi-Fi, drives, power and so on with the real services: crates/platform/tests/real.rs
     Services(services::Services),
-    /// The groups of apps with the real systemd: services/session-manager/tests/groups.rs
+    /// The groups of apps with the real systemd: services/session-manager/tests/groups.rs, services/watcher/tests/groups.rs and
+    /// compositor/tests/on_time.rs
     Groups(groups::Groups),
     /// A new password with the real passwd and PAM: apps/lock/tests/real_password.rs
     Passwords(passwords::Passwords),

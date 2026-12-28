@@ -15,6 +15,7 @@ use smithay::reexports::{
 use crate::{
     backend::{self, BackendError},
     clients::Kind,
+    on_time::OnTime,
     options::{Listen, Options},
     seat::NoSuchLayout,
     sockets::{Socket, SocketError},
@@ -45,6 +46,7 @@ pub struct Compositor {
     // Dropped in this order. The state holds a handle to the loop and to nothing that would keep it alive.
     state: State,
     event_loop: EventLoop<'static, State>,
+    on_time: bool,
 }
 
 impl Compositor {
@@ -89,7 +91,11 @@ impl Compositor {
             options.screen_owner,
             options.screen_watch,
         )?;
-        Ok(Compositor { state, event_loop })
+        Ok(Compositor {
+            state,
+            event_loop,
+            on_time: options.on_time,
+        })
     }
 
     pub fn state(&mut self) -> &mut State {
@@ -129,9 +135,16 @@ impl Compositor {
     pub fn run(mut self) -> Result<(), StartError> {
         // The first pictures, before anybody asks.
         self.state.settle();
+        let mut on_time = self.on_time.then(OnTime::start).flatten();
+        let settle = |state: &mut State| {
+            state.settle();
+            if let Some(on_time) = &mut on_time {
+                on_time.settled();
+            }
+        };
         let result = self
             .event_loop
-            .run(None, &mut self.state, State::settle)
+            .run(None, &mut self.state, settle)
             .map_err(system);
         self.shut_down();
         result

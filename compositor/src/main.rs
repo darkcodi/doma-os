@@ -134,6 +134,8 @@ impl Arguments {
             },
             locked: self.locked,
             greeter: self.greeter,
+            // In a window or without any display, nobody is late.
+            on_time: self.backend.chosen() == Mode::Drm && !self.greeter,
             state: self.state,
             satellite: Some(self.satellite).filter(|program| program.as_os_str() != "off"),
             app_proxy: None,

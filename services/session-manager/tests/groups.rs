@@ -322,3 +322,16 @@ async fn when_memory_runs_out_an_app_ends_and_the_desktop_goes_on() {
         process::signal_group(program.pid, Signal::Kill);
     }
 }
+
+#[tokio::test]
+#[ignore = "needs the small virtual machine"]
+async fn only_the_compositor_may_put_itself_before_all_others() {
+    let mut may = Vec::new();
+    for rank in [Rank::Compositor, Rank::Part, Rank::App] {
+        let file = format!("/tmp/may-{rank:?}");
+        let _ = std::fs::remove_file(&file);
+        start_as(rank, &format!("ulimit -Hr > {file}"));
+        may.push(number(&file).await);
+    }
+    assert_eq!(may, [1, 0, 0]);
+}

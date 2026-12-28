@@ -20,6 +20,18 @@ pub enum Mode {
     Drm,
 }
 
+impl Mode {
+    /// What [`Mode::Auto`] stands for here.
+    pub fn chosen(self) -> Mode {
+        let is_inside = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty());
+        match self {
+            Mode::Auto if is_inside => Mode::Nested,
+            Mode::Auto => Mode::Drm,
+            mode => mode,
+        }
+    }
+}
+
 /// What draws in the nested mode and on real displays. The headless mode always uses the processor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
 pub enum Renderer {
@@ -178,6 +190,8 @@ pub struct Options {
     pub locked: bool,
     /// Shows the greeter: no apps can connect, and shortcuts do nothing.
     pub greeter: bool,
+    /// Its thread goes before every ordinary program, see [`crate::on_time`].
+    pub on_time: bool,
     /// What is behind everything while no wallpaper is there: red, green and blue from 0 to 1. The blue of the desktop.
     pub backdrop: [f32; 3],
     /// Where windows and their places are remembered.
@@ -221,6 +235,7 @@ impl Default for Options {
             state: None,
             satellite: None,
             app_proxy: None,
+            on_time: false,
             whole_within: Duration::ZERO,
         }
     }

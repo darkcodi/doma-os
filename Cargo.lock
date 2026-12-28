@@ -1198,6 +1198,7 @@ dependencies = [
  "doma-toolkit",
  "drm-ffi",
  "image",
+ "libc",
  "pixman",
  "proptest",
  "resvg",
