@@ -33,10 +33,10 @@ pub(crate) fn travels(key: &str) -> bool {
     setting_for(key).is_none_or(|setting| setting.scope == Scope::System)
 }
 
-/// Whether a file goes along. Hardware settings, secrets, files from the home folder and everything about other
-/// computers don't.
+/// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name and
+/// everything about other computers don't.
 fn file_travels(name: &Name, computer: Option<&str>) -> bool {
-    if layers::is_file_of_owner(name) || layers::is_secret(name) {
+    if layers::is_file_of_owner(name) || layers::is_secret(name) || layers::is_photo(name) {
         return false;
     }
     match layers::computer_of(name) {

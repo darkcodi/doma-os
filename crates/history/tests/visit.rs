@@ -206,6 +206,7 @@ fn what_never_travels_in_time() {
     computer.write("home/a.txt", "old");
     computer.write("secrets/home.age", "old password");
     computer.write("secrets/keys.toml", "# old keys");
+    computer.write("assets/account-photo.png", "old photo");
     computer.write(
         "hosts/thinkpad/doma.toml",
         "[software]\napps = [\n  \"foot\",\n]\n",
@@ -232,6 +233,7 @@ fn what_never_travels_in_time() {
     computer.write("home/more.txt", "more");
     computer.write("secrets/home.age", "new password");
     computer.write("secrets/keys.toml", "# new keys");
+    computer.write("assets/account-photo.png", "new photo");
     computer.write(
         "hosts/thinkpad/doma.toml",
         "[software]\napps = [\n  \"krita\",\n]\n\n[keep]\nfolders = [\n  \"~/Games\",\n]\n",
@@ -254,6 +256,7 @@ fn what_never_travels_in_time() {
         "home/more.txt",
         "secrets/home.age",
         "secrets/keys.toml",
+        "assets/account-photo.png",
         "hosts/thinkpad/hardware.toml",
         "hosts/desktop/doma.toml",
     ] {
