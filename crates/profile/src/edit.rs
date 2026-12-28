@@ -8,8 +8,9 @@ use crate::folders::PROFILE;
 use crate::load::TomlFile;
 use crate::{
     APP_DATA, Activation, Change, Computers, Display, Entry, FileRule, FolderState, Keep, Kind,
-    Misfit, Place, Problem, Problems, Profile, SCHEMA, Schema, Scope, check_computer_name,
-    check_folder, closest, default_folders, file_rule, folder_state, renamed, setting_for, shown,
+    Misfit, Place, Problem, Problems, Profile, Projection, SCHEMA, Schema, Scope,
+    check_computer_name, check_folder, closest, default_folders, file_rule, folder_state, renamed,
+    setting_for, shown,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -225,6 +226,14 @@ impl Profile {
             Change::SetDisplays { computer, displays } => {
                 self.set_displays(computer, displays)?;
                 "display"
+            }
+            Change::SetProjection {
+                computer,
+                displays,
+                show,
+            } => {
+                self.set_projection(computer, displays, *show)?;
+                "projection"
             }
             // The name is also the hostname, so it is a part of the system.
             Change::RenameComputer { from, to } => {
@@ -1855,12 +1864,38 @@ impl Profile {
 
     // Computers.
 
-    fn set_displays(&mut self, computer: &str, displays: &[Display]) -> Result<(), Problem> {
+    fn has_computer(&self, computer: &str) -> Result<(), Problem> {
         check_computer_name(computer)?;
         let known = self.computers();
-        if !known.is_empty() && !known.iter().any(|name| name == computer) {
-            return Err(self.unknown_computer(computer));
+        match known.is_empty() || known.iter().any(|name| name == computer) {
+            true => Ok(()),
+            false => Err(self.unknown_computer(computer)),
         }
+    }
+
+    fn set_projection(
+        &mut self,
+        computer: &str,
+        displays: &[String],
+        show: Projection,
+    ) -> Result<(), Problem> {
+        self.has_computer(computer)?;
+        let schema = Schema::current();
+        let mut entries = schema.hardware.iter();
+        let entry = entries.find(|entry| entry.key == "projection");
+        let entry = entry.ok_or_else(text::stuck)?;
+        let layer = Layer::Hardware(computer.to_owned());
+        let together = Projection::of(displays.iter().map(String::as_str));
+        // Written by hand, the names can be in any order.
+        let known = self.items(&layer, entry)?;
+        let mut known = known.into_iter().map(|item| item.id);
+        let known = known.find(|id| Projection::of([id.as_str()]) == together);
+        let id = known.unwrap_or(together);
+        self.put_in(&layer, entry, &id, &Json::from(show.name()), None)
+    }
+
+    fn set_displays(&mut self, computer: &str, displays: &[Display]) -> Result<(), Problem> {
+        self.has_computer(computer)?;
         let schema = Schema::current();
         let entry = schema.hardware.iter().find(|entry| entry.key == "display");
         let entry = entry.ok_or_else(text::stuck)?;

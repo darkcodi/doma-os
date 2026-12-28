@@ -699,6 +699,9 @@ pub struct Hardware {
     pub disks: Vec<Disk>,
     #[serde(rename = "display")]
     pub displays: Vec<Display>,
+    /// What shows on several displays that are plugged in together, by [`Projection::of`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub projection: BTreeMap<String, Projection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -737,4 +740,57 @@ fn yes() -> bool {
 }
 fn one() -> f64 {
     1.0
+}
+
+/// What shows on several displays that are plugged in together, chosen with `Super+P`. The first display is a laptop's own, and
+/// otherwise the one with the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Projection {
+    /// All others are off.
+    OnlyFirst,
+    /// All show what the first one shows.
+    Duplicate,
+    /// Each one is another part of the desktop.
+    Extend,
+    /// All but the first. With two displays, that is the second one.
+    OnlySecond,
+}
+
+impl Projection {
+    /// In the order in which `Super+P` goes through them.
+    pub const ALL: [Projection; 4] = [
+        Projection::OnlyFirst,
+        Projection::Duplicate,
+        Projection::Extend,
+        Projection::OnlySecond,
+    ];
+
+    /// As in the profile.
+    pub fn name(self) -> &'static str {
+        match self {
+            Projection::OnlyFirst => "only-first",
+            Projection::Duplicate => "duplicate",
+            Projection::Extend => "extend",
+            Projection::OnlySecond => "only-second",
+        }
+    }
+
+    /// The one after this. After the last one comes the first.
+    pub fn next(self) -> Projection {
+        let at = Self::ALL.iter().position(|one| *one == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// The name of displays that are plugged in together, whatever order they are in: `Example 27 1 + eDP-1`.
+    pub fn of<'a>(displays: impl IntoIterator<Item = &'a str>) -> String {
+        const BETWEEN: &str = " + ";
+        // Somebody may have written it in another order, or with a name that has the sign in it.
+        let mut names: Vec<&str> = displays
+            .into_iter()
+            .flat_map(|name| name.split(BETWEEN))
+            .collect();
+        names.sort_unstable();
+        names.join(BETWEEN)
+    }
 }

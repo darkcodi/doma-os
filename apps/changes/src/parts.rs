@@ -119,7 +119,7 @@ pub fn change_icon(key: &str) -> &'static str {
         "software" => "software",
         "shortcut" => "shortcuts",
         "appearance" => "appearance",
-        "display" | "displays" => "displays",
+        "display" | "displays" | "projection" => "displays",
         "wifi" | "network" => "wifi",
         "bluetooth" => "bluetooth",
         "services" => "services",

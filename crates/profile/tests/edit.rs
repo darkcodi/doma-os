@@ -1762,6 +1762,27 @@ mod computers {
     }
 
     #[test]
+    fn what_several_displays_show_belongs_to_those_that_are_plugged_in() {
+        let file = "hosts/desktop/hardware.toml";
+        let mut two = Fixture::new(&[
+            ("doma.toml", ""),
+            (file, "[projection]\n\"b + a\" = \"extend\" # at home\n"),
+        ]);
+        let show = |displays: [&str; 2], show| Change::SetProjection {
+            computer: "desktop".into(),
+            displays: displays.map(Into::into).into(),
+            show,
+        };
+        let edited = two.click(show(["a", "b"], Projection::Duplicate));
+        assert_eq!(edited.activation, Activation::Live);
+        two.click(show(["z", "a"], Projection::OnlySecond));
+        assert_eq!(
+            two.read(file),
+            "[projection]\n\"b + a\" = \"duplicate\" # at home\n\"a + z\" = \"only-second\"\n"
+        );
+    }
+
+    #[test]
     fn a_new_name() {
         let mut two = Fixture::new(&[
             (

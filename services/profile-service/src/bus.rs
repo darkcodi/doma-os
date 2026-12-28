@@ -64,6 +64,10 @@ impl Interface {
         json(&self.service.loaded()?.displays)
     }
 
+    async fn projection(&self) -> Result<String, Error> {
+        json(&self.service.loaded()?.projection)
+    }
+
     async fn status(&self) -> Result<String, Error> {
         json(changes::status(&self.service).await?)
     }

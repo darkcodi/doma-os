@@ -450,6 +450,8 @@ mod a_single_file {
         assert_eq!(hardware.displays[1].x, -5120);
         assert_eq!(hardware.displays[1].rotation, 90);
         assert_eq!(hardware.displays[1].scale, 1.25);
+        let together = Projection::of(["Example EX40 4567", "Example EX27 0123"]);
+        assert_eq!(hardware.projection[&together], Projection::Duplicate);
 
         let json = serde_json::to_value(&hardware).expect("hardware is JSON");
         let mut from_model: Vec<&String> = json.as_object().expect("a table").keys().collect();

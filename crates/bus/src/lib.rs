@@ -117,6 +117,9 @@ pub trait Profile {
     fn problems(&self) -> zbus::Result<String>;
     /// Returns a list of `doma_profile::Display` for this computer.
     fn displays(&self) -> zbus::Result<String>;
+    /// What shows on displays that are plugged in together. Returns a map from `doma_profile::Projection::of` them to a
+    /// `doma_profile::Projection`.
+    fn projection(&self) -> zbus::Result<String>;
     /// Returns [`types::Status`]: what Your changes shows.
     fn status(&self) -> zbus::Result<String>;
     /// Takes a list of `doma_profile::Change`, applied together or not at all. Returns [`types::Applied`].

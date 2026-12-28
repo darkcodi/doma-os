@@ -1421,6 +1421,7 @@
                   "maximize-window",
                   "lock",
                   "screenshot",
+                  "project",
                   "nothing"
                 ]
               }
@@ -1944,6 +1945,28 @@
         },
         "identity": "name",
         "ordered": false
+      }
+    },
+    {
+      "key": "projection",
+      "scope": "host",
+      "storage": "host",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "line",
+        "of": {
+          "is": "choice",
+          "of": [
+            "only-first",
+            "duplicate",
+            "extend",
+            "only-second"
+          ]
+        }
       }
     }
   ]

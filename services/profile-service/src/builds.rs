@@ -214,6 +214,7 @@ pub fn machine(places: &Places, loaded: &Loaded) -> Machine {
         hardware: Hardware {
             platform,
             displays: Vec::new(),
+            projection: BTreeMap::new(),
             ..hardware
         },
     }
@@ -337,6 +338,7 @@ impl Running {
             let mut hardware = running_hardware(places);
             if let Some(hardware) = &mut hardware {
                 hardware.displays.clear();
+                hardware.projection.clear();
             }
             return Ok(Running {
                 setup,

@@ -5,7 +5,7 @@
 
 use crate::{
     Activation, DOUBLE_CLICKS, MiddleButton, PointerSize, Portrait, PowerAction, PowerMode,
-    Problem, RightButton, SCHEMA, SPEEDS, Scene, Scope, SoundEvent, Storage,
+    Problem, Projection, RightButton, SCHEMA, SPEEDS, Scene, Scope, SoundEvent, Storage,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -213,6 +213,8 @@ const ACTIONS: &[&str] = &[
     "maximize-window",
     "lock",
     "screenshot",
+    // Goes on to the next of `Projection`.
+    "project",
     // Turns off a shortcut that Doma has from the start.
     "nothing",
 ];
@@ -877,6 +879,15 @@ fn current() -> Schema {
                     .starts_as(0),
                 ]),
             ),
+        ),
+        // The names of the displays that are plugged in together.
+        host(
+            "projection",
+            Live,
+            Kind::Map {
+                keys: Format::Line,
+                of: Box::new(choice(&Projection::ALL.map(Projection::name))),
+            },
         ),
     ];
     Schema {
