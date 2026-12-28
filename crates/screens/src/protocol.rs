@@ -204,7 +204,7 @@ pub enum Action {
         target: Target,
         until: Until,
     },
-    /// Waits until nothing has drawn for this long.
+    /// Waits until nothing has drawn for this long, and nothing was typed or clicked either.
     Settle {
         quiet_ms: u64,
         timeout_ms: u64,

@@ -74,6 +74,8 @@ pub(crate) struct Engine {
     journal: Option<File>,
     /// The last frame that was seen, and when.
     last_frame: (u64, Instant),
+    /// When something was last typed, clicked or moved here.
+    last_input: Option<Instant>,
     /// A button or a key is down.
     pressed: bool,
 }
@@ -283,6 +285,7 @@ impl Engine {
             saver: Saver::new()?,
             journal,
             last_frame: (0, now),
+            last_input: None,
             pressed: false,
         })
     }
@@ -717,6 +720,7 @@ impl Engine {
                 let _ = journal.write_all(&line);
             }
         }
+        self.last_input = Some(now);
         match input {
             Input::Press { .. } | Input::Hold { .. } => self.pressed = true,
             Input::LetGo => self.pressed = false,
@@ -1692,7 +1696,11 @@ impl Engine {
             };
             return Ok(Flow::Again);
         };
-        let quiet = self.last_frame.1 + limited(quiet_ms);
+        // What was just typed or clicked may still change something, or nothing at all. Either way, the pause begins after it.
+        let last = self
+            .last_input
+            .map_or(self.last_frame.1, |input| input.max(self.last_frame.1));
+        let quiet = last + limited(quiet_ms);
         if now >= quiet && screen.answered() {
             return Ok(done(at_frame(screen)));
         }

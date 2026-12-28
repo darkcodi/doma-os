@@ -967,6 +967,13 @@ fn a_quiet_screen() {
     // It has been quiet for long enough already.
     bench.later(Duration::from_secs(1));
     bench.ok(json!([{"do": "settle", "quiet-ms": 500, "timeout-ms": 2000}]));
+    // A key that changes nothing on the screen: the pause begins after it, and not with the frame long before it.
+    bench.ok(json!([{"do": "press", "keys": "Return"}]));
+    bench.send(json!([{"do": "settle", "quiet-ms": 500, "timeout-ms": 2000}]));
+    bench.later(Duration::from_millis(400));
+    assert_eq!(bench.agent.reply(), None);
+    bench.later(Duration::from_millis(100));
+    assert!(bench.agent.reply().unwrap().ok);
     // And one that never is.
     bench.screen.draw(id);
     bench.send(json!([{"do": "settle", "quiet-ms": 500, "timeout-ms": 2000}]));
