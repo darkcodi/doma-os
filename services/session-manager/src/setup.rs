@@ -456,27 +456,27 @@ impl Keyboard {
             "/system/keyboard",
             "/keyboard",
         )
+        .unwrap_or_default()
     }
 
-    /// The one for signing in. The profile service writes it down for the greeter, which can't read a profile.
-    pub fn of_greeter(persistent: &Path) -> Keyboard {
+    /// The one for signing in. The profile service writes it down for the greeter, which can't read a profile. Before the first
+    /// sign-in nobody has done that, and the installer has asked for a password with the layout of the system.
+    pub fn of_greeter(persistent: &Path, system: &Path) -> Keyboard {
         Self::from_file(
             &persistent.join("doma/greeter/greeter.json"),
             "/keyboard",
             "/keys",
         )
+        .unwrap_or_else(|| Self::of_system(system))
     }
 
     /// Where the layouts and the behavior of the keys are in a file.
-    fn from_file(path: &Path, layouts: &str, keys: &str) -> Keyboard {
-        let read = || -> Option<Keyboard> {
-            let text = std::fs::read_to_string(path).ok()?;
-            let file = serde_json::from_str::<serde_json::Value>(&text).ok()?;
-            let keyboard = Keyboard::parse(file.pointer(layouts)?.as_str()?)?;
-            let keys = file.pointer(keys).cloned();
-            Some(Keyboard { keys, ..keyboard })
-        };
-        read().unwrap_or_default()
+    fn from_file(path: &Path, layouts: &str, keys: &str) -> Option<Keyboard> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let file = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+        let keyboard = Keyboard::parse(file.pointer(layouts)?.as_str()?)?;
+        let keys = file.pointer(keys).cloned();
+        Some(Keyboard { keys, ..keyboard })
     }
 
     /// Reads `us(intl),de`, the way the profile writes it. Anything unusual could keep the keyboard from working at all, so
@@ -670,11 +670,14 @@ mod tests {
             "setup.json",
             r#"{"system":{"keyboard":"de(neo)"},"keyboard":{"num-lock":true}}"#,
         );
-        write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
         assert_eq!(Keyboard::of_system(folder.path()).variants, "neo");
         let keys = Keyboard::of_system(folder.path()).keys.unwrap();
         assert_eq!(keys["num-lock"], true);
-        assert_eq!(Keyboard::of_greeter(folder.path()).layouts, "fr");
+        // The first sign-in after the installation: nobody has written anything for the greeter yet.
+        let of_greeter = || Keyboard::of_greeter(folder.path(), folder.path());
+        assert_eq!(of_greeter().variants, "neo");
+        write("greeter/greeter.json", r#"{"keyboard":"fr"}"#);
+        assert_eq!(of_greeter().layouts, "fr");
 
         assert_eq!(Setup::displays_of_system(folder.path()), None);
         write(

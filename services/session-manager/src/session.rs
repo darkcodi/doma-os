@@ -447,7 +447,7 @@ async fn session(
     let keyboard = if goes_on {
         before.keyboard
     } else if greeter {
-        Keyboard::of_greeter(&options.persistent)
+        Keyboard::of_greeter(&options.persistent, &system)
     } else {
         Keyboard::of_system(&system)
     };
