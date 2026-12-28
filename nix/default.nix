@@ -296,6 +296,7 @@ in
         inherit (buildFor.${system}) finished;
         listed = listed.${system} or null;
       };
+      printer-models = import ./checks/printer-models.nix { pkgs = pkgsFor.${system}; };
       firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};
         inherit (pkgsFor.${system}.linuxPackages) kernel;

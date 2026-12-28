@@ -1,0 +1,6641 @@
+# Which printer needs which driver. Made by `cargo run -p doma-printing --example models`, never by hand.
+#
+# Only names of printers and of files are in here. They come from:
+#   brlaser-6.2.8 (GPL-2.0-or-later)
+#   splix-svn-315 (GPL-2.0-only)
+#   epson-escpr-1.8.6-1 (GPL-3.0-or-later)
+#   epson-inkjet-printer-escpr2-1.2.42 (GPL-2.0-or-later)
+#   foomatic-db-0-unstable-2026-09-04 of OpenPrinting (GPL, some parts MIT)
+#   hplip-3.26.6 (MIT, BSD-2-Clause and GPL-2.0-or-later)
+#
+# What it needs, its name, the file of the driver, and other names with which it introduces itself.
+[Apollo]
+not-yet	P-1200
+not-yet	P-1220 Barbie
+not-yet	P-1250
+not-yet	P-2100
+not-yet	P-2150
+not-yet	P-2200
+not-yet	P-2250
+not-yet	P-2500
+not-yet	P-2550
+not-yet	P-2600
+not-yet	P-2650
+[Apple]
+not-yet	12/640ps
+not-yet	Color StyleWriter 1500
+not-yet	Color StyleWriter 2200
+not-yet	Color StyleWriter 2400
+not-yet	Color StyleWriter 2500
+not-yet	Color StyleWriter 4100
+not-yet	Color StyleWriter 4500
+not-yet	Color StyleWriter 6500
+not-yet	Dot Matrix
+not-yet	ImageWriter
+not-yet	ImageWriter II
+not-yet	ImageWriter LQ
+not-yet	LaserWriter 4/600
+not-yet	LaserWriter 16/600
+not-yet	LaserWriter IIg
+not-yet	LaserWriter IINTX
+not-yet	LaserWriter NT
+not-yet	LaserWriter Pro 630
+not-yet	LaserWriter Select 360
+not-yet	StyleWriter 1200
+not-yet	StyleWriter I
+not-yet	StyleWriter II
+[Brother]
+not-free	4550
+not-yet	DCP-1200
+brlaser	DCP-1510 series	br1510
+brlaser	DCP-1600 series	br1600
+brlaser	DCP-1610W series	br1610
+brlaser	DCP-7010	br7010
+brlaser	DCP-7020	br7020
+not-yet	DCP-7025
+brlaser	DCP-7030	br7030
+brlaser	DCP-7040	br7040
+not-yet	DCP-7045N
+brlaser	DCP-7055	br7055
+brlaser	DCP-7055W	br7055w
+brlaser	DCP-7060D	br7060d
+brlaser	DCP-7065DN	br7065d
+brlaser	DCP-7070DW	br7070d
+brlaser	DCP-7080	br7080
+brlaser	DCP-7080D	br7080d
+not-yet	DCP-8020
+not-yet	DCP-8025D
+not-yet	DCP-8040
+not-yet	DCP-8045D
+brlaser	DCP-8065DN	br8065d
+not-yet	DCP-8080DN
+not-yet	DCP-8085DN
+not-yet	DCP-9010CN
+not-yet	DCP-9040CN
+not-yet	DCP-9045CDN
+brlaser	DCP-B7500D series	brb7500d
+brlaser	DCP-L2500D series	brl2500d
+brlaser	DCP-L2510D series	brl2510d
+brlaser	DCP-L2520D series	brl2520d
+brlaser	DCP-L2520DW series	brl2520w
+brlaser	DCP-L2537DW	brl2537d
+brlaser	DCP-L2540DW series	brl2540d
+brlaser	DCP-L2550DW series	brl2550d
+brlaser	DCP-L2560DW series	brl2560d
+brlaser	FAX-2820	br2820
+brlaser	FAX-2840	br2840
+not-yet	HJ-400
+not-yet	HL-4Ve
+not-yet	HL-8
+not-yet	HL-10h
+not-yet	HL-10V
+not-yet	HL-630
+not-yet	HL-660
+not-yet	HL-720
+not-yet	HL-730
+not-yet	HL-760
+not-yet	HL-820
+not-yet	HL-960
+not-yet	HL-1020
+not-yet	HL-1030
+not-yet	HL-1040
+not-yet	HL-1050
+not-yet	HL-1060
+not-yet	HL-1070
+brlaser	HL-1110 series	br1110
+brlaser	HL-1200 series	br1200
+brlaser	HL-1210W series	br1210
+not-yet	HL-1230
+not-yet	HL-1240
+not-yet	HL-1250
+not-yet	HL-1260
+not-yet	HL-1270N
+brlaser	HL-1430 series	br1430
+not-free	HL-1435
+not-yet	HL-1440
+not-yet	HL-1450
+not-yet	HL-1470N
+not-yet	HL-1650
+not-yet	HL-1650/70N
+not-yet	HL-1660e
+not-yet	HL-1670N
+not-yet	HL-1850
+not-yet	HL-1850/70N
+not-yet	HL-1870N
+brlaser	HL-2030 series	br2030
+not-yet	HL-2035
+not-yet	HL-2040
+not-yet	HL-2060
+not-yet	HL-2070N
+brlaser	HL-2130 series	br2130
+not-yet	HL-2135
+brlaser	HL-2140 series	br2140
+not-yet	HL-2142
+brlaser	HL-2150N	br2150
+not-yet	HL-2170W
+brlaser	HL-2220 series	br2220
+brlaser	HL-2230 series	br2230
+brlaser	HL-2240 series	br2240
+brlaser	HL-2240D series	br2240d
+brlaser	HL-2250DN series	br2250d
+brlaser	HL-2260	br2260
+brlaser	HL-2260D	br2260d
+brlaser	HL-2270DW series	br2270d
+brlaser	HL-2280DW	br2280d
+not-yet	HL-2400CeN
+not-yet	HL-2460
+not-yet	HL-2460N
+not-yet	HL-2600CN
+not-yet	HL-2700CN
+not-yet	HL-3070CW
+not-yet	HL-3260N
+not-yet	HL-3400CN
+not-yet	HL-3450CN
+not-yet	HL-4000CN
+not-yet	HL-4040CN
+not-yet	HL-4050CDN
+not-yet	HL-4070CDW
+brlaser	HL-5030 series	br5030
+brlaser	HL-5040 series	br5040
+not-yet	HL-5050
+not-yet	HL-5070N
+brlaser	HL-5140 series	br5140
+not-yet	HL-5150D
+not-yet	HL-5170DN
+not-yet	HL-5240
+brlaser	HL-5250DN series	br5250d
+not-yet	HL-5270DN
+brlaser	HL-5350DN series	br5350d
+brlaser	HL-5370DW series	br5370d
+not-yet	HL-5380DN
+brlaser	HL-5450DN series	br5450d
+not-yet	HL-6050
+not-yet	HL-6050D/DN
+not-yet	HL-7050
+not-yet	HL-7050N
+not-yet	HL-8050N
+brlaser	HL-L1232W	brl1232
+brlaser	HL-L2300D series	brl2300d
+brlaser	HL-L2305 series	brl2305
+brlaser	HL-L2310D series	brl2310d
+brlaser	HL-L2320D series	brl2320d
+brlaser	HL-L2325DW	brl2325d
+brlaser	HL-L2335D series	brl2335d
+brlaser	HL-L2340D series	brl2340d
+brlaser	HL-L2350DW series	brl2350d
+brlaser	HL-L2360D series	brl2360d
+brlaser	HL-L2370DN series	brl2370d
+brlaser	HL-L2375DW series	brl2375d
+brlaser	HL-L2380DW series	brl2380d
+brlaser	HL-L2390DW	brl2390d
+brlaser	HL-L2400D	brl2400d
+brlaser	HL-L2400DW	brl2400w
+brlaser	HL-L2400DWE	brl2400e
+brlaser	HL-L2402D	brl2402d
+brlaser	HL-L2405W	brl2405
+brlaser	HL-L2440DW	brl2440d
+brlaser	HL-L2460DW	brl2460d
+brlaser	HL-L2480DW	brl2480d
+brlaser	HL-L5000D series	brl5000d
+not-yet	MC-3000
+not-yet	MFC9840CDW
+not-yet	MFC 7150C
+not-free	MFC-295CN
+brlaser	MFC-1810 series	br1810
+brlaser	MFC-1910W series	br1910
+not-yet	MFC-4350
+not-yet	MFC-6550MC
+not-yet	MFC-7225N
+brlaser	MFC-7240	br7240
+brlaser	MFC-7320	br7320
+brlaser	MFC-7340	br7340
+brlaser	MFC-7360N	br7360
+brlaser	MFC-7365DN	br7365d
+brlaser	MFC-7420	br7420
+brlaser	MFC-7440N	br7440
+not-yet	MFC-7450
+brlaser	MFC-7460DN	br7460d
+not-yet	MFC-7820N
+not-yet	MFC-7840N
+not-yet	MFC-7840W
+brlaser	MFC-7860DW	br7860d
+not-yet	MFC-8220
+not-yet	MFC-8300
+not-yet	MFC-8370DN
+not-yet	MFC-8380DN
+not-yet	MFC-8420
+brlaser	MFC-8440	br8440
+not-yet	MFC-8480DN
+not-yet	MFC-8600
+not-yet	MFC-8640D
+not-yet	MFC-8670DN
+not-yet	MFC-8680DN
+brlaser	MFC-8710DW	br8710d
+not-yet	MFC-8820D
+not-yet	MFC-8840D
+brlaser	MFC-8860DN	br8860d
+not-yet	MFC-8880DN
+not-yet	MFC-8890DW
+not-yet	MFC-9010CN
+not-yet	MFC-9050
+not-yet	MFC-9100c
+not-yet	MFC-9120CN
+brlaser	MFC-9160	br9160
+not-yet	MFC-9320CW
+not-yet	MFC-9420CN
+not-yet	MFC-9440CN
+not-yet	MFC-9450CDN
+not-yet	MFC-9500
+not-yet	MFC-9600
+brlaser	MFC-L2685DW	brl2685d
+brlaser	MFC-L2690DW	brl2690d
+brlaser	MFC-L2700DN series	brl2700d
+brlaser	MFC-L2700DW series	brl2700w
+brlaser	MFC-L2710DN series	brl2710d
+brlaser	MFC-L2710DW series	brl2710w
+brlaser	MFC-L2740DW series	brl2740d
+brlaser	MFC-L2750DW series	brl2750d
+brlaser	MFC-L2800DW	brl2800d
+brlaser	MFC-L5800DW series	brl5800d
+not-yet	MFC-P2500
+not-free	MP-21C
+not-yet	PT-18R
+not-yet	PT-550A
+not-yet	PT-1500PC
+not-yet	PT-1950
+not-yet	PT-1950VP
+not-yet	PT-1960
+not-yet	PT-2300
+not-yet	PT-2420PC
+not-yet	PT-2450DX
+not-yet	PT-2500PC
+not-yet	PT-2600
+not-yet	PT-2610
+not-yet	PT-3600
+not-yet	PT-9200DX
+not-yet	PT-9200PC
+not-yet	PT-9400
+not-yet	PT-9500PC
+not-yet	PT-9600
+not-yet	PT-PC
+not-yet	QL-500
+not-yet	QL-550
+not-yet	QL-650TD
+[Canon]
+not-yet	BJ-5
+not-yet	BJ-10e
+not-yet	BJ-10v
+not-yet	BJ-15v
+not-yet	BJ-20
+not-yet	BJ-30
+not-yet	BJ-35v
+not-yet	BJ-100
+not-yet	BJ-200
+not-yet	BJ-300
+not-yet	BJ-330
+not-yet	BJC-50
+not-yet	BJC-55
+not-yet	BJC-70
+not-yet	BJC-80
+not-yet	BJC-85
+not-yet	BJC-210
+not-yet	BJC-210SP
+not-yet	BJC-240
+not-yet	BJC-250
+not-yet	BJC-250ex
+not-yet	BJC-255SP
+not-yet	BJC-265SP
+not-yet	BJC-600
+not-yet	BJC-610
+not-yet	BJC-620
+not-yet	BJC-680J
+not-yet	BJC-800
+not-yet	BJC-880J
+not-yet	BJC-1000
+not-yet	BJC-2000
+not-yet	BJC-2010
+not-yet	BJC-2100
+not-yet	BJC-2110
+not-yet	BJC-3000
+not-yet	BJC-4000
+not-yet	BJC-4100
+not-yet	BJC-4200
+not-yet	BJC-4300
+not-yet	BJC-4310SP
+not-yet	BJC-4400
+not-yet	BJC-4550
+not-free	BJC-5000
+not-yet	BJC-5100
+not-yet	BJC-6000
+not-yet	BJC-6100
+not-yet	BJC-6200
+not-yet	BJC-6500
+not-yet	BJC-7000
+not-yet	BJC-7004
+not-yet	BJC-7100
+not-yet	BJC-8200
+not-yet	BJC-8500
+not-yet	CP-100
+not-yet	CP-200
+not-yet	CP-220
+not-yet	CP-300
+not-yet	CP-330
+not-yet	GP 335
+not-yet	GP 405
+not-yet	i450
+not-yet	imageRunner 330s
+not-yet	imageRunner 1023
+not-yet	imageRunner 1023iF
+not-yet	imageRunner 1023N
+not-yet	imageRunner 2016
+not-yet	imageRunner 2016i
+not-yet	imageRunner 2018
+not-yet	imageRunner 2020
+not-yet	imageRunner 2020i
+not-yet	imageRunner 2022
+not-yet	imageRunner 2200
+not-yet	imageRunner 2230
+not-yet	imageRunner 2270
+not-yet	imageRunner 2800
+not-yet	imageRunner 3025
+not-yet	imageRunner 3225
+not-yet	imageRunner 3300
+not-yet	imageRunner 3570
+not-yet	imageRunner 4570
+not-yet	imageRunner 5000
+not-yet	imageRunner 5570
+not-yet	imageRunner 6000
+not-yet	imageRunner 6570
+not-yet	imageRunner 7086
+not-yet	imageRunner 7095
+not-yet	imageRunner 7105
+not-yet	imageRunner 8070
+not-yet	imageRunner 8500
+not-yet	imageRunner C2550
+not-yet	imageRunner C2570
+not-yet	imageRunner C2570i
+not-yet	imageRunner C2620N
+not-yet	imageRunner C3100
+not-yet	imageRunner C3170
+not-yet	imageRunner C3170i
+not-yet	imageRunner C3200
+not-yet	imageRunner C5058
+not-yet	imageRunner C5068
+not-yet	imageRunner C5180
+not-yet	imageRunner C5185
+not-yet	imageRunner C5185i
+not-yet	imageRunner C5800
+not-yet	imageRunner C5870U
+not-yet	imageRunner C6800
+not-yet	imageRunner C6870U
+not-yet	iP4000
+not-yet	iPR C600
+not-yet	iPR C650 PPD
+not-yet	iPR C700/800
+not-yet	iPR C750/850 PPD
+not-yet	iR-ADV 400/500
+not-yet	iR-ADV 4025/4035
+not-yet	iR-ADV 4045/4051
+not-yet	iR-ADV 4225/4235
+not-yet	iR-ADV 4245/4251
+not-yet	iR-ADV 6055/6065
+not-yet	iR-ADV 6075
+not-yet	iR-ADV 6255/6265
+not-yet	iR-ADV 6275
+not-yet	iR-ADV 8085/8095
+not-yet	iR-ADV 8105
+not-yet	iR-ADV 8205
+not-yet	iR-ADV 8285/8295
+not-yet	iR-ADV C250/350
+not-yet	iR-ADV C351
+not-yet	iR-ADV C2020/2030
+not-yet	iR-ADV C2020i/2030i
+not-yet	iR-ADV C2025
+not-yet	iR-ADV C2220/2230
+not-yet	iR-ADV C2225
+not-yet	iR-ADV C3320
+not-yet	iR-ADV C3320L
+not-yet	iR-ADV C3325/3330
+not-yet	iR-ADV C5030/5035
+not-yet	iR-ADV C5045/5051
+not-yet	iR-ADV C5235/5240
+not-yet	iR-ADV C5250/5255
+not-yet	iR-ADV C7055/7065
+not-yet	iR-ADV C7260/7270
+not-yet	iR-ADV C7280
+not-yet	iR-ADV C9060/9070
+not-yet	iR-ADV C9065/9075
+not-yet	iR-ADV C9270/9280
+not-yet	LBP710C PPD
+not-yet	LBP712C PPD
+not-yet	LBP6670
+not-yet	LBP6680/3480
+not-yet	LBP6780/3580
+not-yet	LBP7660C
+not-yet	LBP7680C/5280
+not-yet	LBP7780C/5480
+not-yet	LBP8780
+not-yet	LBP-4+
+not-yet	LBP-4sx
+not-yet	LBP-4U
+not-yet	LBP-8A1
+not-yet	LBP-310
+not-yet	LBP-320 Pro
+not-yet	LBP-350
+not-yet	LBP-430
+not-yet	LBP-460
+not-yet	LBP-470
+not-free	LBP-600
+not-yet	LBP-660
+not-yet	LBP-800
+not-yet	LBP-810
+not-yet	LBP-1000
+not-yet	LBP-1120
+not-yet	LBP-1260
+not-yet	LBP-1760
+not-yet	LBP-3360
+not-yet	LBP-3460
+not-yet	LBP-5360
+not-yet	LBP-5960
+not-yet	LBP-5970
+not-yet	LBP-5975
+not-yet	LIPS-II+
+not-yet	LIPS-III
+not-yet	LIPS-IV
+not-yet	LIPS-IVv
+not-yet	MultiPASS C2500
+not-yet	MultiPASS C3000
+not-yet	MultiPASS C3500
+not-yet	MultiPASS C5000
+not-yet	MultiPASS C5500
+not-free	Multipass L6000
+not-yet	S100
+not-yet	S200
+not-yet	S300
+not-yet	S330 Photo
+not-yet	S400
+not-yet	S450
+not-yet	S500
+not-yet	S600
+not-yet	S630
+not-yet	S800
+not-yet	S4500
+not-yet	SELPHY-CP-400
+not-yet	SELPHY-CP-500
+not-yet	SELPHY-CP-510
+not-yet	SELPHY-CP-600
+not-yet	SELPHY-CP-710
+[DEC]
+not-yet	1800
+not-yet	LA50
+not-yet	LA70
+not-yet	LA75
+not-yet	LA75 Plus
+not-yet	LJ250
+not-yet	LN03
+not-yet	LN07
+not-yet	LN17
+not-yet	writer 110i
+not-yet	Writer 500i
+not-yet	writer 520ic
+[Dell]
+splix	1100	dell/1100
+splix	1110	dell/1110	Laser Printer 1110
+not-yet	1355
+not-yet	3000cn
+not-yet	3010cn
+not-yet	3100cn
+not-yet	C1765
+not-yet	M5200
+not-yet	S2500
+[Dymo]
+not-yet	ASCII 250
+not-yet	ASCII+
+not-yet	EL40
+not-yet	EL60
+not-yet	LabelWriter II
+not-yet	LabelWriter XL
+not-yet	LabelWriter XL+
+not-yet	SE250
+not-yet	SE250+
+not-yet	Turbo
+[Epson]
+not-yet	1430 Series
+not-yet	1500 Series
+not-yet	ActionLaser 1100
+not-yet	ActionLaser II
+not-yet	ActionPrinter 3250
+not-yet	AcuLaser C3900
+not-yet	AcuLaser CX17NF
+not-yet	AcuLaser M1400
+not-yet	AL-2600
+not-free	AL-C900
+not-free	AL-C1000
+not-yet	AL-C1900
+not-yet	AL-C1900 PS3
+not-yet	AL-C2000
+not-yet	AL-C2000 PS3
+not-yet	AL-C2600
+not-yet	AL-C2800
+not-yet	AL-C3800
+not-yet	AL-C4000
+not-yet	AL-C4000 PS3
+not-yet	AL-C4100
+not-yet	AL-C4200
+not-yet	AL-C8500
+not-yet	AL-C8500PS
+not-yet	AL-C8600
+not-yet	AL-C8600 PS3
+not-yet	AL-C9100
+not-yet	AL-C9200
+not-yet	AL-CX21
+not-yet	AL-M2000
+not-yet	AL-M2010
+not-yet	AL-M2300
+not-yet	AL-M2310
+not-yet	AL-M2400
+not-yet	AL-M2410
+not-yet	AL-M4000
+not-yet	AL-M8000
+not-yet	AL-MX20
+not-yet	AL-MX21
+not-yet	Artisan 50
+epson-escpr	Artisan 630	Artisan_630
+epson-escpr	Artisan 700	Artisan_700
+epson-escpr	Artisan 710	Artisan_710
+epson-escpr	Artisan 720	Artisan_720
+epson-escpr	Artisan 730	Artisan_730
+epson-escpr	Artisan 800	Artisan_800
+epson-escpr	Artisan 810	Artisan_810
+epson-escpr	Artisan 830	Artisan_830
+epson-escpr	Artisan 837	Artisan_837
+epson-escpr	Artisan 1430	Artisan_1430
+not-yet	B42WD Series
+not-yet	BX305 Plus Series
+not-yet	BX305 Series
+not-yet	BX320FW Series
+not-yet	BX525WD Series
+not-yet	BX535WD Series
+not-yet	BX620FWD Series
+not-yet	BX630FW Series
+not-yet	BX635FWD Series
+not-yet	BX935FWD Series
+not-yet	CL 700
+not-yet	CL 750
+not-yet	CL 760
+not-yet	Dot Matrix
+not-yet	E 100
+epson-escpr	E-150	E-150
+epson-escpr	E-200	E-200
+epson-escpr	E-300	E-300
+epson-escpr	E-330	E-330
+epson-escpr	E-330S	E-330S
+epson-escpr	E-340	E-340
+epson-escpr	E-350	E-350
+epson-escpr	E-360 Series	E-360_Series
+epson-escpr	E-370 Series	E-370_Series
+epson-escpr	E-500	E-500
+epson-escpr	E-520	E-520
+epson-escpr	E-530	E-530
+epson-escpr	E-600	E-600
+epson-escpr	E-700	E-700
+epson-escpr	E-720	E-720
+epson-escpr	E-800	E-800
+epson-escpr	E-810	E-810
+epson-escpr	E-820	E-820
+epson-escpr	E-830 Series	E-830_Series
+epson-escpr	E-840 Series	E-840_Series
+epson-escpr	E-850 Series	E-850_Series
+epson-escpr2	EC-4020 Series	EC-4020_Series
+epson-escpr2	EC-4030 Series	EC-4030_Series
+epson-escpr2	EC-4040 Series	EC-4040_Series
+epson-escpr	EC-C110 Series	EC-C110_Series
+epson-escpr2	EC-C7000 Series	EC-C7000_Series
+not-yet	EM 900C
+not-yet	EM 900CN
+not-yet	EM 930C
+not-yet	EM 930CN
+epson-escpr2	EM-C800 Series	EM-C800_Series
+epson-escpr2	EM-C800BAM	EM-C800BAM
+epson-escpr2	EM-C7100 Series	EM-C7100_Series
+epson-escpr2	EM-C7100BAM	EM-C7100BAM
+epson-escpr2	EM-C8100 Series	EM-C8100_Series
+epson-escpr2	EM-C8100BAM	EM-C8100BAM
+epson-escpr2	EM-C8101 BA	EM-C8101_BA
+epson-escpr2	EM-C8101 Series	EM-C8101_Series
+epson-escpr2	EM-C8101BAM	EM-C8101BAM
+epson-escpr	EP-10VA Series	EP-10VA_Series
+epson-escpr	EP-30VA Series	EP-30VA_Series
+epson-escpr2	EP-50V Series	EP-50V_Series
+not-yet	EP-302
+epson-escpr	EP-306 Series	EP-306_Series
+epson-escpr	EP-315 Series	EP-315_Series
+epson-escpr	EP-702A	EP-702A
+epson-escpr	EP-703A	EP-703A
+epson-escpr	EP-704A	EP-704A
+epson-escpr	EP-705A Series	EP-705A_Series
+epson-escpr	EP-706A Series	EP-706A_Series
+epson-escpr	EP-707A Series	EP-707A_Series
+epson-escpr	EP-708A Series	EP-708A_Series
+epson-escpr	EP-709A Series	EP-709A_Series
+epson-escpr	EP-710A Series	EP-710A_Series
+epson-escpr	EP-711A Series	EP-711A_Series
+epson-escpr	EP-712A Series	EP-712A_Series
+epson-escpr	EP-713A Series	EP-713A_Series
+epson-escpr	EP-714A Series	EP-714A_Series
+epson-escpr	EP-715A Series	EP-715A_Series
+epson-escpr	EP-716A Series	EP-716A_Series
+epson-escpr	EP-717A Series	EP-717A_Series
+epson-escpr	EP-774A	EP-774A
+epson-escpr	EP-775A Series	EP-775A_Series
+epson-escpr	EP-776A Series	EP-776A_Series
+epson-escpr	EP-777A Series	EP-777A_Series
+epson-escpr	EP-801A	EP-801A
+epson-escpr	EP-802A	EP-802A
+epson-escpr	EP-803A	EP-803A
+epson-escpr	EP-804A	EP-804A
+epson-escpr	EP-805A Series	EP-805A_Series
+epson-escpr	EP-806A Series	EP-806A_Series
+epson-escpr	EP-807A Series	EP-807A_Series
+epson-escpr	EP-808A Series	EP-808A_Series
+epson-escpr	EP-810A Series	EP-810A_Series
+epson-escpr	EP-811A Series	EP-811A_Series
+epson-escpr	EP-812A Series	EP-812A_Series
+epson-escpr	EP-813A Series	EP-813A_Series
+epson-escpr	EP-814A Series	EP-814A_Series
+epson-escpr	EP-815A Series	EP-815A_Series
+epson-escpr	EP-816A Series	EP-816A_Series
+epson-escpr	EP-817A Series	EP-817A_Series
+epson-escpr2	EP-879A Series	EP-879A_Series
+epson-escpr2	EP-880A Series	EP-880A_Series
+epson-escpr2	EP-881A Series	EP-881A_Series
+epson-escpr2	EP-882A Series	EP-882A_Series
+epson-escpr2	EP-883A Series	EP-883A_Series
+epson-escpr2	EP-884A Series	EP-884A_Series
+epson-escpr2	EP-885A Series	EP-885A_Series
+epson-escpr2	EP-886A Series	EP-886A_Series
+epson-escpr2	EP-887A Series	EP-887A_Series
+epson-escpr	EP-901A	EP-901A
+epson-escpr	EP-901F	EP-901F
+epson-escpr	EP-902A	EP-902A
+epson-escpr	EP-903A	EP-903A
+epson-escpr	EP-903F	EP-903F
+epson-escpr	EP-904A	EP-904A
+epson-escpr	EP-904F	EP-904F
+epson-escpr	EP-905A Series	EP-905A_Series
+epson-escpr	EP-905F Series	EP-905F_Series
+epson-escpr	EP-906F Series	EP-906F_Series
+epson-escpr	EP-907F Series	EP-907F_Series
+epson-escpr	EP-976A3 Series	EP-976A3_Series
+epson-escpr	EP-977A3 Series	EP-977A3_Series
+epson-escpr	EP-978A3 Series	EP-978A3_Series
+epson-escpr	EP-979A3 Series	EP-979A3_Series
+epson-escpr2	EP-982A3 Series	EP-982A3_Series
+epson-escpr2	EP-988A3 Series	EP-988A3_Series
+epson-escpr	EP-4004	EP-4004
+epson-escpr2	EP-C800 Series	EP-C800_Series
+epson-escpr2	EP-C800BAM	EP-C800BAM
+epson-escpr2	EP-C7000 Series	EP-C7000_Series
+epson-escpr2	EP-C7000BAM	EP-C7000BAM
+epson-escpr	EP-M476T Series	EP-M476T_Series
+epson-escpr	EP-M552T Series	EP-M552T_Series
+epson-escpr	EP-M553T Series	EP-M553T_Series
+epson-escpr	EP-M570T Series	EP-M570T_Series
+not-yet	EPL-5200
+not-yet	EPL-5200+
+not-free	EPL-5500W
+not-yet	EPL-5700
+not-yet	EPL-5700L
+not-yet	EPL-5700PS
+not-yet	EPL-5800
+not-yet	EPL-5800L
+not-yet	EPL-5800PS
+not-yet	EPL-5900
+not-yet	EPL-5900 PS3
+not-yet	EPL-5900L
+not-yet	EPL-6100
+not-yet	EPL-6100 PS3
+not-yet	EPL-6100L
+not-yet	EPL-6200
+not-yet	EPL-6200L
+not-yet	EPL-7100
+not-yet	EPL-N1600
+not-yet	EPL-N1600PS
+not-yet	EPL-N2050
+not-yet	EPL-N2050+
+not-yet	EPL-N2050PS
+not-yet	EPL-N2050PS+
+not-yet	EPL-N2120
+not-yet	EPL-N2500
+not-yet	EPL-N2500 PS3
+not-yet	EPL-N2550
+not-yet	EPL-N2700
+not-yet	EPL-N2750
+not-yet	EPL-N2750PS
+not-yet	EPL-N3000
+not-yet	EPL-N7000
+epson-escpr	ET-1110 Series	ET-1110_Series
+epson-escpr	ET-1810 Series	ET-1810_Series
+epson-escpr	ET-2400 Series	ET-2400_Series
+epson-escpr	ET-2500 Series	ET-2500_Series
+epson-escpr	ET-2550 Series	ET-2550_Series
+epson-escpr	ET-2600 Series	ET-2600_Series
+epson-escpr	ET-2610 Series	ET-2610_Series
+epson-escpr	ET-2650 Series	ET-2650_Series
+epson-escpr	ET-2700 Series	ET-2700_Series
+epson-escpr	ET-2710 Series	ET-2710_Series
+epson-escpr	ET-2720 Series	ET-2720_Series
+epson-escpr	ET-2750 Series	ET-2750_Series
+epson-escpr	ET-2760 Series	ET-2760_Series
+epson-escpr	ET-2800 Series	ET-2800_Series
+epson-escpr	ET-2810 Series	ET-2810_Series
+epson-escpr	ET-2820 Series	ET-2820_Series
+epson-escpr2	ET-2830 Series	ET-2830_Series
+epson-escpr2	ET-2840 Series	ET-2840_Series
+epson-escpr	ET-2850 Series	ET-2850_Series
+epson-escpr	ET-2860 Series	ET-2860_Series
+epson-escpr	ET-2870 Series	ET-2870_Series
+epson-escpr2	ET-2950 Series	ET-2950_Series
+epson-escpr2	ET-2980 Series	ET-2980_Series
+epson-escpr2	ET-3700 Series	ET-3700_Series
+epson-escpr2	ET-3710 Series	ET-3710_Series
+epson-escpr2	ET-3750 Series	ET-3750_Series
+epson-escpr2	ET-3760 Series	ET-3760_Series
+epson-escpr2	ET-3800 Series	ET-3800_Series
+epson-escpr2	ET-3830 Series	ET-3830_Series
+epson-escpr2	ET-3840 Series	ET-3840_Series
+epson-escpr2	ET-3850 Series	ET-3850_Series
+epson-escpr2	ET-3900 Series	ET-3900_Series
+epson-escpr2	ET-3930 Series	ET-3930_Series
+epson-escpr2	ET-3940 Series	ET-3940_Series
+epson-escpr2	ET-3950 Series	ET-3950_Series
+epson-escpr	ET-4500 Series	ET-4500_Series
+epson-escpr	ET-4550 Series	ET-4550_Series
+epson-escpr	ET-4700 Series	ET-4700_Series
+epson-escpr2	ET-4750 Series	ET-4750_Series
+epson-escpr2	ET-4760 Series	ET-4760_Series
+epson-escpr	ET-4800 Series	ET-4800_Series
+epson-escpr2	ET-4810 Series	ET-4810_Series
+epson-escpr2	ET-4850 Series	ET-4850_Series
+epson-escpr2	ET-4950 Series	ET-4950_Series
+epson-escpr2	ET-5150 Series	ET-5150_Series
+epson-escpr2	ET-5170 Series	ET-5170_Series
+epson-escpr2	ET-5180 Series	ET-5180_Series
+epson-escpr2	ET-5185 Series	ET-5185_Series
+epson-escpr2	ET-5800 Series	ET-5800_Series
+epson-escpr2	ET-5805 Series	ET-5805_Series
+epson-escpr2	ET-5850 Series	ET-5850_Series
+epson-escpr2	ET-5855 Series	ET-5855_Series
+epson-escpr2	ET-5880 Series	ET-5880_Series
+epson-escpr2	ET-5885 Series	ET-5885_Series
+epson-escpr	ET-7700 Series	ET-7700_Series
+epson-escpr	ET-7750 Series	ET-7750_Series
+epson-escpr2	ET-8500 Series	ET-8500_Series
+epson-escpr2	ET-8550 Series	ET-8550_Series
+epson-escpr2	ET-8700 Series	ET-8700_Series
+epson-escpr2	ET-14100 Series	ET-14100_Series
+epson-escpr2	ET-15000 Series	ET-15000_Series
+epson-escpr2	ET-16150 Series	ET-16150_Series
+epson-escpr	ET-16500 Series	ET-16500_Series
+epson-escpr2	ET-16600 Series	ET-16600_Series
+epson-escpr2	ET-16605 Series	ET-16605_Series
+epson-escpr2	ET-16650 Series	ET-16650_Series
+epson-escpr2	ET-16655 Series	ET-16655_Series
+epson-escpr2	ET-16680 Series	ET-16680_Series
+epson-escpr2	ET-16685 Series	ET-16685_Series
+epson-escpr2	ET-18100 Series	ET-18100_Series
+epson-escpr	ET-M1100 Series	ET-M1100_Series
+epson-escpr	ET-M1120 Series	ET-M1120_Series
+epson-escpr2	ET-M1140 Series	ET-M1140_Series
+epson-escpr2	ET-M1170 Series	ET-M1170_Series
+epson-escpr2	ET-M1180 Series	ET-M1180_Series
+epson-escpr2	ET-M1180B	ET-M1180B
+epson-escpr	ET-M2120 Series	ET-M2120_Series
+epson-escpr2	ET-M2140 Series	ET-M2140_Series
+epson-escpr2	ET-M2170 Series	ET-M2170_Series
+epson-escpr2	ET-M3140 Series	ET-M3140_Series
+epson-escpr2	ET-M3170 Series	ET-M3170_Series
+epson-escpr2	ET-M3180 Series	ET-M3180_Series
+epson-escpr2	ET-M3180B	ET-M3180B
+epson-escpr2	ET-M16600 Series	ET-M16600_Series
+epson-escpr2	ET-M16680 Series	ET-M16680_Series
+epson-escpr2	ET-M16685 Series	ET-M16685_Series
+epson-escpr	EW-052A Series	EW-052A_Series
+epson-escpr	EW-056A Series	EW-056A_Series
+epson-escpr	EW-456A Series	EW-456A_Series
+epson-escpr2	EW-M530F Series	EW-M530F_Series
+epson-escpr	EW-M571T Series	EW-M571T_Series
+epson-escpr2	EW-M630T Series	EW-M630T_Series
+epson-escpr2	EW-M634T Series	EW-M634T_Series
+epson-escpr2	EW-M638T Series	EW-M638T_Series
+epson-escpr	EW-M660FT Series	EW-M660FT_Series
+epson-escpr2	EW-M670FT Series	EW-M670FT_Series
+epson-escpr2	EW-M674FT Series	EW-M674FT_Series
+epson-escpr2	EW-M678FT Series	EW-M678FT_Series
+epson-escpr2	EW-M752T Series	EW-M752T_Series
+epson-escpr2	EW-M754T Series	EW-M754T_Series
+epson-escpr2	EW-M757T Series	EW-M757T_Series
+epson-escpr	EW-M770T Series	EW-M770T_Series
+epson-escpr2	EW-M873T Series	EW-M873T_Series
+epson-escpr	EW-M970A3T Series	EW-M970A3T_Series
+epson-escpr2	EW-M973A3T Series	EW-M973A3T_Series
+epson-escpr	EW-M5071FT Series	EW-M5071FT_Series
+epson-escpr2	EW-M5610FT Series	EW-M5610FT_Series
+not-yet	K100 Series
+epson-escpr	K200	K200
+epson-escpr	K300	K300
+not-yet	L110 Series
+not-yet	L130 Series
+not-yet	L132 Series
+not-yet	L210 Series
+not-yet	L220 Series
+not-yet	L222 Series
+not-yet	L300 Series
+not-yet	L310 Series
+not-yet	L312 Series
+not-yet	L350 Series
+not-yet	L355 Series
+not-yet	L360 Series
+not-yet	L362 Series
+epson-escpr	L364 Series	L364_Series
+not-yet	L365 Series
+not-yet	L366 Series
+epson-escpr	L375 Series	L375_Series
+epson-escpr	L385 Series	L385_Series
+epson-escpr	L386 Series	L386_Series
+epson-escpr	L395 Series	L395_Series
+epson-escpr	L396 Series	L396_Series
+epson-escpr	L405 Series	L405_Series
+epson-escpr	L455 Series	L455_Series
+not-yet	L456 Series
+epson-escpr	L475 Series	L475_Series
+epson-escpr	L485 Series	L485_Series
+epson-escpr	L486 Series	L486_Series
+epson-escpr	L495 Series	L495_Series
+not-yet	L550 Series
+not-yet	L555 Series
+epson-escpr	L565 Series	L565_Series
+not-yet	L566 Series
+epson-escpr	L575 Series	L575_Series
+epson-escpr	L605 Series	L605_Series
+epson-escpr	L655 Series	L655_Series
+not-yet	L800
+epson-escpr	L805 Series	L805_Series
+epson-escpr	L810 Series	L810_Series
+epson-escpr	L850 Series	L850_Series
+epson-escpr	L1110 Series	L1110_Series
+epson-escpr	L1270 Series	L1270_Series
+epson-escpr	L1455 Series	L1455_Series
+epson-escpr	L3050 Series	L3050_Series
+epson-escpr	L3060 Series	L3060_Series
+epson-escpr	L3070 Series	L3070_Series
+epson-escpr	L3100 Series	L3100_Series
+epson-escpr	L3110 Series	L3110_Series
+epson-escpr	L3150 Series	L3150_Series
+epson-escpr	L3160 Series	L3160_Series
+epson-escpr	L3250 Series	L3250_Series
+epson-escpr	L3260 Series	L3260_Series
+epson-escpr	L3270 Series	L3270_Series
+epson-escpr	L3280 Series	L3280_Series
+epson-escpr2	L3550 Series	L3550_Series
+epson-escpr2	L3560 Series	L3560_Series
+epson-escpr	L4150 Series	L4150_Series
+epson-escpr	L4160 Series	L4160_Series
+epson-escpr	L4260 Series	L4260_Series
+epson-escpr2	L4360 Series	L4360_Series
+epson-escpr	L5190 Series	L5190_Series
+epson-escpr	L5290 Series	L5290_Series
+epson-escpr	L5310 Series	L5310_Series
+epson-escpr2	L5590 Series	L5590_Series
+epson-escpr2	L6160 Series	L6160_Series
+epson-escpr2	L6170 Series	L6170_Series
+epson-escpr2	L6190 Series	L6190_Series
+epson-escpr2	L6260 Series	L6260_Series
+epson-escpr2	L6270 Series	L6270_Series
+epson-escpr2	L6290 Series	L6290_Series
+epson-escpr2	L6360 Series	L6360_Series
+epson-escpr2	L6370 Series	L6370_Series
+epson-escpr2	L6390 Series	L6390_Series
+epson-escpr2	L6460 Series	L6460_Series
+epson-escpr2	L6490 Series	L6490_Series
+epson-escpr2	L6499 Series	L6499_Series
+epson-escpr2	L6550 Series	L6550_Series
+epson-escpr2	L6570 Series	L6570_Series
+epson-escpr2	L6580 Series	L6580_Series
+epson-escpr	L7160 Series	L7160_Series
+epson-escpr	L7180 Series	L7180_Series
+epson-escpr2	L8050 Series	L8050_Series
+epson-escpr2	L8100 Series	L8100_Series
+epson-escpr2	L8160 Series	L8160_Series
+epson-escpr2	L8180 Series	L8180_Series
+epson-escpr2	L11050 Series	L11050_Series
+epson-escpr2	L11160 Series	L11160_Series
+epson-escpr2	L14150 Series	L14150_Series
+epson-escpr2	L15150 Series	L15150_Series
+epson-escpr2	L15160 Series	L15160_Series
+epson-escpr2	L15180 Series	L15180_Series
+epson-escpr2	L18050 Series	L18050_Series
+not-yet	L-1000
+not-yet	LP 8000
+not-yet	LP-1800
+not-yet	LP-1900
+not-yet	LP-2000
+not-yet	LP-2200
+not-yet	LP-2400
+not-yet	LP-2500
+not-yet	LP-3000
+not-yet	LP-3000C
+not-yet	LP-7000
+not-yet	LP-7000G
+not-yet	LP-7500
+not-yet	LP-7700
+not-yet	LP-7900
+not-yet	LP-8000C
+not-yet	LP-8100
+not-yet	LP-8200C
+not-yet	LP-8300C
+not-yet	LP-8300CPD
+not-yet	LP-8300F
+not-yet	LP-8400F
+not-yet	LP-8500C
+not-yet	LP-8500CPD
+not-yet	LP-8600
+not-yet	LP-8600F
+not-yet	LP-8700
+not-yet	LP-8800C
+not-yet	LP-8800CPS
+not-yet	LP-8900
+not-yet	LP-9000B
+not-yet	LP-9000C
+not-yet	LP-9100
+not-yet	LP-9100PS3
+not-yet	LP-9200B
+not-yet	LP-9200C
+not-yet	LP-9300
+not-yet	LP-9400
+not-yet	LP-9500C
+not-yet	LP-9500CPS
+not-yet	LP-9600
+not-yet	LP-9600S
+not-yet	LP-9600SPD
+not-yet	LP-9800C
+not-yet	LP-M5000
+not-yet	LP-M5300
+not-yet	LP-M6000
+not-yet	LP-S210
+not-yet	LP-S300
+not-yet	LP-S310
+not-yet	LP-S3000
+not-yet	LP-S3200
+not-yet	LP-S3500
+not-yet	LP-S4000
+not-yet	LP-S4200
+not-yet	LP-S4500
+not-yet	LP-S6500
+not-yet	LP-S7500
+not-yet	LP-S8100
+not-yet	LP-xx00
+not-yet	LQ-24
+not-yet	LQ-500
+not-yet	LQ-570+
+not-yet	LQ-850
+not-yet	LQ-2550
+not-yet	LX-300+
+not-yet	LX-1050
+not-yet	M100 Series
+not-yet	M105 Series
+epson-escpr	M200 Series	M200_Series
+epson-escpr	M205 Series	M205_Series
+epson-escpr2	M1050 Series	M1050_Series
+epson-escpr	M1100 Series	M1100_Series
+epson-escpr	M1120 Series	M1120_Series
+epson-escpr2	M1140 Series	M1140_Series
+epson-escpr2	M1170 Series	M1170_Series
+epson-escpr2	M1180 Series	M1180_Series
+epson-escpr2	M2050 Series	M2050_Series
+epson-escpr	M2110 Series	M2110_Series
+epson-escpr	M2120 Series	M2120_Series
+epson-escpr2	M2140 Series	M2140_Series
+epson-escpr2	M2170 Series	M2170_Series
+epson-escpr2	M3140 Series	M3140_Series
+epson-escpr2	M3170 Series	M3170_Series
+epson-escpr2	M3180 Series	M3180_Series
+epson-escpr2	M15140 Series	M15140_Series
+epson-escpr2	M15180 Series	M15180_Series
+not-yet	MachJet
+not-yet	MC 2000
+not-yet	MC 5000
+not-yet	MC 7000
+not-yet	MC 9000
+not-yet	MC 10000
+not-yet	ME 32 Series
+not-yet	ME 33 Series
+not-yet	ME 82WD Series
+not-yet	ME 85ND Series
+epson-escpr	ME 200	ME_200
+not-yet	ME 320 Series
+not-yet	ME 330 Series
+not-yet	ME 340 Series
+not-yet	ME 520 Series
+not-yet	ME 530 Series
+not-yet	ME 560W Series
+not-yet	ME 570 Series
+not-yet	ME 620F Series
+not-yet	ME 900WD Series
+not-yet	ME 940 FW Series
+not-yet	ME 960FWD Series
+epson-escpr	ME OFFICE 510	ME_OFFICE_510
+epson-escpr	ME OFFICE 520	ME_OFFICE_520
+epson-escpr	ME OFFICE 530	ME_OFFICE_530
+epson-escpr	ME OFFICE 560W	ME_OFFICE_560W
+epson-escpr	ME OFFICE 570	ME_OFFICE_570
+epson-escpr	ME Office 600F	ME_Office_600F
+epson-escpr	ME OFFICE 620F	ME_OFFICE_620F
+epson-escpr	ME OFFICE 650FN	ME_OFFICE_650FN
+epson-escpr	ME OFFICE 700FW	ME_OFFICE_700FW
+epson-escpr	ME OFFICE 900WD	ME_OFFICE_900WD
+epson-escpr	ME OFFICE 940FW	ME_OFFICE_940FW
+epson-escpr	ME OFFICE 960FWD	ME_OFFICE_960FWD
+not-yet	ME-10 Series
+not-yet	ME-100 Series
+epson-escpr	ME-301 Series	ME-301_Series
+epson-escpr	ME-303 Series	ME-303_Series
+epson-escpr	ME-400 Series	ME-400_Series
+not-yet	MJ 520C
+not-yet	MJ 930C
+not-yet	MJ 5100C
+not-yet	MJ 6000C
+not-yet	MJ 8000C
+not-yet	N10 N11 Series
+not-yet	NX125 NX127 Series
+not-yet	NX130 Series
+not-yet	NX130 TX130 Series
+not-yet	NX230 Series
+epson-escpr	NX230 TX230	NX230_TX230
+not-yet	NX330 Series
+not-yet	NX420 Series
+not-yet	NX430 Series
+epson-escpr	NX430 TX435	NX430_TX435
+not-yet	NX530 Series
+not-yet	NX620 Series
+not-yet	NX635 Series
+epson-escpr	PF-70 Series	PF-70_Series
+epson-escpr	PF-71 Series	PF-71_Series
+epson-escpr	PF-81 Series	PF-81_Series
+not-yet	PictureMate
+epson-escpr	PictureMate 500	PictureMate_500
+epson-escpr	PictureMate Deluxe	PictureMate_Deluxe
+epson-escpr	PictureMate Express	PictureMate_Express
+epson-escpr	PictureMate PM 200	PictureMate_PM_200
+epson-escpr	PictureMate PM 210	PictureMate_PM_210
+epson-escpr	PictureMate PM 215	PictureMate_PM_215
+epson-escpr	PictureMate PM 225	PictureMate_PM_225
+epson-escpr	PictureMate PM 235	PictureMate_PM_235
+epson-escpr	PictureMate PM 240	PictureMate_PM_240
+epson-escpr	PictureMate PM 245	PictureMate_PM_245
+epson-escpr	PictureMate PM 250	PictureMate_PM_250
+epson-escpr	PictureMate PM 260	PictureMate_PM_260
+epson-escpr	PictureMate PM 270	PictureMate_PM_270
+epson-escpr	PictureMate PM 280	PictureMate_PM_280
+epson-escpr	PictureMate PM 290	PictureMate_PM_290
+epson-escpr	PictureMate PM 300	PictureMate_PM_300
+epson-escpr	PictureMate PM 310	PictureMate_PM_310
+not-yet	PM 700C
+not-yet	PM 730C
+not-yet	PM 740C
+not-yet	PM 750C
+not-yet	PM 760C
+not-yet	PM 770C
+not-yet	PM 780C
+not-yet	PM 790PT
+not-yet	PM 800C
+not-yet	PM 820C
+not-yet	PM 850PT
+not-yet	PM 870C
+not-yet	PM 880C
+not-yet	PM 930C
+not-yet	PM 940C
+not-yet	PM 950C
+not-yet	PM 970C
+not-yet	PM 980C
+not-yet	PM 2000C
+not-yet	PM 2200C
+not-yet	PM 3000C
+not-yet	PM 3300C
+not-yet	PM 3500C
+not-yet	PM 3700C
+not-yet	PM 4000PX
+not-yet	PM 5000C
+not-yet	PM 7000C
+not-yet	PM 9000C
+not-yet	PM 10000
+not-yet	PM A900
+not-yet	PM D750
+not-yet	PM D770
+not-yet	PM D1000
+not-yet	PM G700
+not-yet	PM G720
+not-yet	PM G800
+not-yet	PM G820
+epson-escpr	PM-400 Series	PM-400_Series
+epson-escpr2	PM-520 Series	PM-520_Series
+epson-escpr	PM-A750	PM-A750
+epson-escpr	PM-A820	PM-A820
+epson-escpr	PM-A840	PM-A840
+epson-escpr	PM-A840S	PM-A840S
+epson-escpr	PM-A890	PM-A890
+epson-escpr	PM-A920	PM-A920
+epson-escpr	PM-A940	PM-A940
+epson-escpr	PM-A950	PM-A950
+epson-escpr	PM-A970	PM-A970
+epson-escpr	PM-D600	PM-D600
+epson-escpr	PM-D800	PM-D800
+epson-escpr	PM-D870	PM-D870
+epson-escpr	PM-G850	PM-G850
+epson-escpr	PM-G4500	PM-G4500
+epson-escpr	PM-T960	PM-T960
+epson-escpr	PM-T990	PM-T990
+not-yet	PX660 Series
+not-yet	PX720WD Series
+not-yet	PX730 Series
+not-yet	PX820FWD Series
+not-yet	PX830 Series
+not-yet	PX 5500
+not-yet	PX 7000
+not-yet	PX 9000
+not-yet	PX G900
+not-yet	PX G920
+not-yet	PX G5000
+not-yet	PX V500
+not-yet	PX V600
+epson-escpr	PX-5V	PX-5V
+epson-escpr	PX-7V	PX-7V
+not-yet	PX-045A Series
+epson-escpr	PX-046A Series	PX-046A_Series
+epson-escpr	PX-047A Series	PX-047A_Series
+epson-escpr	PX-048A Series	PX-048A_Series
+epson-escpr	PX-049A Series	PX-049A_Series
+not-yet	PX-105 Series
+not-yet	PX-203
+not-yet	PX-204
+epson-escpr	PX-205 Series	PX-205_Series
+not-yet	PX-402A
+not-yet	PX-403A
+epson-escpr	PX-404A	PX-404A
+epson-escpr	PX-405A Series	PX-405A_Series
+epson-escpr	PX-434A	PX-434A
+epson-escpr	PX-435A Series	PX-435A_Series
+epson-escpr	PX-436A Series	PX-436A_Series
+epson-escpr	PX-437A Series	PX-437A_Series
+epson-escpr	PX-501A	PX-501A
+epson-escpr	PX-502A	PX-502A
+epson-escpr	PX-503A	PX-503A
+epson-escpr	PX-504A	PX-504A
+epson-escpr	PX-505F Series	PX-505F_Series
+epson-escpr	PX-535F Series	PX-535F_Series
+epson-escpr	PX-601F	PX-601F
+epson-escpr	PX-602F	PX-602F
+epson-escpr	PX-603F	PX-603F
+epson-escpr	PX-605F Series	PX-605F_Series
+epson-escpr	PX-673F	PX-673F
+epson-escpr	PX-675F Series	PX-675F_Series
+not-yet	PX-1200
+epson-escpr	PX-1600F	PX-1600F
+epson-escpr	PX-1700F	PX-1700F
+epson-escpr	PX-5600	PX-5600
+epson-escpr	PX-A620	PX-A620
+epson-escpr	PX-A640	PX-A640
+epson-escpr	PX-A650	PX-A650
+epson-escpr	PX-A720	PX-A720
+epson-escpr	PX-A740	PX-A740
+epson-escpr	PX-B700	PX-B700
+epson-escpr	PX-B750F	PX-B750F
+epson-escpr	PX-FA700	PX-FA700
+epson-escpr	PX-G5300	PX-G5300
+not-yet	PX-K100
+not-yet	PX-K150 Series
+not-yet	PX-K701 Series
+not-yet	PX-K751F Series
+epson-escpr	PX-M160T Series	PX-M160T_Series
+epson-escpr2	PX-M161T Series	PX-M161T_Series
+epson-escpr2	PX-M270FT Series	PX-M270FT_Series
+epson-escpr2	PX-M270T Series	PX-M270T_Series
+epson-escpr	PX-M350F	PX-M350F
+epson-escpr2	PX-M380F	PX-M380F
+epson-escpr2	PX-M381FL	PX-M381FL
+epson-escpr2	PX-M382F	PX-M382F
+epson-escpr	PX-M650A	PX-M650A
+epson-escpr	PX-M650F	PX-M650F
+epson-escpr2	PX-M680F Series	PX-M680F_Series
+epson-escpr2	PX-M730F Series	PX-M730F_Series
+epson-escpr	PX-M740F	PX-M740F
+epson-escpr	PX-M741F	PX-M741F
+epson-escpr2	PX-M780F Series	PX-M780F_Series
+epson-escpr2	PX-M781F Series	PX-M781F_Series
+epson-escpr2	PX-M791FT Series	PX-M791FT_Series
+epson-escpr	PX-M840F	PX-M840F
+epson-escpr	PX-M840FX	PX-M840FX
+epson-escpr	PX-M860F	PX-M860F
+epson-escpr2	PX-M880FX	PX-M880FX
+epson-escpr2	PX-M884F	PX-M884F
+epson-escpr2	PX-M885F	PX-M885F
+epson-escpr2	PX-M886FL	PX-M886FL
+epson-escpr2	PX-M887F	PX-M887F
+epson-escpr2	PX-M890FX	PX-M890FX
+epson-escpr	PX-M5040F	PX-M5040F
+epson-escpr	PX-M5041F	PX-M5041F
+epson-escpr2	PX-M5080F Series	PX-M5080F_Series
+epson-escpr2	PX-M5081F Series	PX-M5081F_Series
+epson-escpr2	PX-M6010F Series	PX-M6010F_Series
+epson-escpr2	PX-M6011F Series	PX-M6011F_Series
+epson-escpr2	PX-M6711FT Series	PX-M6711FT_Series
+epson-escpr2	PX-M6712FT Series	PX-M6712FT_Series
+epson-escpr	PX-M7050 Series	PX-M7050_Series
+epson-escpr	PX-M7050FP	PX-M7050FP
+epson-escpr	PX-M7050FX	PX-M7050FX
+epson-escpr2	PX-M7070FX	PX-M7070FX
+epson-escpr2	PX-M7080FX	PX-M7080FX
+epson-escpr2	PX-M7090FX	PX-M7090FX
+epson-escpr2	PX-M7110F	PX-M7110F
+epson-escpr2	PX-M7110FP	PX-M7110FP
+epson-escpr2	PX-M7120F	PX-M7120F
+epson-escpr2	PX-M7120FP	PX-M7120FP
+epson-escpr2	PX-M8000FX	PX-M8000FX
+epson-escpr2	PX-M8010FX	PX-M8010FX
+epson-escpr	PX-S05 Series	PX-S05_Series
+epson-escpr	PX-S06 Series	PX-S06_Series
+epson-escpr	PX-S155 Series	PX-S155_Series
+epson-escpr	PX-S160T Series	PX-S160T_Series
+epson-escpr2	PX-S161T Series	PX-S161T_Series
+epson-escpr	PX-S170T Series	PX-S170T_Series
+epson-escpr	PX-S170UT Series	PX-S170UT_Series
+epson-escpr2	PX-S270T Series	PX-S270T_Series
+epson-escpr	PX-S350	PX-S350
+epson-escpr2	PX-S380	PX-S380
+epson-escpr2	PX-S381L	PX-S381L
+epson-escpr2	PX-S382	PX-S382
+epson-escpr2	PX-S383L	PX-S383L
+epson-escpr	PX-S505 Series	PX-S505_Series
+epson-escpr2	PX-S730 Series	PX-S730_Series
+epson-escpr	PX-S740	PX-S740
+epson-escpr	PX-S840	PX-S840
+epson-escpr	PX-S840X	PX-S840X
+epson-escpr	PX-S860	PX-S860
+epson-escpr2	PX-S880X	PX-S880X
+epson-escpr2	PX-S884	PX-S884
+epson-escpr2	PX-S885	PX-S885
+epson-escpr2	PX-S887	PX-S887
+epson-escpr2	PX-S890X	PX-S890X
+epson-escpr2	PX-S5010 Series	PX-S5010_Series
+epson-escpr	PX-S5040	PX-S5040
+epson-escpr2	PX-S5080 Series	PX-S5080_Series
+epson-escpr2	PX-S6010 Series	PX-S6010_Series
+epson-escpr2	PX-S6710T Series	PX-S6710T_Series
+epson-escpr	PX-S7050 Series	PX-S7050_Series
+epson-escpr	PX-S7050PS	PX-S7050PS
+epson-escpr	PX-S7050X	PX-S7050X
+epson-escpr2	PX-S7070X	PX-S7070X
+epson-escpr2	PX-S7090X	PX-S7090X
+epson-escpr2	PX-S7110	PX-S7110
+epson-escpr2	PX-S7110P	PX-S7110P
+epson-escpr2	PX-S7120	PX-S7120
+epson-escpr2	PX-S7120P	PX-S7120P
+epson-escpr2	PX-S8010X	PX-S8010X
+not-yet	S22 Series
+not-yet	SQ 1170
+epson-escpr	ST-2000 Series	ST-2000_Series
+epson-escpr2	ST-3000 Series	ST-3000_Series
+epson-escpr2	ST-4000 Series	ST-4000_Series
+epson-escpr	ST-C2100 Series	ST-C2100_Series
+epson-escpr2	ST-C4100 Series	ST-C4100_Series
+epson-escpr2	ST-C5000 Series	ST-C5000_Series
+epson-escpr2	ST-C5500 Series	ST-C5500_Series
+epson-escpr2	ST-C8000 Series	ST-C8000_Series
+epson-escpr2	ST-C8090 Series	ST-C8090_Series
+epson-escpr2	ST-M1000 Series	ST-M1000_Series
+epson-escpr2	ST-M3000 Series	ST-M3000_Series
+not-yet	Stylus
+not-yet	Stylus 800
+not-yet	Stylus C20
+not-yet	Stylus C20SX
+not-yet	Stylus C20UX
+not-yet	Stylus C40
+not-yet	Stylus C40SX
+not-yet	Stylus C40UX
+not-yet	Stylus C41
+not-yet	Stylus C41SX
+not-yet	Stylus C41UX
+not-yet	Stylus C42
+not-yet	Stylus C42SX
+not-yet	Stylus C42UX
+not-yet	Stylus C43
+not-yet	Stylus C43SX
+not-yet	Stylus C43UX
+not-yet	Stylus C44
+not-yet	Stylus C44SX
+not-yet	Stylus C44UX
+not-yet	Stylus C45
+not-yet	Stylus C46
+not-yet	Stylus C48
+not-yet	Stylus C50
+not-yet	Stylus C60
+not-yet	Stylus C61
+not-yet	Stylus C62
+not-yet	Stylus C63
+not-yet	Stylus C64
+not-yet	Stylus C65
+not-yet	Stylus C66
+not-yet	Stylus C68
+not-yet	Stylus C70
+not-yet	Stylus C80
+not-yet	Stylus C82
+not-yet	Stylus C83
+not-yet	Stylus C84
+not-yet	Stylus C85
+not-yet	Stylus C86
+not-yet	Stylus C88
+not-yet	Stylus Color
+not-yet	Stylus Color 8 3
+not-yet	Stylus Color 200
+not-yet	Stylus Color 300
+not-yet	Stylus Color 400
+not-yet	Stylus Color 440
+not-yet	Stylus Color 460
+not-yet	Stylus Color 480
+not-yet	Stylus Color 500
+not-yet	Stylus Color 580
+not-yet	Stylus Color 600
+not-yet	Stylus Color 640
+not-yet	Stylus Color 660
+not-yet	Stylus Color 670
+not-yet	Stylus Color 680
+not-yet	Stylus Color 740
+not-yet	Stylus Color 760
+not-yet	Stylus Color 777
+not-yet	Stylus Color 800
+not-yet	Stylus Color 850
+not-yet	Stylus Color 860
+not-yet	Stylus Color 880
+not-yet	Stylus Color 900
+not-yet	Stylus Color 980
+not-yet	Stylus Color 1160
+not-yet	Stylus Color 1500
+not-yet	Stylus Color 1520
+not-yet	Stylus Color 3000
+not-yet	Stylus Color I
+not-yet	Stylus Color II
+not-yet	Stylus Color IIs
+not-yet	Stylus Color PRO
+not-yet	Stylus CX1500
+epson-escpr	Stylus CX2800	Stylus_CX2800
+epson-escpr	Stylus CX2900	Stylus_CX2900
+not-yet	Stylus CX3100
+not-yet	Stylus CX3200
+not-yet	Stylus CX3500
+not-yet	Stylus CX3600
+not-yet	Stylus CX3650
+epson-escpr	Stylus CX3700	Stylus_CX3700
+epson-escpr	Stylus CX3800	Stylus_CX3800
+not-yet	Stylus CX3805
+not-yet	Stylus CX3810
+epson-escpr	Stylus CX3900	Stylus_CX3900
+not-yet	Stylus CX4100
+epson-escpr	Stylus CX4200	Stylus_CX4200
+not-yet	Stylus CX4500
+not-yet	Stylus CX4600
+not-yet	Stylus CX4700
+epson-escpr	Stylus CX4800	Stylus_CX4800
+epson-escpr	Stylus CX4900	Stylus_CX4900
+epson-escpr	Stylus CX5000	Stylus_CX5000
+not-yet	Stylus CX5100
+not-yet	Stylus CX5200
+not-yet	Stylus CX5300
+not-yet	Stylus CX5400
+not-yet	Stylus CX5700
+not-yet	Stylus CX5800
+epson-escpr	Stylus CX5900	Stylus_CX5900
+epson-escpr	Stylus CX6000	Stylus_CX6000
+not-yet	Stylus CX6300
+not-yet	Stylus CX6400
+not-yet	Stylus CX6500
+not-yet	Stylus CX6600
+epson-escpr	Stylus CX7300	Stylus_CX7300
+epson-escpr	Stylus CX7400	Stylus_CX7400
+epson-escpr	Stylus CX7700	Stylus_CX7700
+epson-escpr	Stylus CX7800	Stylus_CX7800
+epson-escpr	Stylus CX8300	Stylus_CX8300
+epson-escpr	Stylus CX8400	Stylus_CX8400
+epson-escpr	Stylus CX9300F	Stylus_CX9300F
+epson-escpr	Stylus CX9400Fax	Stylus_CX9400Fax
+not-yet	Stylus D68
+not-yet	Stylus D88
+epson-escpr	Stylus DX3800	Stylus_DX3800
+not-yet	Stylus DX3850
+epson-escpr	Stylus DX4000	Stylus_DX4000
+epson-escpr	Stylus DX4200	Stylus_DX4200
+not-yet	Stylus DX4250
+epson-escpr	Stylus DX4800	Stylus_DX4800
+epson-escpr	Stylus DX5000	Stylus_DX5000
+epson-escpr	Stylus DX7400	Stylus_DX7400
+epson-escpr	Stylus DX8400	Stylus_DX8400
+epson-escpr	Stylus DX9400F	Stylus_DX9400F
+not-yet	Stylus NX110
+not-yet	Stylus NX115
+epson-escpr	Stylus NX200	Stylus_NX200
+epson-escpr	Stylus NX210	Stylus_NX210
+not-yet	Stylus NX215
+epson-escpr	Stylus NX230	Stylus_NX230
+epson-escpr	Stylus NX300	Stylus_NX300
+epson-escpr	Stylus NX330	Stylus_NX330
+epson-escpr	Stylus NX400	Stylus_NX400
+epson-escpr	Stylus NX410	Stylus_NX410
+not-yet	Stylus NX415
+epson-escpr	Stylus NX420	Stylus_NX420
+epson-escpr	Stylus NX430	Stylus_NX430
+epson-escpr	Stylus NX510	Stylus_NX510
+epson-escpr	Stylus NX530	Stylus_NX530
+epson-escpr	Stylus NX620	Stylus_NX620
+epson-escpr	Stylus NX635	Stylus_NX635
+epson-escpr	Stylus Office BX300F	Stylus_Office_BX300F
+epson-escpr	Stylus Office BX305	Stylus_Office_BX305
+epson-escpr	Stylus Office BX305 Plus	Stylus_Office_BX305_Plus
+epson-escpr	Stylus Office BX310FN	Stylus_Office_BX310FN
+epson-escpr	Stylus Office BX320FW	Stylus_Office_BX320FW
+epson-escpr	Stylus Office BX525WD	Stylus_Office_BX525WD
+epson-escpr	Stylus Office BX535WD	Stylus_Office_BX535WD
+epson-escpr	Stylus Office BX600FW	Stylus_Office_BX600FW
+epson-escpr	Stylus Office BX610FW	Stylus_Office_BX610FW
+epson-escpr	Stylus Office BX620FWD	Stylus_Office_BX620FWD
+epson-escpr	Stylus Office BX630FW	Stylus_Office_BX630FW
+epson-escpr	Stylus Office BX635FWD	Stylus_Office_BX635FWD
+epson-escpr	Stylus Office BX925	Stylus_Office_BX925
+epson-escpr	Stylus Office BX935	Stylus_Office_BX935
+epson-escpr	Stylus Office TX300F	Stylus_Office_TX300F
+epson-escpr	Stylus Office TX320F	Stylus_Office_TX320F
+epson-escpr	Stylus Office TX510FN	Stylus_Office_TX510FN
+epson-escpr	Stylus Office TX515FN	Stylus_Office_TX515FN
+epson-escpr	Stylus Office TX525FW	Stylus_Office_TX525FW
+epson-escpr	Stylus Office TX600FW	Stylus_Office_TX600FW
+epson-escpr	Stylus Office TX610FW	Stylus_Office_TX610FW
+epson-escpr	Stylus Office TX620FWD	Stylus_Office_TX620FWD
+not-yet	Stylus Photo
+not-yet	Stylus Photo 700
+not-yet	Stylus Photo 720
+not-yet	Stylus Photo 750
+not-yet	Stylus Photo 780
+not-yet	Stylus Photo 785
+not-yet	Stylus Photo 790
+not-yet	Stylus Photo 810
+not-yet	Stylus Photo 820
+not-yet	Stylus Photo 825
+not-yet	Stylus Photo 830
+not-yet	Stylus Photo 870
+not-yet	Stylus Photo 875
+not-yet	Stylus Photo 890
+not-yet	Stylus Photo 895
+not-yet	Stylus Photo 900
+not-yet	Stylus Photo 915
+not-yet	Stylus Photo 925
+not-yet	Stylus Photo 935
+not-yet	Stylus Photo 950
+not-yet	Stylus Photo 960
+not-yet	Stylus Photo 1200
+not-yet	Stylus Photo 1270
+not-yet	Stylus Photo 1280
+not-yet	Stylus Photo 1290
+not-yet	Stylus Photo 1290S
+epson-escpr	Stylus Photo 1400	Stylus_Photo_1400
+epson-escpr	Stylus Photo 1410	Stylus_Photo_1410
+epson-escpr	Stylus Photo 1430	Stylus_Photo_1430
+epson-escpr	Stylus Photo 1500	Stylus_Photo_1500
+not-yet	Stylus Photo 2000P
+not-yet	Stylus Photo 2100
+not-yet	Stylus Photo 2200
+not-yet	Stylus Photo EX
+not-yet	Stylus Photo EX3
+not-yet	Stylus Photo P50
+epson-escpr	Stylus Photo PX650	Stylus_Photo_PX650
+epson-escpr	Stylus Photo PX660	Stylus_Photo_PX660
+epson-escpr	Stylus Photo PX700W	Stylus_Photo_PX700W
+epson-escpr	Stylus Photo PX710W	Stylus_Photo_PX710W
+epson-escpr	Stylus Photo PX720WD	Stylus_Photo_PX720WD
+epson-escpr	Stylus Photo PX730	Stylus_Photo_PX730
+epson-escpr	Stylus Photo PX800FW	Stylus_Photo_PX800FW
+epson-escpr	Stylus Photo PX810FW	Stylus_Photo_PX810FW
+epson-escpr	Stylus Photo PX820FWD	Stylus_Photo_PX820FWD
+epson-escpr	Stylus Photo PX830	Stylus_Photo_PX830
+not-yet	Stylus Photo R200
+not-yet	Stylus Photo R210
+not-yet	Stylus Photo R220
+epson-escpr	Stylus Photo R240	Stylus_Photo_R240
+epson-escpr	Stylus Photo R250	Stylus_Photo_R250
+epson-escpr	Stylus Photo R260	Stylus_Photo_R260
+epson-escpr	Stylus Photo R265	Stylus_Photo_R265
+epson-escpr	Stylus Photo R270	Stylus_Photo_R270
+not-yet	Stylus Photo R300
+not-yet	Stylus Photo R310
+not-yet	Stylus Photo R320
+epson-escpr	Stylus Photo R340	Stylus_Photo_R340
+epson-escpr	Stylus Photo R350	Stylus_Photo_R350
+epson-escpr	Stylus Photo R360	Stylus_Photo_R360
+epson-escpr	Stylus Photo R380	Stylus_Photo_R380
+epson-escpr	Stylus Photo R390	Stylus_Photo_R390
+not-yet	Stylus Photo R800
+not-yet	Stylus Photo R1800
+epson-escpr	Stylus Photo R1900	Stylus_Photo_R1900
+epson-escpr	Stylus Photo R2000	Stylus_Photo_R2000
+not-yet	Stylus Photo R2400
+epson-escpr	Stylus Photo R2880	Stylus_Photo_R2880
+epson-escpr	Stylus Photo R3000	Stylus_Photo_R3000
+not-yet	Stylus Photo RX400
+not-yet	Stylus Photo RX420
+not-yet	Stylus Photo RX425
+not-yet	Stylus Photo RX430
+not-yet	Stylus Photo RX500
+not-yet	Stylus Photo RX510
+epson-escpr	Stylus Photo RX520	Stylus_Photo_RX520
+epson-escpr	Stylus Photo RX530	Stylus_Photo_RX530
+epson-escpr	Stylus Photo RX560	Stylus_Photo_RX560
+epson-escpr	Stylus Photo RX580	Stylus_Photo_RX580
+epson-escpr	Stylus Photo RX585	Stylus_Photo_RX585
+epson-escpr	Stylus Photo RX590	Stylus_Photo_RX590
+epson-escpr	Stylus Photo RX595	Stylus_Photo_RX595
+not-yet	Stylus Photo RX600
+epson-escpr	Stylus Photo RX610	Stylus_Photo_RX610
+not-yet	Stylus Photo RX620
+not-yet	Stylus Photo RX630
+epson-escpr	Stylus Photo RX640	Stylus_Photo_RX640
+epson-escpr	Stylus Photo RX650	Stylus_Photo_RX650
+epson-escpr	Stylus Photo RX680	Stylus_Photo_RX680
+epson-escpr	Stylus Photo RX685	Stylus_Photo_RX685
+epson-escpr	Stylus Photo RX690	Stylus_Photo_RX690
+not-yet	Stylus Photo RX700
+not-yet	Stylus Photo T50
+not-yet	Stylus Photo T60
+epson-escpr	Stylus Photo TX650	Stylus_Photo_TX650
+epson-escpr	Stylus Photo TX700W	Stylus_Photo_TX700W
+epson-escpr	Stylus Photo TX710W	Stylus_Photo_TX710W
+epson-escpr	Stylus Photo TX720WD	Stylus_Photo_TX720WD
+epson-escpr	Stylus Photo TX730	Stylus_Photo_TX730
+epson-escpr	Stylus Photo TX800FW	Stylus_Photo_TX800FW
+epson-escpr	Stylus Photo TX810FW	Stylus_Photo_TX810FW
+not-yet	Stylus Pro 5000
+not-yet	Stylus Pro 5500
+not-yet	Stylus Pro 7000
+not-yet	Stylus Pro 7500
+not-yet	Stylus Pro 7600
+not-yet	Stylus Pro 9000
+not-yet	Stylus Pro 9500
+not-yet	Stylus Pro 9600
+not-yet	Stylus Pro 10000
+not-yet	Stylus Pro XL
+not-yet	Stylus S21
+not-yet	Stylus Scan 2000
+not-yet	Stylus Scan 2500
+not-yet	Stylus SX110
+not-yet	Stylus SX115
+epson-escpr	Stylus SX200	Stylus_SX200
+epson-escpr	Stylus SX210	Stylus_SX210
+epson-escpr	Stylus SX218	Stylus_SX218
+epson-escpr	Stylus SX230	Stylus_SX230
+epson-escpr	Stylus SX235	Stylus_SX235
+epson-escpr	Stylus SX400	Stylus_SX400
+epson-escpr	Stylus SX410	Stylus_SX410
+epson-escpr	Stylus SX420W	Stylus_SX420W
+epson-escpr	Stylus SX430	Stylus_SX430
+epson-escpr	Stylus SX440	Stylus_SX440
+epson-escpr	Stylus SX510W	Stylus_SX510W
+epson-escpr	Stylus SX525WD	Stylus_SX525WD
+epson-escpr	Stylus SX535WD	Stylus_SX535WD
+epson-escpr	Stylus SX600FW	Stylus_SX600FW
+epson-escpr	Stylus SX610FW	Stylus_SX610FW
+epson-escpr	Stylus SX620FW	Stylus_SX620FW
+not-yet	Stylus T21
+not-yet	Stylus T24
+not-yet	Stylus T27
+not-yet	Stylus TX110
+not-yet	Stylus TX111
+not-yet	Stylus TX112
+not-yet	Stylus TX113
+not-yet	Stylus TX115
+not-yet	Stylus TX117
+not-yet	Stylus TX119
+epson-escpr	Stylus TX200	Stylus_TX200
+epson-escpr	Stylus TX210	Stylus_TX210
+epson-escpr	Stylus TX220	Stylus_TX220
+epson-escpr	Stylus TX230	Stylus_TX230
+epson-escpr	Stylus TX235	Stylus_TX235
+epson-escpr	Stylus TX400	Stylus_TX400
+epson-escpr	Stylus TX410	Stylus_TX410
+epson-escpr	Stylus TX420W	Stylus_TX420W
+epson-escpr	Stylus TX430	Stylus_TX430
+epson-escpr	Stylus TX550W	Stylus_TX550W
+epson-escpr	Stylus TX560WD	Stylus_TX560WD
+not-yet	Stylus WorkForce 610
+not-yet	SX125 Series
+not-yet	SX130 Series
+not-yet	SX218 Series
+not-yet	SX230 Series
+not-yet	SX235 Series
+not-yet	SX420W Series
+not-yet	SX430 Series
+not-yet	SX440 Series
+not-yet	SX525WD Series
+not-yet	SX535WD Series
+not-yet	SX620FW Series
+not-yet	T12 T22 N11 Series
+not-yet	T13_T22E Series
+not-yet	T22 Series
+not-yet	T25 Series
+not-yet	TX120 NX120 Series
+not-yet	TX120 Series
+not-yet	TX121 Series
+not-yet	TX125 Series
+not-yet	TX130 Series
+not-yet	TX133 TX135 Series
+epson-escpr	TX220 NX220	TX220_NX220
+not-yet	TX220 Series
+not-yet	TX230 Series
+not-yet	TX235 Series
+epson-escpr	TX320 WorkForce320	TX320_WorkForce320
+not-yet	TX320F Series
+epson-escpr	TX420 NX420	TX420_NX420
+not-yet	TX420W Series
+not-yet	TX430 Series
+not-yet	TX525FW Series
+not-yet	TX560WD Series
+not-yet	TX620FWD Series
+epson-escpr	TX720 Artisan720	TX720_Artisan720
+not-yet	TX720WD Series
+not-yet	TX730 Series
+epson-escpr	TX820 Artisan830	TX820_Artisan830
+epson-escpr	WF-100 Series	WF-100_Series
+epson-escpr	WF-110 Series	WF-110_Series
+not-yet	WF-2010 Series
+epson-escpr	WF-2110 Series	WF-2110_Series
+epson-escpr	WF-2510 Series	WF-2510_Series
+epson-escpr	WF-2520 Series	WF-2520_Series
+epson-escpr	WF-2530 Series	WF-2530_Series
+epson-escpr	WF-2540 Series	WF-2540_Series
+epson-escpr	WF-2630 Series	WF-2630_Series
+epson-escpr	WF-2650 Series	WF-2650_Series
+epson-escpr	WF-2660 Series	WF-2660_Series
+epson-escpr	WF-2750 Series	WF-2750_Series
+epson-escpr	WF-2760 Series	WF-2760_Series
+epson-escpr	WF-2810 Series	WF-2810_Series
+epson-escpr	WF-2820 Series	WF-2820_Series
+epson-escpr	WF-2830 Series	WF-2830_Series
+epson-escpr	WF-2840 Series	WF-2840_Series
+epson-escpr	WF-2850 Series	WF-2850_Series
+epson-escpr2	WF-2860 Series	WF-2860_Series
+epson-escpr	WF-2870 Series	WF-2870_Series
+epson-escpr2	WF-2880 Series	WF-2880_Series
+epson-escpr	WF-2910 Series	WF-2910_Series
+epson-escpr	WF-2930 Series	WF-2930_Series
+epson-escpr	WF-2950 Series	WF-2950_Series
+epson-escpr2	WF-2960 Series	WF-2960_Series
+epson-escpr2	WF-2990 Series	WF-2990_Series
+epson-escpr	WF-3010 Series	WF-3010_Series
+epson-escpr	WF-3520 Series	WF-3520_Series
+epson-escpr	WF-3530 Series	WF-3530_Series
+epson-escpr	WF-3540 Series	WF-3540_Series
+epson-escpr	WF-3620 Series	WF-3620_Series
+epson-escpr	WF-3640 Series	WF-3640_Series
+epson-escpr2	WF-3720 Series	WF-3720_Series
+epson-escpr2	WF-3730 Series	WF-3730_Series
+epson-escpr2	WF-3820 Series	WF-3820_Series
+epson-escpr2	WF-3920 Series	WF-3920_Series
+epson-escpr	WF-4630 Series	WF-4630_Series
+epson-escpr	WF-4640 Series	WF-4640_Series
+epson-escpr2	WF-4720 Series	WF-4720_Series
+epson-escpr2	WF-4730 Series	WF-4730_Series
+epson-escpr2	WF-4740 Series	WF-4740_Series
+epson-escpr2	WF-4820 Series	WF-4820_Series
+epson-escpr2	WF-4830 Series	WF-4830_Series
+epson-escpr2	WF-4920 Series	WF-4920_Series
+epson-escpr2	WF-4930 Series	WF-4930_Series
+epson-escpr	WF-5110 Series	WF-5110_Series
+epson-escpr	WF-5190 Series	WF-5190_Series
+epson-escpr	WF-5620 Series	WF-5620_Series
+epson-escpr	WF-5690 Series	WF-5690_Series
+epson-escpr2	WF-5930 Series	WF-5930_Series
+epson-escpr	WF-6090 Series	WF-6090_Series
+epson-escpr	WF-6530 Series	WF-6530_Series
+epson-escpr	WF-6590 Series	WF-6590_Series
+not-yet	WF-7010
+not-yet	WF-7011
+not-yet	WF-7012
+not-yet	WF-7015
+not-yet	WF-7018
+epson-escpr	WF-7110 Series	WF-7110_Series
+epson-escpr2	WF-7210 Series	WF-7210_Series
+epson-escpr2	WF-7310 Series	WF-7310_Series
+epson-escpr	WF-7510 Series	WF-7510_Series
+epson-escpr	WF-7511 Series	WF-7511_Series
+epson-escpr	WF-7515 Series	WF-7515_Series
+epson-escpr	WF-7520 Series	WF-7520_Series
+epson-escpr	WF-7521 Series	WF-7521_Series
+epson-escpr	WF-7525 Series	WF-7525_Series
+epson-escpr	WF-7610 Series	WF-7610_Series
+epson-escpr	WF-7620 Series	WF-7620_Series
+epson-escpr2	WF-7710 Series	WF-7710_Series
+epson-escpr2	WF-7720 Series	WF-7720_Series
+epson-escpr2	WF-7820 Series	WF-7820_Series
+epson-escpr2	WF-7830 Series	WF-7830_Series
+epson-escpr2	WF-7840 Series	WF-7840_Series
+epson-escpr	WF-8010 Series	WF-8010_Series
+epson-escpr	WF-8090 Series	WF-8090_Series
+epson-escpr	WF-8510 Series	WF-8510_Series
+epson-escpr	WF-8590 Series	WF-8590_Series
+epson-escpr2	WF-C529R Series	WF-C529R_Series
+epson-escpr2	WF-C529RB	WF-C529RB
+epson-escpr2	WF-C529RBAM	WF-C529RBAM
+epson-escpr2	WF-C579R Series	WF-C579R_Series
+epson-escpr2	WF-C579RB	WF-C579RB
+epson-escpr2	WF-C579RBAM	WF-C579RBAM
+epson-escpr2	WF-C869R Series	WF-C869R_Series
+epson-escpr2	WF-C878R Series	WF-C878R_Series
+epson-escpr2	WF-C878RB	WF-C878RB
+epson-escpr2	WF-C879R Series	WF-C879R_Series
+epson-escpr2	WF-C879RB	WF-C879RB
+epson-escpr2	WF-C879RBAM	WF-C879RBAM
+epson-escpr2	WF-C4310 Series	WF-C4310_Series
+epson-escpr2	WF-C4810 Series	WF-C4810_Series
+epson-escpr2	WF-C5210 Series	WF-C5210_Series
+epson-escpr2	WF-C5290 Series	WF-C5290_Series
+epson-escpr2	WF-C5290BA	WF-C5290BA
+epson-escpr2	WF-C5290BAM	WF-C5290BAM
+epson-escpr2	WF-C5310 Series	WF-C5310_Series
+epson-escpr2	WF-C5390 Series	WF-C5390_Series
+epson-escpr2	WF-C5390BAM	WF-C5390BAM
+epson-escpr2	WF-C5710 Series	WF-C5710_Series
+epson-escpr2	WF-C5790 Series	WF-C5790_Series
+epson-escpr2	WF-C5790BA	WF-C5790BA
+epson-escpr2	WF-C5790BAM	WF-C5790BAM
+epson-escpr2	WF-C5810 Series	WF-C5810_Series
+epson-escpr2	WF-C5890 Series	WF-C5890_Series
+epson-escpr2	WF-C5890BAM	WF-C5890BAM
+epson-escpr2	WF-C5891 Series	WF-C5891_Series
+epson-escpr2	WF-C8190 Series	WF-C8190_Series
+epson-escpr2	WF-C8190B	WF-C8190B
+epson-escpr2	WF-C8610 Series	WF-C8610_Series
+epson-escpr2	WF-C8690 Series	WF-C8690_Series
+epson-escpr2	WF-C8690B	WF-C8690B
+not-yet	WF-M1030 Series
+epson-escpr	WF-M1130 Series	WF-M1130_Series
+epson-escpr	WF-M1560 Series	WF-M1560_Series
+epson-escpr2	WF-M4119 Series	WF-M4119_Series
+epson-escpr2	WF-M4619 Series	WF-M4619_Series
+epson-escpr	WF-M5190 Series	WF-M5190_Series
+epson-escpr2	WF-M5298 Series	WF-M5298_Series
+epson-escpr2	WF-M5299 Series	WF-M5299_Series
+epson-escpr2	WF-M5299BAM	WF-M5299BAM
+epson-escpr2	WF-M5399 Series	WF-M5399_Series
+epson-escpr2	WF-M5399BAM	WF-M5399BAM
+epson-escpr	WF-M5690 Series	WF-M5690_Series
+epson-escpr2	WF-M5799 Series	WF-M5799_Series
+epson-escpr2	WF-M5799BAM	WF-M5799BAM
+epson-escpr2	WF-M5899 Series	WF-M5899_Series
+epson-escpr2	WF-M5899BAM	WF-M5899BAM
+epson-escpr	WF-R4640 Series	WF-R4640_Series
+epson-escpr	WF-R5190 Series	WF-R5190_Series
+epson-escpr	WF-R5690 Series	WF-R5690_Series
+epson-escpr	WF-R8590 Series	WF-R8590_Series
+not-yet	WorkForce 60 Series
+epson-escpr	WorkForce 310	WorkForce_310
+epson-escpr	WorkForce 320	WorkForce_320
+epson-escpr	WorkForce 435	WorkForce_435
+epson-escpr	WorkForce 500	WorkForce_500
+epson-escpr	WorkForce 520	WorkForce_520
+epson-escpr	WorkForce 545	WorkForce_545
+epson-escpr	WorkForce 600	WorkForce_600
+epson-escpr	WorkForce 610	WorkForce_610
+epson-escpr	WorkForce 620	WorkForce_620
+epson-escpr	WorkForce 630	WorkForce_630
+epson-escpr	WorkForce 645	WorkForce_645
+epson-escpr	WorkForce 840	WorkForce_840
+epson-escpr	WorkForce 845	WorkForce_845
+not-yet	WorkForce T42WD Series
+epson-escpr	WP-4010 Series	WP-4010_Series
+epson-escpr	WP-4011 Series	WP-4011_Series
+epson-escpr	WP-4015 Series	WP-4015_Series
+epson-escpr	WP-4020 Series	WP-4020_Series
+epson-escpr	WP-4022 Series	WP-4022_Series
+epson-escpr	WP-4023 Series	WP-4023_Series
+epson-escpr	WP-4025 Series	WP-4025_Series
+epson-escpr	WP-4090 Series	WP-4090_Series
+epson-escpr	WP-4091 Series	WP-4091_Series
+epson-escpr	WP-4092 Series	WP-4092_Series
+epson-escpr	WP-4095 Series	WP-4095_Series
+epson-escpr	WP-4511 Series	WP-4511_Series
+epson-escpr	WP-4515 Series	WP-4515_Series
+epson-escpr	WP-4520 Series	WP-4520_Series
+epson-escpr	WP-4521 Series	WP-4521_Series
+epson-escpr	WP-4525 Series	WP-4525_Series
+epson-escpr	WP-4530 Series	WP-4530_Series
+epson-escpr	WP-4531 Series	WP-4531_Series
+epson-escpr	WP-4532 Series	WP-4532_Series
+epson-escpr	WP-4533 Series	WP-4533_Series
+epson-escpr	WP-4535 Series	WP-4535_Series
+epson-escpr	WP-4540 Series	WP-4540_Series
+epson-escpr	WP-4545 Series	WP-4545_Series
+epson-escpr	WP-4590 Series	WP-4590_Series
+epson-escpr	WP-4592 Series	WP-4592_Series
+epson-escpr	WP-4595 Series	WP-4595_Series
+epson-escpr	WP-M4011 Series	WP-M4011_Series
+epson-escpr	WP-M4015 Series	WP-M4015_Series
+epson-escpr	WP-M4095 Series	WP-M4095_Series
+epson-escpr	WP-M4521 Series	WP-M4521_Series
+epson-escpr	WP-M4525 Series	WP-M4525_Series
+epson-escpr	WP-M4595 Series	WP-M4595_Series
+not-yet	XP-30 33 Series
+epson-escpr	XP-55 Series	XP-55_Series
+epson-escpr	XP-65 Series	XP-65_Series
+not-yet	XP-100 Series
+not-yet	XP-102 103 Series
+epson-escpr	XP-200 Series	XP-200_Series
+epson-escpr	XP-201 204 208 Series	XP-201_204_208_Series
+epson-escpr	XP-202 203 206 Series	XP-202_203_206_Series
+epson-escpr	XP-205 207 Series	XP-205_207_Series
+epson-escpr	XP-211 214 216 Series	XP-211_214_216_Series
+epson-escpr	XP-212 213 Series	XP-212_213_Series
+epson-escpr	XP-215 217 Series	XP-215_217_Series
+epson-escpr	XP-220 Series	XP-220_Series
+epson-escpr	XP-225 Series	XP-225_Series
+epson-escpr	XP-235 Series	XP-235_Series
+epson-escpr	XP-240 Series	XP-240_Series
+epson-escpr	XP-243 245 247 Series	XP-243_245_247_Series
+epson-escpr	XP-255 257 Series	XP-255_257_Series
+epson-escpr	XP-300 Series	XP-300_Series
+epson-escpr	XP-302 303 305 306 Series	XP-302_303_305_306_Series
+epson-escpr	XP-310 Series	XP-310_Series
+epson-escpr	XP-312 313 315 Series	XP-312_313_315_Series
+epson-escpr	XP-320 Series	XP-320_Series
+epson-escpr	XP-322 323 325 Series	XP-322_323_325_Series
+epson-escpr	XP-330 Series	XP-330_Series
+epson-escpr	XP-332 335 Series	XP-332_335_Series
+epson-escpr	XP-340 Series	XP-340_Series
+epson-escpr	XP-342 343 345 Series	XP-342_343_345_Series
+epson-escpr	XP-352 355 Series	XP-352_355_Series
+epson-escpr	XP-400 Series	XP-400_Series
+epson-escpr	XP-402 403 405 406 Series	XP-402_403_405_406_Series
+epson-escpr	XP-410 Series	XP-410_Series
+epson-escpr	XP-412 413 415 Series	XP-412_413_415_Series
+epson-escpr	XP-420 Series	XP-420_Series
+epson-escpr	XP-422 423 425 Series	XP-422_423_425_Series
+epson-escpr	XP-430 Series	XP-430_Series
+epson-escpr	XP-432 435 Series	XP-432_435_Series
+epson-escpr	XP-440 Series	XP-440_Series
+epson-escpr	XP-442 445 Series	XP-442_445_Series
+epson-escpr	XP-452 455 Series	XP-452_455_Series
+epson-escpr	XP-510 Series	XP-510_Series
+epson-escpr	XP-520 Series	XP-520_Series
+epson-escpr	XP-530 Series	XP-530_Series
+epson-escpr	XP-540 Series	XP-540_Series
+epson-escpr	XP-600 Series	XP-600_Series
+epson-escpr	XP-610 Series	XP-610_Series
+epson-escpr	XP-620 Series	XP-620_Series
+epson-escpr	XP-630 Series	XP-630_Series
+epson-escpr	XP-640 Series	XP-640_Series
+epson-escpr	XP-700 Series	XP-700_Series
+epson-escpr	XP-710 Series	XP-710_Series
+epson-escpr	XP-720 Series	XP-720_Series
+epson-escpr	XP-750 Series	XP-750_Series
+epson-escpr	XP-760 Series	XP-760_Series
+epson-escpr	XP-800 Series	XP-800_Series
+epson-escpr	XP-810 Series	XP-810_Series
+epson-escpr	XP-820 Series	XP-820_Series
+epson-escpr	XP-830 Series	XP-830_Series
+epson-escpr	XP-850 Series	XP-850_Series
+epson-escpr	XP-860 Series	XP-860_Series
+epson-escpr	XP-900 Series	XP-900_Series
+epson-escpr	XP-950 Series	XP-950_Series
+epson-escpr	XP-960 Series	XP-960_Series
+epson-escpr2	XP-970 Series	XP-970_Series
+epson-escpr2	XP-980 Series	XP-980_Series
+epson-escpr	XP-2100 Series	XP-2100_Series
+epson-escpr	XP-2150 Series	XP-2150_Series
+epson-escpr	XP-2200 Series	XP-2200_Series
+epson-escpr	XP-3100 Series	XP-3100_Series
+epson-escpr	XP-3150 Series	XP-3150_Series
+epson-escpr	XP-3200 Series	XP-3200_Series
+epson-escpr	XP-4100 Series	XP-4100_Series
+epson-escpr	XP-4150 Series	XP-4150_Series
+epson-escpr	XP-4200 Series	XP-4200_Series
+epson-escpr2	XP-5100 Series	XP-5100_Series
+epson-escpr2	XP-5150 Series	XP-5150_Series
+epson-escpr2	XP-5200 Series	XP-5200_Series
+epson-escpr2	XP-5250 Series	XP-5250_Series
+epson-escpr2	XP-6000 Series	XP-6000_Series
+epson-escpr2	XP-6100 Series	XP-6100_Series
+epson-escpr	XP-7100 Series	XP-7100_Series
+epson-escpr2	XP-8500 Series	XP-8500_Series
+epson-escpr2	XP-8600 Series	XP-8600_Series
+epson-escpr2	XP-8700 Series	XP-8700_Series
+epson-escpr2	XP-8800 Series	XP-8800_Series
+epson-escpr2	XP-15000 Series	XP-15000_Series
+[Fuji Xerox]
+not-yet	DocuPrint CM205
+not-yet	DocuPrint CM215
+not-yet	DocuPrint CM305 df
+not-yet	DocuPrint M215
+not-yet	DocuPrint P205
+brlaser	DocuPrint P265 dw	fxp265d
+[Gestetner]
+not-yet	2212
+not-yet	2712
+not-yet	3212
+not-yet	3502
+not-yet	3532/4235g
+not-yet	4502
+not-yet	4532/4245g
+not-yet	6002
+not-yet	7502
+not-yet	9002
+not-yet	10512
+not-yet	C7010
+not-yet	C7116
+not-yet	C7416
+not-yet	C7417
+not-yet	C7425dn
+not-yet	C7435n
+not-yet	C7521n
+not-yet	C7526dn
+not-yet	C7528n
+not-yet	C7531dn
+not-yet	C7535n
+not-yet	C7640nD
+not-yet	C8140ND
+not-yet	C8150ND
+not-yet	CS555
+not-yet	DSc38
+not-yet	DSc38u
+not-yet	DSc224
+not-yet	DSc232
+not-yet	DSc328
+not-yet	DSc332
+not-yet	DSc338
+not-yet	DSc424
+not-yet	DSc428
+not-yet	DSc432
+not-yet	DSc435
+not-yet	DSc445
+not-yet	DSc460
+not-yet	DSc524
+not-yet	DSc532
+not-yet	DSc1020
+not-yet	DSc1025
+not-yet	DSc1030
+not-yet	DSc1045
+not-yet	DSc1060
+not-yet	DSc1120
+not-yet	DSc1220
+not-yet	DSc1220ex
+not-yet	DSc1225
+not-yet	DSc1225ex
+not-yet	DSc1230
+not-yet	DSc1230ex
+not-yet	DSc1245
+not-yet	DSc1245ex
+not-yet	DSc1260
+not-yet	DSc1260ex
+not-yet	DSm415
+not-yet	DSm615
+not-yet	DSm616
+not-yet	DSm618
+not-yet	DSm618d
+not-yet	DSm620
+not-yet	DSm620d
+not-yet	DSm622
+not-yet	DSm627
+not-yet	DSm635/635G
+not-yet	DSm645/645G
+not-yet	DSm651
+not-yet	DSm660
+not-yet	DSm675
+not-yet	DSm725
+not-yet	DSm730
+not-yet	DSm735/735G
+not-yet	DSm745/745G
+not-yet	DSm1525
+not-yet	DSm1530
+not-yet	DSm1533
+not-yet	DSm2525
+not-yet	DSm2530
+not-yet	DSm2535
+not-yet	DSm2540
+not-yet	DSm2550
+not-yet	DSm2560
+not-yet	DSm 2625
+not-yet	DSm 2630
+not-yet	DSm 2635
+not-yet	DSm 2640
+not-yet	DSm 2650
+not-yet	DSm 2660
+not-yet	F9199/9199nf
+not-yet	G3020c
+not-yet	GS1227
+not-yet	GS3020
+not-yet	GS3021
+not-yet	GS3025
+not-yet	GS3025m
+not-yet	GS3030
+not-yet	GS3030m
+not-yet	GS3035m
+not-yet	GS3040m
+not-yet	GS3045
+not-yet	GS3050m
+not-yet	GS3060m
+not-yet	GS3160
+not-yet	GS4020c
+not-yet	GS4025c
+not-yet	GS4030c
+not-yet	GS4045c
+not-yet	GS4160c
+not-yet	GWD2004
+not-yet	GWD2006
+not-yet	GWD3006
+not-yet	GWD5100
+not-yet	GWD7140
+not-yet	IM 350
+not-yet	IM 430
+not-yet	IM 2500
+not-yet	IM 2702
+not-yet	IM 3000
+not-yet	IM 3500
+not-yet	IM 4000
+not-yet	IM 5000
+not-yet	IM 6000
+not-yet	IM C300
+not-yet	IM C400
+not-yet	IM C2000
+not-yet	IM C2010
+not-yet	IM C2500
+not-yet	IM C2510
+not-yet	IM C3000
+not-yet	IM C3010
+not-yet	IM C3500
+not-yet	IM C3510
+not-yet	IM C4500
+not-yet	IM C4510
+not-yet	IM C5510
+not-yet	IM C6000
+not-yet	IM C6010
+not-yet	IM CW2200
+not-yet	IP CW2200
+not-yet	MP1100/DSm7110
+not-yet	MP1350/DSm7135
+not-yet	MP1600/DSm716
+not-yet	MP2000/DSm721d
+not-yet	MP2352/DSm923
+not-yet	MP2500/DSm625
+not-yet	MP2852/DSm928
+not-yet	MP3352/DSm933
+not-yet	MP3500/DSm735e
+not-yet	MP4500/DSm745e
+not-yet	MP5500/DSm755
+not-yet	MP6500/DSm765
+not-yet	MP7500/DSm775
+not-yet	MP9000/DSm790
+not-yet	MP 161/DSm416
+not-yet	MP 171
+not-yet	MP 301
+not-yet	MP 305+
+not-yet	MP 401SPF
+not-yet	MP 402SPF
+not-yet	MP 2001
+not-yet	MP 2501
+not-yet	MP 2510/DSm725e
+not-yet	MP 2550
+not-yet	MP 2550B
+not-yet	MP 2553
+not-yet	MP 2554
+not-yet	MP 2555
+not-yet	MP 2851
+not-yet	MP 3010/DSm730e
+not-yet	MP 3053
+not-yet	MP 3054
+not-yet	MP 3055
+not-yet	MP 3350
+not-yet	MP 3350B
+not-yet	MP 3351
+not-yet	MP 3353
+not-yet	MP 3554
+not-yet	MP 3555
+not-yet	MP 4000
+not-yet	MP 4000B
+not-yet	MP 4001
+not-yet	MP 4002
+not-yet	MP 4054
+not-yet	MP 4055
+not-yet	MP 5000
+not-yet	MP 5000B
+not-yet	MP 5001
+not-yet	MP 5002
+not-yet	MP 5054
+not-yet	MP 5055
+not-yet	MP 6000
+not-yet	MP 6001
+not-yet	MP 6002
+not-yet	MP 6054
+not-yet	MP 6055
+not-yet	MP 6503
+not-yet	MP 7000
+not-yet	MP 7001
+not-yet	MP 7502
+not-yet	MP 7503
+not-yet	MP 8000
+not-yet	MP 8001
+not-yet	MP 9001
+not-yet	MP 9002
+not-yet	MP 9003
+not-yet	MP C300
+not-yet	MP C300SR
+not-yet	MP C305
+not-yet	MP C306Z
+not-yet	MP C307
+not-yet	MP C400
+not-yet	MP C400SR
+not-yet	MP C401
+not-yet	MP C401SR
+not-yet	MP C406Z
+not-yet	MP C407
+not-yet	MP C2003
+not-yet	MP C2004
+not-yet	MP C2004ex
+not-yet	MP C2011
+not-yet	MP C2050
+not-yet	MP C2051
+not-yet	MP C2503
+not-yet	MP C2504
+not-yet	MP C2504ex
+not-yet	MP C2550
+not-yet	MP C2551
+not-yet	MP C2800
+not-yet	MP C3001
+not-yet	MP C3002
+not-yet	MP C3003
+not-yet	MP C3004
+not-yet	MP C3004ex
+not-yet	MP C3300
+not-yet	MP C3501
+not-yet	MP C3502
+not-yet	MP C3503
+not-yet	MP C3504
+not-yet	MP C3504ex
+not-yet	MP C4000
+not-yet	MP C4501
+not-yet	MP C4501A
+not-yet	MP C4502
+not-yet	MP C4502A
+not-yet	MP C4503
+not-yet	MP C4504
+not-yet	MP C4504ex
+not-yet	MP C5000
+not-yet	MP C5501
+not-yet	MP C5501A
+not-yet	MP C5502
+not-yet	MP C5502A
+not-yet	MP C5503
+not-yet	MP C6000
+not-yet	MP C6003
+not-yet	MP C6004
+not-yet	MP C6004ex
+not-yet	MP C6501
+not-yet	MP C6502
+not-yet	MP C6503
+not-yet	MP C7500
+not-yet	MP C7501
+not-yet	MP C8002
+not-yet	MP C8003
+not-yet	MP CW2200
+not-yet	MP CW2201
+not-yet	MP W6700
+not-yet	MP W7100
+not-yet	MP W8140
+not-yet	MPC1500/GS106
+not-yet	MPC2500/DSc525
+not-yet	MPC3000/DSc530
+not-yet	MPC3500/DSc535
+not-yet	MPC4500/DSc545
+not-yet	P7026
+not-yet	P7026n
+not-yet	P7031n
+not-yet	P7031nL
+not-yet	P7032
+not-yet	P7035n
+not-yet	P7126
+not-yet	P7126n
+not-yet	P7132n
+not-yet	P7145
+not-yet	P7245
+not-yet	P7325
+not-yet	P7325n
+not-yet	P7431cn
+not-yet	P7527
+not-yet	P7527n
+not-yet	P7535n
+not-yet	P7575
+not-yet	P7675
+not-yet	Pro 906EX
+not-yet	Pro 907EX
+not-yet	Pro 1106EX
+not-yet	Pro 1107EX
+not-yet	Pro 1356EX
+not-yet	Pro 1357EX
+not-yet	Pro C5200S
+not-yet	Pro C5210S
+not-yet	SP 4210N
+not-yet	SP 6330N
+not-yet	SP 8200DN
+not-yet	SP C320DN
+not-yet	SP C420DN
+not-yet	SP C430DN
+not-yet	SP C431DN
+not-yet	SP W2470
+[HP]
+not-yet	910
+not-yet	915
+not-yet	2000C
+not-yet	2500C
+not-yet	2500CM
+not-yet	2563
+not-yet	Business Inkjet 1000
+not-yet	Business Inkjet 1100
+not-yet	Business Inkjet 1200
+not-yet	Business Inkjet 2200
+not-yet	Business Inkjet 2230
+not-yet	Business Inkjet 2250
+not-yet	Business Inkjet 2250TN
+not-yet	Business Inkjet 2280
+not-yet	Business Inkjet 2300
+not-yet	Business Inkjet 2600
+not-yet	Business Inkjet 2800
+not-yet	Business Inkjet 3000
+not-yet	CM8050 Color MFP
+not-yet	CM8050 MFP with Edgeline
+not-yet	CM8060 Color MFP
+not-yet	CM8060 MFP with Edgeline
+not-yet	Color Inkjet Printer CP1160
+not-yet	Color Inkjet Printer CP1700
+not-yet	Color LaserJet
+not-yet	Color LaserJet 5
+not-yet	Color LaserJet 5M
+not-yet	Color LaserJet 1500
+not-yet	Color LaserJet 1600
+not-yet	Color LaserJet 2500
+not-yet	Color LaserJet 2550
+not-yet	Color LaserJet 2600n
+not-yet	Color LaserJet 2605
+not-yet	Color LaserJet 2605dn
+not-yet	Color LaserJet 2700
+not-yet	Color LaserJet 2800
+not-yet	Color LaserJet 3000
+not-yet	Color LaserJet 3500
+not-yet	Color LaserJet 3550
+not-yet	Color LaserJet 3600
+not-yet	Color LaserJet 3700
+not-yet	Color LaserJet 3800
+not-yet	Color LaserJet 4500
+not-yet	Color LaserJet 4550
+not-yet	Color LaserJet 4600
+not-yet	Color LaserJet 4610
+not-yet	Color LaserJet 4650
+not-yet	Color LaserJet 4700
+not-yet	Color LaserJet 4730 MFP
+not-yet	Color LaserJet 5000
+not-yet	Color LaserJet 5500
+not-yet	Color LaserJet 5550
+not-yet	Color LaserJet 8500
+not-yet	Color LaserJet 8550
+not-yet	Color LaserJet 9500
+not-yet	Color LaserJet 9500 MFP
+not-yet	Color LaserJet CM1015
+not-yet	Color LaserJet CM1017
+not-yet	Color LaserJet CM4730 MFP
+not-yet	Color LaserJet CP1215
+not-yet	Color LaserJet CP3505
+not-yet	Color LaserJet CP4005
+not-free	Color LaserJet Pro MPF M176n
+not-yet	CP3525n
+not-yet	DesignJet 30
+not-yet	DesignJet 70
+not-yet	DesignJet 90
+not-yet	DesignJet 100
+not-yet	DesignJet 100plus
+not-yet	DesignJet 110
+not-yet	DesignJet 120
+not-yet	DesignJet 130
+not-yet	DesignJet 230
+not-yet	DesignJet 250C
+not-yet	DesignJet 350C
+not-yet	DesignJet 430
+not-yet	DesignJet 450C
+not-yet	DesignJet 455CA
+not-yet	DesignJet 488CA
+not-yet	DesignJet 500
+not-yet	DesignJet 500ps
+not-yet	DesignJet 650C
+not-yet	DesignJet 700
+not-yet	DesignJet 750
+not-yet	DesignJet 750C Plus
+not-yet	DesignJet 800
+not-yet	DesignJet 800PS
+not-yet	DesignJet 1050C
+not-yet	DesignJet 1055CM
+not-yet	DesignJet 2500CP
+not-yet	DesignJet 3500CP
+not-yet	DesignJet 5000
+not-yet	DesignJet 5000PS
+not-yet	DesignJet 5500
+not-yet	DesignJet 5500ps
+not-yet	DesignJet ColorPro CAD
+not-yet	DeskJet
+not-yet	DeskJet 200
+not-yet	DeskJet 310
+not-yet	DeskJet 320
+not-yet	DeskJet 340C
+not-yet	DeskJet 350C
+not-yet	DeskJet 400
+not-yet	DeskJet 420C
+not-yet	DeskJet 450
+not-yet	DeskJet 460
+not-yet	DeskJet 500
+not-yet	DeskJet 500C
+not-yet	DeskJet 505J Plus
+not-yet	DeskJet 510
+not-yet	DeskJet 520
+not-yet	DeskJet 540
+not-yet	DeskJet 540C
+not-yet	DeskJet 550C
+not-yet	DeskJet 560C
+not-yet	DeskJet 600
+not-yet	DeskJet 610C
+not-yet	DeskJet 610CL
+not-yet	DeskJet 612C
+not-yet	DeskJet 630C
+not-yet	DeskJet 632C
+not-yet	DeskJet 640C
+not-yet	DeskJet 648C
+not-yet	DeskJet 656C
+not-yet	DeskJet 660C
+not-yet	DeskJet 670C
+not-yet	DeskJet 670TV
+not-yet	DeskJet 672C
+not-yet	DeskJet 680C
+not-yet	DeskJet 682C
+not-yet	DeskJet 690C
+not-yet	DeskJet 692C
+not-yet	DeskJet 693C
+not-yet	DeskJet 694C
+not-yet	DeskJet 695C
+not-yet	DeskJet 697C
+not-yet	DeskJet 710C
+not-yet	DeskJet 712C
+not-yet	DeskJet 720C
+not-yet	DeskJet 722C
+not-yet	DeskJet 810C
+not-yet	DeskJet 812C
+not-yet	DeskJet 815C
+not-yet	DeskJet 816C
+not-yet	DeskJet 820C
+not-yet	DeskJet 825C
+not-yet	DeskJet 830C
+not-yet	DeskJet 832C
+not-yet	DeskJet 840C
+not-yet	DeskJet 841C
+not-yet	DeskJet 842C
+not-yet	DeskJet 843C
+not-yet	DeskJet 845C
+not-yet	DeskJet 850C
+not-yet	DeskJet 855C
+not-yet	DeskJet 870C
+not-yet	DeskJet 880C
+not-yet	DeskJet 882C
+not-yet	DeskJet 890C
+not-yet	DeskJet 895C
+not-yet	DeskJet 916C
+not-yet	DeskJet 920C
+not-yet	DeskJet 930C
+not-yet	DeskJet 932C
+not-yet	DeskJet 933C
+not-yet	DeskJet 934C
+not-yet	DeskJet 935C
+not-yet	DeskJet 940C
+not-yet	DeskJet 948C
+not-yet	DeskJet 950C
+not-yet	DeskJet 952C
+not-yet	DeskJet 955C
+not-yet	DeskJet 957C
+not-yet	DeskJet 959C
+not-yet	DeskJet 960C
+not-yet	DeskJet 970C
+not-yet	DeskJet 975C
+not-yet	DeskJet 980C
+not-yet	DeskJet 990C
+not-yet	DeskJet 995C
+not-yet	DeskJet 1000C
+not-yet	DeskJet 1100C
+not-yet	DeskJet 1120C
+not-yet	DeskJet 1125C
+not-yet	DeskJet 1200C
+not-yet	DeskJet 1220C
+not-yet	DeskJet 1280
+not-yet	DeskJet 1600C
+not-yet	DeskJet 1600CM
+not-yet	DeskJet 3320
+not-yet	DeskJet 3325
+not-yet	DeskJet 3420
+not-yet	DeskJet 3425
+not-yet	DeskJet 3520
+not-yet	DeskJet 3528
+not-yet	DeskJet 3535
+not-yet	DeskJet 3550
+not-yet	DeskJet 3558
+not-yet	DeskJet 3650
+not-yet	DeskJet 3658
+not-yet	DeskJet 3668
+not-yet	DeskJet 3740
+not-yet	DeskJet 3810
+not-yet	DeskJet 3816
+not-yet	DeskJet 3820
+not-yet	DeskJet 3822
+not-yet	DeskJet 3840
+not-yet	DeskJet 3845
+not-yet	DeskJet 3920
+not-yet	DeskJet 3940
+not-yet	DeskJet 5150
+not-yet	DeskJet 5158
+not-yet	DeskJet 5160
+not-yet	DeskJet 5440
+not-yet	DeskJet 5550
+not-yet	DeskJet 5551
+not-yet	DeskJet 5650
+not-yet	DeskJet 5652
+not-yet	DeskJet 5670
+not-yet	DeskJet 5740
+not-yet	DeskJet 5850
+not-yet	DeskJet 5940
+not-yet	DeskJet 6122
+not-yet	DeskJet 6127
+not-yet	DeskJet 6520
+not-yet	DeskJet 6540
+not-yet	DeskJet 6600
+not-yet	DeskJet 6800
+not-yet	DeskJet 6840
+not-yet	DeskJet 6940
+not-yet	DeskJet 6980
+not-yet	DeskJet 9300
+not-yet	DeskJet 9600
+not-yet	DeskJet 9800
+not-yet	DeskJet D1300
+not-yet	DeskJet D1400
+not-yet	DeskJet D2300
+not-yet	DeskJet D2400
+not-yet	DeskJet D4100
+not-yet	DeskJet D4200
+not-yet	DeskJet F300
+not-yet	DeskJet F2100
+not-yet	DeskJet F4100
+not-yet	DeskJet Plus
+not-yet	DeskJet Portable
+not-yet	e-printer e20
+not-yet	LaserJet
+not-yet	LaserJet 2
+not-yet	LaserJet 2 w/PS
+not-yet	LaserJet 2D
+not-yet	LaserJet 2P
+not-yet	LaserJet 2P Plus
+not-yet	LaserJet 3
+not-yet	LaserJet 3D
+not-yet	LaserJet 3P w/ PCL5
+not-yet	LaserJet 3P w/PS
+not-yet	LaserJet 4
+not-yet	LaserJet 4 Plus
+not-yet	LaserJet 4L
+not-yet	LaserJet 4M
+not-yet	LaserJet 4ML
+not-yet	LaserJet 4MP
+not-yet	LaserJet 4P
+not-yet	LaserJet 4Si
+not-yet	LaserJet 4V
+not-yet	LaserJet 4V/4LJ Pro
+not-yet	LaserJet 5
+not-yet	LaserJet 5L
+not-yet	LaserJet 5M
+not-yet	LaserJet 5MP
+not-yet	LaserJet 5P
+not-yet	LaserJet 5Si
+not-yet	LaserJet 5Si Mopier
+not-yet	LaserJet 6
+not-yet	LaserJet 6L
+not-yet	LaserJet 6MP
+not-yet	LaserJet 6P
+makers-file	LaserJet 1000
+makers-file	LaserJet 1005
+not-yet	LaserJet 1010
+not-yet	LaserJet 1012
+not-yet	LaserJet 1015
+makers-file	LaserJet 1018
+makers-file	LaserJet 1018s
+makers-file	LaserJet 1020
+makers-file	LaserJet 1020 Plus
+not-yet	LaserJet 1022
+not-yet	LaserJet 1022n
+not-yet	LaserJet 1022nw
+not-yet	LaserJet 1100
+not-yet	LaserJet 1100A
+not-yet	LaserJet 1150
+not-yet	LaserJet 1160
+not-yet	LaserJet 1200
+not-yet	LaserJet 1220
+not-yet	LaserJet 1300
+not-yet	LaserJet 1320
+not-yet	LaserJet 2100
+not-yet	LaserJet 2100M
+not-yet	LaserJet 2200
+not-yet	LaserJet 2300
+not-yet	LaserJet 2300L
+not-yet	LaserJet 2410
+not-yet	LaserJet 2420
+not-yet	LaserJet 2430
+not-yet	LaserJet 3015
+not-yet	LaserJet 3020
+not-yet	LaserJet 3030
+not-yet	LaserJet 3050
+not-yet	LaserJet 3052
+not-yet	LaserJet 3055
+not-free	LaserJet 3100
+not-free	LaserJet 3150
+not-yet	LaserJet 3200
+not-yet	LaserJet 3200m
+not-yet	LaserJet 3200se
+not-yet	LaserJet 3300 MFP
+not-yet	LaserJet 3310 MFP
+not-yet	LaserJet 3320 MFP
+not-yet	LaserJet 3320N MFP
+not-yet	LaserJet 3330 MFP
+not-yet	LaserJet 3380
+not-yet	LaserJet 3390
+not-yet	LaserJet 3392
+not-yet	LaserJet 4000
+not-yet	LaserJet 4050
+not-yet	LaserJet 4100
+not-yet	LaserJet 4100 MFP
+not-yet	LaserJet 4200
+not-yet	LaserJet 4240
+not-yet	LaserJet 4250
+not-yet	LaserJet 4300
+not-yet	LaserJet 4345 MFP
+not-yet	LaserJet 4350
+not-yet	LaserJet 5000
+not-yet	LaserJet 5100
+not-yet	LaserJet 5200
+not-yet	LaserJet 5200L
+not-yet	LaserJet 8000
+not-yet	LaserJet 8100
+not-yet	LaserJet 8150
+not-yet	LaserJet 9000
+not-yet	LaserJet 9000 MFP
+not-yet	LaserJet 9040
+not-yet	LaserJet 9040 MFP
+not-yet	LaserJet 9050
+not-yet	LaserJet 9050 MFP
+not-yet	LaserJet 9055 MFP
+not-yet	LaserJet 9065 MFP
+not-free	LaserJet Enterprise 6500
+not-free	LaserJet Enterprise 6500dn
+not-free	LaserJet Enterprise 6500n
+not-free	LaserJet Enterprise 6501
+not-free	LaserJet Enterprise 6501dn
+not-free	LaserJet Enterprise x60257
+not-free	LaserJet Enterprise x60257dn
+not-free	LaserJet Enterprise x60357
+not-free	LaserJet Enterprise x60357dn
+not-yet	LaserJet M1005 MFP
+not-yet	LaserJet M1120 MFP
+not-yet	LaserJet M1319 MFP
+not-yet	LaserJet M1522n MFP
+not-yet	LaserJet M1522nf MFP
+not-yet	LaserJet M2727
+not-yet	LaserJet M3027 MFP
+not-yet	LaserJet M3035 MFP
+not-yet	LaserJet M4345 MFP
+not-yet	LaserJet M5025 MFP
+not-yet	LaserJet M5035 MFP
+makers-file	LaserJet P1005
+makers-file	LaserJet P1006
+makers-file	LaserJet P1007
+makers-file	LaserJet P1008
+not-free	Laserjet P1020
+makers-file	LaserJet P1505
+not-yet	LaserJet P1505n
+not-yet	LaserJet P2010
+not-yet	LaserJet P2014
+not-yet	LaserJet P2014n
+not-yet	LaserJet P2015
+not-yet	LaserJet P2035
+not-yet	LaserJet P2035n
+not-yet	LaserJet P2055d
+not-yet	LaserJet P2055dn
+not-yet	LaserJet P3004
+not-yet	LaserJet P3005
+not-yet	LaserJet P4014
+not-yet	LaserJet P4015
+not-yet	LaserJet Plus
+not-yet	LaserJet Pro CP1025nw
+not-free	LaserJet Pro MFP M127fw
+not-yet	LaserJet Pro P1102
+not-yet	LaserJet Pro P1102w
+not-yet	LaserJet Pro P1566
+not-yet	LaserJet Pro P1606dn
+not-yet	LaserJet Professional M1212nf MFP
+not-free	LaserJet Professional M1217nfW
+makers-file	LaserJet Professional P1566
+not-yet	Mopier 240
+not-yet	Mopier 320
+not-yet	OfficeJet
+not-yet	OfficeJet 300
+not-yet	OfficeJet 330
+not-yet	OfficeJet 350
+not-yet	OfficeJet 500
+not-yet	OfficeJet 520
+not-yet	OfficeJet 570
+not-yet	OfficeJet 580
+not-yet	OfficeJet 590
+not-yet	OfficeJet 600
+not-yet	OfficeJet 610
+not-yet	OfficeJet 625
+not-yet	OfficeJet 630
+not-yet	OfficeJet 635
+not-yet	OfficeJet 700
+not-yet	OfficeJet 710
+not-yet	OfficeJet 720
+not-yet	OfficeJet 725
+not-yet	OfficeJet 4100
+not-yet	OfficeJet 4105
+not-yet	OfficeJet 4110
+not-yet	OfficeJet 4115
+not-yet	OfficeJet 4200
+not-yet	OfficeJet 4300
+not-yet	OfficeJet 5105
+not-yet	OfficeJet 5110
+not-yet	OfficeJet 5110xi
+not-yet	OfficeJet 5500
+not-yet	OfficeJet 5600
+not-yet	OfficeJet 6100
+not-yet	OfficeJet 6105
+not-yet	OfficeJet 6110
+not-yet	OfficeJet 6150
+not-yet	OfficeJet 6200
+not-yet	OfficeJet 6300
+not-yet	OfficeJet 7100
+not-yet	OfficeJet 7110
+not-yet	OfficeJet 7130
+not-yet	OfficeJet 7140
+not-yet	OfficeJet 7200
+not-yet	OfficeJet 7300
+not-yet	OfficeJet 7400
+not-yet	OfficeJet 9100
+not-yet	OfficeJet D125
+not-yet	OfficeJet D135
+not-yet	OfficeJet D145
+not-yet	OfficeJet D155
+not-yet	OfficeJet G55
+not-yet	OfficeJet G85
+not-yet	OfficeJet G95
+not-yet	OfficeJet J3600
+not-yet	OfficeJet J5500
+not-yet	OfficeJet J5700
+not-yet	OfficeJet K60
+not-yet	OfficeJet K60xi
+not-yet	OfficeJet K80
+not-yet	OfficeJet K80xi
+not-yet	OfficeJet K7100
+not-yet	OfficeJet LX
+not-yet	OfficeJet Pro 1150C
+not-yet	OfficeJet Pro 1170C
+not-yet	OfficeJet Pro 1175C
+not-yet	OfficeJet Pro K550
+not-yet	OfficeJet Pro K850
+not-yet	OfficeJet Pro K5300
+not-yet	OfficeJet Pro K5400
+not-yet	OfficeJet Pro K8600
+not-yet	OfficeJet Pro L7300
+not-yet	OfficeJet Pro L7500
+not-yet	OfficeJet Pro L7600
+not-yet	OfficeJet Pro L7700
+not-yet	OfficeJet R40
+not-yet	OfficeJet R45
+not-yet	OfficeJet R60
+not-yet	OfficeJet R65
+not-yet	OfficeJet R80
+not-yet	OfficeJet T45
+not-yet	OfficeJet T65
+not-yet	OfficeJet V40
+not-yet	OfficeJet V40xi
+not-yet	PaintJet
+not-yet	PaintJet XL
+not-yet	PaintJet XL300
+not-free	PhotoSmart
+not-yet	PhotoSmart 140
+not-yet	PhotoSmart 240
+not-yet	PhotoSmart 320
+not-yet	PhotoSmart 330
+not-yet	PhotoSmart 370
+not-yet	PhotoSmart 380
+not-yet	PhotoSmart 420
+not-yet	PhotoSmart 470
+not-yet	PhotoSmart 2570
+not-yet	PhotoSmart 2600
+not-yet	PhotoSmart 2700
+not-yet	PhotoSmart 3100
+not-yet	PhotoSmart 3200
+not-yet	PhotoSmart 3300
+not-yet	PhotoSmart 7150
+not-yet	PhotoSmart 7260
+not-yet	PhotoSmart 7268
+not-yet	PhotoSmart 7345
+not-yet	PhotoSmart 7350
+not-yet	PhotoSmart 7400
+not-yet	PhotoSmart 7550
+not-yet	PhotoSmart 7660
+not-yet	PhotoSmart 7760
+not-yet	PhotoSmart 7800
+not-yet	PhotoSmart 7960
+not-yet	PhotoSmart 8000
+not-yet	PhotoSmart 8100
+not-yet	PhotoSmart 8200
+not-yet	PhotoSmart 8400
+not-yet	PhotoSmart 8700
+not-yet	PhotoSmart A310
+not-yet	PhotoSmart A320
+not-yet	PhotoSmart A430
+not-yet	PhotoSmart A440
+not-yet	PhotoSmart A510
+not-yet	PhotoSmart A520
+not-yet	PhotoSmart A610
+not-yet	PhotoSmart A620
+not-yet	PhotoSmart A710
+not-yet	PhotoSmart A820
+not-yet	Photosmart C309g
+not-yet	PhotoSmart C3100
+not-yet	PhotoSmart C4100
+not-yet	PhotoSmart C4200
+not-yet	PhotoSmart C4380
+not-yet	PhotoSmart C5100
+not-yet	PhotoSmart C5200
+not-yet	PhotoSmart C6100
+not-yet	PhotoSmart C6200
+not-yet	Photosmart C6380
+not-yet	PhotoSmart C7100
+not-yet	PhotoSmart C7200
+not-yet	PhotoSmart C8100
+not-yet	PhotoSmart D5060
+not-yet	PhotoSmart D5100
+not-yet	PhotoSmart D5300
+not-yet	Photosmart D5460
+not-yet	PhotoSmart D6100
+not-yet	PhotoSmart D7100
+not-yet	PhotoSmart D7200
+not-yet	PhotoSmart D7300
+not-yet	PhotoSmart D7400
+not-yet	PhotoSmart P100
+not-yet	PhotoSmart P130
+not-yet	PhotoSmart P230
+not-yet	PhotoSmart P1000
+not-yet	PhotoSmart P1100
+not-yet	PhotoSmart P1115
+not-yet	PhotoSmart P1215
+not-yet	PhotoSmart P1218
+not-yet	PhotoSmart P1315
+not-yet	PhotoSmart Pro B8300
+not-yet	PSC 370
+not-yet	PSC 380
+not-yet	PSC 500
+not-yet	PSC 750
+not-yet	PSC 750xi
+not-yet	PSC 950
+not-yet	PSC 950xi
+not-yet	PSC 1100
+not-yet	PSC 1110
+not-yet	PSC 1200
+not-yet	PSC 1205
+not-yet	PSC 1210
+not-yet	PSC 1300
+not-yet	PSC 1310
+not-yet	PSC 1400
+not-yet	PSC 1500
+not-yet	PSC 1510
+not-yet	PSC 1600
+not-yet	PSC 2110
+not-yet	PSC 2150
+not-yet	PSC 2170
+not-yet	PSC 2175
+not-yet	PSC 2210
+not-yet	PSC 2300
+not-yet	PSC 2350
+not-yet	PSC 2400
+not-yet	PSC 2500
+not-yet	ThinkJet
+[IBM]
+not-yet	3853 JetPrinter
+not-yet	4019
+not-yet	4029 10P
+not-yet	4029 030 LaserPrinter 10
+not-yet	4303 Network Color Printer
+not-yet	4312
+not-yet	Execjet 4072
+not-yet	Infoprint 12
+not-yet	Infoprint 1226tn
+not-yet	Infoprint 1422
+not-yet	Infoprint 1532 Express
+not-yet	Infoprint 1540 MFP
+not-yet	Infoprint 1560 MFP
+not-yet	Infoprint 1570 MFP
+not-yet	Infoprint 1572 MFP
+not-yet	Infoprint 1580 MFP
+not-yet	Infoprint 1585n
+not-yet	Infoprint 1650 MFP
+not-yet	Page Printer 3112
+not-yet	ProPrinterII
+[Infotec]
+not-yet	4353 MF
+not-yet	4452 MF
+not-yet	4651 MF
+not-yet	IP 280
+not-yet	IPC1036
+not-yet	IPC2838
+not-yet	IPC 2525
+not-yet	IPC 2525DN
+not-yet	IPC 2525e
+not-yet	IPC 3030DN
+not-yet	IPC 3535
+not-yet	IPC 4040DN
+not-yet	IS2022
+not-yet	IS2027
+not-yet	IS2032
+not-yet	IS2035
+not-yet	IS2045
+not-yet	IS2090
+not-yet	IS2105
+not-yet	IS 2015
+not-yet	IS 2018
+not-yet	IS 2018D
+not-yet	IS 2060
+not-yet	IS 2075
+not-yet	IS 2122
+not-yet	IS 2127
+not-yet	IS 2132
+not-yet	IS 2135
+not-yet	IS 2145
+not-yet	IS 2151
+not-yet	IS 2160
+not-yet	IS 2175
+not-yet	IS 2215
+not-yet	IS 2216
+not-yet	IS 2220
+not-yet	IS 2220D
+not-yet	IS 2225
+not-yet	IS 2230
+not-yet	IS 2235
+not-yet	IS 2245
+not-yet	IS 2255
+not-yet	IS 2265
+not-yet	IS 2275
+not-yet	IS 2316
+not-yet	IS 2320
+not-yet	IS 2325
+not-yet	IS 2416
+not-yet	IS 2425
+not-yet	IS 2430
+not-yet	IS 2435
+not-yet	IS 2445
+not-yet	IS 3090
+not-yet	IS 3110
+not-yet	IS 3135
+not-yet	ISC824
+not-yet	ISC1032
+not-yet	ISC 615G
+not-yet	ISC 1024c
+not-yet	ISC 1032c
+not-yet	ISC 2028
+not-yet	ISC 2428
+not-yet	ISC 2432
+not-yet	ISC 2525
+not-yet	ISC 2835
+not-yet	ISC 2838
+not-yet	ISC 3030
+not-yet	ISC 3535
+not-yet	ISC 3545
+not-yet	ISC 4045
+not-yet	ISC 4560
+not-yet	ISC 5560
+not-yet	MP 171
+not-yet	MP 201
+not-yet	MP 301
+not-yet	MP 305+
+not-yet	MP 402SPF
+not-yet	MP 501
+not-yet	MP 601
+not-yet	MP 2001
+not-yet	MP 2352
+not-yet	MP 2501
+not-yet	MP 2550
+not-yet	MP 2550B
+not-yet	MP 2553
+not-yet	MP 2554
+not-yet	MP 2555
+not-yet	MP 2851
+not-yet	MP 2852
+not-yet	MP 3053
+not-yet	MP 3054
+not-yet	MP 3055
+not-yet	MP 3350
+not-yet	MP 3350B
+not-yet	MP 3351
+not-yet	MP 3352
+not-yet	MP 3353
+not-yet	MP 3554
+not-yet	MP 3555
+not-yet	MP 4000
+not-yet	MP 4000B
+not-yet	MP 4001
+not-yet	MP 4002
+not-yet	MP 4054
+not-yet	MP 4055
+not-yet	MP 5000
+not-yet	MP 5000B
+not-yet	MP 5001
+not-yet	MP 5002
+not-yet	MP 5054
+not-yet	MP 5055
+not-yet	MP 6000
+not-yet	MP 6001
+not-yet	MP 6002
+not-yet	MP 6054
+not-yet	MP 6055
+not-yet	MP 6503
+not-yet	MP 7000
+not-yet	MP 7001
+not-yet	MP 7502
+not-yet	MP 7503
+not-yet	MP 8000
+not-yet	MP 8001
+not-yet	MP 9001
+not-yet	MP 9002
+not-yet	MP 9003
+not-yet	MP C300
+not-yet	MP C300SR
+not-yet	MP C305
+not-yet	MP C306Z
+not-yet	MP C307
+not-yet	MP C400
+not-yet	MP C400SR
+not-yet	MP C401
+not-yet	MP C401SR
+not-yet	MP C406Z
+not-yet	MP C407
+not-yet	MP C2003
+not-yet	MP C2003Z
+not-yet	MP C2004
+not-yet	MP C2004ex
+not-yet	MP C2011
+not-yet	MP C2050
+not-yet	MP C2051
+not-yet	MP C2503
+not-yet	MP C2503Z
+not-yet	MP C2504
+not-yet	MP C2504ex
+not-yet	MP C2550
+not-yet	MP C2551
+not-yet	MP C2800
+not-yet	MP C3001
+not-yet	MP C3002
+not-yet	MP C3003
+not-yet	MP C3004
+not-yet	MP C3004ex
+not-yet	MP C3300
+not-yet	MP C3501
+not-yet	MP C3502
+not-yet	MP C3503
+not-yet	MP C3504
+not-yet	MP C3504ex
+not-yet	MP C4000
+not-yet	MP C4501
+not-yet	MP C4501A
+not-yet	MP C4502
+not-yet	MP C4502A
+not-yet	MP C4503
+not-yet	MP C4504
+not-yet	MP C4504ex
+not-yet	MP C5000
+not-yet	MP C5501
+not-yet	MP C5501A
+not-yet	MP C5502
+not-yet	MP C5502A
+not-yet	MP C5503
+not-yet	MP C5504
+not-yet	MP C5504ex
+not-yet	MP C6000
+not-yet	MP C6003
+not-yet	MP C6004
+not-yet	MP C6004ex
+not-yet	MP C6501
+not-yet	MP C6502
+not-yet	MP C6503
+not-yet	MP C7500
+not-yet	MP C7501
+not-yet	MP C8002
+not-yet	MP C8003
+not-yet	Pro 906EX
+not-yet	Pro 907EX
+not-yet	Pro 1106EX
+not-yet	Pro 1107EX
+not-yet	Pro 1356EX
+not-yet	Pro 1357EX
+not-yet	Pro 8100S
+not-yet	Pro 8110
+not-yet	Pro 8110S
+not-yet	Pro 8120
+not-yet	Pro 8120S
+not-yet	Pro 8200S
+not-yet	Pro 8210
+not-yet	Pro 8210S
+not-yet	Pro 8220
+not-yet	Pro 8220S
+not-yet	Pro 8300S
+not-yet	Pro 8310
+not-yet	Pro 8310S
+not-yet	Pro 8320
+not-yet	Pro 8320S
+not-yet	Pro C5100S
+not-yet	Pro C5110S
+not-yet	Pro C5200S
+not-yet	Pro C5210S
+not-yet	Pro C5300S
+not-yet	Pro C5300SL
+not-yet	Pro C5310S
+not-yet	Pro C7100
+not-yet	Pro C7100S
+not-yet	Pro C7110
+not-yet	Pro C7110S
+not-yet	Pro C7200
+not-yet	Pro C7200S
+not-yet	Pro C7200S Light
+not-yet	Pro C7210
+not-yet	Pro C7210S
+not-yet	SP 5300
+not-yet	SP 5310
+[Kodak]
+not-yet	DigiSource 9110
+not-yet	EasyShare 5100
+not-yet	EasyShare 5300
+not-yet	EasyShare 5500
+not-yet	ESP 3
+not-yet	ESP 7
+not-yet	ESP 9
+not-yet	ESP 3250
+not-yet	ESP 5250
+not-yet	ESP 5500
+not-yet	ESP 6150
+not-yet	ESP 7250
+not-yet	IS 70 CPII
+[Konica Minolta]
+not-yet	bizhub 360
+not-yet	bizhub 420
+not-yet	bizhub 500
+not-yet	bizhub 600
+not-yet	bizhub 750
+not-yet	bizhub 1050
+not-yet	bizhub 1050e
+not-yet	bizhub 1050eP
+not-yet	bizhub 1050P
+not-yet	bizhub C250
+not-yet	bizhub C250P
+not-yet	bizhub C252
+not-yet	bizhub C252P
+not-yet	bizhub C300
+not-yet	bizhub C351
+not-yet	bizhub C352
+not-yet	bizhub C352P
+not-yet	bizhub C450
+not-yet	bizhub C450P
+not-yet	bizhub C451
+not-yet	bizhub C550
+not-yet	magicolor 1600W
+not-yet	magicolor 1680MF
+not-yet	magicolor 1690MF
+not-yet	magicolor 2300 DL
+not-yet	magicolor 2300W
+not-yet	magicolor 2400W
+not-yet	magicolor 2430 DL
+not-yet	magicolor 2480 MF
+not-yet	magicolor 2490 MF
+not-yet	magicolor 2530 DL
+not-yet	magicolor 4690MF
+not-yet	magicolor 5430 DL
+not-yet	magicolor 5440 DL
+not-yet	PagePro 1300W
+not-yet	PagePro 1350W
+not-yet	PagePro 1400W
+[Kyocera]
+not-yet	Ci-1100
+not-yet	CS 250ci KPDL
+not-yet	CS 300ci KPDL
+not-yet	CS 400ci KPDL
+not-yet	CS 500ci KPDL
+not-yet	CS 3050ci
+not-yet	CS 3550ci
+not-yet	CS-1650
+not-yet	CS-1815
+not-yet	CS-2050
+not-yet	CS-2550
+not-yet	CS-C2525E KPDL
+not-yet	CS-C3225E KPDL
+not-yet	CS-C3232E KPDL
+not-yet	CS-C4035E KPDL
+not-yet	F-800
+not-yet	F-800T
+not-yet	F-820
+not-yet	F-1000
+not-yet	F-1010
+not-yet	F-1200
+not-yet	F-1200S
+not-yet	F-1800
+not-yet	F-2000
+not-yet	F-2010
+not-yet	F-2200
+not-yet	F-2200S
+not-yet	F-3000
+not-yet	F-3010
+not-yet	F-3300
+not-yet	F-5000
+not-yet	FS-400
+not-yet	FS-600
+not-yet	FS-600 (KPDL-2)
+not-yet	FS-680
+not-yet	FS-800
+not-yet	FS-850
+not-yet	FS-920
+not-yet	FS-1000
+not-yet	FS-1000+
+not-yet	FS-1010
+not-yet	FS-1016MFP
+not-yet	FS-1018MFP
+not-yet	FS-1020D
+not-yet	FS-1030D
+not-yet	FS-1050
+not-yet	FS-1118MFP
+not-yet	FS-1200
+not-yet	FS-1500
+not-yet	FS-1550
+not-yet	FS-1550+
+not-yet	FS-1600
+not-yet	FS-1600+
+not-yet	FS-1700
+not-yet	FS-1700+
+not-yet	FS-1714M
+not-yet	FS-1750
+not-yet	FS-1800
+not-yet	FS-1800+
+not-yet	FS-1900
+not-yet	FS-1920
+not-yet	FS-2000D
+not-yet	FS-2100D
+not-yet	FS-2100DN
+not-yet	FS-3400
+not-yet	FS-3400+
+not-yet	FS-3500
+not-yet	FS-3600
+not-yet	FS-3600+
+not-yet	FS-3700
+not-yet	FS-3700+
+not-yet	FS-3718M
+not-yet	FS-3750
+not-yet	FS-3800
+not-yet	FS-3820N
+not-yet	FS-3830N
+not-yet	FS-3900DN
+not-yet	FS-4000DN
+not-yet	FS-4100DN
+not-yet	FS-4200DN
+not-yet	FS-4300DN
+not-yet	FS-5500
+not-yet	FS-5800C
+not-yet	FS-5900C
+not-yet	FS-6020
+not-yet	FS-6026
+not-yet	FS-6300
+not-yet	FS-6500
+not-yet	FS-6500+
+not-yet	FS-6700
+not-yet	FS-6750
+not-yet	FS-6900
+not-yet	FS-6950DN
+not-yet	FS-7000
+not-yet	FS-7000+
+not-yet	FS-7028M
+not-yet	FS-8000C
+not-yet	FS-9000
+not-yet	FS-9100DN
+not-yet	FS-9120DN
+not-yet	FS-9130DN
+not-yet	FS-9500DN
+not-yet	FS-9520DN
+not-yet	FS-9530DN
+not-yet	FS-C5015N
+not-yet	FS-C5016N
+not-yet	FS-C5020N
+not-yet	FS-C5025N
+not-yet	FS-C5030N
+not-yet	FS-C5100DN KPDL
+not-yet	FS-C5200DN KPDL
+not-yet	FS-C5300DN KPDL
+not-yet	FS-C5350DN KPDL
+not-yet	FS-C5400DN KPDL
+not-yet	FS-C8008N
+not-yet	FS-C8026N
+not-yet	FS-C8100DN
+not-yet	FS-C8100DN+ KPDL
+not-yet	KM-1510
+not-yet	KM-1530
+not-yet	KM-1635
+not-yet	KM-1650
+not-yet	KM-1810
+not-yet	KM-1815
+not-yet	KM-1820
+not-yet	KM-2030
+not-yet	KM-2035
+not-yet	KM-2050
+not-yet	KM-2530
+not-yet	KM-2550
+not-yet	KM-3035
+not-yet	KM-3050
+not-yet	KM-3530
+not-yet	KM-4030
+not-yet	KM-4035
+not-yet	KM-4050
+not-yet	KM-4230
+not-yet	KM-4230/5230
+not-yet	KM-4530
+not-yet	KM-5035
+not-yet	KM-5050
+not-yet	KM-5230
+not-yet	KM-5530
+not-yet	KM-6030
+not-yet	KM-6230
+not-yet	KM-6330
+not-yet	KM-7530
+not-yet	KM-8030
+not-yet	KM-C830
+not-yet	KM-C850
+not-yet	KM-C2520
+not-yet	KM-C2525E KPDL
+not-yet	KM-C2630
+not-yet	KM-C3225
+not-yet	KM-C3225E KPDL
+not-yet	KM-C3232
+not-yet	KM-C3232E KPDL
+not-yet	KM-C4035E KPDL
+not-yet	P-2000
+not-yet	P-2002
+not-yet	TASKalfa 250ci KPDL
+not-yet	TASKalfa 300ci KPDL
+not-yet	TASKalfa 400ci KPDL
+not-yet	TASKalfa 500ci KPDL
+[Lanier]
+not-yet	2132
+not-yet	2138
+not-yet	2145
+not-yet	5622
+not-yet	5627
+not-yet	5632
+not-yet	5635
+not-yet	5645
+not-yet	IM 350
+not-yet	IM 430
+not-yet	IM 550
+not-yet	IM 600
+not-yet	IM 600SR
+not-yet	IM 2500
+not-yet	IM 3000
+not-yet	IM 3500
+not-yet	IM 4000
+not-yet	IM 5000
+not-yet	IM 6000
+not-yet	IM 7000
+not-yet	IM 8000
+not-yet	IM 9000
+not-yet	IM C300
+not-yet	IM C400
+not-yet	IM C400SR
+not-yet	IM C530F
+not-yet	IM C530FB
+not-yet	IM C2000
+not-yet	IM C2500
+not-yet	IM C3000
+not-yet	IM C3500
+not-yet	IM C4500
+not-yet	IM C6000
+not-yet	IM C6500
+not-yet	IM C8000
+not-yet	IM CW2200
+not-yet	IP CW2200
+not-yet	LC155
+not-yet	LD015
+not-yet	LD024c
+not-yet	LD032c
+not-yet	LD035
+not-yet	LD045
+not-yet	LD060
+not-yet	LD075
+not-yet	LD090
+not-yet	LD0105
+not-yet	LD115
+not-yet	LD116
+not-yet	LD118
+not-yet	LD118d
+not-yet	LD120
+not-yet	LD120d
+not-yet	LD122
+not-yet	LD124c
+not-yet	LD127
+not-yet	LD132
+not-yet	LD132c
+not-yet	LD135
+not-yet	LD145
+not-yet	LD151
+not-yet	LD160
+not-yet	LD160c
+not-yet	LD175
+not-yet	LD225
+not-yet	LD228c
+not-yet	LD230
+not-yet	LD232c
+not-yet	LD235
+not-yet	LD238c
+not-yet	LD245
+not-yet	LD328c
+not-yet	LD335c
+not-yet	LD345c
+not-yet	LD 130C
+not-yet	LD 130CSR
+not-yet	LD 140C
+not-yet	LD 140CSR
+not-yet	LD 620C
+not-yet	LD 625C
+not-yet	LF510/515e
+not-yet	LP025/LP026
+not-yet	LP025N/LP026N
+not-yet	LP031c
+not-yet	LP032
+not-yet	LP37N
+not-yet	LP116c
+not-yet	LP122c/LP121c
+not-yet	LP124w
+not-yet	LP125cx/LP126cn
+not-yet	LP127n/LP128n
+not-yet	LP128
+not-yet	LP131n
+not-yet	LP131nL
+not-yet	LP135n
+not-yet	LP136n
+not-yet	LP137CN
+not-yet	LP138c
+not-yet	LP142CN
+not-yet	LP145n/SP 8100DN
+not-yet	LP150dn/SP8200DN
+not-yet	LP175/LP175hdn
+not-yet	LP222cn/LP221c
+not-yet	LP226c/SP C410
+not-yet	LP231c/SP C411
+not-yet	LP235c
+not-yet	LP235N
+not-yet	LP331cn/SP C420
+not-yet	LP332c
+not-yet	LP335c
+not-yet	LP440c/SP C811DN
+not-yet	LP540C/SPC820DN
+not-yet	LP550C/SPC821DN
+not-yet	LP 020c
+not-yet	LP 036c
+not-yet	LW324
+not-yet	LW326
+not-yet	LW426
+not-yet	LW5100
+not-yet	LW7140
+not-yet	MP2500/LD125
+not-yet	MP 161/LD016
+not-yet	MP 171/LD 117
+not-yet	MP 201/LD 220
+not-yet	MP 301
+not-yet	MP 305+
+not-yet	MP 401SPF
+not-yet	MP 402SPF
+not-yet	MP 501
+not-yet	MP 601
+not-yet	MP 1100/LD1100
+not-yet	MP 1350/LD1135
+not-yet	MP 1600/LD316
+not-yet	MP 2000/LD320d
+not-yet	MP 2001
+not-yet	MP 2352
+not-yet	MP 2501
+not-yet	MP 2510/LD325
+not-yet	MP 2550/LD425
+not-yet	MP 2550B/LD425B
+not-yet	MP 2553
+not-yet	MP 2554
+not-yet	MP 2555
+not-yet	MP 2851/LD528
+not-yet	MP 2852
+not-yet	MP 3010/LD330
+not-yet	MP 3053
+not-yet	MP 3054
+not-yet	MP 3055
+not-yet	MP 3350/LD433
+not-yet	MP 3350B/LD433B
+not-yet	MP 3351/LD533
+not-yet	MP 3352
+not-yet	MP 3353
+not-yet	MP 3500/LD335
+not-yet	MP 3554
+not-yet	MP 3555
+not-yet	MP 4000/LD040
+not-yet	MP 4000B/LD040B
+not-yet	MP 4001/LD140
+not-yet	MP 4002
+not-yet	MP 4054
+not-yet	MP 4055
+not-yet	MP 4500/LD345
+not-yet	MP 5000/LD050
+not-yet	MP 5000B/LD050B
+not-yet	MP 5001/LD150
+not-yet	MP 5002
+not-yet	MP 5054
+not-yet	MP 5055
+not-yet	MP 5500/LD255
+not-yet	MP 6000/LD260
+not-yet	MP 6001/LD360
+not-yet	MP 6002
+not-yet	MP 6054
+not-yet	MP 6055
+not-yet	MP 6500/LD265
+not-yet	MP 6503
+not-yet	MP 7000/LD270
+not-yet	MP 7001/LD370
+not-yet	MP 7500/LD275
+not-yet	MP 7502
+not-yet	MP 7503
+not-yet	MP 8000/LD280
+not-yet	MP 8001/LD380
+not-yet	MP 9000/LD190
+not-yet	MP 9001/LD390
+not-yet	MP 9002
+not-yet	MP 9003
+not-yet	MP C300
+not-yet	MP C300SR
+not-yet	MP C305
+not-yet	MP C306Z
+not-yet	MP C307
+not-yet	MP C400
+not-yet	MP C400SR
+not-yet	MP C401
+not-yet	MP C401SR
+not-yet	MP C406Z
+not-yet	MP C407
+not-yet	MP C501
+not-yet	MP C2003
+not-yet	MP C2004
+not-yet	MP C2004ex
+not-yet	MP C2050/LD520C
+not-yet	MP C2500/LD425c
+not-yet	MP C2503
+not-yet	MP C2504
+not-yet	MP C2504ex
+not-yet	MP C2550/LD525C
+not-yet	MP C2800/LD528C
+not-yet	MP C3000/LD430c
+not-yet	MP C3001/LD630C
+not-yet	MP C3002
+not-yet	MP C3003
+not-yet	MP C3004
+not-yet	MP C3004ex
+not-yet	MP C3300/LD533C
+not-yet	MP C3500/LD435c
+not-yet	MP C3501/LD635C
+not-yet	MP C3502
+not-yet	MP C3503
+not-yet	MP C3504
+not-yet	MP C3504ex
+not-yet	MP C4000/LD540C
+not-yet	MP C4500/LD445c
+not-yet	MP C4501/LD645C
+not-yet	MP C4502
+not-yet	MP C4502A
+not-yet	MP C4503
+not-yet	MP C4504
+not-yet	MP C4504ex
+not-yet	MP C5000/LD550C
+not-yet	MP C5501/LD655C
+not-yet	MP C5502
+not-yet	MP C5502A
+not-yet	MP C5503
+not-yet	MP C5504ex
+not-yet	MP C6000/LD260c
+not-yet	MP C6003
+not-yet	MP C6004
+not-yet	MP C6004ex
+not-yet	MP C6501/LD365C
+not-yet	MP C6502
+not-yet	MP C6503
+not-yet	MP C7500/LD275c
+not-yet	MP C7501/LD375C
+not-yet	MP C8002
+not-yet	MP C8003
+not-yet	MP CW2200
+not-yet	MP CW2201
+not-yet	MP W6700
+not-yet	MP W7100
+not-yet	MP W8140
+not-yet	MPC1500/LD215c
+not-yet	MPC4501A/LD645CA
+not-yet	MPC5501A/LD655CA
+not-yet	P 501
+not-yet	P 502
+not-yet	P 800
+not-yet	P 801
+not-yet	P C600
+not-yet	Pro 906EX
+not-yet	Pro 907EX
+not-yet	Pro 1106EX
+not-yet	Pro 1107EX
+not-yet	Pro 1356EX
+not-yet	Pro 1357EX
+not-yet	Pro 8100S
+not-yet	Pro 8110
+not-yet	Pro 8110S
+not-yet	Pro 8120
+not-yet	Pro 8120S
+not-yet	Pro 8200S
+not-yet	Pro 8210
+not-yet	Pro 8210S
+not-yet	Pro 8220
+not-yet	Pro 8220S
+not-yet	Pro 8300S
+not-yet	Pro 8310
+not-yet	Pro 8310S
+not-yet	Pro 8320
+not-yet	Pro 8320S
+not-yet	Pro C5100S
+not-yet	Pro C5110S
+not-yet	Pro C5200S
+not-yet	Pro C5210S
+not-yet	Pro C5300S
+not-yet	Pro C5310S
+not-yet	Pro C7100
+not-yet	Pro C7100S
+not-yet	Pro C7110
+not-yet	Pro C7110S
+not-yet	Pro C7200
+not-yet	Pro C7200S
+not-yet	Pro C7200S Light
+not-yet	Pro C7210
+not-yet	Pro C7210S
+not-yet	SG3110DN
+not-yet	SG3110DNw
+not-yet	SG3110SFNw
+not-yet	SP 3400N
+not-yet	SP 3400SF
+not-yet	SP 3410DN
+not-yet	SP 3410SF
+not-yet	SP 3600DN
+not-yet	SP 3600SF
+not-yet	SP 3610SF
+not-yet	SP 4100N
+not-yet	SP 4100NL
+not-yet	SP 4110N
+not-yet	SP 4210N
+not-yet	SP 4310N
+not-yet	SP 4510DN
+not-yet	SP 4510SF
+not-yet	SP 4520DN
+not-yet	SP 5200DN
+not-yet	SP 5200S
+not-yet	SP 5210DN
+not-yet	SP 5210SF
+not-yet	SP 5210SR
+not-yet	SP 5300
+not-yet	SP 5310
+not-yet	SP 6330N
+not-yet	SP 6430DN
+not-yet	SP 8300DN
+not-yet	SP 8400DN
+not-yet	SP 9100/LP275
+not-yet	SP C221N
+not-yet	SP C222DN
+not-yet	SP C222SF
+not-yet	SP C231N
+not-yet	SP C232DN
+not-yet	SP C232SF
+not-yet	SP C311N
+not-yet	SP C312DN
+not-yet	SP C320DN
+not-yet	SP C340DN
+not-yet	SP C342DN
+not-yet	SP C352DN
+not-yet	SP C360DNw
+not-yet	SP C360SFNw
+not-yet	SP C361SFNw
+not-yet	SP C400DN
+not-yet	SP C430DN
+not-yet	SP C431DN
+not-yet	SP C435DN
+not-yet	SP C440DN
+not-yet	SP C730DN
+not-yet	SP C830DN
+not-yet	SP C831DN
+not-yet	SP C840DN
+not-yet	SP C842DN
+[Lenovo]
+brlaser	LJ2650DN	lnj2650d
+[Lexmark]
+not-yet	1000
+not-yet	1020
+not-yet	1020 Business
+not-yet	1100
+not-yet	2030
+not-yet	2050
+not-yet	2070
+not-yet	3000
+not-yet	3200
+not-yet	4039 10plus
+not-yet	4076
+not-yet	5000
+not-yet	5700
+not-yet	6500e
+not-yet	7000
+not-yet	7200
+not-yet	B2300
+not-yet	B2338dn
+not-yet	B2338dw
+not-yet	B2400
+not-yet	B2442dn
+not-yet	B2442dw
+not-yet	B2500
+not-yet	B2546dn
+not-yet	B2600
+not-yet	B2650dn
+not-yet	B2860
+not-yet	B2865dw
+not-yet	C500
+not-yet	C500n
+not-yet	C510
+not-yet	C510b
+not-yet	C520
+not-yet	C522
+not-yet	C524
+not-yet	C530dn
+not-yet	C532dn
+not-yet	C532n
+not-yet	C534dn
+not-yet	C534dtn
+not-yet	C534n
+not-yet	C540
+not-yet	C543
+not-yet	C544
+not-yet	C546
+not-yet	C720n
+not-yet	C734
+not-yet	C736
+not-yet	C740
+not-yet	C746
+not-yet	C748
+not-yet	C750
+not-yet	C752
+not-yet	C752b
+not-yet	C762
+not-yet	C770dtn
+not-yet	C770n
+not-yet	C772dn
+not-yet	C772n
+not-yet	C780
+not-yet	C780dn
+not-yet	C780dtn
+not-yet	C780n
+not-yet	C782
+not-yet	C782dn
+not-yet	C782dtn
+not-yet	C782n
+not-yet	C790
+not-yet	C792
+not-yet	C910
+not-yet	C912
+not-yet	C920
+not-yet	C920n
+not-yet	C925
+not-yet	C930
+not-yet	C935
+not-yet	C935dn
+not-yet	C935dtn
+not-yet	C935hdn
+not-yet	C950
+not-yet	C2100
+not-yet	C2132
+not-yet	C2200
+not-yet	C2240
+not-yet	C2300
+not-yet	C2325dw
+not-yet	C2400
+not-yet	C2425dw
+not-yet	C2500
+not-yet	C2535dw
+not-yet	C3400
+not-yet	C3426dw
+not-yet	C4100
+not-yet	C4150
+not-yet	C6100
+not-yet	C6160de
+not-yet	C9200
+not-yet	C9235
+not-yet	CS310
+not-yet	CS310dn
+not-yet	CS310n
+not-yet	CS410
+not-yet	CS410dn
+not-yet	CS410n
+not-yet	CS420
+not-yet	CS421dn
+not-yet	CS430
+not-yet	CS431dw
+not-yet	CS510
+not-yet	CS510de
+not-yet	CS520
+not-yet	CS521dn
+not-yet	CS620
+not-yet	CS622de
+not-yet	CS720
+not-yet	CS720de
+not-yet	CS720dte
+not-yet	CS725
+not-yet	CS725de
+not-yet	CS725dte
+not-yet	CS820
+not-yet	CS820de
+not-yet	CS820dte
+not-yet	CS820dtfe
+not-yet	CS920
+not-yet	CS921de
+not-yet	CS923de
+not-yet	CS927de
+not-yet	CX310
+not-yet	CX310dn
+not-yet	CX310n
+not-yet	CX410
+not-yet	CX410de
+not-yet	CX410e
+not-yet	CX420
+not-yet	CX421adn
+not-yet	CX430
+not-yet	CX431adw
+not-yet	CX510
+not-yet	CX510de
+not-yet	CX520
+not-yet	CX522ade
+not-yet	CX620
+not-yet	CX622ade
+not-yet	CX622adhe
+not-yet	CX625
+not-yet	CX625ade
+not-yet	CX625adhe
+not-yet	CX625adthe
+not-yet	CX725
+not-yet	CX725de
+not-yet	CX725dhe
+not-yet	CX725dthe
+not-yet	CX820
+not-yet	CX820de
+not-yet	CX820dtfe
+not-yet	CX825
+not-yet	CX825de
+not-yet	CX825dte
+not-yet	CX825dtfe
+not-yet	CX825dtpe
+not-yet	CX860
+not-yet	CX860de
+not-yet	CX860dte
+not-yet	CX860dtfe
+not-yet	CX860dtpe
+not-yet	CX920
+not-yet	CX920de
+not-yet	CX921de
+not-yet	CX922de
+not-yet	CX923dte
+not-yet	CX923dxe
+not-yet	CX924dte
+not-yet	CX924dxe
+not-yet	CX927de
+not-yet	E120
+not-yet	E120n
+not-yet	E210
+not-yet	E230
+not-yet	E238
+not-yet	E250d
+not-yet	E250dn
+not-yet	E260
+not-yet	E260d
+not-yet	E260dn
+not-yet	E320
+not-yet	E350d
+not-yet	E352dn
+not-yet	E360d
+not-yet	E360dn
+not-yet	E450dn
+not-yet	E460dn
+not-yet	E460dw
+not-yet	E462dtn
+not-yet	EG460dn
+not-yet	M1100
+not-yet	M1140
+not-yet	M1140 Plus
+not-yet	M1145
+not-yet	M1200
+not-yet	M1242
+not-yet	M1246
+not-yet	M3100
+not-yet	M3150
+not-yet	M3200
+not-yet	M3250
+not-yet	M5100
+not-yet	M5155
+not-yet	M5163
+not-yet	M5170
+not-yet	M5200
+not-yet	M5255
+not-yet	M5265
+not-yet	M5270
+not-yet	MB2300
+not-yet	MB2338adn
+not-yet	MB2338adw
+not-yet	MB2338dw
+not-yet	MB2400
+not-yet	MB2442ade
+not-yet	MB2442adwe
+not-yet	MB2500
+not-yet	MB2546ade
+not-yet	MB2600
+not-yet	MB2650ade
+not-yet	MB2700
+not-yet	MB2770adwhe
+not-yet	MC2300
+not-yet	MC2325adw
+not-yet	MC2400
+not-yet	MC2425adw
+not-yet	MC2500
+not-yet	MC2535adwe
+not-yet	MC2600
+not-yet	MC2640adwe
+not-yet	MC3400
+not-yet	MC3426adw
+not-yet	MS310
+not-yet	MS310d
+not-yet	MS310dn
+not-yet	MS312dn
+not-yet	MS315dn
+not-yet	MS320
+not-yet	MS321dn
+not-yet	MS410
+not-yet	MS410d
+not-yet	MS410dn
+not-yet	MS415dn
+not-yet	MS420
+not-yet	MS421dn
+not-yet	MS421dw
+not-yet	MS510
+not-yet	MS510dn
+not-yet	MS520
+not-yet	MS521dn
+not-yet	MS610
+not-yet	MS610de
+not-yet	MS610dn
+not-yet	MS620
+not-yet	MS621dn
+not-yet	MS621dtn
+not-yet	MS622de
+not-yet	MS622dte
+not-yet	MS710
+not-yet	MS711
+not-yet	MS725
+not-yet	MS725dvn
+not-yet	MS810
+not-yet	MS811
+not-yet	MS812
+not-yet	MS820
+not-yet	MS821dn
+not-yet	MS821dtn
+not-yet	MS821n
+not-yet	MS822de
+not-yet	MS823dn
+not-yet	MS823n
+not-yet	MS824de
+not-yet	MS824dtn
+not-yet	MS825dn
+not-yet	MS826de
+not-yet	MS826dtn
+not-yet	MS910
+not-yet	MS911de
+not-yet	MX310
+not-yet	MX310dn
+not-yet	MX320
+not-yet	MX321adn
+not-yet	MX321adw
+not-yet	MX410
+not-yet	MX410de
+not-yet	MX420
+not-yet	MX421ade
+not-yet	MX510
+not-yet	MX510de
+not-yet	MX511de
+not-yet	MX511dhe
+not-yet	MX520
+not-yet	MX521ade
+not-yet	MX521adte
+not-yet	MX521de
+not-yet	MX522adhe
+not-yet	MX610
+not-yet	MX610de
+not-yet	MX611de
+not-yet	MX611dhe
+not-yet	MX620
+not-yet	MX622ade
+not-yet	MX622adhe
+not-yet	MX622adthe
+not-yet	MX710
+not-yet	MX711
+not-yet	MX720
+not-yet	MX721ade
+not-yet	MX721adhe
+not-yet	MX722ade
+not-yet	MX722adhe
+not-yet	MX725
+not-yet	MX725adve
+not-yet	MX810
+not-yet	MX811
+not-yet	MX812
+not-yet	MX820
+not-yet	MX822ade
+not-yet	MX822adtfe
+not-yet	MX822adxe
+not-yet	MX824ade
+not-yet	MX824adtfe
+not-yet	MX824adxe
+not-yet	MX826ade
+not-yet	MX826adtfe
+not-yet	MX826adxe
+not-yet	MX910
+not-yet	MX910de
+not-yet	MX911
+not-yet	MX911dte
+not-yet	MX912
+not-yet	MX912dxe
+not-yet	MX6500e
+not-yet	Optra C710
+not-yet	Optra Color 40
+not-yet	Optra Color 45
+not-yet	Optra Color 1200
+not-yet	Optra Color 1275
+not-yet	Optra E
+not-yet	Optra E310
+not-yet	Optra E312
+not-yet	Optra E321
+not-yet	Optra E+
+not-yet	Optra Ep
+not-yet	Optra K 1220
+not-yet	Optra M410
+not-yet	Optra M412
+not-yet	Optra R+
+not-yet	Optra S 1250
+not-yet	Optra S 1855
+not-yet	Optra Se 3455
+not-yet	Optra T610
+not-yet	Optra T612
+not-yet	Optra T614
+not-yet	Optra T616
+not-yet	Optra W810
+not-yet	T430
+not-yet	T640
+not-yet	T642
+not-yet	T644
+not-yet	T650
+not-yet	T652
+not-yet	T654
+not-yet	T656
+not-yet	TG654
+not-yet	Valuewriter 300
+not-yet	W812
+not-yet	W840
+not-yet	W850
+not-free	Winwriter 100
+not-yet	Winwriter 150c
+not-free	Winwriter 200
+not-yet	Winwriter 400
+not-yet	X73
+not-yet	X74
+not-yet	X75
+not-yet	X125
+not-yet	X203n
+not-yet	X204n
+splix	X215 MFP	lexmark/x215mfp
+not-yet	X264dn
+not-yet	X342n
+not-yet	X363dn
+not-yet	X364dn
+not-yet	X364dw
+not-yet	X463de
+not-yet	X464de
+not-yet	X466de
+not-yet	X466dte
+not-yet	X466dwe
+not-yet	X543
+not-yet	X544
+not-yet	X546
+not-yet	X548
+not-yet	X560n
+not-yet	X642e
+not-yet	X651de
+not-yet	X652de
+not-yet	X654de
+not-yet	X656de
+not-yet	X658de
+not-yet	X734de
+not-yet	X736de
+not-yet	X738de
+not-yet	X740
+not-yet	X746
+not-yet	X748
+not-yet	X790
+not-yet	X792
+not-yet	X860de
+not-yet	X862de
+not-yet	X864de
+not-yet	X920
+not-yet	X925
+not-yet	X940e
+not-yet	X945e
+not-yet	X950
+not-yet	X952
+not-yet	X954
+not-yet	XC2100
+not-yet	XC2130
+not-yet	XC2132
+not-yet	XC2200
+not-yet	XC2235
+not-yet	XC2240
+not-yet	XC4100
+not-yet	XC4150
+not-yet	XC4200
+not-yet	XC4240
+not-yet	XC6100
+not-yet	XC6152de
+not-yet	XC6152dtfe
+not-yet	XC8100
+not-yet	XC8155de
+not-yet	XC8155dte
+not-yet	XC8160de
+not-yet	XC8160dte
+not-yet	XC9200
+not-yet	XC9225
+not-yet	XC9235
+not-yet	XC9245
+not-yet	XC9255
+not-yet	XC9265
+not-yet	XM1100
+not-yet	XM1135
+not-yet	XM1140
+not-yet	XM1145
+not-yet	XM1200
+not-yet	XM1242
+not-yet	XM1246
+not-yet	XM3100
+not-yet	XM3150
+not-yet	XM3200
+not-yet	XM3250
+not-yet	XM5100
+not-yet	XM5163
+not-yet	XM5170
+not-yet	XM5300
+not-yet	XM5365
+not-yet	XM5370
+not-yet	XM7100
+not-yet	XM7155
+not-yet	XM7163
+not-yet	XM7170
+not-yet	XM7300
+not-yet	XM7355
+not-yet	XM7365
+not-yet	XM7370
+not-yet	XM9100
+not-yet	XM9145
+not-yet	XM9155
+not-yet	XM9165
+not-yet	Z11
+not-yet	Z12
+not-free	Z13
+not-yet	Z22
+not-free	Z23
+not-yet	Z31
+not-yet	Z32
+not-yet	Z33
+not-yet	Z42
+not-yet	Z43
+not-yet	Z51
+not-yet	Z52
+not-yet	Z53
+not-yet	Z82
+[Minolta]
+not-yet	Color PageWorks/Pro L
+not-yet	magicolor 2200 DL
+not-yet	magicolor 2300 DL
+not-yet	magicolor 2300W
+not-yet	magicolor 2400W
+not-yet	magicolor 2430 DL
+not-yet	magicolor 3100
+not-yet	PagePro 6
+not-yet	PagePro 6e
+not-yet	PagePro 6ex
+not-free	PagePro 6L
+not-yet	PagePro 8
+not-yet	PagePro 8L
+not-yet	PagePro 1100
+not-free	PagePro 1100L
+not-yet	PagePro 1200W
+not-yet	PagePro 1250E
+not-yet	PagePro 1250W
+not-yet	PagePro 1300W
+not-yet	PagePro 1350W
+not-yet	PagePro 1400W
+[NEC]
+not-yet	MultiWriter
+not-yet	P2X
+not-yet	PC-PR150
+not-yet	PC-PR201
+not-yet	PC-PR1000
+not-yet	PC-PR2000
+not-yet	PICTY180
+not-yet	PinWriter P6
+not-yet	PinWriter P6 plus
+not-yet	PinWriter P7
+not-yet	PinWriter P7 plus
+not-yet	Pinwriter P20
+not-yet	PinWriter P60
+not-yet	PinWriter P70
+not-yet	Silentwriter2 model 290
+not-yet	Silentwriter2 S60P
+not-yet	Silentwriter 95f
+not-yet	SilentWriter LC 890
+not-yet	SuperScript 100C
+not-yet	SuperScript 150C
+not-free	SuperScript 610plus
+not-yet	SuperScript 650C
+not-free	SuperScript 660
+not-yet	SuperScript 660i
+not-free	SuperScript 660plus
+not-yet	SuperScript 750C
+not-yet	SuperScript 860
+not-yet	SuperScript 870
+not-yet	SuperScript 1260
+not-yet	SuperScript 1400
+not-yet	SuperScript 1800
+not-yet	SuperScript 4600N
+[NRG]
+not-yet	2205/2238/2212
+not-yet	2705/2738/2712
+not-yet	3205/3238/3212
+not-yet	3525/3508/3502
+not-yet	3545/3518/3532
+not-yet	4525/4508/4502
+not-yet	4545/4518/4532
+not-yet	6002/6005/6008
+not-yet	7502/7505/7508
+not-yet	9005/9008/9002
+not-yet	10515/10518/10512
+not-yet	C7010
+not-yet	C7116
+not-yet	C7416
+not-yet	C7425dn
+not-yet	C7425hdn
+not-yet	C7435n
+not-yet	C7521n
+not-yet	C7528n
+not-yet	C7535hdn
+not-yet	CC7417
+not-yet	CS555
+not-yet	DSc38
+not-yet	DSc38u
+not-yet	DSc224
+not-yet	DSc232
+not-yet	DSc328
+not-yet	DSc332
+not-yet	DSc338
+not-yet	DSc424
+not-yet	DSc428
+not-yet	DSc432
+not-yet	DSc435
+not-yet	DSc445
+not-yet	DSc460
+not-yet	DSm415
+not-yet	DSm615
+not-yet	DSm616
+not-yet	DSm618
+not-yet	DSm618d
+not-yet	DSm620
+not-yet	DSm620d
+not-yet	DSm622
+not-yet	DSm627
+not-yet	DSm632
+not-yet	DSm635
+not-yet	DSm645
+not-yet	DSm651
+not-yet	DSm660
+not-yet	DSm675
+not-yet	DSm725
+not-yet	DSm730
+not-yet	DSm735
+not-yet	DSm745
+not-yet	IM 350
+not-yet	IM 370
+not-yet	IM 430
+not-yet	IM 460
+not-yet	IM 550
+not-yet	IM 600
+not-yet	IM 600SR
+not-yet	IM 2500
+not-yet	IM 2702
+not-yet	IM 3000
+not-yet	IM 3500
+not-yet	IM 4000
+not-yet	IM 5000
+not-yet	IM 6000
+not-yet	IM 7000
+not-yet	IM 8000
+not-yet	IM 9000
+not-yet	IM C300
+not-yet	IM C400
+not-yet	IM C400SR
+not-yet	IM C530F
+not-yet	IM C530FB
+not-yet	IM C2000
+not-yet	IM C2010
+not-yet	IM C2500
+not-yet	IM C2510
+not-yet	IM C3000
+not-yet	IM C3010
+not-yet	IM C3500
+not-yet	IM C3510
+not-yet	IM C4500
+not-yet	IM C4510
+not-yet	IM C5500
+not-yet	IM C5510
+not-yet	IM C6000
+not-yet	IM C6010
+not-yet	IM C6500
+not-yet	IM C8000
+not-yet	IM CW2200
+not-yet	IP CW2200
+not-yet	MP 161
+not-yet	MP 171
+not-yet	MP 201
+not-yet	MP 301
+not-yet	MP 305+
+not-yet	MP 402SPF
+not-yet	MP 501
+not-yet	MP 601
+not-yet	MP 1100
+not-yet	MP 1350
+not-yet	MP 1600
+not-yet	MP 2000
+not-yet	MP 2001
+not-yet	MP 2352
+not-yet	MP 2500
+not-yet	MP 2501
+not-yet	MP 2510
+not-yet	MP 2550
+not-yet	MP 2550B
+not-yet	MP 2553
+not-yet	MP 2554
+not-yet	MP 2555
+not-yet	MP 2851
+not-yet	MP 2852
+not-yet	MP 3010
+not-yet	MP 3053
+not-yet	MP 3054
+not-yet	MP 3055
+not-yet	MP 3350
+not-yet	MP 3350B
+not-yet	MP 3351
+not-yet	MP 3352
+not-yet	MP 3353
+not-yet	MP 3500
+not-yet	MP 3554
+not-yet	MP 3555
+not-yet	MP 4000
+not-yet	MP 4000B
+not-yet	MP 4001
+not-yet	MP 4002
+not-yet	MP 4054
+not-yet	MP 4055
+not-yet	MP 4500
+not-yet	MP 5000
+not-yet	MP 5000B
+not-yet	MP 5001
+not-yet	MP 5002
+not-yet	MP 5054
+not-yet	MP 5055
+not-yet	MP 5500
+not-yet	MP 6000
+not-yet	MP 6001
+not-yet	MP 6002
+not-yet	MP 6054
+not-yet	MP 6055
+not-yet	MP 6500
+not-yet	MP 6503
+not-yet	MP 7000
+not-yet	MP 7001
+not-yet	MP 7500
+not-yet	MP 7502
+not-yet	MP 7503
+not-yet	MP 8000
+not-yet	MP 8001
+not-yet	MP 9000
+not-yet	MP 9001
+not-yet	MP 9002
+not-yet	MP 9003
+not-yet	MP C300
+not-yet	MP C300SR
+not-yet	MP C305
+not-yet	MP C306Z
+not-yet	MP C307
+not-yet	MP C400
+not-yet	MP C400SR
+not-yet	MP C401
+not-yet	MP C401SR
+not-yet	MP C406Z
+not-yet	MP C407
+not-yet	MP C501
+not-yet	MP C1500sp
+not-yet	MP C2003
+not-yet	MP C2003Z
+not-yet	MP C2004
+not-yet	MP C2004ex
+not-yet	MP C2011
+not-yet	MP C2050
+not-yet	MP C2051
+not-yet	MP C2500
+not-yet	MP C2503
+not-yet	MP C2503Z
+not-yet	MP C2504
+not-yet	MP C2504ex
+not-yet	MP C2550
+not-yet	MP C2551
+not-yet	MP C2800
+not-yet	MP C3000
+not-yet	MP C3001
+not-yet	MP C3002
+not-yet	MP C3003
+not-yet	MP C3004
+not-yet	MP C3004ex
+not-yet	MP C3300
+not-yet	MP C3500
+not-yet	MP C3501
+not-yet	MP C3502
+not-yet	MP C3503
+not-yet	MP C3504
+not-yet	MP C3504ex
+not-yet	MP C4000
+not-yet	MP C4500
+not-yet	MP C4501
+not-yet	MP C4501A
+not-yet	MP C4502
+not-yet	MP C4502A
+not-yet	MP C4503
+not-yet	MP C4504
+not-yet	MP C4504ex
+not-yet	MP C5000
+not-yet	MP C5501
+not-yet	MP C5501A
+not-yet	MP C5502
+not-yet	MP C5502A
+not-yet	MP C5503
+not-yet	MP C5504
+not-yet	MP C5504ex
+not-yet	MP C6000
+not-yet	MP C6003
+not-yet	MP C6004
+not-yet	MP C6004ex
+not-yet	MP C6501
+not-yet	MP C6502
+not-yet	MP C6503
+not-yet	MP C7500
+not-yet	MP C7501
+not-yet	MP C8002
+not-yet	MP C8003
+not-yet	MP CW2200
+not-yet	MP CW2201
+not-yet	MP W2400
+not-yet	MP W2401
+not-yet	MP W3600
+not-yet	MP W3601
+not-yet	MP W5100
+not-yet	MP W6700
+not-yet	MP W7100
+not-yet	MP W7140
+not-yet	MP W8140
+not-yet	P7026
+not-yet	P7026N
+not-yet	P7032
+not-yet	P7126
+not-yet	P7126N
+not-yet	P7132N
+not-yet	P7145
+not-yet	P7325
+not-yet	P7325N
+not-yet	P7431cn
+not-yet	P7527
+not-yet	P7527n
+not-yet	P7535n
+not-yet	P7575
+not-yet	P 800
+not-yet	P 801
+not-yet	Pro 906EX
+not-yet	Pro 907EX
+not-yet	Pro 1106EX
+not-yet	Pro 1107EX
+not-yet	Pro 1356EX
+not-yet	Pro 1357EX
+not-yet	Pro 8100S
+not-yet	Pro 8110
+not-yet	Pro 8110S
+not-yet	Pro 8120
+not-yet	Pro 8120S
+not-yet	Pro 8200S
+not-yet	Pro 8210
+not-yet	Pro 8210S
+not-yet	Pro 8220
+not-yet	Pro 8220S
+not-yet	Pro 8300S
+not-yet	Pro 8310
+not-yet	Pro 8310S
+not-yet	Pro 8320
+not-yet	Pro 8320S
+not-yet	Pro C5100S
+not-yet	Pro C5110S
+not-yet	Pro C5200S
+not-yet	Pro C5210S
+not-yet	Pro C5300S
+not-yet	Pro C5300SL
+not-yet	Pro C5310S
+not-yet	Pro C7100
+not-yet	Pro C7100S
+not-yet	Pro C7110
+not-yet	Pro C7110S
+not-yet	Pro C7200
+not-yet	Pro C7200S
+not-yet	Pro C7200S Light
+not-yet	Pro C7210
+not-yet	Pro C7210S
+not-yet	SG3110DN
+not-yet	SG3110DNw
+not-yet	SG3110SFNw
+not-yet	SP 3400N
+not-yet	SP 3400SF
+not-yet	SP 3410DN
+not-yet	SP 3410SF
+not-yet	SP 3500N
+not-yet	SP 3500SF
+not-yet	SP 3510DN
+not-yet	SP 3510SF
+not-yet	SP 3600DN
+not-yet	SP 3600SF
+not-yet	SP 3610SF
+not-yet	SP 4100N
+not-yet	SP 4100NL
+not-yet	SP 4110N
+not-yet	SP 4210N
+not-yet	SP 4310N
+not-yet	SP 4510DN
+not-yet	SP 4510SF
+not-yet	SP 5200DN
+not-yet	SP 5200S
+not-yet	SP 5210DN
+not-yet	SP 5210SF
+not-yet	SP 5210SR
+not-yet	SP 5300
+not-yet	SP 5310
+not-yet	SP 6330N
+not-yet	SP 6430DN
+not-yet	SP 8100DN
+not-yet	SP 8200DN
+not-yet	SP 8300DN
+not-yet	SP 8400DN
+not-yet	SP 9100DN
+not-yet	SP C221N
+not-yet	SP C222DN
+not-yet	SP C222SF
+not-yet	SP C231N
+not-yet	SP C232DN
+not-yet	SP C232SF
+not-yet	SP C242DN
+not-yet	SP C242SF
+not-yet	SP C311N
+not-yet	SP C312DN
+not-yet	SP C320DN
+not-yet	SP C340DN
+not-yet	SP C342DN
+not-yet	SP C352DN
+not-yet	SP C360SFNw
+not-yet	SP C360SNw
+not-yet	SP C361SFNw
+not-yet	SP C410DN
+not-yet	SP C411DN
+not-yet	SP C420DN
+not-yet	SP C430DN
+not-yet	SP C431DN
+not-yet	SP C440DN
+not-yet	SP C730DN
+not-yet	SP C811DN
+not-yet	SP C820DN
+not-yet	SP C821DN
+not-yet	SP C830DN
+not-yet	SP C831DN
+not-yet	SP C840DN
+not-yet	SP C842DN
+not-yet	SP W2470
+[Oce]
+not-yet	3145
+not-yet	3155
+not-yet	3165
+not-yet	8445
+not-yet	8465
+not-yet	9050
+not-yet	9230
+not-yet	9245
+not-yet	9260
+not-yet	cm2510
+not-yet	cm2520
+not-yet	cm3521
+not-yet	cm4010
+not-yet	cm4520
+not-yet	cm4521
+not-yet	cm5520
+not-yet	cm6520
+not-yet	fx2080
+not-yet	fx3000
+not-yet	im2330
+not-yet	im2830
+not-yet	im3512
+not-yet	im3530
+not-yet	im4512
+not-yet	im4530
+not-yet	im5530
+not-yet	im6020
+not-yet	im6030
+not-yet	im7230
+not-yet	im7520
+not-yet	im8530
+not-yet	im9220
+not-yet	PPC3073
+not-yet	PPC3074
+not-yet	PPC3093
+not-yet	PPC3094
+not-yet	PPC3113
+not-yet	PPC3114
+not-yet	PPC5115
+not-yet	PPC5160
+not-yet	sx1480
+not-yet	sx2100
+not-yet	VarioPrint 2045
+not-yet	VarioPrint 2050
+not-yet	VarioPrint 2055
+not-yet	VarioPrint 2060
+not-yet	VarioPrint 2065
+not-yet	VarioPrint 2070
+not-yet	VarioPrint 2090
+not-yet	VarioPrint 2100
+not-yet	VarioPrint 2105
+not-yet	VarioPrint 2110
+[Oki]
+not-yet	14i
+not-yet	B410
+not-yet	B410dn
+not-free	B2200
+not-yet	B2400
+not-yet	B2540 MFP
+not-yet	B4200
+not-yet	B4250
+not-yet	B4300
+not-yet	B4350
+not-yet	B4400
+not-yet	B4545 MFP
+not-yet	B4600
+not-yet	B4600 PS
+not-yet	B6200
+not-yet	B6250
+not-yet	B6300
+not-yet	B6500
+not-yet	C110
+not-yet	C301dn
+not-yet	C310dn
+not-yet	C511dn
+not-yet	C710
+not-yet	C810
+not-yet	C3100
+not-yet	C3200
+not-yet	C3300
+not-yet	C3400
+not-yet	C3530 MFP
+not-yet	C5100
+not-yet	C5200
+not-yet	C5300
+not-yet	C5400
+not-yet	C5450
+not-yet	C5500
+not-yet	C5540 MFP
+not-yet	C5550 MFP
+not-yet	C5600
+not-yet	C5650
+not-yet	C5700
+not-yet	C5750
+not-yet	C5800
+not-yet	C5900
+not-yet	C6000
+not-yet	C6050
+not-yet	C6100
+not-yet	C6150
+not-yet	C7100
+not-yet	C7200
+not-yet	C7300
+not-yet	C7350
+not-yet	C7400
+not-yet	C7500
+not-yet	C7550
+not-yet	C8800
+not-yet	C9200
+not-yet	C9300
+not-yet	C9400
+not-yet	C9500
+not-yet	C9600
+not-yet	C9650
+not-yet	C9800
+not-yet	C9800 MFP
+not-yet	DP 5000
+not-free	jet 2010
+not-yet	jet 2500
+not-yet	Microline 182
+not-yet	Microline 192+
+not-yet	Microline 600CL
+not-yet	Microline 620CL
+not-yet	Microline IBM compatible 9 pin
+not-yet	ML 320
+not-yet	ML 321
+not-yet	ML 380
+not-yet	OL400
+not-yet	OL400e
+not-yet	OL400ex
+not-yet	OL400w
+not-yet	OL410e
+not-yet	OL600e
+not-yet	OL610e/PS
+not-yet	OL610e/S
+not-yet	OL800
+not-yet	OL810e/PS
+not-yet	OL810ex
+not-yet	OL820
+not-yet	OL830Plus
+not-yet	page 4w
+not-yet	page 4w+
+not-yet	page 6e
+not-yet	page 6ex
+not-yet	page 6w
+not-yet	page 8c
+not-yet	page 8p
+not-yet	page 8w
+not-yet	page 8w Lite
+not-yet	page 8z
+not-yet	page 10e
+not-yet	page 10ex
+not-yet	page 12i
+not-yet	page 14ex
+not-yet	page 20DXn
+not-yet	Super 6e
+[Olympus]
+not-yet	P-10
+not-yet	P-11
+not-yet	P-200
+not-yet	P-300E
+not-yet	P-300NE
+not-yet	P-300U
+not-yet	P-330E
+not-yet	P-330NE
+not-yet	P-400
+not-yet	P-440
+[Panasonic]
+not-yet	DP-180
+not-yet	DP-2330
+not-yet	DP-4510
+not-yet	DP-4520
+not-yet	DP-8016P
+not-yet	DP-8020E
+not-yet	DP-8045
+not-yet	DP-8060
+not-yet	DP-C213
+not-yet	DP-C262
+not-yet	DP-C264
+not-yet	DP-C265
+not-yet	DP-C305
+not-yet	DP-C322
+not-yet	DP-C354
+not-yet	DP-C405
+not-yet	KX-P1123
+not-yet	KX-P1124
+not-yet	KX-P1150
+not-yet	KX-P1180i
+not-yet	KX-P1624
+not-yet	KX-P2023
+not-yet	KX-P2123
+not-yet	KX-P2135
+not-yet	KX-P2150
+not-yet	KX-P4410
+not-yet	KX-P4450
+not-yet	KX-P5400
+not-free	KX-P6100
+not-yet	KX-P6150
+not-free	KX-P6300 GDI
+not-yet	KX-P6500
+not-free	KX-P8410
+not-yet	KX-P8420
+not-yet	KX-P8475
+not-yet	KX-PS600
+not-yet	KX-Pxxxx 24-pin
+[Ricoh]
+not-yet	4081
+not-yet	4801
+not-yet	6000
+not-yet	Aficio 220
+not-yet	Aficio 401
+not-yet	Aficio 700
+not-yet	Aficio 1022
+not-yet	Aficio 1027
+not-yet	Aficio 1032
+not-yet	Aficio 1035
+not-yet	Aficio 1045
+not-yet	Aficio 1060
+not-yet	Aficio 1075
+not-yet	Aficio 1224C
+not-yet	Aficio 1232C
+not-yet	Aficio 1515
+not-yet	Aficio 2015
+not-yet	Aficio 2016
+not-yet	Aficio 2018
+not-yet	Aficio 2018D
+not-yet	Aficio 2020
+not-yet	Aficio 2020D
+not-yet	Aficio 2022
+not-yet	Aficio 2027
+not-yet	Aficio 2032
+not-yet	Aficio 2035
+not-yet	Aficio 2035e
+not-yet	Aficio 2045
+not-yet	Aficio 2045e
+not-yet	Aficio 2051
+not-yet	Aficio 2060
+not-yet	Aficio 2075
+not-yet	Aficio 2090
+not-yet	Aficio 2105
+not-yet	Aficio 2228C
+not-yet	Aficio 2232C
+not-yet	Aficio 2238C
+not-yet	Aficio 3025
+not-yet	Aficio 3030
+not-yet	Aficio 3035
+not-yet	Aficio 3045
+not-yet	Aficio 3224C
+not-yet	Aficio 3228C
+not-yet	Aficio 3232C
+not-yet	Aficio 3235C
+not-yet	Aficio 3245C
+not-yet	Aficio 3260C
+not-yet	Aficio 5206
+not-yet	Aficio AP400
+not-yet	Aficio AP400N
+not-yet	Aficio AP410
+not-yet	Aficio AP410N
+not-yet	Aficio AP600N
+not-yet	Aficio AP610N
+not-yet	Aficio AP900
+not-yet	Aficio AP2000
+not-yet	Aficio AP2600
+not-yet	Aficio AP2600N
+not-yet	Aficio AP2610
+not-yet	Aficio AP2610N
+not-yet	Aficio AP3200
+not-yet	Aficio AP3800C
+not-yet	Aficio AP4510
+not-yet	Aficio CL1000N
+not-yet	Aficio CL2000
+not-yet	Aficio CL3000
+not-yet	Aficio CL3000e
+not-yet	Aficio CL3100
+not-yet	Aficio CL3500N
+not-yet	Aficio CL4000DN
+not-yet	Aficio CL4000HDN
+not-yet	Aficio CL5000
+not-yet	Aficio CL7000
+not-yet	Aficio CL7100
+not-yet	Aficio CL7200
+not-yet	Aficio CL7300
+not-yet	Aficio Color5560
+not-yet	Aficio MP 161
+not-yet	Aficio MP 171
+not-yet	Aficio MP 201
+not-yet	Aficio MP 301
+not-yet	Aficio MP 1100
+not-yet	Aficio MP 1350
+not-yet	Aficio MP 1600
+not-yet	Aficio MP 2000
+not-yet	Aficio MP 2352
+not-yet	Aficio MP 2500
+not-yet	Aficio MP 2510
+not-yet	Aficio MP 2550
+not-yet	Aficio MP 2550B
+not-yet	Aficio MP 2851
+not-yet	Aficio MP 2852
+not-yet	Aficio MP 3010
+not-yet	Aficio MP 3350
+not-yet	Aficio MP 3350B
+not-yet	Aficio MP 3351
+not-yet	Aficio MP 3352
+not-yet	Aficio MP 3500
+not-yet	Aficio MP 4000
+not-yet	Aficio MP 4000B
+not-yet	Aficio MP 4001
+not-yet	Aficio MP 4002
+not-yet	Aficio MP 4500
+not-yet	Aficio MP 5000
+not-yet	Aficio MP 5000B
+not-yet	Aficio MP 5001
+not-yet	Aficio MP 5002
+not-yet	Aficio MP 5500
+not-yet	Aficio MP 6000
+not-yet	Aficio MP 6001
+not-yet	Aficio MP 6002
+not-yet	Aficio MP 6500
+not-yet	Aficio MP 7000
+not-yet	Aficio MP 7001
+not-yet	Aficio MP 7500
+not-yet	Aficio MP 7502
+not-yet	Aficio MP 8000
+not-yet	Aficio MP 8001
+not-yet	Aficio MP 9000
+not-yet	Aficio MP 9001
+not-yet	Aficio MP 9002
+not-yet	Aficio MP C300
+not-yet	Aficio MP C300SR
+not-yet	Aficio MP C305
+not-yet	Aficio MP C400
+not-yet	Aficio MP C400SR
+not-yet	Aficio MP C2050
+not-yet	Aficio MP C2051
+not-yet	Aficio MP C2500
+not-yet	Aficio MP C2550
+not-yet	Aficio MP C2551
+not-yet	Aficio MP C2800
+not-yet	Aficio MP C3000
+not-yet	Aficio MP C3001
+not-yet	Aficio MP C3002
+not-yet	Aficio MP C3300
+not-yet	Aficio MP C3500
+not-yet	Aficio MP C3501
+not-yet	Aficio MP C3502
+not-yet	Aficio MP C4000
+not-yet	Aficio MP C4500
+not-yet	Aficio MP C4501
+not-yet	Aficio MP C4501A
+not-yet	Aficio MP C4502
+not-yet	Aficio MP C4502A
+not-yet	Aficio MP C5000
+not-yet	Aficio MP C5501
+not-yet	Aficio MP C5501A
+not-yet	Aficio MP C5502
+not-yet	Aficio MP C5502A
+not-yet	Aficio MP C6000
+not-yet	Aficio MP C6501
+not-yet	Aficio MP C7500
+not-yet	Aficio MP C7501
+not-yet	Aficio MP W2400
+not-yet	Aficio MP W2401
+not-yet	Aficio MP W3600
+not-yet	Aficio MP W3601
+not-yet	Aficio MP W5100
+not-yet	Aficio MP W7140
+not-yet	Aficio SP 300DN
+not-yet	Aficio SP 1000S
+not-yet	Aficio SP 1100S
+not-yet	Aficio SP 3400N
+not-yet	Aficio SP 3400SF
+not-yet	Aficio SP 3410DN
+not-yet	Aficio SP 3410SF
+not-yet	Aficio SP 3500N
+not-yet	Aficio SP 3500SF
+not-yet	Aficio SP 3510DN
+not-yet	Aficio SP 3510SF
+not-yet	Aficio SP 4100N
+not-yet	Aficio SP 4100NL
+not-yet	Aficio SP 4110N
+not-yet	Aficio SP 4210N
+not-yet	Aficio SP 4310N
+not-yet	Aficio SP 5200DN
+not-yet	Aficio SP 5200S
+not-yet	Aficio SP 5210DN
+not-yet	Aficio SP 5210SF
+not-yet	Aficio SP 5210SR
+not-yet	Aficio SP 6330N
+not-yet	Aficio SP 8100DN
+not-yet	Aficio SP 8200DN
+not-yet	Aficio SP 8300DN
+not-yet	Aficio SP 9100DN
+not-yet	Aficio SP C221N
+not-yet	Aficio SP C222DN
+not-yet	Aficio SP C222SF
+not-yet	Aficio SP C231N
+not-yet	Aficio SP C232DN
+not-yet	Aficio SP C232SF
+not-yet	Aficio SP C242DN
+not-yet	Aficio SP C242SF
+not-yet	Aficio SP C311N
+not-yet	Aficio SP C312DN
+not-yet	Aficio SP C320DN
+not-yet	Aficio SP C400DN
+not-yet	Aficio SP C410DN
+not-yet	Aficio SP C411DN
+not-yet	Aficio SP C420DN
+not-yet	Aficio SP C430DN
+not-yet	Aficio SP C431DN
+not-yet	Aficio SP C730DN
+not-yet	Aficio SP C811DN
+not-yet	Aficio SP C820DN
+not-yet	Aficio SP C821DN
+not-yet	Aficio SP C830DN
+not-yet	Aficio SP C831DN
+not-yet	Aficio SP W2470
+not-yet	AficioSG3110DN
+not-yet	AficioSG3110DNw
+not-yet	AficioSG3110SFNw
+not-free	Afico FX10
+not-yet	ColorLaser AP828
+not-yet	DDP 70
+not-yet	DDP 92
+not-yet	EMP 156
+not-yet	FAX5510L/5510NF
+not-yet	GX 3050N
+not-yet	GX 3050SFN
+not-yet	GX 5050N
+not-yet	GX E3350N
+not-yet	GX E5550N
+not-yet	IM 350
+not-yet	IM 370
+not-yet	IM 370F JPN
+not-yet	IM 430
+not-yet	IM 430F
+not-yet	IM 460
+not-yet	IM 460F JPN
+not-yet	IM 460FTL
+not-yet	IM 550
+not-yet	IM 600
+not-yet	IM 600SR
+not-yet	IM 2500
+not-yet	IM 2500 JPN
+not-yet	IM 2509J
+not-yet	IM 2702
+not-yet	IM 3000
+not-yet	IM 3009J
+not-yet	IM 3500
+not-yet	IM 3500 JPN
+not-yet	IM 3509J
+not-yet	IM 4000
+not-yet	IM 4000 JPN
+not-yet	IM 5000
+not-yet	IM 5000 JPN
+not-yet	IM 6000
+not-yet	IM 6000 JPN
+not-yet	IM 7000
+not-yet	IM 7000 JPN
+not-yet	IM 8000
+not-yet	IM 8000 JPN
+not-yet	IM 9000
+not-yet	IM 9000 JPN
+not-yet	IM 9000T JPN
+not-yet	IM C300
+not-yet	IM C300 JPN
+not-yet	IM C400
+not-yet	IM C400SR
+not-yet	IM C530F
+not-yet	IM C530FB
+not-yet	IM C2000
+not-yet	IM C2000 JPN
+not-yet	IM C2010
+not-yet	IM C2010 JPN
+not-yet	IM C2500
+not-yet	IM C2500 JPN
+not-yet	IM C2509J
+not-yet	IM C2510
+not-yet	IM C2510 JPN
+not-yet	IM C2519J
+not-yet	IM C3000
+not-yet	IM C3000 JPN
+not-yet	IM C3010
+not-yet	IM C3010 JPN
+not-yet	IM C3500
+not-yet	IM C3500 JPN
+not-yet	IM C3509J
+not-yet	IM C3510
+not-yet	IM C3510 JPN
+not-yet	IM C3519J
+not-yet	IM C4500
+not-yet	IM C4500 JPN
+not-yet	IM C4500A JPN
+not-yet	IM C4510
+not-yet	IM C4510 JPN
+not-yet	IM C4510A JPN
+not-yet	IM C5500
+not-yet	IM C5500 JPN
+not-yet	IM C5500A JPN
+not-yet	IM C5510
+not-yet	IM C5510 JPN
+not-yet	IM C5510A JPN
+not-yet	IM C6000
+not-yet	IM C6000 JPN
+not-yet	IM C6010
+not-yet	IM C6010 JPN
+not-yet	IM C6500
+not-yet	IM C6500 JPN
+not-yet	IM C8000
+not-yet	IM C8000 JPN
+not-yet	IM CW1200 JPN
+not-yet	IM CW2200
+not-yet	IM CW2200 JPN
+not-yet	imagio MP 1100
+not-yet	imagio MP 1350
+not-yet	imagio MP 2550
+not-yet	imagio MP 2552
+not-yet	imagio MP 3350
+not-yet	imagio MP 3352
+not-yet	imagio MP 4000
+not-yet	imagio MP 4002
+not-yet	imagio MP 5000
+not-yet	imagio MP 5002
+not-yet	imagio MP 6000
+not-yet	imagio MP 6001
+not-yet	imagio MP 6001GP
+not-yet	imagio MP 6002
+not-yet	imagio MP 6002GP
+not-yet	imagio MP 7500
+not-yet	imagio MP 7500T
+not-yet	imagio MP 7501
+not-yet	imagio MP 7502
+not-yet	imagio MP 8000
+not-yet	imagio MP 8000T
+not-yet	imagio MP 9000
+not-yet	imagio MP 9001
+not-yet	imagio MP 9001T
+not-yet	imagio MP 9002
+not-yet	imagio MP 9002T
+not-yet	imagio MP C1800
+not-yet	imagio MP C2200
+not-yet	imagio MP C2201
+not-yet	imagio MP C2500
+not-yet	imagio MP C2800
+not-yet	imagio MP C2801
+not-yet	imagio MP C2802
+not-yet	imagio MP C3000
+not-yet	imagio MP C3300
+not-yet	imagio MP C3301
+not-yet	imagio MP C3302
+not-yet	imagio MP C3500
+not-yet	imagio MP C3500it
+not-yet	imagio MP C4000
+not-yet	imagio MP C4000it
+not-yet	imagio MP C4001
+not-yet	imagio MP C4001A
+not-yet	imagio MP C4001it
+not-yet	imagio MP C4002
+not-yet	imagio MP C4002A
+not-yet	imagio MP C4500
+not-yet	imagio MP C4500it
+not-yet	imagio MP C5000
+not-yet	imagio MP C5000it
+not-yet	imagio MP C5001
+not-yet	imagio MP C5001A
+not-yet	imagio MP C5001A it
+not-yet	imagio MP C5001it
+not-yet	imagio MP C5002
+not-yet	imagio MP C5002A
+not-yet	imagio MP C6000
+not-yet	imagio MP C6001
+not-yet	imagio MP C7500
+not-yet	imagio MP C7501
+not-yet	imagio Neo 452
+not-yet	imagio Neo 453
+not-yet	IP 500SF
+not-yet	IP C6020 JPN
+not-yet	IP C6020M JPN
+not-yet	IP CW2200
+not-yet	IPSiO SP 3400L
+not-yet	IPSiO SP 3410
+not-yet	IPSiO SP 3410SF
+not-yet	IPSiO SP 3510
+not-yet	IPSiO SP 3510SF
+not-yet	IPSiO SP 4210
+not-yet	IPSiO SP 4300
+not-yet	IPSiO SP 4310
+not-yet	IPSiO SP 6110
+not-yet	IPSiO SP 6120
+not-yet	IPSiO SP 6210
+not-yet	IPSiO SP 6220
+not-yet	IPSiO SP 6310
+not-yet	IPSiO SP 6320
+not-yet	IPSiO SP 6330
+not-yet	IPSiO SP 8100
+not-yet	IPSiO SP 8100M
+not-yet	IPSiO SP 8200
+not-yet	IPSiO SP 8200M
+not-yet	IPSiO SP 8300
+not-yet	IPSiO SP 8300M
+not-yet	IPSiO SP C320
+not-yet	IPSiO SP C411
+not-yet	IPSiO SP C411-ME
+not-yet	IPSiO SP C420
+not-yet	IPSiO SP C420-ME
+not-yet	IPSiO SP C711
+not-yet	IPSiO SP C721
+not-yet	IPSiO SP C721M
+not-yet	IPSiO SP C730
+not-yet	IPSiO SP C730M
+not-yet	IPSiO SP C731
+not-yet	IPSiO SP C731M
+not-yet	IPSiO SP C810
+not-yet	IPSiO SP C810M
+not-yet	IPSiO SP C811
+not-yet	IPSiO SP C811M
+not-yet	IPSiO SP C820
+not-yet	IPSiO SP C820M
+not-yet	IPSiO SP C821
+not-yet	IPSiO SP C821M
+not-yet	IPSiO SP C830
+not-yet	IPSiO SP C830M
+not-yet	IPSiO SP C831
+not-yet	IPSiO SP C831M
+not-yet	LASER AP2600
+not-yet	LASER AP2600N
+not-yet	LASER AP2610
+not-yet	LASER AP2610N
+not-yet	M C250FW
+not-yet	M C250FWB
+not-yet	M C2000
+not-yet	M C2001
+not-yet	MP 305+
+not-yet	MP 305+ JPN
+not-yet	MP 305+ SPF JPN
+not-yet	MP 401SPF
+not-yet	MP 401SPF JPN
+not-yet	MP 402SPF
+not-yet	MP 501
+not-yet	MP 601
+not-yet	MP 1301 JPN
+not-yet	MP 1601 JPN
+not-yet	MP 2001
+not-yet	MP 2001J
+not-yet	MP 2501
+not-yet	MP 2553
+not-yet	MP 2553 JPN
+not-yet	MP 2554
+not-yet	MP 2554 JPN
+not-yet	MP 2554J
+not-yet	MP 2555
+not-yet	MP 2555 JPN
+not-yet	MP 2595J
+not-yet	MP 3053
+not-yet	MP 3054
+not-yet	MP 3054J
+not-yet	MP 3055
+not-yet	MP 3095J
+not-yet	MP 3353
+not-yet	MP 3353 JPN
+not-yet	MP 3554
+not-yet	MP 3554 JPN
+not-yet	MP 3554J
+not-yet	MP 3555
+not-yet	MP 3555 JPN
+not-yet	MP 3595J
+not-yet	MP 4054
+not-yet	MP 4054 JPN
+not-yet	MP 4055
+not-yet	MP 4055 JPN
+not-yet	MP 5054
+not-yet	MP 5054 JPN
+not-yet	MP 5055
+not-yet	MP 5055 JPN
+not-yet	MP 6054
+not-yet	MP 6054 JPN
+not-yet	MP 6055
+not-yet	MP 6055 JPN
+not-yet	MP 6503
+not-yet	MP 6503 JPN
+not-yet	MP 7503
+not-yet	MP 7503 JPN
+not-yet	MP 9003
+not-yet	MP 9003 JPN
+not-yet	MP C305 SP JPN
+not-yet	MP C306 JPN
+not-yet	MP C306Z
+not-yet	MP C307
+not-yet	MP C307 JPN
+not-yet	MP C401
+not-yet	MP C401SR
+not-yet	MP C406Z
+not-yet	MP C407
+not-yet	MP C501
+not-yet	MP C1500/615C
+not-yet	MP C1803 JPN
+not-yet	MP C2003
+not-yet	MP C2003J
+not-yet	MP C2003Z
+not-yet	MP C2004
+not-yet	MP C2004ex
+not-yet	MP C2011
+not-yet	MP C2094exJ
+not-yet	MP C2094J
+not-yet	MP C2503
+not-yet	MP C2503 JPN
+not-yet	MP C2503J
+not-yet	MP C2503Z
+not-yet	MP C2504
+not-yet	MP C2504 JPN
+not-yet	MP C2504ex
+not-yet	MP C2594exJ
+not-yet	MP C2594J
+not-yet	MP C3003
+not-yet	MP C3003 JPN
+not-yet	MP C3004
+not-yet	MP C3004 JPN
+not-yet	MP C3004ex
+not-yet	MP C3503
+not-yet	MP C3503 JPN
+not-yet	MP C3504
+not-yet	MP C3504 JPN
+not-yet	MP C3504ex
+not-yet	MP C4503
+not-yet	MP C4503 JPN
+not-yet	MP C4504
+not-yet	MP C4504 JPN
+not-yet	MP C4504ex
+not-yet	MP C5503
+not-yet	MP C5503 JPN
+not-yet	MP C5504
+not-yet	MP C5504 JPN
+not-yet	MP C5504ex
+not-yet	MP C6003
+not-yet	MP C6003 JPN
+not-yet	MP C6004
+not-yet	MP C6004 JPN
+not-yet	MP C6004ex
+not-yet	MP C6502
+not-yet	MP C6502 JPN
+not-yet	MP C6503
+not-yet	MP C6503 JPN
+not-yet	MP C8002
+not-yet	MP C8002 JPN
+not-yet	MP C8003
+not-yet	MP C8003 JPN
+not-yet	MP CW2200
+not-yet	MP CW2201
+not-yet	MP W6700
+not-yet	MP W7100
+not-yet	MP W8140
+not-yet	P 500 JPN
+not-yet	P 501
+not-yet	P 501 JPN
+not-yet	P 502
+not-yet	P 800
+not-yet	P 801
+not-yet	P 6000 JPN
+not-yet	P 6010 JPN
+not-yet	P 6010M JPN
+not-yet	P 6020 JPN
+not-yet	P 6020M JPN
+not-yet	P 6030 JPN
+not-yet	P 6030M JPN
+not-yet	P 6500 JPN
+not-yet	P 6510 JPN
+not-yet	P 6510M JPN
+not-yet	P 6520 JPN
+not-yet	P 6520M JPN
+not-yet	P C300W
+not-yet	P C301
+not-yet	P C301SF
+not-yet	P C301W
+not-yet	P C600
+not-yet	P C6010 JPN
+not-yet	P C6010M JPN
+not-yet	Pro 906EX
+not-yet	Pro 907EX
+not-yet	Pro 907EXP
+not-yet	Pro 1106EX
+not-yet	Pro 1107EX
+not-yet	Pro 1107EXP
+not-yet	Pro 1356EX
+not-yet	Pro 1357EX
+not-yet	Pro 1357EXP
+not-yet	Pro 6100 JPN
+not-yet	Pro 6100HT JPN
+not-yet	Pro 8100S
+not-yet	Pro 8100S JPN
+not-yet	Pro 8110
+not-yet	Pro 8110HT JPN
+not-yet	Pro 8110S
+not-yet	Pro 8110S JPN
+not-yet	Pro 8110Y JPN
+not-yet	Pro 8120
+not-yet	Pro 8120HT JPN
+not-yet	Pro 8120S
+not-yet	Pro 8120S JPN
+not-yet	Pro 8120Y JPN
+not-yet	Pro 8200S
+not-yet	Pro 8200S JPN
+not-yet	Pro 8210
+not-yet	Pro 8210HT JPN
+not-yet	Pro 8210S
+not-yet	Pro 8210S JPN
+not-yet	Pro 8210Y JPN
+not-yet	Pro 8220
+not-yet	Pro 8220HT JPN
+not-yet	Pro 8220S
+not-yet	Pro 8220S JPN
+not-yet	Pro 8220Y JPN
+not-yet	Pro 8300S
+not-yet	Pro 8300S JPN
+not-yet	Pro 8310
+not-yet	Pro 8310HT JPN
+not-yet	Pro 8310S
+not-yet	Pro 8310S JPN
+not-yet	Pro 8310Y JPN
+not-yet	Pro 8320
+not-yet	Pro 8320HT JPN
+not-yet	Pro 8320S
+not-yet	Pro 8320S JPN
+not-yet	Pro 8320Y JPN
+not-yet	Pro C5100S
+not-yet	Pro C5100S JPN
+not-yet	Pro C5110S
+not-yet	Pro C5110S JPN
+not-yet	Pro C5200S
+not-yet	Pro C5200S JPN
+not-yet	Pro C5210S
+not-yet	Pro C5210S JPN
+not-yet	Pro C5300S
+not-yet	Pro C5300S JPN
+not-yet	Pro C5300SL
+not-yet	Pro C5310S
+not-yet	Pro C5310S JPN
+not-yet	Pro C7100
+not-yet	Pro C7100S
+not-yet	Pro C7100S JPN
+not-yet	Pro C7110
+not-yet	Pro C7110 JPN
+not-yet	Pro C7110S
+not-yet	Pro C7110S JPN
+not-yet	Pro C7200
+not-yet	Pro C7200S
+not-yet	Pro C7200S JPN
+not-yet	Pro C7200S Light
+not-yet	Pro C7210
+not-yet	Pro C7210S
+not-yet	Pro C7210S JPN
+not-yet	PS Printer
+not-yet	RPDL I Laser Printer
+not-yet	RPDL II Laser Printer
+not-yet	RPDL III Laser Printer
+not-yet	RPDL IV Laser Printer
+not-yet	SG3120BSFNw
+not-yet	SP 212Nw
+not-yet	SP 212SFNw
+not-yet	SP 212SFw
+not-yet	SP 212SNw
+not-yet	SP 212SUw
+not-yet	SP 212w
+not-yet	SP 213Nw
+not-yet	SP 213SFNw
+not-yet	SP 213SFw
+not-yet	SP 213SNw
+not-yet	SP 213SUw
+not-yet	SP 213w
+not-yet	SP 320DN
+not-yet	SP 320SFN
+not-yet	SP 320SN
+not-yet	SP 325DNw
+not-yet	SP 325SFNw
+not-yet	SP 325SNw
+not-yet	SP 330DN
+not-yet	SP 330SFN
+not-yet	SP 330SN
+not-yet	SP 377DNwX
+not-yet	SP 377SFNwX
+not-yet	SP 377SNwX
+not-yet	SP 400DN
+not-yet	SP 450DN
+not-yet	SP 2200L
+not-yet	SP 2200SFL
+not-yet	SP 2300L
+not-yet	SP 2300SFL
+not-yet	SP 3600DN
+not-yet	SP 3600SF
+not-yet	SP 3610SF
+not-yet	SP 3700
+not-yet	SP 3700SF
+not-yet	SP 3710DN
+not-yet	SP 3710SF
+not-yet	SP 4500 JPN
+not-yet	SP 4510 JPN
+not-yet	SP 4510DN
+not-yet	SP 4510SF
+not-yet	SP 4510SF JPN
+not-yet	SP 4520DN
+not-yet	SP 5300
+not-yet	SP 5310
+not-yet	SP 6410 JPN
+not-yet	SP 6420 JPN
+not-yet	SP 6420M JPN
+not-yet	SP 6430 JPN
+not-yet	SP 6430DN
+not-yet	SP 6430M JPN
+not-yet	SP 6440 JPN
+not-yet	SP 6440M JPN
+not-yet	SP 6450 JPN
+not-yet	SP 8400 JPN
+not-yet	SP 8400a1 JPN
+not-yet	SP 8400DN
+not-yet	SP 8400M a1 JPN
+not-yet	SP 8400M JPN
+not-yet	SP C250DN
+not-yet	SP C250SF
+not-yet	SP C252DN
+not-yet	SP C252SF
+not-yet	SP C261DNw
+not-yet	SP C261SFNw
+not-yet	SP C262DNw
+not-yet	SP C262SFNw
+not-yet	SP C340DN
+not-yet	SP C341 JPN
+not-yet	SP C342 JPN
+not-yet	SP C342DN
+not-yet	SP C342M JPN
+not-yet	SP C352DN
+not-yet	SP C360DNw
+not-yet	SP C360SFNw
+not-yet	SP C360SNw
+not-yet	SP C361SFNw
+not-yet	SP C420e JPN
+not-yet	SP C420e M JPN
+not-yet	SP C420e ME JPN
+not-yet	SP C435DN
+not-yet	SP C440DN
+not-yet	SP C750 JPN
+not-yet	SP C750M JPN
+not-yet	SP C751 JPN
+not-yet	SP C751M JPN
+not-yet	SP C840 JPN
+not-yet	SP C840a1 JPN
+not-yet	SP C840DN
+not-yet	SP C840M a1 JPN
+not-yet	SP C840M JPN
+not-yet	SP C841 JPN
+not-yet	SP C841a1 JPN
+not-yet	SP C841M a1 JPN
+not-yet	SP C841M JPN
+not-yet	SP C842DN
+[Samsung]
+not-yet	C48x
+not-yet	C140x
+not-yet	C145x
+not-yet	C268x
+not-yet	C460
+not-yet	C470
+not-yet	C1810
+not-yet	C1860
+not-yet	C2620
+not-yet	C2670
+not-yet	C4820
+splix	CLP-200	samsung/clp200
+splix	CLP-300	samsung/clp300
+splix	CLP-310	samsung/clp310
+splix	CLP-310N	samsung/clp310n
+splix	CLP-315	samsung/clp315
+not-yet	CLP-325
+not-yet	CLP-350
+not-yet	CLP-365
+not-yet	CLP-410
+splix	CLP-500	samsung/clp500
+splix	CLP-510	samsung/clp510
+splix	CLP-550	samsung/clp550
+not-yet	CLP-550N
+splix	CLP-600	samsung/clp600
+not-yet	CLP-610
+not-yet	CLP-610ND
+not-yet	CLP-620
+not-yet	CLP-650
+not-yet	CLP-650N
+not-yet	CLP-660
+not-yet	CLP-660N
+not-yet	CLP-660ND
+not-yet	CLP-670
+not-yet	CLP-680
+not-yet	CLP-770
+not-yet	CLP-775
+not-yet	CLX-92x1 93x1
+splix	CLX-216X	samsung/clx216x
+not-yet	CLX-981x
+not-yet	CLX-982x
+not-yet	CLX-2160
+splix	CLX-2170	samsung/clx2170
+splix	CLX-3160	samsung/clx3160
+not-yet	CLX-3175
+not-yet	CLX-3185
+not-yet	CLX-3300
+not-yet	CLX-4190
+not-yet	CLX-6200
+not-yet	CLX-6220
+not-yet	CLX-6240
+not-yet	CLX-6250
+not-yet	CLX-6260
+not-yet	CLX-8380
+not-yet	CLX-8385
+not-yet	CLX-8385X
+not-yet	CLX-8540
+not-yet	CLX-8640 8650
+not-yet	CLX-9250 9350
+not-yet	CLX-9252 9352
+not-yet	K401
+not-yet	K703
+not-yet	K2200
+not-yet	K3250
+not-yet	K4350
+not-yet	K7600
+not-yet	M262x 282x
+not-yet	M267x 287x
+not-yet	M283x
+not-yet	M288x
+not-yet	M301x
+not-yet	M306x
+not-yet	M337x 387x 407x
+not-yet	M403x
+not-yet	M408x
+not-yet	M453x
+not-yet	M458x
+not-yet	M4370 5370
+not-yet	M5270
+not-yet	ML-8x00
+not-yet	ML-85
+not-yet	ML-85G
+not-yet	ML-200
+not-yet	ML-210
+not-yet	ML-371x
+not-yet	ML-375x
+not-yet	ML-451x 501x
+not-yet	ML-551x 651x
+not-yet	ML-1000
+not-yet	ML-1010
+not-yet	ML-1020
+not-yet	ML-1200
+not-yet	ML-1210
+not-yet	ML-1220
+not-yet	ML-1250
+not-yet	ML-1410
+not-yet	ML-1430
+not-yet	ML-1440
+not-yet	ML-1450
+not-yet	ML-1450PS
+splix	ML-1510	samsung/ml1510
+splix	ML-1520	samsung/ml1520
+splix	ML-1610	samsung/ml1610
+splix	ML-1630	samsung/ml1630
+splix	ML-1640	samsung/ml1640
+not-yet	ML-1650
+not-yet	ML-1651N
+splix	ML-1660	samsung/ml1660
+splix	ML-1710	samsung/ml1710
+splix	ML-1740	samsung/ml1740
+splix	ML-1750	samsung/ml1750
+splix	ML-1910	samsung/ml1910
+splix	ML-1915	samsung/ml1915
+splix	ML-2010	samsung/ml2010
+splix	ML-2015	samsung/ml2015
+splix	ML-2150	samsung/ml2150
+not-yet	ML-2150PS
+not-yet	ML-2151N
+not-yet	ML-2151NPS
+not-yet	ML-2152W
+not-yet	ML-2152WPS
+splix	ML-2160	samsung/ml2160
+splix	ML-2165	samsung/ml2165
+splix	ML-2240	samsung/ml2240
+splix	ML-2250	samsung/ml2250
+splix	ML-2251	samsung/ml2251
+splix	ML-2510	samsung/ml2510
+splix	ML-2525	samsung/ml2525
+splix	ML-2525W	samsung/ml2525w
+splix	ML-2550	samsung/ml2550
+not-yet	ML-2551N
+not-yet	ML-2552W
+not-yet	ML-2570
+splix	ML-2571	samsung/ml2571
+not-yet	ML-2571N
+splix	ML-2580	samsung/ml2580
+splix	ML-2580N	samsung/ml2580n
+not-yet	ML-2850
+not-yet	ML-2850D
+not-yet	ML-2851ND
+not-yet	ML-2853
+not-yet	ML-2855
+not-yet	ML-2950
+splix	ML-3050	samsung/ml3050
+splix	ML-3051	samsung/ml3051
+not-yet	ML-3051N
+splix	ML-3051ND	samsung/ml3051nd
+splix	ML-3310	samsung/ml3310
+splix	ML-3310ND	samsung/ml3310nd
+not-yet	ML-3470
+not-yet	ML-3470D
+splix	ML-3471ND	samsung/ml3471nd
+not-yet	ML-3475
+splix	ML-3560	samsung/ml3560
+not-yet	ML-4050
+not-yet	ML-4050N
+not-yet	ML-4055
+not-yet	ML-4500
+not-yet	ML-4550
+not-yet	ML-4551N
+not-yet	ML-4551ND
+not-yet	ML-4555
+not-yet	ML-4600
+not-yet	ML-5000a
+not-free	ML-5050G
+not-yet	ML-5080
+not-yet	ML-6000
+not-yet	ML-6040
+not-yet	ML-6060
+not-yet	ML-6060N
+not-yet	ML-6060S
+not-yet	ML-6100
+not-yet	ML-7000
+not-yet	ML-7000N
+not-yet	ML-7000P
+not-yet	ML-7050
+not-yet	ML-7300
+not-yet	ML-7300N
+not-yet	ML-8850 8950
+not-yet	QL-85G
+not-yet	QL-5100A
+not-yet	QL-6050
+not-yet	SCX-4x24
+not-yet	SCX-4x25
+not-yet	SCX-4x26
+not-yet	SCX-4x28
+not-yet	SCX-6x20
+not-yet	SCX-6x22
+not-yet	SCX-6x45
+not-yet	SCX-6x55
+not-yet	SCX-6x55X
+not-yet	SCX-470x
+not-yet	SCX-472x
+not-yet	SCX-483x 5x3x
+not-yet	SCX-681x
+not-yet	SCX-881x
+not-yet	SCX-882x
+splix	SCX-3200	samsung/scx3200
+splix	SCX-4100	samsung/scx4100
+splix	SCX-4200	samsung/scx4200
+splix	SCX-4216F	samsung/scx4216f
+splix	SCX-4300	samsung/scx4300
+splix	SCX-4500	samsung/scx4500
+splix	SCX-4521F	samsung/scx4521f
+splix	SCX-4600	samsung/scx4600
+splix	SCX-4623f	samsung/scx4623f
+splix	SCX-4623fw	samsung/scx4623fw
+splix	SCX-5330N	samsung/scx5330n
+splix	SCX-5530FN	samsung/scx5530fn
+not-yet	SCX-5635
+not-yet	SCX-5835_5935
+not-yet	SCX-5835_5935X
+not-yet	SCX-6545
+not-yet	SCX-6545X
+not-yet	SCX-8030 8040
+not-yet	SCX-8123 8128
+not-yet	SCX-8230 8240
+splix	SF-565P	samsung/sf565p
+not-free	SF/MSYS/MJ-4700/4800/4500C
+not-yet	SI-630A
+splix	TRANSLATE ML-2160	samsung/ml2160fr
+splix	TRANSLATE ML-2165	samsung/ml2165fr
+splix	TRANSLATE ML-3310	samsung/ml3310fr
+splix	TRANSLATE ML-3310ND	samsung/ml3310ndfr
+not-yet	X401
+not-yet	X703
+not-yet	X3220
+not-yet	X4300
+not-yet	X7600
+[Savin]
+not-yet	816
+not-yet	917
+not-yet	920
+not-yet	2404WD
+not-yet	2404WDP
+not-yet	2406WD
+not-yet	2522
+not-yet	2527
+not-yet	2532
+not-yet	2535/2235
+not-yet	2545/2245
+not-yet	2560
+not-yet	2575
+not-yet	3406WD
+not-yet	3515
+not-yet	4015
+not-yet	4018
+not-yet	4018d
+not-yet	4022
+not-yet	4027
+not-yet	4035/4135g
+not-yet	4035e/4135eG
+not-yet	4045/4145g
+not-yet	4045e/4145eG
+not-yet	4051
+not-yet	4060
+not-yet	4075
+not-yet	4090
+not-yet	5100WD
+not-yet	7025
+not-yet	7140WD
+not-yet	8016
+not-yet	8020
+not-yet	8020d
+not-yet	8025
+not-yet	8025e
+not-yet	8030
+not-yet	8030e
+not-yet	8035/8035g
+not-yet	8035e
+not-yet	8045/8045g
+not-yet	8045e
+not-yet	8055
+not-yet	8060
+not-yet	8065
+not-yet	8070
+not-yet	8075
+not-yet	8080
+not-yet	8090
+not-yet	8110
+not-yet	8135
+not-yet	9016
+not-yet	9021d
+not-yet	9025
+not-yet	9025b
+not-yet	9033
+not-yet	9033b
+not-yet	9040
+not-yet	9040b
+not-yet	9050
+not-yet	9050b
+not-yet	9060
+not-yet	9070
+not-yet	9080
+not-yet	9090
+not-yet	9228
+not-yet	9233
+not-yet	9240
+not-yet	9250
+not-yet	40105
+not-yet	C2408
+not-yet	C2410
+not-yet	C2524
+not-yet	C2525
+not-yet	C2532
+not-yet	C2820
+not-yet	C2824
+not-yet	C2828
+not-yet	C3030
+not-yet	C3210
+not-yet	C3210e
+not-yet	C3224
+not-yet	C3333
+not-yet	C3528
+not-yet	C3535
+not-yet	C3828
+not-yet	C4040
+not-yet	C4535
+not-yet	C4540
+not-yet	C5050
+not-yet	C6045
+not-yet	C6055
+not-yet	C7570
+not-yet	C9020
+not-yet	C9025
+not-yet	C9065
+not-yet	C9075
+not-yet	C9120
+not-yet	C9125
+not-yet	C9130
+not-yet	C9135
+not-yet	C9145
+not-yet	C9145A
+not-yet	C9155
+not-yet	C9155A
+not-yet	C 230
+not-yet	C 230SR
+not-yet	C 240
+not-yet	C 240SR
+not-yet	CLP17
+not-yet	CLP18
+not-yet	CLP22
+not-yet	CLP26DN
+not-yet	CLP27DN
+not-yet	CLP28
+not-yet	CLP31DN
+not-yet	CLP35
+not-yet	CLP37DN
+not-yet	CLP42DN
+not-yet	CLP128
+not-yet	CLP131DN
+not-yet	CLP135
+not-yet	CLP240D
+not-yet	CLP340D
+not-yet	CLP350D
+not-yet	CLP831
+not-yet	CLP1036
+not-yet	CLP1620
+not-yet	FAX3799/3799nf
+not-yet	IM 350
+not-yet	IM 430
+not-yet	IM 550
+not-yet	IM 600
+not-yet	IM 600SR
+not-yet	IM 2500
+not-yet	IM 3000
+not-yet	IM 3500
+not-yet	IM 4000
+not-yet	IM 5000
+not-yet	IM 6000
+not-yet	IM 7000
+not-yet	IM 8000
+not-yet	IM 9000
+not-yet	IM C300
+not-yet	IM C400
+not-yet	IM C400SR
+not-yet	IM C530F
+not-yet	IM C530FB
+not-yet	IM C2000
+not-yet	IM C2500
+not-yet	IM C3000
+not-yet	IM C3500
+not-yet	IM C4500
+not-yet	IM C6000
+not-yet	IM C6500
+not-yet	IM C8000
+not-yet	IM CW2200
+not-yet	IP CW2200
+not-yet	MLP25
+not-yet	MLP25n
+not-yet	MLP26
+not-yet	MLP26n
+not-yet	MLP28
+not-yet	MLP28n
+not-yet	MLP31n
+not-yet	MLP31nL
+not-yet	MLP32
+not-yet	MLP35n
+not-yet	MLP36n
+not-yet	MLP37N
+not-yet	MLP45
+not-yet	MLP75n
+not-yet	MLP145
+not-yet	MLP150DN
+not-yet	MLP175n
+not-yet	MLP235n
+not-yet	MP 301
+not-yet	MP 305+
+not-yet	MP 401SPF
+not-yet	MP 402SPF
+not-yet	MP 501
+not-yet	MP 601
+not-yet	MP 2352
+not-yet	MP 2501
+not-yet	MP 2553
+not-yet	MP 2554
+not-yet	MP 2555
+not-yet	MP 2852
+not-yet	MP 3053
+not-yet	MP 3054
+not-yet	MP 3055
+not-yet	MP 3352
+not-yet	MP 3353
+not-yet	MP 3554
+not-yet	MP 3555
+not-yet	MP 4002
+not-yet	MP 4054
+not-yet	MP 4055
+not-yet	MP 5002
+not-yet	MP 5054
+not-yet	MP 5055
+not-yet	MP 6002
+not-yet	MP 6054
+not-yet	MP 6055
+not-yet	MP 6503
+not-yet	MP 7502
+not-yet	MP 7503
+not-yet	MP 9002
+not-yet	MP 9003
+not-yet	MP C305
+not-yet	MP C306Z
+not-yet	MP C307
+not-yet	MP C401
+not-yet	MP C401SR
+not-yet	MP C406Z
+not-yet	MP C407
+not-yet	MP C501
+not-yet	MP C2003
+not-yet	MP C2004
+not-yet	MP C2004ex
+not-yet	MP C2503
+not-yet	MP C2504
+not-yet	MP C2504ex
+not-yet	MP C3002
+not-yet	MP C3003
+not-yet	MP C3004
+not-yet	MP C3004ex
+not-yet	MP C3502
+not-yet	MP C3503
+not-yet	MP C3504
+not-yet	MP C3504ex
+not-yet	MP C4502
+not-yet	MP C4502A
+not-yet	MP C4503
+not-yet	MP C4504
+not-yet	MP C4504ex
+not-yet	MP C5502
+not-yet	MP C5502A
+not-yet	MP C5503
+not-yet	MP C5504ex
+not-yet	MP C6003
+not-yet	MP C6004
+not-yet	MP C6004ex
+not-yet	MP C6502
+not-yet	MP C6503
+not-yet	MP C8002
+not-yet	MP C8003
+not-yet	MP CW2200
+not-yet	MP CW2201
+not-yet	MP W6700
+not-yet	MP W7100
+not-yet	MP W8140
+not-yet	P 501
+not-yet	P 502
+not-yet	P 800
+not-yet	P 801
+not-yet	P C600
+not-yet	Pro 906EX
+not-yet	Pro 907EX
+not-yet	Pro 1106EX
+not-yet	Pro 1107EX
+not-yet	Pro 1356EX
+not-yet	Pro 1357EX
+not-yet	Pro 8100S
+not-yet	Pro 8110
+not-yet	Pro 8110S
+not-yet	Pro 8120
+not-yet	Pro 8120S
+not-yet	Pro 8200S
+not-yet	Pro 8210
+not-yet	Pro 8210S
+not-yet	Pro 8220
+not-yet	Pro 8220S
+not-yet	Pro 8300S
+not-yet	Pro 8310
+not-yet	Pro 8310S
+not-yet	Pro 8320
+not-yet	Pro 8320S
+not-yet	Pro C5100S
+not-yet	Pro C5110S
+not-yet	Pro C5200S
+not-yet	Pro C5210S
+not-yet	Pro C5300S
+not-yet	Pro C5310S
+not-yet	Pro C7100
+not-yet	Pro C7100S
+not-yet	Pro C7110
+not-yet	Pro C7110S
+not-yet	Pro C7200
+not-yet	Pro C7200S
+not-yet	Pro C7200S Light
+not-yet	Pro C7210
+not-yet	Pro C7210S
+not-yet	SDC555
+not-yet	SG3110DN
+not-yet	SG3110DNw
+not-yet	SG3110SFNw
+not-yet	SGC 1506
+not-yet	SLP26
+not-yet	SLP26n
+not-yet	SLP32
+not-yet	SLP38c
+not-yet	SP 3600DN
+not-yet	SP 3600SF
+not-yet	SP 3610SF
+not-yet	SP 4310N
+not-yet	SP 4510DN
+not-yet	SP 4510SF
+not-yet	SP 4520DN
+not-yet	SP 5200DN
+not-yet	SP 5200S
+not-yet	SP 5210DN
+not-yet	SP 5210SF
+not-yet	SP 5210SR
+not-yet	SP 5300
+not-yet	SP 5310
+not-yet	SP 6430DN
+not-yet	SP 8300DN
+not-yet	SP 8400DN
+not-yet	SP C320DN
+not-yet	SP C340DN
+not-yet	SP C342DN
+not-yet	SP C352DN
+not-yet	SP C360DNw
+not-yet	SP C360SFNw
+not-yet	SP C361SFNw
+not-yet	SP C400DN
+not-yet	SP C435DN
+not-yet	SP C440DN
+not-yet	SP C730DN
+not-yet	SP C830DN
+not-yet	SP C831DN
+not-yet	SP C840DN
+not-yet	SP C842DN
+[Seiko]
+not-yet	SLP
+not-yet	SLP 120
+not-yet	SLP 220
+not-yet	SLP EZ30
+not-yet	SLP Plus
+not-yet	SLP Pro
+not-yet	SLP-100
+not-yet	SLP-200
+not-yet	SLP-240
+not-yet	SpeedJET 200
+[Sharp]
+not-yet	AJ-1800
+not-yet	AJ-1805
+not-yet	AJ-2000
+not-yet	AJ-2005
+not-free	AJ-2100
+not-yet	AR-155FG
+not-yet	AR-155FG PS
+not-yet	AR-160M
+not-yet	AR-160M PS
+not-yet	AR-161
+not-yet	AR-163FG
+not-yet	AR-163FG PS
+not-yet	AR-163G
+not-yet	AR-163G PS
+not-yet	AR-168D
+not-yet	AR-168S
+not-yet	AR-200M
+not-yet	AR-200M PS
+not-yet	AR-205FG
+not-yet	AR-205FG PS
+not-yet	AR-205G
+not-yet	AR-205G PS
+not-yet	AR-266FP
+not-yet	AR-266FP PS
+not-yet	AR-266S
+not-yet	AR-266S PS
+not-yet	AR-311FP
+not-yet	AR-311FP PS
+not-yet	AR-311N
+not-yet	AR-311N PS
+not-yet	AR-311S
+not-yet	AR-311S PS
+not-yet	AR-351FP
+not-yet	AR-351FP PS
+not-yet	AR-351N
+not-yet	AR-351N PS
+not-yet	AR-351S
+not-yet	AR-351S PS
+not-yet	AR-451FP
+not-yet	AR-451FP PS
+not-yet	AR-451N
+not-yet	AR-451N PS
+not-yet	AR-451S
+not-yet	AR-451S PS
+not-yet	AR-555M
+not-yet	AR-555M PS
+not-yet	AR-555S
+not-yet	AR-555S PS
+not-yet	AR-625M
+not-yet	AR-625M PS
+not-yet	AR-625S
+not-yet	AR-625S PS
+not-yet	AR-705M
+not-yet	AR-705M PS
+not-yet	AR-705S
+not-yet	AR-705S PS
+not-yet	AR-5220
+not-yet	AR-B07
+not-yet	AR-BC260
+not-yet	AR-BC320
+not-yet	AR-C170FP
+not-yet	AR-C170FP PS
+not-yet	AR-C170M
+not-yet	AR-C172FP
+not-yet	AR-C172FP PS
+not-yet	AR-C172M
+not-yet	AR-C260
+not-yet	AR-C260F
+not-yet	AR-C260FP
+not-yet	AR-C260FP PS
+not-yet	AR-C260M
+not-yet	AR-C260P
+not-yet	AR-C260S
+not-yet	AR-C261F
+not-yet	AR-C261FP
+not-yet	AR-C261FP PS
+not-yet	AR-C261M
+not-yet	AR-C261S
+not-yet	AR-C262FP
+not-yet	AR-C262FP PS
+not-yet	AR-C262M
+not-yet	AR-C262S
+not-yet	AR-M150
+not-yet	AR-M150 PS
+not-yet	AR-M155
+not-yet	AR-M155 PS
+not-yet	AR-M160
+not-yet	AR-M160 PS
+not-yet	AR-M161
+not-yet	AR-M161 PS
+not-yet	AR-M162
+not-yet	AR-M162 PS
+not-yet	AR-M165
+not-yet	AR-M165 PS
+not-yet	AR-M205
+not-yet	AR-M205 PS
+not-yet	AR-M206
+not-yet	AR-M206 PS
+not-yet	AR-M207
+not-yet	AR-M207 PS
+not-yet	AR-M236
+not-yet	AR-M236 PS
+not-yet	AR-M237
+not-yet	AR-M237 PS
+not-yet	AR-M256
+not-yet	AR-M276
+not-yet	AR-M276 PS
+not-yet	AR-M277
+not-yet	AR-M277 PS
+not-yet	AR-M351N
+not-yet	AR-M351U
+not-yet	AR-M355N
+not-yet	AR-M355U
+not-yet	AR-M451N
+not-yet	AR-M451U
+not-yet	AR-M455N
+not-yet	AR-M455U
+not-yet	AR-M550N
+not-yet	AR-M550U
+not-yet	AR-M620N
+not-yet	AR-M620U
+not-yet	AR-M700N
+not-yet	AR-M700U
+not-yet	AR-N182FG
+not-yet	AR-N182G
+not-yet	AR-NB2A
+not-yet	ARP350
+not-yet	ARP450
+not-yet	MX-1810U
+not-yet	MX-2010U
+not-yet	MX-2300FG
+not-yet	MX-2300FG PS
+not-yet	MX-2300G
+not-yet	MX-2300G PS
+not-yet	MX-2300N
+not-yet	MX-2300N PS
+not-yet	MX-2310F
+not-yet	MX-2310U
+not-yet	MX-2314N
+not-yet	MX-2314NR
+not-yet	MX-2514FN
+not-yet	MX-2610FN
+not-yet	MX-2610N
+not-yet	MX-2614N
+not-yet	MX-2614NR
+not-yet	MX-2615N
+not-yet	MX-2616N
+not-yet	MX-2640FN
+not-yet	MX-2640N
+not-yet	MX-2700FG
+not-yet	MX-2700FG PS
+not-yet	MX-2700G
+not-yet	MX-2700G PS
+not-yet	MX-2700N
+not-yet	MX-2700N PS
+not-yet	MX-3110FN
+not-yet	MX-3110N
+not-yet	MX-3111F
+not-yet	MX-3111U
+not-yet	MX-3114FN
+not-yet	MX-3114N
+not-yet	MX-3114NR
+not-yet	MX-3115N
+not-yet	MX-3116N
+not-yet	MX-3140FN
+not-yet	MX-3140N
+not-yet	MX-3500FN
+not-yet	MX-3500FN PS
+not-yet	MX-3500N
+not-yet	MX-3500N PS
+not-yet	MX-3501FN
+not-yet	MX-3501FN PS
+not-yet	MX-3501N
+not-yet	MX-3501N PS
+not-yet	MX-3610FN
+not-yet	MX-3610N
+not-yet	MX-3611F
+not-yet	MX-3614FN
+not-yet	MX-3640FN
+not-yet	MX-3640N
+not-yet	MX-4110FN
+not-yet	MX-4110N
+not-yet	MX-4111FN
+not-yet	MX-4111N
+not-yet	MX-4112N
+not-yet	MX-4140FN
+not-yet	MX-4140N
+not-yet	MX-4141FN
+not-yet	MX-4141N
+not-yet	MX-4500FN
+not-yet	MX-4500FN PS
+not-yet	MX-4500N
+not-yet	MX-4500N PS
+not-yet	MX-4501FN
+not-yet	MX-4501FN PS
+not-yet	MX-4501N
+not-yet	MX-4501N PS
+not-yet	MX-5110FN
+not-yet	MX-5110N
+not-yet	MX-5111FN
+not-yet	MX-5111N
+not-yet	MX-5112N
+not-yet	MX-5140FN
+not-yet	MX-5140N
+not-yet	MX-5141FN
+not-yet	MX-5141N
+not-yet	MX-5500N
+not-yet	MX-6200N
+not-yet	MX-6240N
+not-yet	MX-6500N
+not-yet	MX-6540FN
+not-yet	MX-7000N
+not-yet	MX-7040N
+not-yet	MX-7500N
+not-yet	MX-C250
+not-yet	MX-C250E
+not-yet	MX-C250F
+not-yet	MX-C250FE
+not-yet	MX-C250FR
+not-yet	MX-C300
+not-yet	MX-C300E
+not-yet	MX-C300F
+not-yet	MX-C300P
+not-yet	MX-C300PE
+not-yet	MX-C300PL
+not-yet	MX-C300W
+not-yet	MX-C300WE
+not-yet	MX-C300WR
+not-yet	MX-C301
+not-yet	MX-C301F
+not-yet	MX-C301W
+not-yet	MX-M182
+not-yet	MX-M182D
+not-yet	MX-M202D
+not-yet	MX-M232D
+not-yet	MX-M260
+not-yet	MX-M260FP
+not-yet	MX-M260N
+not-yet	MX-M264FP
+not-yet	MX-M264N
+not-yet	MX-M264NR
+not-yet	MX-M264NV
+not-yet	MX-M264U
+not-yet	MX-M310
+not-yet	MX-M310FP
+not-yet	MX-M310N
+not-yet	MX-M314FP
+not-yet	MX-M314N
+not-yet	MX-M314NR
+not-yet	MX-M314NV
+not-yet	MX-M314U
+not-yet	MX-M354FP
+not-yet	MX-M354N
+not-yet	MX-M354NR
+not-yet	MX-M354U
+not-yet	MX-M364N
+not-yet	MX-M365FN
+not-yet	MX-M365N
+not-yet	MX-M464FN
+not-yet	MX-M464N
+not-yet	MX-M465FN
+not-yet	MX-M465N
+not-yet	MX-M564FN
+not-yet	MX-M564N
+not-yet	MX-M565FN
+not-yet	MX-M565N
+not-yet	MX-M654FN
+not-yet	MX-M654N
+not-yet	MX-M754FN
+not-yet	MX-M754N
+not-yet	MX-M850
+not-yet	MX-M860
+not-yet	MX-M904
+not-yet	MX-M950
+not-yet	MX-M1054
+not-yet	MX-M1100
+not-yet	MX-M1204
+not-yet	MX-NB11
+[Star]
+not-yet	Jet 48
+not-yet	JJ-100
+not-yet	LaserPrinter 8
+not-yet	LC24-100
+not-yet	LC24-200
+not-yet	LC 90
+not-yet	LS-04
+not-yet	NL-10
+not-yet	NX-1001
+not-free	WinType 4000
+[Tektronix]
+not-yet	4693d
+not-yet	4695
+not-yet	4696
+not-yet	4697
+not-yet	Phaser 350
+not-yet	Phaser 750DP
+not-yet	Phaser 750DX
+not-yet	Phaser 750N
+not-yet	Phaser 750P
+not-yet	Phaser 780
+not-yet	Phaser 850
+not-yet	Phaser 850DP
+not-yet	Phaser 850DX
+not-yet	Phaser 850N
+not-yet	Phaser IISX
+not-yet	Phaser PX
+[Toshiba]
+not-yet	DP2570
+not-yet	e-Studio 162
+not-yet	e-Studio 162d
+not-yet	e-Studio 165
+not-yet	e-Studio 167
+not-yet	e-Studio 200L
+not-yet	e-Studio 202L
+not-yet	e-Studio 203l
+not-yet	e-Studio 205
+not-yet	e-Studio 220cp
+not-yet	e-Studio 230
+not-yet	e-Studio 232
+not-yet	e-Studio 233
+not-yet	e-Studio 237
+not-yet	e-Studio 280
+not-yet	e-Studio 281c
+not-yet	e-Studio 282
+not-yet	e-Studio 283
+not-yet	e-Studio 350
+not-yet	e-Studio 351c
+not-yet	e-Studio 352
+not-yet	e-Studio 353
+not-yet	e-Studio 450
+not-yet	e-Studio 450s
+not-yet	e-Studio 451c
+not-yet	e-Studio 452
+not-yet	e-Studio 453
+not-yet	e-Studio 500p
+not-yet	e-Studio 500s
+not-yet	e-Studio 520
+not-yet	e-Studio 523
+not-yet	e-Studio 523t
+not-yet	e-Studio 600
+not-yet	e-Studio 603
+not-yet	e-Studio 603t
+not-yet	e-Studio 720
+not-yet	e-Studio 723
+not-yet	e-Studio 723t
+not-yet	e-Studio 850
+not-yet	e-Studio 853
+not-yet	e-Studio 901
+not-yet	e-Studio 1101
+not-yet	e-Studio 1351
+not-yet	e-Studio 2500c
+not-yet	e-Studio 2830c
+not-yet	e-Studio 3500c
+not-yet	e-Studio 3510c
+not-yet	e-Studio 3511
+not-yet	e-Studio 3530c
+not-yet	e-Studio 4500c
+not-yet	e-Studio 4511
+not-yet	e-Studio 4520c
+not-yet	e-Studio 5500c
+splix	eSTUDIO180S	toshiba/es180s
+not-yet	GL-1010
+not-yet	GL-1020
+[Xerox]
+not-yet	2700 XES
+not-yet	3700 XES
+not-yet	4045 XES
+not-yet	Able 1406
+not-yet	DocuColor 2006
+not-yet	Document Centre 400
+not-yet	Document Homecentre
+not-yet	DocuPrint 4508
+not-yet	DocuPrint C6
+not-yet	DocuPrint C8
+not-yet	DocuPrint C11
+not-yet	DocuPrint C20
+not-yet	DocuPrint C55
+not-yet	DocuPrint M750
+not-yet	DocuPrint M760
+not-yet	DocuPrint N17
+not-yet	DocuPrint N24
+not-yet	DocuPrint N32
+not-yet	DocuPrint N40
+not-yet	DocuPrint N2125
+not-yet	DocuPrint N3225
+not-yet	DocuPrint N4025
+not-yet	DocuPrint N4512
+not-yet	DocuPrint N4512PS
+not-yet	DocuPrint N4525
+not-free	DocuPrint P8
+not-yet	DocuPrint P8e
+not-yet	DocuPrint P12
+not-yet	DocuPrint P1202
+not-yet	DocuPrint XJ6C
+not-yet	DocuPrint XJ8C
+not-yet	FaxCenter 2121
+not-yet	FaxCentre 2218
+not-yet	Phaser 790
+not-yet	Phaser 860B
+not-yet	Phaser 860DP
+not-yet	Phaser 860DX
+not-yet	Phaser 860N
+not-yet	Phaser 1235
+not-yet	Phaser 2135
+not-yet	Phaser 3010
+not-yet	Phaser 3040
+not-yet	Phaser 3110
+splix	Phaser 3115	xerox/ph3115
+splix	Phaser 3116	xerox/ph3116
+splix	Phaser 3117	xerox/ph3117
+splix	Phaser 3120	xerox/ph3120
+splix	Phaser 3121	xerox/ph3121
+splix	Phaser 3122	xerox/ph3122
+splix	Phaser 3124	xerox/ph3124
+splix	Phaser 3130	xerox/ph3130
+splix	Phaser 3140	xerox/ph3140
+splix	Phaser 3150	xerox/ph3150
+splix	Phaser 3155	xerox/ph3155
+splix	Phaser 3160	xerox/ph3160
+not-yet	Phaser 3160N
+not-yet	Phaser 3200MFP
+not-yet	Phaser 3400
+splix	Phaser 3420	xerox/ph3420
+splix	Phaser 3425	xerox/ph3425
+not-yet	Phaser 3450
+not-yet	Phaser 3500
+not-yet	Phaser 4400B
+not-yet	Phaser 4400DT
+not-yet	Phaser 4400DX
+not-yet	Phaser 4400N
+not-yet	Phaser 4500B
+not-yet	Phaser 4500DT
+not-yet	Phaser 4500DX
+not-yet	Phaser 4500N
+not-yet	Phaser 4510
+not-yet	Phaser 4510B
+not-yet	Phaser 4510DT
+not-yet	Phaser 4510DX
+not-yet	Phaser 4510N
+splix	Phaser 5500	xerox/ph5500
+not-yet	Phaser 5500B
+not-yet	Phaser 5500DN
+not-yet	Phaser 5500DT
+not-yet	Phaser 5500DX
+not-yet	Phaser 5500N
+splix	Phaser 6100	xerox/ph6100	CUPS v1.1
+splix	Phaser 6110	xerox/ph6110
+not-yet	Phaser 6115MFP
+not-yet	Phaser 6120
+not-yet	Phaser 6121MFP
+not-free	Phaser 6125
+not-yet	Phaser 6130
+not-yet	Phaser 6130N
+not-yet	Phaser 6180
+not-yet	Phaser 6180DN
+not-yet	Phaser 6180MFP-D
+not-yet	Phaser 6200B
+not-yet	Phaser 6200DP
+not-yet	Phaser 6200DX
+not-yet	Phaser 6200N
+not-yet	Phaser 6250B
+not-yet	Phaser 6250DP
+not-yet	Phaser 6250DT
+not-yet	Phaser 6250DX
+not-yet	Phaser 6250N
+not-yet	Phaser 6300DN
+not-yet	Phaser 6300N
+not-yet	Phaser 6350DP
+not-yet	Phaser 6350DT
+not-yet	Phaser 6350DX
+not-yet	Phaser 6360
+not-yet	Phaser 6360DN
+not-yet	Phaser 6360DX
+not-yet	Phaser 7300B
+not-yet	Phaser 7300DN
+not-yet	Phaser 7300DT
+not-yet	Phaser 7300DX
+not-yet	Phaser 7300N
+not-yet	Phaser 7400
+not-yet	Phaser 7400DN
+not-yet	Phaser 7400DT
+not-yet	Phaser 7400DX
+not-yet	Phaser 7400DXF
+not-yet	Phaser 7400N
+not-yet	Phaser 7700DN
+not-yet	Phaser 7700DX
+not-yet	Phaser 7700GX
+not-yet	Phaser 7750B
+not-yet	Phaser 7750DN
+not-yet	Phaser 7750DXF
+not-yet	Phaser 7750GX
+not-yet	Phaser 7760
+not-yet	Phaser 7760DN
+not-yet	Phaser 7760DX
+not-yet	Phaser 7760GX
+not-yet	Phaser 8200B
+not-yet	Phaser 8200DP
+not-yet	Phaser 8200DX
+not-yet	Phaser 8200N
+not-yet	Phaser 8400B
+not-yet	Phaser 8400BD
+not-yet	Phaser 8400DP
+not-yet	Phaser 8400DX
+not-yet	Phaser 8400N
+not-yet	Phaser 8500DN
+not-yet	Phaser 8500N
+not-yet	Phaser 8550DP
+not-yet	Phaser 8550DT
+not-yet	Phaser 8550DX
+not-yet	Phaser 8560
+not-yet	Phaser 8560DN
+not-yet	Phaser 8860
+not-yet	WorkCentre 24
+not-free	WorkCentre 385
+not-yet	WorkCentre 450cp
+not-yet	WorkCentre 470cx
+not-yet	WorkCentre 3045
+splix	WorkCentre 3119	xerox/wc3119
+not-yet	WorkCentre 4118
+not-yet	WorkCentre 6015
+not-yet	WorkCentre 7228
+not-yet	WorkCentre 7232
+not-yet	WorkCentre 7242
+not-yet	WorkCentre 7328
+not-yet	WorkCentre 7335
+not-yet	WorkCentre 7345
+not-yet	WorkCentre C2424
+not-yet	WorkCentre M20
+not-yet	WorkCentre M24
+not-yet	WorkCentre M118
+splix	WorkCentre PE16	xerox/wcpe16
+splix	WorkCentre PE114e	xerox/wcpe114e
+not-yet	WorkCentre PE120
+not-yet	WorkCentre Pro 128
+not-yet	WorkCentre Pro 133
+not-free	WorkCentre XD120f
+not-free	WorkCentre XE80
+not-free	WorkCentre XE90fx
+not-yet	WorkCentre XK35c

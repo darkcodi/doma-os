@@ -78,6 +78,12 @@ packages = ["doma-look"]
 cases = ["explorer"]
 
 [[map]]
+files = ["crates/printing/data/**"]
+why = "which printer needs which driver"
+packages = ["doma-printing", "doma-printers"]
+cases = ["printers"]
+
+[[map]]
 files = ["crates/profile/tests/data/schema.json"]
 why = "what a profile may say, for Nix and for other builds"
 packages = ["doma-profile"]

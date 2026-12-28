@@ -96,6 +96,13 @@ pub enum Stage {
     Failed,
 }
 
+impl Printer {
+    /// It says by itself what it can do. An app that found one by itself never uses a driver either.
+    pub fn needs_no_driver(&self) -> bool {
+        self.temporary || is_driverless(&self.address)
+    }
+}
+
 /// Something that waits for a printer or is being printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
@@ -146,6 +153,10 @@ pub struct Found {
     /// Plugged in, and not in the network.
     pub usb: bool,
     pub needs_driver: bool,
+    /// Maker and model, as CUPS has understood them.
+    pub model: String,
+    /// What it says about itself (IEEE 1284), unchecked. [`crate::drivers::fits`] reads it.
+    pub id: String,
     /// Maker and model as small letters and digits, to see that two entries are the same printer.
     same: String,
 }
@@ -523,11 +534,37 @@ impl Cups {
         if !is_driverless(address) {
             return Err(Trouble::NeedsDriver);
         }
+        self.add_as(address, name, place, "everywhere").await
+    }
+
+    /// Adds a printer with a driver that is in the system. `description` is that of a [`Model`](crate::drivers::Model), and never
+    /// something that a printer has said. Nobody asks the printer, so it may also be switched off.
+    pub async fn add_with_driver(
+        &self,
+        address: &str,
+        name: &str,
+        place: &str,
+        description: &str,
+    ) -> Result<String, Trouble> {
+        match self.add_as(address, name, place, description).await {
+            // CUPS has no such description, or the driver isn't in the system.
+            Err(Trouble::NeedsDriver) => Err(Trouble::Refused),
+            added => added,
+        }
+    }
+
+    async fn add_as(
+        &self,
+        address: &str,
+        name: &str,
+        place: &str,
+        description: &str,
+    ) -> Result<String, Trouble> {
         let look = self.look().await?;
         let id = free_id(name, &look.printers);
         let request = Message::request(op::ADD_PRINTER)
             .with(printer_uri(&id))
-            .with(Attribute::text(tag::NAME, "ppd-name", "everywhere"))
+            .with(Attribute::text(tag::NAME, "ppd-name", description))
             .group(Group::new(
                 tag::PRINTER,
                 [
@@ -853,7 +890,8 @@ fn sheet_of(group: &Group, paper: Paper) -> Option<String> {
 /// CUPS adds what it has made of a printer without a driver, such as "- IPP Everywhere".
 fn model_of(model: &str) -> String {
     let end = model.find(" - IPP Everywhere");
-    model[..end.unwrap_or(model.len())].trim().to_owned()
+    let model = model[..end.unwrap_or(model.len())].trim();
+    crate::drivers::without_driver(model).to_owned()
 }
 
 fn paper_of(name: &str) -> Option<Paper> {
@@ -941,14 +979,16 @@ fn devices(here: &[Found], groups: &[Group]) -> Vec<Found> {
     all
 }
 
-fn device(group: &Group) -> Option<Found> {
+pub(crate) fn device(group: &Group) -> Option<Found> {
     let line = |name: &str| clean(group.text(name).unwrap_or_default());
-    found(
+    let mut found = found(
         group.text("device-uri")?,
         line("device-make-and-model"),
         line("device-info"),
         line("device-location"),
-    )
+    )?;
+    found.id = group.text("device-id").unwrap_or_default().into();
+    Some(found)
 }
 
 /// One that this computer announces. CUPS finds it by this address, although it doesn't list it.
@@ -972,7 +1012,7 @@ fn found(address: &str, model: String, info: String, place: String) -> Option<Fo
     // What it calls itself is what its owner may have changed. On USB there is only the model.
     let name = info.clone().or_else(|| model.clone())?;
     let name = name.trim_end_matches("(USB)").trim_end_matches("[USB]");
-    let same = model.or(info).unwrap_or_default().to_lowercase();
+    let same = model.clone().or(info).unwrap_or_default().to_lowercase();
     let same = same.trim_end_matches("(usb)").replace("series", "");
     Some(Found {
         address: address.into(),
@@ -980,6 +1020,8 @@ fn found(address: &str, model: String, info: String, place: String) -> Option<Fo
         place,
         usb,
         needs_driver: !is_driverless(address),
+        model: model.unwrap_or_default(),
+        id: String::new(),
         same: same.chars().filter(|c| c.is_alphanumeric()).collect(),
     })
 }
@@ -1002,8 +1044,11 @@ pub fn address_of(typed: &str) -> Option<String> {
         return None;
     }
     // Where every printer without a driver answers.
-    let path = if path.is_empty() { "ipp/print" } else { path };
-    Some(format!("{scheme}://{host}/{path}"))
+    Some(match (path, scheme.as_str()) {
+        ("", "ipp" | "ipps") => format!("{scheme}://{host}/ipp/print"),
+        ("", _) => format!("{scheme}://{host}"),
+        _ => format!("{scheme}://{host}/{path}"),
+    })
 }
 
 #[cfg(test)]

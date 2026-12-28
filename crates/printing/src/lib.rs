@@ -10,6 +10,7 @@
 //! [`window`] is how an app opens the print window.
 
 mod cups;
+pub mod drivers;
 #[cfg(feature = "fake")]
 pub mod fake;
 mod follow;

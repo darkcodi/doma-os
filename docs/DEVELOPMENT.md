@@ -109,6 +109,17 @@ git config core.hooksPath tests/hooks
 - **A computer can be late by an hour.** Nix remembers for that long that a program wasn't there.
 - **A fork** changes the address in `nix/repository.nix` and packs its own programs. If it offers none, it deletes `nix/programs.json`.
 
+## The list of printers
+
+`crates/printing/data/models.tsv` says which printer needs which driver. It has only names of printers and files, from the drivers themselves and from the free lists of OpenPrinting and HP, and its first lines name them with their licenses. When `flake.lock` moves and `nix build .#checks.x86_64-linux.printer-models` says that a file is gone, or when a driver is added, make it again:
+
+```sh
+packages=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#brlaser nixpkgs#splix nixpkgs#epson-escpr nixpkgs#epson-escpr2 nixpkgs#foomatic-db nixpkgs#hplip)
+cargo run -p doma-printing --example models -- $packages > models.tsv && mv models.tsv crates/printing/data/
+```
+
+HP's package is only needed for one file in it, and no computer with Doma gets it.
+
 ## Release pages
 
 The page of a release on GitHub is for people who want to see what is new, and not for engineers. Its text is in `docs/releases/v0.2.0.md`, and its pictures are in `docs/images/releases/v0.2.0`. From the top:

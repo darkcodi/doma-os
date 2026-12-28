@@ -5,7 +5,7 @@
 
 use crate::cups::{Cups, Paper};
 use crate::ipp::{Attribute, Group, Message, Reader, op, tag};
-use crate::{Trouble, http};
+use crate::{Trouble, drivers, http};
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -55,6 +55,8 @@ pub struct Job {
 #[derive(Debug, Clone)]
 pub struct Device {
     pub address: &'static str,
+    /// What it says about itself (IEEE 1284).
+    pub id: &'static str,
     pub name: &'static str,
     pub model: &'static str,
     pub place: &'static str,
@@ -84,6 +86,8 @@ pub struct World {
     pub manners: Manners,
     /// How long it thinks before each answer.
     pub thinks: Duration,
+    /// The drivers that are in the system, by their names in the profile.
+    pub drivers: Vec<String>,
     /// Addresses at which nobody answers.
     pub away: Vec<String>,
     pub subscribed: usize,
@@ -149,24 +153,28 @@ impl World {
             devices: vec![
                 Device {
                     address: "dnssd://Epson%20ET-2850._ipps._tcp.local/?uuid=1",
+                    id: "",
                     name: "Epson ET-2850",
                     model: "EPSON ET-2850 Series",
                     place: "Kitchen",
                 },
                 Device {
                     address: "usb://Xerox/B230?serial=2",
+                    id: "",
                     name: "Xerox B230",
                     model: "Xerox B230",
                     place: "",
                 },
                 Device {
                     address: "dnssd://Xerox%20B230%20(USB)._ipp._tcp.local/?uuid=2",
+                    id: "",
                     name: "Xerox B230 (USB)",
                     model: "Xerox B230",
                     place: "",
                 },
                 Device {
                     address: "usb://Samsung/ML-1640%20Series?serial=3",
+                    id: "MFG:Samsung;MDL:ML-1640 Series;CMD:SPL,FWV,PIC,EXT;CLS:PRINTER;",
                     name: "Samsung ML-1640 Series",
                     model: "Samsung ML-1640 Series",
                     place: "",
@@ -190,9 +198,13 @@ impl World {
     /// Lets something happen. The printer is the one whose ID begins with the word, in small or large letters.
     ///
     /// `print hp 5 Shot list.pdf`, `page hp`, `done hp`, `fail hp`, `empty hp`, `jam hp`, `well hp`, and `away hp` for one
-    /// that is switched off
+    /// that is switched off. `drivers splix,brlaser` are in the system from now on.
     pub fn wish(&mut self, words: &str) -> bool {
         let (what, rest) = words.split_once(' ').unwrap_or((words, ""));
+        if what == "drivers" {
+            self.drivers = rest.split(',').map(str::to_owned).collect();
+            return true;
+        }
         let (id, rest) = rest.split_once(' ').unwrap_or((rest, ""));
         let id = id.to_lowercase();
         let of = |printer: &&mut Printer| printer.id.to_lowercase().starts_with(&id);
@@ -318,9 +330,13 @@ impl World {
                         true => "ipp://harbor.local:60000/ipp/print".into(),
                         false => address,
                     };
+                    let model = match begin.text("ppd-name") {
+                        Some("everywhere") | None => text("printer-info").unwrap_or_default(),
+                        Some(name) => self.described(name).ok_or(0x0500_u16)?,
+                    };
                     self.printers.push(Printer {
                         id: id.clone(),
-                        model: text("printer-info").unwrap_or_default(),
+                        model,
                         address,
                         color: true,
                         paper: vec!["iso_a4_210x297mm"],
@@ -378,6 +394,15 @@ impl World {
         }
         self.go_on();
         Ok(Vec::new())
+    }
+
+    /// What a printer with this description is called, if its driver is in the system.
+    fn described(&self, name: &str) -> Option<String> {
+        let mut models = drivers::models().iter();
+        let model = models.find(|model| model.description().as_deref() == Some(name))?;
+        let driver = model.driver()?.name();
+        let is_there = self.drivers.iter().any(|one| one == driver);
+        is_there.then(|| format!("{} {}, 2.0.0", model.maker, model.name))
     }
 
     fn about(&self, printer: &Printer) -> Group {
@@ -601,6 +626,7 @@ impl FakeCups {
                     Attribute::text(tag::TEXT, "device-info", device.name),
                     Attribute::text(tag::TEXT, "device-make-and-model", device.model),
                     Attribute::text(tag::URI, "device-uri", device.address),
+                    Attribute::text(tag::TEXT, "device-id", device.id),
                     Attribute::text(tag::TEXT, "device-location", device.place),
                 ],
             )

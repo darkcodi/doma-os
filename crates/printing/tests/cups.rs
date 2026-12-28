@@ -92,6 +92,7 @@ async fn printers_come_one_after_the_other_and_each_only_once() {
     let mut world = World::studio();
     world.devices.push(Device {
         address: "socket",
+        id: "",
         name: "AppSocket",
         model: "Unknown",
         place: "",
@@ -283,5 +284,26 @@ async fn an_order_says_everything_that_somebody_chose() {
         ["sides", "print-color-mode", "media"]
             .iter()
             .all(|name| wanted.get(name).is_none())
+    );
+}
+
+#[tokio::test]
+async fn a_printer_with_a_driver_is_added_only_if_the_driver_is_there() {
+    let (_folder, service, cups) = studio(World::studio());
+    let address = "usb://Samsung/ML-1640%20Series?serial=3";
+    let add = |description| cups.add_with_driver(address, "Samsung ML-1640", "Study", description);
+    assert_eq!(add("samsung/ml1640.ppd").await, Err(Trouble::Refused));
+    service.wish("drivers splix");
+    assert_eq!(add("samsung/nothing.ppd").await, Err(Trouble::Refused));
+    let id = add("samsung/ml1640.ppd").await.unwrap();
+    let look = cups.look().await.unwrap();
+    let new = look.printer(&id).unwrap();
+    assert_eq!(
+        (new.model.as_str(), new.place.as_str()),
+        ("Samsung ML-1640", "Study")
+    );
+    assert_eq!(
+        doma_printing::drivers::of_printer(new).unwrap().name(),
+        "splix"
     );
 }
