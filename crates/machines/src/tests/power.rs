@@ -100,16 +100,21 @@ pub fn test() {
     machine().succeed("findmnt /var/lib/upower");
     assert!(power()["warning"].is_null());
 
-    subtest("What sets the speed is there, has nothing to do in this machine, and sleeps");
+    subtest(
+        "What sets the speed is there, has nothing to do in this machine, and only wakes up when UPower says something",
+    );
     machine().wait_for_unit("power-profiles-daemon.service");
     assert_eq!(
         power()["speeds"],
         json!([]),
         "a virtual processor has only one"
     );
+    // UPower reads a battery every 30 seconds and tells everybody who listens, which is two or three times in a minute.
+    // Beyond that, nothing wakes it.
     let before = wakes("power-profiles-daemon.service");
     std::thread::sleep(Duration::from_secs(60));
-    assert_eq!(wakes("power-profiles-daemon.service"), before);
+    let woken = wakes("power-profiles-daemon.service") - before;
+    assert!(woken <= 4, "it woke up {woken} times in a minute");
 
     subtest("At 10% and at 5% it warns, and stops when it is plugged in");
     plug(false);
