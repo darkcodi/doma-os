@@ -106,7 +106,7 @@ pub fn test() {
     let kinds = machine().succeed("lsblk --noheadings --output FSTYPE /dev/vda");
     assert!(kinds.contains("crypto_LUKS"), "{kinds}");
     programs_are_there("amber");
-    let said = amber("hello");
+    let said = amber(format!("{APPS}/bin/hello"));
     assert!(said.contains("Hello, world!"), "{said}");
     machine().succeed("systemctl is-active cups.socket");
     assert_eq!(
