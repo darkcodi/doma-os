@@ -83,6 +83,7 @@ fn to_program() -> Vec<String> {
         r#"{"type":"lock","state":"picture"}"#,
         r#"{"type":"away","picture":true,"displays-off":false}"#,
         r#"{"type":"sleep"}"#,
+        r#"{"type":"lock-screen-stuck","pid":4711}"#,
         r#"{"type":"leave","how":"sign-out"}"#,
     ]
     .map(str::to_owned)
@@ -320,6 +321,10 @@ fn the_session_manager_speaks_the_same() {
                 ToProgram::Touchpad { on: here },
             ) => assert_eq!(there, here),
             (handover::FromCompositor::Sleep, ToProgram::Sleep) => {}
+            (
+                handover::FromCompositor::LockScreenStuck { pid: there },
+                ToProgram::LockScreenStuck { pid: here },
+            ) => assert_eq!(there, here),
             (handover::FromCompositor::Leave { how: there }, ToProgram::Leave { how: here }) => {
                 assert_eq!(there, here);
             }

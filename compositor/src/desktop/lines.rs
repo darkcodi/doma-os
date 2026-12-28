@@ -54,6 +54,8 @@ pub(super) struct Lines {
     /// When `Super` was tapped before anybody listened.
     tapped: Option<Instant>,
     frames: Vec<FrameWish>,
+    /// The lock screen has just answered, see `alive.rs`.
+    lock_screen_lives: bool,
     /// The shortcuts that lock the session, by their ID.
     locks: BTreeSet<String>,
     /// What those who watch windows know.
@@ -79,8 +81,13 @@ struct Asked {
 
 #[derive(Clone)]
 enum What {
-    Commands { by: ProgramId, request: u64 },
+    Commands {
+        by: ProgramId,
+        request: u64,
+    },
     Run(String),
+    /// Whether the lock screen still answers. What it says doesn't matter.
+    LockScreen,
 }
 
 /// Windows that should have another frame, whether they are open yet or not.
@@ -205,6 +212,7 @@ impl Lines {
                 action: "click".into(),
                 value: None,
             },
+            What::LockScreen => ToProgram::Counts { request },
         });
         self.asked.insert(
             (first, request),
@@ -217,12 +225,22 @@ impl Lines {
         true
     }
 
+    /// Asks the lock screen, which is this process, for a sign of life. Returns whether it can answer at all.
+    pub fn ask_lock_screen(&mut self, pid: u32) -> bool {
+        let is_it = |program: &Program| program.pid == pid && program.app == "lock";
+        let found = self.programs.iter().find(|(_, program)| is_it(program));
+        let found = found.map(|(id, _)| *id);
+        self.ask(Vec::from_iter(found), String::new(), What::LockScreen)
+    }
+
     /// Nobody could answer.
     fn give_up(&mut self, what: What) {
         match what {
             // An app that describes nothing has no commands, and that is an answer.
             What::Commands { by, request } => self.answer(by, request, Ok(Commands::default())),
             What::Run(command) => tracing::warn!("Nobody knows the command \"{command}\"."),
+            // It is gone, and that is noticed elsewhere.
+            What::LockScreen => {}
         }
     }
 
@@ -231,6 +249,10 @@ impl Lines {
         let Some(Asked { what, window, rest }) = self.asked.remove(&(by, done.request)) else {
             return Some(done);
         };
+        if matches!(what, What::LockScreen) {
+            self.lock_screen_lives = true;
+            return None;
+        }
         match (done.into_result(), what) {
             (Ok(list), What::Commands { by, request }) => self.answer(by, request, Ok(list)),
             (Ok(_), What::Run(_)) => {}
@@ -247,6 +269,7 @@ impl Lines {
             (Err(refusal), What::Run(command)) => {
                 tracing::warn!("The command \"{command}\" wasn't run: {refusal}");
             }
+            (_, What::LockScreen) => {}
         }
         None
     }
@@ -344,6 +367,9 @@ impl State {
             ToCompositor::Done(done) => {
                 if let Some(done) = lines.answered(id, done) {
                     crate::screen::done(self, id, done);
+                }
+                if std::mem::take(&mut self.desktop.lines.lock_screen_lives) {
+                    self.lock_screen_lives();
                 }
             }
             ToCompositor::Watch { what } => self.watch(id, what),

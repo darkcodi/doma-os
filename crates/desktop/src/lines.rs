@@ -307,6 +307,10 @@ pub enum ToProgram {
     },
     /// Nobody has touched the computer for as long as [`ToCompositor::Away`] says, so it may sleep. Only to the session manager.
     Sleep,
+    /// The lock screen with this process hangs, and nobody can get in. Only to the session manager, which starts another one.
+    LockScreenStuck {
+        pid: u32,
+    },
     /// The displays, and again when a trial begins and when it ends. Whoever shows the seconds counts them itself.
     Displays {
         #[serde(deserialize_with = "displays")]
@@ -357,6 +361,7 @@ impl ToProgram {
             | ToProgram::Lock { .. }
             | ToProgram::Away { .. }
             | ToProgram::Sleep
+            | ToProgram::LockScreenStuck { .. }
             | ToProgram::Displays { .. }
             | ToProgram::Leave { .. }
             | ToProgram::Unknown => None,

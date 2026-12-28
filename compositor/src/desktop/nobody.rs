@@ -95,6 +95,15 @@ fn is_touch(input: &Input) -> bool {
     }
 }
 
+/// Whether somebody does more than to move something.
+fn is_press(input: &Input) -> bool {
+    match input {
+        Input::Key { pressed, .. } | Input::Button { pressed, .. } => *pressed,
+        Input::FingerDown { .. } => true,
+        _ => false,
+    }
+}
+
 impl Nobody {
     pub(super) fn new(stands_still: bool) -> Nobody {
         Nobody {
@@ -337,6 +346,9 @@ impl State {
         let showed_picture = self.desktop.nobody.away.has_passed(Moment::Picture);
         let was_away = self.displays.are_off() || self.desktop.lock.state == LockState::Picture;
         self.somebody_is_there();
+        if is_press(input) {
+            self.ask_lock_screen();
+        }
         let is_space = matches!(input, Input::Key { key: SPACE, .. });
         // A pen that comes near does nothing yet, and what follows needs to know that it is there.
         let wakes = !matches!(input, Input::Pen(_)) && (was_away || showed_picture && is_space);

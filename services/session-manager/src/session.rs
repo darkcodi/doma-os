@@ -1721,6 +1721,9 @@ impl Session {
             }
             Ok(FromCompositor::Shortcut { id }) => self.shortcut(&id),
             Ok(FromCompositor::Sleep) => self.sleep_if_it_is_silent(),
+            Ok(FromCompositor::LockScreenStuck { pid }) => {
+                self.queue.push_back(Event::LockScreenStuck { pid });
+            }
             Ok(FromCompositor::Touchpad { on }) => {
                 self.tell_taskbar(format!("touchpad-{}", if on { "on" } else { "off" }))
             }

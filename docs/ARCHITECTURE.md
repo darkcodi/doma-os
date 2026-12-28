@@ -420,7 +420,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so |
-| The lock screen crashes | The session stays covered |
+| The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
 | The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
 
 ## Where the code goes

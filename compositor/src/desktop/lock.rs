@@ -53,7 +53,7 @@ pub(super) struct Lock {
     protocol: Option<SessionLockManagerState>,
     pub state: LockState,
     /// The one process that may lock and unlock. Before the session manager has said which, any part of the desktop may.
-    screen: Option<u32>,
+    pub screen: Option<u32>,
     /// It may lock, and hears so once nothing of the session is visible any more.
     asking: Option<Asking>,
     /// Others that asked. The session manager may be about to say that one of them is the lock screen: that comes on another
@@ -131,7 +131,10 @@ impl State {
             self.tell_lock_state();
             match state {
                 LockState::Covered | LockState::Abandoned => self.expect_lock_screen(),
-                LockState::Open => self.stop_waiting_for_lock_screen(true),
+                LockState::Open => {
+                    self.stop_waiting_for_lock_screen(true);
+                    self.needs_no_lock_screen();
+                }
                 LockState::Picture | LockState::Locked | LockState::Unknown => {}
             }
         }
@@ -206,6 +209,7 @@ impl State {
 
     /// From now on, only this process is the lock screen.
     pub(super) fn name_lock_screen(&mut self, pid: u32) {
+        self.lock_screen_lives();
         let lock = &mut self.desktop.lock;
         lock.screen = Some(pid);
         let mut others = false;
@@ -233,10 +237,20 @@ impl State {
                 self.let_lock(locker);
             }
         }
+        self.expect_the_lock_screen_to_lock();
+    }
+
+    /// One that only just runs, or whose connection is gone, has to ask for the lock.
+    fn expect_the_lock_screen_to_lock(&mut self) {
+        let lock = &self.desktop.lock;
+        if lock.holder.is_none() && lock.asking.is_none() {
+            self.expect_sign_of_life();
+        }
     }
 
     /// This one is the lock screen. The session is covered at once, and it hears so once that is on every display.
     fn let_lock(&mut self, locker: SessionLocker) {
+        self.lock_screen_lives();
         let before = self.desktop.lock.state;
         let timer = Timer::from_duration(PATIENCE);
         let late = self.loop_handle.insert_source(timer, |_, _, state| {
@@ -346,6 +360,9 @@ impl State {
         if self.desktop.lock.state != LockState::Picture {
             self.set_lock_state(LockState::Abandoned);
         }
+        // The session manager starts another one if it has ended. It may also just have stopped reading.
+        self.lock_screen_lives();
+        self.expect_the_lock_screen_to_lock();
     }
 }
 

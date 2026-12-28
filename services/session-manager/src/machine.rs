@@ -67,6 +67,10 @@ pub enum Event {
         instance: Instance,
         state: LockState,
     },
+    /// The compositor says that the lock screen with this process doesn't answer.
+    LockScreenStuck {
+        pid: u32,
+    },
     Ask {
         ticket: Ticket,
         request: Request,
@@ -808,6 +812,16 @@ impl Machine {
             }
             Event::Exited { instance, exit } => self.exited(instance, exit, now),
             Event::LockState { instance, state } => self.lock_state(instance, state, now),
+            Event::LockScreenStuck { pid } => {
+                let is_it = |slot: &Slot| {
+                    let run = slot.state.run();
+                    slot.part.role == Role::Lock && run.is_some_and(|run| run.pid == Some(pid))
+                };
+                if let Some(i) = self.slots.iter().position(is_it) {
+                    // It wouldn't hear anything else.
+                    self.kill(i, Some("It didn't answer.".into()), now);
+                }
+            }
             Event::Ask { ticket, request } => self.ask(ticket, request, now),
             Event::MayLeave {
                 ticket,

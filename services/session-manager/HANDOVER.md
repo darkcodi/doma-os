@@ -83,6 +83,7 @@ For a shortcut that does something to a window, the session manager opens a seco
 | --- | --- |
 | `{"type":"lock","state":"covered"}` | On `watch`, on every change, and as the answer to `lock`. States: `open`, `covered`, `locked`, `abandoned`, which is covered without a lock screen, and `picture`, which the first touch opens again without a password |
 | `{"type":"sleep"}` | Nobody has touched the computer for so long that it may sleep. The session manager asks logind |
+| `{"type":"lock-screen-stuck","pid":4711}` | The lock screen hasn't locked within 10 seconds of its start, or hasn't answered for as long after a key was pressed. The session manager ends it and starts another one. The compositor waits twice as long each time |
 | `{"type":"shortcut","id":"Super+B"}` | It was pressed. While the session is covered, only keys that are about the computer itself, such as the volume |
 | `{"type":"touchpad","on":true}` | The answer to `touchpad`: how it is now. There is none without a touchpad |
 | `{"type":"leave","how":"sign-out"}` | The session should end, for example because the outer window was closed. Same values as `Leave` on the bus |
@@ -107,6 +108,7 @@ The session manager remembers whether the session is locked, because it outlives
 | Nobody is there, and it is time for the picture | It says `picture` and covers. The lock screen is started and draws the picture. **The session isn't locked:** the first touch ends it, the compositor says `open`, and the lock screen is ended |
 | Nobody is there, and it is time for the password | The compositor says `covered`, or `locked` if the lock screen shows its picture already. From then on it is like any other lock |
 | The lock screen crashes | The compositor stays covered (`abandoned`). The session manager starts the lock screen again, as often as it takes |
+| The lock screen hangs | The same, once the compositor has noticed. What was typed for it is lost |
 | The compositor crashes | The next one starts with `--locked`, also if only the picture was there |
 
 A build without a lock screen is never locked by the session manager, because nothing could open it again.

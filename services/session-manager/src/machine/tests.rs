@@ -1022,6 +1022,28 @@ fn a_crash_behind_a_picture_never_opens_the_session() {
     assert!(world.alive[&world.instance("compositor")].locked);
 }
 
+/// The compositor has noticed. Nobody could get in, and it wouldn't hear anything else.
+#[test]
+fn a_lock_screen_that_hangs_is_replaced() {
+    let mut world = World::with(desktop("a"), &[("a", "lock", Does::Stubborn)]);
+    world.says(LockState::Covered);
+    let first = world.instance("lock");
+    let pid = |instance: Instance| 1000 + instance as u32;
+    world.send(Event::LockScreenStuck { pid: 1 });
+    world.send(Event::LockScreenStuck {
+        pid: pid(world.instance("taskbar")),
+    });
+    assert_eq!(world.instance("lock"), first, "that was somebody else");
+    world.send(Event::LockScreenStuck { pid: pid(first) });
+    assert_eq!(world.signals(Signal::Kill), 1);
+    world.pass(SECOND);
+    assert!(world.runs("lock") && world.instance("lock") != first);
+    assert!(world.machine.locked());
+    // The news about the one before came late.
+    world.send(Event::LockScreenStuck { pid: pid(first) });
+    assert!(world.runs("lock"));
+}
+
 #[test]
 fn a_lock_screen_that_ends_just_before_the_news_isnt_started_again() {
     let mut world = World::new(desktop("a"));

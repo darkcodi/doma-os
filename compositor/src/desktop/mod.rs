@@ -10,6 +10,7 @@
 //! | `layers.rs` | A place on the desktop for each part |
 //! | `lock.rs` | Who may cover the session, and who may open it again |
 //! | `nobody.rs` | The picture, the password, displays that go off, and sleep, when nobody is there |
+//! | `alive.rs` | A lock screen that hangs |
 //! | `lines.rs` | `desktop.sock`: windows, `Super`, shortcuts, menus, tokens |
 //! | `early.rs` | Letters that are typed before Search is there |
 //! | `displays.rs` | Layouts in the words of the profile. Trying one is in [`crate::backend`] |
@@ -20,6 +21,7 @@
 //! **Nothing here draws or decides what is visible.** Layers are in Smithay's map, where [`crate::scene`] finds them, and the
 //! lock screen's surfaces are the cover of [`crate::cover`].
 
+mod alive;
 mod displays;
 mod early;
 mod layers;
@@ -48,6 +50,7 @@ use crate::{
 pub struct Desktop {
     layers: layers::Layers,
     lock: lock::Lock,
+    alive: alive::Alive,
     nobody: nobody::Nobody,
     lines: lines::Lines,
     saved: saved::Saved,
@@ -71,6 +74,7 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
     state.desktop = Desktop {
         layers: layers::announce(&state.display_handle),
         lock: lock::announce(&state.display_handle, options.locked),
+        alive: alive::Alive::default(),
         nobody: nobody::Nobody::new(std::env::var_os("DOMA_SCREEN").is_some()),
         lines: lines::Lines::new(),
         saved: saved::Saved::default(),

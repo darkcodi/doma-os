@@ -1831,6 +1831,66 @@ mod lock {
         }
     }
 
+    /// Nobody else could let its owner in, so the session manager has to hear of it and start another one.
+    #[test]
+    fn a_lock_screen_that_hangs_is_noticed() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut desk = Desk::of(&session, "session");
+        desk.watch(&[Topic::Lock, Topic::Shortcuts]);
+        let pid = std::process::id();
+        let patience = |time| {
+            session.call(move |state| state.wait_for_lock_screen(Duration::from_millis(time)));
+        };
+        let stuck = ToProgram::LockScreenStuck { pid };
+        let until_stuck = |desk: &mut Desk| {
+            desk.until("somebody notices", |line| (*line == stuck).then_some(()));
+            desk.take();
+        };
+
+        // It runs, and never asks for the lock. While the session is open, nobody needs it.
+        patience(50);
+        desk.client.send(&ToCompositor::LockScreen { pid });
+        assert!(!desk.read(Instant::now() + MOMENT));
+        desk.client.ask(|request| ToCompositor::Lock { request });
+        desk.client.send(&ToCompositor::LockScreen { pid });
+        until_stuck(&mut desk);
+
+        // The next one locks and answers whenever somebody presses something.
+        patience(100);
+        desk.client.send(&ToCompositor::LockScreen { pid });
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        let mut screen = Desk::of(&session, "lock");
+        screen.sync();
+        for _ in 0..2 {
+            session.tap(keys::A);
+            let request = screen.until("it is asked", |line| match line {
+                ToProgram::Counts { request } => Some(*request),
+                _ => None,
+            });
+            screen.take();
+            screen.client.answer(request, Ok(()));
+            screen.sync();
+        }
+        desk.sync();
+        desk.take();
+        assert!(!desk.read(Instant::now() + MOMENT), "{:?}", desk.lines);
+
+        // And then it doesn't. It is asked once, however much is typed.
+        session.tap(keys::A);
+        session.tap(keys::B);
+        screen.sync();
+        let asked = |line: &&ToProgram| matches!(line, ToProgram::Counts { .. });
+        assert_eq!(screen.lines.iter().filter(asked).count(), 1);
+        until_stuck(&mut desk);
+        assert!(covered(&session));
+
+        // One whose connection is gone may still run, and then nobody would start another one.
+        patience(50);
+        drop(lock);
+        until_stuck(&mut desk);
+    }
+
     #[test]
     fn only_the_process_that_the_session_manager_names_may_lock_and_unlock() {
         let (session, _app, _bar) = busy(|_| {});

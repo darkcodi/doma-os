@@ -123,6 +123,10 @@ pub enum FromCompositor {
     },
     /// Nobody has touched the computer for so long that it may sleep.
     Sleep,
+    /// The lock screen with this process hangs, and nobody can get in.
+    LockScreenStuck {
+        pid: u32,
+    },
     /// How the touchpad is now.
     Touchpad {
         on: bool,
