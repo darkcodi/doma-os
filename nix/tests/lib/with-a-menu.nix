@@ -14,6 +14,5 @@
   );
   # Three starts of a minute and a half each prove nothing more than three short ones.
   systemd.services.doma-greeter-ready.serviceConfig.TimeoutStartSec =
-    lib.mkIf config.doma.setup.services.bluetooth
-      (lib.mkForce 15);
+    lib.mkIf config.doma.setup.services.bluetooth (lib.mkForce 15);
 }
