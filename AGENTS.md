@@ -72,7 +72,7 @@ cargo fmt -p doma-explorer
 
 | Folder | Package | What it does | Its tests |
 | --- | --- | --- | --- |
-| `crates/profile` | `doma-profile` | Reads, checks, merges and edits profiles. Files and rules only | Every rule of [Profiles](docs/PROFILES.md), without a desktop. `schema.rs` is the list of settings |
+| `crates/profile` | `doma-profile` | Reads, checks, merges and edits profiles. Files and rules only | Every rule of [Profiles](docs/PROFILES.md), without a desktop. `schema.rs` is the list of settings, and `needs-system.txt` that of the [apps in the system](docs/ARCHITECTURE.md#apps-that-need-a-part-of-the-system), which `nix/catalog/update.sh` writes |
 | `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and a profile into a share | Hostile sources and archives, with real Git repositories |
 | `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. `devices` is the whole list, with drivers and problems. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too. `cargo run -p doma-hardware --example devices` prints those of this computer |
 | `crates/archives` | `doma-archives` | Unpacks archives from strangers and packs ZIP files. Explorer runs it in a process of its own | Hostile archives of every kind, and every byte of small ones changed |
@@ -89,7 +89,7 @@ cargo fmt -p doma-explorer
 | `crates/look` | `doma-look` | Colors, sizes, fonts, icons and wallpapers as data | Draws every icon |
 | `crates/pointers` | `doma-pointers` | The pointers, pixel by pixel. The compositor shows them, and its program makes a theme of them for other apps | Reads the theme as an app does |
 | `crates/splash` | `doma-splash` | Draws the screen for the passphrase of the disk and the boot menu of an image, and the pictures and letters for `crates/boot-menu`, while Doma is built. In no system. `nix/splash` has the script that puts the pictures together | Draws all of them |
-| `crates/boot-menu` | `doma-boot-menu` | The [menu with the versions](docs/ARCHITECTURE.md#how-a-computer-starts) before the start. The firmware starts it, and it hands over to systemd-boot, whatever happens. `nix/boot-menu` compiles it for the firmware, and its `install.sh` puts it on the disk and takes it away. The names come from `services/activation-helper/src/names.rs` | What it decides and draws, without a firmware, and compared with `doma-splash`. `cargo test -p doma-fakes --test boot_menu` lets the power fail at every step of `install.sh`. `vm-boot-menu` starts it, with everything that can go wrong. **A change here needs that one:** a mistake is a laptop that doesn't start |
+| `crates/boot-menu` | `doma-boot-menu` | The [menu with the versions](docs/ARCHITECTURE.md#how-a-computer-starts) before the start. The firmware starts it, and it hands over to systemd-boot, whatever happens. `nix/boot-menu` compiles it for the firmware, and its `install.sh` puts it on the disk and takes it away. The commits and their names come from `services/activation-helper/src/names.rs` | What it decides and draws, without a firmware, and compared with `doma-splash`. `cargo test -p doma-fakes --test boot_menu` lets the power fail at every step of `install.sh`. `vm-boot-menu` starts it, with everything that can go wrong. **A change here needs that one:** a mistake is a laptop that doesn't start |
 | `crates/small-vm` | `doma-small-vm` | Runs the tests that need real drivers and services in a virtual machine with this computer's kernel, without Nix: `displays` for the compositor, `services` for `doma-platform`, `groups` for `doma-session-manager` and `doma-watcher`. `src/main.rs` says how | Those tests |
 | `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
 | `crates/switches` | `doma-switches` | The kernel's switches for radios, `/dev/rfkill`, and `fake::Kernel`, which stands in for them | None of its own. `doma-platform` and `doma-radio-keeper` test it |
@@ -98,14 +98,14 @@ cargo fmt -p doma-explorer
 | `crates/preview` | `doma-preview` | Boots somebody's desktop in a virtual machine | With a stand-in for QEMU |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt and greetd on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh` and `nix/boot-menu/install.sh`. `tests/only_rust.rs` refuses files and calls of other languages, and `tests/release_pages.rs` reads the pages of releases | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt, greetd and, as far as apps need it, Nix on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh` and `nix/boot-menu/install.sh`. `tests/only_rust.rs` refuses files and calls of other languages, and `tests/release_pages.rs` reads the pages of releases | On a bus of its own |
 | `crates/machines` | `doma-machines` | Tests of whole systems in virtual machines, and what they share. `crates/inside` (`doma-inside`) is the program that they have inside of the machines | The tests themselves, see [below](#the-system-in-virtual-machines) |
 
 ## Services
 
 | Folder | Package | What it does | Its tests |
 | --- | --- | --- | --- |
-| `services/profile-service` | `doma-profile-service` | The only program that writes a profile | The real program on a bus of its own |
+| `services/profile-service` | `doma-profile-service` | The only program that writes a profile. It also gets [the apps](docs/ARCHITECTURE.md#the-app-layer): `src/sets.rs` is what is on the disk, `src/apps.rs` the jobs. `src/notes.rs` says which system and which apps each version had. `src/start.rs` runs before anybody signs in, as `doma-profile-service arrive`. **A mistake there is a computer with the wrong apps or settings** | The real program on a bus of its own, with a stand-in for Nix in `tests/common/bin/nix`. `real_sets` takes the real one, and is ignored without it |
 | `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor | The real program with made-up parts |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
@@ -171,7 +171,7 @@ tests/run-screen.sh /tmp/doma-build                   # Until Ctrl+C. Prints its
 
 - `stage.sh` names the programs that nobody has written yet, and those that don't compile.
 - `run-screen.sh` starts with a fixture from `tests/fixtures`, and nothing is left when it ends. `--keep` leaves its files and log.
-- In there, `doma-fake` stands in for the activation helper, the folder helper and the prompt. It writes what it was asked to `~/.local/state/doma/fake-calls.jsonl`. A `fake.toml` beside that lets the next build fail or take longer, see `crates/fakes/src/wishes.rs`.
+- In there, `doma-fake` stands in for the activation helper, the folder helper and the prompt, and for Nix when an app comes or goes. It writes what it was asked to `~/.local/state/doma/fake-calls.jsonl`. A `fake.toml` beside that lets the next build or a certain app fail or take longer, see `crates/fakes/src/wishes.rs`. The folder `store` of the screen takes the place of `/nix/store`.
 
 With `doma screen` you also see what is on the screen and act on it, and `doma test` runs a case. [Testing](docs/TESTING.md#virtual-screens) describes both.
 
@@ -191,6 +191,9 @@ Test the package you changed, then the packages that use it: `cargo tree --works
 | A method in `crates/bus` | Add, never rename or remove: an older program may be running. The same for the lines in `crates/desktop` and `crates/screens/src/protocol.rs` |
 | A new program | It is in the package by itself. `services/session-manager/session.toml` says when it starts. For a name on the bus, add it to `onDemand` in `nix/package.nix` and to `tests/stage.sh` |
 | A new crate | Put it into one of the folders above and add it here |
+| nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |
+| How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, then `vm-switch`. A set that comes out otherwise has to be made anew on every computer |
+| What happens between the menu before the start and the sign-in | `cargo test -p doma-profile-service --test arrive --test notes`, the check `units`, then `vm-commits` |
 
 ## The system, in virtual machines
 
@@ -207,12 +210,14 @@ nix run .#vm                                          # A Doma computer to look 
 | --- | --- |
 | `nix/package.nix` | The programs and what is beside them |
 | `nix/own.nix` | The nixpkgs that the programs are made with: always the one in this repository's `flake.lock`, whatever a profile has |
-| `nix/modules` | What a profile becomes on NixOS |
+| `nix/app-set` | The maker of the [sets of apps](docs/ARCHITECTURE.md#the-app-layer). It goes into the store by itself, so nothing in it may need another file of Doma |
+| `nix/modules` | What a profile becomes on NixOS. `apps.nix` brings the maker into each system, and `arrival.nix` has the unit that goes to a chosen version before the greeter |
+| `nix/catalog` | The list of all apps for Software, and that of the apps that need a part of the system. `update.sh` makes both |
 | `nix/firefox` | How Firefox gets the look, made from `look.toml`: preferences for a policy, and style sheets. Nothing in it changes Firefox itself |
 | `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. **`--check` before every push of main** says whether that was done. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
 | `nix/programs.json` | The hashes of those programs, which every computer compares, and how large their downloads are. Only `nix/programs.sh` writes it, and it is committed before a push |
 | `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |
-| `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>`: its machines, and `test` with the name of what happens on them, a file in `crates/machines/src/tests` |
+| `nix/checks`, `nix/tests` | What `nix run .#check` runs. Each file in `nix/tests` is a VM test named `vm-<file>`: its machines, and `test` with the name of what happens on them, a file in `crates/machines/src/tests`. Apps have `app-set` and `units` in the first folder, and `vm-switch`, `vm-apps` and `vm-commits` in the second |
 
 ## Several agents in one folder
 
