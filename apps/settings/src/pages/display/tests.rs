@@ -104,6 +104,33 @@ fn a_screen_saver_that_nobody_sees_is_said() {
     }
 }
 
+/// Only the profile can turn the password off for one of the two. Nothing here may say then that it is needed for both.
+#[test]
+fn a_password_that_is_off_for_one_of_both_is_said() {
+    let never = "password = \"never\"";
+    for (name, more, words, line) in [
+        (
+            "plugged-in",
+            format!("[away]\n{never}"),
+            "Plugged in, a password is only needed after sleep.",
+            "Plugged in: Desktop, 5 min Screen saver, 15 min Display off, no password needed. \
+             On battery: Desktop, 5 min Screen saver, 10 min Display off, 10 min password needed, 20 min Asleep.",
+        ),
+        (
+            "on-battery",
+            format!("[away-on-battery]\n{never}\nsleep = \"never\""),
+            "On battery, a password is only needed after sleep.",
+            "Plugged in: Desktop, 5 min Screen saver, 10 min password needed, 15 min Display off. \
+             On battery: Desktop, 5 min Screen saver, 10 min Display off, no password needed.",
+        ),
+    ] {
+        let mut screen = saver(one(&more), true);
+        assert_eq!(screen.app.node(TROUBLE).name, words);
+        assert_eq!(screen.value(LINE), line);
+        pictures(&mut screen, &format!("display-half-a-password-{name}"));
+    }
+}
+
 #[test]
 fn times_are_typed_and_count_after_a_moment() {
     let mut screen = saver(one(""), true);
@@ -127,11 +154,11 @@ fn times_are_typed_and_count_after_a_moment() {
     assert_eq!(screen.value(WAIT), "13");
     screen.press("Escape");
     assert_eq!(screen.value(WAIT), "12");
-    // The password can't come before the picture.
+    // The password can't come before the picture, so an earlier one takes that along.
     screen.fill(AFTER, "3");
-    assert!(screen.value(LINE).contains("12 min password"));
+    assert!(screen.value(LINE).contains("3 min password"));
     screen.press("Tab");
-    assert_eq!(screen.value(AFTER), "12");
+    assert_eq!([AFTER, WAIT].map(|id| screen.value(id)), ["3", "3"]);
     // What is typed last is written before the window closes.
     screen.fill(WAIT, "6");
     screen.app.close(KEY);
@@ -333,6 +360,12 @@ fn with_several_computers_there_is_one_more_line() {
     assert!(screen.fake.file(own).contains("warmth"));
     screen.click("settings.same-as-others");
     assert!(!screen.fake.file(own).contains("warmth"));
+    // Without a battery there is one strip less, and room for the usual monitor.
+    const MONITOR: &str = "settings.screen-saver.monitor";
+    let small = saver(Fake::new(), true).app.node(MONITOR).bounds.height;
+    let mut screen = saver(Fake::new(), false);
+    assert!(screen.app.node(MONITOR).bounds.height > small + 20.0);
+    pictures(&mut screen, "display-several-no-battery");
 }
 
 /// Otherwise the window would jump, and the button to close it would move away.

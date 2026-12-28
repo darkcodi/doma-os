@@ -77,10 +77,11 @@ impl Times {
         seen
     }
 
-    /// From when on nobody gets in without the password. A computer that sleeps asks for it, too, unless it is turned off.
-    pub fn locks(&self) -> Option<u32> {
-        let password = self.password?;
-        Some(self.sleep.map_or(password, |sleep| sleep.min(password)))
+    /// From when on nobody gets in without the password. `after_sleep`: a computer that has slept asks for it, too. Only one that
+    /// never needs a password doesn't, whether it is plugged in or not.
+    pub fn locks(&self, after_sleep: bool) -> Option<u32> {
+        let sleep = self.sleep.filter(|_| after_sleep);
+        [self.password, sleep].into_iter().flatten().min()
     }
 
     /// The screen saver is chosen, and nobody ever sees it here.
@@ -122,7 +123,8 @@ mod tests {
                 at => format!("{at} {seen:?}"),
             })
             .collect();
-        let locks = times.locks().map_or("never".into(), |at| at.to_string());
+        let locks = times.locks(times.password.is_some());
+        let locks = locks.map_or("never".into(), |at| at.to_string());
         format!("{}; {locks}", seen.join(", "))
     }
 

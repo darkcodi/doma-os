@@ -54,9 +54,10 @@ pub fn view(
     let sizes = &cx.look().size.settings;
     let scope = parts::scope("screen-saver", &page.scope, desk);
     // Closer together than on other pages, because there is much on this one.
-    let (size, gap) = match scope {
-        Some(_) => (sizes.saver_low, 8.0),
-        None => (sizes.saver, 10.0),
+    let gap = if scope.is_some() { 8.0 } else { 10.0 };
+    let size = match page.times(desk).len() {
+        2 if scope.is_some() => sizes.saver_low,
+        _ => sizes.saver,
     };
     let glass = match page.glass(desk) {
         Glass::Desktop => desktop(size),
@@ -129,10 +130,9 @@ fn saver(page: &Saver, desk: &Desk) -> View {
     ])
     .gap(6.0)
     .align(Align::Center);
-    let minutes = |id: &str, name: &str, value: u32, least: u32, on: bool| {
-        let least = f64::from(least);
+    let minutes = |id: &str, name: &str, value: u32, on: bool| {
         row([
-            number_field(id, f64::from(value), least..=DAY)
+            number_field(id, f64::from(value), 1.0..=DAY)
                 .tells_leave()
                 .name(name)
                 .width(NUMBER)
@@ -147,19 +147,12 @@ fn saver(page: &Saver, desk: &Desk) -> View {
     let after = password.unwrap_or_else(|| page.password_again(desk));
     let times = row([
         faint("Wait", some),
-        minutes(WAIT, "Wait", page.wait(desk), 1, some).profile_key("away.picture"),
+        minutes(WAIT, "Wait", page.wait(desk), some).profile_key("away.picture"),
         spacer(),
         check_box(PASSWORD, "Password after", on)
             .profile_key("away.password")
             .enabled(ready),
-        minutes(
-            AFTER,
-            "Password after",
-            after,
-            page.least_password(desk),
-            on,
-        )
-        .profile_key("away.password"),
+        minutes(AFTER, "Password after", after, on).profile_key("away.password"),
     ])
     .gap(6.0)
     .align(Align::Center);
@@ -168,7 +161,9 @@ fn saver(page: &Saver, desk: &Desk) -> View {
 
 /// What isn't as it was meant, and the way to what is set elsewhere.
 fn below(page: &Saver, desk: &Desk) -> View {
-    let trouble = page.missing(desk).or_else(|| line::too_late(page, desk));
+    let trouble = page.missing(desk);
+    let trouble = trouble.or_else(|| line::too_late(page, desk));
+    let trouble = trouble.or_else(|| line::only_after_sleep(page, desk));
     let said = match trouble {
         Some(trouble) => row([
             icon("warning", 16.0),
@@ -210,7 +205,7 @@ pub fn event(page: &mut Saver, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     if let Some(field) = field(&event.id) {
         match &event.what {
             What::Change(Value::Number(minutes)) => page.type_number(field, *minutes as u32, cx),
-            What::Submit | What::Leave => page.commit(desk, cx),
+            What::Submit | What::Leave => page.finish(desk, cx),
             What::Cancel => page.undo(field),
             _ => {}
         }

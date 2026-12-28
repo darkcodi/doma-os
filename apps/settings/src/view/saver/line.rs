@@ -12,7 +12,7 @@ use doma_toolkit::{
 const LINE: &str = "settings.screen-saver.line";
 
 /// The words before the strips, a strip, and the space between two.
-const WORDS: f32 = 60.0;
+const WORDS: f32 = 64.0;
 const STRIP: f32 = 19.0;
 const GAP: f32 = 3.0;
 /// The key with its words above the strips, and the minutes below them.
@@ -24,6 +24,8 @@ const SHORTER: f32 = 0.8;
 const MANY: usize = 6;
 
 const NEEDED: &str = "Password needed from here on";
+const NEEDED_ON_BATTERY: &str = "On battery, password needed";
+const NEEDED_PLUGGED_IN: &str = "Plugged in, password needed";
 const NOT_NEEDED: &str = "No password is needed, not even after sleep";
 
 fn words(seen: Seen) -> [&'static str; 2] {
@@ -69,13 +71,14 @@ struct Strip {
 
 pub fn view(page: &Saver, desk: &Desk) -> View {
     let times = page.times(desk);
+    let after_sleep = times.iter().any(|times| times.password.is_some());
     let strips: Vec<Strip> = names(&times)
         .iter()
         .zip(&times)
         .map(|(name, times)| Strip {
             name,
             seen: times.seen(),
-            locks: times.locks(),
+            locks: times.locks(after_sleep),
         })
         .collect();
     let of = |strip: &Strip| {
@@ -127,6 +130,19 @@ pub fn too_late(page: &Saver, desk: &Desk) -> Option<String> {
         [true] | [true, true] => Some("The screen saver comes too late.".into()),
         [true, false] => Some(format!("Plugged in, {late}")),
         [false, true] => Some(format!("On battery, {late}")),
+        _ => None,
+    }
+}
+
+/// Says that the password is turned off for one of the two. Only the profile can say that, and here one tick counts for both.
+pub fn only_after_sleep(page: &Saver, desk: &Desk) -> Option<String> {
+    let needed: Vec<bool> = (page.times(desk).iter())
+        .map(|times| times.password.is_some())
+        .collect();
+    let after = "a password is only needed after sleep.";
+    match needed.as_slice() {
+        [false, true] => Some(format!("Plugged in, {after}")),
+        [true, false] => Some(format!("On battery, {after}")),
         _ => None,
     }
 }
@@ -184,11 +200,10 @@ impl Control for Line {
         let ink = cx.color(Paint::Ink);
         let mark = cx.color(Paint::Version);
         let top = rect.y + cx.px(ABOVE);
-        // The key stands above the first strip that asks for a password.
+        // The key stands above the first strip that asks for a password. Its line never crosses one that asks for none.
         let key = self.strips.iter().find_map(|strip| strip.locks);
-        let mut above = Some(key)
-            .flatten()
-            .map(|at| (x_of(at), rect.y + cx.px(8.0)));
+        let first = self.strips[0].locks;
+        let mut above = first.map(|at| (x_of(at), rect.y + cx.px(8.0)));
         let mut y = top;
         for strip in &self.strips {
             let place = Rect::new(left, y, rect.right() - left, cx.px(STRIP));
@@ -202,8 +217,8 @@ impl Control for Line {
                 && x == own
             {
                 cx.fill(Rect::from_edges(x, from, x + line, place.y), mark);
-                above = Some((x, place.bottom()));
             }
+            above = locks.map(|x| (x, place.bottom()));
             y = place.bottom() + cx.px(GAP);
         }
         let bottom = y - cx.px(GAP);
@@ -301,7 +316,15 @@ impl Line {
     fn key(&self, x: Option<i32>, left: i32, cx: &mut DrawCx) {
         let rect = cx.rect();
         let ink = cx.color(Paint::Ink);
-        let words = if x.is_some() { NEEDED } else { NOT_NEEDED };
+        let needed: Vec<bool> = (self.strips.iter())
+            .map(|strip| strip.locks.is_some())
+            .collect();
+        let words = match needed.as_slice() {
+            [true, false] => NEEDED_PLUGGED_IN,
+            [false, true] => NEEDED_ON_BATTERY,
+            _ if x.is_some() => NEEDED,
+            _ => NOT_NEEDED,
+        };
         let words = cx.lay_out_as(&TextSpec::new(words, Type::Control));
         let wide = words.size().width;
         let sign = cx.px(16.0);

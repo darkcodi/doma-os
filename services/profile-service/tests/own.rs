@@ -503,7 +503,7 @@ async fn no_other_program_turns_off_the_lock_without_a_question() {
         computers: Computers::All,
     };
     for (key, says) in [
-        ("away.password", "Password needed never"),
+        ("away.password", "Password needed never while plugged in"),
         (
             "away-on-battery.password",
             "Password needed never on battery",

@@ -1274,6 +1274,18 @@ mod differences_in_plain_words {
         }
         let renamed = toml("schema = 1\nname = \"Studio\"\nbuild = \"1.0\"");
         assert_eq!(texts(&setup(), &renamed), ["Name of the profile: Studio"]);
+        // Whoever is asked for this has to know whether it is all.
+        let never = "password = \"never\"";
+        let half = with(&format!("[away]\n{never}"));
+        assert_eq!(
+            texts(&setup(), &half),
+            ["Password needed never while plugged in"]
+        );
+        let whole = with(&format!("[away]\n{never}\n[away-on-battery]\n{never}"));
+        assert_eq!(
+            texts(&setup(), &whole),
+            ["Password needed never", "Password needed never on battery"]
+        );
         let released = toml("schema = 1\nname = \"Animation studio\"\nbuild = \"1.1\"");
         assert_eq!(texts(&setup(), &released), ["Doma 1.1"]);
         assert!(!only(&setup(), &released).sensitive);
@@ -1506,7 +1518,7 @@ mod sensitive_settings {
                 "Proxy: http://203.0.113.1:3128",
                 "Trusts the certificate: assets/ca.pem",
                 "Account name: eve",
-                "Password needed after 1440 minutes",
+                "Password needed after 1440 minutes while plugged in",
             ]
         );
         assert_eq!(

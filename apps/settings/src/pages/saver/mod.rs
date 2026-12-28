@@ -73,17 +73,22 @@ pub enum Field {
 struct Typed {
     wait: Option<u32>,
     password: Option<u32>,
+    /// The wait from before the first number for the password. Whoever types 15 slowly has typed 1 first, and that takes the wait
+    /// along only until the 5 is there.
+    before: Option<u32>,
 }
 
 impl Typed {
-    /// The password never comes before the picture: a longer wait moves it along.
+    /// The password never comes before the picture: a longer wait moves it along, and an earlier password the wait.
     fn over(self, times: &mut Times) {
         if let Some(wait) = self.wait {
             times.picture = Some(wait);
             times.password = times.password.map(|password| password.max(wait));
         }
-        if self.password.is_some() {
+        if let Some(password) = self.password {
             times.password = self.password;
+            let wait = |now: u32| now.max(self.before.unwrap_or(now)).min(password);
+            times.picture = times.picture.map(wait);
         }
     }
 }
@@ -156,6 +161,16 @@ impl Saver {
         [plugged_in].into_iter().chain(on_battery).collect()
     }
 
+    /// The sections that a change is for. What counts for all computers also counts for a laptop that runs from its battery, even if
+    /// this one has none.
+    fn meant(&self, desk: &Desk) -> &'static [&'static str] {
+        let for_others = desk.several() && self.scope.reach(desk) == Reach::All;
+        match self.battery != Some(false) || for_others {
+            true => &["away", "away-on-battery"],
+            false => &["away"],
+        }
+    }
+
     /// What happens when, with what is being typed: plugged in, and on battery if there is one.
     pub fn times(&self, desk: &Desk) -> Vec<Times> {
         let Some(setup) = desk.setup() else {
@@ -211,17 +226,10 @@ impl Saver {
     /// The number that stands in that field while it is off.
     pub fn password_again(&self, desk: &Desk) -> u32 {
         let before = self.password_before.unwrap_or(FIRST_PASSWORD);
-        before.max(self.least_password(desk))
-    }
-
-    /// The least that can be typed there.
-    pub fn least_password(&self, desk: &Desk) -> u32 {
-        let wait = match self.shows(desk) {
-            Scene::None => 1,
-            _ => self.wait(desk),
-        };
-        // The profile can say something else.
-        self.password(desk).map_or(wait, |now| now.min(wait))
+        match self.shows(desk) {
+            Scene::None => before,
+            _ => before.max(self.wait(desk)),
+        }
     }
 
     /// A number was typed. It shows on the line of time at once, and counts as soon as nobody types any more.
@@ -237,7 +245,7 @@ impl Saver {
     pub fn undo(&mut self, field: Field) {
         match field {
             Field::Wait => self.typed.wait = None,
-            Field::Password => self.typed.password = None,
+            Field::Password => (self.typed.password, self.typed.before) = (None, None),
         }
     }
 
@@ -248,10 +256,18 @@ impl Saver {
         }
     }
 
-    /// Writes what was typed.
-    pub fn commit(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+    /// Writes what was typed. The keyboard may still be in the field, and the number go on.
+    fn commit(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         let typed = std::mem::take(&mut self.typed);
+        let before = typed.before.unwrap_or_else(|| self.wait(desk));
+        self.typed.before = typed.password.map(|_| before);
         self.write(desk, cx, Vec::new(), |times| typed.over(times));
+    }
+
+    /// The same, and the number is complete.
+    pub fn finish(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.commit(desk, cx);
+        self.typed.before = None;
     }
 
     /// Changes the times, for plugged in and on battery together, and whatever goes along with them.
@@ -263,7 +279,11 @@ impl Saver {
         change: impl Fn(&mut Times),
     ) {
         let Some(setup) = desk.setup() else { return };
-        for (section, before) in self.stored(setup) {
+        for section in self.meant(desk) {
+            let before = match *section {
+                "away" => Times::plugged_in(&setup.away),
+                _ => Times::on_battery(&setup.away_on_battery),
+            };
             let mut after = before;
             change(&mut after);
             let values = [
@@ -290,7 +310,7 @@ impl Saver {
 
     /// Turns the password on or off.
     pub fn need_password(&mut self, on: bool, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.commit(desk, cx);
+        self.finish(desk, cx);
         let now = self.password(desk);
         if on == now.is_some() {
             return;
@@ -575,10 +595,21 @@ impl Saver {
             Reach::All => {
                 let setup = desk.setup().map(serde_json::to_value);
                 let setup = setup.and_then(Result::ok).unwrap_or_default();
+                let now = |section: &str, name: &str| setup.get(section)?.get(name).cloned();
+                // Without a battery, this computer has nothing of its own for one, and the others need it.
+                let is_missing = |name: &&str| {
+                    self.battery == Some(false) && desk.is_own(&format!("away.{name}"))
+                };
+                let on_battery = ["picture", "password"].into_iter().filter(is_missing);
+                let on_battery = on_battery.filter_map(|name| {
+                    Some(all(&format!("away-on-battery.{name}"), now("away", name)?))
+                });
+                let on_battery: Vec<Change> = on_battery.collect();
                 self.scope.for_all(desk, cx, |key| {
                     let (section, name) = key.split_once('.')?;
-                    Some(all(key, setup.get(section)?.get(name)?.clone()))
+                    Some(all(key, now(section, name)?))
                 });
+                cx.apply(on_battery);
             }
         }
     }
@@ -625,7 +656,7 @@ impl Page for Saver {
     }
 
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
-        self.commit(desk, cx);
+        self.finish(desk, cx);
         self.commit_path(desk, cx);
     }
 

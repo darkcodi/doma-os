@@ -77,7 +77,7 @@ impl Room {
         for minutes in minutes {
             self.act(|page, _, cx| page.type_number(field, *minutes, cx));
         }
-        self.act(|page, desk, cx| page.commit(desk, cx));
+        self.act(|page, desk, cx| page.finish(desk, cx));
     }
 
     /// The minutes in the profile: picture and password plugged in, and the same on battery.
@@ -120,6 +120,24 @@ fn a_time_counts_for_plugged_in_and_on_battery() {
     assert_eq!(room.applied(), 2);
 }
 
+/// The PC says it for all, and the laptop is one of them.
+#[test]
+fn for_all_computers_it_counts_on_battery_too() {
+    let mut room = room_with(Fake::new(), FakePower::new());
+    room.act(|page, desk, cx| page.need_password(false, desk, cx));
+    room.type_and_leave(Field::Wait, &[3]);
+    assert_eq!(room.minutes(), [Some(3), None, Some(3), None]);
+    // Only here, there is nothing to say about a battery. For all of them again, there is.
+    let mut room = room_with(Fake::new(), FakePower::new());
+    room.act(|page, desk, cx| page.choose_reach(Reach::Here, desk, cx));
+    room.type_and_leave(Field::Password, &[30]);
+    assert_eq!(room.minutes(), [5, 30, 5, 10].map(SOME));
+    room.act(|page, desk, cx| page.choose_reach(Reach::All, desk, cx));
+    assert_eq!(room.minutes(), [5, 30, 5, 30].map(SOME));
+    let own = room.bench.fake.file("hosts/desktop/doma.toml");
+    assert!(!own.contains("password"), "{own}");
+}
+
 #[test]
 fn a_computer_without_a_battery_only_has_the_first() {
     let mut room = room("", FakePower::new());
@@ -146,10 +164,25 @@ fn a_longer_wait_moves_the_password_along() {
     let mut room = room("", FakePower::laptop());
     room.type_and_leave(Field::Wait, &[20]);
     assert_eq!(room.minutes(), [20, 20, 20, 20].map(SOME));
-    assert_eq!(room.ask(|page, desk| page.least_password(desk)), 20);
     // A shorter one leaves it.
     room.type_and_leave(Field::Wait, &[3]);
     assert_eq!(room.minutes(), [3, 20, 3, 20].map(SOME));
+}
+
+#[test]
+fn an_earlier_password_moves_the_wait_along() {
+    let mut room = room("", FakePower::laptop());
+    room.type_and_leave(Field::Password, &[3]);
+    assert_eq!(room.minutes(), [3, 3, 3, 3].map(SOME));
+    room.type_and_leave(Field::Password, &[12]);
+    assert_eq!(room.minutes(), [3, 12, 3, 12].map(SOME));
+    // Whoever types 15 slowly doesn't mean 1.
+    room.type_and_leave(Field::Wait, &[5]);
+    room.act(|page, _, cx| page.type_number(Field::Password, 1, cx));
+    room.act(|page, desk, cx| page.commit(desk, cx));
+    assert_eq!(room.minutes(), [1, 1, 1, 1].map(SOME));
+    room.type_and_leave(Field::Password, &[15]);
+    assert_eq!(room.minutes(), [5, 15, 5, 15].map(SOME));
 }
 
 #[test]
@@ -162,12 +195,12 @@ fn only_the_number_that_was_meant_counts() {
     assert_eq!(room.applied(), 0);
     let shown = room.ask(|page, desk| page.times(desk)[0].picture);
     assert_eq!(shown, Some(5), "it shows on the line at once");
-    room.act(|page, desk, cx| page.commit(desk, cx));
+    room.act(|page, desk, cx| page.finish(desk, cx));
     assert_eq!(room.minutes(), [5, 10, 5, 10].map(SOME));
     // Esc takes it back.
     room.act(|page, _, cx| page.type_number(Field::Wait, 9, cx));
     room.act(|page, _, _| page.undo(Field::Wait));
-    room.act(|page, desk, cx| page.commit(desk, cx));
+    room.act(|page, desk, cx| page.finish(desk, cx));
     assert_eq!(room.applied(), 0);
 }
 
@@ -202,7 +235,6 @@ fn nothing_shows_and_then_something_again() {
         "for the next time"
     );
     // Without a picture, the password can come earlier. With one again, it is never later than it was.
-    assert_eq!(room.ask(|page, desk| page.least_password(desk)), 1);
     room.type_and_leave(Field::Password, &[2]);
     room.act(|page, desk, cx| page.choose(Scene::Village, desk, cx));
     assert_eq!(room.minutes(), [2, 2, 2, 2].map(SOME));

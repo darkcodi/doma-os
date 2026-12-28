@@ -652,42 +652,41 @@ fn looks(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         _ if what == PASSWORD => rank::LOCK,
         _ => rank::LOOK,
     };
-    let mut away = |key: &str, what: &'static str, before: Minutes, now: Minutes| {
+    let mut away = |key: &str, what: &str, (before, now): (Minutes, Minutes), when: &str| {
         if before != now {
-            out.push(Said::new(key, rank(what, before, now), what).then(" ", after(now)));
-        }
-    };
-    away("away.picture", PICTURE, before.picture, now.picture);
-    away("away.password", PASSWORD, before.password, now.password);
-    away(
-        "away.displays-off",
-        DISPLAYS_OFF,
-        before.displays_off,
-        now.displays_off,
-    );
-    away("away.sleep", SLEEP, before.sleep, now.sleep);
-    let (before, now) = (&old.away_on_battery, &new.away_on_battery);
-    let mut on_battery = |key: &str, what: &'static str, before: Minutes, now: Minutes| {
-        if before != now {
-            let value = format!("{} on battery", after(now));
+            let value = format!("{}{when}", after(now));
             out.push(Said::new(key, rank(what, before, now), what).then(" ", value));
         }
     };
-    on_battery(
-        "away-on-battery.picture",
-        PICTURE,
-        before.picture,
-        now.picture,
-    );
-    on_battery(
-        "away-on-battery.password",
-        PASSWORD,
-        before.password,
-        now.password,
-    );
-    let (was, is) = (before.displays_off, now.displays_off);
-    on_battery("away-on-battery.displays-off", DISPLAYS_OFF, was, is);
-    on_battery("away-on-battery.sleep", SLEEP, before.sleep, now.sleep);
+    away("away.picture", PICTURE, (before.picture, now.picture), "");
+    // Whoever is asked for this has to know that it isn't all.
+    let when = match now.password == new.away_on_battery.password {
+        true => "",
+        false => " while plugged in",
+    };
+    let password = (before.password, now.password);
+    away("away.password", PASSWORD, password, when);
+    let displays_off = (before.displays_off, now.displays_off);
+    away("away.displays-off", DISPLAYS_OFF, displays_off, "");
+    away("away.sleep", SLEEP, (before.sleep, now.sleep), "");
+    let (before, now) = (&old.away_on_battery, &new.away_on_battery);
+    for (name, what, times) in [
+        ("picture", PICTURE, (before.picture, now.picture)),
+        ("password", PASSWORD, (before.password, now.password)),
+        (
+            "displays-off",
+            DISPLAYS_OFF,
+            (before.displays_off, now.displays_off),
+        ),
+        ("sleep", SLEEP, (before.sleep, now.sleep)),
+    ] {
+        away(
+            &format!("away-on-battery.{name}"),
+            what,
+            times,
+            " on battery",
+        );
+    }
     screen_saver(old, new, out);
     power(old, new, out);
 }
