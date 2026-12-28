@@ -76,7 +76,7 @@ impl Session {
 
     /// `how` changes something before the first start.
     async fn with(how: impl FnOnce(&Computer)) -> Session {
-        let mut computer = Computer::empty().await;
+        let computer = Computer::empty().await;
         computer.write(".config/doma/doma.toml", PROFILE);
         how(&computer);
         if !computer.home(".config/doma/.git").exists() {
