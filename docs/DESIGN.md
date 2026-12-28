@@ -88,6 +88,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Super+D` | Show the desktop, and bring the windows back |
 | `Super` | Open the Start menu |
 | `Super+E` | Open Explorer |
+| `Super+T` | Open a new window of Terminal |
 | `Super+Pause` | Open System Properties |
 | `Ctrl+Alt+Del` | Open [the box that helps](#ctrlaltdel) when nothing else does. Works also while an app has every other key |
 | `Ctrl+Shift+Esc` | Open [Task Manager](#task-manager). Works also while an app has every other key |

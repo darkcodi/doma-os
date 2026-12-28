@@ -1160,6 +1160,8 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
         .await;
     let list = list.data["line"]["list"].as_array().unwrap();
     assert_eq!(list[1], json!({"id": "Super+T", "keys": "Super+T"}));
+    let same = list.iter().filter(|line| line["keys"] == "Super+T");
+    assert_eq!(same.count(), 1, "the one that opens Terminal gives way");
     // Below them the ones that Doma has from the start.
     assert_eq!(list[2]["keys"], "Super+Q");
     let on_the_keyboard = list

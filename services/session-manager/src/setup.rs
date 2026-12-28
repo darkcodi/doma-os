@@ -84,6 +84,7 @@ const BUILT_IN: &[(&str, &str)] = &[
 /// The apps of Doma that open with a key, if the owner has nothing else on it.
 const OPENS: &[(&str, &str)] = &[
     ("Super+E", "explorer"),
+    ("Super+T", "terminal"),
     // The properties of this computer.
     ("Super+Pause", "about"),
     // The compositor lets it through to nobody else, see its `seat/keyboard.rs`: it has to work when an app is stuck.
