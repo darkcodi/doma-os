@@ -82,6 +82,11 @@ pub fn test() {
             )
             .patience(SOON),
     );
+    // The passwords of apps have followed, too. Otherwise it would say so.
+    shows(
+        "settings",
+        id("settings.users.ended.more").is("name", "It is stored for the next start, too."),
+    );
     photo("03-done");
     // Nothing else may have to happen after these words.
     machine().crash();

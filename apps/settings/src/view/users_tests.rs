@@ -19,6 +19,8 @@ pub struct Account {
     /// The system takes no other one, and says why.
     pub refuses: Option<&'static str>,
     pub full: bool,
+    /// The passwords of apps still open only with the old one.
+    pub behind: bool,
     /// The disk waits until the test says so.
     gate: Option<Receiver<()>>,
 }
@@ -30,6 +32,7 @@ impl Default for Account {
             stored: "amber".into(),
             refuses: None,
             full: false,
+            behind: false,
             gate: None,
         }
     }
@@ -85,6 +88,10 @@ impl Ways for Shared {
                 Ok(())
             }
         })
+    }
+
+    fn followed(&mut self) -> bool {
+        self.with(|account| !account.behind)
     }
 }
 

@@ -269,7 +269,7 @@ mod tests {
 
         password.edit(Field::Old, Edit::Insert(Secret::new("amber")));
         password.begin();
-        assert_eq!(password.end(Outcome::Done { complained: false }), None);
+        assert_eq!(password.end(Outcome::Done { behind: false }), None);
         assert!(
             Field::ALL
                 .iter()

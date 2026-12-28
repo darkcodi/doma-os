@@ -323,8 +323,8 @@ fn says(wrong: Wrong, look: &Look) -> View {
 fn ended(outcome: &Outcome, account: &str) -> View {
     let both = "Remember both passwords.";
     let (sign, what, more) = match outcome {
-        Outcome::Done { complained } => {
-            let more = match complained {
+        Outcome::Done { behind } => {
+            let more = match behind {
                 false => "It is stored for the next start, too.",
                 true => {
                     "It is stored for the next start, too. An app may still ask for the old one, to open the passwords that it has saved."

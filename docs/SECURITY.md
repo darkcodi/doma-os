@@ -123,7 +123,7 @@ Doma's own apps still wait for your click before they change the system. If anot
 
 1. **The old one is checked first,** by the same small program that the lock screen uses. If it is wrong, nothing has changed.
 2. **The new one is typed twice.** An empty one isn't possible.
-3. **`passwd` swaps the two in one step.** PAM writes the new list of accounts beside the old one and puts it in its place, so one of the two always counts. In the same step, the place where apps keep their passwords gets the new one.
+3. **`passwd` swaps the two in one step.** PAM writes the new list of accounts beside the old one and puts it in its place, so one of the two always counts. In the same step, the place where apps keep their passwords gets the new one. `passwd` says nothing if that fails, so Doma looks at the end whether its files have been written anew, and says so if they haven't.
 4. **Doma tries the new one.** What `passwd` says isn't believed alone. If the new one doesn't sign you in, the old one is put back.
 5. **Doma waits until the disk has it.** The clean root forgets passwords, so a service stores the hash in persistent storage, where only root can read it. If the power fails before that, the old one works after the restart, and apps may then want the new one for what they have saved. So the dialog says to remember both until it is done.
 

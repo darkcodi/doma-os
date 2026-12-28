@@ -9,6 +9,7 @@
 //! | [`scene`] | The picture that covers all of it while nobody is there |
 //! | [`checker`] | Runs `doma-check-password`, the only program here that talks to PAM |
 //! | [`change`] | Changes the password, for Control Panel, in steps that always leave one that works |
+//! | [`saved`] | Whether the passwords that apps have saved follow to a new one |
 //! | [`talk`] | The lines between that program and this one |
 //! | [`known`] | What Doma keeps for the time before anybody has signed in: who can sign in |
 //! | [`sleep`] | Hears from logind when the computer goes to sleep and wakes up |
@@ -33,6 +34,7 @@ pub mod lock;
 pub mod person;
 pub mod photos;
 pub mod power;
+pub mod saved;
 pub mod scene;
 pub mod secret;
 pub mod sleep;

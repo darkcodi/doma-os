@@ -4,6 +4,7 @@
 
 use doma_lock::change::{Outcome, Programs, Step, change};
 use doma_lock::checker::Program;
+use doma_lock::saved::Saved;
 use doma_lock::secret::Secret;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,7 @@ impl Computer {
             check: fake("check"),
             swap: fake(mode),
             store: fake("store"),
+            saved: Saved::default(),
             patience: Duration::from_secs(20),
         };
         Computer { folder, programs }
@@ -64,14 +66,14 @@ fn passwd_gets_an_answer_to_each_of_its_questions() {
     let new = "zwölf \"blaue\" \\ $Boote' ";
     assert_eq!(
         computer.change("amber", new),
-        Outcome::Done { complained: false }
+        Outcome::Done { behind: false }
     );
     assert_eq!(computer.file("password").as_deref(), Some(new));
     assert_eq!(computer.file("password.stored").as_deref(), Some(new));
     // And from there on, the new one is the old one.
     assert_eq!(computer.change("amber", "x"), Outcome::WrongOld);
     let next = computer.change(new, "correct horse");
-    assert_eq!(next, Outcome::Done { complained: false });
+    assert_eq!(next, Outcome::Done { behind: false });
 }
 
 #[test]
@@ -108,7 +110,7 @@ fn a_passwd_that_never_answers_ends() {
 fn a_passwd_that_lies_is_found_out() {
     let mut computer = Computer::new("half");
     let done = computer.change("amber", "correct horse");
-    assert_eq!(done, Outcome::Done { complained: true });
+    assert_eq!(done, Outcome::Done { behind: true });
     assert_eq!(
         computer.file("password.stored").as_deref(),
         Some("correct horse")

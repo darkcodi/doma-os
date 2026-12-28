@@ -42,7 +42,7 @@ fn is_stored() -> bool {
 #[test]
 #[ignore = "changes a real password, so it needs the small machine"]
 fn a_password_changes_and_lasts() {
-    let done = Outcome::Done { complained: false };
+    let done = Outcome::Done { behind: false };
     assert_eq!(becomes("ember", "zwölf blaue Boote"), Outcome::WrongOld);
     assert_eq!(becomes("amber", "zwölf blaue Boote"), done);
     assert!(is_stored());

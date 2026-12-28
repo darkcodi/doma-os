@@ -15,6 +15,7 @@
 
 use crate::card::{PATIENCE, readable};
 use crate::checker::{Check, PROGRAM, Program};
+use crate::saved::Saved;
 use crate::secret::Secret;
 use crate::talk::Say;
 use std::io::{Read, Write};
@@ -31,6 +32,9 @@ pub const FAKE_STORE: &str = "fake-keep-password";
 /// The service that stores a password for the next start.
 const SERVICE: &str = "doma-keep-password.service";
 
+/// How long the passwords that apps have saved may take to follow. Most of the time, they have before anybody looks.
+const FOLLOWING: Duration = Duration::from_secs(5);
+
 /// Where the change is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -44,9 +48,8 @@ pub enum Step {
 /// How it ended. Each of them says which password counts now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The new one, and also after a restart. `complained`: `passwd` wasn't content, although the new one signs in. So the
-    /// passwords that apps have saved may still be behind the old one.
-    Done { complained: bool },
+    /// The new one, and also after a restart. `behind`: the passwords that apps have saved may still open only with the old one.
+    Done { behind: bool },
     /// The old one. What was typed as the old one is another.
     WrongOld,
     /// The old one, because it couldn't be checked, and why.
@@ -78,6 +81,8 @@ pub trait Ways {
     fn swap(&mut self, old: &Secret, new: &Secret) -> Result<(), String>;
     /// Returns once the disk has the password that counts now.
     fn store(&mut self) -> Result<(), String>;
+    /// Whether the passwords that apps have saved open with the new one now. `passwd` doesn't say if they don't.
+    fn followed(&mut self) -> bool;
 }
 
 /// See the [module](self). It waits for other programs, so it needs a thread of its own.
@@ -128,7 +133,9 @@ pub fn change(
 fn finish(ways: &mut (impl Ways + ?Sized), complained: bool, tell: &impl Fn(Step)) -> Outcome {
     tell(Step::Storing);
     match ways.store() {
-        Ok(()) => Outcome::Done { complained },
+        Ok(()) => Outcome::Done {
+            behind: complained || !ways.followed(),
+        },
         Err(why) => {
             tracing::warn!("The new password isn't stored for the next start: {why}");
             Outcome::NotStored(why)
@@ -145,6 +152,8 @@ pub struct Programs {
     pub swap: Program,
     /// Ends with 0 once the disk has the password.
     pub store: Program,
+    /// What apps have saved, see [`crate::saved`].
+    pub saved: Saved,
     pub patience: Duration,
 }
 
@@ -168,6 +177,7 @@ impl Programs {
                 check: fake(crate::checker::FAKE),
                 swap: fake(FAKE_SWAP),
                 store: fake(FAKE_STORE),
+                saved: Saved::default(),
                 patience,
             });
         }
@@ -187,6 +197,7 @@ impl Programs {
                     .map(String::from)
                     .into(),
             },
+            saved: Saved::here(),
             patience,
         })
     }
@@ -225,6 +236,7 @@ impl Ways for Programs {
     }
 
     fn swap(&mut self, old: &Secret, new: &Secret) -> Result<(), String> {
+        self.saved.remember();
         swap(&self.swap, self.patience, old, new)
     }
 
@@ -251,6 +263,10 @@ impl Ways for Programs {
             _ => Err(last_words(&String::from_utf8_lossy(&words))
                 .unwrap_or_else(|| "The computer didn't say why.".into())),
         }
+    }
+
+    fn followed(&mut self) -> bool {
+        self.saved.have_followed(FOLLOWING)
     }
 }
 
@@ -417,6 +433,8 @@ mod tests {
         /// For each swap, what goes wrong. After the last one, nothing does.
         swaps: Vec<Goes>,
         full: bool,
+        /// What apps have saved doesn't follow, and nobody says so.
+        behind: bool,
     }
 
     #[derive(Clone, Copy, PartialEq)]
@@ -469,6 +487,10 @@ mod tests {
             self.stored.clone_from(&self.counts);
             Ok(())
         }
+
+        fn followed(&mut self) -> bool {
+            !self.behind
+        }
     }
 
     fn computer() -> Computer {
@@ -490,7 +512,7 @@ mod tests {
     fn all_five_steps() {
         let mut one = computer();
         let (outcome, steps) = run(&mut one, "old");
-        assert_eq!(outcome, Outcome::Done { complained: false });
+        assert_eq!(outcome, Outcome::Done { behind: false });
         let order = [Step::Checking, Step::Swapping, Step::Trying, Step::Storing];
         assert_eq!(steps, order);
         assert_eq!((&*one.counts, &*one.stored), ("new", "new"));
@@ -525,8 +547,15 @@ mod tests {
         let mut one = computer();
         one.swaps = vec![Goes::Complains];
         let (outcome, _) = run(&mut one, "old");
-        assert_eq!(outcome, Outcome::Done { complained: true });
+        assert_eq!(outcome, Outcome::Done { behind: true });
         assert_eq!((&*one.counts, &*one.stored), ("new", "new"));
+    }
+
+    #[test]
+    fn passwords_of_apps_that_stay_behind_are_told() {
+        let mut one = computer();
+        one.behind = true;
+        assert_eq!(run(&mut one, "old").0, Outcome::Done { behind: true });
     }
 
     #[test]
@@ -557,7 +586,7 @@ mod tests {
         let mut one = computer();
         (one.no_answer, one.swaps) = (vec![2], vec![Goes::Well, Goes::Refused]);
         let (outcome, _) = run(&mut one, "old");
-        assert_eq!(outcome, Outcome::Done { complained: true });
+        assert_eq!(outcome, Outcome::Done { behind: true });
         assert_eq!((&*one.counts, &*one.stored), ("new", "new"));
 
         let mut one = computer();
