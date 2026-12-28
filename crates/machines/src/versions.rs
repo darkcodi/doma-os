@@ -169,6 +169,7 @@ pub fn open_app(name: &str) {
         "updates",
         "about",
         "events",
+        "printers",
         "changes",
         "share",
         "calculator",

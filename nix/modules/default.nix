@@ -32,6 +32,7 @@
     ./nix.nix
     ./options.nix
     ./power.nix
+    ./printing.nix
     ./radios.nix
     ./secrets.nix
     ./session.nix

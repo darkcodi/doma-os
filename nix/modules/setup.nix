@@ -87,13 +87,8 @@ in
   programs.steam.enable = lib.elem "steam" setup.software.apps;
 
   # Services.
+  # The rest is in `./printing.nix`.
   services.printing.enable = service "printing";
-  # Finds printers in the network.
-  services.avahi = lib.mkIf (service "printing") {
-    enable = true;
-    nssmdns4 = true;
-    openFirewall = true;
-  };
   hardware.bluetooth.enable = service "bluetooth";
   services.tailscale = {
     enable = service "tailscale";

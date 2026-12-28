@@ -32,6 +32,7 @@ mod pictures;
 mod power;
 mod power_button;
 mod power_cut;
+mod printing;
 mod radios;
 mod real_update;
 mod replace;
@@ -73,6 +74,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     power
     power_button
     power_cut
+    printing
     radios
     real_update
     replace

@@ -132,7 +132,14 @@ in
           directory = "/var/lib/bluetooth";
           mode = "0700";
         }
-        ++ lib.optional config.services.printing.enable "/var/lib/cups"
+        # The printers, and what still waits for them.
+        ++ lib.optionals config.services.printing.enable [
+          "/var/lib/cups"
+          {
+            directory = "/var/spool/cups";
+            mode = "0710";
+          }
+        ]
         ++ lib.optional config.services.tailscale.enable {
           directory = "/var/lib/tailscale";
           mode = "0700";

@@ -188,6 +188,48 @@ let
       expr = (configWith { setup.services.search-index = true; }).services.printing.enable;
       expected = false;
     };
+    # Printers on USB, without scanning and without anything that looks for printers all the time.
+    printing = {
+      expr = map (config: [
+        config.services.ipp-usb.enable
+        config.services.avahi.enable
+        config.services.printing.browsed.enable
+        config.services.colord.enable
+        config.hardware.sane.enable
+        config.services.printing.startWhenNeeded
+      ]) [
+        plain
+        full
+      ];
+      expected = [
+        [
+          false
+          false
+          false
+          false
+          false
+          true
+        ]
+        [
+          true
+          true
+          false
+          false
+          false
+          true
+        ]
+      ];
+    };
+    a-queue-is-kept-and-what-is-printed-is-not = {
+      expr = map (line: lib.hasInfix line full.services.printing.extraConf) [
+        "MaxJobTime 0"
+        "PreserveJobFiles No"
+      ];
+      expected = [
+        true
+        true
+      ];
+    };
     who-may-use-tailscale-and-connect-over-it = {
       expr =
         map (services: (configWith { setup = { inherit services; }; }).services.tailscale.extraSetFlags)
@@ -278,6 +320,7 @@ let
         "/var/lib/bluetooth"
         "/var/lib/cups"
         "/var/lib/tailscale"
+        "/var/spool/cups"
       ];
     };
 
