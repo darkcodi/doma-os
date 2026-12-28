@@ -708,13 +708,9 @@ impl Taskbar {
     }
 
     fn missed_menu(&self) -> Vec<Entry> {
-        if self.missed.is_empty() {
-            return vec![Entry::note("Nothing was missed.")];
-        }
         let mut entries: Vec<Entry> = self
             .missed
             .iter()
-            .take(MOST_MISSED)
             .map(|missed| {
                 let when = missed
                     .time
@@ -739,19 +735,10 @@ impl Taskbar {
                 };
                 let open = self.reading == Some(missed.id);
                 let line = super::plain(&missed.text, 300);
-                // There is something to read or to choose before it goes.
-                let opens_first = !missed.opens
-                    || !missed.buttons.is_empty()
-                    || super::plain(title, 200).chars().count() > FITS
-                    || line.chars().count() > FITS;
                 let mut entry = Entry::new(
                     format!("taskbar.missed.{}", missed.id),
                     super::plain(title, 200),
-                    if opens_first {
-                        Act::ReadMissed(missed.id)
-                    } else {
-                        Act::AnswerMissed(missed.id, String::new())
-                    },
+                    Act::ReadMissed(missed.id),
                 )
                 .icon(icon)
                 .kind(Kind::Message {
@@ -760,20 +747,22 @@ impl Taskbar {
                     new: missed.new,
                     open,
                 });
-                entry.children = message_buttons(missed);
+                entry.children = message_buttons(missed, open);
                 entry
             })
             .collect();
-        let more = self.missed.len().saturating_sub(MOST_MISSED);
-        if more > 0 {
-            entries.push(Entry::note(format!("and {more} more")));
-        }
-        entries.push(Entry::separator());
-        entries.push(Entry::new(
-            "taskbar.missed.clear",
-            "Clear all",
-            Act::ForgetMissed(self.missed.iter().map(|missed| missed.id).collect()),
-        ));
+        entries.push(
+            Entry::new("taskbar.missed.read", "Mark all as read", Act::MarkAllRead)
+                .enabled(self.missed.iter().any(|m| m.new)),
+        );
+        entries.push(
+            Entry::new(
+                "taskbar.missed.clear",
+                "Dismiss all",
+                Act::ForgetMissed(self.missed.iter().map(|missed| missed.id).collect()),
+            )
+            .enabled(!self.missed.is_empty()),
+        );
         entries
     }
 }
@@ -981,7 +970,7 @@ fn look_icon(app: &str) -> Icon {
 }
 
 /// What can be done with a notification in the list: what a click on it did, what its app offers, and closing it.
-fn message_buttons(missed: &Missed) -> Vec<Entry> {
+fn message_buttons(missed: &Missed, selected: bool) -> Vec<Entry> {
     let answers = |name: &str, text: &str, key: &str| {
         Entry::new(
             format!("taskbar.missed.{}.{name}", missed.id),
@@ -996,10 +985,14 @@ fn message_buttons(missed: &Missed) -> Vec<Entry> {
         .map(|button| answers(&format!("action.{}", button.key), &button.text, &button.key));
     let close = Entry::new(
         format!("taskbar.missed.{}.close", missed.id),
-        "Close",
+        "Dismiss",
         Act::ForgetMissed(vec![missed.id]),
     );
-    open.into_iter().chain(own).chain([close]).collect()
+    if selected {
+        open.into_iter().chain(own).chain([close]).collect()
+    } else {
+        vec![close]
+    }
 }
 
 /// A name as a part of an address, where some letters mean something.
@@ -1016,11 +1009,8 @@ pub(super) fn in_address(name: &str) -> String {
     address
 }
 
-/// So many letters of a notification show on one line of the list.
-const FITS: usize = 36;
 /// So that a menu still fits on a small screen. Control Panel has all of them.
 pub(super) const MOST_LINES: usize = 12;
-const MOST_MISSED: usize = 8;
 
 fn item_entries(key: &str, entries: &[ItemEntry]) -> Vec<Entry> {
     entries

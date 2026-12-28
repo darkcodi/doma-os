@@ -538,7 +538,7 @@ fn menus_of_things_that_are_gone_say_so() {
     }
     let signs: Vec<&str> = bar.signs().iter().map(|sign| sign.id).collect();
     // The cup is always there, and the page says that nothing is known.
-    assert_eq!(signs, ["taskbar.changes", "tray.awake"]);
+    assert_eq!(signs, ["taskbar.changes", "tray.awake", "taskbar.missed"]);
     assert_eq!(bar.changes(), Changes::Unavailable);
     assert_eq!(lines(&bar.menu(&Menu::Volume)), ["(Sound isn't running.)"]);
     assert_eq!(
@@ -1096,14 +1096,14 @@ fn missed(id: u32, title: &str, new: bool) -> Missed {
 }
 
 #[test]
-fn missed_notifications_are_counted_until_they_were_seen() {
+fn notification_center_only_marks_the_chosen_message() {
     let mut bar = bar();
-    assert_eq!(missed_sign(&bar), None);
+    assert_eq!(missed_sign(&bar), Some("Notification Center: 0".into()));
     bar.hear(News::Missed(vec![
         missed(4, "Mail from Ben", true),
         missed(2, "", false),
     ]));
-    assert_eq!(missed_sign(&bar), Some("1 missed: 1".into()));
+    assert_eq!(missed_sign(&bar), Some("1 unread: 1".into()));
     assert!(bar.opened(&Menu::Missed).is_empty());
     let entries = bar.menu(&Menu::Missed);
     assert_eq!(entries[0].text, "Mail from Ben");
@@ -1120,24 +1120,26 @@ fn missed_notifications_are_counted_until_they_were_seen() {
         entries[1].text, "Thunderbird",
         "one without a title has the app's name"
     );
-    assert_eq!(one(bar.closed(&Menu::Missed)).1, Order::SeenMissed);
-    assert_eq!(missed_sign(&bar), Some("2 notifications: 0".into()));
     assert!(bar.closed(&Menu::Missed).is_empty());
-
+    assert_eq!(missed_sign(&bar), Some("1 unread: 1".into()));
     assert_eq!(
         one(bar.choose(&Menu::Missed, "taskbar.missed.4")).1,
+        Order::MarkRead(vec![4])
+    );
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "taskbar.missed.4.open")).1,
         Order::AnswerMissed(4, String::new())
     );
-    assert_eq!(missed_sign(&bar), Some("1 notification: 0".into()));
+    assert_eq!(missed_sign(&bar), Some("2 notifications: 0".into()));
     assert_eq!(
         one(bar.choose(&Menu::Missed, "taskbar.missed.clear")).1,
-        Order::ForgetMissed(vec![2])
+        Order::ForgetMissed(vec![4, 2])
     );
-    assert_eq!(missed_sign(&bar), None);
+    assert_eq!(missed_sign(&bar), Some("Notification Center: 0".into()));
 }
 
 #[test]
-fn a_message_that_leads_nowhere_can_be_read_to_its_end() {
+fn notification_center_shows_the_full_text_without_an_action() {
     let mut bar = bar();
     let text = format!(
         "{}\nThe code for the shed is 4711.",
@@ -1149,20 +1151,17 @@ fn a_message_that_leads_nowhere_can_be_read_to_its_end() {
     let kind = |bar: &Taskbar| bar.menu(&Menu::Missed)[0].kind.clone();
     assert!(matches!(kind(&bar), Kind::Message { open: false, .. }));
 
-    assert!(
-        bar.choose(&Menu::Missed, "taskbar.missed.7").is_empty(),
-        "a click takes nothing away"
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "taskbar.missed.7")).1,
+        Order::MarkRead(vec![7])
     );
     assert!(matches!(kind(&bar), Kind::Message { open: true, text: all, .. } if all == text));
     let names = |bar: &Taskbar| -> Vec<String> {
         let children = &bar.menu(&Menu::Missed)[0].children;
         children.iter().map(|entry| entry.text.clone()).collect()
     };
-    assert_eq!(names(&bar), ["Close"]);
-    // Another click folds it, and so does closing the list.
-    bar.choose(&Menu::Missed, "taskbar.missed.7");
-    assert!(matches!(kind(&bar), Kind::Message { open: false, .. }));
-    bar.choose(&Menu::Missed, "taskbar.missed.7");
+    assert_eq!(names(&bar), ["Dismiss"]);
+    assert!(bar.choose(&Menu::Missed, "taskbar.missed.7").is_empty());
     bar.closed(&Menu::Missed);
     assert!(matches!(kind(&bar), Kind::Message { open: false, .. }));
 
@@ -1174,7 +1173,7 @@ fn a_message_that_leads_nowhere_can_be_read_to_its_end() {
 }
 
 #[test]
-fn whoever_was_too_slow_still_has_the_buttons() {
+fn notification_center_shows_live_actions_only_on_the_selection() {
     let mut bar = bar();
     let mut mail = missed(4, "Mail", true);
     mail.buttons = vec![MissedButton {
@@ -1182,18 +1181,21 @@ fn whoever_was_too_slow_still_has_the_buttons() {
         text: "Reply".into(),
     }];
     bar.hear(News::Missed(vec![mail]));
-    assert!(bar.choose(&Menu::Missed, "taskbar.missed.4").is_empty());
+    assert_eq!(
+        one(bar.choose(&Menu::Missed, "taskbar.missed.4")).1,
+        Order::MarkRead(vec![4])
+    );
     let names: Vec<String> = bar.menu(&Menu::Missed)[0]
         .children
         .iter()
         .map(|entry| entry.text.clone())
         .collect();
-    assert_eq!(names, ["Open", "Reply", "Close"]);
+    assert_eq!(names, ["Open", "Reply", "Dismiss"]);
     assert_eq!(
         one(bar.choose(&Menu::Missed, "taskbar.missed.4.action.reply")).1,
         Order::AnswerMissed(4, "reply".into())
     );
-    assert_eq!(missed_sign(&bar), None);
+    assert_eq!(missed_sign(&bar), Some("1 notification: 0".into()));
 }
 
 #[test]

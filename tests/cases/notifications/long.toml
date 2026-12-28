@@ -11,6 +11,7 @@ command = ["bash", "-c", "notify-send -t 1500 Attic \"$(printf 'The backup of Ho
 [[step]]
 do = "wait"
 target = { window = "taskbar", id = "taskbar.missed" }
+until = { name = "1 unread" }
 timeout-ms = 20000
 
 [[step]]
@@ -39,7 +40,7 @@ keys = "Delete"
 [[expect]]
 do = "wait"
 target = { window = "taskbar", id = "taskbar.missed" }
-until = { gone = true }
+until = { name = "Notification Center" }
 timeout-ms = 10000
 
 [[expect]]

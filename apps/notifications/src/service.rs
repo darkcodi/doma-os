@@ -39,6 +39,7 @@ pub enum Call {
     /// Answered with a list of `types::Missed` as JSON.
     Missed(oneshot::Sender<String>),
     Seen,
+    MarkRead(Vec<u32>),
     /// Answered with whether it was still there.
     Answer(u32, String, oneshot::Sender<bool>),
     Forget(Vec<u32>),
@@ -301,6 +302,10 @@ impl ForTaskbar {
 
     fn seen(&self) -> Result<(), Error> {
         self.calls.send(Call::Seen).map_err(|_| ending())
+    }
+
+    fn mark_read(&self, ids: Vec<u32>) -> Result<(), Error> {
+        self.calls.send(Call::MarkRead(ids)).map_err(|_| ending())
     }
 
     async fn answer(&self, id: u32, action: String) -> Result<(), Error> {

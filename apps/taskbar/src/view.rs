@@ -19,8 +19,6 @@ use std::sync::Arc;
 
 /// From a sign up to the edge of the bar, where its menu begins.
 const ABOVE: f32 = 4.0;
-/// So many lines of a missed notification show at once. Longer ones scroll.
-const MOST_LINES: usize = 14;
 /// A button with nothing but its icon. More windows than fit in this size are in a menu.
 const LEAST: f32 = 34.0;
 /// How wide the clock is: room for `30 Sep` and a little around it, so that nothing moves when the day is another one.
@@ -371,12 +369,63 @@ impl Shown<'_> {
 
     /// What opens above the clock, a sign with a slider or the missed notifications.
     pub fn popup(&self, entries: &[Entry], cx: &ViewCx) -> View {
+        if self.open == Some("taskbar.missed") {
+            return self.notifications(entries, cx);
+        }
         let sizes = &cx.look().size.menu;
         let lines = entries.iter().map(|entry| self.line(entry, cx));
         column(lines)
             .role(Kit::Menu)
             .surface(Part::Menu)
             .padding(sizes.padding)
+    }
+
+    fn notifications(&self, entries: &[Entry], cx: &ViewCx) -> View {
+        let [messages @ .., read, dismiss] = entries else {
+            return View::new();
+        };
+        let new = messages
+            .iter()
+            .filter(|m| matches!(m.kind, Sort::Message { new: true, .. }))
+            .count();
+        let count = match new {
+            0 if messages.is_empty() => String::new(),
+            0 => "All read".to_string(),
+            n => format!("{n} unread"),
+        };
+        let heading = row([
+            icon("notifications", cx.look().size.icon_small),
+            text("Notification Center").strong().grow(),
+            text(count),
+        ])
+        .gap(7.0)
+        .padding(5.0);
+        let action = |entry: &Entry| button(&entry.id, &entry.text).disabled(!entry.enabled);
+        let footer = row([action(read), spacer(), action(dismiss)]).padding(6.0);
+        let history = if messages.is_empty() {
+            text("No notifications.")
+                .id("taskbar.missed.empty")
+                .padding(6.0)
+        } else {
+            let mut rows = Vec::new();
+            for entry in messages {
+                if !rows.is_empty() {
+                    rows.push(separator());
+                }
+                rows.push(self.line(entry, cx));
+            }
+            // Leave room for the heading, the two buttons and the taskbar even on a small display.
+            let room = cx.display_size().1 - cx.look().size.taskbar.height - 90.0;
+            scroll("taskbar.missed.history", column(rows))
+                .height(Len::Auto)
+                .bar_when_needed()
+                .max_height(room.clamp(100.0, 420.0))
+        };
+        column([heading, separator(), history, separator(), footer])
+            .width(352.0)
+            .role(Kit::Menu)
+            .surface(Part::Menu)
+            .padding(4.0)
     }
 
     /// What a key has just done: the slider that it moves, or words for what is only on or off.
@@ -519,19 +568,21 @@ impl Shown<'_> {
                 new,
                 open,
             } => {
-                let view = self.message(entry, text, when, *new, *open, hot, cx);
+                let view = self.message(entry, text, when, *new, *open, cx);
                 let value = match (open, new) {
                     (true, _) => "open",
                     (_, true) => "new",
                     _ => "seen",
                 };
-                usable(view, Kit::MenuItem).expanded(*open).value(value)
+                usable(view, Kit::MenuItem)
+                    .expanded(*open)
+                    .value(value)
+                    .selected(*open || hot)
             }
         }
     }
 
     /// A missed notification: two lines, or all of it with its buttons.
-    #[allow(clippy::too_many_arguments)]
     fn message(
         &self,
         entry: &Entry,
@@ -539,39 +590,25 @@ impl Shown<'_> {
         when: &str,
         new: bool,
         open: bool,
-        hot: bool,
         cx: &ViewCx,
     ) -> View {
         let look = cx.look();
         let title = text(entry.text.as_str()).when(open, View::wrapped).grow();
         let buttons = entry.children.split_last();
-        let close = match buttons {
-            // Its room is always there, so that nothing moves under the pointer.
-            Some((close, _)) if hot || open => cross(&close.id, &close.text),
-            _ => View::new(),
-        };
+        let close = buttons.map_or_else(View::new, |(close, _)| cross(&close.id, &close.text));
         let mut lines = vec![
             row([
                 if new { title.strong() } else { title },
                 text(when).soft().rigid(),
                 close.size(16.0, 14.0).rigid(),
             ])
-            .gap(8.0),
+            .gap(6.0),
         ];
         if !words.is_empty() && !open {
-            lines.push(text(words).soft());
+            lines.push(text(words));
         }
         if !words.is_empty() && open {
-            let body = paragraph(words).margins(3.0, 0.0, 0.0, 0.0);
-            // A letter is about 6 pixels wide, and a little more or less changes nothing: what doesn't fit scrolls.
-            let count = |line: &str| line.chars().count().div_ceil(38).max(1);
-            let long = words.split('\n').map(count).sum::<usize>() > MOST_LINES;
-            lines.push(if long {
-                let height = look.text(Type::Body).line * MOST_LINES as f32;
-                scroll(format!("{}.text", entry.id), body).height(height)
-            } else {
-                body
-            });
+            lines.push(paragraph(words));
         }
         if let Some((_, buttons)) = buttons
             && open
@@ -579,25 +616,29 @@ impl Shown<'_> {
         {
             let buttons = buttons
                 .iter()
-                .map(|choice| button(choice.id.as_str(), choice.text.as_str()).compact());
+                .map(|choice| button(choice.id.as_str(), choice.text.as_str()));
             lines.push(
                 row(buttons)
                     .wrap()
                     .gap(look.size.button.between)
                     .line_gap(6.0)
                     .justify(Justify::End)
-                    .margins(6.0, 0.0, 2.0, 0.0),
+                    .margins(5.0, 0.0, 0.0, 0.0),
             );
         }
         let drawing = match &entry.icon {
             Some(icon) => self.icon(icon, look.size.icon_small),
             None => icon("app", look.size.icon_small),
         };
-        row([drawing, column(lines).grow()])
+        let item = row([drawing, column(lines).gap(3.0).grow()])
             .align(Align::Start)
-            .gap(8.0)
-            .paddings(4.0, 4.0, 5.0, 6.0)
-            .width(320.0)
+            .gap(7.0);
+        if open {
+            // The menu's selection color shows only around the row.
+            column([item.padding(4.0).surface(Part::Header)]).padding(2.0)
+        } else {
+            item.padding(6.0)
+        }
     }
 
     /// A question or a message in a window of its own.

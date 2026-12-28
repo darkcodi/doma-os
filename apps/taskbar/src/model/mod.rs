@@ -197,7 +197,7 @@ pub enum Order {
     /// Does what a click on a notification does, or one of its buttons. An empty key is the click.
     AnswerMissed(u32, String),
     ForgetMissed(Vec<u32>),
-    SeenMissed,
+    MarkRead(Vec<u32>),
     /// Takes back what an app sees, by the ID of [`Shared`].
     StopSharing(String),
     /// Tells the owner something, as a notification.
@@ -315,6 +315,7 @@ pub enum Act {
     Item(String, ItemUse),
     /// Unfolds a notification in the list, or folds it again.
     ReadMissed(u32),
+    MarkAllRead,
     AnswerMissed(u32, String),
     ForgetMissed(Vec<u32>),
     StopSharing(String),
@@ -546,7 +547,7 @@ impl Taskbar {
         signs.extend(system.layouts.sign());
         signs.push(self.awake_sign());
         signs.extend(tray::signs(&system));
-        signs.extend(self.missed_sign());
+        signs.push(self.missed_sign());
         signs
     }
 
@@ -641,21 +642,20 @@ impl Taskbar {
         Some(format!("until {}", clock::ahead(&until, &self.now)))
     }
 
-    /// `None` while there is nothing on the list. A notification that is on the screen is there as well, because its balloon
-    /// points here.
-    fn missed_sign(&self) -> Option<Sign> {
+    /// Notification Center is always beside the clock, where the balloons point.
+    fn missed_sign(&self) -> Sign {
         let new = self.missed.iter().filter(|missed| missed.new).count();
         let name = match (self.missed.len(), new) {
-            (0, _) => return None,
+            (0, _) => "Notification Center".to_owned(),
             (1, 0) => "1 notification".to_owned(),
             (all, 0) => format!("{all} notifications"),
-            (_, new) => format!("{new} missed"),
+            (_, new) => format!("{new} unread"),
         };
-        Some(Sign {
+        Sign {
             hint: name.clone(),
             opens: Opens::Panel,
             ..Sign::new("taskbar.missed", "notifications", &name, new.to_string())
-        })
+        }
     }
 
     /// Something that a balloon should say now, unless a notification is on the screen: there is one balloon at a time.
@@ -937,7 +937,12 @@ impl Taskbar {
             News::Microphone(on) => self.system.microphone = on,
             News::KeyboardLight(light) => self.system.keyboard_light = light,
             News::Items(items) => self.items = items,
-            News::Missed(missed) => self.missed = missed,
+            News::Missed(missed) => {
+                self.reading = self
+                    .reading
+                    .filter(|id| missed.iter().any(|m| m.id == *id && !m.new));
+                self.missed = missed;
+            }
             News::Sharing(shared) => self.shared = shared,
             News::Answer(ticket, result) => return self.answered(ticket, result),
         }
@@ -1144,7 +1149,7 @@ impl Taskbar {
             | Order::ReadApps
             | Order::Item(..)
             | Order::ForgetMissed(_)
-            | Order::SeenMissed
+            | Order::MarkRead(_)
             | Order::Warn { .. }
             | Order::TakeBack(_)
             | Order::Tell { .. } => return None,
@@ -1303,17 +1308,31 @@ impl Taskbar {
             Act::RemoveFolder(folder) => self.rearrange(programs::removed(&self.places, &folder)),
             Act::Item(key, what) => self.one(Order::Item(key, what)),
             Act::ReadMissed(id) => {
-                self.reading = (self.reading != Some(id)).then_some(id);
-                Vec::new()
+                self.reading = Some(id);
+                self.mark_read(Some(id))
             }
-            Act::AnswerMissed(id, key) => {
-                self.missed.retain(|missed| missed.id != id);
-                self.one(Order::AnswerMissed(id, key))
-            }
+            Act::MarkAllRead => self.mark_read(None),
+            Act::AnswerMissed(id, key) => self.one(Order::AnswerMissed(id, key)),
             Act::ForgetMissed(ids) => {
+                self.reading = self.reading.filter(|id| !ids.contains(id));
                 self.missed.retain(|missed| !ids.contains(&missed.id));
                 self.one(Order::ForgetMissed(ids))
             }
+        }
+    }
+
+    fn mark_read(&mut self, only: Option<u32>) -> Vec<Sent> {
+        let mut ids = Vec::new();
+        for missed in &mut self.missed {
+            if missed.new && only.is_none_or(|id| id == missed.id) {
+                missed.new = false;
+                ids.push(missed.id);
+            }
+        }
+        if ids.is_empty() {
+            Vec::new()
+        } else {
+            self.one(Order::MarkRead(ids))
         }
     }
 
@@ -1573,13 +1592,6 @@ impl Taskbar {
         }
         if *menu == Menu::Missed {
             self.reading = None;
-        }
-        // Only now, because the new ones stay marked for as long as the list is open.
-        if *menu == Menu::Missed && self.missed.iter().any(|missed| missed.new) {
-            for missed in &mut self.missed {
-                missed.new = false;
-            }
-            return self.one(Order::SeenMissed);
         }
         Vec::new()
     }

@@ -146,6 +146,7 @@ async fn hear(
             Vec::new()
         }
         Call::Seen => notices.seen(),
+        Call::MarkRead(ids) => notices.mark_read(&ids),
         Call::Answer(id, key, answer) => {
             let effects = notices.answer(id, &key);
             let _ = answer.send(effects.is_some());

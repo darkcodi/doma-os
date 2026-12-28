@@ -454,7 +454,7 @@ pub trait Confirm {
     fn ask(&self, ask: &str) -> zbus::Result<String>;
 }
 
-/// The notifications that nobody has answered. The taskbar lists them.
+/// Notification Center in the taskbar.
 #[zbus::proxy(
     interface = "os.doma.Notifications1",
     default_service = "org.freedesktop.Notifications",
@@ -463,9 +463,11 @@ pub trait Confirm {
 pub trait Notifications {
     /// Returns a list of [`types::Missed`], the newest first.
     fn missed(&self) -> zbus::Result<String>;
-    /// The owner has looked at the list, so nothing in it is new any more.
+    /// Marks the whole list as read. Older taskbars use this when closing the list.
     fn seen(&self) -> zbus::Result<()>;
-    /// Does what a click on it does, or with the ID of an action, that action. It leaves the list.
+    /// Marks just these notifications as read.
+    fn mark_read(&self, ids: &[u32]) -> zbus::Result<()>;
+    /// Opens the notification or invokes its named action. Keeps its text in the list.
     fn answer(&self, id: u32, action: &str) -> zbus::Result<()>;
     /// Takes these off the list.
     fn forget(&self, ids: &[u32]) -> zbus::Result<()>;

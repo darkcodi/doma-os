@@ -515,7 +515,7 @@ fn laptop() -> Desk {
 }
 
 #[test]
-fn a_laptop_shows_battery_icons_and_what_was_missed() {
+fn notification_center_selects_opens_and_reopens_after_dismissing_all() {
     let mut desk = laptop();
     desk.save("laptop");
     assert_eq!(
@@ -523,7 +523,7 @@ fn a_laptop_shows_battery_icons_and_what_was_missed() {
         Some("82%, 3:10 hours left")
     );
     let missed = desk.app.node("taskbar.missed");
-    assert_eq!(missed.name, "2 missed");
+    assert_eq!(missed.name, "2 unread");
     let middle = missed.bounds.x + missed.bounds.width / 2.0;
     assert_eq!(
         1440.0 - middle,
@@ -537,21 +537,101 @@ fn a_laptop_shows_battery_icons_and_what_was_missed() {
     desk.app.press("Down");
     desk.save("missed-marked");
     desk.app.press("Return");
-    assert_eq!(
-        desk.orders(),
-        [Order::AnswerMissed(4, String::new()), Order::SeenMissed]
-    );
+    assert_eq!(desk.orders(), [Order::MarkRead(vec![4])]);
+    desk.save("missed-selected");
+    desk.app.click("taskbar.missed.4.open");
+    assert_eq!(desk.orders(), [Order::AnswerMissed(4, String::new())]);
     assert_eq!(desk.app.windows().len(), 1, "the list closes");
-    assert_eq!(desk.app.node("taskbar.missed").name, "2 notifications");
+    assert_eq!(desk.app.node("taskbar.missed").name, "1 unread");
 
     desk.app.click("taskbar.missed");
+    assert_eq!(
+        desk.app.node("taskbar.missed.4").value.as_deref(),
+        Some("seen")
+    );
+    desk.app.click("taskbar.missed.read");
+    assert_eq!(desk.orders(), [Order::MarkRead(vec![5])]);
+    assert!(desk.app.node("taskbar.missed.read").disabled);
     desk.app.click("taskbar.missed.clear");
-    assert_eq!(desk.orders(), [Order::ForgetMissed(vec![5, 2])]);
-    assert!(!desk.app.has("taskbar.missed"));
+    assert_eq!(desk.orders(), [Order::ForgetMissed(vec![5, 4, 2])]);
+    desk.app.click("taskbar.missed");
+    assert!(desk.app.has("taskbar.missed.empty"));
+    assert!(desk.app.node("taskbar.missed.clear").disabled);
 }
 
 #[test]
-fn a_long_message_unfolds_in_the_list() {
+fn notification_center_closing_keeps_unread_and_read_entries() {
+    let mut desk = Desk::new();
+    desk.hear(News::Missed(vec![
+        mail(
+            5,
+            "Download finished",
+            "Harbor map.pdf is in Downloads.",
+            true,
+        ),
+        mail(
+            4,
+            "Updates available",
+            "New versions of 3 apps are available.",
+            true,
+        ),
+        mail(2, "Screenshot saved", "The picture is in Pictures.", false),
+    ]));
+    desk.app.click("taskbar.missed");
+    desk.app.press("Escape");
+    assert!(desk.orders().is_empty());
+    assert_eq!(desk.app.node("taskbar.missed").name, "2 unread");
+    desk.app.click("taskbar.missed");
+    desk.app.click("taskbar.missed.4");
+    assert!(desk.app.node("taskbar.missed.4").selected);
+    assert!(desk.app.has("taskbar.missed.4.open"));
+    assert!(!desk.app.has("taskbar.missed.5.open"));
+    desk.app.click("taskbar.missed.read");
+    desk.app.press("Escape");
+    assert_eq!(
+        desk.orders(),
+        [Order::MarkRead(vec![4]), Order::MarkRead(vec![5])]
+    );
+    assert_eq!(desk.app.node("taskbar.missed").name, "3 notifications");
+    desk.app.click("taskbar.missed");
+    assert!(!desk.app.has("taskbar.missed.4.open"));
+    for id in [5, 4, 2] {
+        assert_eq!(
+            desk.app
+                .node(&format!("taskbar.missed.{id}"))
+                .value
+                .as_deref(),
+            Some("seen")
+        );
+        assert!(desk.app.has(&format!("taskbar.missed.{id}.close")));
+    }
+}
+
+#[test]
+fn notification_center_dismisses_without_reading_and_scrolls_past_eight() {
+    let mut desk = Desk::new();
+    desk.hear(News::Missed(
+        (1..=30)
+            .rev()
+            .map(|id| mail(id, "Message", "Still here", true))
+            .collect(),
+    ));
+    desk.app.click("taskbar.missed");
+    assert!(!desk.app.has("taskbar.missed.30.open"));
+    desk.app.click("taskbar.missed.30.close");
+    assert_eq!(desk.orders(), [Order::ForgetMissed(vec![30])]);
+    assert!(desk.app.size_of("taskbar.missed.menu").1 < 550.0);
+    desk.app.scroll("taskbar.missed.history", 3000.0);
+    desk.app.click("taskbar.missed.1");
+    assert_eq!(desk.orders(), [Order::MarkRead(vec![1])]);
+    desk.save("missed-history");
+    desk.app.press("Escape");
+    assert!(desk.orders().is_empty());
+    assert_eq!(desk.app.node("taskbar.missed").name, "28 unread");
+}
+
+#[test]
+fn notification_center_unfolds_long_messages_and_keeps_live_actions() {
     let mut desk = laptop();
     let mut long = mail(7, "Backup", &"Copied Home to the attic. ".repeat(18), true);
     long.opens = false;
@@ -567,12 +647,13 @@ fn a_long_message_unfolds_in_the_list() {
     desk.app.click("taskbar.missed.7");
     desk.save("missed-long");
     assert!(height(&desk) > before + 60.0, "all of it shows");
-    assert_eq!(desk.orders(), [], "and nothing is gone");
+    assert_eq!(desk.orders(), [Order::MarkRead(vec![7])]);
 
     // With keys alone: the next one, its button, and the last one off the list.
     desk.app.press("Down");
     desk.app.press("Return");
     desk.save("missed-buttons");
+    assert_eq!(desk.orders(), [Order::MarkRead(vec![5])]);
     assert!(desk.app.has("taskbar.missed.5.open"));
     desk.app.press("Down");
     desk.app.press("Delete");
@@ -580,10 +661,7 @@ fn a_long_message_unfolds_in_the_list() {
     desk.app.press("Down");
     assert!(desk.app.node("taskbar.missed.7").selected, "it goes round");
     desk.app.click("taskbar.missed.5.action.reply");
-    assert_eq!(
-        desk.orders(),
-        [Order::AnswerMissed(5, "reply".into()), Order::SeenMissed]
-    );
+    assert_eq!(desk.orders(), [Order::AnswerMissed(5, "reply".into())]);
 }
 
 #[test]
@@ -1188,7 +1266,7 @@ fn the_light_of_the_keyboard_shows_whoever_changes_it() {
 }
 
 #[test]
-fn a_key_opens_what_was_missed_and_a_menu_that_is_open_hides_no_slider() {
+fn notification_center_key_works_when_empty_and_a_menu_hides_no_slider() {
     let mut desk = laptop();
     desk.hear(News::Brightness(Some(80)));
     desk.app.click("tray.wifi");
@@ -1198,7 +1276,7 @@ fn a_key_opens_what_was_missed_and_a_menu_that_is_open_hides_no_slider() {
     desk.hear(News::Missed(Vec::new()));
     desk.app.pass(Duration::from_millis(1600));
     desk.hear(News::Key(Key::Missed));
-    assert_eq!(desk.app.windows().len(), 1, "there is nothing to read");
+    assert!(desk.app.has("taskbar.missed.empty"));
 }
 
 #[test]

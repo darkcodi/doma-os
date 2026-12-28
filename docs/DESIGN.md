@@ -186,7 +186,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 | Sun or moon | A small panel with the brightness and the night light. It is a moon while the night light is on. The brighter the screen, the more and longer rays the sun has, and the fuller the moon is, in three steps |
 | Battery | A panel with what is left and for how long, each battery by itself, the three [power modes](#power-options) with a mark at the one in force, [**Stay awake**](#stay-awake) and **Power Options…**. The sign is green, yellow, and red from 10% on. A flash says that it charges, and a plug that it is plugged in and doesn't. Only on a computer with a battery |
 | Cup of coffee | A menu for [Stay awake](#stay-awake): for how long, and **Allow sleep**. It is there on every computer, grey while that is off, and says until when |
-| Bell | Notifications that you missed |
+| Bell | Notification Center, even when the list is empty |
 | Two letters, white on navy blue | A menu with the [keyboard layouts](#the-keyboard), and a choice counts at once. It is the first sign, and only there with more than one layout |
 | Signs of third-party apps | Whatever the app has there |
 
@@ -194,7 +194,13 @@ A right-click on the clock has **Adjust date and time**, which opens that page o
 
 **Pointing at the first sign** also says what is under way, such as *Getting Blender ready* or *Building Steam*.
 
-**Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. What you missed is behind the bell. That there are changes to commit is said once, and then the number in the tray is enough.
+**Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. That there are changes to commit is said once, and then the number in the tray is enough.
+
+**Notification Center.** The bell stays beside the clock. It shows the balloons still to come and the last 100 notifications, newest first. Scroll for older messages. Unread titles are bold. Opening or closing the list leaves them alone.
+
+Click a message to mark it as read. A navy border goes around it, and its full text and any buttons appear. **Open** keeps the message in the list. A button that needs an app to answer goes away when the app can no longer answer. An app can take a notification back or ask for it to last only as long as the balloon.
+
+The **×** in the top right of each message dismisses it in one click. **Mark all as read** keeps the messages. **Dismiss all** removes them.
 
 ## Search
 

@@ -362,8 +362,8 @@ pub async fn forget_missed(bus: &Connection, ids: &[u32]) -> Result<(), Refusal>
     notifications(bus).await?.forget(ids).await.map_err(why)
 }
 
-pub async fn seen_missed(bus: &Connection) -> Result<(), Refusal> {
-    notifications(bus).await?.seen().await.map_err(why)
+pub async fn mark_read(bus: &Connection, ids: &[u32]) -> Result<(), Refusal> {
+    notifications(bus).await?.mark_read(ids).await.map_err(why)
 }
 
 /// Tells the owner something that needs no answer.

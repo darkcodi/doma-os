@@ -289,7 +289,7 @@ impl Hands {
                 .await
                 .map(done),
             Order::ForgetMissed(ids) => services::forget_missed(self.bus()?, &ids).await.map(done),
-            Order::SeenMissed => services::seen_missed(self.bus()?).await.map(done),
+            Order::MarkRead(ids) => services::mark_read(self.bus()?, &ids).await.map(done),
             Order::StopSharing(id) => services::stop_sharing(self.bus()?, &id).await.map(done),
             Order::Tell { title, text } => {
                 services::notify(self.bus()?, &title, &text).await.map(done)

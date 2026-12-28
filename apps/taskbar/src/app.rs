@@ -235,7 +235,7 @@ impl Bar {
         if self.turning.is_some_and(|(_, before)| radios != before) {
             self.show_turned(cx);
         }
-        if key == Some(Pressed::Missed) && self.model.has_missed() {
+        if key == Some(Pressed::Missed) {
             self.toggle_popup("taskbar.missed", Which::Missed, cx);
         }
         if called && self.model.is_by_key() {
@@ -267,14 +267,6 @@ impl Bar {
             self.take_pictures();
         }
         self.read_pictures(cx);
-        // The list in it may have become empty.
-        if self
-            .popup
-            .as_ref()
-            .is_some_and(|popup| popup.menu == Which::Missed && !self.model.has_missed())
-        {
-            self.close_popup(cx);
-        }
     }
 
     /// Keeps the balloon up to date, and gets the next one ready if there is something new to say.
@@ -590,8 +582,11 @@ impl Bar {
         let entries = self.model.menu(&menu);
         let act = Entry::find(&entries, id).and_then(|entry| entry.act.as_ref());
         // Whoever reads one or takes it off the list goes on with the others.
-        let stays = matches!(act, Some(Act::ReadMissed(_) | Act::ForgetMissed(_)));
-        let before = self.lines();
+        let stays = matches!(
+            act,
+            Some(Act::ReadMissed(_) | Act::ForgetMissed(_) | Act::MarkAllRead)
+        );
+        let before = matches!(act, Some(Act::ForgetMissed(_))).then(|| self.lines());
         let sent = self.model.choose(&menu, id);
         self.send(sent, cx);
         if !stays || !self.model.has_missed() {
@@ -599,7 +594,14 @@ impl Bar {
             self.model.let_go();
             return;
         }
-        // The mark goes to the line after one that is gone.
+        if matches!(act, Some(Act::ReadMissed(_)))
+            && let Some(popup) = &self.popup
+        {
+            // Reveal the newly expanded row, including its buttons.
+            cx.focus(popup.key(), id);
+        }
+        // Only dismissal moves the mark. Reading the last unread entry also disables a button.
+        let Some(before) = before else { return };
         let lines = self.lines();
         if let Some(gone) = before.iter().position(|line| !lines.contains(line))
             && let Some(line) = lines.get(gone.min(lines.len().saturating_sub(1)))

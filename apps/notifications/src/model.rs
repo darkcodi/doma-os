@@ -134,7 +134,9 @@ struct Shown {
     /// When that is over, once it is on the screen.
     until: Option<Instant>,
     /// Somebody reads it, so nothing takes its place.
-    read: bool,
+    held_open: bool,
+    /// Independent of holding the balloon open. The list can mark it read while its time runs.
+    new: bool,
 }
 
 impl Shown {
@@ -148,7 +150,8 @@ impl Shown {
             notice,
             time,
             until: None,
-            read: false,
+            held_open: false,
+            new: true,
         }
     }
 }
@@ -220,7 +223,7 @@ impl Notices {
     /// has happened.
     pub fn go_on(&mut self, now: Instant) {
         let on_screen = self.on_screen();
-        if on_screen.is_some_and(|shown| shown.read || shown.until.is_some())
+        if on_screen.is_some_and(|shown| shown.held_open || shown.until.is_some())
             || (on_screen.is_some() && self.held.is_some())
         {
             return;
@@ -264,8 +267,13 @@ impl Notices {
         }
         if self.locked {
             self.shown.retain(|shown| shown.notice.id != id);
-            effects.extend(self.leaves(notice));
+            effects.extend(self.leaves(notice, true));
         } else if let Some(shown) = self.shown.iter_mut().find(|s| s.notice.id == id) {
+            // The desk already reports a change to the visible balloon. It can't see a
+            // replacement waiting behind it, or the same text becoming unread again.
+            if self.now != Some(id) || (!shown.new && shown.notice == notice) {
+                effects.push(Effect::Missed);
+            }
             // It stays where it is, and its time begins again.
             *shown = Shown::new(notice);
         } else {
@@ -278,7 +286,7 @@ impl Notices {
                     .or_else(|| self.shown.iter().position(waits))
                     .unwrap_or(0);
                 let old = self.shown.remove(at);
-                effects.extend(self.leaves(old.notice));
+                effects.extend(self.leaves(old.notice, old.new));
             }
             self.shown.push(Shown::new(notice));
         }
@@ -300,7 +308,7 @@ impl Notices {
     }
 
     /// One goes from the screen without an answer.
-    fn leaves(&mut self, mut notice: Notice) -> Vec<Effect> {
+    fn leaves(&mut self, mut notice: Notice, new: bool) -> Vec<Effect> {
         let mut effects = Vec::new();
         // An app that says how long is told when that is over. The others can still get an answer from the list.
         if notice.transient || notice.timeout > 0 {
@@ -310,13 +318,17 @@ impl Notices {
             }
             notice.let_go();
         }
-        self.missed.push(Kept { notice, new: true });
+        self.keep(notice, new, &mut effects);
+        effects.push(Effect::Missed);
+        effects
+    }
+
+    fn keep(&mut self, notice: Notice, new: bool, effects: &mut Vec<Effect>) {
+        self.missed.push(Kept { notice, new });
         if self.missed.len() > MOST_MISSED {
             let old = self.missed.remove(0);
             effects.extend(closed(&old.notice, Reason::Expired));
         }
-        effects.push(Effect::Missed);
-        effects
     }
 
     /// When something is due next. Until then nothing needs to wake up.
@@ -336,7 +348,7 @@ impl Notices {
         let gone: Vec<Shown> = self.shown.extract_if(.., over).collect();
         let effects = gone
             .into_iter()
-            .flat_map(|shown| self.leaves(shown.notice))
+            .flat_map(|shown| self.leaves(shown.notice, shown.new))
             .collect();
         self.go_on(now);
         effects
@@ -367,7 +379,7 @@ impl Notices {
         self.held = None;
         let all = std::mem::take(&mut self.shown);
         all.into_iter()
-            .flat_map(|shown| self.leaves(shown.notice))
+            .flat_map(|shown| self.leaves(shown.notice, shown.new))
             .collect()
     }
 
@@ -412,34 +424,36 @@ impl Notices {
     pub fn hold(&mut self, id: u32) {
         if let Some(shown) = self.shown.iter_mut().find(|s| s.notice.id == id) {
             shown.until = None;
-            shown.read = true;
+            shown.held_open = true;
         }
     }
 
     /// The owner chose a button, or clicked on the notification itself: then `key` is empty.
     pub fn choose(&mut self, id: u32, key: &str) -> Vec<Effect> {
-        let Some(shown) = self.shown.iter().find(|s| s.notice.id == id) else {
+        let Some(shown) = self.shown.iter_mut().find(|s| s.notice.id == id) else {
             return Vec::new();
         };
-        let resident = shown.notice.resident;
-        let effects = answer(&shown.notice, key);
-        if !(resident && effects.iter().any(|e| matches!(e, Effect::Chosen { .. }))) {
-            self.take_shown(id);
-            return effects;
+        shown.new = false;
+        let mut effects = answer(&mut shown.notice, key);
+        if shown.notice.resident && effects.iter().any(|e| matches!(e, Effect::Chosen { .. })) {
+            effects.push(Effect::Missed);
+        } else if let Some(notice) = self.take_shown(id)
+            && !notice.transient
+        {
+            // The desk also tells the taskbar whenever a balloon leaves the screen.
+            self.keep(notice, false, &mut effects);
         }
         effects
-            .into_iter()
-            .filter(|effect| !matches!(effect, Effect::Closed { .. }))
-            .collect()
     }
 
-    /// The same from the list in the taskbar. A missed one leaves the list. `None` if it isn't there any more.
+    /// Opening a notification leaves it in place. Only its live actions may be gone afterwards.
     pub fn answer(&mut self, id: u32, key: &str) -> Option<Vec<Effect>> {
         if self.shown.iter().any(|shown| shown.notice.id == id) {
             return Some(self.choose(id, key));
         }
-        let notice = self.take_missed(id)?;
-        let mut effects = answer(&notice, key);
+        let kept = self.missed.iter_mut().find(|m| m.notice.id == id)?;
+        kept.new = false;
+        let mut effects = answer(&mut kept.notice, key);
         effects.push(Effect::Missed);
         Some(effects)
     }
@@ -464,10 +478,31 @@ impl Notices {
             .collect()
     }
 
-    /// The owner has looked at the list.
+    /// Older taskbars mark the whole list as read.
     pub fn seen(&mut self) -> Vec<Effect> {
-        let any = self.missed.iter().any(|kept| kept.new);
-        self.missed.iter_mut().for_each(|kept| kept.new = false);
+        let ids: Vec<_> = self
+            .missed
+            .iter()
+            .map(|m| m.notice.id)
+            .chain(self.shown.iter().map(|s| s.notice.id))
+            .collect();
+        self.mark_read(&ids)
+    }
+
+    /// A new arrival between the click and the call stays unread.
+    pub fn mark_read(&mut self, ids: &[u32]) -> Vec<Effect> {
+        let mut any = false;
+        for (id, new) in self
+            .missed
+            .iter_mut()
+            .map(|m| (m.notice.id, &mut m.new))
+            .chain(self.shown.iter_mut().map(|s| (s.notice.id, &mut s.new)))
+        {
+            if *new && ids.contains(&id) {
+                *new = false;
+                any = true;
+            }
+        }
         if any {
             vec![Effect::Missed]
         } else {
@@ -478,17 +513,19 @@ impl Notices {
     /// An app has left the bus. Its notifications stay, but nothing of it can answer any more.
     pub fn left(&mut self, sender: &str) -> Vec<Effect> {
         let shown = self.shown.iter_mut().map(|s| &mut s.notice);
-        shown
-            .filter(|notice| notice.sender == sender)
-            .for_each(Notice::let_go);
-        let mut effects = Vec::new();
-        for kept in &mut self.missed {
-            if kept.notice.sender == sender {
-                kept.notice.let_go();
-                effects = vec![Effect::Missed];
+        let missed = self.missed.iter_mut().map(|m| &mut m.notice);
+        let mut changed = false;
+        for notice in shown.chain(missed) {
+            if notice.sender == sender {
+                notice.let_go();
+                changed |= self.now != Some(notice.id);
             }
         }
-        effects
+        if changed {
+            vec![Effect::Missed]
+        } else {
+            Vec::new()
+        }
     }
 
     /// Everyone who may still get an answer.
@@ -531,7 +568,7 @@ impl Notices {
         let shown = self.shown.iter().rev();
         let missed = self.missed.iter().rev();
         shown
-            .map(|shown| one(&shown.notice, false, true))
+            .map(|shown| one(&shown.notice, shown.new, true))
             .chain(missed.map(|kept| one(&kept.notice, kept.new, false)))
             .collect()
     }
@@ -559,7 +596,7 @@ impl Notices {
         Saved {
             last: self.last,
             notices: (self.missed.iter().map(|m| one(&m.notice, false, m.new)))
-                .chain(self.shown.iter().map(|s| one(&s.notice, true, true)))
+                .chain(self.shown.iter().map(|s| one(&s.notice, true, s.new)))
                 .collect(),
         }
     }
@@ -596,7 +633,10 @@ impl Notices {
                 time: saved.time,
             };
             if saved.shown && notices.shown.len() < MOST_SHOWN {
-                notices.shown.push(Shown::new(notice));
+                notices.shown.push(Shown {
+                    new: saved.new,
+                    ..Shown::new(notice)
+                });
             } else if notices.missed.len() < MOST_MISSED {
                 notices.missed.push(Kept {
                     notice,
@@ -618,7 +658,7 @@ fn closed(notice: &Notice, reason: Reason) -> Option<Effect> {
 }
 
 /// What a choice leads to.
-fn answer(notice: &Notice, key: &str) -> Vec<Effect> {
+fn answer(notice: &mut Notice, key: &str) -> Vec<Effect> {
     let known = match key {
         "" | "default" => notice.default,
         key => notice.buttons.iter().any(|button| button.key == key),
@@ -643,10 +683,12 @@ fn answer(notice: &Notice, key: &str) -> Vec<Effect> {
         led.or_else(app)
             .map(|(app, files)| Effect::Open { app, files })
     };
-    first
-        .into_iter()
-        .chain(closed(notice, Reason::Dismissed))
-        .collect()
+    let mut effects: Vec<_> = first.into_iter().collect();
+    if !(notice.resident && matches!(effects.first(), Some(Effect::Chosen { .. }))) {
+        effects.extend(closed(notice, Reason::Dismissed));
+        notice.let_go();
+    }
+    effects
 }
 
 /// Also of the key of a button. One like that leads there by itself, without the program that sent it.
@@ -847,7 +889,7 @@ mod tests {
     }
 
     #[test]
-    fn one_goes_by_itself_and_is_missed() {
+    fn notification_center_keeps_the_text_after_an_answer_but_releases_the_app() {
         let mut desk = Desk::new();
         let id = desk.notify(with_actions("Mail from Ben"));
         assert_eq!(id, 1);
@@ -869,7 +911,42 @@ mod tests {
                 Effect::Missed
             ]
         );
+        let history = desk.notices.missed();
+        assert!(!history[0].new && !history[0].opens && history[0].buttons.is_empty());
+        assert_eq!(desk.notices.answer(id, ""), Some(vec![Effect::Missed]));
+        assert_eq!(desk.notices.forget(&[id]), [Effect::Missed]);
         assert_eq!(desk.notices.answer(id, ""), None);
+    }
+
+    #[test]
+    fn notification_center_read_state_survives_timeout_and_restart() {
+        let mut desk = Desk::new();
+        let first = desk.notify(Asked {
+            timeout: 50,
+            ..with_actions("First")
+        });
+        let next = desk.notify(with_actions("Second"));
+        assert_eq!(desk.notices.mark_read(&[first]), [Effect::Missed]);
+        assert!(desk.notices.mark_read(&[first]).is_empty());
+        desk.notices = Notices::restore(desk.notices.save(), desk.now, any);
+        assert_eq!(
+            desk.after(1),
+            [over(first, Reason::Expired), Effect::Missed]
+        );
+        let list = desk.notices.missed();
+        assert!(list[0].new && !list[1].new && !list[1].opens);
+        assert_eq!(
+            desk.notices.answer(next, "").unwrap(),
+            [chosen(next, "default"), over(next, Reason::Dismissed)]
+        );
+        assert_eq!(desk.missed(), ["Second", "First"]);
+        assert!(desk.notices.missed().iter().all(|m| !m.new && !m.opens));
+        let transient = desk.notify(Asked {
+            transient: true,
+            ..with_actions("Temporary")
+        });
+        desk.notices.choose(transient, "");
+        assert_eq!(desk.missed(), ["Second", "First"]);
     }
 
     #[test]
@@ -1032,7 +1109,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_a_button_and_the_close_box() {
+    fn notification_center_keeps_durable_links_but_not_dismissed_balloons() {
         let mut desk = Desk::new();
         let id = desk.notify(with_actions("a"));
         assert_eq!(
@@ -1090,19 +1167,34 @@ mod tests {
         }
         let id = desk.notify(asked("d"));
         assert_eq!(desk.notices.dismiss(id), [over(id, Reason::Dismissed)]);
-        assert!(desk.missed().is_empty());
+        assert!(desk.missed().iter().all(|title| title != "d"));
+        let history = desk.notices.missed();
+        let actions: Vec<_> = history.iter().filter(|m| m.title == "f").collect();
+        assert_eq!(actions.len(), 2);
+        assert!(actions.iter().all(|m| !m.new && m.buttons.len() == 1));
     }
 
     #[test]
-    fn a_resident_one_stays_when_a_button_is_used() {
+    fn notification_center_keeps_resident_actions_until_dismissed() {
         let mut desk = Desk::new();
         let id = desk.notify(Asked {
             resident: true,
             ..with_actions("Player")
         });
-        assert_eq!(desk.notices.choose(id, "reply"), [chosen(id, "reply")]);
+        assert_eq!(
+            desk.notices.choose(id, "reply"),
+            [chosen(id, "reply"), Effect::Missed]
+        );
         assert_eq!(desk.title(), "Player");
-        assert_eq!(desk.notices.dismiss(id), [over(id, Reason::Dismissed)]);
+        desk.after(10);
+        assert_eq!(
+            desk.notices.answer(id, "reply").unwrap(),
+            [chosen(id, "reply"), Effect::Missed]
+        );
+        assert_eq!(
+            desk.notices.forget(&[id]),
+            [over(id, Reason::Dismissed), Effect::Missed]
+        );
     }
 
     #[test]

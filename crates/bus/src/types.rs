@@ -589,7 +589,7 @@ pub struct Shared {
     pub sees: Vec<String>,
 }
 
-/// A notification that has gone from the screen without an answer, or is still there.
+/// One entry in Notification Center, including balloons that are still on screen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Missed {

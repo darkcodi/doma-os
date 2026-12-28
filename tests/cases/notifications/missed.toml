@@ -14,6 +14,7 @@ command = [
 [[step]]
 do = "wait"
 target = { window = "taskbar", id = "taskbar.missed" }
+until = { name = "1 unread" }
 timeout-ms = 20000
 
 [[step]]
@@ -32,5 +33,5 @@ target = { id = "taskbar.missed.clear" }
 [[expect]]
 do = "wait"
 target = { window = "taskbar", id = "taskbar.missed" }
-until = { gone = true }
+until = { name = "Notification Center" }
 timeout-ms = 10000

@@ -112,10 +112,21 @@ impl App {
         hints: &[(&str, Variant<'_>)],
         ms: i32,
     ) -> u32 {
+        self.notify_or_replace(0, title, actions, hints, ms).await
+    }
+
+    async fn notify_or_replace(
+        &self,
+        replaces: u32,
+        title: &str,
+        actions: &[&str],
+        hints: &[(&str, Variant<'_>)],
+        ms: i32,
+    ) -> u32 {
         let hints: HashMap<&str, &Variant<'_>> = hints.iter().map(|(k, v)| (*k, v)).collect();
         let body = (
             "Example",
-            0u32,
+            replaces,
             "",
             title,
             "<b>Text</b>",
@@ -248,6 +259,72 @@ async fn an_app_that_has_just_come_is_known_by_its_name() {
     app.notify("Second", &[], &entry, -1).await;
     let second = desk.until(is("Second")).await.shown.unwrap();
     assert_eq!(second.app, "The new one");
+}
+
+#[tokio::test]
+async fn notification_center_follows_queued_replacements_and_disconnections() {
+    let bus = Bus::start();
+    let mut desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let first = App::start(&bus).await;
+    let second = App::start(&bus).await;
+    let watching = bus.connect().await;
+    let bar = NotificationsProxy::new(&watching).await.unwrap();
+    let mut changes = bar.receive_missed_changed().await.unwrap();
+    let visible = first.notify("First", &[], &[], 0).await;
+    soon(changes.next()).await.unwrap();
+    desk.until(|p| p.shown.as_ref().is_some_and(|n| n.id == visible))
+        .await;
+    let queued = second.notify("Waiting", &[], &[], 0).await;
+    soon(changes.next()).await.unwrap();
+    bar.mark_read(&[queued]).await.unwrap();
+    soon(changes.next()).await.unwrap();
+    assert!(!list(&bar).await[0].new);
+
+    let actions = ["default", "Open", "reply", "Reply"];
+    assert_eq!(
+        second
+            .notify_or_replace(queued, "Ready", &actions, &[], 0)
+            .await,
+        queued
+    );
+    soon(changes.next()).await.unwrap();
+    let updated = list(&bar).await;
+    assert_eq!(updated[0].title, "Ready");
+    assert!(updated[0].new && updated[0].opens && updated[0].buttons.len() == 1);
+
+    drop(second);
+    soon(changes.next()).await.unwrap();
+    let left = list(&bar).await;
+    assert_eq!((left[0].id, left[1].id), (queued, visible));
+    assert!(!left[0].opens && left[0].buttons.is_empty());
+}
+
+#[tokio::test]
+async fn notification_center_marks_one_and_keeps_its_text_after_opening() {
+    let bus = Bus::start();
+    let _desk = Desk::start(&bus, desk::IDLE, Saved::default()).await;
+    let mut app = App::start(&bus).await;
+    let watching = bus.connect().await;
+    let bar = NotificationsProxy::new(&watching).await.unwrap();
+    let first = app.notify("First", &["default", "Open"], &[], 0).await;
+    app.notify("Second", &[], &[], 0).await;
+    bar.mark_read(&[first]).await.unwrap();
+    let before = list(&bar).await;
+    assert!(before[0].new && !before[1].new && before[1].opens);
+    bar.answer(first, "").await.unwrap();
+    assert_eq!(
+        app.hears().await,
+        heard("ActionInvoked", &format!("{first} default"))
+    );
+    assert_eq!(
+        app.hears().await,
+        heard("NotificationClosed", &format!("{first} 2"))
+    );
+    let after = list(&bar).await;
+    assert_eq!(after[1].title, "First");
+    assert!(!after[1].new && !after[1].opens && !after[1].shown);
+    bar.forget(&[first]).await.unwrap();
+    assert_eq!(list(&bar).await.len(), 1);
 }
 
 #[tokio::test]

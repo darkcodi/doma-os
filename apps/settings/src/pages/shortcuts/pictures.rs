@@ -89,7 +89,7 @@ const PICTURES: &[(&str, &str, &str)] = &[
     (
         "XF86NotificationCenter",
         "Notifications",
-        "opens the notifications that you missed",
+        "opens Notification Center",
     ),
     (
         "XF86SelectiveScreenshot",
