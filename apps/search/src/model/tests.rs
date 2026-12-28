@@ -186,8 +186,8 @@ fn the_menus_of_the_app_in_front_are_searched() {
     let rows = [
         "System Properties | Apps",
         "Display Properties | Control Panel | Control Panel",
-        "Keyboard Properties | Control Panel | Control Panel",
         "Mouse Properties | Control Panel | Control Panel",
+        "Keyboard Properties | Control Panel | Control Panel",
         "Properties | Doma Explorer, File | Commands",
     ];
     assert_eq!(desktop.rows(), rows);
