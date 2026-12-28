@@ -323,9 +323,15 @@ impl Service for Fake {
                 activation: Activation::Immediate,
                 files: Vec::new(),
             };
+            // Read before anything moves: a photo for one computer becomes the one for all.
+            let photos: Vec<_> = changes.iter().map(photo_of).collect();
             let mut own = in_own_file(world);
-            for change in &changes {
+            for (change, bytes) in changes.iter().zip(photos) {
                 let change = for_this_computer(change, &mut own, &world.here);
+                if photo(&change, bytes, next.root()) {
+                    applied.changed = true;
+                    continue;
+                }
                 let change = copied(&change, next.root());
                 let edited = next.apply(&change).map_err(said)?;
                 applied.changed |= edited.changed;
@@ -483,6 +489,9 @@ impl Service for Fake {
 /// The settings in which this computer differs, as the profile service names them.
 fn own(world: &World) -> Vec<String> {
     let mut own = in_own_file(world);
+    let photo = doma_profile::photo_place(Some(&world.here));
+    let is_own = world.profile.root().join(photo).is_file();
+    own.extend(is_own.then(|| doma_profile::PICTURE_KEY.to_owned()));
     let left_out = world.profile.left_out(&world.here);
     own.extend(left_out.iter().map(|keys| format!("shortcut.{keys}")));
     own
@@ -531,6 +540,43 @@ fn for_this_computer(change: &Change, own: &mut Vec<String>, here: &str) -> Chan
         own.retain(|own| *own != key);
     }
     change
+}
+
+fn photo_of(change: &Change) -> Option<Vec<u8>> {
+    let Change::Set { key, value, .. } = change else {
+        return None;
+    };
+    let file = value.as_str().filter(|file| file.starts_with('/'))?;
+    let bytes = || std::fs::read(file).expect("a photo");
+    (key == doma_profile::PICTURE_KEY).then(bytes)
+}
+
+/// A photo of the owner is a file, and any other change of the picture takes it away. Returns whether that was all.
+fn photo(change: &Change, photo: Option<Vec<u8>>, root: &std::path::Path) -> bool {
+    let computers = match change {
+        Change::Set { key, computers, .. } | Change::Unset { key, computers }
+            if key == doma_profile::PICTURE_KEY =>
+        {
+            computers
+        }
+        _ => return false,
+    };
+    let place = |name| root.join(doma_profile::photo_place(name));
+    let places = match computers {
+        Computers::All => vec![place(None)],
+        Computers::Only(names) => names.iter().map(|name| place(Some(name))).collect(),
+    };
+    for place in places {
+        match &photo {
+            Some(bytes) => {
+                assert_eq!(doma_profile::check_photo(bytes), Ok(()));
+                std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+                std::fs::write(place, bytes).unwrap();
+            }
+            None => drop(std::fs::remove_file(place)),
+        }
+    }
+    photo.is_some()
 }
 
 /// A picture or a sound from elsewhere is copied into the profile first.

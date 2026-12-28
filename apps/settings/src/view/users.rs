@@ -1,21 +1,24 @@
 //! Users and Passwords, with the windows for a picture and for another password.
 
-use super::parts;
+use super::{chooser, parts, users_photo};
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::users::password::{Field, Password, State, Wrong, how_good};
-use crate::pages::users::{CHANGE_PASSWORD, CHANGE_PICTURE, Msg, NAME, PASSWORD, PICTURE, Users};
+use crate::pages::users::{
+    CHANGE_PASSWORD, CHANGE_PICTURE, FILE, Msg, NAME, PASSWORD, PICTURE, Users,
+};
 use doma_lock::card::CAPS_LOCK;
 use doma_lock::change::{Outcome, Step};
 use doma_lock::cover::layout_in_use;
-use doma_lock::face::{drawing, face};
+use doma_lock::face::{Face, drawing, face};
 use doma_lock::field::{Pastes, edit, new_field, wants_paste};
 use doma_lock::layouts::Layouts;
 use doma_profile::Portrait;
 use doma_toolkit::{
     Align, Control, Event, Input, InputCx, Key, Kit, Lay, Len, Look, Part, Track, Value, View,
     ViewCx, What, WindowSpec, balloon, button, buttons, check_box, column, dialog, form, group,
-    icon, in_the_middle, label, line, paragraph, progress, row, spacer, stack, text, text_field,
+    icon, in_the_middle, label, line, paragraph, progress, row, separator, spacer, stack, text,
+    text_field,
 };
 
 const SHOW: &str = "settings.users.show";
@@ -42,7 +45,11 @@ pub fn view(page: &Users, desk: &Desk, cx: &ViewCx) -> View {
         .align(Align::Center)
         .rigid();
     let picture = column([
-        face("settings.users.face", page.picture(desk), cx.look()),
+        face(
+            "settings.users.face",
+            page.picture(desk).as_ref(),
+            cx.look(),
+        ),
         button(CHANGE_PICTURE, "Change…")
             .enabled(ready)
             .profile_key("account.picture"),
@@ -98,12 +105,17 @@ pub fn windows(page: &Users) -> Vec<WindowSpec> {
     let password = page.password().map(|_| {
         WindowSpec::dialog(PASSWORD, "Change Password", WINDOW, PASSWORD_WIDTH).icon("lock")
     });
-    picture.into_iter().chain(password).collect()
+    let file = page.chooser().map(|_| users_photo::window(FILE, PICTURE));
+    picture.into_iter().chain(password).chain(file).collect()
 }
 
 pub fn window_view(page: &Users, window: &str, desk: &Desk, cx: &ViewCx) -> View {
     match (window, page.password()) {
-        (PICTURE, _) => pictures(page.picture(desk)),
+        (PICTURE, _) => pictures(page.picture(desk).as_ref(), cx.look()),
+        (FILE, _) => page.chooser().map_or_else(View::new, |files| {
+            let beside = users_photo::beside(page.tried());
+            chooser::view_beside(files, page.folders(), Vec::new(), Some(beside), cx)
+        }),
         (PASSWORD, Some(password)) => match password.state() {
             State::Ended(outcome) => ended(outcome, page.account(desk)),
             state => typing(
@@ -123,7 +135,12 @@ pub fn picture_id(picture: Portrait) -> String {
     format!("{PICTURE_IS}{}", picture.name())
 }
 
-fn pictures(chosen: Option<Portrait>) -> View {
+fn pictures(face: Option<&Face>, look: &Look) -> View {
+    let (chosen, photo) = match face {
+        Some(Face::Drawing(drawing)) => (Some(*drawing), None),
+        Some(Face::Photo(photo)) => (None, Some(photo)),
+        None => (None, None),
+    };
     let lead = chosen.unwrap_or(Portrait::ALL[0]);
     let one = |picture: &Portrait| {
         let is = chosen == Some(*picture);
@@ -149,15 +166,19 @@ fn pictures(chosen: Option<Portrait>) -> View {
     let rows = Portrait::ALL
         .chunks(ACROSS)
         .map(|some| row(some.iter().map(one)).gap(4.0));
-    column([
-        column(rows)
-            .gap(4.0)
-            .align(Align::Center)
-            .role(Kit::RadioGroup)
-            .name("Pictures"),
-        buttons([button(CLOSE_PICTURES, "Close").on_return().on_escape()])
-            .margins(PADDING, 0.0, 0.0, 0.0),
-    ])
+    let drawings = column(rows)
+        .gap(4.0)
+        .align(Align::Center)
+        .role(Kit::RadioGroup)
+        .name("Pictures");
+    let close = buttons([button(CLOSE_PICTURES, "Close").on_return().on_escape()]);
+    column(
+        [users_photo::line(photo, look), separator(), drawings]
+            .into_iter()
+            .chain(photo.map(|_| users_photo::what_a_drawing_does()))
+            .chain([close.margins(PADDING - 9.0, 0.0, 0.0, 0.0)]),
+    )
+    .gap(9.0)
     .padding(PADDING)
 }
 
@@ -395,6 +416,16 @@ fn ended(outcome: &Outcome, account: &str) -> View {
 
 pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     let id = event.id.as_str();
+    if event.window == FILE {
+        let done = chooser::event(page.chooser_mut(), event);
+        page.look_at_selected(cx);
+        return match done {
+            Some(chooser::Done::Close) => page.close_chooser(),
+            Some(chooser::Done::Up) => page.up(cx),
+            Some(chooser::Done::Choose(path)) => page.pick(&path, desk, cx),
+            None => {}
+        };
+    }
     if let Some(reach) = parts::scope_choice(id, &event.what) {
         return page.count_for(reach, desk, cx);
     }
@@ -422,6 +453,7 @@ pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (NAME, What::Cancel) => page.forget_typed(),
         (CHANGE_PICTURE, What::Activate) => page.choose(true),
         (CLOSE_PICTURES, What::Activate) => page.choose(false),
+        (users_photo::BROWSE, What::Activate) => page.browse(cx),
         (CHANGE_PASSWORD, What::Activate) => page.change_password(),
         (SHOW, What::Change(Value::Bool(on))) => page.with_password(|p| p.shows = *on),
         (OK, What::Activate) => page.submit(cx),

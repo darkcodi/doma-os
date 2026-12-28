@@ -403,3 +403,131 @@ fn the_name_can_be_another_one_on_this_computer() {
     screen.click("settings.same-as-others");
     assert_eq!(screen.value("settings.users.name"), "Ana Sommer");
 }
+
+// A photo.
+
+/// What reads the pictures of these tests, started by them.
+#[test]
+fn reads_pictures() {
+    doma_picture_reader::testing::reader();
+}
+
+/// A made-up photo as a camera would write it, and this wide.
+fn photo_of_ana(screen: &Screen, width: u32) {
+    let svg = include_str!("../../../../tests/fixtures/photo/home/Pictures/ana-at-the-sea.svg");
+    let picture = doma_look::Picture::from_svg(svg, width, width * 2 / 3).unwrap();
+    let rgb = image::RgbImage::from_fn(picture.width, picture.height, |x, y| {
+        let [red, green, blue, _] = picture.pixels[(y * picture.width + x) as usize];
+        image::Rgb([red, green, blue])
+    });
+    rgb.save(screen.home().join("Pictures/ana.jpg")).unwrap();
+}
+
+impl Screen {
+    /// Opens the window with the pictures, and the one with the files.
+    fn browse(&mut self) {
+        doma_picture_reader::testing::read_here("view::users_tests::reads_pictures");
+        if !self.app.has("settings.users.photo.browse") {
+            self.click("settings.users.picture");
+        }
+        self.click("settings.users.photo.browse");
+    }
+
+    fn select_file(&mut self, name: &str) {
+        self.click(&format!("settings.chooser.item.{name}"));
+    }
+
+    fn has_photo(&self) -> bool {
+        let place = doma_profile::PHOTO;
+        self.fake.world().profile.root().join(place).is_file()
+    }
+}
+
+#[test]
+fn a_photo_is_chosen_and_a_drawing_takes_it_out() {
+    let mut screen = ana();
+    photo_of_ana(&screen, 1800);
+    screen.browse();
+    assert_eq!(screen.value("settings.users.photo.preview"), "none");
+    // It shows before it is taken.
+    screen.select_file("ana.jpg");
+    assert_eq!(screen.value("settings.users.photo.preview"), "shows");
+    assert!(!screen.has_photo());
+    screen.pictures("users-photo-files");
+
+    // The last click.
+    screen.click("settings.chooser.choose");
+    assert!(!screen.app.has("settings.chooser.choose") && screen.has_photo());
+    assert_eq!(screen.value("settings.users.photo"), "chosen");
+    // The drawing stays in the settings, for an older Doma, and is no longer the chosen one.
+    assert!(screen.profile().contains("picture = \"sailing-boat\""));
+    let drawing = screen.app.node("settings.users.picture.sailing-boat");
+    assert_ne!(drawing.checked, Some(true));
+    screen.pictures("users-pictures-with-a-photo");
+    screen.press("Escape");
+    assert_eq!(screen.name("settings.users.face"), "Photo");
+    screen.pictures("users-with-a-photo");
+
+    // Another window finds it in the profile.
+    let mut again = Screen::at(screen.fake.clone(), PAGE);
+    assert_eq!(again.name("settings.users.face"), "Photo");
+    // The same drawing as before is a choice, too.
+    again.click("settings.users.picture");
+    assert!(again.app.has("settings.users.photo.goes"));
+    again.click("settings.users.picture.sailing-boat");
+    assert!(!again.has_photo() && !again.app.has("settings.users.photo.goes"));
+    assert_eq!(again.value("settings.users.photo"), "none");
+    again.press("Escape");
+    assert_eq!(again.name("settings.users.face"), "Sailing boat");
+}
+
+#[test]
+fn a_photo_is_chosen_without_a_mouse_and_before_it_shows() {
+    let mut screen = ana();
+    std::fs::remove_file(screen.home().join("Pictures/family.jpg")).unwrap();
+    photo_of_ana(&screen, 600);
+    screen.browse();
+    // Nobody has to wait for the small one beside the list.
+    screen.app.press("Down");
+    screen.press("Return");
+    assert!(screen.has_photo() && !screen.app.has("settings.chooser.choose"));
+}
+
+#[test]
+fn a_photo_that_cant_be_read_says_why_where_it_was_chosen() {
+    let mut screen = ana();
+    photo_of_ana(&screen, 60);
+    screen.browse();
+    // Ten bytes that are nothing.
+    screen.select_file("family.jpg");
+    let note = screen.name("settings.chooser.note");
+    assert!(note.ends_with('.') && note.contains("picture"), "{note}");
+    assert_eq!(screen.value("settings.users.photo.preview"), "none");
+    screen.pictures("users-photo-broken");
+    screen.click("settings.chooser.choose");
+    assert_eq!(screen.name("settings.chooser.note"), note);
+    // Another one is fine.
+    screen.select_file("ana.jpg");
+    assert!(!screen.app.has("settings.chooser.note"));
+    assert_eq!(screen.value("settings.users.photo.preview"), "shows");
+    screen.press("Escape");
+    assert!(!screen.app.has("settings.chooser.choose") && !screen.has_photo());
+}
+
+#[test]
+fn a_photo_can_be_only_on_this_computer() {
+    let mut screen = users(&with_account(), &["desktop", "thinkpad"]);
+    photo_of_ana(&screen, 300);
+    screen.choose("settings.scope.users", "settings.scope.here");
+    screen.browse();
+    screen.select_file("ana.jpg");
+    screen.click("settings.chooser.choose");
+    let own = doma_profile::photo_place(Some("desktop"));
+    let root = screen.fake.world().profile.root().to_owned();
+    assert!(!screen.has_photo() && root.join(&own).is_file());
+    screen.press("Escape");
+    // The others get it, too.
+    screen.choose("settings.scope.users", "settings.scope.all");
+    assert!(screen.has_photo() && !root.join(&own).exists());
+    assert_eq!(screen.name("settings.users.face"), "Photo");
+}

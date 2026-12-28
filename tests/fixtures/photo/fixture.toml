@@ -1,0 +1,13 @@
+# A photo to put beside a name. A drawing, because a fixture is made of text.
+schema = 1
+title = "A desktop that can be locked, with a photo and a broken one in Pictures"
+clock = "2026-12-24T14:05:00+01:00"
+language = "en_US.UTF-8"
+seed = 1
+size = "1440x900"
+scale = 1.0
+computer = "desktop"
+
+[[file]]
+path = "~/Pictures/broken.png"
+text = "This isn't a picture.\n"

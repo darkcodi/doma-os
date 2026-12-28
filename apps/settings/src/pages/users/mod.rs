@@ -2,25 +2,38 @@
 //!
 //! The name and the picture are settings of the profile. The password is none, and nothing about it leaves this program but
 //! through the pipes of [`doma_lock::change`].
+//!
+//! A photo of your own is a file of the profile and no setting, see [`doma_profile::PHOTO`]. So this page looks for it itself.
 
 pub mod password;
+pub mod photo;
 
 use super::scope::Scope;
+use crate::chooser::{Chooser, Listed, Wanted};
 use crate::desk::{Desk, Reach};
+use crate::folders::Folders;
 use crate::page::{Cx, Latest, Page};
+use crate::service::{Fault, FaultKind};
 use crate::view;
 use doma_lock::change::{Outcome, Programs, Step, Ways, change};
+use doma_lock::face::Face;
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
-use doma_profile::{Change, Portrait};
+use doma_look::Picture;
+use doma_profile::{Change, PHOTO_SIDE, PICTURE_KEY, Portrait};
 use doma_toolkit::{Event, Key, View, ViewCx, WindowSpec};
 use password::{Password, Start};
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
+use tempfile::TempPath;
 
 /// The windows of this page.
 pub const PASSWORD: &str = "users.password";
 pub const PICTURE: &str = "users.picture";
+/// Where a file is chosen for a photo.
+pub const FILE: &str = "users.file";
 
 pub const NAME: &str = "settings.users.name";
 pub const CHANGE_PICTURE: &str = "settings.users.picture";
@@ -28,7 +41,6 @@ pub const CHANGE_PASSWORD: &str = "settings.users.password";
 
 const ACCOUNT_KEY: &str = "account.name";
 const NAME_KEY: &str = "account.full-name";
-const PICTURE_KEY: &str = "account.picture";
 
 /// What changes a password on this computer, or why nothing can.
 pub type FindWays = Arc<dyn Fn() -> Result<Box<dyn Ways>, String> + Send + Sync>;
@@ -46,6 +58,32 @@ pub enum Msg {
     /// The change with this number goes on.
     Step(u64, Step),
     Ended(u64, Outcome),
+    /// The photo that the profile has, if it isn't the one that is known already.
+    Found(u64, Option<Option<Own>>),
+    Listed(Listed),
+    /// The middle of the file that is selected, or what is wrong with it.
+    Read(u64, Result<Arc<Picture>, String>),
+    /// The profile has a photo now, or none any more, or why not.
+    Kept(u64, Result<(), Fault>),
+}
+
+/// The file that is selected in the window for a photo.
+#[derive(Debug)]
+struct Tried {
+    file: PathBuf,
+    /// Its middle, once it is read.
+    photo: Option<Arc<Picture>>,
+    /// **Choose** was quicker than that.
+    wanted: bool,
+}
+
+/// The photo in the profile.
+#[derive(Debug, Clone)]
+pub struct Own {
+    file: PathBuf,
+    /// When it was written, to notice another one.
+    from: Option<SystemTime>,
+    picture: Arc<Picture>,
 }
 
 pub struct Users {
@@ -60,10 +98,21 @@ pub struct Users {
     /// The window for the password is open.
     password: Option<Password>,
     changes: Latest,
+    folders: Folders,
+    photo: Option<Own>,
+    /// The window with the files, for a photo.
+    chooser: Option<Chooser>,
+    tried: Option<Tried>,
+    /// The last look for the photo, the last file that was read, and the last change of the photo.
+    looks: Latest,
+    reads: Latest,
+    wishes: Latest,
+    /// The profile doesn't have the last one of them yet, so its photo isn't the one to show.
+    keeps: bool,
 }
 
 impl Users {
-    pub fn new(me: Person, ways: FindWays) -> Users {
+    pub fn new(me: Person, ways: FindWays, folders: Folders) -> Users {
         Users {
             scope: Scope::of_these(&[NAME_KEY, PICTURE_KEY]),
             me,
@@ -72,6 +121,14 @@ impl Users {
             choosing: false,
             password: None,
             changes: Latest::default(),
+            folders,
+            photo: None,
+            chooser: None,
+            tried: None,
+            looks: Latest::default(),
+            reads: Latest::default(),
+            wishes: Latest::default(),
+            keeps: false,
         }
     }
 
@@ -106,8 +163,13 @@ impl Users {
         }
     }
 
-    pub fn picture(&self, desk: &Desk) -> Option<Portrait> {
-        desk.setup()?.account.as_ref()?.picture
+    /// What stands beside the name: a photo, or else the drawing.
+    pub fn picture(&self, desk: &Desk) -> Option<Face> {
+        let photo = self.photo.as_ref().map(|own| own.picture.clone());
+        let drawing = || desk.setup()?.account.as_ref()?.picture;
+        photo
+            .map(Face::Photo)
+            .or_else(|| drawing().map(Face::Drawing))
     }
 
     pub fn is_choosing(&self) -> bool {
@@ -144,12 +206,193 @@ impl Users {
 
     pub fn choose(&mut self, choosing: bool) {
         self.choosing = choosing;
+        if !choosing {
+            self.close_chooser();
+        }
     }
 
     pub fn set_picture(&mut self, picture: Portrait, desk: &Desk, cx: &mut Cx<Msg>) {
-        if self.picture(desk) != Some(picture) {
-            self.set(PICTURE_KEY, Some(picture.name().into()), desk, cx);
+        if self.picture(desk) == Some(picture.into()) {
+            return;
         }
+        let changes = self.changes_to(PICTURE_KEY, Some(picture.name().into()), desk);
+        match self.photo.take() {
+            // The profile service takes the photo out.
+            Some(_) => self.keep(changes, None, cx),
+            None => cx.apply(changes),
+        }
+    }
+
+    // A photo.
+
+    pub fn folders(&self) -> &Folders {
+        &self.folders
+    }
+
+    pub fn chooser(&self) -> Option<&Chooser> {
+        self.chooser.as_ref()
+    }
+
+    pub fn chooser_mut(&mut self) -> Option<&mut Chooser> {
+        self.chooser.as_mut()
+    }
+
+    /// The middle of the file that is selected.
+    pub fn tried(&self) -> Option<&Arc<Picture>> {
+        self.tried.as_ref()?.photo.as_ref()
+    }
+
+    /// **Browse…**
+    pub fn browse(&mut self, cx: &mut Cx<Msg>) {
+        let pictures = self.folders.home.join("Pictures");
+        self.chooser = Some(Chooser::new(Wanted::Picture, pictures, cx, Msg::Listed));
+    }
+
+    pub fn close_chooser(&mut self) {
+        self.chooser = None;
+        self.tried = None;
+        self.reads.forget();
+    }
+
+    pub fn up(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(chooser) = &mut self.chooser {
+            chooser.up(cx, Msg::Listed);
+        }
+    }
+
+    /// Reads the file that is selected, unless it is the same as before.
+    pub fn look_at_selected(&mut self, cx: &mut Cx<Msg>) {
+        let selected = self.chooser.as_ref().and_then(|chooser| {
+            let path = chooser.selected()?;
+            let entry = chooser.entries().iter().find(|entry| entry.path == path)?;
+            (!entry.folder).then(|| path.to_owned())
+        });
+        if self.tried.as_ref().map(|tried| &tried.file) == selected.as_ref() {
+            return;
+        }
+        let number = self.reads.next();
+        self.tried = selected.map(|file| {
+            let from = file.clone();
+            cx.block(move || Msg::Read(number, photo::read(&from)));
+            Tried {
+                file,
+                photo: None,
+                wanted: false,
+            }
+        });
+    }
+
+    /// **Choose**: opens a folder, or takes the photo. The window with the files stays until it is read: it says what is
+    /// wrong with one.
+    pub fn pick(&mut self, path: &Path, desk: &Desk, cx: &mut Cx<Msg>) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        if chooser.choose(path, cx, Msg::Listed).is_some()
+            && let Some(tried) = &mut self.tried
+        {
+            tried.wanted = true;
+            self.take_photo(desk, cx);
+        }
+    }
+
+    fn read(&mut self, photo: Result<Arc<Picture>, String>, desk: &Desk, cx: &mut Cx<Msg>) {
+        match (photo, &mut self.tried, &mut self.chooser) {
+            (Ok(photo), Some(tried), _) => {
+                tried.photo = Some(photo);
+                self.take_photo(desk, cx);
+            }
+            (Err(why), _, Some(chooser)) => chooser.refuse(why),
+            _ => {}
+        }
+    }
+
+    /// Once a photo is both chosen and read, it shows at once, and the profile gets it as if it were a value of the picture.
+    fn take_photo(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        let ready = self.tried.as_ref().filter(|tried| tried.wanted);
+        let Some(picture) = ready.and_then(|tried| tried.photo.clone()) else {
+            return;
+        };
+        self.close_chooser();
+        let file = match photo::write(&picture) {
+            Ok(file) => file,
+            Err(why) => return cx.report(Fault::new(why)),
+        };
+        let Some(path) = file.to_str() else {
+            return cx.report(Fault::new(
+                "The folder for temporary files has an odd name.",
+            ));
+        };
+        let changes = self.changes_to(PICTURE_KEY, Some(path.into()), desk);
+        self.photo = Some(Own {
+            file: PathBuf::new(),
+            from: None,
+            picture,
+        });
+        self.keep(changes, Some(file), cx);
+    }
+
+    /// Changes something about the photo. Its file goes away once there is an answer.
+    fn keep(&mut self, changes: Vec<Change>, file: Option<TempPath>, cx: &mut Cx<Msg>) {
+        let number = self.wishes.next();
+        self.looks.forget();
+        self.keeps = true;
+        cx.apply_then(changes, move |result| {
+            let _until_now = &file;
+            Msg::Kept(number, result)
+        });
+    }
+
+    fn kept(&mut self, result: Result<(), Fault>, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.keeps = false;
+        if let Err(fault) = result {
+            self.photo = None;
+            if fault.kind != FaultKind::Declined {
+                cx.report(fault);
+            }
+        }
+        self.look(desk, cx);
+    }
+
+    /// Which photo the profile has. It can come from another computer.
+    fn look(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        if self.keeps {
+            return;
+        }
+        let number = self.looks.next();
+        let root = self.folders.profile.clone();
+        let here = desk.here().map(str::to_owned);
+        let own_drawing = desk.is_own(PICTURE_KEY);
+        let known = self.photo.clone();
+        cx.block(move || {
+            let place = doma_profile::photo_in(&root, here.as_deref(), own_drawing);
+            let file = place.map(|place| root.join(place));
+            let written = |file: &PathBuf| std::fs::metadata(file).and_then(|m| m.modified()).ok();
+            let from = file.as_ref().and_then(written);
+            let same = match (&known, &file) {
+                (Some(known), Some(file)) => (&known.file, known.from) == (file, from),
+                (known, file) => known.is_none() && file.is_none(),
+            };
+            if same {
+                return Msg::Found(number, None);
+            }
+            let own = file.and_then(|file| {
+                let small = doma_pictures::square(&file, PHOTO_SIDE)
+                    .inspect_err(|problem| tracing::warn!("{}: {problem}", file.display()))
+                    .ok()?;
+                let picture = Arc::new(Picture {
+                    width: small.width,
+                    height: small.height,
+                    pixels: small.pixels.into(),
+                });
+                Some(Own {
+                    file,
+                    from,
+                    picture,
+                })
+            });
+            Msg::Found(number, Some(own))
+        });
     }
 
     /// The arrow keys lead from one picture to the next, and choose it.
@@ -171,6 +414,10 @@ impl Users {
     }
 
     fn set(&self, key: &str, value: Option<Value>, desk: &Desk, cx: &mut Cx<Msg>) {
+        cx.apply(self.changes_to(key, value, desk));
+    }
+
+    fn changes_to(&self, key: &str, value: Option<Value>, desk: &Desk) -> Vec<Change> {
         let computers = self.scope.computers(desk);
         let mut changes = Vec::new();
         // Nothing can be said about somebody whose account the profile doesn't have.
@@ -190,7 +437,7 @@ impl Users {
             },
             None => Change::Unset { key, computers },
         });
-        cx.apply(changes);
+        changes
     }
 
     /// For which computers the changes count.
@@ -201,11 +448,21 @@ impl Users {
         if reach == Reach::Here {
             return self.scope.only_here();
         }
-        let (name, picture) = (self.full_name(desk).to_owned(), self.picture(desk));
+        let name = self.full_name(desk).to_owned();
+        let picture = match (&self.photo, self.picture(desk)) {
+            // The file in the profile, which is only for this computer until now.
+            (Some(own), _) => own
+                .file
+                .to_str()
+                .filter(|file| !file.is_empty())
+                .map(Value::from),
+            (_, Some(Face::Drawing(drawing))) => Some(drawing.name().into()),
+            _ => None,
+        };
         self.scope.for_all(desk, cx, |key| {
             let value = match key {
                 NAME_KEY if !name.is_empty() => name.clone().into(),
-                PICTURE_KEY => picture?.name().into(),
+                PICTURE_KEY => picture.clone()?,
                 _ => return None,
             };
             Some(Change::Set {
@@ -271,7 +528,13 @@ impl Page for Users {
         "users"
     }
 
-    fn show(&mut self, _: &Desk, _: &mut Cx<Msg>) {}
+    fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.look(desk, cx);
+    }
+
+    fn desk_changed(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.look(desk, cx);
+    }
 
     /// Whoever types a name and closes the window means it.
     fn leave(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -280,12 +543,17 @@ impl Page for Users {
 
     fn hide(&mut self) {
         self.typed = None;
-        self.choosing = false;
+        self.choose(false);
+        self.photo = None;
+        self.keeps = false;
+        for latest in [&mut self.looks, &mut self.reads, &mut self.wishes] {
+            latest.forget();
+        }
         self.password = None;
         self.changes.forget();
     }
 
-    fn message(&mut self, message: Msg, _: &Desk, cx: &mut Cx<Msg>) {
+    fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
         match message {
             Msg::Step(number, step) if self.changes.is(number) => {
                 self.with_password(|password| password.goes_on(step));
@@ -297,7 +565,16 @@ impl Page for Users {
                     cx.focus_in(PASSWORD, field.id());
                 }
             }
-            Msg::Step(..) | Msg::Ended(..) => {}
+            Msg::Found(number, Some(own)) if self.looks.is(number) => self.photo = own,
+            Msg::Listed(listed) => {
+                if let Some(chooser) = &mut self.chooser {
+                    chooser.listed(listed);
+                }
+            }
+            Msg::Read(number, photo) if self.reads.is(number) => self.read(photo, desk, cx),
+            Msg::Kept(number, result) if self.wishes.is(number) => self.kept(result, desk, cx),
+            // The page has moved on.
+            _ => {}
         }
     }
 

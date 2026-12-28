@@ -37,7 +37,11 @@ fn main() -> ExitCode {
                 system.clone(),
             )),
             Box::new(time::DateAndTime::new(system)),
-            Box::new(users::Users::new(Person::me(), users::programs())),
+            Box::new(users::Users::new(
+                Person::me(),
+                users::programs(),
+                folders.clone(),
+            )),
         ];
         pages.extend(of_the_profile(&folders));
         ControlPanel::new(Arc::new(Bus::new()), Clock::from_env(), pages, start, cx)

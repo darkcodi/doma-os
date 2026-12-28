@@ -126,7 +126,7 @@ impl Screen {
             )));
             pages.push(Box::new(DateAndTime::new(system.clone())));
             let me = Person::new("ana", None);
-            pages.push(Box::new(Users::new(me, ways.clone())));
+            pages.push(Box::new(Users::new(me, ways.clone(), folders.clone())));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),

@@ -42,6 +42,8 @@ pub struct Chooser {
     selected: Option<PathBuf>,
     reading: bool,
     problem: Option<String>,
+    /// What is wrong with the file that was chosen last.
+    refused: Option<String>,
     latest: Latest,
 }
 
@@ -63,6 +65,7 @@ impl Chooser {
             selected: None,
             reading: false,
             problem: None,
+            refused: None,
             latest: Latest::default(),
         };
         chooser.read(folder, cx, wrap);
@@ -79,6 +82,7 @@ impl Chooser {
         self.folder = folder.clone();
         self.selected = None;
         self.problem = None;
+        self.refused = None;
         self.reading = true;
         cx.block(move || wrap(Listed(asked, list(&folder, wanted))));
     }
@@ -108,7 +112,7 @@ impl Chooser {
 
     /// The line below the list, if there is something to say.
     pub fn note(&self) -> Option<String> {
-        if let Some(problem) = &self.problem {
+        if let Some(problem) = self.problem.as_ref().or(self.refused.as_ref()) {
             return Some(problem.clone());
         }
         if self.listing.cut {
@@ -132,7 +136,15 @@ impl Chooser {
     }
 
     pub fn select(&mut self, path: &Path) {
+        if self.selected() != Some(path) {
+            self.refused = None;
+        }
         self.selected = Some(path.to_owned());
+    }
+
+    /// The file can't be used, for a reason that shows below the list until somebody selects another one.
+    pub fn refuse(&mut self, why: String) {
+        self.refused = Some(why);
     }
 
     /// A double click, `Return` or **Choose**. Opens a folder. Returns a file, which ends the choosing.
