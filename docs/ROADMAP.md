@@ -78,7 +78,7 @@ M6 and M7 can be built in either order. Only previews on the graphics card and t
 | 20 | App proxy | M7 | |
 | 21 | Updates, secrets | M7 | |
 | 22 | Installer and images | M8 | M9: images of an official release |
-| 23 | App that starts Doma from another Linux | M9 | Later: Windows |
+| 23 | App that starts Doma from another Linux | M9: Try Doma, as `.deb` and AppImage | Later: `.rpm`, Windows |
 
 ## The milestones
 
@@ -213,14 +213,14 @@ A milestone is done when its checks pass. Numbers refer to the [acceptance tests
 
 **Goal:** somebody who has never seen Doma gets from its page to a running desktop, without a USB drive, a program to write one, or a terminal.
 
-You find Doma on GitHub and click on the demo. A desktop opens in the browser tab, and you look around in it. You like it and click on **Install Doma** there, which downloads a small app for the system you have. You open the app. It has one button, **Try Doma**. It fetches the image, asks for your password once, closes your programs and starts Doma from memory. If you like it, you choose **Install Doma** there. If you don't, you restart, and your computer is as it was.
+You find Doma on GitHub and click on the demo. A desktop opens in the browser tab, and you look around in it. You like it and click on **Install Doma** there, which downloads a small app for the system you have. You open the app. It is a wizard that fetches the image, waits until you have saved your work, asks for your password once, closes your programs and starts Doma from memory. If you like it, you choose **Install Doma** there. If you don't, you restart, and your computer is as it was.
 
 1. The demo in a browser tab: a picture of the desktop that clicks, on GitHub Pages, with an **Install Doma** icon on it. It is made of Doma's own windows and compiled from Rust, because the [repository has no JavaScript](../AGENTS.md#rules-of-the-owner). How that works is still open. It says that it is a picture of Doma and not the system itself. Whoever comes from a system without an app reads what there is instead. The real Doma in a tab stays an [experiment](BROWSER_PREVIEW.md).
 2. What you set up in the demo comes along: the apps, the shortcuts and the wallpaper. The demo makes a profile of it, and Doma starts with that. It is [reviewed like anybody's profile](SHARING.md) before it runs.
 3. A clickable mock of the app and of the icon in the demo. The owner approves both before anyone writes code for them.
-4. The app for Linux, as a `.deb` and an `.rpm`. It stays small, because it downloads the image. Before that, it looks at memory, free space, UEFI and Secure Boot. What is wrong comes in plain words, with a button that restarts into the firmware settings.
-5. The download from GitHub. The image fits into one file, which [has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. A signature proves that the image is Doma's before any of it runs.
-6. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive).
+4. The app for Linux, as a `.deb` and as one file for all others. Done, as [Try Doma](INSTALLER.md#try-doma-the-app), but nobody has tried it on a real Ubuntu, Fedora or Arch. An `.rpm` follows once a double-click on one works in Fedora again.
+5. The download from GitHub. The image fits into one file, which [has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. The app knows the checksum of its image, and starts no other one. Done, without a signature.
+6. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive). Done, and the app signs you out first.
 7. **Write to USB** in the same app, for computers with too little memory and as a way to repair one.
 8. The first public release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. Done on 25 December 2026, with [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 

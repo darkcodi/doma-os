@@ -137,9 +137,11 @@ The page of a release on GitHub is for people who want to see what is new, and n
 
 ```sh
 git push
-gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh --title "Doma OS 0.2.0" --notes-file docs/releases/v0.2.0.md
+gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh try-doma_0.2.0_amd64.deb Try-Doma-0.2.0-x86_64.AppImage --title "Doma OS 0.2.0" --notes-file docs/releases/v0.2.0.md
 gh release edit v0.2.0 --notes-file docs/releases/v0.2.0.md        # When the text has changed
 ```
+
+**The two files of [Try Doma](INSTALLER.md#try-doma-the-app) belong to exactly this `doma.iso`.** `nix build .#try-doma` takes the image of `nix build .#image` from the same commit. So compare before you upload: `sha256` in the `image.toml` of the package (`dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`) is what `doma.iso.sha256` says. The app looks for the image at `releases/download/vVERSION/doma.iso`, so that name has to stay.
 
 **Then name the release in `nix/released.nix`,** and commit that. It is one line, and the test of a [real update](TESTING.md#acceptance-tests) starts with this version from then on. This prints the line, once the tag is on GitHub and the programs are in `programs-releases`:
 

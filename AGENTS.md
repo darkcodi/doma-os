@@ -90,6 +90,7 @@ cargo fmt -p doma-explorer
 | `crates/beside` | `doma-beside` | Finds the build that a program belongs to. In a build, `bin` has links, and each program is in a folder of its own | Made-up builds |
 | `crates/numbers` | `doma-numbers` | Exact numbers for Search and Calculator: how people write them, rounding and roots | Its own |
 | `crates/layouts` | `doma-layouts` | Keyboard layouts: their names, what each key writes, the picture of that, and choosing one. All of it comes from xkeyboard-config | Its own, with the layouts of this computer |
+| `crates/download` | `doma-download` | Fetches one file whose size and checksum are known, in as many attempts as it takes. For the installer and Try Doma | `lightweight.rs` in `crates/installer` and `download.rs` in `apps/try` have servers that break off and lie |
 | `crates/log` | `doma-log` | What every program of Doma writes about itself: each calls `doma_log::start`, or the toolkit does. In the journal, each line has its level in front | Its own |
 | `crates/look` | `doma-look` | Colors, sizes, fonts, icons and wallpapers as data | Draws every icon |
 | `crates/pointers` | `doma-pointers` | The pointers, pixel by pixel. The compositor shows them, Mouse Properties lists them, and its program makes a theme of them for other apps. Also the rings that show where the pointer is | Reads the theme as an app does |
@@ -164,6 +165,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password. `apps/lock/src/scene` draws what shows while nobody is there, and `cargo run --release -p doma-lock --example scenes -- FOLDER` saves the pictures and says how long each took |
 | `apps/welcome` | `doma-welcome` | The first sign-in |
 | `apps/installer` | `doma-installer-app` | The window around `crates/installer` |
+| `apps/try` | `doma-try` | Try Doma: starts Doma out of another Linux, and isn't in Doma itself. `src/lib.rs` says what each file does. **Never run its last step, or anything of `src/power.rs`, on a computer that somebody works on:** it ends all programs. Tests have stand-ins, and on a virtual screen it only pretends. `doma-try secure-boot` shows one of its made-up computers there |
 
 Three packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-history` and `doma-installer`.
 
@@ -218,6 +220,7 @@ nix run .#vm                                          # A Doma computer to look 
 | `nix/own.nix` | The nixpkgs that the programs are made with: always the one in this repository's `flake.lock`, whatever a profile has |
 | `nix/modules` | What a profile becomes on NixOS |
 | `nix/firefox` | How Firefox gets the look, made from `look.toml`: preferences for a policy, and style sheets. Nothing in it changes Firefox itself |
+| `nix/try` | Packs `apps/try` for other Linux systems, as `.deb` and AppImage. The check `try-doma` does that with a file that is no image, and starts the program without a Nix store |
 | `nix/programs.sh` | Packs the finished programs of a commit, so that nobody has to compile them. `--upload` adds them to the entry `programs-main` on GitHub, and `--upload --release` to `programs-releases`. Only the owner decides that. **`--check` before every push of main** says whether that was done. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
 | `nix/programs.json` | The hashes of those programs, which every computer compares, and how large their downloads are. Only `nix/programs.sh` writes it, and it is committed before a push |
 | `nix/repository.nix` | The repository whose finished programs a computer trusts. A fork changes this line |

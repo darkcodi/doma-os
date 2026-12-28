@@ -201,7 +201,9 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | An offline image also starts from memory, out of another Linux and without a USB drive | [Installer](INSTALLER.md#without-a-usb-drive) |
 | The demo in the browser is a picture of the desktop that clicks, and says that it is one. Its **Install Doma** leads to the app, and what you set up there comes along | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
 | Doma's own image has Doma, Firefox and the drivers. Printing and QEMU come over the network when they are wanted, and Doma's programs stay separate ones | [Installer](INSTALLER.md#building-the-images) |
-| Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and `.rpm`, and later maybe for Windows | [Roadmap](ROADMAP.md#m9-one-click-to-doma) |
+| Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and as one file for all others (AppImage), because a double-click on an `.rpm` fails in Fedora 45, and later maybe for Windows | [Installer](INSTALLER.md#try-doma-the-app) |
+| The owner chose on 27 December 2026: the print window with the page beside the choices, and Try Doma as a wizard. For drivers and the photo, what was recommended is built, and the owner looks at that on the morning of 28 December | [Design](DESIGN.md#try-doma) |
+| Try Doma knows one image by its checksum. There is no key that somebody could lose or steal, and each release has an app of its own. This and the two kinds of files were recommended and built in the night to 28 December 2026. The owner hasn't said anything about them yet | [Installer](INSTALLER.md#try-doma-the-app) |
 | A shared image may contain unfree software, after a warning that passing it on means redistributing it | [Installer](INSTALLER.md#making-an-image) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
 | The first thing built is a window with folders on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |

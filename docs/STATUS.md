@@ -27,6 +27,7 @@ Profiles from before go on working. Old names in shortcuts, such as `open = "fil
 | The print window with a real printer | Nobody has printed from it on paper. The pages went to a made-up print service, and the PDFs were read with Poppler and Ghostscript. Open are how Doma's font looks in print, whether margins, both sides and paper that lies come out as the window shows them, and a picture with colors |
 | A printer that needs a driver | Nobody has tried one. The way from **Install** to the test page was used on a virtual screen with a made-up print service. Whether a page comes out right on a real Brother, Samsung or Epson, what those say about themselves over USB and in the network, and how long **Install** takes on a real computer is open. The test of a whole system with the real CUPS and brlaser, `vm-drivers`, has never run |
 | Paint on a real computer | It was only used on virtual screens, with made-up movements of the pointer. Nobody has drawn with a real mouse or touchpad, pressed a real `Print`, or pasted a picture from it into Firefox |
+| Try Doma on a real Ubuntu, Fedora or Arch | The wizard was only used in tests, on a virtual screen and with a made-up computer. Nobody has seen its window on a real GNOME or KDE, moved it there by its title, installed the `.deb`, opened the AppImage by a double-click, or typed the password in the window of pkexec. Signing out of GNOME and KDE, the wait until the last program has closed, and what somebody sees until Doma starts are untried, too. So is a download of 1.9 GB from GitHub with it. The switch itself is the one of the script, with the image before the first stage in the archive instead of behind it |
 | An update from 0.1.0 to this version while windows are open | The compositor and the bar have other names for some parts |
 
 ## What works
@@ -102,7 +103,7 @@ Two more tests failed now and then during the night, and nobody has found out wh
 | M6: A desktop from a link | Works. Test 18 is done for everything but images |
 | M7: Real hardware | Only what a VM can show, and one installation on the ThinkPad, where closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after. No dock, Bluetooth or battery was tried. Docking works on a virtual screen (`session.docking`) and with the made-up lid of a small virtual machine |
 | M8: New laptop, same desktop | Works in a VM. Tests 18, 20 and 28 are open in part |
-| M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The rest isn't started |
+| M9: One click to Doma | The first release is out, and the switch from another Linux works, with a script (`vm-from-linux`). The app for it is [written](INSTALLER.md#try-doma-the-app), and nobody has started Doma with it on a real computer. The demo isn't started |
 | M10: Loose ends | Not started. It gathers what is missing below |
 | M11: Apps without a build | Not started. How long Nix needs today [was measured](FAST_CHANGES.md#what-is-slow) |
 | M12: One system for everybody | Not started |
