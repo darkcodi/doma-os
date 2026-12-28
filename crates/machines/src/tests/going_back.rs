@@ -69,7 +69,7 @@ pub fn test() {
 
     subtest("One more setting, which isn't committed");
     open_page("Displays");
-    click("settings", id("settings.sheet.1"));
+    click("settings", role("tab").name("Night light"));
     click("settings", id("settings.night-light.warm"));
     shows(
         "settings",
