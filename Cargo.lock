@@ -1037,6 +1037,7 @@ dependencies = [
  "doma-log",
  "doma-profile",
  "doma-snapshot",
+ "doma-units",
  "futures-util",
  "hex",
  "jiff",
@@ -1345,6 +1346,7 @@ dependencies = [
  "doma-screens",
  "doma-snapshot",
  "doma-toolkit",
+ "doma-units",
  "futures-util",
  "jiff",
  "rustix 1.1.7",
@@ -1890,6 +1892,7 @@ dependencies = [
  "doma-profile",
  "doma-secrets",
  "doma-snapshot",
+ "doma-units",
  "doma-updates",
  "futures-util",
  "hex",
@@ -1954,6 +1957,7 @@ dependencies = [
  "doma-screens",
  "doma-settings",
  "doma-toolkit",
+ "doma-units",
  "futures-util",
  "image",
  "num-bigint",
@@ -1990,6 +1994,24 @@ dependencies = [
  "thiserror 2.0.24",
  "toml 1.2.3+spec-1.1.0",
  "zeroize",
+]
+
+[[package]]
+name = "doma-services"
+version = "0.2.2"
+dependencies = [
+ "doma-bus",
+ "doma-events",
+ "doma-profile",
+ "doma-toolkit",
+ "doma-units",
+ "futures-util",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -2297,6 +2319,20 @@ name = "doma-tunes"
 version = "0.2.2"
 dependencies = [
  "tempfile",
+]
+
+[[package]]
+name = "doma-units"
+version = "0.2.2"
+dependencies = [
+ "doma-units",
+ "futures-util",
+ "serde",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]

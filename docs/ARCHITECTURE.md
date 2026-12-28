@@ -542,6 +542,7 @@ crates/
   switches/     the kernel's switches for radios
   printing/     what Doma asks CUPS, in IPP over its socket
   pages/        a text or a picture on pages, drawn and as a PDF
+  units/        what systemd runs, in plain words
   screens/      virtual screens, control tree and replays
   tunes/        the sounds, worked out from numbers while Doma is built
 design/         the approved design, as a picture that clicks
