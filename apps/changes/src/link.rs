@@ -131,7 +131,18 @@ impl Lines {
                 let changes: Vec<&str> = changes.iter().map(String::as_str).collect();
                 Reply::Text(profile.diff(&changes).await.map_err(failure)?)
             }
+            Call::SetAuthor(author) => {
+                profile
+                    .set_git_author(&author.name, &author.email)
+                    .await
+                    .map_err(failure)?;
+                Reply::Nothing
+            }
             Call::Commit { message, changes } => {
+                let author: doma_bus::types::GitAuthor = json(profile.git_author().await)?;
+                if author.missing() {
+                    return Ok(Reply::MissingAuthor(author));
+                }
                 let changes: Vec<&str> = changes.iter().map(String::as_str).collect();
                 Reply::Text(profile.commit(&message, &changes).await.map_err(failure)?)
             }

@@ -1073,3 +1073,31 @@ fn a_device_of_tailscale_with_the_keyboard_and_with_a_right_click() {
     screen.click("settings.tailscale.incoming");
     assert!(screen.profile().contains("tailscale-incoming = false"));
 }
+
+#[test]
+fn git_author_changes_together_and_leaves_the_ssh_key_alone() {
+    let mut screen = Screen::at(Fake::new(), "doma:settings/git");
+    let key = screen.name("settings.git.key");
+    screen.click("settings.git.author");
+    screen.fill("author.name", "Mira Vale");
+    screen.fill("author.email", "mira@example.org");
+    screen.click("author.cancel");
+    assert!(screen.fake.world().author.missing());
+    screen.click("settings.git.author");
+    screen.fill("author.name", "Mira Vale");
+    screen.fill("author.email", "12345678+miravale@users.noreply.github.com");
+    screen.click("author.save");
+    assert_eq!(screen.name("settings.git.name"), "Mira Vale");
+    assert_eq!(
+        screen.name("settings.git.email"),
+        "12345678+miravale@users.noreply.github.com"
+    );
+    screen.picture("git-author-settings");
+    screen.click("settings.git.author");
+    assert_eq!(screen.value("author.name"), "Mira Vale");
+    screen.fill("author.email", "mira@example.org");
+    screen.click("author.save");
+    assert_eq!(screen.name("settings.git.email"), "mira@example.org");
+    assert_eq!(screen.name("settings.git.key"), key);
+    assert!(screen.fake.sent("choose_git_key").is_empty());
+}

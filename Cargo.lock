@@ -2043,6 +2043,7 @@ dependencies = [
  "base64 0.23.1",
  "doma-beside",
  "doma-bus",
+ "doma-changes",
  "doma-desktop",
  "doma-devices",
  "doma-hardware",

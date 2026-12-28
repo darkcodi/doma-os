@@ -5,6 +5,7 @@
 
 pub mod alert;
 pub mod app;
+pub mod author;
 pub mod changes;
 pub mod desk;
 pub mod diff;

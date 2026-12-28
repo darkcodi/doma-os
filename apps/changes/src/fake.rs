@@ -44,6 +44,7 @@ enum Effect {
 }
 
 pub struct World {
+    pub author: doma_bus::types::GitAuthor,
     pub computer: String,
     /// The newest first.
     pub versions: Vec<Made>,
@@ -234,6 +235,10 @@ impl World {
             made(1, "Start fresh", "desktop", &before(now, 24, "14:02"), f, 1),
         ];
         World {
+            author: doma_bus::types::GitAuthor {
+                name: "Mira".into(),
+                email: "mira@example.org".into(),
+            },
             computer: "desktop".into(),
             pushed: versions.len(),
             versions,
@@ -606,7 +611,14 @@ impl World {
                 let new = self.with(ids);
                 Ok(Reply::Text(diff(Some(old), &new)))
             }
+            Call::SetAuthor(author) => {
+                self.author = author.clone();
+                Ok(Reply::Nothing)
+            }
             Call::Commit { message, changes } => {
+                if self.author.missing() {
+                    return Ok(Reply::MissingAuthor(self.author.clone()));
+                }
                 if self.visiting.is_some() {
                     return Err(visiting());
                 }

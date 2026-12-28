@@ -5,7 +5,8 @@ use crate::page::{AnyPage, Cx, Page, Sender, Wish, Work};
 use crate::service::{Answer, Fault, News, Service};
 use crate::words::Clock;
 use doma_bus::types::{
-    Access, Applied, Cleared, GitKey, GitState, Pushed, Repository, Secrets, Status, Version,
+    Access, Applied, Cleared, GitAuthor, GitKey, GitState, Pushed, Repository, Secrets, Status,
+    Version,
 };
 use doma_profile::{Activation, Change, Computers, Profile, Setup};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -69,6 +70,7 @@ pub struct World {
     pub access: Access,
     pub secrets: Secrets,
     pub git: GitState,
+    pub author: GitAuthor,
     pub repositories: HashMap<String, Repository>,
     pub cleared: Vec<Cleared>,
     /// What was asked for, by the name of the method, with what came along.
@@ -123,6 +125,7 @@ impl Fake {
             here,
             access: Access::Allowed,
             secrets: Secrets::default(),
+            author: GitAuthor::default(),
             git: GitState {
                 pushed: Some(Pushed {
                     time: "2026-12-24T09:14:00+01:00".into(),
@@ -343,6 +346,17 @@ impl Service for Fake {
     fn recover(&self, words: Zeroizing<String>) -> Answer<()> {
         self.call("recover", words.as_str(), |world| {
             world.access = Access::Allowed;
+            Ok(())
+        })
+    }
+
+    fn git_author(&self) -> Answer<GitAuthor> {
+        self.call("git_author", "", |world| Ok(world.author.clone()))
+    }
+
+    fn set_git_author(&self, author: GitAuthor) -> Answer<()> {
+        self.call("set_git_author", "", move |world| {
+            world.author = author;
             Ok(())
         })
     }

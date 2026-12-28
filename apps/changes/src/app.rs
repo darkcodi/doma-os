@@ -1,6 +1,7 @@
 //! The windows of Your changes.
 
 use crate::alert::Choice;
+use crate::author;
 use crate::changes::{Action, Changes, Line, MergeShown, Row, Saved, Shown, Tone, Waiting, Window};
 use crate::desk::{self, Msg};
 use crate::link::Link;
@@ -471,6 +472,7 @@ impl App for YourChanges {
                 )
                 .min_size(360.0, self.least()),
             ),
+            Window::Author => Some(author::Editor::window("main", true)),
             Window::Diff => Some(log_window("diff", "Diff", look)),
             Window::Details => Some(log_window("details", "Details", look).min_size(300.0, 160.0)),
             Window::Merge => {
@@ -509,6 +511,11 @@ impl App for YourChanges {
                 .changes
                 .merge_shown()
                 .map(|merge| merge_view(&merge, cx)),
+            author::WINDOW => self
+                .changes
+                .author
+                .as_ref()
+                .map(|(editor, _)| editor.view(true)),
             "alert" => self.changes.alert().map(parts::alert_view),
             _ => Some(self.main_view(cx)),
         };
@@ -538,6 +545,16 @@ impl App for YourChanges {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        if event.window == author::WINDOW {
+            if let Some((editor, _)) = &mut self.changes.author {
+                match editor.event(&event) {
+                    Some(author::Done::Cancel) => self.act(Action::Close(Window::Author), cx),
+                    Some(author::Done::Save(value)) => self.act(Action::SaveAuthor(value), cx),
+                    None => {}
+                }
+            }
+            return;
+        }
         let action = match (event.window.as_str(), event.id.as_str(), event.what) {
             ("alert", _, What::Close | What::Cancel) => Action::Close(Window::Alert),
             ("alert", id, What::Activate) => {

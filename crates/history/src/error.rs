@@ -69,6 +69,8 @@ pub enum Error {
     Needs(Problems),
     #[error("There is nothing to commit.")]
     NothingToCommit,
+    #[error("{0}")]
+    InvalidAuthor(&'static str),
     #[error("You are looking at an earlier version. Return or keep this version first.")]
     Visiting,
     #[error("You aren't looking at another version.")]
@@ -138,6 +140,7 @@ impl Error {
             Error::NewerSchema { .. } => "newer-schema",
             Error::NoSuchVersion(_) | Error::NoSuchChange(_) => "not-found",
             Error::NothingToCommit
+            | Error::InvalidAuthor(_)
             | Error::NotAlone(_)
             | Error::Needs(_)
             | Error::Visiting

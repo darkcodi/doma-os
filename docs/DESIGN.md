@@ -357,7 +357,7 @@ Whoever has used Windows XP knows their way around: categories first, all icons 
 | Regional Options | The language of the apps, and how numbers, times and dates look: as in the language, or as in another country. Samples show what that means. Both need an activation, and the window says so |
 | Shortcuts | Which keys open or do what |
 | Storage | What fills the disk, and what is gone after the next restart although you may miss it: caches aren't in this list. **Keep after restart** and **Don't warn again** are below it. How long earlier versions stay, and how long temporary files of earlier starts stay. Both start at 7 days |
-| Git | The address of your repository, and the SSH key that opens it. The page says that the repository has to be private, because everything is in it. Doma creates a key, and you can choose another. If strangers can read the repository, Doma warns you before the first push |
+| Git | The address of your repository, the SSH key that opens it and the author of new commits. **Change…** saves a new name and email for future commits in this profile repository on this computer. The page says that the repository has to be private, because everything is in it. Doma creates a key, and you can choose another. If strangers can read the repository, Doma warns you before the first push |
 | Users and Passwords | [Your name, your picture and your password](#users-and-passwords), and the [recovery key](SECURITY.md#secrets) for your saved passwords and encrypted files |
 
 Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
@@ -668,6 +668,8 @@ The sign in the tray opens this window. It answers four questions, and keeps the
 If a file can't be encrypted until you make or use a recovery key, **Recovery key…** beside the warning opens **Users and Passwords** at the recovery key. You decide there what to do.
 
 From here you review the diff, commit the changes you pick and push. A right-click on a change offers **Discard…**, and so does `Delete`. It works for several selected changes, and for all of them with a right-click below the list. Doma asks first. Then a setting goes back to how it was, and a file you included goes back to how it was in the last version. The state before stays in History, so nothing is lost. A file that is new has nothing to go back to: Doma says so, and never deletes it. **Show diff** shows the TOML itself. For plain words, there is [History](#history). A question without an answer takes no room: the status bar says that everything is active, or that there is nothing to push.
+
+**The first time you choose Commit** on a computer that lacks either your name or your email in the profile repository, Doma asks for both. It fills in what you already set there. **Save and commit** saves the details and commits the changes you picked with the message you wrote. **Cancel** leaves the ticks and message in place. Anyone who can read the repository can see the author of each commit. You can use the noreply address GitHub gives you.
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐

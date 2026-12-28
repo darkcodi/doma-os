@@ -8,7 +8,8 @@ use crate::page::{Cx, Latest, Page};
 use crate::service::{Fault, FaultKind};
 use crate::view;
 use crate::words;
-use doma_bus::types::{GitState, Repository};
+use doma_bus::types::{GitAuthor, GitState, Repository};
+use doma_changes::author;
 use doma_profile::{Change, Computers};
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 use serde_json::{Value, json};
@@ -37,6 +38,8 @@ pub struct KeyWords {
 
 #[derive(Debug)]
 pub enum Msg {
+    Author(u64, Result<GitAuthor, Fault>),
+    AuthorSaved(Result<(), Fault>),
     State(u64, Result<GitState, Fault>),
     Checked(u64, Result<Repository, Fault>),
     Saved(Result<(), Fault>),
@@ -68,6 +71,9 @@ enum Check {
 }
 
 pub struct Git {
+    pub(crate) author: Option<GitAuthor>,
+    pub(crate) editor: Option<author::Editor>,
+    authors: Latest,
     folders: Folders,
     state: Option<GitState>,
     states: Latest,
@@ -84,6 +90,9 @@ pub struct Git {
 impl Git {
     pub fn new(folders: Folders) -> Git {
         Git {
+            author: None,
+            editor: None,
+            authors: Latest::default(),
             folders,
             state: None,
             states: Latest::default(),
@@ -95,6 +104,11 @@ impl Git {
             chooser: None,
             in_view: false,
         }
+    }
+
+    fn read_author(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        let (asked, answer) = (self.authors.next(), desk.service().git_author());
+        cx.ask(async move { Msg::Author(asked, answer.await) });
     }
 
     fn read(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
@@ -383,6 +397,7 @@ impl Page for Git {
     }
 
     fn show(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
+        self.read_author(desk, cx);
         self.in_view = true;
         self.read(desk, cx);
         if desk.setup().is_some() {
@@ -395,6 +410,7 @@ impl Page for Git {
     }
 
     fn hide(&mut self) {
+        self.editor = None;
         self.in_view = false;
         self.copied = false;
         self.chooser = None;
@@ -414,6 +430,21 @@ impl Page for Git {
 
     fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<Msg>) {
         match message {
+            Msg::Author(asked, result) if self.authors.is(asked) => {
+                self.author = result.ok();
+            }
+            Msg::Author(..) => {}
+            Msg::AuthorSaved(Ok(())) => {
+                self.editor = None;
+                self.read_author(desk, cx);
+            }
+            Msg::AuthorSaved(Err(fault)) => {
+                if let Some(editor) = &mut self.editor {
+                    editor.failed(fault.text);
+                } else {
+                    cx.report(fault);
+                }
+            }
             Msg::State(asked, Ok(state)) if self.states.is(asked) => self.state = Some(state),
             Msg::State(..) => {}
             Msg::Checked(asked, answer) if self.checks.is(asked) => {
@@ -493,6 +524,22 @@ impl Page for Git {
     }
 
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
+        if event.window == author::WINDOW {
+            if let Some(editor) = &mut self.editor {
+                match editor.event(event) {
+                    Some(author::Done::Cancel) => self.editor = None,
+                    Some(author::Done::Save(value)) => {
+                        let answer = desk.service().set_git_author(value);
+                        cx.ask(async move { Msg::AuthorSaved(answer.await) });
+                    }
+                    None => {}
+                }
+            }
+            return;
+        }
+        if event.what == doma_toolkit::What::Active(true) {
+            self.read_author(desk, cx);
+        }
         view::git::event(self, event, desk, cx)
     }
 

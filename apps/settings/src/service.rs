@@ -1,7 +1,9 @@
 //! What Control Panel asks of Doma's other programs. The real thing talks over the bus, see [`crate::bus`].
 
 use crate::page::Sender;
-use doma_bus::types::{Access, Applied, Cleared, GitState, Job, Repository, Secrets, Status};
+use doma_bus::types::{
+    Access, Applied, Cleared, GitAuthor, GitState, Job, Repository, Secrets, Status,
+};
 use doma_profile::{Change, Setup};
 use std::fmt;
 use std::future::Future;
@@ -89,6 +91,8 @@ pub trait Service: Send + Sync + 'static {
     fn recover(&self, words: Zeroizing<String>) -> Answer<()>;
 
     fn git(&self) -> Answer<GitState>;
+    fn git_author(&self) -> Answer<GitAuthor>;
+    fn set_git_author(&self, author: GitAuthor) -> Answer<()>;
     /// Whether strangers can read a repository. Goes over the network.
     fn check_repository(&self, address: String) -> Answer<Repository>;
     fn choose_git_key(&self, path: String) -> Answer<()>;

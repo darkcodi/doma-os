@@ -818,3 +818,34 @@ pub enum BatteryLevel {
     /// The system below Doma turns the computer off in a few seconds, whatever anybody has chosen. Only a plug stops that.
     Empty,
 }
+
+/// The author configured in this copy of the profile repository. Either field can be missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitAuthor {
+    pub name: String,
+    pub email: String,
+}
+
+impl GitAuthor {
+    pub fn missing(&self) -> bool {
+        self.name.trim().is_empty() || self.email.trim().is_empty()
+    }
+
+    /// Git separates the name from the address with angle brackets.
+    pub fn problem(&self) -> Option<&'static str> {
+        let invalid = |s: &str| s.contains(['<', '>']) || s.chars().any(char::is_control);
+        if invalid(&self.name) || self.name.trim().trim_matches('.').trim().is_empty() {
+            return Some("Enter a name without angle brackets.");
+        }
+        let email = self.email.trim();
+        if invalid(&self.email)
+            || email.contains(char::is_whitespace)
+            || !email.split_once('@').is_some_and(|(user, host)| {
+                !user.is_empty() && !host.is_empty() && !host.contains('@')
+            })
+        {
+            return Some("Enter an email address such as name@example.org.");
+        }
+        None
+    }
+}

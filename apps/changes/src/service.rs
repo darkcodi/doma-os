@@ -22,6 +22,7 @@ pub enum Call {
     ChangesIn(String),
     DiffOf(String),
     Diff(Vec<String>),
+    SetAuthor(doma_bus::types::GitAuthor),
     Commit {
         message: String,
         changes: Vec<String>,
@@ -51,6 +52,7 @@ pub enum Call {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
+    MissingAuthor(doma_bus::types::GitAuthor),
     Nothing,
     /// A diff, or the ID of a version.
     Text(String),

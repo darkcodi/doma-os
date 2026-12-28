@@ -39,6 +39,7 @@ pub enum Action {
     Message(String),
     ShowDiff,
     RecoveryKey,
+    SaveAuthor(doma_bus::types::GitAuthor),
     Commit,
     Push,
     Return,
@@ -58,6 +59,7 @@ pub enum Action {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Window {
+    Author,
     Main,
     Diff,
     /// The last lines of a failed build.
@@ -99,6 +101,8 @@ struct Diff {
 
 #[derive(Debug, Default)]
 pub struct Changes {
+    /// The exact selection and message that prompted the question.
+    pub(crate) author: Option<(crate::author::Editor, Call)>,
     service: Service,
     status: Option<Status>,
     /// Something changed while the status was being read.
@@ -218,6 +222,7 @@ impl Changes {
         open.extend(self.diff.is_some().then_some(Window::Diff));
         open.extend(self.details.is_some().then_some(Window::Details));
         open.extend(self.merge.is_some().then_some(Window::Merge));
+        open.extend(self.author.is_some().then_some(Window::Author));
         open.extend(self.alert.is_some().then_some(Window::Alert));
         open
     }
@@ -274,6 +279,7 @@ impl Changes {
                 self.diff.get_or_insert_default();
                 self.load_diff(&mut asks);
             }
+            Action::SaveAuthor(author) => asks.push(self.service.call(Call::SetAuthor(author))),
             Action::Commit => {
                 if self.can_commit() {
                     let commit = Call::Commit {
@@ -766,6 +772,7 @@ impl Changes {
     fn close(&mut self, window: Window, asks: &mut Vec<Ask>) {
         match window {
             Window::Main => {}
+            Window::Author => self.author = None,
             Window::Diff => self.diff = None,
             Window::Details => self.details = None,
             Window::Alert => self.alert = None,
@@ -843,6 +850,21 @@ impl Changes {
             (Call::Look, result) => self.has_looked(result, now, asks),
             (Call::Incoming, result) => self.has_incoming(result, asks),
             (Call::GetChanges(_), result) => self.has_taken(result, asks),
+            (commit @ Call::Commit { .. }, Ok(Reply::MissingAuthor(author))) => {
+                self.author = Some((crate::author::Editor::new(author), commit));
+            }
+            (Call::SetAuthor(_), result) => match result {
+                Ok(_) => {
+                    if let Some((_, commit)) = self.author.take() {
+                        asks.push(self.service.call(commit));
+                    }
+                }
+                Err(failure) => {
+                    if let Some((editor, _)) = &mut self.author {
+                        editor.failed(failure.text);
+                    }
+                }
+            },
             (Call::Commit { message, .. }, result) => match result {
                 Ok(_) => {
                     // Unless the owner is already writing the next one.

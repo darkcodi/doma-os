@@ -15,6 +15,7 @@ async-trait = "0.1.92"
 base64 = "0.23"
 doma-beside.workspace = true
 doma-bus.workspace = true
+doma-changes = { path = "../changes" }
 doma-desktop.workspace = true
 doma-devices = { path = "../devices" }
 doma-hardware = { workspace = true, features = ["fake"] }

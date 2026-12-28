@@ -272,6 +272,25 @@ impl Interface {
         json(others::git_state(&self.service).await?)
     }
 
+    async fn git_author(&self) -> Result<String, Error> {
+        json(
+            self.apart(|service| Ok(service.repository()?.author()?))
+                .await?,
+        )
+    }
+
+    async fn set_git_author(&self, name: String, email: String) -> Result<(), Error> {
+        self.apart(move |service| {
+            let _writer = service.write()?;
+            service.loaded()?;
+            service
+                .repository()?
+                .set_author(&doma_bus::types::GitAuthor { name, email })?;
+            Ok(())
+        })
+        .await
+    }
+
     async fn choose_git_key(&self, path: String) -> Result<(), Error> {
         Ok(others::choose_git_key(&self.service, &path).await?)
     }

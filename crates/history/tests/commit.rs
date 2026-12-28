@@ -662,3 +662,45 @@ fn a_photo_of_your_own_is_your_picture() {
         "a photo"
     );
 }
+
+#[test]
+fn git_author_recovers_stale_config_locks_but_respects_a_running_git() {
+    use doma_bus::types::GitAuthor;
+    use std::process::{Command, Stdio};
+    let computer = studio();
+    let repo = &computer.repository;
+    let author = GitAuthor {
+        name: "Mira Vale".into(),
+        email: "mira@example.org".into(),
+    };
+    let lock = ".git/config.lock";
+    computer.write(lock, "in progress");
+    assert!(matches!(repo.set_author(&author), Err(Error::Busy(_))));
+    let age = |name: &str| {
+        std::fs::File::open(computer.folder().join(name))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+    };
+    age(lock);
+    // Its input pipe keeps Git in the repository until we close it, including if this test ends early.
+    let mut git = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(computer.folder())
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let result = repo.set_author(&author);
+    assert!(git.wait().unwrap().success());
+    assert!(matches!(result, Err(Error::Busy(_))));
+    assert_eq!(computer.read(lock), "in progress");
+    assert!(repo.author().unwrap().missing());
+    repo.set_author(&author).unwrap();
+    assert_eq!(repo.author().unwrap(), author);
+    let nested = ".git/config.lock.lock";
+    computer.write(nested, "interrupted");
+    age(nested);
+    repo.set_author(&author).unwrap();
+    assert!(!computer.has(nested));
+    assert!(!computer.has(lock));
+}

@@ -566,3 +566,47 @@ fn only_a_recovery_key_warning_opens_users_and_passwords() {
         }
     }
 }
+
+#[test]
+fn git_author_cancel_and_commit_the_original_selection_once() {
+    let mut world = World::studio();
+    world.remote.clear();
+    world.author.email.clear();
+    let stage = Stage::new(world);
+    let mut app = open(&stage);
+    app.click("changes.change.wallpaper");
+    app.click("changes.message");
+    app.type_text("Studio");
+    app.press("Return");
+    app.wait();
+    assert_eq!(app.node("author.name").value.as_deref(), Some("Mira"));
+    assert!(app.node("author.save").disabled);
+    app.press("Escape");
+    assert_eq!(app.node("changes.message").value.as_deref(), Some("Studio"));
+    assert_eq!(app.node("changes.change.wallpaper").checked, Some(false));
+    assert!(stage.world.with(|w| w.author.email.is_empty()));
+    app.click("changes.commit");
+    app.wait();
+    app.click("author.email");
+    app.type_text("12345678+miravale@users.noreply.github.com");
+    picture(&mut app, "git-author-dialog");
+    app.click("author.save");
+    app.wait();
+    assert_eq!(windows(&app), ["main"]);
+    assert_eq!(app.node("changes.change.wallpaper").checked, Some(false));
+    assert!(!app.has("changes.change.app-blender"));
+    assert_eq!(
+        stage.world.with(|w| w.versions[0].version.message.clone()),
+        "Studio"
+    );
+    app.click("changes.change.wallpaper");
+    app.click("changes.message");
+    app.type_text("Wallpaper");
+    app.click("changes.commit");
+    app.wait();
+    assert_eq!(windows(&app), ["main"]);
+    assert_eq!(
+        stage.world.with(|w| w.versions[0].version.message.clone()),
+        "Wallpaper"
+    );
+}

@@ -138,8 +138,11 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |
+| Name and email for new commits in this profile repository | `private` | `local` | `immediate` |
 | Your account name | `private` | `profile` | `rebuild` |
 | Your name and your picture | `private` | `profile` | `rebuild` and `live`. The sign-in and the lock screen have both at once. A photo is a [file](#a-photo-of-your-own) |
+
+Doma saves your choice of name and email in `user.name` and `user.email` in the local Git configuration of your profile repository. It leaves other repositories and your global Git settings alone. Each commit records both values, and earlier commits keep the values they were made with. Change them in **Control Panel > Git**.
 
 A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
 

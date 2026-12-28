@@ -931,3 +931,44 @@ async fn a_program_from_outside_stops_a_service_only_if_the_owner_agrees() {
     profile.service("docker", "restart").await.unwrap();
     assert_eq!(helper.calls(), ["service docker restart"]);
 }
+
+#[tokio::test]
+async fn git_author_is_local_and_only_changes_new_commits() {
+    use doma_bus::types::GitAuthor;
+    let computer = committed(PROFILE).await;
+    let profile = computer.proxy().await;
+    let before = computer.git(&["show", "-s", "--format=%an <%ae>"]);
+    computer.git(&["config", "--local", "user.name", "Mira"]);
+    let partial: GitAuthor = serde_json::from_str(&profile.git_author().await.unwrap()).unwrap();
+    assert_eq!(partial.name, "Mira");
+    assert!(partial.email.is_empty());
+    assert!(profile.set_git_author("Other", "no address").await.is_err());
+    assert!(
+        profile
+            .set_git_author("Mira\n[other]", "me@example.org")
+            .await
+            .is_err()
+    );
+    assert_eq!(computer.git(&["config", "--local", "user.name"]), "Mira");
+    let email = "12345678+miravale@users.noreply.github.com";
+    profile.set_git_author("Mira Vale", email).await.unwrap();
+    computer.apply(&[add_app("blender")]).await.unwrap();
+    profile.commit("Studio", &[]).await.unwrap();
+    assert_eq!(
+        computer.git(&["show", "-s", "--format=%an <%ae>|%cn <%ce>"]),
+        format!("Mira Vale <{email}>|Mira Vale <{email}>")
+    );
+    assert_eq!(
+        computer.git(&["show", "-s", "--format=%an <%ae>", "HEAD^"]),
+        before
+    );
+    profile
+        .set_git_author("Mira", "mira@example.org")
+        .await
+        .unwrap();
+    assert_eq!(
+        computer.git(&["config", "--local", "user.email"]),
+        "mira@example.org"
+    );
+    assert!(computer.status().await.uncommitted.is_empty());
+}

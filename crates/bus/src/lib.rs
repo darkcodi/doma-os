@@ -208,6 +208,9 @@ pub trait Profile {
     /// What Control Panel shows about the repository and the key that opens it. Returns [`types::GitState`]. Asks nobody
     /// on the network.
     fn git_state(&self) -> zbus::Result<String>;
+    /// The local author only, with no fallback. Returns [`types::GitAuthor`].
+    fn git_author(&self) -> zbus::Result<String>;
+    fn set_git_author(&self, name: &str, email: &str) -> zbus::Result<()>;
     /// Uses this SSH key for the Git host from now on: the path of a private key, absolute or starting with `~/`. An
     /// empty one goes back to the key that Doma makes.
     fn choose_git_key(&self, path: &str) -> zbus::Result<()>;

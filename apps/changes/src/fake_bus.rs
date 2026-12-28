@@ -142,6 +142,7 @@ fn answer(world: &Shared, call: &Call) -> Result<String, Error> {
         Reply::Differences(differences) => text(&differences),
         Reply::Incoming(incoming) => text(&incoming),
         Reply::Repository(repository) => text(&repository),
+        Reply::MissingAuthor(author) => text(&author),
     }
 }
 
@@ -155,6 +156,16 @@ impl Profile {
     }
     async fn diff(&self, changes: Vec<String>) -> Result<String, Error> {
         answer(&self.0, &Call::Diff(changes))
+    }
+    async fn git_author(&self) -> Result<String, Error> {
+        self.0.with(|world| text(&world.author))
+    }
+    async fn set_git_author(&self, name: String, email: String) -> Result<(), Error> {
+        answer(
+            &self.0,
+            &Call::SetAuthor(doma_bus::types::GitAuthor { name, email }),
+        )
+        .map(|_| ())
     }
     async fn commit(&self, message: String, changes: Vec<String>) -> Result<String, Error> {
         answer(&self.0, &Call::Commit { message, changes })

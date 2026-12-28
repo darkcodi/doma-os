@@ -2,6 +2,7 @@ use super::{chooser, parts};
 use crate::desk::Desk;
 use crate::page::{Cx, WINDOW};
 use crate::pages::git::{Git, Msg};
+use doma_changes::author;
 use doma_toolkit::{
     Event, Track, Value, View, ViewCx, What, WindowSpec, button, column, group, icon, label, row,
     text_field,
@@ -34,14 +35,29 @@ pub fn view(page: &Git, desk: &Desk, cx: &ViewCx) -> View {
         button("settings.git.choose-key", "Choose another…").enabled(key.is_some()),
     ])
     .gap(10.0);
-    let about = "Everything you set up is a version that you can go back to. Push keeps all of them in a repository on a Git \
-                 host, with the files you included. From there, this computer or a new one gets everything back.";
+    let about = "Push keeps your versions and the files you included on a Git host. From there, this computer or a new one gets everything back.";
+    let identity = match &page.author {
+        Some(author) if !author.missing() => column([
+            label("settings.git.name", author.name.as_str())
+                .cut_end()
+                .strong(),
+            label("settings.git.email", author.email.as_str()).cut_middle(),
+        ]),
+        Some(_) => label("settings.git.missing", "Doma will ask when you commit."),
+        None => label("settings.git.unknown", "The author is unavailable.").soft(),
+    };
+    let change = button("settings.git.author", "Change…").enabled(page.author.is_some());
     let note = "The repository has to be private, because everything is in it. If strangers can read it, Doma warns you before \
                 the first push.";
     column([
         parts::words("settings.git.about", about),
         address(page, desk, cx),
         group("settings.git.keys", "Key that opens it", [keys]),
+        group(
+            "settings.git.author-box",
+            "Author of new commits",
+            [row([identity.grow(), change]).gap(cx.look().size.changes.gap)],
+        ),
         parts::words("settings.git.note", note).soft(),
     ])
 }
@@ -95,6 +111,9 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (ADDRESS, What::Submit | What::Leave) => page.commit(desk, cx),
         (ADDRESS, What::Cancel) => page.undo(),
         ("", What::Active(true)) => page.look_again(desk, cx),
+        ("settings.git.author", What::Activate) => {
+            page.editor = page.author.clone().map(author::Editor::new)
+        }
         ("settings.git.copy-key", What::Activate) => page.copy(desk, cx),
         ("settings.git.choose-key", What::Activate) => page.open_chooser(cx),
         _ => {}
@@ -102,12 +121,18 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
 }
 
 pub fn windows(page: &Git) -> Vec<WindowSpec> {
+    if page.editor.is_some() {
+        return vec![author::Editor::window(WINDOW, false)];
+    }
     let open = page.chooser().is_some();
     let window = open.then(|| chooser::window(CHOOSER, "Choose an SSH key", WINDOW));
     window.into_iter().collect()
 }
 
 pub fn window_view(page: &Git, cx: &ViewCx) -> View {
+    if let Some(editor) = &page.editor {
+        return editor.view(false);
+    }
     let back = page
         .has_other_key()
         .then(|| button("settings.git.doma-key", "Use the one Doma made"));

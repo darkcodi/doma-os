@@ -6,7 +6,7 @@ use crate::setups::{Loaded, Seen};
 use crate::step::Step;
 use crate::tree::{Entry, Id, Name, Store, Tree};
 use crate::visit::travels;
-use doma_bus::types::{Reach, Version};
+use doma_bus::types::{GitAuthor, Reach, Version};
 use doma_profile::{Activation, Difference, Setup, differences};
 use std::sync::Arc;
 
@@ -146,26 +146,21 @@ impl Turn<'_> {
         if let Some(computer) = self.computer() {
             message = format!("{message}\n\n{COMPUTER}{computer}");
         }
-        let own = |name: &str| -> Result<Option<String>> {
-            let found = self
-                .git()
-                .call(DOING)
-                .args(["config", "--local", "--get", name])
-                .output()?;
-            Ok(Some(found.text()).filter(|value| found.success && !value.is_empty()))
-        };
-        let author = &self.repository.options.author;
-        let name = match own("user.name")? {
-            Some(name) => name,
-            // Git takes no name that has nothing but dots and brackets.
-            None if author.chars().any(char::is_alphanumeric) => author.clone(),
-            None => "Doma".into(),
-        };
-        let email = match own("user.email")? {
-            Some(email) => email,
-            // `.invalid` can never be somebody's address.
-            None => format!("doma@{}.invalid", self.computer().unwrap_or("computer")),
-        };
+        let GitAuthor {
+            mut name,
+            mut email,
+        } = self.author()?;
+        if name.is_empty() {
+            let author = &self.repository.options.author;
+            name = if author.chars().any(char::is_alphanumeric) {
+                author.clone()
+            } else {
+                "Doma".into()
+            };
+        }
+        if email.is_empty() {
+            email = format!("doma@{}.invalid", self.computer().unwrap_or("computer"));
+        }
         let mut call = store.call(DOING).arg("commit-tree");
         for parent in parents {
             call = call.args(["-p", parent.as_str()]);
@@ -490,5 +485,88 @@ mod tests {
         assert_eq!(said_by("By hand\n"), ("By hand", None));
         assert_eq!(said_by("Doma-Computer: x"), ("", Some("x")));
         assert_eq!(said_by(""), ("", None));
+    }
+}
+
+impl Turn<'_> {
+    fn author(&self) -> Result<GitAuthor> {
+        let local = |key: &str| -> Result<String> {
+            const DOING: &str = "read the author of new commits";
+            let found = self
+                .git()
+                .call(DOING)
+                .args(["config", "--local", "--get", key])
+                .output()?;
+            match found.code {
+                Some(0) => Ok(found.text()),
+                Some(1) => Ok(String::new()),
+                _ => Err(self.git().failed(DOING, &found)),
+            }
+        };
+        Ok(GitAuthor {
+            name: local("user.name")?,
+            email: local("user.email")?,
+        })
+    }
+}
+
+impl Repository {
+    /// Only the two local values. Automatic versions can still use the computer's defaults.
+    pub fn author(&self) -> Result<GitAuthor> {
+        self.turn()?.author()
+    }
+
+    /// Git edits a private copy while its usual config lock is held. Both fields change together.
+    pub fn set_author(&self, author: &GitAuthor) -> Result<()> {
+        use crate::error::at;
+        use std::fs;
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Some(why) = author.problem() {
+            return Err(Error::InvalidAuthor(why));
+        }
+        let turn = self.turn()?;
+        let git = turn.git();
+        let config = git.dir.join("config");
+        let lock = git.dir.join("config.lock");
+        let acquire = || -> Result<fs::File> {
+            // Git also takes a lock while it edits our copy. A power cut can leave either one.
+            if git.dir.join("config.lock.lock").exists() {
+                return Err(Error::Busy(git.work.clone()));
+            }
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&lock)
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::AlreadyExists {
+                        Error::Busy(git.work.clone())
+                    } else {
+                        at(&lock)(error)
+                    }
+                })
+        };
+        let mut out = match acquire() {
+            Err(Error::Busy(_)) if self.remove_stale_locks(false) => acquire()?,
+            result => result?,
+        };
+        let write = || -> Result<()> {
+            let mut original = fs::File::open(&config).map_err(at(&config))?;
+            std::io::copy(&mut original, &mut out).map_err(at(&lock))?;
+            drop(out);
+            for (key, value) in [("user.name", &author.name), ("user.email", &author.email)] {
+                git.call("save the author of new commits")
+                    .args(["config", "--file"])
+                    .arg(&lock)
+                    .args(["--replace-all", key, value.trim()])
+                    .run()?;
+            }
+            fs::rename(&lock, &config).map_err(at(&config))
+        };
+        let result = write();
+        if result.is_err() {
+            let _ = fs::remove_file(&lock);
+        }
+        result
     }
 }

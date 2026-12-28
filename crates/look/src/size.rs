@@ -260,7 +260,7 @@ sizes! {
         explorer: [f32; 2], properties: [f32; 2], software: [f32; 2], solitaire: [f32; 2], control_panel: [f32; 2], history: [f32; 2],
         changes: [f32; 2], diff: [f32; 2], updates: [f32; 2], system: [f32; 2],
         origin: [f32; 2],
-        welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2],
+        welcome: [f32; 2], install: [f32; 2], get_changes: [f32; 2], git_author: f32,
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],

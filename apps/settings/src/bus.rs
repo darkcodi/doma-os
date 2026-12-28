@@ -5,7 +5,7 @@
 
 use crate::page::Sender;
 use crate::service::{Answer, Fault, FaultKind, News, Service};
-use doma_bus::types::{Access, Applied, Cleared, GitState, Repository, Secrets, Status};
+use doma_bus::types::{Access, Applied, Cleared, GitAuthor, GitState, Repository, Secrets, Status};
 use doma_bus::{Error, FoldersProxy, ProfileProxy, SessionProxy};
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
@@ -282,6 +282,17 @@ impl Service for Bus {
     fn recover(&self, words: Zeroizing<String>) -> Answer<()> {
         self.ask(
             move |profile| async move { profile.recover(secret(&words)?.into()).await },
+            Ok,
+        )
+    }
+
+    fn git_author(&self) -> Answer<GitAuthor> {
+        self.ask(|profile| async move { profile.git_author().await }, json)
+    }
+
+    fn set_git_author(&self, author: GitAuthor) -> Answer<()> {
+        self.ask(
+            move |profile| async move { profile.set_git_author(&author.name, &author.email).await },
             Ok,
         )
     }
