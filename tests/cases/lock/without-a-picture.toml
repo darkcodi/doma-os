@@ -1,0 +1,57 @@
+# Nothing comes by itself then until the password is needed.
+schema = 1
+title = "Without a screen saver, the dialog is there at once"
+fixture = "ana"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.volume" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["doma", "profile", "set", "screen-saver.shows", "none"]
+
+[[step]]
+do = "settle"
+quiet-ms = 1500
+timeout-ms = 20000
+
+[[step]]
+do = "leave-alone"
+minutes = 9
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.volume" }
+until = {}
+
+[[step]]
+do = "leave-alone"
+minutes = 1
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "lock", id = "lock.picture" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "amber"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "lock", id = "lock.password" }
+until = { gone = true }
+timeout-ms = 10000
