@@ -27,5 +27,6 @@ pub mod networks;
 pub mod real;
 pub mod remote;
 pub mod run;
+pub mod typing;
 pub mod view;
 pub mod words;

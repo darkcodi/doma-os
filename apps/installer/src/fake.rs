@@ -75,6 +75,13 @@ pub fn scenario(name: &str) -> Option<Script> {
         }
         "lightweight" => script.drive.missing = 6_400_000_000,
         "repository" => script.code = Some("4821 0937 5566".into()),
+        // Its owner types on a German keyboard, and the drive has an American one.
+        "repository-german" => {
+            script.repository.layouts = "de,us".into();
+            for computer in &mut script.repository.computers {
+                computer.layouts = "de,us".into();
+            }
+        }
         "secure-boot" => {
             let check = &mut script.hardware.checks[1];
             check.found = "On".into();
@@ -423,7 +430,7 @@ pub fn someone_elses() -> Offer {
         name: "Animation studio".into(),
         build: "1.0".into(),
         apps,
-        keyboard: "English (US)".into(),
+        layouts: "us".into(),
         ..Offer::default()
     }
 }
@@ -440,17 +447,19 @@ pub fn own() -> Offer {
             Computer {
                 name: "desktop".into(),
                 apps: with(Some(app("blender", "Blender"))),
+                layouts: "us".into(),
                 detail: "Last change today 09:12".into(),
             },
             Computer {
                 name: "thinkpad".into(),
                 apps: with(None),
+                layouts: "us".into(),
                 detail: "Last change Monday 08:05".into(),
             },
         ],
         login: Some("ana".into()),
         full_name: Some("Ana".into()),
-        keyboard: "English (US)".into(),
+        layouts: "us".into(),
         locked_secrets: true,
     }
 }

@@ -3,6 +3,7 @@
 //! [`Model::act`] takes what the owner did, [`Model::hear`] what came back. Both return work to hand out.
 
 mod flow;
+mod keyboard;
 mod saved;
 
 pub use flow::{Mark, Outline, Page};
@@ -24,6 +25,8 @@ pub enum Do {
     Ask(Ticket, Ask),
     /// Nobody needs the answer any more. Stop the job.
     Stop(Ticket),
+    /// Type with these keyboard layouts from now on, written as in a profile.
+    Type(String),
     /// Put this on the clipboard.
     Copy(String),
     /// Close the window. Nothing is running any more.
@@ -68,6 +71,8 @@ pub enum Ask {
 /// What came back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
+    /// The live desktop didn't take other keyboard layouts.
+    NotTyped,
     Report(Ticket, Report),
     Answer(Ticket, Box<Answer>),
     /// Whoever worked on this is gone, without an answer.
@@ -103,6 +108,8 @@ pub enum Act {
     Cancel,
 
     Source(Source),
+    /// For passwords here, and for the new computer.
+    Layout(doma_layouts::Layout),
     ShowNetworks,
     /// By its ID.
     PickNetwork(String),
@@ -301,6 +308,11 @@ pub struct Model {
     pointer_in_networks: bool,
     keyboard_in_networks: bool,
 
+    /// The keyboard layout that the owner has chosen.
+    layout: Option<doma_layouts::Layout>,
+    /// What the live desktop was told last.
+    typed_with: Option<String>,
+
     pub source: Source,
     pub picked_network: Option<String>,
     pub network_password: Secret,
@@ -448,6 +460,7 @@ impl Model {
                     self.fetch_key(out);
                 }
             }
+            Act::Layout(layout) => self.choose_layout(layout, out),
             Act::ShowNetworks if self.needs_network() => self.turn_to(Page::Network),
             Act::PickNetwork(id) if self.wifi_network(&id).is_some() => {
                 if self.picked_network.as_ref() != Some(&id) {
@@ -651,6 +664,7 @@ impl Model {
             News::Answer(ticket, answer) => self.hear_answer(ticket, *answer, &mut out),
             News::Lost(ticket) => self.hear_lost(ticket),
             News::Network(network) => self.hear_network(*network),
+            News::NotTyped => self.typing_failed(),
         }
         if self.work.is_none() && self.installed.is_none() && !self.closed {
             self.keep_up(&mut out);
@@ -719,6 +733,8 @@ impl Model {
             }
             Answer::Offer(answer) => {
                 if self.offer.take(ticket, answer) {
+                    // The layout that was chosen before was for typing the address.
+                    self.layout = None;
                     self.offer_arrived();
                 }
             }
@@ -1106,6 +1122,7 @@ impl Model {
 
     /// Starts and stops what follows from the state: the check of the drive runs while the owner fills in the rest.
     fn keep_up(&mut self, out: &mut Vec<Do>) {
+        self.follow_the_keyboard(out);
         // Files without a passphrase need no question.
         if self.files == Load::Idle
             && self.takes_files()

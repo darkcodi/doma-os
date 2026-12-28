@@ -1487,7 +1487,9 @@ dependencies = [
 name = "doma-installer-app"
 version = "0.2.1"
 dependencies = [
+ "doma-bus",
  "doma-installer",
+ "doma-layouts",
  "doma-platform",
  "doma-profile",
  "doma-toolkit",

@@ -96,6 +96,7 @@ fn offer(offer: real::Offer) -> Offer {
     let computers = offer.computers.into_iter().map(|computer| Computer {
         name: computer.name,
         apps: apps(computer.apps),
+        layouts: computer.layouts,
         detail: computer
             .changed
             .map(|time| format!("Last change {}", in_a_sentence(&moment(&time))))
@@ -108,7 +109,7 @@ fn offer(offer: real::Offer) -> Offer {
         computers: computers.collect(),
         login: offer.login,
         full_name: offer.full_name,
-        keyboard: offer.keyboard,
+        layouts: offer.layouts,
         locked_secrets: offer.locked_secrets,
         apps: apps(offer.apps),
     }
@@ -137,6 +138,7 @@ fn wanted(wanted: &Wanted) -> real::Wanted {
             },
             Which::Known { name } => real::Which::Known { name: name.clone() },
         },
+        keyboard: wanted.keyboard.clone(),
     }
 }
 

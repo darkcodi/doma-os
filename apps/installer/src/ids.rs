@@ -17,6 +17,13 @@ pub const SOURCE_REPOSITORY: &str = "installer.source.repository";
 pub const SOURCE_PROBLEM: &str = "installer.source.problem";
 pub const SOURCE_AGAIN: &str = "installer.source.again";
 
+/// `installer.keyboard.words` and `installer.keyboard.list` belong to `doma_layouts::Chooser`.
+pub const KEYBOARD: &str = "installer.keyboard";
+pub const KEYBOARD_WORDS: &str = "installer.keyboard.words";
+pub const KEYBOARD_LIST: &str = "installer.keyboard.list";
+pub const KEYBOARD_TRY: &str = "installer.keyboard.try";
+pub const KEYBOARD_NOTE: &str = "installer.keyboard.note";
+
 pub const NETWORK_LIST: &str = "installer.network.list";
 pub const NETWORK_STATE: &str = "installer.network.state";
 pub const NETWORK_PASSWORD: &str = "installer.network.password";

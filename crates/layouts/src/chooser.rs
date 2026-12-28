@@ -119,6 +119,8 @@ impl Chooser {
         let field = search_field(self.words_id(), self.words.as_str())
             .hint("A language or a country")
             .name("Look for")
+            // Whoever lets a choice count at once waits until the search is over.
+            .tells_leave()
             .grow();
         row([text("Look for:").rigid(), field]).gap(8.0)
     }
@@ -152,19 +154,23 @@ impl Chooser {
     /// What the colors of the picture mean.
     pub fn legend(&self) -> String {
         let has_blue = |keys: &Keys| keys.keys.iter().any(|key| key.alt_gr.is_some());
-        let blue = match self.keys.as_ref().is_some_and(has_blue) {
-            true => " Blue is what AltGr writes.",
-            false => "",
+        let yellow = self.yellow();
+        match self.keys.as_ref().is_some_and(has_blue) {
+            true => format!("{yellow} Blue is what AltGr writes.")
+                .trim()
+                .to_owned(),
+            false => yellow,
+        }
+    }
+
+    /// What the yellow keys are, or that there are none.
+    pub fn yellow(&self) -> String {
+        let (Some((name, from)), Some(keys)) = (&self.from, &self.keys) else {
+            return String::new();
         };
-        match (&self.from, &self.keys) {
-            (Some((name, from)), Some(keys)) => {
-                let differs = keys.keys.iter().any(|key| keys.differs(key, from));
-                match differs {
-                    true => format!("Yellow keys are different from {name}.{blue}"),
-                    false => format!("No letter is on another key than with {name}.{blue}"),
-                }
-            }
-            _ => blue.trim().to_owned(),
+        match keys.keys.iter().any(|key| keys.differs(key, from)) {
+            true => format!("Yellow keys are different from {name}."),
+            false => format!("Every key writes the same as with {name}."),
         }
     }
 }

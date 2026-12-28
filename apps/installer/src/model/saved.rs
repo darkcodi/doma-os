@@ -10,6 +10,8 @@ use serde_json::Value;
 pub struct Saved {
     pub page: Page,
     pub source: Source,
+    /// The keyboard layout that was chosen, as a profile writes it.
+    pub layout: Option<String>,
     pub address: String,
     pub version: Option<String>,
     pub known: Option<String>,
@@ -39,6 +41,7 @@ impl Saved {
         Saved {
             page: field(value, "page"),
             source: field(value, "source"),
+            layout: field(value, "layout"),
             address: field(value, "address"),
             version: field(value, "version"),
             known: field(value, "known"),
@@ -68,6 +71,7 @@ impl Model {
         Saved {
             page: self.came_from.unwrap_or(self.page),
             source: self.source,
+            layout: self.layout.as_ref().map(ToString::to_string),
             address: self.address.clone(),
             version: self.version.clone(),
             known: self.known.clone(),
@@ -87,6 +91,8 @@ impl Model {
     /// needs none of it.
     pub(super) fn restore(&mut self, saved: Saved) {
         self.source = saved.source;
+        let layout = saved.layout.as_deref().map(doma_layouts::Layout::read_all);
+        self.layout = layout.and_then(|all| all.into_iter().next());
         self.address = saved.address;
         self.version = saved.version;
         self.known = saved.known;

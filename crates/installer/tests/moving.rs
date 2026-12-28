@@ -228,6 +228,7 @@ fn everything_comes_along() {
     }
     // Not opened yet, and not left out either.
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: "x".into(),
@@ -250,8 +251,8 @@ fn everything_comes_along() {
     // Now there are computers to choose from.
     let offer = new.installer.read_drive(&Job::quiet()).unwrap().offer;
     assert_eq!(
-        (offer.own, offer.login.as_deref(), offer.keyboard.as_str()),
-        (true, Some("ana"), "German")
+        (offer.own, offer.login.as_deref(), offer.layouts.as_str()),
+        (true, Some("ana"), "de")
     );
     assert!(offer.locked_secrets);
     assert_eq!(
@@ -272,6 +273,7 @@ fn everything_comes_along() {
 
     // The new laptop takes the old one's place.
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: known("thinkpad"),
     };
@@ -421,6 +423,7 @@ fn without_the_recovery_key_doma_works_and_shows_a_code() {
     );
     new.installer.open_files(None, &Job::quiet()).unwrap();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: "laptop".into(),
@@ -480,6 +483,7 @@ fn a_link_among_the_files_never_leads_out_of_the_new_home() {
     let new = New::start(&shared, Some((&home, None)));
     new.installer.open_files(None, &Job::quiet()).unwrap();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: "laptop".into(),
@@ -501,6 +505,7 @@ fn files_can_stay_on_the_drive() {
     image::shared(&shared);
     let new = New::start(&shared, Some((&old.home(), Some(FILES))));
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: "laptop".into(),
@@ -595,6 +600,7 @@ fn from_the_owners_repository() {
     }
 
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Repository {
             address: address.clone(),
             version: versions[0].id.clone(),
@@ -661,6 +667,7 @@ fn a_profile_that_came_along_and_isnt_used_is_not_lost() {
     new.installer.open_files(None, &Job::quiet()).unwrap();
     let versions = new.installer.versions(&address, &Job::quiet()).unwrap();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Repository {
             address,
             version: versions[0].id.clone(),
@@ -687,6 +694,7 @@ fn an_earlier_version_of_the_repository() {
         .unwrap();
     assert_eq!(earlier.apps.len(), 1);
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Repository {
             address,
             version: versions[1].id.clone(),
@@ -735,6 +743,7 @@ fn a_wrong_recovery_key_is_noticed_while_the_disk_is_whole() {
     let new = New::start(&shared, Some((&old.home(), None)));
     new.installer.open_files(None, &Job::quiet()).unwrap();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: known("thinkpad"),
     };
@@ -778,6 +787,7 @@ fn included_files_that_came_along_twice() {
     let new = New::start(&shared, Some((&home, None)));
     new.installer.open_files(None, &Job::quiet()).unwrap();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: known("thinkpad"),
     };
@@ -815,6 +825,7 @@ fn files_of_somebody_elses_desktop_never_replace_one() {
     let new = New::start(&shared, Some((&home, None)));
     new.installer.open_files(None, &Job::quiet()).unwrap();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: "laptop".into(),
@@ -850,6 +861,7 @@ fn a_profile_with_large_files() {
         let offer = new.installer.read_drive(&Job::quiet()).unwrap().offer;
         assert!(offer.own && offer.computers[1].changed.is_some());
         let wanted = Wanted {
+            keyboard: None,
             desktop: Desktop::Drive,
             which: known("thinkpad"),
         };
@@ -883,6 +895,7 @@ fn a_profile_with_large_files() {
 fn from_repository(new: &New, address: &str, which: Which) -> Wanted {
     let versions = new.installer.versions(address, &Job::quiet()).unwrap();
     Wanted {
+        keyboard: None,
         desktop: Desktop::Repository {
             address: address.into(),
             version: versions[0].id.clone(),
@@ -981,6 +994,7 @@ fn what_the_old_computer_kept_is_kept_on_the_new_one() {
     let shared = old.folder.path().join("shared");
     image::shared(&shared);
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: laptop(),
     };
@@ -1030,6 +1044,7 @@ fn a_new_computer_where_each_has_a_login_name_of_its_own() {
     let offer = new.installer.read_drive(&Job::quiet()).unwrap().offer;
     assert_eq!(offer.login, None);
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: laptop(),
     };
@@ -1071,7 +1086,14 @@ fn room_for_a_system_from_the_repository() {
             version: versions[0].id.clone(),
         };
         let which = known("thinkpad");
-        installer.verify(&Wanted { desktop, which }, &Job::quiet())
+        installer.verify(
+            &Wanted {
+                keyboard: None,
+                desktop,
+                which,
+            },
+            &Job::quiet(),
+        )
     };
     let error = start(20_000_000_000).unwrap_err();
     assert_eq!(error.fix, "Write the image to a larger drive.");

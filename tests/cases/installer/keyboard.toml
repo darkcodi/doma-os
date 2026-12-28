@@ -1,0 +1,135 @@
+# docs/INSTALLER.md, "The keyboard": before the first password, and at once. The repository of the owner has another one.
+schema = 1
+title = "The keyboard is chosen before the first password, counts at once, and follows the owner's repository"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["installer", "repository-german"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "installer.source.drive" }
+until = { value = "ready" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.source.repository" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+# No Latin letters, so the American one stays the first, and there are two.
+[[step]]
+do = "type"
+text = "greek"
+target = { id = "installer.keyboard.words" }
+
+[[step]]
+do = "click"
+target = { id = "installer.keyboard.try" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "English (US)" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Space"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "Greek" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Super+Space"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "English (US)" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "wait"
+target = { id = "installer.network.list" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { name = "Atelier", role = "list-item" }
+
+[[step]]
+do = "type"
+text = "atelier2026"
+target = { id = "installer.network.password" }
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "installer.network.state" }
+until = { value = "online" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "installer.next" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.next" }
+
+[[step]]
+do = "type"
+text = "git@codeberg.org:studio/doma-profile.git"
+target = { id = "installer.repository.address" }
+
+[[step]]
+do = "click"
+target = { id = "installer.repository.connect" }
+
+# It says so, and the page has it.
+[[step]]
+do = "wait"
+target = { id = "installer.notice" }
+until = { name = "The keyboard layout is German from now on, as in your repository." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "German" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "installer.notice.show" }
+
+[[expect]]
+do = "wait"
+target = { id = "installer.keyboard.note" }
+until = { name = "German is from your repository. Yellow keys are different from English (US)." }
+timeout-ms = 20000

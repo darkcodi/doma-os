@@ -87,6 +87,9 @@ impl Keys {
             let filled_up = waits || FILLED_UP.contains(letter);
             !is_filled_up || !filled_up || letter == 'ł' && layout.code == "pl"
         };
+        // With other letters, AltGr has old and rare ones, and hardly any keyboard shows them.
+        let is_latin = UPPER.chain(MIDDLE).any(|code| writes(code, 0) == Some('e'));
+        let is_printed = |letter: &char| is_latin || letter.is_ascii() || MONEY.contains(*letter);
         let mut keys = Vec::new();
         for (row, codes) in rows.into_iter().enumerate() {
             for (column, code) in codes.into_iter().enumerate() {
@@ -100,7 +103,8 @@ impl Keys {
                     alt_gr: symbol(code, 2)
                         .filter(is_of_its_own)
                         .and_then(letter)
-                        .filter(is_new),
+                        .filter(is_new)
+                        .filter(is_printed),
                     code,
                 });
             }
@@ -137,6 +141,7 @@ fn keymap(layout: &Layout) -> Option<Keymap> {
 
 /// What xkb's block `latin` writes with AltGr. Braces, `@`, `\`, `²`, `³` and `µ` are in it, too, but keyboards do have those.
 const FILLED_UP: &str = "¹¼½¾¬ſ¶ŧ←↓→øþæßðđŋħĸł«»¢„“”‚‘’•·…–—×÷′″˚ẞ";
+const MONEY: &str = "€£¥₹₪₽₴₸₺₩฿₫";
 /// Keys that wait for the next letter. It fills up with them, too.
 const FIRST_DEAD: u32 = keysyms::KEY_dead_grave;
 const LAST_DEAD: u32 = keysyms::KEY_dead_greek;
@@ -234,6 +239,8 @@ mod tests {
         ] {
             assert_eq!(keys(code, "").has_latin(), latin, "{code}");
         }
+        let greek = row(&keys("gr", ""), 1, |key| key.alt_gr);
+        assert!(greek.contains('€') && !greek.contains('®'), "{greek}");
         assert!(Keys::of(&Layout::new("nothing", "")).is_none());
         assert!(Keys::of(&Layout::new("de", "nothing")).is_none());
     }

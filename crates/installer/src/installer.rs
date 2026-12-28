@@ -55,6 +55,8 @@ pub enum Desktop {
 pub struct Wanted {
     pub desktop: Desktop,
     pub which: Which,
+    /// The keyboard layouts, as a profile writes them, if the owner has chosen others than the desktop has.
+    pub keyboard: Option<String>,
 }
 
 /// The drive that the installer was started from.
@@ -383,7 +385,7 @@ impl Installer {
         hardware.disks = vec![a_disk(places)?];
         let old = self.old_computer();
         let which = &wanted.which;
-        let trial = desktop::prepare(places, &base, which, None, &hardware, old.as_deref(), job)?;
+        let trial = desktop::prepare(places, &base, wanted, None, &hardware, old.as_deref(), job)?;
         let passwords = trial_passwords(places, &trial, which)?;
         let (snapshot, machine) = (&trial.snapshot, &trial.machine);
         let passwords = passwords.as_deref();
@@ -621,7 +623,7 @@ impl Installer {
         let prepared = desktop::prepare(
             places,
             &base,
-            &order.wanted.which,
+            &order.wanted,
             Some(&person),
             &hardware,
             old.as_deref(),

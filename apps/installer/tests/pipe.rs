@@ -74,6 +74,7 @@ fn reports_come_through_and_a_job_can_be_stopped() {
     let job = Job::new(move |report| drop(send.lock().unwrap().send(report)));
     let stop = job.clone();
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::Known {
             name: "desktop".into(),

@@ -215,8 +215,8 @@ pub struct Offer {
     /// The login name in the profile. The same on all computers.
     pub login: Option<String>,
     pub full_name: Option<String>,
-    /// The keyboard layout in plain words, such as `German`.
-    pub keyboard: String,
+    /// The keyboard layouts as the profile writes them, such as `us,de`.
+    pub layouts: String,
     /// Passwords and encrypted files in the repository, which another computer or the recovery key opens.
     pub locked_secrets: bool,
 }
@@ -233,6 +233,8 @@ pub struct App {
 pub struct Computer {
     pub name: String,
     pub apps: Vec<App>,
+    /// It can have keyboard layouts of its own.
+    pub layouts: String,
     /// Such as `Last change 12 December`. May be empty.
     pub detail: String,
 }
@@ -326,6 +328,8 @@ impl Which {
 pub struct Wanted {
     pub desktop: Desktop,
     pub which: Which,
+    /// The keyboard layouts, if the owner has chosen others than the desktop has.
+    pub keyboard: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

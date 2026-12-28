@@ -11,6 +11,10 @@ pub struct Bench {
     /// Requests that nobody needs an answer to any more.
     pub stopped: Vec<(Ticket, Ask)>,
     pub copied: Vec<String>,
+    /// The keyboard layouts that the live desktop was told to type with, in order.
+    pub typed_with: Vec<String>,
+    /// Going on from the first page also passes the one with the keyboard, unless a test wants to see it.
+    pub sees_keyboard: bool,
     pub closed: bool,
     /// Every request to write, in order.
     pub orders: Vec<Order>,
@@ -29,6 +33,8 @@ impl Bench {
             open: vec![],
             stopped: vec![],
             copied: vec![],
+            typed_with: vec![],
+            sees_keyboard: false,
             closed: false,
             orders: vec![],
         };
@@ -50,6 +56,7 @@ impl Bench {
                     let at = at.expect("only an open request can be stopped");
                     self.stopped.push(self.open.remove(at));
                 }
+                Do::Type(layouts) => self.typed_with.push(layouts),
                 Do::Copy(text) => self.copied.push(text),
                 Do::Close => self.closed = true,
             }
@@ -57,8 +64,15 @@ impl Bench {
     }
 
     pub fn act(&mut self, act: Act) -> &mut Bench {
+        let goes_on = matches!(act, Act::Next | Act::Back).then(|| act.clone());
         let work = self.model.act(act);
         self.take(work);
+        if let Some(again) = goes_on.filter(|_| !self.sees_keyboard)
+            && self.model.page() == Page::Keyboard
+        {
+            let work = self.model.act(again);
+            self.take(work);
+        }
         self
     }
 

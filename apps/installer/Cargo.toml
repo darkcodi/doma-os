@@ -11,7 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-bus = { workspace = true }
 doma-installer = { workspace = true }
+doma-layouts = { workspace = true }
 doma-platform = { workspace = true }
 doma-profile = { workspace = true }
 doma-toolkit = { workspace = true }

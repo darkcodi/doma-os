@@ -8,6 +8,7 @@ use crate::engine::{
 use crate::ids;
 use crate::model::{Load, Mark, Model, Outline, Page, Question, Source, Work};
 use crate::words::{self, contents, count, size, some_of};
+use doma_layouts::{Chooser, List as Layouts};
 use doma_platform::network::{Link, Online, Security, signal_words};
 use doma_toolkit::*;
 
@@ -16,6 +17,7 @@ pub fn first_field(model: &Model) -> &'static str {
     match model.page() {
         Page::Desktop if model.source == Source::Drive => ids::SOURCE_DRIVE,
         Page::Desktop => ids::SOURCE_REPOSITORY,
+        Page::Keyboard => ids::KEYBOARD_WORDS,
         Page::Repository => ids::REPOSITORY_ADDRESS,
         Page::Computer if model.known.is_none() => ids::COMPUTER_NAME,
         Page::Account if model.account_is_known() => ids::ACCOUNT_PASSWORD,
@@ -43,7 +45,13 @@ pub fn refused(model: &Model) -> Option<&'static str> {
 }
 
 /// The whole window. `app` is where the keyboard is in the list of apps.
-pub fn wizard_page(model: &Model, app: &Selection, tables: &Tables, cx: &ViewCx) -> View {
+pub fn wizard_page(
+    model: &Model,
+    app: &Selection,
+    tables: &Tables,
+    layouts: (Option<&Chooser>, &str),
+    cx: &ViewCx,
+) -> View {
     let foot = foot(model);
     if model.installed.is_some() {
         return wizard_cover(done(model), foot);
@@ -63,6 +71,7 @@ pub fn wizard_page(model: &Model, app: &Selection, tables: &Tables, cx: &ViewCx)
                 .chain(desktop(model));
             return wizard_cover(page(parts), foot);
         }
+        Page::Keyboard => keyboard(model, layouts, cx),
         Page::Network => network(model, tables, cx),
         Page::Repository => repository(model, tables, cx),
         Page::Computer => computer(model, app, cx),
@@ -298,6 +307,42 @@ fn desktop(model: &Model) -> Vec<View> {
             .soft(),
     );
     parts
+}
+
+/// Before the first password: what the keys write, here and on the new computer.
+fn keyboard(model: &Model, (chooser, tried): (Option<&Chooser>, &str), cx: &ViewCx) -> Parts {
+    let above = banner(
+        "keyboard",
+        "Choose your keyboard",
+        "Passwords are typed with it, and later the passphrase of the disk.",
+    );
+    let Some(chooser) = chooser else {
+        return (above, Vec::new());
+    };
+    // With a notice above it, there is less room.
+    let high = if model.notice().is_some() { 40.0 } else { 76.0 };
+    let mut parts = vec![chooser.search(), chooser.rows(high, cx)];
+    if let Some(picture) = chooser.picture(390.0) {
+        parts.push(row([spacer(), picture, spacer()]));
+    }
+    let field = text_field(ids::KEYBOARD_TRY, tried).name("Type here to try it");
+    parts.push(row([text("Type here to try it:").rigid(), field.grow()]).gap(8.0));
+    let name = chooser.name().unwrap_or_default();
+    let shown = model.layout();
+    let shown = chooser.chosen().unwrap_or(&shown);
+    let first = model.first_layout_with(shown);
+    let words = if first != *shown {
+        let first = Layouts::here().name(&first);
+        format!(
+            "{name} has no Latin letters, so {first} comes first: for your login name and the passphrase. Super+Space changes over."
+        )
+    } else if model.layout_is_from_the_repository() && *shown == model.layout() {
+        format!("{name} is from your repository. {}", chooser.yellow())
+    } else {
+        format!("{} You can add more layouts later.", chooser.yellow())
+    };
+    parts.push(paragraph(words).id(ids::KEYBOARD_NOTE).soft());
+    (above, parts)
 }
 
 /// The files that came along on the drive. They come first, because the owner's profile can be among them.
@@ -1113,9 +1158,7 @@ fn confirm(model: &Model) -> Parts {
             label(ids::CONFIRM_PUSH, words).value("pushes").grow(),
         ));
     }
-    let keyboard = offer
-        .map(|offer| offer.keyboard.as_str())
-        .unwrap_or_default();
+    let keyboard = Layouts::here().name(&model.first_layout());
     let mut inside = vec![check_box(
         ids::CONFIRM_ENCRYPT,
         "Encrypt the disk, so that nobody can read it without the passphrase",
@@ -1143,13 +1186,9 @@ fn confirm(model: &Model) -> Parts {
             ),
             ("", problem(ids::CONFIRM_PROBLEM, hint)),
         ]));
-        let typed = if keyboard.is_empty() {
-            "You type it whenever the computer starts. Nobody can recover it.".to_string()
-        } else {
-            format!(
-                "You type it whenever the computer starts, with the keyboard layout {keyboard}. Nobody can recover it."
-            )
-        };
+        let typed = format!(
+            "You type it whenever the computer starts, with the keyboard layout {keyboard}. Nobody can recover it."
+        );
         inside.push(note(typed));
     } else {
         inside.push(

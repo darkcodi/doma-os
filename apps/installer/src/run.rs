@@ -29,6 +29,8 @@ pub enum ForWindow {
     Join(Ticket, String, Option<Secret>),
     /// Look for networks, and answer with [`Answer::Looked`].
     LookForNetworks(Ticket),
+    /// Type with these keyboard layouts from now on. Answer with [`News::NotTyped`] if that doesn't work.
+    Type(String),
     Copy(String),
     Close,
 }
@@ -67,6 +69,7 @@ impl Runner {
                         job.stop();
                     }
                 }
+                Do::Type(layouts) => rest.push(ForWindow::Type(layouts)),
                 Do::Copy(text) => rest.push(ForWindow::Copy(text)),
                 Do::Close => rest.push(ForWindow::Close),
             }

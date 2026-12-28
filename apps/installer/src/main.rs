@@ -9,6 +9,7 @@ use doma_installer_app::fake::{self, FakeComputer};
 use doma_installer_app::networks::Networks;
 use doma_installer_app::real::Real;
 use doma_installer_app::remote::{self, ENGINE, Remote};
+use doma_installer_app::typing::Typing;
 use doma_installer_app::view::{APP, Installer};
 use doma_platform::network::{Network, NetworkManager};
 use std::path::Path;
@@ -41,7 +42,8 @@ fn main() -> ExitCode {
         None => (Arc::new(Remote::default()), Networks::new(network)),
     };
     doma_toolkit::run(APP, move |start, cx| {
-        Installer::new(engine.clone(), network.clone(), start, cx)
+        let typing = Typing::of_the_session();
+        Installer::new(engine.clone(), network.clone(), typing, start, cx)
     })
 }
 

@@ -4,6 +4,7 @@ use crate::Layout;
 use crate::countries::country;
 use roxmltree::{Document, Node, ParsingOptions};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use xkbcommon::xkb;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,12 @@ pub struct List {
 }
 
 impl List {
+    /// The list of this computer. It is read once, when somebody asks for the first time.
+    pub fn here() -> &'static List {
+        static HERE: OnceLock<List> = OnceLock::new();
+        HERE.get_or_init(List::read)
+    }
+
     /// Reads the list that belongs to the layouts of this computer. It is empty if there is none.
     pub fn read() -> List {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);

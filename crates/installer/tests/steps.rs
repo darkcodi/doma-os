@@ -27,6 +27,7 @@ fn quiet() -> Job {
 
 fn new(name: &str) -> Wanted {
     Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which: Which::New {
             name: name.into(),
@@ -118,11 +119,15 @@ fn somebody_elses_desktop_offline() {
         ["Blender", "Firefox"]
     );
     assert_eq!(
-        (offer.keyboard.as_str(), offer.login, offer.computers.len()),
-        ("English (US)", None, 0)
+        (offer.layouts.as_str(), offer.login, offer.computers.len()),
+        ("us", None, 0)
     );
 
-    let confirmed = it.up_to_confirm(new("thinkpad"));
+    let wanted = Wanted {
+        keyboard: Some("de(nodeadkeys)".into()),
+        ..new("thinkpad")
+    };
+    let confirmed = it.up_to_confirm(wanted);
     let said: Arc<Mutex<Vec<Report>>> = Arc::default();
     let hear = said.clone();
     let installed = it
@@ -184,6 +189,8 @@ fn somebody_elses_desktop_offline() {
         setup["account"],
         serde_json::json!({"name": "ana", "full-name": "Ana Lindqvist"})
     );
+    // With the keys that the owner has chosen, for the passphrase, too.
+    assert_eq!(setup["system"]["keyboard"], "de(nodeadkeys)");
     assert!(
         calls.contains("--system /nix/store/00000000000000000000000000000000-nixos-system-doma")
     );
@@ -212,6 +219,7 @@ fn somebody_elses_desktop_offline() {
     assert_eq!(mode(&home), 0o700);
     let toml = read(home.join(".config/doma/doma.toml"));
     assert!(toml.contains("name = \"ana\"") && toml.contains("blender"));
+    assert!(toml.contains("keyboard = \"de(nodeadkeys)\""), "{toml}");
     let own = read(home.join(".config/doma/hosts/thinkpad/hardware.toml"));
     assert!(
         own.contains(id) && own.contains("graphics = [\"i915\"]"),
@@ -644,6 +652,7 @@ fn a_new_computer_leaves_out_what_was_unticked() {
         without: vec!["blender".into()],
     };
     let wanted = Wanted {
+        keyboard: None,
         desktop: Desktop::Drive,
         which,
     };

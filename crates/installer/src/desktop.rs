@@ -3,9 +3,9 @@
 use crate::drive;
 use crate::error::{Error, Result, at};
 use crate::folder::{Folder, copy_some, remove_some};
+use crate::installer::Wanted;
 use crate::job::Job;
 use crate::places::Places;
-use crate::words;
 use doma_activation_helper::flake::Machine;
 use doma_history::{Options, Repository};
 use doma_profile::{
@@ -31,8 +31,8 @@ pub struct Offer {
     /// The login name in the profile. The same on all computers.
     pub login: Option<String>,
     pub full_name: Option<String>,
-    /// The keyboard layout in plain words, such as `German`.
-    pub keyboard: String,
+    /// The keyboard layouts as the profile writes them, such as `us,de`.
+    pub layouts: String,
     /// There are passwords and encrypted files in the repository, which another computer or the recovery key opens.
     pub locked_secrets: bool,
 }
@@ -49,6 +49,8 @@ pub struct App {
 pub struct Known {
     pub name: String,
     pub apps: Vec<App>,
+    /// It can have keyboard layouts of its own.
+    pub layouts: String,
     /// When it last made a version, in the form of RFC 3339.
     pub changed: Option<String>,
 }
@@ -113,6 +115,7 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
         let setup = profile.setup(Some(&name))?;
         computers.push(Known {
             apps: apps(&setup.software.apps),
+            layouts: setup.system.keyboard.clone(),
             changed: changed(&name),
             name,
         });
@@ -126,7 +129,7 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
         computers,
         login: account.map(|account| account.name.clone()),
         full_name: account.and_then(|account| account.full_name.clone()),
-        keyboard: words::keyboard(&common.system.keyboard),
+        layouts: common.system.keyboard.clone(),
         locked_secrets: own && folder.join("secrets/keys.toml").is_file(),
     })
 }
@@ -149,16 +152,20 @@ pub(crate) struct Prepared {
 
 /// Puts the profile together: a copy of `base` with this computer in it. `base` itself stays as it is.
 ///
+/// Other keyboard layouts than the profile has count for this computer alone, unless it is the only one.
 /// `old` is the computer that the owner's files come from. What was kept there is kept here, too.
 pub(crate) fn prepare(
     places: &Places,
     base: &Path,
-    which: &Which,
+    wanted: &Wanted,
     person: Option<&Person>,
     hardware: &Hardware,
     old: Option<&str>,
     job: &Job,
 ) -> Result<Prepared> {
+    let Wanted {
+        which, keyboard, ..
+    } = wanted;
     check_computer_name(which.name())?;
     let folder = places.work.join("profile");
     if folder.exists() {
@@ -214,6 +221,19 @@ pub(crate) fn prepare(
                 computers,
             })?;
         }
+    }
+    if let Some(layouts) = keyboard
+        && profile.setup(Some(name))?.system.keyboard != *layouts
+    {
+        let alone = there.iter().all(|there| there == name);
+        profile.apply(&Change::Set {
+            key: "system.keyboard".into(),
+            value: layouts.as_str().into(),
+            computers: match alone {
+                true => Computers::All,
+                false => Computers::Only(vec![name.to_owned()]),
+            },
+        })?;
     }
     if let Some(old) = old.filter(|old| *old != name && there.iter().any(|there| there == old)) {
         let kept = profile.setup(Some(name))?.keep.folders;

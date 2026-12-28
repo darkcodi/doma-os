@@ -175,6 +175,7 @@ impl Try {
             computer,
             installer,
             wanted: Wanted {
+                keyboard: None,
                 desktop: Desktop::Drive,
                 which,
             },

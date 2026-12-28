@@ -1,0 +1,95 @@
+# docs/DESIGN.md, "Keyboard Properties": a second layout counts at once, and the tray, a key and the profile know it.
+schema = 1
+title = "A layout is looked for and added, Super+Space goes to it, and the tray leads back"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/keyboard/layouts"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.keyboard.add" }
+until = { disabled = false }
+timeout-ms = 20000
+
+# With a single layout there is nothing to choose.
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.layout" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { id = "settings.keyboard.add" }
+
+[[step]]
+do = "type"
+text = "germany"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "English (US)" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+Space"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "German" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.layout" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.layout.1" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "tray.layout.1" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.layout" }
+until = { value = "English (US)" }
+timeout-ms = 10000
+
+# Two keys instead of one, and another shortcut with both of them changes nothing.
+[[step]]
+do = "click"
+target = { id = "settings.keyboard.next-layout" }
+
+[[step]]
+do = "click"
+target = { id = "settings.keyboard.next-layout.2" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.keyboard.next-layout" }
+until = { value = "Ctrl+Shift" }
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "system.keyboard"
+is = "us,de"
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "keyboard.next-layout"
+is = "ctrl-shift"
+timeout-ms = 20000
