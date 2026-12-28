@@ -104,6 +104,12 @@ impl State {
         if let PopupKind::Xdg(popup) = &popup
             && !popup.is_initial_configure_sent()
         {
+            // Before the place, or a menu would count that at another scale and draw its first picture twice. The active window can be
+            // on another display than the taskbar.
+            let root = find_popup_root_surface(&PopupKind::Xdg(popup.clone()));
+            if let Some(output) = root.ok().and_then(|root| self.expected_display(&root)) {
+                crate::displays::set_scale(popup.wl_surface(), &output);
+            }
             // Once more, because a popup of a layer has no parent before this.
             self.place_popup(popup);
             if let Err(error) = popup.send_configure() {

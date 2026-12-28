@@ -55,10 +55,13 @@ struct Entry {
     shows_cover: bool,
 }
 
-/// All displays, in the order they came.
+/// All displays. The first one is the main one, with the taskbar and the icons.
 #[derive(Debug, Default)]
 pub struct Displays {
+    /// In the order of `seen`, so that a display that comes back is what it was: closing the lid makes no other one the first.
     entries: Vec<Entry>,
+    /// The names of all that were ever there, in the order they came.
+    seen: Vec<String>,
     /// The night light in kelvin, see [`State::set_warmth`]. Pictures don't show it, as a photo of a display would.
     pub warmth: Option<u32>,
     /// All of them are switched off, because nobody is there. Nothing is drawn meanwhile, and no app is told to go on.
@@ -68,6 +71,21 @@ pub struct Displays {
 impl Displays {
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
         self.entries.iter().map(|entry| &entry.output)
+    }
+
+    fn insert(&mut self, entry: Entry) {
+        let name = entry.output.name();
+        if !self.seen.contains(&name) {
+            self.seen.push(name);
+        }
+        let turn = |entry: &Entry| {
+            let name = entry.output.name();
+            self.seen.iter().position(|seen| *seen == name)
+        };
+        let at = self
+            .entries
+            .partition_point(|other| turn(other) < turn(&entry));
+        self.entries.insert(at, entry);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -280,7 +298,7 @@ impl State {
         }
         let global = output.create_global::<State>(&self.display_handle);
         let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
-        self.displays.entries.push(Entry {
+        let entry = Entry {
             output: output.clone(),
             global,
             pace: Pace::new(refresh.max(0) as u32),
@@ -290,7 +308,8 @@ impl State {
             feedback: None,
             drew_cover: false,
             shows_cover: false,
-        });
+        };
+        self.displays.insert(entry);
         self.displays_changed();
         self.redraw(&output);
     }
@@ -329,12 +348,7 @@ impl State {
         if let Some(cover) = &mut self.cover {
             cover.surfaces.retain(|(other, _)| other != output);
         }
-        // The parts of the desktop that were on it are told to close, and make new ones where they are needed.
-        let layers: Vec<_> = layer_map_for_output(output).layers().cloned().collect();
-        for layer in layers {
-            layer.layer_surface().send_close();
-            layer_map_for_output(output).unmap_layer(&layer);
-        }
+        self.close_layers(output, |_| true);
         output.leave_all();
 
         let handle = self.display_handle.clone();
@@ -356,6 +370,7 @@ impl State {
         for output in self.displays.outputs() {
             layer_map_for_output(output).arrange();
         }
+        self.bring_the_taskbar();
         self.arrange_windows();
         let at = self.displays.confine(self.seat.pointer_location());
         self.seat.pointer().set_location(at);

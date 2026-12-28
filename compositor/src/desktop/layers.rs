@@ -32,6 +32,9 @@ use smithay::{
 
 use crate::{clients, displays::set_scale, state::State};
 
+/// What the taskbar calls itself.
+const TASKBAR: &str = "taskbar";
+
 #[derive(Debug, Default)]
 pub(super) struct Layers {
     protocol: Option<WlrLayerShellState>,
@@ -58,6 +61,23 @@ impl State {
             .and_then(|display| self.displays.named(&display.name))
             .or_else(|| self.displays.near(self.seat.pointer_location()))
             .cloned()
+    }
+
+    /// Parts of the desktop are told to close, and their programs make new ones where they are needed.
+    pub(crate) fn close_layers(&self, output: &Output, which: impl Fn(&LayerSurface) -> bool) {
+        let mut map = layer_map_for_output(output);
+        let layers: Vec<_> = map.layers().filter(|layer| which(layer)).cloned().collect();
+        for layer in layers {
+            layer.layer_surface().send_close();
+            map.unmap_layer(&layer);
+        }
+    }
+
+    /// The taskbar is on the first display. When that one comes back, so does the taskbar, and the balloons above it.
+    pub(crate) fn bring_the_taskbar(&self) {
+        for output in self.displays.outputs().skip(1) {
+            self.close_layers(output, |layer| is_at_the_taskbar(layer.namespace()));
+        }
     }
 
     /// Whether a part of the desktop has something to show.
@@ -169,7 +189,12 @@ impl State {
 /// The taskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as
 /// long as it is used.
 pub(crate) fn is_taskbar(layer: &LayerSurface) -> bool {
-    layer.namespace() == "taskbar"
+    layer.namespace() == TASKBAR
+}
+
+/// The taskbar, and the balloons that point at one of its signs.
+fn is_at_the_taskbar(name: &str) -> bool {
+    name == TASKBAR || name == "taskbar.balloon" || name.starts_with("notifications.")
 }
 
 impl State {
@@ -201,6 +226,7 @@ impl WlrLayerShellHandler for State {
             // It is made for this display. On another one it would only be in the way.
             Some(wanted) => Output::from_resource(wanted)
                 .filter(|output| self.displays.outputs().any(|other| other == output)),
+            None if is_at_the_taskbar(&name) => self.displays.outputs().next().cloned(),
             None => self.display_in_use(),
         };
         let Some(output) = output else {

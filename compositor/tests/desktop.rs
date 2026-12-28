@@ -326,6 +326,56 @@ mod places {
         assert_eq!(pixel(&session, 799, 0), GREEN);
     }
 
+    /// Closing the lid and opening it again isn't a reason for the taskbar to live elsewhere from then on.
+    #[test]
+    fn the_taskbar_is_on_the_first_display_and_comes_back_with_it() {
+        let session = start(&["800x600", "400x300"]);
+        let mut app = session.app();
+        app.window("One", (100, 100), RED);
+        // Somebody works on the second one.
+        session.put("One", 900, 50);
+        let mut bar = Part::connect(&session.shell_socket());
+        let spot = Spot::new(Layer::Top, (120, 40)).at(Anchor::Top | Anchor::Left);
+        bar.layer("taskbar", spot, GREEN);
+        let has_bar = |display: &str| session.picture(display).pixel(50, 20) == Some(GREEN);
+        assert!(has_bar("HEADLESS-1"));
+        // So is a balloon, whose tail points at the tray.
+        let corner = Spot::new(Layer::Overlay, (50, 50)).at(Anchor::Bottom | Anchor::Right);
+        bar.layer("notifications.1", corner, BLUE);
+        assert_eq!(session.picture("HEADLESS-1").pixel(790, 590), Some(BLUE));
+        bar.close_layer("notifications.1");
+
+        let all = session.call(|state| state.displays.described());
+        let order = |session: &Session| {
+            let all = session.call(|state| state.displays.described());
+            all.into_iter().map(|one| one.name).collect::<Vec<_>>()
+        };
+        let set = |bar: &mut Part, displays: Vec<_>| {
+            bar.take();
+            session.call(move |state| state.set_displays(displays).unwrap());
+            bar.until("the taskbar has to go", |bar| {
+                bar.saw(&Seen::CloseWindow("taskbar".into()))
+            });
+            bar.close_layer("taskbar");
+            bar.take();
+            bar.layer("taskbar", spot, GREEN);
+        };
+        set(&mut bar, all[1..].to_vec());
+        assert!(has_bar("HEADLESS-2"));
+        set(&mut bar, all.clone());
+        assert_eq!(order(&session), ["HEADLESS-1", "HEADLESS-2"]);
+        assert!(has_bar("HEADLESS-1") && !has_bar("HEADLESS-2"));
+
+        // The other one is no business of the taskbar.
+        bar.take();
+        for displays in [all[..1].to_vec(), all] {
+            session.call(move |state| state.set_displays(displays).unwrap());
+        }
+        bar.roundtrip();
+        assert!(!bar.saw(&Seen::CloseWindow("taskbar".into())));
+        assert_eq!(session.place("One"), (900, 50, 100, 100));
+    }
+
     #[test]
     fn a_maximized_window_leaves_the_room_that_a_bar_keeps_free() {
         let session = start(&["800x600"]);
@@ -2042,6 +2092,44 @@ mod lock {
         lock.fill("cover 0", BLUE);
         assert_plain(&session, "HEADLESS-1", BLUE);
         lock.unlock();
+    }
+
+    /// A display that nobody has covered yet shows nothing of the session either, whatever comes and goes in whatever order.
+    #[test]
+    fn a_locked_session_stays_covered_while_displays_come_and_go() {
+        let (session, _app, _bar) = busy(|_| {});
+        let mut lock = Part::connect(&session.shell_socket());
+        lock.lock_and_cover(2, WHITE);
+        let all = session.call(|state| state.displays.described());
+        let larger = doma_screens::protocol::Display {
+            width: 500,
+            height: 400,
+            ..all[1].clone()
+        };
+        let layouts = [
+            vec![all[0].clone()],
+            all.clone(),
+            vec![all[0].clone(), larger],
+            vec![all[1].clone()],
+            all.clone(),
+            Vec::new(),
+            all,
+        ];
+        for displays in layouts {
+            let names: Vec<String> = displays.iter().map(|one| one.name.clone()).collect();
+            session.call(move |state| state.set_displays(displays).unwrap());
+            assert!(covered(&session));
+            session.rest();
+            for name in names {
+                let picture = session.panel(&name);
+                for color in [RED, GREEN, BLUE] {
+                    let pixels = picture.pixels.as_chunks::<4>().0;
+                    assert!(!pixels.contains(&color), "{name} shows {color:?}");
+                }
+            }
+        }
+        lock.unlock();
+        assert!(!covered(&session));
     }
 
     /// Runs in a process of its own, started by [`LockScreen`].
