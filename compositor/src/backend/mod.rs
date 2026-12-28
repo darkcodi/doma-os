@@ -19,11 +19,13 @@ pub mod drm;
 pub mod headless;
 mod memory;
 pub mod nested;
+mod same;
 pub mod trial;
 
-use std::any::Any;
+use std::{any::Any, collections::BTreeMap};
 
 use doma_desktop::Screen;
+use doma_profile::Projection;
 use doma_screens::protocol::Display;
 use smithay::{
     backend::{
@@ -34,8 +36,10 @@ use smithay::{
     output::Output,
 };
 
+use self::drm::layout::Wish;
 use crate::{
     input::devices::Settings,
+    notice::Notice,
     options::{Mode, Options},
     picture::{Picture, PictureError},
     scene::View,
@@ -59,6 +63,8 @@ pub enum BackendError {
     Display { name: String, why: String },
     #[error("There are two displays called \"{0}\". Each one needs a name of its own.")]
     Twice(String),
+    #[error("There is only one display, so there is nothing to choose.")]
+    Alone,
     #[error("{0} has no picture to draw into.")]
     Gone(String),
     #[error("{0}")]
@@ -120,7 +126,9 @@ pub trait Backend: Any {
         state: &mut State,
         displays: Vec<Display>,
         off: Vec<String>,
+        together: Option<BTreeMap<String, Projection>>,
     ) -> Result<(), BackendError> {
+        let _ = together;
         let mut now = state.displays.described();
         for display in &mut now {
             if let Some(wanted) = displays.iter().find(|wanted| wanted.name == display.name) {
@@ -133,20 +141,44 @@ pub trait Backend: Any {
         self.set_displays(state, now)
     }
 
-    /// Goes back to a layout after a trial. `off` was plugged in and off then.
+    /// What somebody wished for, to go back to it with [`Backend::restore_displays`].
+    fn wish(&self) -> Wish {
+        Wish::default()
+    }
+
+    /// Plugs displays in and out, where they aren't real. The list has all of them.
+    fn plug(&mut self, state: &mut State, displays: Vec<Display>) -> Result<(), BackendError> {
+        self.set_displays(state, displays)
+    }
+
+    /// What shows on the displays that are plugged in. `None` if there are fewer than two, or if this backend knows no copies.
+    fn projection(&self, state: &mut State) -> Option<Projection> {
+        let _ = state;
+        None
+    }
+
+    /// Shows something else on them from now on, see [`layout`](drm::layout). If it doesn't work, all stays as it was.
+    fn project(&mut self, state: &mut State, show: Projection) -> Result<(), BackendError> {
+        let _ = (state, show);
+        Err(BackendError::Alone)
+    }
+
+    /// Goes back to a layout after a trial. `off` was plugged in and off then, and `before` is what somebody had wished for.
     fn restore_displays(
         &mut self,
         state: &mut State,
         displays: Vec<Display>,
         off: Vec<String>,
+        before: &Wish,
     ) -> Result<(), BackendError> {
-        let _ = off;
+        let _ = (off, before);
         self.set_displays(state, displays)
     }
 
     /// What is plugged in, whether it is on or not. Without real displays, any size is possible, and these are the usual ones.
     fn screens(&self, state: &State) -> Vec<Screen> {
-        state.displays.outputs().map(pretended).collect()
+        let shown = state.displays.described();
+        shown.into_iter().map(pretended).collect()
     }
 
     /// Makes the displays warmer. Returns whether all of them can do it.
@@ -240,8 +272,7 @@ fn check(displays: &[Display]) -> Result<(), BackendError> {
 }
 
 /// What a display that isn't real could show.
-fn pretended(output: &Output) -> Screen {
-    let now = crate::displays::describe(output);
+fn pretended(now: Display) -> Screen {
     let usual = [
         (5120, 2160),
         (3840, 2160),
@@ -253,7 +284,7 @@ fn pretended(output: &Output) -> Screen {
     let size = (now.width, now.height);
     let others = usual.into_iter().filter(|other| *other != size);
     Screen {
-        title: output.name(),
+        title: now.name.clone(),
         name: now.name,
         modes: std::iter::once(size)
             .chain(others)
@@ -272,9 +303,26 @@ impl State {
     pub fn set_displays(&mut self, displays: Vec<Display>) -> Result<(), BackendError> {
         self.with_backend(|backend, state| {
             check(&displays)?;
-            backend.set_displays(state, displays)
+            backend.plug(state, displays)
         })?;
         self.confirmed();
+        Ok(())
+    }
+
+    /// What shows on the displays that are plugged in. `None` if there are fewer than two.
+    pub fn projection(&mut self) -> Option<Projection> {
+        let backend = self.backend.take()?;
+        let show = backend.projection(self);
+        self.put_back(backend);
+        show
+    }
+
+    /// Shows something else on them from now on, and whenever the same ones are plugged in again. A layout on trial goes back
+    /// first, because nobody can say yes to it any more.
+    pub fn project(&mut self, show: Projection) -> Result<(), BackendError> {
+        self.end_trial();
+        self.with_backend(|backend, state| backend.project(state, show))?;
+        self.tell(Notice::DisplaysChanged);
         Ok(())
     }
 

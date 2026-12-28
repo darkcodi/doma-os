@@ -48,6 +48,7 @@ fn screen(name: &str, title: &str, x: i32, y: i32, width: u32, height: u32, rate
             rotation: 0,
         },
         title: title.into(),
+        copy: false,
         modes: modes
             .iter()
             .filter(|(w, h, _)| *w <= width && *h <= height)
@@ -94,6 +95,7 @@ impl System {
         Seen {
             screens: self.screens.clone(),
             trial: self.trial.as_ref().map(|(_, left)| *left),
+            projection: None,
         }
     }
 
@@ -609,5 +611,20 @@ fn night_light_is_one_of_three() {
     assert_eq!(
         page.set_night(Night::Off),
         [Ask::Change(vec![set("night-light.on", false.into())])]
+    );
+}
+
+/// `Super+P` has made the second screen show the same as the first one. That isn't off, and its place isn't forgotten.
+#[test]
+fn a_screen_that_shows_a_copy_keeps_its_place_in_the_profile() {
+    let mut system = System::new();
+    let copy = &mut system.screens[1];
+    (copy.copy, copy.display.on) = (true, false);
+    let mut page = page(&mut system);
+    let shown: Vec<Display> = system.screens.iter().map(|s| s.display.clone()).collect();
+    let asks = page.write(shown.clone());
+    assert!(
+        matches!(&asks[..], [Ask::Save { displays, .. }] if *displays == shown[..1]),
+        "{asks:?}"
     );
 }

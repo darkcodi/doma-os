@@ -23,6 +23,7 @@ use smithay::{
             render_elements,
             solid::SolidColorRenderElement,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            texture::TextureRenderElement,
             utils::CropRenderElement,
         },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
@@ -215,6 +216,12 @@ pub struct Exact<E> {
     id: Id,
 }
 
+impl<E> Exact<E> {
+    pub(crate) fn new(element: E, id: Id) -> Self {
+        Exact { element, id }
+    }
+}
+
 impl<E: smithay::backend::renderer::element::Element> smithay::backend::renderer::element::Element
     for Exact<E>
 {
@@ -285,6 +292,7 @@ render_elements! {
     Cut = CropRenderElement<WaylandSurfaceRenderElement<R>>,
     Picture = Exact<MemoryRenderBufferRenderElement<R>>,
     Fill = SolidColorRenderElement,
+    Sheet = Exact<TextureRenderElement<R::TextureId>>,
 }
 
 impl State {

@@ -27,7 +27,7 @@ use crate::{
     ToProgram, Token, Topic, VERSION, WindowAction, code,
 };
 use crate::{Mode, ProgramId};
-use doma_profile::Display;
+use doma_profile::{Display, Projection};
 use doma_screens::protocol::{Node, Window};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use serde_json::{Value, json};
@@ -348,6 +348,7 @@ struct State {
     /// The keyboard layouts, and the one in use.
     layouts: (Vec<String>, u32),
     displays: Vec<Display>,
+    projection: Option<Projection>,
     trial: Option<Trial>,
     tokens: u32,
 }
@@ -388,6 +389,7 @@ impl State {
                 scale: 1.0,
                 rotation: 0,
             }],
+            projection: None,
             trial: None,
             tokens: 0,
         }
@@ -468,7 +470,13 @@ impl State {
                 let answer = self.end_trial(false);
                 self.server.answer(id, request, answer);
             }
-            ToCompositor::SetDisplays { request, displays } => {
+            ToCompositor::Project { show } => {
+                self.projection = Some(show);
+                self.tell_displays();
+            }
+            ToCompositor::SetDisplays {
+                request, displays, ..
+            } => {
                 self.trial = None;
                 self.displays = displays;
                 self.tell_displays();
@@ -604,6 +612,8 @@ impl State {
             unconfirmed: self.trial.is_some(),
             seconds: self.trial.as_ref().map(|trial| trial.seconds),
             screens: screens.collect(),
+            projection: self.projection,
+            copies: Vec::new(),
         }
     }
 

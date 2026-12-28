@@ -85,6 +85,7 @@ impl DisplaysPage {
             (Ask::Change(changes), _) => cx.apply(changes),
             (Ask::Save { ticket, displays }, _) => {
                 let saved = self.system.saved_displays();
+                let projection = self.model.projection();
                 let service = desk.service().clone();
                 let here = desk.here().map(str::to_owned);
                 cx.ask(async move {
@@ -102,8 +103,15 @@ impl DisplaysPage {
                         Err(fault) => return answer(ticket, Err(fault)),
                     };
                     let displays = together(&saved, &displays);
-                    let change = Change::SetDisplays { computer, displays };
-                    answer(ticket, service.apply(vec![change]).await.map(|_| ()))
+                    let mut changes = Vec::new();
+                    // Otherwise what was chosen before would turn a display on again.
+                    changes.extend(projection.map(|(displays, show)| Change::SetProjection {
+                        computer: computer.clone(),
+                        displays,
+                        show,
+                    }));
+                    changes.push(Change::SetDisplays { computer, displays });
+                    answer(ticket, service.apply(changes).await.map(|_| ()))
                 });
             }
             (Ask::Try { ticket, displays }, Some(screens)) => {

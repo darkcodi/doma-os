@@ -1,10 +1,11 @@
 //! Every line on `desktop.sock`.
 
 use crate::{Clicks, Pointing};
-use doma_profile::{Display, Keyboard};
+use doma_profile::{Display, Keyboard, Projection};
 use doma_screens::protocol::{Node, Window};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Lines from a program to the compositor.
 ///
@@ -75,6 +76,10 @@ pub enum ToCompositor {
     KeepDisplays { request: u64 },
     /// Goes back to the layout before the trial at once.
     DropDisplays { request: u64 },
+    /// What shows on the displays that are plugged in now, at once and without a countdown. It stays like that whenever exactly
+    /// these are plugged in, until somebody chooses something else. A layout on trial goes back first. Nothing answers. What comes
+    /// of it arrives as [`ToProgram::Displays`], and whoever asks writes it to the profile.
+    Project { show: Projection },
     /// The frame around a window. That of a preview has another color.
     Frame {
         /// A window of the program that sends this.
@@ -95,6 +100,14 @@ pub enum ToCompositor {
         request: u64,
         #[serde(deserialize_with = "displays")]
         displays: Vec<Display>,
+        /// What shows on several displays, by [`Projection::of`] them. `None` from a session manager that knows nothing of it, and
+        /// then what is known stays.
+        #[serde(
+            default,
+            deserialize_with = "projections",
+            skip_serializing_if = "Option::is_none"
+        )]
+        projection: Option<BTreeMap<String, Projection>>,
     },
     /// Asks for an `XDG_ACTIVATION_TOKEN` for an app that is about to start. Answered with [`Token`]. Only from the session
     /// manager.
@@ -200,6 +213,7 @@ impl ToCompositor {
             | ToCompositor::AskForAnswer { .. }
             | ToCompositor::WindowMenu { .. }
             | ToCompositor::ToggleDesktop
+            | ToCompositor::Project { .. }
             | ToCompositor::SetLayout { .. }
             | ToCompositor::RunCommand { .. }
             | ToCompositor::Frame { .. }
@@ -386,6 +400,13 @@ pub enum ToProgram {
         /// What is plugged in, whether it is on or not.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         screens: Vec<Screen>,
+        /// What shows on the displays that are plugged in. `None` with fewer than two.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        projection: Option<Projection>,
+        /// Those that show the same as the first one of `list`, by name. They aren't in `list`, because they are no part of the
+        /// desktop of their own.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        copies: Vec<String>,
     },
     /// The session should end, for example because the outer window was closed. Same values as `Leave` on the bus. Only to the
     /// session manager.
@@ -440,6 +461,19 @@ impl ToProgram {
 fn keys<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Keyboard>, D::Error> {
     let keys = Option::<Value>::deserialize(from)?;
     Ok(keys.and_then(|keys| serde_json::from_value(keys).ok()))
+}
+
+/// One that only a newer build knows doesn't cost the places of the displays.
+fn projections<'de, D: Deserializer<'de>>(
+    from: D,
+) -> Result<Option<BTreeMap<String, Projection>>, D::Error> {
+    let list = Option::<BTreeMap<String, Value>>::deserialize(from)?;
+    Ok(list.map(|list| {
+        let known = |value| serde_json::from_value(value).ok();
+        list.into_iter()
+            .filter_map(|(displays, show)| Some((displays, known(show)?)))
+            .collect()
+    }))
 }
 
 /// Reads displays and leaves out what only a newer build knows about them. The profile's own way to read a [`Display`] refuses

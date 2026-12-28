@@ -8,13 +8,14 @@ use smithay::{
             compositor::{FrameError, FrameFlags, PrimaryPlaneElement, RenderFrameError},
             output::DrmOutputRenderElements,
         },
-        renderer::{Color32F, element::RenderElementStates},
+        renderer::{Color32F, Renderer as _, TextureFilter, element::RenderElementStates},
     },
     output::{Output, PhysicalProperties},
     reexports::{
         calloop::RegistrationToken,
         drm::control::{self, Device as _, ModeFlags, ModeTypeFlags, connector, crtc},
     },
+    utils::{Physical, Rectangle},
 };
 use smithay_drm_extras::drm_scanner::ConnectorScanner;
 
@@ -27,9 +28,12 @@ use super::{
     way::{Manager, Opened, Surface, Way},
 };
 use crate::{
-    backend::{BackendError, Drawing},
+    backend::{
+        BackendError, Drawing,
+        same::{self, Sheet},
+    },
     displays::configure,
-    scene::Element,
+    scene::{Element, View},
     state::State,
     steady::{Pointer, Tracker},
 };
@@ -82,6 +86,8 @@ pub(super) struct Lit<W: Way> {
     pub rhythm: Rhythm,
     /// The tick that is held back.
     pub held: Option<RegistrationToken>,
+    /// The picture of the display that it shows the same as, if that has other pixels.
+    sheet: Option<Sheet<W::Paper>>,
 }
 
 /// Why there is no picture.
@@ -380,16 +386,18 @@ impl<W: Way> Card<W> {
             tracker: Tracker::of(output),
             rhythm: Rhythm::default(),
             held: None,
+            sheet: None,
         });
         // Whoever had the display before may have left it warmer.
         light::show(self.manager.device(), crtc, warmth);
         Ok(())
     }
 
-    /// Draws a display and sends the picture on its way.
+    /// Draws a display and sends the picture on its way. `memory` is that of the main card.
     pub fn draw(
         &mut self,
         engine: &mut W::Engine,
+        memory: &W::Allocator,
         state: &mut State,
         output: &Output,
     ) -> Result<Drawing, BackendError> {
@@ -400,16 +408,33 @@ impl<W: Way> Card<W> {
             .find(|head| head.output.as_ref() == Some(output))
             .ok_or_else(gone)?;
         let lit = head.lit.as_mut().ok_or_else(gone)?;
-        if !state.may_replace(output, lit.surface.is_some()) {
+        let first_display = state.displays.shown_on(output);
+        if !state.may_replace(&first_display, lit.surface.is_some()) {
             return Ok(nothing());
         }
-        let view = crate::scene::View::of(output);
+        let place = same::place(&first_display, output);
+        let mut copied = None;
+        if let Some(place) = place {
+            let mut renderer = W::renderer(engine, None, Fourcc::Argb8888)?;
+            let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
+            let sheet = Sheet::of(&mut lit.sheet, &first_display, |size| {
+                W::paper(renderer, memory, size)
+            })?;
+            sheet.draw(state, renderer, &first_display, W::target)?;
+            copied = Some((&*sheet, place));
+        }
+        let view = View::of(&first_display);
         let format = lit
             .surface
             .as_ref()
             .map_or(Fourcc::Argb8888, Surface::<W>::format);
         let mut renderer = W::renderer(engine, self.render, format)?;
         let renderer: &mut W::Renderer<'_> = std::borrow::BorrowMut::borrow_mut(&mut renderer);
+        let behind = match copied {
+            Some(_) => same::BESIDE,
+            None => state.backdrop(),
+        };
+        smooth::<W>(renderer, copied.map(|(sheet, place)| sheet.filter(place)))?;
         let surface = match &mut lit.surface {
             Some(surface) => surface,
             none => {
@@ -417,8 +442,7 @@ impl<W: Way> Card<W> {
                 let on = (head.connector, lit.crtc, mode);
                 let manager = &mut self.manager;
                 let mut first = |manager: &mut Manager<W>| {
-                    let elements = state.elements(renderer, &view);
-                    let behind = state.backdrop();
+                    let elements = content::<W>(state, renderer, &view, copied)?;
                     begin::<W>(manager, renderer, on, output, elements, behind)
                 };
                 let surface = first(manager).or_else(|error| {
@@ -430,14 +454,13 @@ impl<W: Way> Card<W> {
                 none.insert(surface)
             }
         };
-        let elements: Vec<Element<W::Renderer<'_>>> = state.elements(renderer, &view);
+        let elements: Vec<Element<W::Renderer<'_>>> = content::<W>(state, renderer, &view, copied)?;
         let pointer = match W::FLAGS.contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT) {
             true => Pointer::Apart,
             false => Pointer::InPicture,
         };
         let elements = lit.tracker.steady.place(elements, output, pointer);
-        let behind = state.backdrop();
-        match frame::<W>(surface, &mut lit.tracker, renderer, &elements, behind) {
+        let drawing = match frame::<W>(surface, &mut lit.tracker, renderer, &elements, behind) {
             Ok(drawing) => Ok(drawing),
             Err(Failure::Away) => Ok(nothing()),
             Err(Failure::Confused(why)) => {
@@ -454,7 +477,9 @@ impl<W: Way> Card<W> {
                 }
             }
             Err(failure) => Err(failure.into()),
-        }
+        };
+        smooth::<W>(renderer, None)?;
+        drawing
     }
 
     pub fn show_warmth(&self, warmth: Option<u32>) -> bool {
@@ -471,6 +496,32 @@ impl<W: Way> Card<W> {
             Some((head.output.as_ref()?, lit))
         })
     }
+}
+
+/// Everything on a display, or the picture of another one that it shows, and where.
+fn content<'a, W: Way>(
+    state: &mut State,
+    renderer: &mut W::Renderer<'a>,
+    view: &View,
+    copied: Option<(&Sheet<W::Paper>, Rectangle<i32, Physical>)>,
+) -> Result<Vec<Element<W::Renderer<'a>>>, BackendError> {
+    let Some((sheet, place)) = copied else {
+        return Ok(state.elements(renderer, view));
+    };
+    let texture = W::texture(renderer, &sheet.paper)?;
+    Ok(vec![sheet.element(renderer, texture, place)])
+}
+
+/// How pixels are made larger or smaller. `None` is the usual way, for windows that don't draw at the scale of the display.
+fn smooth<W: Way>(
+    renderer: &mut W::Renderer<'_>,
+    filter: Option<TextureFilter>,
+) -> Result<(), BackendError> {
+    let filter = filter.unwrap_or(TextureFilter::Linear);
+    renderer
+        .upscale_filter(filter)
+        .and_then(|()| renderer.downscale_filter(filter))
+        .map_err(|error| BackendError::Draw(error.to_string()))
 }
 
 /// Takes the signal away from a pipe that shows no picture of this program.

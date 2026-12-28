@@ -4,16 +4,20 @@
 //! by itself**, whether the program that asked is still there or not. Only [`State::keep_displays`] ends the countdown. This is
 //! the same with every backend, so a virtual screen can test it.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use doma_desktop::Screen;
+use doma_profile::Projection;
 use doma_screens::protocol::Display;
-use smithay::reexports::calloop::{
-    RegistrationToken,
-    timer::{TimeoutAction, Timer},
+use smithay::{
+    output::Output,
+    reexports::calloop::{
+        RegistrationToken,
+        timer::{TimeoutAction, Timer},
+    },
 };
 
-use super::BackendError;
+use super::{BackendError, drm::layout::Wish};
 use crate::{notice::Notice, state::State};
 
 /// A trial that ends before anybody can look is as bad as one that never ends.
@@ -34,6 +38,8 @@ struct Trial {
     before: Vec<Display>,
     /// What was plugged in and off then.
     off: Vec<String>,
+    /// What somebody had wished for, also for displays that aren't there.
+    wish: Wish,
     until: Duration,
     timer: RegistrationToken,
 }
@@ -47,8 +53,8 @@ impl State {
         displays: Vec<Display>,
         time: Duration,
     ) -> Result<(), BackendError> {
-        let (before, off) = match &self.trials.running {
-            Some(trial) => (trial.before.clone(), trial.off.clone()),
+        let (before, off, wish) = match &self.trials.running {
+            Some(trial) => (trial.before.clone(), trial.off.clone(), trial.wish.clone()),
             None => {
                 let before = self.displays.described();
                 let mut off: Vec<String> = self
@@ -57,7 +63,10 @@ impl State {
                     .map(|screen| screen.name)
                     .collect();
                 off.retain(|name| before.iter().all(|display| display.name != *name));
-                (before, off)
+                let copies: Vec<String> = self.displays.copies().map(Output::name).collect();
+                off.retain(|name| !copies.contains(name));
+                let wish = self.backend.as_ref().map(|backend| backend.wish());
+                (before, off, wish.unwrap_or_default())
             }
         };
         let time = time.clamp(SHORTEST, LONGEST);
@@ -85,6 +94,7 @@ impl State {
         let trial = Trial {
             before,
             off,
+            wish,
             until: Duration::from(self.clock.now()) + time,
             timer,
         };
@@ -138,15 +148,17 @@ impl State {
     }
 
     /// The layout from the profile. In contrast to [`State::set_displays`], it may name displays that aren't plugged in. Their
-    /// places are remembered. A display that nobody has mentioned is on.
+    /// places are remembered. A display that nobody has mentioned is on. `together` is what shows on several displays, by
+    /// [`Projection::of`] them. Without it, that stays as it is.
     pub fn prefer_displays(
         &mut self,
         displays: Vec<Display>,
         off: Vec<String>,
+        together: Option<BTreeMap<String, Projection>>,
     ) -> Result<(), BackendError> {
         self.with_backend(|backend, state| {
             super::check(&displays)?;
-            backend.prefer_displays(state, displays, off)
+            backend.prefer_displays(state, displays, off, together)
         })?;
         self.confirmed();
         Ok(())
@@ -178,15 +190,22 @@ impl State {
         trial.is_some()
     }
 
+    /// Goes back at once, if there is a trial.
+    pub(super) fn end_trial(&mut self) {
+        self.go_back(false);
+    }
+
     fn go_back(&mut self, ran_out: bool) {
         let Some(trial) = self.trials.running.take() else {
             return;
         };
         self.loop_handle.remove(trial.timer);
         self.trials.ran_out = ran_out;
-        let Trial { before, off, .. } = trial;
+        let Trial {
+            before, off, wish, ..
+        } = trial;
         if let Err(error) =
-            self.with_backend(|backend, state| backend.restore_displays(state, before, off))
+            self.with_backend(|backend, state| backend.restore_displays(state, before, off, &wish))
         {
             tracing::error!("The previous display layout can't come back: {error}");
         }

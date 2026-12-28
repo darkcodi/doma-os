@@ -15,7 +15,7 @@ use std::{borrow::BorrowMut, fmt::Debug};
 use smithay::{
     backend::{
         allocator::{
-            Allocator, Buffer, Fourcc,
+            Allocator, Buffer, Fourcc, Modifier,
             dmabuf::{AsDmabuf, Dmabuf},
             dumb::{DumbAllocator, DumbBuffer},
             gbm::{GbmAllocator, GbmBuffer, GbmBufferFlags, GbmDevice},
@@ -37,9 +37,10 @@ use smithay::{
         },
     },
     reexports::{drm::control::Device as _, pixman},
+    utils::{Buffer as BufferPixels, Size},
 };
 
-use crate::backend::{self, BackendError};
+use crate::backend::{self, BackendError, memory::SharedPicture};
 
 /// Drives all displays of one card.
 pub(super) type Manager<W> =
@@ -82,10 +83,15 @@ pub(super) trait Way: Sized + 'static {
         + ExportMem
         + Bind<Dmabuf>
         + Offscreen<Self::Canvas>
-        + Bind<Self::Canvas>;
+        + Bind<Self::Canvas>
+        + Bind<Self::Target>;
     type Handle<'a>: BorrowMut<Self::Renderer<'a>>;
     /// What a picture that isn't for a display is drawn into.
     type Canvas;
+    /// What the picture of one display is drawn into, to show it on another one with other pixels.
+    type Paper: 'static;
+    /// The part of it that the renderer draws into.
+    type Target;
 
     /// Takes over a card. `others` are the cards that are there already.
     fn manage(
@@ -94,6 +100,21 @@ pub(super) trait Way: Sized + 'static {
         device: DrmDevice,
         others: &[&Manager<Self>],
     ) -> Result<Manager<Self>, BackendError>;
+
+    /// Paper of this size, from the memory of the main card.
+    fn paper(
+        renderer: &mut Self::Renderer<'_>,
+        allocator: &Self::Allocator,
+        size: Size<i32, BufferPixels>,
+    ) -> Result<Self::Paper, BackendError>;
+
+    fn target(paper: &mut Self::Paper) -> &mut Self::Target;
+
+    /// What is on the paper, for drawing it.
+    fn texture(
+        renderer: &mut Self::Renderer<'_>,
+        paper: &Self::Paper,
+    ) -> Result<Self::Texture, BackendError>;
 
     /// A card is gone.
     fn forget(engine: &mut Self::Engine, node: DrmNode);
@@ -185,6 +206,8 @@ impl Way for Gpu {
     type Renderer<'a> = MultiRenderer<'a, 'a, GlesCards, GlesCards>;
     type Handle<'a> = Self::Renderer<'a>;
     type Canvas = GlesTexture;
+    type Paper = Dmabuf;
+    type Target = Dmabuf;
 
     fn manage(
         cards: &mut Cards,
@@ -228,9 +251,7 @@ impl Way for Gpu {
             .egl_context()
             .dmabuf_render_formats()
             .iter()
-            .filter(|format| {
-                node.is_some() || format.modifier == smithay::backend::allocator::Modifier::Linear
-            })
+            .filter(|format| node.is_some() || format.modifier == Modifier::Linear)
             .copied()
             .collect();
         Ok(DrmOutputManager::new(
@@ -241,6 +262,52 @@ impl Way for Gpu {
             FORMATS,
             formats,
         ))
+    }
+
+    fn paper(
+        renderer: &mut Self::Renderer<'_>,
+        allocator: &Self::Allocator,
+        size: Size<i32, BufferPixels>,
+    ) -> Result<Dmabuf, BackendError> {
+        let device: &GbmDevice<DrmDeviceFd> = allocator.as_ref();
+        let mut allocator = GbmAllocator::new(device.clone(), GbmBufferFlags::RENDERING);
+        let drawable = Bind::<Dmabuf>::supported_formats(renderer).unwrap_or_default();
+        let readable = renderer.dmabuf_formats();
+        let both = drawable.intersection(&readable);
+        let modifiers: Vec<Modifier> = both
+            .filter(|format| format.code == Fourcc::Argb8888)
+            .map(|format| format.modifier)
+            .collect();
+        let (width, height) = (size.w.max(1) as u32, size.h.max(1) as u32);
+        let mut last = "it has no picture that can be drawn and read".to_owned();
+        // In the best way for this card, and otherwise in the one that every card knows.
+        for modifiers in [&modifiers[..], &[Modifier::Linear]] {
+            let made = allocator
+                .create_buffer(width, height, Fourcc::Argb8888, modifiers)
+                .map_err(|error| error.to_string())
+                .and_then(|buffer| buffer.export().map_err(|error| error.to_string()));
+            match made {
+                Ok(paper) => return Ok(paper),
+                Err(error) => last = error,
+            }
+        }
+        Err(wrong(
+            "The graphics card has no memory for the picture of another display",
+            last,
+        ))
+    }
+
+    fn target(paper: &mut Dmabuf) -> &mut Dmabuf {
+        paper
+    }
+
+    fn texture(
+        renderer: &mut Self::Renderer<'_>,
+        paper: &Dmabuf,
+    ) -> Result<MultiTexture, BackendError> {
+        renderer
+            .import_dmabuf(paper, None)
+            .map_err(|error| wrong("The picture of a display can't be read", error))
     }
 
     fn forget(cards: &mut Cards, node: DrmNode) {
@@ -299,6 +366,8 @@ impl Way for Cpu {
     type Renderer<'a> = PixmanRenderer;
     type Handle<'a> = &'a mut PixmanRenderer;
     type Canvas = pixman::Image<'static, 'static>;
+    type Paper = SharedPicture;
+    type Target = pixman::Image<'static, 'static>;
 
     fn manage(
         renderer: &mut PixmanRenderer,
@@ -315,6 +384,28 @@ impl Way for Cpu {
             FORMATS,
             formats,
         ))
+    }
+
+    fn paper(
+        _: &mut PixmanRenderer,
+        _: &DumbAllocator,
+        size: Size<i32, BufferPixels>,
+    ) -> Result<SharedPicture, BackendError> {
+        SharedPicture::new("doma-copy", (size.w, size.h))
+            .map(|(picture, _)| picture)
+            .map_err(|error| wrong("There is no memory for the picture of a display", error))
+    }
+
+    fn target(paper: &mut SharedPicture) -> &mut Self::Target {
+        &mut paper.image
+    }
+
+    fn texture(
+        _: &mut PixmanRenderer,
+        paper: &SharedPicture,
+    ) -> Result<PixmanTexture, BackendError> {
+        let texture = paper.texture();
+        texture.ok_or_else(|| BackendError::Draw("The picture of a display can't be read.".into()))
     }
 
     fn forget(_: &mut PixmanRenderer, _: DrmNode) {}

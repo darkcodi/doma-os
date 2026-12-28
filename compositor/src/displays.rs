@@ -30,6 +30,7 @@ use smithay::{
 };
 
 use crate::{
+    backend::drm::layout::Plugged,
     notice::Notice,
     pace::{Drawn, Pace},
     scene::Item,
@@ -40,7 +41,10 @@ use crate::{
 #[derive(Debug)]
 struct Entry {
     output: Output,
-    global: GlobalId,
+    /// It shows the same as this one. No program knows of it, and it has no place of its own on the desktop.
+    same_as: Option<Output>,
+    /// `None` for one that no program knows of.
+    global: Option<GlobalId>,
     pace: Pace,
     /// Counts what this display has shown.
     sequence: u64,
@@ -53,6 +57,29 @@ struct Entry {
     drew_cover: bool,
     /// And it is on the screen.
     shows_cover: bool,
+}
+
+impl Entry {
+    fn new(output: Output, same_as: Option<Output>) -> Self {
+        let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
+        Entry {
+            output,
+            same_as,
+            global: None,
+            pace: Pace::new(refresh.max(0) as u32),
+            sequence: 0,
+            timer: None,
+            animation: None,
+            feedback: None,
+            drew_cover: false,
+            shows_cover: false,
+        }
+    }
+
+    /// The display whose part of the desktop it shows.
+    fn shows(&self) -> &Output {
+        self.same_as.as_ref().unwrap_or(&self.output)
+    }
 }
 
 /// All displays. The first one is the main one, with the taskbar and the icons.
@@ -69,8 +96,35 @@ pub struct Displays {
 }
 
 impl Displays {
+    /// All that are parts of the desktop.
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
-        self.entries.iter().map(|entry| &entry.output)
+        let parts = self.entries.iter().filter(|entry| entry.same_as.is_none());
+        parts.map(|entry| &entry.output)
+    }
+
+    /// Those that show the same as another one.
+    pub fn copies(&self) -> impl Iterator<Item = &Output> {
+        let copies = self.entries.iter().filter(|entry| entry.same_as.is_some());
+        copies.map(|entry| &entry.output)
+    }
+
+    /// The display whose part of the desktop this one shows: itself, unless it shows the same as another one.
+    pub fn shown_on(&self, output: &Output) -> Output {
+        self.entry(output)
+            .map_or(output, |entry| entry.shows())
+            .clone()
+    }
+
+    /// Hears of every display that is plugged in, whether it is on or not, and puts them in the order that they have in this
+    /// session: as they came, and the panel of a laptop first.
+    pub(crate) fn in_order(&mut self, plugged: &mut [Plugged]) {
+        for display in plugged.iter() {
+            if !self.seen.contains(&display.name) {
+                let at = if display.built_in { 0 } else { self.seen.len() };
+                self.seen.insert(at, display.name.clone());
+            }
+        }
+        plugged.sort_by_key(|display| self.seen.iter().position(|seen| *seen == display.name));
     }
 
     fn insert(&mut self, entry: Entry) {
@@ -296,22 +350,74 @@ impl State {
         if self.displays.entry(&output).is_some() {
             return self.display_changed(&output);
         }
-        let global = output.create_global::<State>(&self.display_handle);
-        let refresh = output.current_mode().map_or(60_000, |mode| mode.refresh);
         let entry = Entry {
-            output: output.clone(),
-            global,
-            pace: Pace::new(refresh.max(0) as u32),
-            sequence: 0,
-            timer: None,
-            animation: None,
-            feedback: None,
-            drew_cover: false,
-            shows_cover: false,
+            global: Some(output.create_global::<State>(&self.display_handle)),
+            ..Entry::new(output.clone(), None)
         };
         self.displays.insert(entry);
         self.displays_changed();
         self.redraw(&output);
+    }
+
+    /// All displays that are on from now on, with the one that each shows a copy of, and whether anything about it has changed.
+    pub(crate) fn displays_are(&mut self, now: Vec<(Output, Option<Output>, bool)>) {
+        let copies = |state: &State| -> Vec<(Output, Output)> {
+            let entries = state.displays.entries.iter();
+            entries
+                .filter_map(|entry| Some((entry.output.clone(), entry.same_as.clone()?)))
+                .collect()
+        };
+        let before = copies(self);
+        let is_new = |output: &Output, same_as: &Option<Output>| match same_as {
+            Some(first) => !before.contains(&(output.clone(), first.clone())),
+            None => before.iter().any(|(copy, _)| copy == output),
+        };
+        for (output, _) in &before {
+            let stays = |(one, same_as, _): &(Output, Option<Output>, bool)| {
+                one == output && !is_new(one, same_as)
+            };
+            if !now.iter().any(stays) {
+                self.remove_display(output);
+            }
+        }
+        for (output, _, changed) in now.iter().filter(|(_, same_as, _)| same_as.is_none()) {
+            match self.displays.entry(output) {
+                None => self.add_display(output.clone()),
+                Some(_) if *changed => self.display_changed(output),
+                Some(_) => {}
+            }
+        }
+        // Last, so that windows find the new displays when an old one goes.
+        let parts: Vec<Output> = self.displays.outputs().cloned().collect();
+        for output in parts {
+            let is_part = |(one, same_as, _): &(Output, Option<Output>, bool)| {
+                *one == output && same_as.is_none()
+            };
+            if !now.iter().any(is_part) {
+                self.remove_display(&output);
+            }
+        }
+        for (output, same_as, changed) in now {
+            let Some(first) = same_as else { continue };
+            match self.displays.entry_mut(&output) {
+                None => {
+                    // No matter where: whoever wants a part of the desktop asks for [`Displays::outputs`].
+                    let entry = Entry::new(output.clone(), Some(first));
+                    self.displays.insert(entry);
+                }
+                Some(entry) if changed => {
+                    let refresh = output.current_mode().map_or(0, |mode| mode.refresh);
+                    entry.pace.set_refresh(refresh.max(0) as u32);
+                }
+                Some(_) => continue,
+            }
+            if let Some(entry) = self.displays.entry_mut(&output) {
+                entry.pace.ask();
+            }
+        }
+        if copies(self) != before {
+            self.tell(Notice::DisplaysChanged);
+        }
     }
 
     /// Something about a display is different: its size, scale, rotation or place.
@@ -345,6 +451,10 @@ impl State {
         if let Some(mut feedback) = entry.feedback.take() {
             feedback.discarded();
         }
+        let Some(global) = entry.global.take() else {
+            // Nobody knew of it.
+            return;
+        };
         if let Some(cover) = &mut self.cover {
             cover.surfaces.retain(|(other, _)| other != output);
         }
@@ -352,8 +462,7 @@ impl State {
         output.leave_all();
 
         let handle = self.display_handle.clone();
-        handle.disable_global::<State>(entry.global.clone());
-        let global = entry.global;
+        handle.disable_global::<State>(global.clone());
         let timer = Timer::from_duration(GRACE);
         let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
             state.display_handle.remove_global::<State>(global.clone());
@@ -395,8 +504,10 @@ impl State {
 
     /// Something on this display looks different. It draws at the end of this turn, or after the tick it waits for.
     pub fn redraw(&mut self, output: &Output) {
-        if let Some(entry) = self.displays.entry_mut(output) {
-            entry.pace.ask();
+        for entry in &mut self.displays.entries {
+            if entry.output == *output || entry.same_as.as_ref() == Some(output) {
+                entry.pace.ask();
+            }
         }
     }
 
@@ -409,7 +520,7 @@ impl State {
     /// Asks every display that shows any of this area.
     pub fn redraw_area(&mut self, area: Rectangle<i32, Logical>) {
         for entry in &mut self.displays.entries {
-            if geometry(&entry.output).overlaps(area) {
+            if geometry(entry.shows()).overlaps(area) {
                 entry.pace.ask();
             }
         }
@@ -456,7 +567,12 @@ impl State {
                     // Without a new picture, the old one already looks like the cover.
                     entry.shows_cover = covered && drawing.damaged.is_none();
                 }
-                self.finish(output, &drawing.states, drawing.damaged)
+                match self.displays.entry(output) {
+                    Some(entry) if entry.same_as.is_some() => {
+                        self.finish_copy(output, drawing.damaged)
+                    }
+                    _ => self.finish(output, &drawing.states, drawing.damaged),
+                }
             }
             Err(error) => {
                 tracing::error!("Nothing could be drawn on {}: {error}", output.name());
@@ -473,7 +589,22 @@ impl State {
         {
             self.arm(output, due);
         }
-        self.animate_cursor(output);
+        if self.displays.outputs().any(|part| part == output) {
+            self.animate_cursor(output);
+        }
+    }
+
+    /// Programs go by the display that they know, and so do those who share it.
+    fn finish_copy(&mut self, output: &Output, damaged: Option<u64>) -> Drawn {
+        let Some(pixels) = damaged else {
+            return Drawn::Nothing;
+        };
+        self.stats.frames += 1;
+        self.stats.damaged_pixels += pixels;
+        if let Some(entry) = self.displays.entry_mut(output) {
+            entry.sequence += 1;
+        }
+        Drawn::Picture
     }
 
     fn finish(

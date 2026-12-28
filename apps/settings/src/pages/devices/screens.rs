@@ -149,10 +149,13 @@ async fn run(
                     unconfirmed,
                     seconds,
                     screens,
+                    projection,
+                    copies,
                 } => {
                     tell.send_replace(Known::Seen(Seen {
-                        screens: described(list, screens),
+                        screens: described(list, screens, &copies),
                         trial: unconfirmed.then(|| seconds.unwrap_or(SECONDS)),
+                        projection,
                     }));
                 }
                 ToProgram::Done(done) => {
@@ -180,7 +183,11 @@ async fn run(
 }
 
 /// Puts what a screen shows and what it can do together. One that is plugged in and has no place on the desktop is off.
-fn described(list: Vec<Display>, screens: Vec<doma_desktop::Screen>) -> Vec<Screen> {
+fn described(
+    list: Vec<Display>,
+    screens: Vec<doma_desktop::Screen>,
+    copies: &[String],
+) -> Vec<Screen> {
     let mut known: Vec<Screen> = Vec::new();
     for screen in screens {
         let modes: Vec<Mode> = screen
@@ -211,6 +218,7 @@ fn described(list: Vec<Display>, screens: Vec<doma_desktop::Screen>) -> Vec<Scre
             display,
             title: screen.title,
             modes,
+            copy: copies.contains(&screen.name),
         }));
     }
     for display in list {
@@ -222,6 +230,7 @@ fn described(list: Vec<Display>, screens: Vec<doma_desktop::Screen>) -> Vec<Scre
                 display,
                 title: String::new(),
                 modes: Vec::new(),
+                copy: false,
             });
         }
     }

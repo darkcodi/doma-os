@@ -211,7 +211,8 @@ fn a_display_may_say_more_than_this_build_knows() {
         )),
         ToCompositor::SetDisplays {
             request: 2,
-            displays: vec![known.clone()]
+            displays: vec![known.clone()],
+            projection: None
         }
     );
     assert_eq!(
@@ -237,7 +238,8 @@ fn a_display_may_say_more_than_this_build_knows() {
         )),
         ToCompositor::SetDisplays {
             request: 2,
-            displays: vec![serde_json::from_str(short).unwrap()]
+            displays: vec![serde_json::from_str(short).unwrap()],
+            projection: None
         }
     );
 }
@@ -378,4 +380,15 @@ fn some_lines_are_only_for_the_session_manager() {
         ];
         assert_eq!(read.is_for_session(), starred.contains(&&*kind), "{line}");
     }
+}
+
+/// What a newer build shows on several displays doesn't cost what this one knows.
+#[test]
+fn a_way_to_use_several_displays_that_nobody_knows_is_left_out() {
+    let line = r#"{"type":"set-displays","request":1,"displays":[],"projection":{"a + b":"duplicate","a + c":"in-a-circle"}}"#;
+    let ToCompositor::SetDisplays { projection, .. } = serde_json::from_str(line).unwrap() else {
+        panic!("not about displays");
+    };
+    let known = [("a + b".to_owned(), doma_profile::Projection::Duplicate)];
+    assert_eq!(projection, Some(known.into()));
 }

@@ -1508,6 +1508,8 @@ fn the_desktop_is_a_folder_too() {
         unconfirmed: false,
         seconds: None,
         screens: Vec::new(),
+        projection: None,
+        copies: Vec::new(),
     });
     let keys: Vec<String> = s.app.windows().iter().map(|w| w.key.clone()).collect();
     assert_eq!(keys, ["desktop@A", "desktop@B"]);

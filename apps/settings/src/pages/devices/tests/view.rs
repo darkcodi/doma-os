@@ -49,6 +49,7 @@ impl Desk {
                 rotation: 0,
             },
             title: name.into(),
+            copy: false,
             modes: modes
                 .iter()
                 .map(|&(width, height, refresh)| Mode {
@@ -79,6 +80,7 @@ impl Desk {
             state: watch::Sender::new(Known::Seen(Seen {
                 screens,
                 trial: None,
+                projection: None,
             })),
             before: Mutex::default(),
         })
@@ -94,6 +96,7 @@ impl Desk {
             self.state.send_replace(Known::Seen(Seen {
                 screens,
                 trial: None,
+                projection: None,
             }));
         }
     }
@@ -117,6 +120,7 @@ impl Screens for Shared {
         self.0.state.send_replace(Known::Seen(Seen {
             screens,
             trial: Some(SECONDS),
+            projection: None,
         }));
         Box::pin(async { Ok(()) })
     }
@@ -127,6 +131,7 @@ impl Screens for Shared {
         self.0.state.send_replace(Known::Seen(Seen {
             screens,
             trial: None,
+            projection: None,
         }));
         Box::pin(async move { kept.then_some(()).ok_or_else(|| Fault::new("Too late.")) })
     }

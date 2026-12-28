@@ -5,6 +5,10 @@
 //!
 //! There is one picture per display, and only what changed is drawn into it again.
 
+use std::collections::BTreeMap;
+
+use doma_desktop::Screen as Described;
+use doma_profile::Projection;
 use doma_screens::protocol::Display;
 use smithay::{
     backend::renderer::{
@@ -16,7 +20,13 @@ use smithay::{
     utils::{Buffer, Size},
 };
 
-use super::{Backend, BackendError, Drawing, memory::SharedPicture};
+use super::{
+    Backend, BackendError, Drawing,
+    drm::layout::{Mode, Placed, Plugged, Wish},
+    memory::SharedPicture,
+    pretended,
+    same::{self, Sheet},
+};
 use crate::{
     displays::configure,
     options::Options,
@@ -28,6 +38,11 @@ use crate::{
 
 type Image = pixman::Image<'static, 'static>;
 
+// Smoothing takes colors from the pixels around. What was drawn bit by bit would then differ a little from what is
+// drawn at once, and the edges of a window would let through what is behind. Apps that know the scale draw for it, and
+// need no smoothing.
+const SHARP: TextureFilter = TextureFilter::Nearest;
+
 struct Screen {
     output: Output,
     picture: SharedPicture,
@@ -35,11 +50,16 @@ struct Screen {
     tracker: Tracker,
     /// It holds the picture before this one.
     drawn: bool,
+    /// The picture of the display that it shows the same as, if that has other pixels.
+    sheet: Option<Sheet<SharedPicture>>,
 }
 
 pub struct Headless {
     renderer: PixmanRenderer,
     screens: Vec<Screen>,
+    /// All displays, also those that are off, as they were plugged in.
+    plugged: Vec<Display>,
+    wish: Wish,
     /// The displays get no signal.
     off: bool,
 }
@@ -51,16 +71,12 @@ impl Headless {
                 "Pictures can't be drawn with the processor: {error}"
             ))
         };
-        let mut renderer = PixmanRenderer::new().map_err(no_renderer)?;
-        // Smoothing takes colors from the pixels around. What was drawn bit by bit would then differ a little from what is
-        // drawn at once, and the edges of a window would let through what is behind. Apps that know the scale draw for it, and
-        // need no smoothing.
-        let sharp = TextureFilter::Nearest;
-        renderer.upscale_filter(sharp).map_err(no_renderer)?;
-        renderer.downscale_filter(sharp).map_err(no_renderer)?;
+        let renderer = PixmanRenderer::new().map_err(no_renderer)?;
         let mut headless = Headless {
             renderer,
             screens: Vec::new(),
+            plugged: Vec::new(),
+            wish: Wish::default(),
             off: false,
         };
         let mut displays = options.displays.clone();
@@ -71,7 +87,7 @@ impl Headless {
                 why,
             })?;
         }
-        headless.set_displays(state, displays)?;
+        headless.plug(state, displays)?;
         Ok(headless)
     }
 
@@ -124,11 +140,26 @@ impl Backend for Headless {
             .iter_mut()
             .find(|screen| screen.output == *output)
             .ok_or_else(|| BackendError::Gone(output.name()))?;
-        let elements: Vec<Element<PixmanRenderer>> =
-            state.elements(&mut self.renderer, &View::of(output));
+        let failed = |error: String| BackendError::Draw(error);
+        let first = state.displays.shown_on(output);
+        let place = same::place(&first, output);
+        let mut behind = state.backdrop();
+        let mut filter = SHARP;
+        let elements: Vec<Element<PixmanRenderer>> = match place {
+            None => state.elements(&mut self.renderer, &View::of(&first)),
+            Some(place) => {
+                let sheet = Sheet::of(&mut screen.sheet, &first, Self::sheet)?;
+                sheet.draw(state, &mut self.renderer, &first, |paper| &mut paper.image)?;
+                let texture = sheet.paper.texture();
+                let texture =
+                    texture.ok_or_else(|| failed("There is no memory for a picture.".into()))?;
+                (behind, filter) = (same::BESIDE, sheet.filter(place));
+                vec![sheet.element(&self.renderer, texture, place)]
+            }
+        };
+        smooth(&mut self.renderer, filter)?;
         let steady = &mut screen.tracker.steady;
         let elements = steady.place(elements, output, Pointer::InPicture);
-        let failed = |error: String| BackendError::Draw(error);
         let mut framebuffer = self
             .renderer
             .bind(&mut screen.picture.image)
@@ -138,13 +169,7 @@ impl Backend for Headless {
         let result = screen
             .tracker
             .damage
-            .render_output(
-                &mut self.renderer,
-                &mut framebuffer,
-                age,
-                &elements,
-                state.backdrop(),
-            )
+            .render_output(&mut self.renderer, &mut framebuffer, age, &elements, behind)
             .map_err(|error| failed(error.to_string()))?;
         screen.drawn = true;
         Ok(Drawing {
@@ -162,6 +187,15 @@ impl Backend for Headless {
         picture::take::<_, Image>(state, &mut self.renderer, view)
     }
 
+    /// Also those that are off, as real ones say it.
+    fn screens(&self, _: &State) -> Vec<Described> {
+        let now = |display: &Display| {
+            let known = self.wish.known(&display.name);
+            pretended(known.unwrap_or(display).clone())
+        };
+        self.plugged.iter().map(now).collect()
+    }
+
     fn switch(&mut self, _: &mut State, on: bool) {
         self.off = !on;
     }
@@ -171,9 +205,112 @@ impl Backend for Headless {
         state: &mut State,
         displays: Vec<Display>,
     ) -> Result<(), BackendError> {
+        for display in &displays {
+            if !self.plugged.iter().any(|one| one.name == display.name) {
+                self.plugged.push(display.clone());
+            }
+        }
+        let dark = displays.is_empty();
+        let plugged = self.plugged(state);
+        self.arrange(state, dark, |wish| wish.set(&plugged, false, displays))
+    }
+
+    fn plug(&mut self, state: &mut State, displays: Vec<Display>) -> Result<(), BackendError> {
+        let before = std::mem::replace(&mut self.plugged, displays.clone());
+        let result = self.arrange(state, false, |wish| wish.change(displays, Vec::new(), None));
+        if result.is_err() {
+            self.plugged = before;
+        }
+        result
+    }
+
+    fn prefer_displays(
+        &mut self,
+        state: &mut State,
+        displays: Vec<Display>,
+        off: Vec<String>,
+        together: Option<BTreeMap<String, Projection>>,
+    ) -> Result<(), BackendError> {
+        self.arrange(state, false, |wish| wish.change(displays, off, together))
+    }
+
+    fn wish(&self) -> Wish {
+        self.wish.clone()
+    }
+
+    fn restore_displays(
+        &mut self,
+        state: &mut State,
+        displays: Vec<Display>,
+        off: Vec<String>,
+        before: &Wish,
+    ) -> Result<(), BackendError> {
+        let plugged = self.plugged(state);
+        self.arrange(state, false, |wish| {
+            wish.restore(&plugged, displays, off, before);
+        })
+    }
+
+    fn projection(&self, state: &mut State) -> Option<Projection> {
+        self.wish.projection(&self.plugged(state))
+    }
+
+    fn project(&mut self, state: &mut State, show: Projection) -> Result<(), BackendError> {
+        let plugged = self.plugged(state);
+        let mut enough = false;
+        self.arrange(state, false, |wish| enough = wish.project(&plugged, show))?;
+        enough.then_some(()).ok_or(BackendError::Alone)
+    }
+}
+
+impl Headless {
+    /// What is plugged in, as real displays say it. Each one can do what it does.
+    fn plugged(&self, state: &mut State) -> Vec<Plugged> {
+        let each = self.plugged.iter().map(|display| {
+            let known = self.wish.known(&display.name);
+            let mut modes: Vec<Mode> = Vec::new();
+            for shown in [Some(display), known].into_iter().flatten() {
+                modes.push(Mode {
+                    width: shown.width,
+                    height: shown.height,
+                    refresh: shown.refresh,
+                    preferred: modes.is_empty(),
+                    interlaced: false,
+                });
+            }
+            Plugged {
+                name: display.name.clone(),
+                built_in: display.name.starts_with("eDP"),
+                size: (0, 0),
+                modes,
+            }
+        });
+        let mut plugged: Vec<Plugged> = each.collect();
+        state.displays.in_order(&mut plugged);
+        plugged
+    }
+
+    /// Makes the displays what somebody wishes for from now on. If that fails, the wish is as before.
+    fn arrange(
+        &mut self,
+        state: &mut State,
+        dark: bool,
+        wish: impl FnOnce(&mut Wish),
+    ) -> Result<(), BackendError> {
+        let before = self.wish.clone();
+        wish(&mut self.wish);
+        let placed = self.wish.resolve(&self.plugged(state), false, dark);
+        let result = self.show(state, placed);
+        if result.is_err() {
+            self.wish = before;
+        }
+        result
+    }
+
+    fn show(&mut self, state: &mut State, displays: Vec<Placed>) -> Result<(), BackendError> {
         // First everything that can fail.
         let mut pictures = Vec::with_capacity(displays.len());
-        for display in &displays {
+        for Placed { display, .. } in &displays {
             let size = buffer_size(display);
             let fits = self
                 .screens
@@ -185,16 +322,12 @@ impl Backend for Headless {
             });
         }
 
-        let gone: Vec<Output> = self
-            .screens
-            .extract_if(.., |screen| {
-                !displays
-                    .iter()
-                    .any(|display| display.name == screen.output.name())
-            })
-            .map(|screen| screen.output)
-            .collect();
-        for (display, picture) in displays.iter().zip(pictures) {
+        self.screens.retain(|screen| {
+            let name = screen.output.name();
+            displays.iter().any(|placed| placed.display.name == name)
+        });
+        let mut now = Vec::with_capacity(displays.len());
+        for (Placed { display, .. }, picture) in displays.iter().zip(pictures) {
             let known = self
                 .screens
                 .iter_mut()
@@ -209,8 +342,8 @@ impl Backend for Headless {
                     }
                     if before != *display {
                         configure(&screen.output, display);
-                        state.display_changed(&screen.output);
                     }
+                    now.push((screen.output.clone(), before != *display));
                 }
                 (None, Some(picture)) => {
                     let output = Output::new(
@@ -233,16 +366,31 @@ impl Backend for Headless {
                         picture,
                         size: buffer_size(display),
                         drawn: false,
+                        sheet: None,
                     });
-                    state.add_display(output);
+                    now.push((output, true));
                 }
                 (None, None) => {}
             }
         }
-        // Last, so that windows find the new displays when an old one goes.
-        for output in gone {
-            state.remove_display(&output);
-        }
+        let named = |name: &String| {
+            let mut screens = self.screens.iter();
+            let screen = screens.find(|screen| screen.output.name() == *name)?;
+            Some(screen.output.clone())
+        };
+        let same_as = displays.iter().map(|placed| placed.same_as.as_ref());
+        let now = now.into_iter().zip(same_as);
+        let now = now
+            .map(|((output, changed), same_as)| (output, same_as.and_then(named), changed))
+            .collect();
+        state.displays_are(now);
         Ok(())
     }
+}
+
+fn smooth(renderer: &mut PixmanRenderer, filter: TextureFilter) -> Result<(), BackendError> {
+    renderer
+        .upscale_filter(filter)
+        .and_then(|()| renderer.downscale_filter(filter))
+        .map_err(|error| BackendError::Draw(error.to_string()))
 }

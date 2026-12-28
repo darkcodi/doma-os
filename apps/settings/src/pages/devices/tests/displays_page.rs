@@ -170,6 +170,8 @@ impl State {
             unconfirmed: self.before.is_some(),
             seconds: self.before.is_some().then_some(self.left),
             screens: screens.collect(),
+            projection: None,
+            copies: Vec::new(),
         };
         for id in &self.watchers {
             self.server.send(*id, &line);

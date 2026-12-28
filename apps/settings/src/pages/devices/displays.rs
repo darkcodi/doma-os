@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use doma_profile::{Change, Computers, Display, NightLight};
+use doma_profile::{Change, Computers, Display, NightLight, Projection};
 use serde::{Deserialize, Serialize};
 
 use super::arrange::{self, Fit, Rect, Towards};
@@ -47,6 +47,8 @@ pub struct Seen {
     pub screens: Vec<Screen>,
     /// The layout is on trial, and this many seconds are left.
     pub trial: Option<u32>,
+    /// What shows on them, if there are several.
+    pub projection: Option<Projection>,
 }
 
 /// A screen that is plugged in.
@@ -57,6 +59,8 @@ pub struct Screen {
     pub title: String,
     /// Everything it can do. Empty if nobody knows.
     pub modes: Vec<Mode>,
+    /// It shows the same as another one, and is no part of the desktop of its own.
+    pub copy: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -856,7 +860,22 @@ impl Displays {
         }
     }
 
-    fn write(&mut self, displays: Vec<Display>) -> Vec<Ask> {
+    /// What shows on the screens that are plugged in, if there are several. A new layout can have changed it.
+    pub fn projection(&self) -> Option<(Vec<String>, Projection)> {
+        let seen = self.known.seen()?;
+        let names = seen
+            .screens
+            .iter()
+            .map(|screen| screen.display.name.clone());
+        Some((names.collect(), seen.projection?))
+    }
+
+    pub(super) fn write(&mut self, mut displays: Vec<Display>) -> Vec<Ask> {
+        // A display that shows the same as another one isn't off, and nobody has said anything new about it.
+        displays.retain(|display| {
+            let copy = |screen: &Screen| screen.copy && screen.display.name == display.name;
+            display.on || !matches!(self.known.seen(), Some(seen) if seen.screens.iter().any(copy))
+        });
         let ticket = self.tickets.next();
         self.trouble = None;
         self.unsaved = Some((Some(ticket), displays.clone()));

@@ -25,6 +25,7 @@ use doma_compositor::{
     input::devices::Settings,
     options::{Mode, Options, Renderer},
     seat::{LEFT, RIGHT},
+    state::State,
 };
 use doma_screens::protocol::Display;
 use lid::Lid;
@@ -239,6 +240,18 @@ fn wait(session: &Session, what: &str, mut done: impl FnMut(&Session) -> bool) {
     }
 }
 
+/// Devices come in one after another.
+fn settle(session: &Session) {
+    let mut before = 0;
+    wait(session, "all is settled", |session| {
+        session.quiet(Duration::from_millis(500));
+        let now = session.sleeps();
+        let settled = now <= before + 1;
+        before = now;
+        settled
+    });
+}
+
 fn displays(session: &Session) -> Vec<Display> {
     session.call(|state| state.displays.described())
 }
@@ -305,15 +318,7 @@ fn at_rest_the_displays_do_nothing_and_apps_draw_at_the_rate_of_the_display() {
     app.window("One", (300, 200), RED);
     session.rest();
     app.roundtrip();
-    // Devices come in one after another.
-    let mut before = 0;
-    wait(&session, "all is settled", |session| {
-        session.quiet(Duration::from_millis(500));
-        let now = session.sleeps();
-        let settled = now <= before + 1;
-        before = now;
-        settled
-    });
+    settle(&session);
     let stats = session.stats();
     // It goes back to sleep after it has answered.
     session.quiet(Duration::from_millis(100));
@@ -1146,6 +1151,116 @@ fn two_cards_show_one_desktop() {
         });
         Photo::until(1, "the right half changes", |photo| {
             photo.pixel(right, 200) == GREEN
+        });
+    }
+}
+
+/// Needs `--cards 2`, and does nothing with one.
+#[test]
+#[ignore = "takes over the displays"]
+fn two_cards_show_the_same_picture() {
+    use doma_profile::Projection::*;
+
+    for renderer in [Renderer::Pixman, Renderer::Gles] {
+        let Some(session) = session(|options| options.renderer = renderer) else {
+            return;
+        };
+        let before = displays(&session);
+        if before.len() < 2 {
+            eprintln!("There is only one display.");
+            return;
+        }
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 100, 100);
+        session.call(|state| state.project(Duplicate)).unwrap();
+        assert_eq!(displays(&session), before[..1]);
+        for card in [0, 1] {
+            Photo::until(card, "both show the window", |photo| {
+                photo.pixel(110, 200) == RED && photo.pixel(90, 200) == DESK
+            });
+        }
+        app.paint("One", GREEN);
+        for card in [0, 1] {
+            Photo::until(card, "both show what is new", |photo| {
+                photo.pixel(110, 200) == GREEN
+            });
+        }
+        session.rest();
+        settle(&session);
+        let frames = session.stats().frames;
+        // It goes back to sleep after it has answered.
+        session.quiet(Duration::from_millis(100));
+        let sleeps = session.sleeps();
+        session.quiet(Duration::from_secs(1));
+        assert_eq!(session.sleeps(), sleeps, "something woke it up");
+        assert_eq!(session.stats().frames, frames);
+
+        // The second one stands upright, so the picture has to fit: 800 of 1280 pixels, with black above and below.
+        let upright: Vec<Display> = before.clone();
+        session
+            .call(move |state| {
+                let displays = upright.into_iter().enumerate();
+                let displays = displays.map(|(index, display)| Display {
+                    rotation: if index == 1 { 90 } else { 0 },
+                    ..display
+                });
+                state.prefer_displays(displays.collect(), vec![], None)
+            })
+            .unwrap();
+        // Turned right, what is left on the desktop is above on the panel.
+        let photo = Photo::until(1, "it shows upright", |photo| {
+            photo.pixel(100, 400) == [0, 0, 0, 255] && photo.pixel(1180, 400) == [0, 0, 0, 255]
+        });
+        let green = |photo: &Photo| {
+            let all = photo.pixels.as_chunks::<3>().0.iter();
+            all.filter(|pixel| **pixel == GREEN[..3]).count()
+        };
+        let (shown, whole) = (green(&photo), 300 * 200 * 25 / 64);
+        assert!(shown.abs_diff(whole) < whole / 10, "{shown} of {whole}");
+
+        session.call(|state| state.project(OnlySecond)).unwrap();
+        assert_eq!(displays(&session).len(), 1);
+        assert_eq!(displays(&session)[0].name, before[1].name);
+        session.call(|state| state.project(Extend)).unwrap();
+        assert_eq!(displays(&session).len(), 2);
+        assert_eq!(displays(&session)[0].name, before[0].name);
+    }
+}
+
+#[test]
+#[ignore = "takes over the displays"]
+fn whoever_unplugs_the_only_display_that_is_on_goes_on_with_the_other_one() {
+    use doma_profile::Projection::*;
+
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let first = displays(&session);
+    let card = Pretended::card("beam", 1);
+    wait(&session, "the projector is there", |it| {
+        displays(it).len() == first.len() + 1
+    });
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    for show in [OnlySecond, Duplicate] {
+        session.call(move |state| state.project(show)).unwrap();
+        let now = displays(&session);
+        session.rest();
+        card.plug(0, false);
+        wait(&session, "the first one goes on alone", |it| {
+            displays(it) == first && it.call(|state| state.displays.copies().count()) == 0
+        });
+        Photo::until(0, "it shows the window", |photo| {
+            photo
+                .pixels
+                .as_chunks::<3>()
+                .0
+                .contains(&[RED[0], RED[1], RED[2]])
+        });
+        card.plug(0, true);
+        wait(&session, "all is as before", |it| {
+            it.call(State::projection) == Some(show) && displays(it) == now
         });
     }
 }

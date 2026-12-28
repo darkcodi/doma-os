@@ -2629,7 +2629,11 @@ mod lines {
                 request,
                 app: "blender".into(),
             }),
-            Box::new(|request| ToCompositor::SetDisplays { request, displays }),
+            Box::new(|request| ToCompositor::SetDisplays {
+                request,
+                displays,
+                projection: None,
+            }),
         ] {
             let request = desk.client.ask(question);
             assert_eq!(desk.answer(request).unwrap_err().code, code::DENIED);
@@ -3422,9 +3426,11 @@ mod lines {
             ..wanted[0].clone()
         });
         let mut set = |displays: Vec<doma_desktop::Display>| {
-            let request = desk
-                .client
-                .ask(|request| ToCompositor::SetDisplays { request, displays });
+            let request = desk.client.ask(|request| ToCompositor::SetDisplays {
+                request,
+                displays,
+                projection: None,
+            });
             desk.answer(request).unwrap();
             assert_eq!(session.call(|state| state.displays_on_trial()), None);
             let place = |it: doma_screens::protocol::Display| (it.name, it.x);
@@ -3457,6 +3463,7 @@ mod lines {
                 unconfirmed,
                 seconds,
                 screens,
+                ..
             } => Some((list.clone(), *unconfirmed, *seconds, screens.clone())),
             _ => None,
         };

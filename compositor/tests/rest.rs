@@ -42,6 +42,25 @@ fn an_empty_desktop_rests() {
     assert_rest(&Session::with(&["800x600", "640x480*2"], |_| {}));
 }
 
+/// Two that show the same, with the same pixels and with others.
+#[test]
+fn displays_that_show_the_same_rest_and_draw_no_more_than_the_first() {
+    for second in ["800x600", "1024x768"] {
+        let session = Session::with(&["800x600", second], |_| {});
+        session
+            .call(|state| state.project(doma_profile::Projection::Duplicate))
+            .unwrap();
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        assert_rest(&session);
+        let before = session.stats().frames;
+        app.paint("One", GREEN);
+        session.rest();
+        assert_eq!(session.stats().frames - before, 2, "one for each display");
+        assert_rest(&session);
+    }
+}
+
 #[test]
 fn the_rings_around_the_pointer_leave_no_timer_behind() {
     const CTRL: u32 = 29;

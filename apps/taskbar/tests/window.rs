@@ -191,6 +191,8 @@ impl Desk {
             unconfirmed: false,
             seconds: None,
             screens: vec![],
+            projection: None,
+            copies: vec![],
         });
         desk.says(ToProgram::Windows { list: windows() });
         desk

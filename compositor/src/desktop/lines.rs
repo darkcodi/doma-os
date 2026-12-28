@@ -452,9 +452,18 @@ impl State {
                 let done = self.drop_displays();
                 self.answer_displays(id, request, done);
             }
-            ToCompositor::SetDisplays { request, displays } => {
+            ToCompositor::Project { show } => {
+                if let Err(error) = self.project(show) {
+                    tracing::warn!("The displays stay as they are: {error}");
+                }
+            }
+            ToCompositor::SetDisplays {
+                request,
+                displays,
+                projection,
+            } => {
                 let (on, off) = super::displays::split(displays);
-                let done = self.prefer_displays(on, off);
+                let done = self.prefer_displays(on, off, projection);
                 self.answer_displays(id, request, done);
             }
             ToCompositor::NightLight { warmth } => {
