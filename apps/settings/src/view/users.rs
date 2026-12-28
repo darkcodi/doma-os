@@ -9,7 +9,7 @@ use doma_lock::card::CAPS_LOCK;
 use doma_lock::change::{Outcome, Step};
 use doma_lock::cover::layout_in_use;
 use doma_lock::face::{drawing, face};
-use doma_lock::field::{edit, new_field};
+use doma_lock::field::{Pastes, edit, new_field, wants_paste};
 use doma_lock::layouts::Layouts;
 use doma_profile::Portrait;
 use doma_toolkit::{
@@ -225,7 +225,12 @@ fn typing(password: &Password, state: &State, names: &[&str], cx: &ViewCx) -> Vi
     let look = cx.look();
     let busy = password.is_busy();
     let field = |field: Field, name: &str| {
-        let view = new_field(field.id(), name, password.typed(field), password.shows)
+        let pastes = match field {
+            Field::Again => Pastes::SaysNo,
+            _ => Pastes::Yes,
+        };
+        let typed = password.typed(field);
+        let view = new_field(field.id(), name, typed, password.shows, pastes)
             .disabled(busy)
             .width(170.0);
         match field {
@@ -310,6 +315,11 @@ fn says(wrong: Wrong, look: &Look) -> View {
             "Nothing has changed. Think of a new one.",
         ),
         Wrong::Different => ("That wasn't the same", "Type the new password once more."),
+        Wrong::TooLong => (
+            "That is too long",
+            "500 letters fit, and fewer of some alphabets.",
+        ),
+        Wrong::Pasted => ("Type this one", "Where you sign in, nothing can be pasted."),
     };
     let sizes = &look.size;
     let line = sizes.field.height + sizes.settings.label_gap[1];
@@ -391,6 +401,8 @@ pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     if let Some(field) = Field::named(id) {
         if let Some(edit) = edit(event.what.clone()) {
             page.with_password(|password| password.edit(field, edit));
+        } else if wants_paste(&event.what) {
+            page.with_password(Password::has_to_be_typed);
         }
         return;
     }

@@ -352,19 +352,35 @@ fn a_failure_says_which_password_counts() {
         "{said}"
     );
     screen.picture("users-password-not-stored");
+    screen.press("Return");
+
+    screen
+        .account
+        .with(|account| (account.full, account.behind) = (false, true));
+    screen.open_password();
+    screen.types("correct horse", "blue boat", "blue boat");
+    let said = screen.ended();
+    assert!(said.contains("may still ask for the old one"), "{said}");
+    screen.picture("users-password-behind");
 }
 
 #[test]
-fn a_new_password_can_be_pasted_and_never_copied() {
+fn a_new_password_can_be_pasted_once_and_never_copied() {
     let mut screen = ana();
     *screen.app.clipboard() = "correct horse\n".into();
     screen.open_password();
     screen.app.type_text("amber");
-    for _ in 0..2 {
+    for balloon in [None, Some("Type this one")] {
         screen.press("Tab");
         screen.press("Ctrl+V");
         screen.app.settle();
+        assert_eq!(screen.balloon().as_deref(), balloon);
     }
+    screen.picture("users-password-pasted");
+    // Whoever can't type it couldn't sign in either.
+    assert!(screen.app.node("settings.users.ok").disabled);
+    screen.app.type_text("correct horse");
+    assert_eq!(screen.balloon(), None);
     screen.press("Ctrl+A");
     screen.press("Ctrl+C");
     assert_eq!(screen.app.clipboard(), "correct horse\n");

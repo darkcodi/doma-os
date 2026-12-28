@@ -23,8 +23,17 @@ struct Field {
     shown: Shown,
     /// Nothing can be typed, because it only says who signs in.
     fixed: bool,
-    /// The clipboard can be put in. Only in a window of the session, where everybody can see it anyway.
-    pastes: bool,
+    pastes: Pastes,
+}
+
+/// Whether the clipboard can be put in. Only in a window of the session, where everybody can see it anyway.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pastes {
+    /// Nothing happens.
+    Never,
+    /// Whoever tries is told why not, see [`wants_paste`].
+    SaysNo,
+    Yes,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,7 +61,7 @@ pub fn fixed_field(id: impl Into<String>, what: &str, text: &str) -> View {
     let field = Field {
         shown: Shown::Text(text.to_owned()),
         fixed: true,
-        pastes: false,
+        pastes: Pastes::Never,
     };
     View::of(id, Kit::TextInput, field).name(what).value(text)
 }
@@ -60,7 +69,13 @@ pub fn fixed_field(id: impl Into<String>, what: &str, text: &str) -> View {
 /// The one of these two that somebody has chosen, in a window of the session. What is on the clipboard can be put in: that is
 /// where a program for passwords leaves them.
 #[track_caller]
-pub fn new_field(id: impl Into<String>, question: &str, typed: &Secret, shows: bool) -> View {
+pub fn new_field(
+    id: impl Into<String>,
+    question: &str,
+    typed: &Secret,
+    shows: bool,
+    pastes: Pastes,
+) -> View {
     let (role, shown) = match shows {
         true => (Kit::TextInput, Shown::Text(typed.expose().to_owned())),
         false => (Kit::PasswordInput, Shown::Dots(typed.letters())),
@@ -68,7 +83,7 @@ pub fn new_field(id: impl Into<String>, question: &str, typed: &Secret, shows: b
     let field = Field {
         shown,
         fixed: false,
-        pastes: true,
+        pastes,
     };
     let view = View::of(id, role, field).name(question);
     match shows {
@@ -82,7 +97,7 @@ fn field(id: impl Into<String>, role: Kit, question: &str, shown: Shown) -> View
     let field = Field {
         shown,
         fixed: false,
-        pastes: false,
+        pastes: Pastes::Never,
     };
     View::of(id, role, field).name(question)
 }
@@ -97,16 +112,31 @@ pub fn edit(what: What) -> Option<Edit> {
     }
 }
 
+/// Whether somebody wanted to put the clipboard into a field that takes nothing from there.
+pub fn wants_paste(what: &What) -> bool {
+    matches!(what, What::Part(PASTE))
+}
+
 const BACKSPACE: usize = 1;
 const CLEAR: usize = 2;
+const PASTE: usize = 3;
 
 impl Field {
+    fn paste(&self, cx: &mut InputCx) -> bool {
+        match self.pastes {
+            Pastes::Never => return false,
+            Pastes::SaysNo => cx.tell(What::Part(PASTE)),
+            Pastes::Yes => cx.paste(),
+        }
+        true
+    }
+
     fn key(&self, press: &KeyPress, cx: &mut InputCx) -> bool {
         match press.key {
             Key::Backspace if press.mods.is_command() => cx.tell(What::Part(CLEAR)),
             Key::Backspace => cx.tell(What::Part(BACKSPACE)),
-            Key::Char('v') if self.pastes && press.mods.ctrl => cx.paste(),
-            Key::Insert if self.pastes && press.mods.shift => cx.paste(),
+            Key::Char('v') if press.mods.ctrl => return self.paste(cx),
+            Key::Insert if press.mods.shift => return self.paste(cx),
             // As in terminals, for those who know that they mistyped somewhere.
             Key::Char('u') if press.mods.ctrl => cx.tell(What::Part(CLEAR)),
             _ if press.mods.ctrl || press.mods.logo => return false,
@@ -188,7 +218,7 @@ impl Control for Field {
                 true
             }
             Input::Key(press) => self.key(press, cx),
-            Input::Paste(text) if self.pastes => {
+            Input::Paste(text) if self.pastes == Pastes::Yes => {
                 // A line break behind it isn't a part of it.
                 let text: String = text.trim_end_matches(['\r', '\n']).into();
                 let fits = !text.is_empty() && !text.contains(char::is_control);

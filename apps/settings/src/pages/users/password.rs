@@ -5,8 +5,10 @@ use doma_lock::card::Edit;
 use doma_lock::change::{Outcome, Step};
 use doma_lock::secret::{KeptOut, Secret};
 
-/// PAM takes no longer one.
+/// PAM takes no longer one. These are bytes, and a letter can have up to four.
 const LONGEST: usize = 500;
+/// More than that isn't even kept. It is a lot more, so that nobody gets a password whose end is missing.
+const MOST: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -40,14 +42,19 @@ pub enum Wrong {
     Same,
     /// The second time, it was something else.
     Different,
+    /// There is no room for it.
+    TooLong,
+    /// The second time, it has to be typed. Otherwise somebody could have letters that their keyboard doesn't, and could never
+    /// sign in again: nothing can be pasted there.
+    Pasted,
 }
 
 impl Wrong {
     pub fn field(self) -> Field {
         match self {
             Wrong::Old => Field::Old,
-            Wrong::Same => Field::New,
-            Wrong::Different => Field::Again,
+            Wrong::Same | Wrong::TooLong => Field::New,
+            Wrong::Different | Wrong::Pasted => Field::Again,
         }
     }
 }
@@ -115,10 +122,17 @@ impl Password {
         *wrong = None;
         let typed = &mut self.typed[field as usize];
         match edit {
-            Edit::Insert(text) if typed.len() + text.len() <= LONGEST => typed.push(text.expose()),
+            Edit::Insert(text) if typed.len() + text.len() <= MOST => typed.push(text.expose()),
             Edit::Insert(_) => {}
             Edit::Backspace => typed.pop(),
             Edit::Clear => *typed = Secret::default(),
+        }
+    }
+
+    /// Somebody wanted to paste the new one for the second time.
+    pub fn has_to_be_typed(&mut self) {
+        if matches!(self.state, State::Typing(_)) {
+            self.state = State::Typing(Some(Wrong::Pasted));
         }
     }
 
@@ -129,7 +143,9 @@ impl Password {
         {
             return Start::Not(empty);
         }
-        let wrong = if self.typed(Field::New) != self.typed(Field::Again) {
+        let wrong = if self.typed(Field::New).len() > LONGEST {
+            Some(Wrong::TooLong)
+        } else if self.typed(Field::New) != self.typed(Field::Again) {
             Some(Wrong::Different)
         } else if self.typed(Field::New) == self.typed(Field::Old) {
             Some(Wrong::Same)
@@ -147,7 +163,7 @@ impl Password {
     fn is_wrong(&mut self, wrong: Wrong) -> Field {
         self.state = State::Typing(Some(wrong));
         self.typed[wrong.field() as usize] = Secret::default();
-        if wrong == Wrong::Same {
+        if wrong.field() == Field::New {
             self.typed[Field::Again as usize] = Secret::default();
         }
         wrong.field()
@@ -254,6 +270,17 @@ mod tests {
         let mut password = typed("amber", "amber", "amber");
         assert!(matches!(password.begin(), Start::Not(Field::New)));
         assert_eq!(*password.state(), State::Typing(Some(Wrong::Same)));
+
+        // One with its end cut off would never sign anybody in.
+        let (long, longer) = ("ა".repeat(166), "ა".repeat(200));
+        let mut password = typed("amber", &longer, &longer);
+        assert!(matches!(password.begin(), Start::Not(Field::New)));
+        assert_eq!(*password.state(), State::Typing(Some(Wrong::TooLong)));
+        assert!(password.typed(Field::Again).is_empty());
+        assert!(matches!(
+            typed("amber", &long, &long).begin(),
+            Start::With(..)
+        ));
 
         let mut password = typed("amber", "blue boat", "blue boat");
         assert!(matches!(password.begin(), Start::With(..)) && password.is_busy());

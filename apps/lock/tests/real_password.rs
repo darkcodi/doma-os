@@ -51,6 +51,17 @@ fn a_password_changes_and_lasts() {
     assert_eq!(becomes("zwölf blaue Boote", "ab"), done);
     assert!(is_stored());
 
+    // Spaces at both ends, a tab, letters of all kinds, and as long as the window allows.
+    let long = "ა".repeat(166) + "12";
+    for (old, new) in [
+        ("ab", " a 🏠 \t\\b' "),
+        (" a 🏠 \t\\b' ", &long),
+        (&long, "ab"),
+    ] {
+        assert_eq!(becomes(old, new), done);
+        assert!(is_stored());
+    }
+
     // There is no place to store it: a file is where the folder should be.
     assert!(as_root(
         "cd /persistent/doma && mv accounts away && touch accounts"
