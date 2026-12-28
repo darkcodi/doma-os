@@ -184,6 +184,26 @@ async fn a_restart_is_the_way_when_nixos_cant_tell() {
 }
 
 #[tokio::test]
+async fn the_running_system_makes_the_entries_ready_for_the_builder_of_the_next_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::started().await;
+    let program = "run/current-system/doma/before-switch";
+    let here = computer.path("").display().to_string();
+    fs::create_dir_all(computer.path("run/current-system/doma")).unwrap();
+    computer.write(
+        program,
+        &format!("#!/bin/sh\necho before >> {here}/calls\nexit 1\n"),
+    );
+    let whole = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(computer.path(program), whole).unwrap();
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    let proxy = computer.proxy().await;
+    // Also if it can't.
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    assert_eq!(computer.calls()[3..], ["before", "next switch"]);
+}
+
+#[tokio::test]
 async fn a_switch_that_fails_partway_goes_back() {
     let computer = Computer::started().await;
     computer.write("next/ends-switch", "4");

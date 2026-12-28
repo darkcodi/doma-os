@@ -105,7 +105,7 @@ impl Menu {
             .iter()
             .map(|entry| {
                 let known = entry.number().and_then(|number| notes.of(number));
-                let built = || day(entry.version.rsplit_once("built on ")?.1);
+                let built = || day(entry.built.as_deref()?);
                 let made = known.map(|known| known.made.clone()).or_else(built);
                 let name = match (known, entry.number()) {
                     (Some(known), _) => readable(&known.words, &has),

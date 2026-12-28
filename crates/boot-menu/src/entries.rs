@@ -18,6 +18,8 @@ pub struct Entry {
     pub done: u32,
     pub title: String,
     pub version: String,
+    /// The day when it was built, if NixOS has written it down.
+    pub built: Option<String>,
     /// What starts it: a file, or nothing if it comes from the network.
     pub loader: Option<String>,
     sort_key: String,
@@ -38,10 +40,17 @@ impl Entry {
             done,
             title: String::new(),
             version: String::new(),
+            built: None,
             loader: None,
             sort_key: String::new(),
             machine: String::new(),
         };
+        // The sentence of NixOS stays in the file as a comment.
+        entry.built = content.lines().find_map(|line| {
+            let line = line.trim_start_matches('#').trim_start();
+            let (_, day) = line.strip_prefix("version ")?.rsplit_once("built on ")?;
+            Some(day.trim().to_owned())
+        });
         let mut network = false;
         for (key, value) in lines(content) {
             match key {
@@ -57,10 +66,11 @@ impl Entry {
         (network || entry.loader.is_some()).then_some(entry)
     }
 
-    /// The number that NixOS has given it, as in "Generation 12 26.11, built on 2026-12-26".
+    /// The number that NixOS has given it, as in "Generation 12 26.11, built on 2026-12-26", or in "Generation12-26.11", which
+    /// `nix/boot-menu/install.sh` makes of it.
     pub fn number(&self) -> Option<u32> {
-        let rest = self.version.strip_prefix("Generation ")?;
-        rest.split(' ').next()?.parse().ok()
+        let mut rest = self.version.strip_prefix("Generation")?.trim_start();
+        part(&mut rest, true).parse().ok()
     }
 
     /// systemd-boot doesn't take it by itself any more.
@@ -99,30 +109,51 @@ pub fn sort(entries: &mut [Entry]) {
     });
 }
 
-/// Compares texts with numbers in them, so that 9 comes before 10.
+/// Compares versions as systemd does (`strverscmp_improved`), so that 9 comes before 10, and "Generation 9" before
+/// "Generation10": whatever isn't part of a version only stands between two parts.
 fn by_version(mut a: &str, mut b: &str) -> Ordering {
-    let digits =
-        |text: &str| text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let other = |c: char| !c.is_ascii_alphanumeric() && !"~-^.".contains(c);
     loop {
-        let (Some(first), Some(second)) = (a.chars().next(), b.chars().next()) else {
-            return a.len().cmp(&b.len());
-        };
-        let (long, wide) = (digits(a), digits(b));
-        let same = if long > 0 && wide > 0 {
-            let (one, other) = (
-                a[..long].trim_start_matches('0'),
-                b[..wide].trim_start_matches('0'),
-            );
-            (a, b) = (&a[long..], &b[wide..]);
-            (one.len(), one).cmp(&(other.len(), other))
+        (a, b) = (a.trim_start_matches(other), b.trim_start_matches(other));
+        // Only `~` is older than the end.
+        for sign in ['~', ' ', '-', '^', '.'] {
+            if sign == ' ' && (a.is_empty() || b.is_empty()) {
+                return b.is_empty().cmp(&a.is_empty());
+            }
+            match (a.strip_prefix(sign), b.strip_prefix(sign)) {
+                (Some(one), Some(two)) => (a, b) = (one, two),
+                (Some(_), None) => return Ordering::Less,
+                (None, Some(_)) => return Ordering::Greater,
+                (None, None) => {}
+            }
+        }
+        let number = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+        let same = if number(a) || number(b) {
+            let (one, two) = (part(&mut a, true), part(&mut b, true));
+            let (short, brief) = (one.trim_start_matches('0'), two.trim_start_matches('0'));
+            // Any number is newer than a letter.
+            (!one.is_empty(), short.len(), short).cmp(&(!two.is_empty(), brief.len(), brief))
         } else {
-            (a, b) = (&a[first.len_utf8()..], &b[second.len_utf8()..]);
-            first.cmp(&second)
+            part(&mut a, false).cmp(part(&mut b, false))
         };
         if same != Ordering::Equal {
             return same;
         }
     }
+}
+
+/// Takes the digits or the letters at the beginning.
+fn part<'a>(text: &mut &'a str, digits: bool) -> &'a str {
+    let fits = |c: char| {
+        if digits {
+            c.is_ascii_digit()
+        } else {
+            c.is_ascii_alphabetic()
+        }
+    };
+    let (part, rest) = text.split_at(text.find(|c| !fits(c)).unwrap_or(text.len()));
+    *text = rest;
+    part
 }
 
 /// What systemd-boot has been told about which one to start.
@@ -229,6 +260,56 @@ mod tests {
             .map(|entry| entry.number().unwrap())
             .collect();
         assert_eq!(numbers, [11, 10, 9, 2]);
+    }
+
+    /// As `nix/boot-menu/install.sh` leaves it, beside those that a Doma from before 0.2.3 has written.
+    #[test]
+    fn a_short_version_is_in_the_right_place_among_sentences() {
+        let entry = |number: u32, short: bool| {
+            let whole = format!(
+                "version Generation {number} Doma OS Zokor 26.11.20261227.6aa7bc2 (Linux 6.18.71), built on 2026-12-27"
+            );
+            let version = if short {
+                format!("version Generation{number}-26.11.20261227.6aa7bc2\n# {whole}")
+            } else {
+                whole
+            };
+            let content = format!("title Doma OS\n{version}\nlinux /k\nsort-key nixos");
+            Entry::read(&format!("nixos-{}.conf", 200 - number), &content).unwrap()
+        };
+        for short in [0, 0b0101_0101, 0b1010_1010, 0b1111_1111] {
+            let numbers = [10, 2, 19, 100, 9, 18, 1, 20];
+            let some = |(at, number): (usize, &u32)| entry(*number, short >> at & 1 == 1);
+            let mut entries: Vec<Entry> = numbers.iter().enumerate().map(some).collect();
+            sort(&mut entries);
+            let order: Vec<_> = entries.iter().filter_map(Entry::number).collect();
+            assert_eq!(order, [100, 20, 19, 18, 10, 9, 2, 1], "{short:b}");
+            let day = Some("2026-12-27");
+            assert!(entries.iter().all(|entry| entry.built.as_deref() == day));
+        }
+    }
+
+    /// From the rules at `strverscmp_improved` in systemd.
+    #[test]
+    fn versions_are_compared_as_systemd_does() {
+        for [newer, older] in [
+            ["124", "123"],
+            ["123.a", "123"],
+            ["123", "123~rc1"],
+            ["123a", "123.a"],
+            ["123^post1", "123"],
+            ["123-3a", "123-a"],
+            ["12.1", "9"],
+            ["1", "a"],
+        ] {
+            assert_eq!(
+                by_version(newer, older),
+                Ordering::Greater,
+                "{newer} {older}"
+            );
+            assert_eq!(by_version(older, newer), Ordering::Less, "{newer} {older}");
+        }
+        assert_eq!(by_version("a_1", "a 01"), Ordering::Equal);
     }
 
     #[test]

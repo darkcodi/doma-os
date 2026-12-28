@@ -426,6 +426,8 @@ If the running session manager is too old for this, or the new one can't go on, 
 
 **Every activation brings the menu up to date,** with `nix/boot-menu/install.sh`. It replaces a file whole or not at all, and writes the firmware's list last. If the partition is full or the power fails, the menu from before stays. systemd-boot, its entry on the list and `EFI/BOOT`, where every firmware looks, are never touched. A menu that couldn't be installed doesn't stop an update.
 
+**The version of an entry.** The builder of NixOS writes a sentence there, which systemd complains about each time it reads the entries, and which it sorts by. So `nix/boot-menu/install.sh versions` makes `Generation19-26.11.20261227.6aa7bc2` of it, one file after the other, and keeps the sentence as a comment. The builder names a file after what is in it, and would take away one that says something else, together with what is known about its starts. That is why the sentence is put back before a builder runs: by the activation helper, and by the program that the system starts its builder with. An entry that isn't as the builder has written it stays as it is.
+
 **What the versions are called** comes from History. The profile service tells it to the activation helper after a commit and after an activation. The helper writes `/var/lib/doma/activation/versions`, and a small service takes that to the partition, which [isn't encrypted](SECURITY.md#what-anybody-can-read).
 
 ### If something is wrong with the menu

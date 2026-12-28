@@ -22,7 +22,7 @@ in
 
   # What this version was made from. The activation helper and the session read it as `/run/current-system/doma`.
   system.systemBuilderCommands = lib.mkIf (config.doma.recorded != { }) ''
-    mkdir "$out/doma"
+    mkdir -p "$out/doma"
     ${lib.concatStrings (
       lib.mapAttrsToList (path: file: ''
         mkdir -p "$out/doma/"${lib.escapeShellArg (dirOf path)}

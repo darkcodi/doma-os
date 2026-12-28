@@ -28,8 +28,8 @@ pub fn running() -> String {
 /// By generation: the ID of its entry, and what the name says about its starts. `+3` has three tries left, `+1-2` has one
 /// left and failed twice, and an entry without anything is good.
 pub fn boot_menu() -> BTreeMap<u32, (String, String)> {
-    let entry =
-        Regex::new(r"^([^+:]+?)(\+[0-9-]+)?\.conf:version .*?Generation (\d+)").expect("a mistake");
+    let entry = Regex::new(r"^([^+:]+?)(\+[0-9-]+)?\.conf:version .*?Generation ?(\d+)")
+        .expect("a mistake");
     let lines = machine().succeed("cd /boot/loader/entries && grep -H '^version ' *.conf");
     let read = |line: &str| {
         let found = entry

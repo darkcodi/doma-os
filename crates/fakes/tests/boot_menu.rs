@@ -481,3 +481,122 @@ fn only_a_partition_with_systemd_boot_and_only_lines_about_versions() {
     assert!(!done.status.success());
     assert!(computer.files() == before);
 }
+
+// --- The versions on the list of systemd-boot
+
+const VERSION: &str = "26.11.20261227.6aa7bc2";
+
+/// As the builder of NixOS writes it, without an end of the last line.
+fn sentence(number: u32) -> String {
+    format!(
+        "title Doma OS\nversion Generation {number} Doma OS Zokor {VERSION} (Linux 6.18.71), built on 2026-12-27\n\
+         linux /EFI/nixos/kernel.efi\ninitrd /EFI/nixos/initrd.efi\n\
+         options init=/nix/store/{number}-nixos-system/init quiet\nmachine-id 1b2c\nsort-key nixos"
+    )
+}
+
+fn short(number: u32) -> String {
+    let line = format!("version Generation{number}-{VERSION}\n# version ");
+    sentence(number).replacen("version ", &line, 1)
+}
+
+/// The name that the builder gives a file.
+fn name_of(content: &str, tries: &str) -> String {
+    use std::io::Write;
+    let mut sum = Command::new("sha256sum")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut text = sum.stdin.take().unwrap();
+    text.write_all(content.as_bytes()).unwrap();
+    drop(text);
+    let said = String::from_utf8(sum.wait_with_output().unwrap().stdout).unwrap();
+    format!("loader/entries/nixos-{}{tries}.conf", &said[..64])
+}
+
+/// A good version, one that was never started, one that failed once, and those that nobody may touch.
+fn with_versions() -> (Computer, Files, Files) {
+    let computer = Computer::new();
+    let put = |name: &str, text: &str| {
+        fs::write(computer.at("boot").join(name), text).unwrap();
+    };
+    for name in ["windows.conf", "nixos-mine.conf", "doma.conf"] {
+        put(&format!("loader/entries/{name}"), &sentence(7));
+    }
+    // One that somebody has changed, and one that says something else.
+    put(&name_of("something", ""), &sentence(8));
+    let strange = "title Doma OS\nversion 12 of mine\nlinux /k";
+    put(&name_of(strange, "+3"), strange);
+    let mut after = computer.files();
+    for (number, tries) in [(9, ""), (10, "+3"), (19, "+2-1")] {
+        let name = name_of(&sentence(number), tries);
+        put(&name, &sentence(number));
+        after.insert(name, short(number).into());
+    }
+    let before = computer.files();
+    (computer, before, after)
+}
+
+#[test]
+fn a_version_is_one_and_the_builder_gets_its_own_files_back() {
+    let (computer, before, after) = with_versions();
+    let run = |what: &str| {
+        let done = computer.command(&[what, "boot"]).output().unwrap();
+        String::from_utf8(done.stderr).unwrap()
+    };
+    let said = run("versions");
+    assert!(computer.files() == after, "{said}");
+    assert_eq!(said.matches("It stays as it is").count(), 2, "{said}");
+    // Again, because every activation does it.
+    run("versions");
+    assert!(computer.files() == after);
+    assert_eq!(run("sentences"), "");
+    assert!(computer.files() == before);
+    run("sentences");
+    assert!(computer.files() == before);
+}
+
+#[test]
+fn the_power_can_fail_at_every_step_of_changing_a_version() {
+    for what in ["versions", "sentences"] {
+        for step in 1.. {
+            assert!(step < 100);
+            let (computer, before, after) = with_versions();
+            if what == "sentences" {
+                computer.command(&["versions", "boot"]).output().unwrap();
+            }
+            let mut command = computer.command(&[what, "boot"]);
+            let done = command.env("CUT", step.to_string()).output().unwrap();
+            let when = format!("{what}, step {step}");
+            let now = computer.files();
+            for (name, old) in &before {
+                let there = now.get(name).unwrap_or_else(|| panic!("{name}, {when}"));
+                assert!(there == old || *there == after[name], "{name}, {when}");
+            }
+            // What is new has a name that nobody reads.
+            let mut new = now.keys().filter(|name| !before.contains_key(*name));
+            assert!(new.all(|name| name.ends_with(".conf.new")), "{when}");
+            computer.command(&[what, "boot"]).output().unwrap();
+            let wanted = if what == "versions" { &after } else { &before };
+            assert!(computer.files() == *wanted, "{when}");
+            // 0 or 1 is its own end, because of the two that stay as they are.
+            if done.status.code().is_some() {
+                assert!(step > 12, "only {step} steps");
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn without_room_a_version_keeps_its_sentence_and_the_others_go_on() {
+    let (computer, before, after) = with_versions();
+    let full = name_of(&sentence(10), "+3");
+    let mut command = computer.command(&["versions", "boot"]);
+    let done = command.env("FULL", &full).output().unwrap();
+    assert!(!done.status.success());
+    let mut wanted = after;
+    wanted.insert(full.clone(), before[&full].clone());
+    assert!(computer.files() == wanted);
+}

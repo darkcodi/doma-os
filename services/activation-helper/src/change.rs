@@ -312,12 +312,31 @@ impl<'a> Changer<'a> {
         }
     }
 
+    /// The entries of systemd-boot say something else than the builder of NixOS has written (`nix/boot-menu/install.sh`), and
+    /// the builder of a Doma from before 0.2.3 would take all of them for unknown ones, and write them anew. So the running
+    /// system takes that back. Without it, the switch works as well, but no version has proved itself any more.
+    fn before_switch(&self) {
+        let program = self.places.running.join("doma/before-switch");
+        if !program.exists() {
+            return;
+        }
+        match Command::new(&program).output() {
+            Ok(done) if done.status.success() && done.stderr.is_empty() => {}
+            Ok(done) => {
+                let said = String::from_utf8_lossy(&done.stderr);
+                tracing::warn!("Before the switch: {}, {}", done.status, said.trim());
+            }
+            Err(error) => tracing::warn!("Before the switch: {error}"),
+        }
+    }
+
     /// Runs NixOS's own program for switching, the one of the system in question.
     fn activate(&self, system: &Path, action: &str) -> Result<Ended> {
         // That also writes the menu before the start, which takes the versions from this list. Without it, they have numbers.
         if let Err(error) = self.name(&[]) {
             tracing::warn!("The list of versions for the menu: {error}");
         }
+        self.before_switch();
         let program = switcher(system);
         tracing::info!("{} {action}", program.display());
         self.run(Command::new(&program).arg(action))

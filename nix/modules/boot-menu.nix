@@ -14,6 +14,11 @@ let
   possible = systemd-boot.enable && efi.canTouchEfiVariables;
   inherit (config.doma.build) bootMenu;
   command = lib.getExe bootMenu.command;
+  # Takes back what `versions` below has done, so that the builder of NixOS recognizes its files. Nothing in it can keep a
+  # change from going on: at worst, the builder writes an entry anew.
+  sentences = pkgs.writeShellScript "doma-before-switch" ''
+    ${pkgs.coreutils}/bin/timeout 120 ${command} sentences ${efi.efiSysMountPoint} || true
+  '';
   # Anybody can read this, because the partition isn't encrypted. So there is nothing in it about the owner or the computer
   # (docs/SECURITY.md, "What anybody can read").
   notes = pkgs.writeText "menu.conf" ''
@@ -22,6 +27,20 @@ let
   '';
 in
 {
+  # Before the builder of this system, whoever starts it. The activation helper does the same before it goes to another one,
+  # because that can be a Doma from before 0.2.3, which knows nothing of it.
+  options.system.build.installBootLoader = lib.mkOption {
+    apply =
+      builder:
+      if systemd-boot.enable then
+        pkgs.writeShellScript "install-boot-loader" ''
+          ${sentences}
+          exec ${builder} "$@"
+        ''
+      else
+        builder;
+  };
+
   options.doma.bootMenu = {
     enable = lib.mkOption {
       type = lib.types.bool;
@@ -53,13 +72,28 @@ in
   };
 
   config = lib.mkMerge [
+    (lib.mkIf systemd-boot.enable {
+      # After the menu, so that there is one that can read them.
+      boot.loader.systemd-boot.extraInstallCommands = lib.mkAfter ''
+        if [ -z "''${menu_failed:-}" ]; then
+          ${pkgs.coreutils}/bin/timeout 120 ${command} versions ${efi.efiSysMountPoint} || true
+        fi
+      '';
+      # The activation helper runs it as /run/current-system/doma/before-switch.
+      system.systemBuilderCommands = lib.mkAfter ''
+        mkdir -p "$out/doma"
+        ln -s ${sentences} "$out/doma/before-switch"
+      '';
+    })
     (lib.mkIf possible {
       # A new version of the system is worth more than a picture before it, so nothing in here can make a change fail.
       boot.loader.systemd-boot.extraInstallCommands = ''
         ${pkgs.coreutils}/bin/timeout 120 ${
           if cfg.enable then cfg.install else "${command} remove ${efi.efiSysMountPoint}"
-        } ||
+        } || {
+          menu_failed=yes
           echo "Doma's menu before the start isn't as it should be. The computer starts with systemd-boot in any case." >&2
+        }
       '';
     })
     (lib.mkIf cfg.enable {

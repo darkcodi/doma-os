@@ -11,6 +11,36 @@ pub fn test() {
     subtest("A version is good once its greeter has shown itself");
     first_version_proves_itself();
 
+    subtest("systemd finds a version in each entry, also in one from before 0.2.3");
+    // Who asks logind for them makes it read all of them.
+    let complaints = || -> u32 {
+        machine().succeed("busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager BootLoaderEntries");
+        let count = "journalctl --sync; journalctl -b -o cat -u systemd-logind | grep -cF 'is not a valid version' || true";
+        machine().succeed(count).trim().parse().unwrap()
+    };
+    let sentences = "grep -c '^version Generation ' /boot/loader/entries/*.conf";
+    machine().fail(sentences);
+    assert_eq!(complaints(), 0);
+    // A Doma from before 0.2.3 has only the builder of NixOS. That knows nothing of these, and writes all of them anew.
+    machine().succeed(
+        "builder=$(grep -hoE '/nix/store/[^ ]+/bin/systemd-boot' $(nix-store -qR /run/current-system | grep install-systemd-boot.sh)); \
+         $builder $(readlink -f /run/current-system)",
+    );
+    machine().succeed(sentences);
+    tries_are(&[(1, "+3")]);
+    restart_and_connect();
+    started();
+    all_marked_good();
+    tries_are(&[(1, "")]);
+    let before = complaints();
+    assert!(before > 0, "logind doesn't read the entries");
+
+    subtest("Nobody sees the code name of NixOS");
+    machine().succeed(
+        "found=$({ cat /etc/os-release /etc/lsb-release /etc/issue /boot/loader/entries/*; nixos-version; hostnamectl; journalctl -b; } | grep -i 'zoko[r]' || true); \
+         echo \"$found\"; [ -z \"$found\" ]",
+    );
+
     fill("/home/amber/Sample", "Sample");
     keep("~/Sample");
     let sample = look_at("/home/amber/Sample");
@@ -22,6 +52,8 @@ pub fn test() {
     subtest("Test 14: an update whose greeter doesn't start gives way after three tries");
     install(&bad);
     tries_are(&[(1, ""), (2, "+3")]);
+    machine().fail(sentences);
+    assert_eq!(complaints(), before);
     gives_way(2, &[(1, "")]);
 
     subtest("The newer version is still there to look at, and isn't tried again");
