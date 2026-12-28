@@ -2,6 +2,7 @@
 
 use crate::journal;
 use crate::machine::{Exit, Signal};
+use crate::plan::Role;
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
@@ -52,13 +53,25 @@ pub enum Rank {
 }
 
 impl Rank {
-    /// For `oom_score_adj`: so many thousandths of all memory count on top of what a program really holds.
-    fn mark(self) -> Option<&'static [u8]> {
-        match self {
-            Rank::Compositor | Rank::Part => None,
-            Rank::Own => Some(b"200"),
-            Rank::App => Some(b"300"),
+    pub fn of(role: Role) -> Rank {
+        match role {
+            Role::App => Rank::Own,
+            Role::Compositor => Rank::Compositor,
+            Role::Part | Role::Proxy | Role::Lock | Role::Greeter => Rank::Part,
         }
+    }
+
+    /// For `oom_score_adj`: so many thousandths of all memory count on top of what a program really holds.
+    ///
+    /// Task Manager tells apps from the parts of the desktop by this, so an app never has `ours`. That is 0, except on a virtual
+    /// screen.
+    fn mark(self, ours: i32) -> Option<String> {
+        let mark = match self {
+            Rank::Compositor | Rank::Part => return None,
+            Rank::Own => 200,
+            Rank::App => 300,
+        };
+        Some(if mark == ours { mark + 1 } else { mark }.to_string())
     }
 }
 
@@ -95,7 +108,8 @@ pub fn start(program: &Program) -> io::Result<Started> {
         .map(|fd| fd.as_raw_fd())
         .collect();
     let belongs_to_us = program.belongs_to_us;
-    let mark = program.rank.mark();
+    let ours = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap_or_default();
+    let mark = program.rank.mark(ours.trim().parse().unwrap_or(0));
     let may_be_on_time = program.rank == Rank::Compositor;
     let us = rustix::process::getpid();
     let prepare = move || {
@@ -113,8 +127,8 @@ pub fn start(program: &Program) -> io::Result<Started> {
             };
             let _ = setrlimit(Resource::Rtprio, none);
         }
-        if let Some(mark) = mark {
-            put(c"/proc/self/oom_score_adj", mark);
+        if let Some(mark) = &mark {
+            put(c"/proc/self/oom_score_adj", mark.as_bytes());
         }
         if belongs_to_us {
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::TERM))?;
@@ -361,6 +375,46 @@ mod tests {
     fn never_everybody() {
         for not_one_process in [0, 1, u32::MAX, i32::MAX as u32 + 1] {
             assert_eq!(to_pid(not_one_process), None);
+        }
+    }
+
+    /// Task Manager hides what the session manager starts by itself. A new part in `session.toml` has to be hidden, too.
+    #[test]
+    fn a_part_never_looks_like_something_that_somebody_has_opened() {
+        #[derive(serde::Deserialize)]
+        struct Session {
+            part: Vec<Entry>,
+            app: Vec<Entry>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Entry {
+            name: String,
+            role: Option<Role>,
+        }
+        let session: Session = toml::from_str(include_str!("../session.toml")).unwrap();
+        assert!(session.part.len() > 5 && session.app.len() > 10);
+        let mut reader = doma_processes::Reader::default();
+        let us = reader.process(std::process::id() as i32).unwrap();
+        let desktop = doma_processes::Desktop::of(&us);
+        let parts = session.part.into_iter().map(|part| (part, Role::Part));
+        let apps = session.app.into_iter().map(|app| (app, Role::App));
+        for (entry, usual) in parts.chain(apps) {
+            let role = entry.role.unwrap_or(usual);
+            let started = start(&Program {
+                path: Path::new("/bin/sh"),
+                arguments: &["-c".into(), "sleep 1000".into()],
+                environment: &Environment::from([("PATH".into(), "/usr/bin:/bin".into())]),
+                folder: Path::new("/"),
+                descriptors: &[],
+                belongs_to_us: true,
+                rank: Rank::of(role),
+            })
+            .unwrap();
+            let process = reader.process(started.pid as i32);
+            signal(started.pid, Signal::Kill);
+            collect(started.pid);
+            let is_opened = desktop.has_opened(&process.unwrap());
+            assert_eq!(is_opened, usual == Role::App, "{}", entry.name);
         }
     }
 }

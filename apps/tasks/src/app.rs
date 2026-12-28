@@ -6,7 +6,7 @@ use crate::problems::{self, Order};
 use crate::{sheet, startup, view, words};
 use doma_bus::types::{Noticed, Watched};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic, WindowAction};
-use doma_processes::{Look, Process, Thread, shares};
+use doma_processes::{Desktop, Look, Process, Thread, shares};
 use doma_profile::Startup;
 use doma_screens::protocol::Window;
 use doma_taskbar::model::apps::{App as Installed, Catalog, Icon};
@@ -438,8 +438,10 @@ impl TaskManager {
         let Some(look) = &self.look else {
             return Vec::new();
         };
-        let wanted =
-            |process: &&Process| self.system || words::kind(process) != words::Kind::System;
+        let desktop = look.desktop();
+        let wanted = |process: &&Process| {
+            self.system || desktop.has_opened(process) || self.has_a_window(process, &desktop)
+        };
         let mut rows: Vec<&Process> = look.processes.iter().filter(wanted).collect();
         let (by, backwards) = self.processes.sort().unwrap_or(("cpu", true));
         let share = |process: &Process| {
@@ -463,6 +465,17 @@ impl TaskManager {
                 .then(a.pid.cmp(&b.pid))
         });
         rows
+    }
+
+    /// Whether it shows a window of an app, although it wasn't started as one. The desktop is the same program as the windows of
+    /// Explorer. Others in the group of the desktop only show windows for somebody else, such as for older apps.
+    fn has_a_window(&self, process: &Process, desktop: &Desktop) -> bool {
+        let own = process.name.strip_prefix("doma-");
+        let of_it = |window: &&Window| window.pid == Some(process.pid as u32);
+        self.windows.iter().filter(of_it).any(|window| {
+            self.catalog.find(&window.app).is_some()
+                && (own == Some(&window.app) || !desktop.is_in(process))
+        })
     }
 
     /// What there is to say about a process, in one or two words.
@@ -809,6 +822,8 @@ impl TaskManager {
                 let process = pid.and_then(|pid| self.look.as_ref()?.get(pid as i32));
                 if let Some(key) = process.map(Process::key) {
                     (self.tab, self.process) = (Tab::Processes, Some(key));
+                    // Some windows are shown by a part of the desktop.
+                    self.system |= !self.rows().iter().any(|row| row.key() == key);
                     if let Some(at) = self.rows().iter().position(|row| row.key() == key) {
                         cx.reveal(MAIN, view::PROCESSES, at);
                     }

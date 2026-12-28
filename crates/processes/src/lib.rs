@@ -4,6 +4,7 @@
 //! and what never changes about a process only the first time.
 
 mod computer;
+mod desktop;
 mod details;
 mod end;
 #[cfg(any(test, feature = "fake"))]
@@ -11,6 +12,7 @@ pub mod fake;
 mod names;
 
 pub use computer::{Computer, Core, Waits};
+pub use desktop::Desktop;
 pub use details::{Thread, files, group, plays_sound, threads};
 pub use end::{Asked, Ended, Held, end};
 
@@ -46,6 +48,11 @@ pub struct Process {
     pub threads: u32,
     /// In bytes, with what it shares with others.
     pub memory: u64,
+    /// The group of the kernel that it was in when it was first seen, as a path below `/sys/fs/cgroup`. An app gets its own a moment
+    /// after it has started. Empty if the kernel doesn't say.
+    pub group: Arc<str>,
+    /// Its `oom_score_adj`: the higher, the sooner it ends when memory runs out.
+    pub rank: i32,
 }
 
 impl Process {
@@ -107,6 +114,8 @@ struct Known {
     program: Arc<Path>,
     command: Arc<str>,
     user: u32,
+    group: Arc<str>,
+    rank: i32,
     /// The short name that it had. It is another program once this is different.
     short: String,
 }
@@ -181,6 +190,8 @@ impl Reader {
             used: stat.used,
             threads: stat.threads,
             memory: stat.pages * self.page,
+            group: known.group.clone(),
+            rank: known.rank,
         })
     }
 }
@@ -194,11 +205,15 @@ impl Known {
             .map(|word| String::from_utf8_lossy(word).into_owned())
             .collect();
         let program = fs::read_link(folder.join("exe")).unwrap_or_default();
+        let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
+        let rank = fs::read_to_string(folder.join("oom_score_adj")).unwrap_or_default();
         Some(Known {
             name: names::name(short, &program, &words).into(),
             program: program.into(),
             command: words.join(" ").into(),
             user: fs::metadata(folder).ok()?.uid(),
+            group: details::group_in(&group).unwrap_or_default().into(),
+            rank: rank.trim().parse().unwrap_or(0),
             short: short.to_owned(),
         })
     }

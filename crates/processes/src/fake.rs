@@ -24,6 +24,8 @@ pub struct Made {
     /// The kernel does something by itself.
     pub kernel: bool,
     pub group: &'static str,
+    /// Its `oom_score_adj`.
+    pub rank: i32,
 }
 
 impl Default for Made {
@@ -40,11 +42,18 @@ impl Default for Made {
             waits: 1000,
             on_time: false,
             kernel: false,
-            group: "/user.slice/user-1000.slice/session-1.scope",
+            group: SESSION,
+            rank: 0,
         }
     }
 }
 
+/// The group of the desktop.
+pub const SESSION: &str = "/user.slice/user-1000.slice/session-1.scope";
+const SOUND: &str = "/user.slice/user-1000.slice/user@1000.service/session.slice/pipewire.service";
+const TERMINAL: &str =
+    "/user.slice/user-1000.slice/user@1000.service/app.slice/app-doma-terminal-5532.scope";
+const TAB: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice/doma-tab-5540.scope";
 const FIREFOX: &str =
     "/user.slice/user-1000.slice/user@1000.service/app.slice/app-doma-firefox-4123.scope";
 
@@ -180,9 +189,15 @@ pub fn usual() -> Vec<Made> {
         ),
     ];
     for process in &mut all {
-        if process.program.contains("/f/") {
-            process.group = FIREFOX;
-        }
+        (process.group, process.rank) = match process.name {
+            "systemd" => ("/init.scope", 0),
+            "NetworkManager" => ("/system.slice/NetworkManager.service", 0),
+            "pipewire" => (SOUND, 200),
+            "firefox" | "Web Content" => (FIREFOX, 300),
+            "doma-terminal" => (TERMINAL, 300),
+            "bash" | "cargo" | "rustc" => (TAB, 400),
+            _ => (SESSION, 0),
+        };
     }
     all
 }
@@ -215,6 +230,7 @@ pub fn process(proc: &Path, made: &Made) -> io::Result<()> {
         made.command.replace(' ', "\0") + "\0",
     )?;
     fs::write(folder.join("cgroup"), format!("0::{}\n", made.group))?;
+    fs::write(folder.join("oom_score_adj"), format!("{}\n", made.rank))?;
     fs::write(folder.join("io"), "rchar: 1000\nwchar: 500\n")?;
     fs::write(task.join("stat"), stat(pid, made.name, made.used))?;
     fs::write(

@@ -157,10 +157,17 @@ impl Programs {
             .stderr(stderr)
             // A group of its own, so that what it starts can be stopped with it.
             .process_group(0);
+        // As an app gets it from the session manager. Task Manager tells apps by it.
+        let mark = c"/proc/self/oom_score_adj";
         // The compositor keeps some signals to itself. A program that inherited that couldn't be asked to end.
         // SAFETY: only system calls that are allowed between fork and exec, and nothing is allocated.
         unsafe {
-            start.pre_exec(|| {
+            start.pre_exec(move || {
+                let file = libc::open(mark.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+                if file >= 0 {
+                    libc::write(file, c"300".as_ptr().cast(), 3);
+                    libc::close(file);
+                }
                 let mut none = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
                 libc::sigemptyset(none.as_mut_ptr());
                 match libc::sigprocmask(libc::SIG_SETMASK, none.as_ptr(), std::ptr::null_mut()) {

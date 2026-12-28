@@ -1804,11 +1804,7 @@ impl Session {
             folder: self.folder(),
             descriptors: &descriptors,
             belongs_to_us: true,
-            rank: match role {
-                Role::App => Rank::Own,
-                Role::Compositor => Rank::Compositor,
-                _ => Rank::Part,
-            },
+            rank: Rank::of(role),
         })
         .with_context(|| format!("{} can't be started.", part.program.display()))?;
         let pid = started.pid;

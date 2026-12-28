@@ -178,3 +178,75 @@ fn a_held_program_goes_on() {
     assert_eq!(held.end(Asked::First).unwrap(), Ended::ByItself);
     child.wait().unwrap();
 }
+
+#[test]
+fn groups_say_what_somebody_has_opened_and_no_names() {
+    const MANAGER: &str = "/user.slice/user-1000.slice/user@1000.service";
+    let (proc, mut reader) = laptop();
+    let app = |unit: &str| format!("{MANAGER}/app.slice/{unit}").leak() as &'static str;
+    let manager = |unit: &str| format!("{MANAGER}/{unit}").leak() as &'static str;
+    let others = "/user.slice/user-1001.slice/user@1001.service/app.slice/app-doma-gimp-7.scope";
+    let made = [
+        // Parts of the desktop, one that nobody knows yet, and a reader of pictures that an app has started.
+        ("doma-search", fake::SESSION, 0, false),
+        ("doma-watcher", fake::SESSION, 0, false),
+        ("doma-explorer", fake::SESSION, 0, false),
+        ("doma-brand-new", fake::SESSION, 0, false),
+        ("Xwayland", fake::SESSION, 0, false),
+        ("doma-picture-reader", fake::SESSION, 1000, false),
+        // What systemd starts.
+        ("systemd", manager("init.scope"), 100, false),
+        (
+            "dbus-broker",
+            manager("session.slice/dbus-broker.service"),
+            200,
+            false,
+        ),
+        (
+            "doma-portal",
+            manager("session.slice/doma-portal.service"),
+            200,
+            false,
+        ),
+        (
+            "syncthing",
+            app("app-graphical.slice/syncthing.service"),
+            200,
+            false,
+        ),
+        ("another-new-one", app("new.service/new.scope"), 200, false),
+        ("somebody-else", others, 300, false),
+        ("no-group", "", 300, false),
+        // Doma's own apps, others, and what runs in Terminal.
+        ("doma-notepad", fake::SESSION, 200, true),
+        ("doma-tasks", fake::SESSION, 200, true),
+        ("just-started", fake::SESSION, 300, true),
+        ("unknown-app", app("app-doma-unknown-77.scope"), 300, true),
+        (
+            "gimp",
+            app("app-flatpak-org.gimp.GIMP-9.scope/inner.service"),
+            300,
+            true,
+        ),
+        ("dbus-daemon", app("doma-tab-12.scope"), 400, true),
+    ];
+    for (at, (name, group, rank, _)) in made.into_iter().enumerate() {
+        let one = Made {
+            pid: 8000 + at as i32,
+            // It is cut there, and the file has the whole name.
+            name: &name[..name.len().min(15)],
+            program: format!("/nix/store/x/bin/{name}").leak(),
+            group,
+            rank,
+            ..Made::default()
+        };
+        fake::process(proc.path(), &one).unwrap();
+    }
+    let look = reader.look();
+    let desktop = look.desktop();
+    for (at, (name, .., is_opened)) in made.into_iter().enumerate() {
+        let process = look.get(8000 + at as i32).unwrap();
+        assert_eq!(&*process.name, name);
+        assert_eq!(desktop.has_opened(process), is_opened, "{name}");
+    }
+}

@@ -59,7 +59,7 @@ The session manager puts each app that isn't Doma's own into a group of its own,
 
 **What runs in a tab of Terminal has a group of its own, too,** `doma-tab-4711.scope` with the number of its shell. Terminal asks the session manager for it. Nothing ends with that group: closing a tab ends what it always did, and `tmux` or a program with `nohup` goes on. It also goes on after you have signed out. systemd's user manager would end then, and every group of its own with it. So the session manager leaves a small program behind that stays in the session and sleeps until the last of them has ended.
 
-The groups belong to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, except Terminal, stay in the group of the session with the desktop.
+The groups belong to the user manager and not to the session manager. So an app stays when Doma is replaced while it runs. Doma's own apps, except Terminal, stay in the group of the session with the desktop. They have a worse rank than its parts when memory runs out. **Task Manager tells by the group and this rank what somebody has opened,** and not by names. What it can't tell belongs to the system.
 
 ### Who goes first
 

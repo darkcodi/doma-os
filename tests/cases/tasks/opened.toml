@@ -1,0 +1,92 @@
+# docs/DESIGN.md, "Task Manager": without the tick, the list has only what somebody has opened. The groups of apps aren't there on a
+# virtual screen, but the ranks are.
+schema = 1
+title = "Processes has only what somebody has opened, until the tick is set"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["calculator"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+Escape"
+
+[[step]]
+do = "wait"
+target = { window = "tasks", id = "tasks.processes-tab" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "tasks", id = "tasks.processes-tab" }
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "doma-calculator", role = "list-item" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "doma-tasks", role = "list-item" }
+timeout-ms = 5000
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-session-manager", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-compositor", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-taskbar", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-search", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-explorer", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-watcher", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-profile-service", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-app-proxy", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "check"
+target = { window = "tasks", name = "doma-notifications", role = "list-item" }
+until = { gone = true }
+
+[[expect]]
+do = "click"
+target = { window = "tasks", id = "tasks.system" }
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "doma-compositor", role = "list-item" }
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "tasks", name = "doma-taskbar", role = "list-item" }
+timeout-ms = 5000
