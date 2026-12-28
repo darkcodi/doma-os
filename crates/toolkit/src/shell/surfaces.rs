@@ -182,11 +182,12 @@ impl Shell {
         let mut grabs = false;
         let role = match &spec.kind {
             Kind::Window | Kind::Dialog { .. } => {
-                let window = self.xdg.create_window(
-                    surface.clone(),
-                    WindowDecorations::RequestServer,
-                    &self.qh,
-                );
+                // Otherwise some desktops would draw a second frame.
+                let frame = match spec.own_frame {
+                    true => WindowDecorations::ClientOnly,
+                    false => WindowDecorations::RequestServer,
+                };
+                let window = self.xdg.create_window(surface.clone(), frame, &self.qh);
                 window.set_app_id(self.host.info.id);
                 if let Some(tags) = &self.tags {
                     // The compositor joins the window and its tree by this, and remembers its place.

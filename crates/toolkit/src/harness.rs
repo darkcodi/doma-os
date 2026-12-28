@@ -43,6 +43,8 @@ pub struct Harness<A: App> {
     marked: Option<String>,
     /// How often a window wanted to be seen.
     pub rings: u32,
+    /// How often somebody took hold of a window by the title that it draws itself.
+    pub moves: u32,
     /// What the session was told for its sounds.
     pub sounds: Vec<&'static str>,
     /// Files on it, in all their forms.
@@ -176,6 +178,7 @@ impl<A: App> Harness<A> {
             clipboard: String::new(),
             marked: None,
             rings: 0,
+            moves: 0,
             sounds: Vec::new(),
             files: None,
             copied: None,
@@ -369,6 +372,7 @@ impl<A: App> Harness<A> {
             }
             Request::OfferMarked(text) => self.marked = Some(text),
             Request::Ring(_) => self.rings += 1,
+            Request::MoveWindow(_) => self.moves += 1,
             Request::Sound(event) => self.sounds.push(event),
             Request::PasteMarked => {
                 let text = self.marked.clone();

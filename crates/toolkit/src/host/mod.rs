@@ -59,6 +59,8 @@ pub(crate) enum Request {
     OfferMarked(String),
     /// This window wants to be seen.
     Ring(WinId),
+    /// The button is down on the title of this window. The desktop moves it from here on.
+    MoveWindow(WinId),
     /// Tell the session that this has happened. It may play something.
     Sound(&'static str),
     /// Answer with [`Host::pasted_marked`].
@@ -583,6 +585,11 @@ impl Host {
                 Wanted::Copy(carried) => self.requests.push(Request::Copy(carried)),
                 Wanted::OfferMarked(text) => self.requests.push(Request::OfferMarked(text)),
                 Wanted::Sound(event) => self.requests.push(Request::Sound(event)),
+                Wanted::MoveWindow(window) => {
+                    if let Some(at) = self.with_key(&window) {
+                        self.requests.push(Request::MoveWindow(self.wins[at].id));
+                    }
+                }
                 Wanted::Ring(window) => {
                     if let Some(at) = self.with_key(&window) {
                         self.requests.push(Request::Ring(self.wins[at].id));

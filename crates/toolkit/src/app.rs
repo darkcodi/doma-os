@@ -176,6 +176,8 @@ pub struct WindowSpec {
     pub of_another: Option<String>,
     /// The icon in the title and in the taskbar, by its name in the look. Without one, it is the icon of the app.
     pub icon: Option<String>,
+    /// It draws its own frame, on every desktop but Doma's. See [`own_frame`](fn@crate::own_frame).
+    pub own_frame: bool,
 }
 
 /// How large a window opens.
@@ -268,6 +270,7 @@ impl WindowSpec {
             keeps_awake: false,
             of_another: None,
             icon: None,
+            own_frame: false,
         }
     }
 
@@ -347,6 +350,12 @@ impl WindowSpec {
 
     pub fn min_size(mut self, width: f32, height: f32) -> WindowSpec {
         self.min_size = (width, height);
+        self
+    }
+
+    /// Whether it draws its own frame, for a desktop that isn't Doma's.
+    pub fn own_frame(mut self, on: bool) -> WindowSpec {
+        self.own_frame = on;
         self
     }
 
@@ -911,6 +920,7 @@ pub(crate) enum Wish<M> {
     Copy(Carried),
     OfferMarked(String),
     Ring(String),
+    MoveWindow(String),
     Sound(&'static str),
     PasteFiles {
         window: String,
@@ -1039,6 +1049,11 @@ impl<M: Send + 'static> Cx<'_, M> {
     /// Something in this window wants to be seen. The taskbar marks it unless somebody is using it, and nothing makes a sound.
     pub fn ring(&mut self, window: impl Into<String>) {
         self.wishes.push(Wish::Ring(window.into()));
+    }
+
+    /// Lets the person move this window with the pointer, whose button was just pressed. For a window with a frame of its own.
+    pub fn move_window(&mut self, window: impl Into<String>) {
+        self.wishes.push(Wish::MoveWindow(window.into()));
     }
 
     /// Something has happened that has a sound, such as `trash`: the name of a `doma_profile::SoundEvent`. The session decides
