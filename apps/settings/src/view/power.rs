@@ -114,7 +114,7 @@ fn awake(page: &Power, desk: &Desk) -> View {
             .margins(2.0, 0.0, 0.0, INDENT)
     });
     let tick = check_box(AWAKE, "Stay awake", now.is_some()).enabled(page.has_session());
-    column([tick].into_iter().chain(says)).margins(8.0, 0.0, 0.0, 0.0)
+    column([tick].into_iter().chain(says))
 }
 
 /// The times and the speed: one column, or two if there is a battery.
