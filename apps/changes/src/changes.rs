@@ -184,8 +184,14 @@ impl Changes {
     }
 
     pub fn saved(&self) -> Saved {
+        // Whoever closes the window right after a click on Commit doesn't wait for the answer, and needs these words no more.
+        let is_sent = |call: &Call| matches!(call, Call::Commit { message, .. } if message == self.message.trim());
+        let message = match self.service.busy(is_sent) {
+            true => String::new(),
+            false => self.message.clone(),
+        };
         Saved {
-            message: self.message.clone(),
+            message,
             left_out: self.left_out.clone(),
             diff: self.diff.is_some(),
             merge: self.merge.as_ref().map(|merge| merge.picks.clone()),

@@ -187,7 +187,13 @@ fn what_is_ticked_is_what_gets_committed() {
         &mut changes,
         Action::Message("  Blender\nand its keys ".into()),
     );
-    act(&mut bench, &mut changes, Action::Commit);
+    let asks = changes.act(Action::Commit, &bench.world.now);
+    assert_eq!(
+        changes.saved().message,
+        "",
+        "the window can close before the answer comes"
+    );
+    bench.run(asks, &mut changes);
     let Some(Call::Commit {
         message,
         changes: ids,
