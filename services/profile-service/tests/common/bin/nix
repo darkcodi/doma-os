@@ -7,7 +7,7 @@
 #   offline, full    nothing can be downloaded, or there is no room for it
 #   fails/APP        this app can't be built. The text is what Nix says
 #   lacks/APP        nixpkgs has no such app. With a revision in it, only that nixpkgs
-#   hold/APP         a pipe. The download waits until somebody writes to it. `hold/gc` does the same for `gc`
+#   hold/APP         a pipe. The download waits until the test writes to it. `hold/gc` does the same for `gc`
 #   services/APP     this app answers to a name on the bus
 #   kill/STEP        ends the program that asked, just after `eval`, `build`, or `link`
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,6 +17,12 @@ hash() { sha256sum | cut -c1-32 | tr e f; }
 log() { echo "$*" >>"$nix/calls"; }
 # As if the power had failed for whoever asked.
 killed() { [ ! -e "$nix/kill/$1" ] || { rm "$nix/kill/$1"; kill -KILL "$PPID"; exit 1; }; }
+
+# Waits until the test writes a line. Without one, the test is over, and so is this.
+held() { # NAME
+    [ -p "$nix/hold/$1" ] || return 0
+    read -r _ 2>/dev/null <"$nix/hold/$1" || { [ -d "$nix/hold" ] && [ ! -p "$nix/hold/$1" ]; } || exit 1
+}
 
 # The plan for a set: what is in it, and nothing about who asked. Prints its place.
 plan_of() { # REVISION APPS
@@ -78,7 +84,7 @@ case "$1 $2 $*" in
             exit 1
         fi
         echo "@nix {\"action\":\"start\",\"fields\":[\"$here/store/00000000000000000000000000000000-$app-1.0\",\"https://cache.nixos.org\",\"local\"],\"id\":5,\"type\":100}" >&2
-        [ ! -e "$nix/hold/$app" ] || read -r _ <"$nix/hold/$app"
+        held "$app"
         if [ -e "$nix/fails/$app" ]; then
             says "$(cat "$nix/fails/$app")"
             exit 1
@@ -128,7 +134,7 @@ case "$1 $2 $*" in
 "config show "*) echo "https://cache.nixos.org/" ;;
 "store gc "*)
     log gc
-    [ ! -e "$nix/hold/gc" ] || read -r _ <"$nix/hold/gc"
+    held gc
     ;;
 "path-info "* | "store "*) ;;
 *)

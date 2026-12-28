@@ -8,7 +8,9 @@ use doma_activation_helper::nix::Nix;
 use doma_activation_helper::places::{Places, Units};
 use serde_json::{Value, json};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 const PROFILE: &str = "schema = 1\nname = \"Test\"\nbuild = \"1.0\"\n\
                        [software]\napps = [\"firefox\", \"steam\"]\n";
@@ -219,4 +221,31 @@ async fn an_app_can_be_held_back_until_somebody_lets_it_go() {
     in_time(set).await.unwrap();
     assert_eq!(percents, [0, 20, 40, 60, 80, 100]);
     assert_eq!(names(root.join("bin")), ["krita"]);
+}
+
+/// Such as after a test that was killed, whose folder nobody has removed.
+#[tokio::test]
+async fn an_app_that_nobody_waits_for_isnt_held_back_for_ever() {
+    let screen = begun().await;
+    screen.wish("takes-ms = 0\n[app.krita]\nwaits = true");
+    let nix = |arguments: &[&str]| {
+        let mut nix = tokio::process::Command::new(screen.path("system/sw/bin/nix"));
+        nix.args(arguments).kill_on_drop(true);
+        nix
+    };
+    let maker = maker(&screen).display().to_string();
+    let apps = ["--argstr", "apps", r#"["krita"]"#, "drvPath"];
+    let mut eval = nix(&[&["eval", "--json", "--file", &maker], &apps[..]].concat());
+    let plan = in_time(eval.output()).await.unwrap().stdout;
+    let plan: String = serde_json::from_slice(&plan).unwrap();
+    let (said, says) = std::io::pipe().unwrap();
+    let mut build = nix(&["build", "--json", &format!("{plan}^out")])
+        .stdout(Stdio::null())
+        .stderr(says)
+        .spawn()
+        .unwrap();
+    let mut said = BufReader::new(said).lines();
+    assert!(said.any(|line| line.unwrap().contains("[4,5,0,0]")));
+    drop(said);
+    assert!(!in_time(build.wait()).await.unwrap().success());
 }

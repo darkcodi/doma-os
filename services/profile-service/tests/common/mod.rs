@@ -14,15 +14,18 @@ use doma_profile::{Change, Profile, Setup};
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
 use zbus::object_server::SignalEmitter;
+
+#[path = "../../../../crates/fakes/tests/common/ends.rs"]
+pub mod ends;
+use ends::{Bus, Gate};
 
 /// Nothing here takes this long. It only ends a test that hangs.
 pub const DEADLINE: Duration = Duration::from_secs(60);
@@ -46,9 +49,10 @@ folders = [
 "#;
 
 pub struct Computer {
+    bus: Bus,
     pub folder: tempfile::TempDir,
-    bus: Child,
-    address: String,
+    /// Where the stand-in for Nix waits.
+    gates: Mutex<Vec<Arc<Gate>>>,
     service: Option<Child>,
     /// The connection of the test. It is none of Doma's own programs, so the service asks before anything big.
     pub connection: zbus::Connection,
@@ -58,9 +62,9 @@ pub struct Computer {
 
 impl Drop for Computer {
     fn drop(&mut self) {
-        for child in self.service.iter_mut().chain([&mut self.bus]) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(service) = &mut self.service {
+            let _ = service.kill();
+            let _ = service.wait();
         }
     }
 }
@@ -149,14 +153,14 @@ impl Computer {
         }
         // Until the first start of the service, nobody knows which one it is.
         fs::write(first.join("doma/make-apps.nix"), "").unwrap();
-        let (bus, address) = start_bus(root);
-        let connection = connect(&address).await;
-        let agrees = connect(&address).await;
+        let bus = start_bus(root);
+        let connection = connect(&bus.address).await;
+        let agrees = connect(&bus.address).await;
         Prompt::new("yes").serve(&agrees).await;
         let computer = Computer {
-            folder,
             bus,
-            address,
+            folder,
+            gates: Mutex::default(),
             service: None,
             connection,
             agrees,
@@ -276,13 +280,9 @@ impl Computer {
 
     /// The download of an app waits until the returned function is called.
     pub fn hold(&self, app: &str) -> impl FnOnce() + use<> {
-        let pipe = self.nix("hold").join(app);
-        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
-        assert!(made.success());
-        move || {
-            fs::write(&pipe, "go on\n").unwrap();
-            fs::remove_file(pipe).unwrap();
-        }
+        let gate = Arc::new(Gate::at(self.nix("hold").join(app)));
+        self.gates.lock().unwrap().push(Arc::clone(&gate));
+        move || gate.lets_go()
     }
 
     /// The process that makes a set right now, by its folder in `/proc`. Nobody says so if there is no job for it.
@@ -420,8 +420,8 @@ impl Computer {
                 "DOMA_LOG",
                 std::env::var("DOMA_LOG").unwrap_or("warn".into()),
             )
-            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
-            .env("DBUS_SYSTEM_BUS_ADDRESS", &self.address)
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.bus.address)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &self.bus.address)
             .arg("--system")
             .arg(self.folder.path().join("system"))
             .arg("--about")
@@ -513,7 +513,7 @@ impl Computer {
 
     /// Another program of the same user.
     pub async fn other(&self) -> zbus::Connection {
-        connect(&self.address).await
+        connect(&self.bus.address).await
     }
 
     pub async fn proxy(&self) -> ProfileProxy<'static> {
@@ -1349,7 +1349,7 @@ async fn connect(address: &str) -> zbus::Connection {
 }
 
 /// A bus with nobody on it, and which can't start anybody.
-fn start_bus(root: &Path) -> (Child, String) {
+fn start_bus(root: &Path) -> Bus {
     let config = format!(
         r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -1367,15 +1367,5 @@ fn start_bus(root: &Path) -> (Child, String) {
     );
     let file = root.join("bus.conf");
     fs::write(&file, config).unwrap();
-    let mut bus = Command::new("dbus-daemon")
-        .arg("--config-file")
-        .arg(&file)
-        .args(["--nofork", "--nopidfile", "--print-address"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut address = String::new();
-    let mut lines = BufReader::new(bus.stdout.as_mut().unwrap());
-    lines.read_line(&mut address).unwrap();
-    (bus, address.trim().to_owned())
+    Bus::start(&file, |_| {})
 }

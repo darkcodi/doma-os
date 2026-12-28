@@ -12,8 +12,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::time::Duration;
+
+#[path = "../../../crates/fakes/tests/common/ends.rs"]
+mod ends;
+use ends::Bus;
 
 const DEADLINE: Duration = Duration::from_secs(60);
 const HASH: &str = "0123456789abcdfghijklmnpqrsvwxyz";
@@ -28,7 +32,7 @@ fn write(path: impl AsRef<Path>, text: &str, mode: u32) {
 
 /// The service in a process of its own, on a message bus of its own.
 struct Session {
-    bus: Child,
+    _bus: Bus,
     service: Child,
     profile: ProfileProxy<'static>,
     jobs: doma_bus::JobChangedStream,
@@ -36,10 +40,8 @@ struct Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        for child in [&mut self.service, &mut self.bus] {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        let _ = self.service.kill();
+        let _ = self.service.wait();
     }
 }
 
@@ -52,17 +54,8 @@ impl Session {
             root.display()
         );
         write(root.join("bus.conf"), &config, 0o644);
-        let mut bus = Command::new("dbus-daemon")
-            .arg("--config-file")
-            .arg(root.join("bus.conf"))
-            .args(["--nofork", "--nopidfile", "--print-address"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut address = String::new();
-        let mut said = BufReader::new(bus.stdout.as_mut().unwrap());
-        said.read_line(&mut address).unwrap();
-        let address = address.trim();
+        let bus = Bus::start(&root.join("bus.conf"), |_| {});
+        let address = &*bus.address;
         let connection = zbus::connection::Builder::address(address)
             .build()
             .await
@@ -92,7 +85,7 @@ impl Session {
         let profile = ProfileProxy::new(&connection).await.unwrap();
         let jobs = profile.receive_job_changed().await.unwrap();
         Session {
-            bus,
+            _bus: bus,
             service,
             profile,
             jobs,

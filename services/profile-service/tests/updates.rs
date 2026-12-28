@@ -3,6 +3,7 @@
 
 mod common;
 
+use common::ends::Gate;
 use common::{Activation, Computer, error, in_time};
 use doma_bus::types::{JobState, Updates};
 use doma_profile::{Change, Computers};
@@ -208,8 +209,8 @@ fn network(computer: &Computer) {
     }
 }
 
-/// A fork with something new on its branch, and a Nix that writes down what it is asked. As long as the file `slow` is there,
-/// its downloads never end. Returns the older commit and the newer one.
+/// A fork with something new on its branch, and a Nix that writes down what it is asked. If there is a gate named `slow`, its
+/// downloads wait there. Returns the older commit and the newer one.
 fn fork(computer: &Computer) -> [String; 2] {
     let at = |name: &str| computer.outside(name).display().to_string();
     let source = computer.outside("source");
@@ -256,12 +257,11 @@ fn fork(computer: &Computer) -> [String; 2] {
          case \"$*\" in\n\
          *prefetch*) echo '{pinned}';;\n\
          build*nixos-system*) if [ -e '{slow}' ]; then case \"$*\" in *--dry-run*) ;;\n\
-         *) sleep 1000 & echo $! > '{begun}'; wait;; esac; fi;; esac\n\
+         *) head -n 1 '{slow}' > /dev/null;; esac; fi;; esac\n\
          case \"$*\" in *prefetch*) ;; *) exec '{others}' \"$@\";; esac",
         others = at("nix/nix"),
         asked = at("asked"),
         slow = at("slow"),
-        begun = at("begun"),
     );
     script(computer, "nix", &nix);
     [old, new]
@@ -300,18 +300,10 @@ async fn a_check_only_asks_and_an_update_can_be_stopped() {
     let only_looked = |asked: &str| asked.lines().all(|line| line.starts_with("path-info"));
     assert!(only_looked(&asked()), "{}", asked());
 
-    std::fs::write(computer.outside("slow"), "").unwrap();
-    let made = std::process::Command::new("mkfifo")
-        .arg(computer.outside("begun"))
-        .status();
-    assert!(made.unwrap().success());
+    let slow = Gate::at(computer.outside("slow"));
     let job = in_time(service.update()).await.unwrap();
-    // Whoever opens it waits until the stand-in has begun.
-    let begun = computer.outside("begun");
-    let (tell, told) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || tell.send(std::fs::read_to_string(begun).unwrap()));
-    let sleeper = tokio::select! {
-        sleeper = told => sleeper.unwrap(),
+    tokio::select! {
+        () = slow.reached() => {}
         ended = listener.end_of(&job) => panic!("{ended:?}\n{}", asked()),
     };
     // Another window that wants the same waits for the same job.
@@ -328,13 +320,8 @@ async fn a_check_only_asks_and_an_update_can_be_stopped() {
     assert_eq!((&after.trouble, after.compiles), (&None, false));
     assert_eq!((&after.list, after.download), (&found.list, found.download));
     assert!(helper.calls().is_empty());
-    let sleeper = std::path::Path::new("/proc").join(sleeper.trim());
-    in_time(async {
-        while std::fs::read_to_string(sleeper.join("stat")).is_ok_and(|it| !it.contains(") Z ")) {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await;
+    // Also what Nix had started.
+    in_time(slow.left()).await;
 
     // It can be started again, and what is here by now isn't downloaded twice.
     std::fs::remove_file(computer.outside("slow")).unwrap();
@@ -507,13 +494,9 @@ async fn an_app_that_is_installed_during_an_update_holds_nothing_up() {
     let job = in_time(service.look_for_updates()).await.unwrap();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
 
-    std::fs::write(computer.outside("slow"), "").unwrap();
-    let begun = computer.outside("begun");
-    let made = std::process::Command::new("mkfifo").arg(&begun).status();
-    assert!(made.unwrap().success());
+    let slow = Gate::at(computer.outside("slow"));
     let job = in_time(service.update()).await.unwrap();
-    let sleeper = tokio::task::spawn_blocking(move || std::fs::read_to_string(begun).unwrap());
-    let sleeper = in_time(sleeper).await.unwrap();
+    in_time(slow.reached()).await;
     let app = Change::AddApp {
         app: "krita".into(),
         computers: Computers::All,
@@ -521,11 +504,7 @@ async fn an_app_that_is_installed_during_an_update_holds_nothing_up() {
     computer.apply(&[app]).await.unwrap();
     assert_eq!(computer.settled().await, ["firefox", "krita"]);
     // The download is over.
-    std::fs::remove_file(computer.outside("slow")).unwrap();
-    let ended = std::process::Command::new("kill")
-        .arg(sleeper.trim())
-        .status();
-    assert!(ended.unwrap().success());
+    slow.lets_go();
     let done = listener.end_of(&job).await;
     assert_eq!(done.state, JobState::Done, "{done:?}");
     // It was tried out without Krita, and is ready with it.

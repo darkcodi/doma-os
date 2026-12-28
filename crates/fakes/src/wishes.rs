@@ -15,6 +15,7 @@
 //! waits = true            # its download goes on until this line is gone
 //! ```
 
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::inotify::{self, WatchFlags};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -90,7 +91,8 @@ impl Wishes {
     /// Goes on once none of these apps has to wait any more, without looking twice for nothing.
     pub fn wait_for(state: &Path, apps: &[&String]) -> Result<(), String> {
         let odd = |e: rustix::io::Errno| format!("{} can't be watched: {e}.", state.display());
-        let watch = inotify::init(inotify::CreateFlags::CLOEXEC).map_err(odd)?;
+        let flags = inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK;
+        let watch = inotify::init(flags).map_err(odd)?;
         let changes = WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::DELETE;
         inotify::add_watch(&watch, state, changes).map_err(odd)?;
         let mut room = [MaybeUninit::uninit(); 4096];
@@ -101,7 +103,20 @@ impl Wishes {
             if !apps.iter().any(waits) {
                 return Ok(());
             }
-            changed.next().map_err(odd)?;
+            // Whoever has asked reads what this says. If that ends, nobody waits for the app any more.
+            let said = std::io::stderr();
+            let mut both = [
+                PollFd::new(&watch, PollFlags::IN),
+                PollFd::new(&said, PollFlags::empty()),
+            ];
+            poll(&mut both, None).map_err(odd)?;
+            if both[1].revents().contains(PollFlags::ERR) {
+                return Err("nobody waits for this any more.".into());
+            }
+            match changed.next() {
+                Ok(_) | Err(rustix::io::Errno::AGAIN) => {}
+                Err(e) => return Err(odd(e)),
+            }
         }
     }
 

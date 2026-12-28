@@ -7,26 +7,21 @@
 use doma_bus::{ActivationProxy, ConfirmProxy, FoldersProxy, types};
 use serde_json::Value;
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::time::Duration;
+
+pub mod ends;
+use ends::Bus;
 
 /// Nothing here takes a second. This only ends a test that hangs.
 pub const DEADLINE: Duration = Duration::from_secs(60);
 pub const PROGRAM: &str = env!("CARGO_BIN_EXE_doma-fake");
 
 pub struct Screen {
+    pub bus: Bus,
     folder: tempfile::TempDir,
-    pub bus: Child,
     pub connection: zbus::Connection,
-}
-
-impl Drop for Screen {
-    fn drop(&mut self) {
-        let _ = self.bus.kill();
-        let _ = self.bus.wait();
-    }
 }
 
 impl Screen {
@@ -60,23 +55,15 @@ impl Screen {
             ),
         )
         .unwrap();
-        let mut bus = in_a_screen(root, "dbus-daemon")
-            .arg(format!("--config-file={}/bus.conf", root.display()))
-            .args(["--nofork", "--print-address"])
-            .envs(more.iter().copied())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("these tests need dbus-daemon");
-        let mut line = String::new();
-        BufReader::new(bus.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
+        let bus = Bus::start(&root.join("bus.conf"), |bus| {
+            surround(root, bus);
+            bus.envs(more.iter().copied()).stderr(Stdio::null());
+        });
         let builder = zbus::connection::Builder::address(address.as_str());
         Screen {
             connection: builder.build().await.unwrap(),
-            folder,
             bus,
+            folder,
         }
     }
 
@@ -128,8 +115,13 @@ impl Screen {
 
 /// A program with the environment of a screen in this folder, and nothing of the owner's.
 pub fn in_a_screen(root: &Path, program: &str) -> Command {
-    let address = format!("unix:path={}/bus", root.display());
     let mut command = Command::new(program);
+    surround(root, &mut command);
+    command
+}
+
+fn surround(root: &Path, command: &mut Command) {
+    let address = format!("unix:path={}/bus", root.display());
     command
         .env_clear()
         .env("PATH", "/run/current-system/sw/bin:/usr/bin:/bin")
@@ -142,7 +134,6 @@ pub fn in_a_screen(root: &Path, program: &str) -> Command {
     if let Some(path) = std::env::var_os("PATH") {
         command.env("PATH", path);
     }
-    command
 }
 
 pub fn text(output: &Output) -> String {

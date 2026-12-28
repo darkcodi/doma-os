@@ -7,29 +7,31 @@ use doma_snapshot::{Snapshot, Source};
 use futures_util::StreamExt;
 use std::fs;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::os::fd::AsFd;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::time::Duration;
+
+#[path = "../../../../crates/fakes/tests/common/ends.rs"]
+mod ends;
+use ends::{Bus, Gate};
 
 /// Nothing here takes a second. This only ends a test that hangs.
 pub const DEADLINE: Duration = Duration::from_secs(60);
 
 pub struct Computer {
+    bus: Bus,
     folder: tempfile::TempDir,
-    bus: Child,
-    address: String,
     helper: Option<Child>,
     pub connection: zbus::Connection,
 }
 
 impl Drop for Computer {
     fn drop(&mut self) {
-        for child in self.helper.iter_mut().chain([&mut self.bus]) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(helper) = &mut self.helper {
+            let _ = helper.kill();
+            let _ = helper.wait();
         }
     }
 }
@@ -82,12 +84,11 @@ impl Computer {
         .unwrap();
         make_profile(&root.join("profile"));
 
-        let (bus, address) = start_bus(root);
-        let connection = connect(&address).await;
+        let bus = start_bus(root);
+        let connection = connect(&bus.address).await;
         Computer {
-            folder,
             bus,
-            address,
+            folder,
             helper: None,
             connection,
         }
@@ -115,7 +116,7 @@ impl Computer {
         command.arg("--nix").arg(self.path("bin"));
         command.arg("--systemd").arg(self.path("bin"));
         command.arg("--owner").arg(self.path("system.json"));
-        command.args(["--units", "none", "--bus", &self.address]);
+        command.args(["--units", "none", "--bus", &self.bus.address]);
         command.args(["--idle", &idle.to_string()]);
         self.helper = Some(command.spawn().unwrap());
         in_time(owners.next()).await.unwrap();
@@ -149,7 +150,7 @@ impl Computer {
 
     /// Another program of the same user.
     pub async fn other_caller(&self) -> zbus::Connection {
-        connect(&self.address).await
+        connect(&self.bus.address).await
     }
 
     pub fn path(&self, place: &str) -> PathBuf {
@@ -280,12 +281,9 @@ impl Computer {
         );
     }
 
-    /// A pipe that a stand-in waits at.
-    pub fn pipe(&self, name: &str) -> PathBuf {
-        let place = self.path(name);
-        let mode = rustix::fs::Mode::from_raw_mode(0o600);
-        rustix::fs::mkfifoat(rustix::fs::CWD, &place, mode).unwrap();
-        place
+    /// A stand-in waits there.
+    pub fn gate(&self, name: &str) -> Gate {
+        Gate::at(self.path(name))
     }
 
     /// What was called so far, without the calls for the list of versions.
@@ -414,7 +412,7 @@ fn make_profile(folder: &Path) {
 }
 
 /// A bus as strict as the real one: only what `data/os.doma.Activation.conf` allows gets through.
-fn start_bus(root: &Path) -> (Child, String) {
+fn start_bus(root: &Path) -> Bus {
     let policy = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/os.doma.Activation.conf");
     // Root owns the name there. Here it is whoever runs the tests.
     let uid = rustix::process::getuid().as_raw();
@@ -448,17 +446,7 @@ fn start_bus(root: &Path) -> (Child, String) {
     );
     let place = root.join("bus.conf");
     fs::write(&place, config).unwrap();
-    let mut bus = Command::new("dbus-daemon")
-        .arg("--config-file")
-        .arg(&place)
-        .args(["--nofork", "--print-address"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut address = String::new();
-    let mut lines = BufReader::new(bus.stdout.take().unwrap());
-    lines.read_line(&mut address).unwrap();
-    (bus, address.trim().to_owned())
+    Bus::start(&place, |_| {})
 }
 
 async fn connect(address: &str) -> zbus::Connection {

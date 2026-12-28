@@ -101,8 +101,7 @@ async fn it_ends_with_the_bus() {
         processes
             .push(rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).unwrap());
     }
-    screen.bus.kill().unwrap();
-    screen.bus.wait().unwrap();
+    screen.bus.end();
     let limit = rustix::time::Timespec {
         tv_sec: DEADLINE.as_secs().cast_signed(),
         tv_nsec: 0,

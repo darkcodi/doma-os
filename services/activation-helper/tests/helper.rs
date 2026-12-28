@@ -9,7 +9,6 @@ use doma_activation_helper::nix::Nix;
 use doma_activation_helper::places::{Places, Units};
 use futures_util::StreamExt;
 use std::fs::{self, File};
-use std::io::Read;
 use std::os::unix::fs::symlink;
 
 #[tokio::test]
@@ -485,14 +484,14 @@ async fn programs_that_the_source_does_not_name_are_compiled() {
     let computer = Computer::started().await;
     let built_here = r#"{"narHash":"sha256-another","ultimate":true}"#;
     doma(&computer, "", built_here);
-    let compiles = computer.pipe("compiles");
+    let compiles = computer.gate("compiles");
     let mut progress = computer.proxy().await.receive_preparing().await.unwrap();
     let snapshot = computer.snapshot();
     let hears_it = async {
         loop {
             let signal = in_time(progress.next()).await.expect("it says so");
             if signal.args().unwrap().text() == "Compiling Doma, which takes long" {
-                break tokio::fs::read(compiles).await.unwrap();
+                break compiles.lets_go();
             }
         }
     };
@@ -626,14 +625,14 @@ async fn a_boot_menu_that_couldnt_be_written_is_written_the_next_time() {
     assert!(!computer.calls().contains(&"nix store gc".to_owned()));
 
     fs::remove_file(computer.path("run/current-system/ends-boot")).unwrap();
-    let cleared = computer.pipe("gc-ended");
+    let cleared = computer.gate("gc-ends");
     assert_eq!(proxy.tidy(0).await.unwrap(), 2);
     assert_eq!(
         computer.read("boot-menu"),
         "system-4-link\nsystem-3-link\nsystem-4-link\n"
     );
-    let cleared = tokio::task::spawn_blocking(|| fs::read_to_string(cleared).unwrap());
-    assert_eq!(in_time(cleared).await.unwrap(), "yes\n");
+    in_time(cleared.reached()).await;
+    cleared.lets_go();
     // Once is enough.
     let calls = computer.calls().len();
     assert_eq!(proxy.tidy(0).await.unwrap(), 0);
@@ -648,20 +647,17 @@ async fn strangers_cant_keep_the_space_from_being_freed() {
     }
     computer.reboot();
     let snapshot = computer.snapshot();
-    let (hold, ended) = (computer.pipe("hold-gc"), computer.pipe("gc-ended"));
+    let (begins, ends) = (computer.gate("gc-begins"), computer.gate("gc-ends"));
     assert_eq!(computer.proxy().await.tidy(0).await.unwrap(), 2);
-    // Opens once Nix is at work.
-    let open = move || File::options().write(true).open(hold).unwrap();
-    let hold = in_time(tokio::task::spawn_blocking(open)).await.unwrap();
+    in_time(begins.reached()).await;
 
     let stranger = rustix::process::getuid().as_raw() + 1;
     computer.write("system.json", &format!(r#"{{"uid":{stranger}}}"#));
     for _ in 0..3 {
         assert_eq!(error(computer.prepare(&snapshot).await).0, "Denied");
     }
-    drop(hold);
-    let ended = tokio::task::spawn_blocking(|| fs::read_to_string(ended).unwrap());
-    assert_eq!(in_time(ended).await.unwrap(), "yes\n");
+    begins.lets_go();
+    in_time(ends.reached()).await;
     let calls = computer.calls();
     let begun = calls.iter().filter(|call| *call == "nix store gc").count();
     assert_eq!(begun, 1);
@@ -801,19 +797,16 @@ async fn strangers_get_nothing() {
 #[tokio::test]
 async fn work_ends_when_the_caller_is_gone() {
     let mut computer = Computer::new().await;
-    let hold = computer.pipe("hold");
+    let hold = computer.gate("hold");
     computer.start(600).await;
     let snapshot = computer.snapshot();
     let other = computer.other_caller().await;
     let calling = tokio::spawn(async move { prepare(&other, &snapshot).await });
-    // Opens once the stand-in for Nix is at work, and ends once it is gone.
-    let mut held = in_time(tokio::task::spawn_blocking(|| File::open(hold).unwrap()))
-        .await
-        .unwrap();
+    // The stand-in for Nix is at work.
+    in_time(hold.reached()).await;
     calling.abort();
     assert!(calling.await.unwrap_err().is_cancelled());
-    let ended = tokio::task::spawn_blocking(move || held.read_to_end(&mut Vec::new()).unwrap());
-    in_time(ended).await.unwrap();
+    in_time(hold.left()).await;
 }
 
 #[tokio::test]

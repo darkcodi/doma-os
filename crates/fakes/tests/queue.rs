@@ -4,6 +4,9 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
+#[path = "common/ends.rs"]
+mod ends;
+use ends::Gate;
 use tempfile::TempDir;
 
 fn queue(line: &Path, script: &str) -> Child {
@@ -34,17 +37,11 @@ fn hears(from: impl Read) -> String {
 fn the_next_one_waits_and_somebody_who_gave_up_holds_nobody_back() {
     let folder = TempDir::new().unwrap();
     let line = folder.path();
-    assert!(
-        Command::new("mkfifo")
-            .arg(line.join("go"))
-            .status()
-            .unwrap()
-            .success()
-    );
+    let gate = Gate::at(line.join("go"));
 
     let mut one = queue(
         line,
-        "echo started; cat go > /dev/null; echo one >> order; exit 7",
+        "echo started; read -r _ < go; echo one >> order; exit 7",
     );
     assert_eq!(hears(one.stdout.take().unwrap()), "started\n");
     let mut gone = queue(line, "echo gone >> order");
@@ -55,7 +52,7 @@ fn the_next_one_waits_and_somebody_who_gave_up_holds_nobody_back() {
     gone.kill().unwrap();
     gone.wait().unwrap();
     assert!(!line.join("order").exists());
-    std::fs::write(line.join("go"), "").unwrap();
+    gate.lets_go();
 
     assert_eq!(
         one.wait().unwrap().code(),
@@ -73,19 +70,13 @@ fn the_next_one_waits_and_somebody_who_gave_up_holds_nobody_back() {
 fn a_program_that_is_left_behind_and_a_command_inside_another_need_no_place() {
     let folder = TempDir::new().unwrap();
     let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/queue.sh");
-    // The program in the background lives on until the folder's pipe is opened.
-    assert!(
-        Command::new("mkfifo")
-            .arg(folder.path().join("end"))
-            .status()
-            .unwrap()
-            .success()
-    );
+    // The program in the background lives on until this lets it go.
+    let gate = Gate::at(folder.path().join("end"));
     let script = format!(
-        "(cat end > /dev/null 2>&1 &) ; bash '{}' true",
+        "(read -r _ < end > /dev/null 2>&1 &) ; bash '{}' true",
         inside.display()
     );
     assert!(queue(folder.path(), &script).wait().unwrap().success());
     assert!(queue(folder.path(), "true").wait().unwrap().success());
-    std::fs::write(folder.path().join("end"), "").unwrap();
+    gate.lets_go();
 }
