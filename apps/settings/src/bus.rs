@@ -17,12 +17,15 @@ use std::os::fd::OwnedFd;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, RwLock};
 use zbus::Connection;
 use zeroize::Zeroizing;
 
 /// Whoever says nothing for this long won't. Asking a Git host far away takes the longest.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long **Preview** waits for a change that was made just before.
+const SETTLED: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Default)]
 pub struct Bus(Arc<Inner>);
@@ -33,6 +36,8 @@ struct Inner {
     address: Option<String>,
     session: OnceCell<Connection>,
     system: OnceCell<Connection>,
+    /// Held by whoever changes the profile, until that has answered.
+    changing: RwLock<()>,
 }
 
 impl Bus {
@@ -246,10 +251,15 @@ impl Service for Bus {
 
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied> {
         let changes = serde_json::json!(changes).to_string();
-        self.ask(
-            move |profile| async move { profile.apply(&changes).await },
-            json,
-        )
+        let bus = self.clone();
+        Box::pin(async move {
+            let _changing = bus.0.changing.read().await;
+            bus.ask(
+                move |profile| async move { profile.apply(&changes).await },
+                json,
+            )
+            .await
+        })
     }
 
     fn build(&self) -> Answer<()> {
@@ -353,7 +363,13 @@ impl Service for Bus {
     }
 
     fn preview_screen_saver(&self) -> Answer<()> {
-        self.ask_session(|session| async move { session.preview_screen_saver().await })
+        let bus = self.clone();
+        Box::pin(async move {
+            // Whoever has just chosen something wants to see that, and the lock screen reads it from the profile.
+            let _ = tokio::time::timeout(SETTLED, bus.0.changing.write()).await;
+            bus.ask_session(|session| async move { session.preview_screen_saver().await })
+                .await
+        })
     }
 
     fn lock(&self) -> Answer<()> {
@@ -611,7 +627,12 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(fake.sent("open"), ["explorer ~/x"]);
-            bus.preview_screen_saver().await.unwrap();
+            // Not before the last change is in the profile, because that is what it shows.
+            let changing = bus.0.changing.read().await;
+            let mut preview = bus.preview_screen_saver();
+            assert!(futures_util::poll!(&mut preview).is_pending());
+            drop(changing);
+            preview.await.unwrap();
             assert_eq!(fake.sent("preview_screen_saver"), [""]);
             bus.lock().await.unwrap();
             assert_eq!(fake.sent("lock"), [""]);
