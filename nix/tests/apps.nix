@@ -11,7 +11,10 @@
   test = "apps";
   nodes.machine = import ./lib/installed.nix {
     inherit inputs pkgs desktop;
-    apps = [ "foot" ];
+    apps = [
+      "foot"
+      "tailscale"
+    ];
   };
   facts = { nodes }: { first = nodes.machine.system.build.installed; };
 }

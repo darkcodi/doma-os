@@ -109,7 +109,7 @@ fn has(app: bool, wallpaper: &str, service: bool) {
     shows("desktop", id("desktop.wallpaper").is("value", wallpaper));
     let state = if service { "active" } else { "inactive" };
     machine().wait_until_succeeds_within(
-        format!("systemctl show -P ActiveState sshd.service | grep -x {state}"),
+        format!("systemctl show -P ActiveState tailscaled.service | grep -x {state}"),
         PATIENCE,
     );
     menu_has("foot", app, PATIENCE);
@@ -162,19 +162,16 @@ pub fn test() {
     close_page();
     commit("Harbor");
     assert_eq!(running(), one);
-    open_page("Services");
-    click("settings", id("settings.service.ssh"));
-    shows("settings", id("settings.service.ssh").is("checked", true));
-    close_page();
+    turn_on("tailscaled");
     activate();
-    commit("Remote sign-in");
+    commit("Tailscale");
     let two = running();
     assert_ne!(two, one);
     has(true, HARBOR, true);
     machine().log(&machine().succeed(format!("cat {CONF}")));
     // The last one is that of the profile itself, as it was before.
-    let versions = ["Remote sign-in", "Harbor", "Terminal", "Start"];
-    menu_offers("Remote sign-in", &versions);
+    let versions = ["Tailscale", "Harbor", "Terminal", "Start"];
+    menu_offers("Tailscale", &versions);
     let (_, lines) = offered();
     let generations: Vec<u32> = lines.iter().map(|line| line.generation).collect();
     assert_eq!(generations, [2, 1, 1, 1]);
@@ -219,7 +216,7 @@ pub fn test() {
     assert_eq!(running(), two);
     comes_back_to(&two);
     assert_eq!(amber("cat .config/doma/doma.toml"), profile);
-    menu_offers("Remote sign-in", &versions);
+    menu_offers("Tailscale", &versions);
 
     subtest("The one before all of them, without the app, and the third one from there");
     choose("Start", "04-before-all-of-them");
@@ -230,7 +227,7 @@ pub fn test() {
     assert_eq!(visiting().as_deref(), Some("Start"));
     comes_back_to(&one);
     menu_offers("Start", &versions);
-    choose("Remote sign-in", "05-the-third");
+    choose("Tailscale", "05-the-third");
     assert_eq!(running(), two);
     before_the_sign_in(true);
     sign_in();

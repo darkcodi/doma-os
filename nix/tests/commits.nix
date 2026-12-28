@@ -10,8 +10,21 @@
   test = "commits";
   nodes.machine = import ./lib/installed.nix {
     inherit inputs pkgs desktop;
-    apps = [ "foot" ];
-    build = "nix/tests/lib/build-with-a-menu";
+    apps = [
+      "foot"
+      "tailscale"
+    ];
+    # The versions that are made on it have the menu, too.
+    build = {
+      flake = inputs.self;
+      modules = [ (import ./lib/in-a-test.nix { inherit desktop; }) ];
+      lock = import ../lock.nix {
+        inherit (inputs.nixpkgs) lib;
+        inherit (inputs) self;
+        through = "nix/tests/lib/build-with-a-menu";
+      };
+      name = "1.0";
+    };
     modules = [ ./lib/with-a-menu.nix ];
   };
 }

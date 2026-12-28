@@ -35,7 +35,11 @@ in
   test = "switch";
   nodes.machine = import ./lib/installed.nix {
     inherit inputs pkgs desktop;
-    apps = [ "foot" ] ++ others;
+    apps = [
+      "foot"
+      "tailscale"
+    ]
+    ++ others;
   };
   facts =
     { nodes }:
