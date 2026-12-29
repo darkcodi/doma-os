@@ -1,0 +1,209 @@
+//! Real rooms, with a program in them that tries to get out. They need user namespaces, `/dev/net/tun`, bubblewrap, xdg-dbus-proxy
+//! and Nix.
+
+mod common;
+
+use common::{Computer, WITHIN};
+use doma_permissions::App;
+use std::fs;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixListener};
+use std::time::Instant;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_gets_out() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = port.local_addr().unwrap().port().to_string();
+    let name = format!("doma-test-{}", std::process::id());
+    let _abstract =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    // Something of the store that no app needs.
+    let nix = fs::canonicalize("/run/current-system").ok();
+    let not_ours = nix.unwrap_or("/nix/store/none".into());
+    // `bus` itself has the same path inside, and is the filter there.
+    let other = computer.runtime().join("other");
+    let _other = UnixListener::bind(&other).unwrap();
+    let words = [
+        "escape",
+        other.to_str().unwrap(),
+        &port,
+        &name,
+        not_ours.to_str().unwrap(),
+    ];
+    let (said, code) = computer.probe("probe", &[], &words).end().await;
+    assert_eq!(code, 0, "{said:?}");
+    let is = |name: &str| said.get(name).map_or("nothing", String::as_str);
+
+    // The owner's things.
+    assert_eq!(is("secret"), "no: 2");
+    assert_eq!(is("own-home"), "yes");
+    assert_eq!(is("rooms"), "no: 2");
+    assert_eq!(
+        fs::read_to_string(computer.own_home("probe").join(".config/own")).unwrap(),
+        "mine"
+    );
+    assert!(!computer.home().join(".config/own").exists());
+    assert_eq!(is("not-ours"), "no: 2");
+    let store: usize = is("store").parse().unwrap();
+    assert!((1..200).contains(&store), "{store}");
+    // This one and the first program in the room.
+    assert_eq!(is("processes").split(',').count(), 2, "{}", is("processes"));
+    assert_eq!(is("etc").trim().split(' ').count(), 1);
+    assert_eq!(is("runtime"), "bus");
+    for name in ["root", "etc", "store", "doma"] {
+        assert_eq!(is(&format!("write-{name}")), "no: 30", "{name}");
+    }
+    assert_eq!((is("write-tmp"), is("write-shm")), ("yes", "yes"));
+
+    // Other programs.
+    assert_eq!(is("services"), "");
+    assert_eq!(is("socket-outside"), "no: 2");
+    assert_eq!(is("port-outside"), "no: 111");
+    assert_eq!(is("abstract"), "no: 111");
+    assert_eq!(is("cards"), "lo,room0");
+    assert_eq!(is("filter"), "OK");
+
+    // The kernel.
+    for name in ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"] {
+        assert_eq!(is(name), "0000000000000000", "{name}");
+    }
+    assert_eq!((is("NoNewPrivs"), is("Seccomp")), ("1", "2"));
+    for name in [
+        "bpf",
+        "keyctl",
+        "perf",
+        "ptrace",
+        "type",
+        "mount",
+        "chroot",
+        "network-rights",
+    ] {
+        assert_eq!(is(name), "no: 1", "{name}");
+    }
+    assert_eq!(
+        (is("io-uring"), is("bluetooth"), is("raw")),
+        ("no: 38", "no: 97", "no")
+    );
+    assert_eq!(is("nested"), "0", "browsers make namespaces of their own");
+    assert_eq!(computer.rooms(), [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_is_on_the_list_is_in_the_environment() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let (said, _) = computer.probe("probe", &[], &["environment"]).end().await;
+    assert_eq!(said["HOME"], computer.home().to_str().unwrap());
+    assert_eq!(said["LANG"], "C.UTF-8");
+    let bus = format!("unix:path={}", computer.runtime().join("bus").display());
+    assert_eq!(said["DBUS_SESSION_BUS_ADDRESS"], bus);
+    for name in ["GITHUB_TOKEN", "SSH_AUTH_SOCK", "XDG_CACHE_HOME"] {
+        assert!(!said.contains_key(name), "{name}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_start_goes_into_the_same_room() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let mut first = computer.probe("probe", &[], &["wait", "/tmp/go"]);
+    let (_, pid) = first.line().await.unwrap();
+    // Not visible outside, but in the room of the same app.
+    let file = computer.home().join("letter.txt");
+    fs::write(&file, "").unwrap();
+    let file = file.to_str().unwrap();
+    let (_, code) = computer
+        .probe("probe", &["--file", file], &["write", "/tmp/go", ""])
+        .end()
+        .await;
+    assert_eq!(code, 0);
+    let (said, code) = first.end().await;
+    assert_eq!((said["found"].as_str(), code), ("/tmp/go", 0));
+    assert_ne!(pid, "1");
+    let heard = computer.said.lock().unwrap();
+    assert_eq!(heard.started.len(), 1, "nobody is asked twice");
+    assert!(
+        heard.chosen[0].contains("~/letter.txt"),
+        "{:?}",
+        heard.chosen
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_room_ends_with_the_app_and_keeps_what_a_small_starter_leaves() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let (_, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
+    assert_eq!(code, 7);
+    assert_eq!(computer.rooms(), [""; 0]);
+    // What is left has no window, so it ends after some seconds.
+    let begin = Instant::now();
+    let (said, code) = computer
+        .probe("probe", &[], &["leave", "wait", "/tmp/never"])
+        .end()
+        .await;
+    assert_eq!(code, 0);
+    assert!(
+        said.contains_key("waits"),
+        "it wasn't cut off at once: {said:?}"
+    );
+    assert!(begin.elapsed() < WITHIN);
+    assert_eq!(computer.rooms(), [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_left_if_doma_room_is_killed() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let mut first = computer.probe("probe", &[], &["wait", "/tmp/never"]);
+    first.line().await.unwrap();
+    first.child.start_kill().unwrap();
+    // Its output is open for as long as any program of the room runs.
+    let (_, code) = first.end().await;
+    assert_eq!(code, -1);
+    assert_eq!(computer.rooms().len(), 1);
+    // The next start clears it away.
+    let (_, code) = computer.probe("probe", &[], &["exit", "0"]).end().await;
+    assert_eq!(code, 0);
+    assert_eq!(computer.rooms(), [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_starts_nothing_and_everything_needs_no_room() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    computer.said.lock().unwrap().cancel = true;
+    let (said, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
+    assert_eq!((said.len(), code), (0, 0));
+
+    let mut said = computer.said.lock().unwrap();
+    said.cancel = false;
+    said.app = App {
+        everything: true,
+        ..App::default()
+    };
+    drop(said);
+    let secret = computer.home().join(".ssh/id");
+    let read = ["read", secret.to_str().unwrap()];
+    let (said, _) = computer
+        .probe("probe", &["--source", "nixpkgs"], &read)
+        .end()
+        .await;
+    assert_eq!(said["read"], "the owner's key");
+    let (said, _) = computer
+        .probe("download.probe.0123456789ab", &[], &read)
+        .end()
+        .await;
+    assert_eq!(
+        said["read"], "the owner's key",
+        "in a room with everything in it"
+    );
+}

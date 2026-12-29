@@ -17,6 +17,7 @@ use smithay::{
 use super::{Gesture, LEFT, RIGHT, drags::Holder};
 use crate::{
     decor::{Act, Answer, Pointer, Spot},
+    desktop::is_ask,
     scene::Item,
     state::State,
     wm::{self, Edges, WindowId},
@@ -130,6 +131,10 @@ impl State {
                     .is_some_and(|area| area.to_f64().contains(at))
             {
                 // The black space around a picture that is smaller than the display.
+                return Under::Nothing;
+            }
+            // What is in the dark waits for the answer.
+            if matches!(item, Item::Layer { layer, .. } if is_ask(layer)) {
                 return Under::Nothing;
             }
         }
@@ -527,6 +532,8 @@ impl State {
                 Owner::Cover => {}
             },
             Under::Decor(_) | Under::Menu(_) => {}
+            // Beside a question. The window that was active stays it.
+            Under::Nothing if self.is_asking() => {}
             Under::Nothing => {
                 self.focused_layer = None;
                 self.activate_desktop();

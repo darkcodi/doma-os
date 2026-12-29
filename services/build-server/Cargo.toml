@@ -1,0 +1,36 @@
+[package]
+name = "doma-build-server"
+description = "Send Rust builds to another Doma computer and bring the results back"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "doma-build-server"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "doma-build-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "doma-cargo"
+path = "src/bin/doma-cargo.rs"
+
+[dependencies]
+anyhow.workspace = true
+doma-build-engine = { path = "../../crates/build-engine" }
+clap.workspace = true
+flate2 = "1"
+hex.workspace = true
+libc.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+snow = { version = "0.10", default-features = false, features = ["std", "ring-accelerated"] }
+tempfile.workspace = true
+toml.workspace = true
+walkdir.workspace = true

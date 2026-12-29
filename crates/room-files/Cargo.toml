@@ -12,5 +12,10 @@ workspace = true
 
 [dependencies]
 doma-permissions.workspace = true
+libc.workspace = true
+rustix.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -280,6 +280,8 @@ const APPS: &[(&str, &str)] = &[
 /// Doma's own programs, which a shortcut names without them being in `software.apps`.
 const OWN: &[(&str, &str)] = &[
     ("about", "System Properties"),
+    ("builds", "Build Monitor"),
+    ("mail", "Mail"),
     ("calculator", "Calculator"),
     ("paint", "Paint"),
     ("changes", "Your changes"),

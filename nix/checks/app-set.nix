@@ -42,6 +42,8 @@ pkgs.runCommand "doma-app-set" { nativeBuildInputs = [ pkgs.jq ]; } ''
 
   # `second` has a program for its own name, and one that would show notifications instead of Doma.
   [ "$(ls share/dbus-1/services)" = own.service ]
+  # The bus starts no app itself, because that would be outside of its room.
+  grep -Fx "Exec=/run/current-system/sw/bin/doma-room open org.example.Second" share/dbus-1/services/own.service
 
   # Nobody has to read anything again for a set without services.
   cd ${empty}
