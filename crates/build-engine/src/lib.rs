@@ -140,6 +140,8 @@ pub struct Test {
     pub result: String,
     /// Individual times are optional. Stable libtest can omit them in parallel runs.
     pub elapsed_ms: Option<u64>,
+    /// True when timed between the serial harness name and result writes. Otherwise the runner reported this duration.
+    pub observed: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -239,7 +241,7 @@ impl Engine {
                 &mut sandbox.fetch()?,
                 stop,
                 span("fetch", "cargo fetch"),
-                |err, line| output.line(&request, err, line, &mut emit),
+                |err, line, _| output.line(&request, err, line, None, &mut emit),
             )?;
             output.report.fetch_ms = got.elapsed_ms;
             output.account(got);
@@ -255,9 +257,21 @@ impl Engine {
                 .into(),
             ))?;
             let mut command = sandbox.build(self.queue.processors, permit.threads, zero)?;
-            let built = process::run(&mut command, stop, span("cargo", "Cargo"), |err, line| {
-                output.line(&request, err, line, &mut emit)
-            })?;
+            let serial = request.serial.unwrap_or(permit.threads == 1);
+            let built = process::run(
+                &mut command,
+                stop,
+                span("cargo", "Cargo"),
+                |err, line, time| {
+                    output.line(
+                        &request,
+                        err,
+                        line,
+                        if serial { time } else { None },
+                        &mut emit,
+                    )
+                },
+            )?;
             output.report.build_ms = built.elapsed_ms;
             output.account(built);
             output.telemetry(&sandbox.scratch.path().join("measure"));
