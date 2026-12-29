@@ -1,5 +1,5 @@
-//! What the properties of an app look like, after `props-internet.png`, `props-folders.png`, `props-programs.png` and `app-page.png` in
-//! `docs/images/app-isolation`.
+//! The properties of an app: **Permissions**, and the windows with the lists behind its buttons. [`program`] has the first tab. The pictures
+//! are `app-*.png` in `docs/images/app-isolation`.
 
 use super::answers::{Small, answer, chosen, table};
 use super::permissions::restart;

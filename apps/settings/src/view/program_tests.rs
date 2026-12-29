@@ -76,10 +76,10 @@ impl Programs for MadeUp {
             _ => 2_900_000_000,
         };
         Numbers {
-            size: Some(size).filter(|_| program.path.is_ok()),
+            size: program.path.is_ok().then_some(size),
             with_all: program.is_apps,
             // 19 December 2026, five days before the clock of these tests.
-            since: Some(1_797_690_000).filter(|_| program.is_apps && program.path.is_ok()),
+            since: (program.is_apps && program.path.is_ok()).then_some(1_797_690_000),
         }
     }
 
