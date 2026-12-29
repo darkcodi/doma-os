@@ -1098,3 +1098,216 @@ fn only_render_requests_a_picture_and_an_isolation_failure_keeps_the_text() {
     assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
     desk.idle();
 }
+
+fn profile_desk() -> (Desk, mpsc::Receiver<doma_profile::MailSettings>) {
+    let (send, requests) = mpsc::channel();
+    let (save, stored) = mpsc::channel();
+    let cell = Rc::new(RefCell::new(None));
+    let share = cell.clone();
+    let old_session = serde_json::json!({ "app": { "account": 0, "width": 222 } });
+    let app = Harness::with(APP, 1., old_session, vec![], move |start, cx| {
+        *share.borrow_mut() = Some(cx.sender());
+        let mut window = Window::start(start, send.clone());
+        let save = save.clone();
+        window.prefs.save = Box::new(move |_, settings| save.send(settings).unwrap());
+        window
+    });
+    let desk = Desk {
+        app,
+        requests,
+        tell: cell.take().unwrap(),
+    };
+    desk.idle();
+    (desk, stored)
+}
+
+fn choices() -> doma_profile::MailSettings {
+    doma_profile::MailSettings {
+        accounts: vec![HOME.into(), WORK.into()],
+        selected: Some(WORK.into()),
+        width: Some(361.),
+        render: [(HOME.into(), vec!["vera.morozova@example.org".into()])].into(),
+    }
+}
+
+impl Desk {
+    fn notify(&mut self, message: Msg) {
+        self.tell.send(message);
+        self.app.settle();
+    }
+
+    fn profile(&mut self, settings: doma_profile::MailSettings) {
+        self.notify(Msg::Profile(settings.clone()));
+        let Request::Profile(accounts) = self.next() else {
+            panic!("did not open the chosen profile")
+        };
+        assert_eq!(accounts, settings.accounts);
+        self.done(News::Open(Ok((accounts, false))));
+    }
+
+    fn html(&mut self, account: &str) -> Id {
+        let Request::Inbox {
+            address, ticket, ..
+        } = self.next()
+        else {
+            panic!()
+        };
+        assert_eq!(address, account);
+        self.done(News::Inbox(ticket, Ok(letters(account))));
+        let Request::Preview(id) = self.next() else {
+            panic!()
+        };
+        let mut letter = example(&id);
+        std::sync::Arc::make_mut(&mut letter.message).html = Some("<b>Hello</b>".into());
+        self.done(News::Preview(id.clone(), Ok(letter)));
+        id
+    }
+}
+
+#[test]
+fn a_profile_restores_the_address_and_its_own_render_list_without_echoing_changes() {
+    let (mut desk, stored) = profile_desk();
+    let settings = choices();
+    desk.profile(settings.clone());
+    assert_eq!(desk.app.node("mail.account").value.as_deref(), Some(WORK));
+    desk.html(WORK);
+    desk.idle();
+    desk.notify(Msg::Profile(settings.clone()));
+    desk.idle();
+    assert!(stored.try_recv().is_err());
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.0");
+    let change = stored.try_recv().unwrap();
+    assert_eq!(change.selected.as_deref(), Some(HOME));
+    assert_eq!(change.accounts, settings.accounts);
+    assert_eq!(change.width, Some(361.));
+    assert_eq!(change.render, settings.render);
+    assert!(!serde_json::to_string(&change).unwrap().contains("Saturday"));
+    desk.notify(Msg::Profile(change));
+    desk.notify(Msg::Stored(true));
+    let id = desk.html(HOME);
+    assert!(matches!(desk.next(), Request::Render(ref got, ..) if got == &id));
+    desk.done(News::Rendered(id, Err(Error::Render)));
+    assert!(desk.app.has("mail.body"));
+    assert!(desk.app.has("mail.warning"));
+    desk.idle();
+    desk.profile(Default::default());
+    assert!(desk.app.has("mail.sign-in"));
+    assert!(!desk.app.has("mail.body"));
+    assert!(stored.try_recv().is_err());
+    desk.profile(settings);
+    desk.html(WORK);
+    desk.idle();
+}
+
+#[test]
+fn changing_profiles_does_not_lose_an_open_reply_or_adopt_a_late_preview() {
+    let (mut desk, stored) = profile_desk();
+    let mut settings = choices();
+    settings.selected = Some(HOME.into());
+    settings.render.clear();
+    desk.profile(settings.clone());
+    desk.html(HOME);
+    desk.reply("my unfinished draft", None);
+    desk.notify(Msg::Profile(Default::default()));
+    assert!(desk.app.has("mail.edit"));
+    desk.idle();
+    desk.app.click("mail.close-reply");
+    let Request::Write {
+        how: Write::Close,
+        ref letter,
+        revision,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(letter.header.id.account, HOME);
+    desk.done(News::Written(revision, Write::Close, Ok(Receipt::Synced)));
+    assert!(matches!(desk.next(), Request::Profile(ref accounts) if accounts.is_empty()));
+    desk.done(News::Open(Ok((vec![], false))));
+    desk.profile(settings);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    let Request::Preview(stale) = desk.next() else {
+        panic!()
+    };
+    desk.notify(Msg::Profile(Default::default()));
+    assert!(!desk.app.has("mail.subject"));
+    desk.done(News::Preview(stale.clone(), Ok(example(&stale))));
+    assert!(!desk.app.has("mail.body"));
+    assert!(matches!(desk.next(), Request::Profile(ref accounts) if accounts.is_empty()));
+    assert!(stored.try_recv().is_err());
+}
+
+#[test]
+fn account_changes_are_serialized_and_a_failed_save_is_visible() {
+    let (mut desk, stored) = profile_desk();
+    let mut settings = choices();
+    settings.render.clear();
+    desk.profile(settings);
+    desk.html(WORK);
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.0");
+    let first = stored.try_recv().unwrap();
+    desk.html(HOME);
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.1");
+    desk.html(WORK);
+    assert!(stored.try_recv().is_err());
+    desk.notify(Msg::Profile(first));
+    desk.notify(Msg::Stored(true));
+    assert_eq!(stored.try_recv().unwrap().selected.as_deref(), Some(WORK));
+    desk.app.close("main");
+    assert!(!desk.app.has_quit());
+    desk.notify(Msg::Stored(false));
+    assert!(!desk.app.has_quit());
+    assert!(desk.app.node("mail.warning").name.contains("profile"));
+}
+
+#[test]
+fn a_failed_profile_read_never_falls_back_to_the_previous_inbox() {
+    let (mut desk, stored) = profile_desk();
+    desk.notify(Msg::ProfileUnavailable);
+    assert!(desk.app.has("mail.failed"));
+    desk.idle();
+    assert!(stored.try_recv().is_err());
+}
+
+#[test]
+fn removing_an_account_removes_its_senders_and_signing_in_never_exports_a_password() {
+    let (mut desk, stored) = profile_desk();
+    let mut profile = choices();
+    profile.selected = Some(HOME.into());
+    desk.profile(profile);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(Inbox::default())));
+    desk.app.click("mail.file");
+    desk.app.click("mail.remove");
+    desk.app.click("mail.confirm-remove");
+    assert!(matches!(desk.next(), Request::Remove(ref a) if a == HOME));
+    desk.done(News::Removed(Ok(())));
+    let saved = stored.try_recv().unwrap();
+    assert_eq!(saved.accounts, [WORK]);
+    assert!(saved.render.is_empty());
+    desk.notify(Msg::Stored(true));
+    desk.html(WORK);
+    desk.app.click("mail.file");
+    desk.app.click("mail.add");
+    desk.app.type_text(HOME);
+    desk.app.click("mail.password");
+    desk.app.type_text("abcd abcd abcd abcd");
+    desk.app.click("mail.sign-in");
+    assert!(matches!(desk.next(), Request::Add(_, Some(_))));
+    desk.done(News::Added(Ok(HOME.into())));
+    let saved = stored.try_recv().unwrap();
+    assert_eq!(saved.accounts, [WORK, HOME]);
+    assert_eq!(saved.selected.as_deref(), Some(HOME));
+    assert!(saved.render.is_empty());
+    assert!(!serde_json::to_string(&saved).unwrap().contains("abcd"));
+    assert!(desk.app.saved()["app"].is_null());
+}
