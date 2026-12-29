@@ -18,7 +18,7 @@ use pipewire::{
     metadata::Metadata,
     node::Node,
     permissions::{Permission, PermissionFlags},
-    properties::properties,
+    properties::{PropertiesBox, properties},
     registry::{GlobalObject, RegistryRc},
     spa::utils::dict::DictRef,
     types::ObjectType,
@@ -56,6 +56,8 @@ enum Order {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum News {
+    /// The app has a connection, the first one of this server.
+    Connected,
     /// The app records something, or has stopped.
     Records(bool),
     /// PipeWire has gone.
@@ -161,6 +163,8 @@ struct Known {
     registry: RegistryRc,
     core: CoreRc,
     things: HashMap<u32, Thing>,
+    /// Connections that nobody has let in. The room's server can be quicker than the news of its number.
+    others: HashMap<u32, GlobalObject<PropertiesBox>>,
     /// The connections of the room's server.
     clients: HashMap<u32, Client>,
     /// Objects of the crate that hold a connection to what they stand for.
@@ -223,8 +227,28 @@ impl Known {
     fn gone(&mut self, id: u32) {
         self.things.remove(&id);
         self.clients.remove(&id);
+        self.others.remove(&id);
         if self.recordings.remove(&id) && self.recordings.is_empty() {
             let _ = self.news.send(News::Records(false));
+        }
+    }
+
+    /// Lets all connections of the room's server in that aren't yet.
+    fn let_in_server(&mut self) {
+        let Some((server, _)) = self.serves else {
+            return;
+        };
+        let things = &self.things;
+        let is_server = |id: &u32| things.get(id) == Some(&Thing::Client(server));
+        let new: Vec<u32> = self.others.keys().copied().filter(is_server).collect();
+        for id in new {
+            let Some(object) = self.others.remove(&id) else {
+                continue;
+            };
+            match self.registry.bind(&object) {
+                Ok(client) => self.let_in(id, client),
+                Err(error) => tracing::warn!("The app has no sound: {error}"),
+            }
         }
     }
 
@@ -242,6 +266,9 @@ impl Known {
             PermissionFlags::R | PermissionFlags::X,
         ));
         self.clients[&id].update_permissions(&rights);
+        if self.clients.len() == 1 {
+            let _ = self.news.send(News::Connected);
+        }
     }
 
     /// Where a recording gets its sound from: the usual microphone, or the silence.
@@ -361,6 +388,7 @@ fn guard(
         registry: registry.clone(),
         core: core.clone(),
         things: HashMap::new(),
+        others: HashMap::new(),
         clients: HashMap::new(),
         metadata: None,
         _silence: None,
@@ -404,14 +432,10 @@ fn guard(
                             .and_then(|props| props.get("object.serial"))
                             .map(str::to_owned);
                     }
-                    Thing::Client(pid)
-                        if known.serves.is_some_and(|(serves, _)| serves == *pid) =>
-                    {
-                        known.things.insert(object.id, thing.clone());
-                        if let Ok(client) = known.registry.bind(object) {
-                            known.let_in(object.id, client);
-                        }
-                        return;
+                    Thing::Client(_) => {
+                        known.things.insert(object.id, thing);
+                        known.others.insert(object.id, object.to_owned());
+                        return known.let_in_server();
                     }
                     _ => {}
                 }
@@ -477,6 +501,7 @@ fn guard(
                 if ruled && known.silence.is_none() {
                     known.make_silence();
                 }
+                known.let_in_server();
             }
         }
     });
