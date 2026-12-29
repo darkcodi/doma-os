@@ -170,6 +170,7 @@ impl Service {
             args: request.args,
             env: request.env,
             toolchain: request.toolchain,
+            explicit_toolchain: request.explicit_toolchain,
             interactive: request.interactive,
         };
         job.tools =
