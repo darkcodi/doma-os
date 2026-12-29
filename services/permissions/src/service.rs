@@ -61,6 +61,7 @@ pub struct Service {
     pub(crate) matter: Notify,
     /// Goes up with everything that happens, for [`Service::over`].
     activity: watch::Sender<u64>,
+    has_begun: watch::Sender<bool>,
 }
 
 /// For whom a program asks.
@@ -114,6 +115,7 @@ impl Service {
             }),
             matter: Notify::new(),
             activity: watch::Sender::new(0),
+            has_begun: watch::Sender::new(false),
         }))
     }
 
@@ -126,13 +128,17 @@ impl Service {
                 self.watch_run(id.clone(), sender);
             }
         }
+        drop(state);
+        self.has_begun.send_replace(true);
     }
 
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn busy(self: &Arc<Self>) -> Busy {
+    /// For each call. Nobody hears anything before [`Service::begin`].
+    pub async fn busy(self: &Arc<Self>) -> Busy {
+        let _ = self.has_begun.subscribe().wait_for(|begun| *begun).await;
         self.state().calls += 1;
         self.activity.send_modify(|count| *count += 1);
         Busy(Arc::clone(self))
@@ -324,8 +330,10 @@ impl Service {
         if !app.everything {
             self.takes_files(&mut app, state.store.everywhere(), &start.files);
         }
-        app.date_noes(now());
         let has_more = app.files != state.store.app(&start.app).files;
+        if has_more {
+            app.date_noes(now());
+        }
         state.store.put(app.clone());
         if has_more {
             state.store.write();
@@ -416,7 +424,7 @@ impl Service {
     }
 
     async fn show_first_start(self: Arc<Self>, window: FirstStart, first: First) {
-        let _busy = self.busy();
+        let _busy = self.busy().await;
         let app = window.app.clone();
         let asked = self.ask_first_start(&window);
         let mut asked = std::pin::pin!(asked);

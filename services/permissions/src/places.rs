@@ -30,10 +30,11 @@ impl Places {
         })?;
         let program = doma_beside::program()?;
         let state = absolute("DOMA_STATE").unwrap_or_else(|| home.join(".local/state/doma"));
-        // The systems and apps of the computer aren't those of a screen on it.
+        // The systems and apps of the computer aren't those of a screen on it. A screen counts as a new computer, unless a test gives
+        // it systems.
         let on_a_screen = std::env::var_os("DOMA_SCREEN").and(home.parent());
         let systems = match on_a_screen {
-            Some(folder) => vec![folder.join("profiles"), folder.to_owned()],
+            Some(folder) => vec![folder.join("profiles")],
             None => vec!["/nix/var/nix/profiles".into(), "/run".into()],
         };
         let mut data: Vec<PathBuf> = absolute("XDG_DATA_HOME").into_iter().collect();
