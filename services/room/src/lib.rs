@@ -23,7 +23,6 @@ pub mod seccomp;
 pub mod sound;
 pub mod stage;
 pub mod store;
-pub mod tun;
 pub mod wayland;
 pub mod x11;
 
