@@ -269,7 +269,10 @@ fn what_it_means(said: String) -> Error {
         "timed out",
         "timeout",
         "network",
+        "certificate",
         "unable to load summary",
+        // It says so if it couldn't ask at all.
+        "error updating appstream",
     ]) {
         Error::Offline(said)
     } else if has(&[
