@@ -16,6 +16,7 @@ pub mod bus;
 pub mod etc;
 pub mod gate;
 pub mod inside;
+pub mod lines;
 pub mod outside;
 pub mod programs;
 pub mod run;
@@ -23,16 +24,16 @@ pub mod seccomp;
 pub mod sound;
 pub mod stage;
 pub mod store;
-pub mod tun;
 pub mod wayland;
 pub mod x11;
 
-use doma_permissions::{Everywhere, Gate, Source};
+use doma_permissions::{App, Everywhere, Gate, Source};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio::sync::watch;
 
 /// Where Doma's own things are in a room. Nothing of an app is ever there.
 pub const INSIDE: &str = "/run/doma-room";
@@ -46,8 +47,12 @@ pub struct Room {
     pub source: Source,
     /// For the permission service, see [`doma_permissions::Started::run`].
     pub run: String,
+    /// The answers at the start, for what can only be decided then. For everything else there is the gate.
+    pub answers: App,
     pub everywhere: Everywhere,
     pub gate: Arc<dyn Gate>,
+    /// The answers as they are now, and each time that they change. Looking here notes no use of a right.
+    pub now: watch::Receiver<(App, Everywhere)>,
     /// The owner's session bus. Nothing of it gets into the room but what [`bus`] lets through.
     pub bus: zbus::Connection,
     pub uid: u32,
@@ -65,6 +70,9 @@ pub struct Room {
     pub program: PathBuf,
     /// Every path in the store that shows in the room. What the app brings along is in the first ones, see [`store::Closure`].
     pub closure: store::Closure,
+    /// Folders outside that show at another place in the room, or that aren't from the store: what a download brings, and Flathub. First
+    /// outside, then inside. Later ones cover earlier ones.
+    pub trees: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Room {
@@ -104,6 +112,8 @@ pub struct Extras {
     pub environment: BTreeMap<String, OsString>,
     /// Folders in the room that come first in `PATH`.
     pub path: Vec<PathBuf>,
+    /// Folders that come after everything that the app has there itself.
+    pub path_last: Vec<PathBuf>,
     /// Paths in the store that have to be there, with everything that they need.
     pub store: Vec<PathBuf>,
 }
@@ -131,11 +141,47 @@ impl Extras {
         self.environment.insert(name.into(), value.into());
     }
 
-    /// One of Doma's programs, for use inside. What it needs of the store comes along. Returns its path in the room.
+    /// One of Doma's programs, for use inside. Returns its path in the room. The libraries of Doma are in every room.
     pub fn program(&mut self, program: &Path) -> PathBuf {
         let name = program.file_name().unwrap_or_default();
         let inside = Path::new(INSIDE).join("programs").join(name);
         self.read(program, &inside);
         inside
+    }
+}
+
+/// A program that comes with the system for this, such as `bwrap`. Never one of the owner's, who can put anything into `PATH`.
+/// Without Doma's system, for example in a test, it is the one in `PATH`.
+pub fn tool(name: &str) -> PathBuf {
+    let places = [
+        std::env::var_os("DOMA_ROOM_TOOLS").map(PathBuf::from),
+        Some("/run/current-system/doma/room-tools/bin".into()),
+        Some("/run/current-system/sw/bin".into()),
+    ];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let places = places
+        .into_iter()
+        .flatten()
+        .chain(std::env::split_paths(&path));
+    let mut found = places.map(|place| place.join(name));
+    found
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| name.into())
+}
+
+/// The kernel ends this program together with the thread that starts it.
+pub fn ends_with_us(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    let us = rustix::process::getpid();
+    // SAFETY: only system calls, and an error that allocates nothing.
+    unsafe {
+        command.pre_exec(move || {
+            let kill = Some(rustix::process::Signal::KILL);
+            rustix::process::set_parent_process_death_signal(kill)?;
+            match rustix::process::getppid() == Some(us) {
+                true => Ok(()),
+                false => Err(std::io::ErrorKind::BrokenPipe.into()),
+            }
+        });
     }
 }

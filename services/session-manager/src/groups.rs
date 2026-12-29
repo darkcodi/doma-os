@@ -96,17 +96,9 @@ pub async fn separate_tabs(shared: Shared, mut tabs: mpsc::UnboundedReceiver<u32
 
 impl Shared {
     /// Puts an app into a scope of its own, so that running out of memory ends that app and not the session, and so that Doma can
-    /// see and lower all of an app at once.
+    /// see and lower all of an app at once. The portal finds out by its name which app somebody is ([`doma_bus::scope::app_of`]).
     pub async fn separate(&self, app: &str, pid: u32) {
-        let name: String = app
-            .chars()
-            .map(|c| match c {
-                'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '.' => c,
-                _ => '_',
-            })
-            .take(100)
-            .collect();
-        let unit = format!("app-doma-{name}-{pid}.scope");
+        let unit = doma_bus::scope::unit(app, pid);
         self.put_into(&unit, app, pid, own_group().into_iter().collect())
             .await;
     }

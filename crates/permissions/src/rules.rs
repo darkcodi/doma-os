@@ -236,7 +236,7 @@ impl App {
 }
 
 /// The line that counts, and how long it is.
-fn best_file(lines: &[FileRule], path: &str) -> Option<(usize, usize)> {
+pub(crate) fn best_file(lines: &[FileRule], path: &str) -> Option<(usize, usize)> {
     let path = path::parts(path)?;
     let is_hidden = path::is_hidden(&path);
     let fits = |(place, line): (usize, &FileRule)| {
@@ -259,7 +259,11 @@ fn best_file(lines: &[FileRule], path: &str) -> Option<(usize, usize)> {
 }
 
 /// The line that counts: the one that names it most exactly, and of two such the no.
-fn best_address(lines: &[Address], name: Option<&str>, ip: Option<IpAddr>) -> Option<usize> {
+pub(crate) fn best_address(
+    lines: &[Address],
+    name: Option<&str>,
+    ip: Option<IpAddr>,
+) -> Option<usize> {
     let fits = |(place, line): (usize, &Address)| {
         let exactness = Pattern::read(&line.address).ok()?.fits(name, ip)?;
         Some(((exactness, !line.allow), place))

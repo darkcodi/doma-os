@@ -39,7 +39,7 @@ use std::path::Path;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
-pub(crate) use layers::is_taskbar;
+pub(crate) use layers::{is_ask, is_taskbar};
 pub(crate) use nobody::Touch;
 
 use crate::{
@@ -56,6 +56,8 @@ pub struct Desktop {
     pub(crate) sharing:
         std::collections::BTreeMap<doma_desktop::ProgramId, crate::sharing::Session>,
     pub(crate) shared_edge: Option<crate::decor::Fill>,
+    /// Lies over everything behind a question about an app.
+    pub(crate) behind_question: Option<crate::decor::Fill>,
     layers: layers::Layers,
     lock: lock::Lock,
     alive: alive::Alive,
@@ -75,6 +77,11 @@ impl Desktop {
         self.lines.set_session(pid);
     }
 
+    /// Asks the room of this app about the clipboard. Returns whether there is one.
+    pub(crate) fn ask_for_clipboard(&mut self, app: &str, by_hand: bool) -> bool {
+        self.lines.ask_for_clipboard(app, by_hand)
+    }
+
     /// How many milliseconds may lie between the two clicks of a double-click.
     pub fn double_click(&self) -> u32 {
         self.lines.double_click()
@@ -90,6 +97,7 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
     state.desktop = Desktop {
         sharing: Default::default(),
         shared_edge: None,
+        behind_question: None,
         layers: layers::announce(&state.display_handle),
         lock: lock::announce(&state.display_handle, options.locked),
         alive: alive::Alive::default(),
