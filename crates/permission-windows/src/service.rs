@@ -138,6 +138,8 @@ impl Bus {
             .map_err(problem)?;
         let owner = service.inner().receive_owner_changed().await;
         let mut owner = owner.map_err(problem)?;
+        // Something may have changed since the first question and before anybody listened.
+        tell();
         loop {
             tokio::select! {
                 Some(_) = changed.next() => tell(),
