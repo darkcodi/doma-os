@@ -242,6 +242,16 @@ in
         inherit inputs pkgs;
         desktop = build.doma;
         folder = ./starter;
+        # Only the release image has to fit in a GitHub download. Keep faster zstd for a drive
+        # made from someone's own profile. The x86 filter helps compress executable code.
+        modules = lib.optional (system == "x86_64-linux") (
+          { options, ... }:
+          {
+            config = lib.optionalAttrs (options ? isoImage) {
+              isoImage.squashfsCompression = "xz -Xdict-size 100% -Xbcj x86";
+            };
+          }
+        );
       };
     }
     # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,

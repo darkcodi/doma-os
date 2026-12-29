@@ -103,10 +103,15 @@ let
         patchelf --remove-rpath $out/bin/doma-try
         cp ${launcher} $out/doma-try
         chmod 755 $out/doma-try $out/bin/doma-try $out/lib/ld-linux-x86-64.so.2
+        size=$(stat --dereference --format %s ${image}/doma.iso)
+        if ((size >= 2 * 1024 * 1024 * 1024)); then
+          echo "doma.iso is $size bytes. A GitHub release file must be smaller than 2 GiB." >&2
+          exit 1
+        fi
         cat > $out/image.toml <<END
         version = "${version}"
         address = "${repository}/releases/download/v${version}/doma.iso"
-        size = $(stat --dereference --format %s ${image}/doma.iso)
+        size = $size
         sha256 = "$(sha256sum < ${image}/doma.iso | cut -c 1-64)"
         END
       '';
