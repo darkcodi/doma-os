@@ -4,10 +4,6 @@
 {
   pkgs,
   lib ? pkgs.lib,
-  # What programs from elsewhere expect in `/usr` and `/lib64`: `nix/rooms/fhs.nix`.
-  tree,
-  # More programs that the machine can read, for tests.
-  more ? [ ],
 }:
 let
   inherit (pkgs.linuxPackages) kernel;
@@ -57,12 +53,12 @@ let
   # Everything that the machine reads. What runs outside of it (crosvm, bubblewrap) isn't in there.
   inside = pkgs.writeText "vm-inside" (
     builtins.toJSON {
-      inherit env links tree;
+      inherit env links;
       proxy = lib.getExe pkgs.wayland-proxy-virtwl;
       xwayland = lib.getExe pkgs.xwayland;
     }
   );
-  closure = pkgs.closureInfo { rootPaths = [ inside ] ++ more; };
+  closure = pkgs.closureInfo { rootPaths = [ inside ]; };
   outside = pkgs.closureInfo { rootPaths = [ pkgs.crosvm ]; };
   # Unpacked, it starts a tenth of a second earlier than when it unpacks itself.
   vmlinux = pkgs.runCommand "vm-kernel" { nativeBuildInputs = [ pkgs.zstd ]; } ''

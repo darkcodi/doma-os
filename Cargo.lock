@@ -2622,17 +2622,22 @@ version = "0.2.5"
 dependencies = [
  "clap",
  "doma-beside",
+ "doma-bus",
+ "doma-downloads",
  "doma-log",
  "doma-permissions",
  "doma-room-net",
  "doma-vm",
+ "futures-util",
  "libc",
  "rustix 1.1.7",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]

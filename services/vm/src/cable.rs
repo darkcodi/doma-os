@@ -20,8 +20,16 @@ use rustix::net::{
 
 const NAME: &[u8] = b"vm0";
 
-/// The end for crosvm, and the one for us. Has to be called while this program has one thread.
-pub fn lay() -> io::Result<(OwnedFd, OwnedFd)> {
+#[derive(Debug)]
+pub struct Cable {
+    /// The end for crosvm.
+    pub device: OwnedFd,
+    /// And ours.
+    pub frames: OwnedFd,
+}
+
+/// Has to be called while this program has one thread, so before anything else.
+pub fn lay() -> io::Result<Cable> {
     let (ours, theirs) = UnixStream::pair()?;
     // SAFETY: there is only one thread, so the copy may do everything.
     match unsafe { libc::fork() } {
@@ -110,7 +118,7 @@ fn send(to: &UnixStream, device: &OwnedFd, frames: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
-fn receive(from: &UnixStream) -> io::Result<(OwnedFd, OwnedFd)> {
+fn receive(from: &UnixStream) -> io::Result<Cable> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
     let mut more = RecvAncillaryBuffer::new(&mut space);
     let mut word = [0];
@@ -121,7 +129,7 @@ fn receive(from: &UnixStream) -> io::Result<(OwnedFd, OwnedFd)> {
     });
     let mut ends = ends.next().into_iter().flatten();
     match (ends.next(), ends.next()) {
-        (Some(device), Some(frames)) => Ok((device, frames)),
+        (Some(device), Some(frames)) => Ok(Cable { device, frames }),
         _ => Err(io::Error::other("the network of the machine couldn't be made")),
     }
 }

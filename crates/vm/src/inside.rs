@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 pub const FILE: &str = "/doma-vm.json";
 /// The name of the shared folder with everything the machine may read.
 pub const SHARED: &str = "doma";
+/// Each line of the first program on the console begins with this. The app can write there as well, but only for tests.
+pub const SAYS: &str = "doma-vm-init: ";
+/// The app is about to start.
+pub const STARTS: &str = "the app starts";
+/// The app has ended, with this number behind it.
+pub const ENDED: &str = "the app has ended with ";
 /// The owner of the app in the machine. Files of the computer belong to nobody in there.
 pub const USER: u32 = 1000;
 
@@ -18,8 +24,6 @@ pub struct Inside {
     pub modules: Vec<String>,
     /// The app and its arguments.
     pub command: Vec<String>,
-    /// Where the app starts. Home if there is none.
-    pub folder: Option<String>,
     pub env: BTreeMap<String, String>,
     /// Shows the windows of the machine outside of it.
     pub proxy: String,
@@ -27,6 +31,8 @@ pub struct Inside {
     pub xwayland: Option<String>,
     /// The folder with `usr`, `lib64`, `etc` and the like, as programs from elsewhere expect them at the top.
     pub tree: String,
+    /// The app is a package, so its `opt`, `etc` and the like belong to the top, too. Its `usr` is above that of the tree already.
+    pub is_package: bool,
     /// More links to make, by where they are.
     pub links: BTreeMap<String, String>,
     /// How much its memory may hold of files, in MiB.
