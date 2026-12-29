@@ -1,0 +1,40 @@
+# Open the settings through the session manager. The test never enables a
+# listener or connects to the address.
+schema = 1
+title = "Control Panel leads to the IP address of a remote build server"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings"]
+wait-ready = true
+
+[[step]]
+do = "open"
+target = { id = "settings.item.build-server" }
+
+[[step]]
+do = "wait"
+target = { id = "builds.add-server" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "builds.add-server" }
+
+[[step]]
+do = "wait"
+target = { id = "builds.ip" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "100.78.42.12"
+
+[[expect]]
+do = "wait"
+target = { id = "builds.ip" }
+until = { value = "100.78.42.12" }
+timeout-ms = 10000
