@@ -7,6 +7,7 @@
 
 mod auth;
 mod cargo;
+mod channel;
 mod client;
 mod files;
 mod history;
@@ -18,6 +19,7 @@ mod store;
 mod wire;
 
 pub use cargo::{active, builds_remotely, launch};
+pub use channel::{Destination, TASK_CHANNEL, TaskChannel};
 pub use history::{Record, Transfer};
 pub use server::Service;
 pub use state::{PORT, Server, State};

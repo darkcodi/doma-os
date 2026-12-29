@@ -29,6 +29,32 @@ pub(crate) struct Request {
     pub(crate) changes: Changes,
 }
 
+impl Request {
+    // Both the task coordinator and the PC record the request in their own
+    // history. Check these fields before either one opens a report.
+    pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            self.project.len() <= 1024
+                && self.client.len() <= 255
+                && self.branch.len() <= 4096
+                && self.commit.len() <= 128
+                && self.args.len() <= 8192
+                && self.display.len() <= 8192
+                && self.display.iter().map(String::len).sum::<usize>() <= 2 * 1024 * 1024,
+            "Request metadata is too long"
+        );
+        ensure!(
+            self.cwd.as_os_str().is_empty() || files::valid_path(&self.cwd),
+            "Invalid working folder."
+        );
+        ensure!(
+            self.key.len() == 64 && self.key.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid worktree"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Changes {
     before: Option<String>,
