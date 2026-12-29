@@ -151,23 +151,20 @@ async fn a_stranger_with_a_borrowed_name_says_where_it_is_from() {
             "Doma Control Panel (from Flathub)",
         ),
         (
-            "download.b.0123456789ab",
+            "flathub.org.x.b",
             "Files of Ana",
-            "Files of Ana (downloaded)",
+            "Files of Ana (from Flathub)",
         ),
         // A Cyrillic letter, and a digit.
         (
-            "download.d.0123456789ab",
+            "flathub.org.x.d",
             "Fir\u{435}fox",
-            "Fir\u{435}fox (downloaded)",
+            "Fir\u{435}fox (from Flathub)",
         ),
-        ("download.e.0123456789ab", "F1refox", "F1refox (downloaded)"),
-        (
-            "download.f.0123456789ab",
-            "D\u{43e}ma",
-            "D\u{43e}ma (downloaded)",
-        ),
-        ("download.c.0123456789ab", "Krita", "Krita"),
+        ("flathub.org.x.e", "F1refox", "F1refox (from Flathub)"),
+        ("flathub.org.x.f", "D\u{43e}ma", "D\u{43e}ma (from Flathub)"),
+        ("flathub.org.kde.krita", "Krita", "Krita"),
+        ("download.c.0123456789ab", "Krita", "Krita (downloaded)"),
         ("org.gimp.GIMP", "Firefox", "Firefox"),
     ] {
         let starts = room.starts(&start(app, name));

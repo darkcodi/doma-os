@@ -582,15 +582,13 @@ impl Service {
         ))
     }
 
-    /// What people read. The maker of an app has chosen its name, so a stranger that is called like Doma or like another app says where
-    /// it is from. Nobody should allow something because they take it for Firefox.
+    /// What people read. The maker of an app has chosen its name, so a download always says that it is one, and an app from Flathub says so
+    /// if it is called like Doma or like another app. Nobody should allow something because they take it for Firefox.
     pub(crate) fn called(&self, store: &Store, app: &App) -> String {
-        let name = shown_name(app);
-        let from = match app.source {
-            Source::Nixpkgs => return name,
-            Source::Flathub => "from Flathub",
-            Source::Download => "downloaded",
-        };
+        if Source::of(&app.app) != Source::Flathub {
+            return shown_name(app);
+        }
+        let name = own_name(app);
         let own = bare(&name);
         let known = store
             .apps()
@@ -599,11 +597,11 @@ impl Service {
         let is_taken = own.is_empty()
             || own.starts_with("doma")
             || known
-                .map(|other| shown_name(&other))
+                .map(|other| own_name(&other))
                 .any(|other| bare(&other) == own)
             || before::names(&self.places, &app.app).any(|other| bare(&other) == own);
         match is_taken {
-            true => format!("{} ({from})", name.chars().take(60).collect::<String>()),
+            true => format!("{name} (from Flathub)"),
             false => name,
         }
     }
@@ -678,14 +676,18 @@ fn remove_first(state: &mut State, app: &str, first: &First) {
     }
 }
 
-/// An app that has never said its name is called by its ID.
-fn shown_name(app: &App) -> String {
+/// The name that its maker has chosen. An app that has never said it is called by its ID.
+fn own_name(app: &App) -> String {
     let name = if app.name.is_empty() {
         &app.app
     } else {
         &app.name
     };
-    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    name.chars().filter(|c| !c.is_control()).take(80).collect()
+}
+
+fn shown_name(app: &App) -> String {
+    let name = own_name(app);
     match Source::of(&app.app) {
         // It says itself what it is called, and that can be Firefox or Doma.
         Source::Download => format!("{name} (downloaded)"),
