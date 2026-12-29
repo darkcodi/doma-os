@@ -155,6 +155,7 @@ impl Service {
         local_root: Option<PathBuf>,
     ) -> Result<Job> {
         let project_key = request.project_key(peer)?;
+        let tools_key = request.tool_project_key(peer)?;
         let mut job = Job {
             permissions: self
                 .state
@@ -175,7 +176,7 @@ impl Service {
         };
         job.tools =
             self.state
-                .job_tools(&job, &project_key, &request.project, local_root.as_deref())?;
+                .job_tools(&job, &tools_key, &request.project, local_root.as_deref())?;
         Ok(job)
     }
 

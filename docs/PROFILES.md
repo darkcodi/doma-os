@@ -157,6 +157,8 @@ A clean root would forget your password at every boot. Its hash is therefore kep
 
 **Build Monitor** keeps column widths and order, the pane divider and log wrapping in `[build-monitor]`. **Build server** keeps its mode, incoming switch, remote destination, limits and project permissions in `[build-server]`. The compiler and linker choices for the computer, its projects and their packages are in `[build-tools]`. The repository contains no connection keys. On a restored computer, pair again with the saved address. Until then a command aimed at that computer stops.
 
+For Git projects, the build computer recognizes compiler and linker choices by the repository address and the workspace inside it. The address itself stays out of the build settings. A different client keeps its own choices. Network and device permissions remain tied to the particular client and checkout. A new clone elsewhere cannot inherit them by claiming a repository address.
+
 On the first sign-in after the update, Doma imports existing choices where the profile has none. Later, loading a profile without a setting restores that setting's default. Builds read a local copy of the current choices. Reports, caches and worktrees stay on the build computer.
 
 ### Automatic changes
