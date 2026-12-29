@@ -59,7 +59,13 @@ pub fn render_with_pictures(
     input.rewind()?;
     seal(&input)?;
     let mut output = memory()?;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    // Like the picture reader, a library test can be its own helper.
+    #[cfg(test)]
+    if program == std::env::current_exe()? {
+        command.args(["--exact", "render::tests::renderer", "--nocapture", "--"]);
+    }
+    let mut child = command
         .args(["--render-message", &width.to_string()])
         .env_clear()
         .current_dir("/")
@@ -170,7 +176,7 @@ fn isolate() -> io::Result<()> {
 
 pub(super) fn child() -> ExitCode {
     let width = std::env::args_os()
-        .nth(2)
+        .next_back()
         .and_then(|v| v.to_str()?.parse::<u32>().ok());
     let Some(width) = width.filter(|w| WIDTH.contains(w)) else {
         return ExitCode::FAILURE;
@@ -194,6 +200,17 @@ pub(super) fn child() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renderer() {
+        if std::env::args().any(|arg| arg == "--render-message") {
+            // Discard the line written by the test runner before drawing.
+            let out = io::stdout();
+            rustix::fs::ftruncate(&out, 0).unwrap();
+            rustix::fs::seek(&out, rustix::fs::SeekFrom::Start(0)).unwrap();
+            std::process::exit(i32::from(child() != ExitCode::SUCCESS));
+        }
+    }
 
     #[test]
     fn the_helper_cannot_read_files_use_inherited_handles_or_open_a_socket() {
