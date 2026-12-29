@@ -495,6 +495,15 @@ fn a_window_from_a_machine_says_so_and_no_app_can_hide_it() {
     let mut machine = App::connect(&room(&session, "vm.free-converter"));
     machine.window("Converter", (200, 200), GREEN);
     session.window("Converter (VM)");
+    let long = format!("Free Converter{}", " and more".repeat(200));
+    machine.toplevel("Converter").set_title(long);
+    machine.roundtrip();
+    session.window("Free Converter and more and more… (VM)");
+    machine
+        .toplevel("Converter")
+        .set_title("Paint\u{202e}\u{2066}\n".into());
+    machine.roundtrip();
+    session.window("Paint (VM)");
     let mut app = App::connect(&room(&session, "blender"));
     app.window("Blender", (200, 200), RED);
     session.window("Blender");
@@ -553,4 +562,20 @@ fn a_click_through_an_app_in_a_room_never_lands_in_a_dialog_of_the_portal() {
     session.put("Glass", 100, 100);
     session.click(200.0, 150.0);
     assert_eq!(clicks(&mut other), 2);
+}
+
+#[test]
+fn an_app_in_a_room_cant_say_that_it_is_another_one() {
+    let session = start();
+    let mut app = App::connect(&room(&session, "download.game.0123"));
+    app.window("Firefox", (200, 200), GREEN);
+    app.toplevel("Firefox").set_app_id("firefox".into());
+    app.roundtrip();
+    let mut outside = session.app();
+    outside.window("firefox", (200, 200), RED);
+    for (title, own) in [("Firefox", "download.game.0123"), ("firefox", "firefox")] {
+        let id = session.window(title);
+        let app = session.call(move |state| state.windows.info(id).unwrap().app.to_string());
+        assert_eq!(app, own);
+    }
 }
