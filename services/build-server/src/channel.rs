@@ -16,13 +16,14 @@ use crate::state::{Server, State, computer};
 use crate::wire::{self, Wire};
 use anyhow::{Context, Result, bail, ensure};
 use doma_build_engine::Cancellation;
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::fs::Permissions;
 use std::io::{self, BufRead, Read, Write};
-use std::net::Shutdown;
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -134,21 +135,24 @@ impl Destination {
         let abort = guest.try_clone()?;
         // Closing the task interrupts even an unfinished description or a
         // compiler that is silent. Only this connection is stopped.
-        let peer = std::sync::Mutex::new(None::<std::net::TcpStream>);
+        let peer = Mutex::new(None::<TcpStream>);
+        let stop = Cancellation::default();
         thread::scope(|scope| {
             let watch = &peer;
+            let cancel = stop.clone();
             scope.spawn(move || {
                 let mut fds = [
                     PollFd::new(end, PollFlags::IN),
                     PollFd::new(&abort, PollFlags::RDHUP),
                 ];
                 while let Err(rustix::io::Errno::INTR) = poll(&mut fds, None) {}
+                cancel.cancel();
                 let _ = abort.shutdown(Shutdown::Both);
                 if let Some(socket) = watch.lock().unwrap().as_ref() {
                     let _ = socket.shutdown(Shutdown::Both);
                 }
             });
-            let result = self.forward(&mut guest, namespace, interactive, &peer);
+            let result = self.forward(&mut guest, namespace, interactive, &peer, &stop);
             let _ = guest.shutdown(Shutdown::Both);
             result
         })
@@ -159,7 +163,8 @@ impl Destination {
         guest: &mut UnixStream,
         namespace: &str,
         interactive: bool,
-        peer: &std::sync::Mutex<Option<std::net::TcpStream>>,
+        peer: &Mutex<Option<TcpStream>>,
+        stop: &Cancellation,
     ) -> Result<()> {
         guest.set_read_timeout(Some(Duration::from_secs(60)))?;
         guest.set_write_timeout(Some(Duration::from_secs(60)))?;
@@ -192,7 +197,6 @@ impl Destination {
             },
         )?;
         record.record.transfer.scan_ms = request.scan_ms;
-        let stop = Cancellation::default();
         let result = (|| -> Result<i32> {
             let mut server = auth::connect(&self.state, &self.server)
                 .context("Cannot reach the build server for this task")?;
@@ -201,6 +205,9 @@ impl Destination {
                 .socket
                 .set_write_timeout(Some(Duration::from_secs(60)))?;
             *peer.lock().unwrap() = Some(server.socket.try_clone()?);
+            // The task can end during authentication, while the watcher
+            // cannot yet interrupt this connection.
+            ensure!(!stop.cancelled(), "The task has ended.");
             let _watch = Watch::start(
                 &self.state,
                 &record.record.id,
@@ -215,21 +222,17 @@ impl Destination {
         match result {
             Ok(status) => record.finish(status),
             Err(error) => {
-                let _ = record.log(format!("{error:#}\n").as_bytes());
+                // A lost connection to the PC is a failed job. Only an
+                // explicit stop or a departed task means cancellation.
+                let mut fds = [PollFd::new(&*guest, PollFlags::RDHUP)];
                 let stopped = stop.cancelled()
-                    || matches!(
-                        error.downcast_ref::<io::Error>().map(io::Error::kind),
-                        Some(
-                            io::ErrorKind::UnexpectedEof
-                                | io::ErrorKind::BrokenPipe
-                                | io::ErrorKind::ConnectionReset
-                        )
-                    );
-                let status = if stopped { 130 } else { 101 };
-                record.finish(status)?;
+                    || poll(&mut fds, Some(&Timespec::default())).is_ok_and(|n| n > 0);
                 let message = if stopped {
+                    record.finish(130)?;
                     Message::Cancelled(None)
                 } else {
+                    let _ = record.log(format!("{error:#}\n").as_bytes());
+                    record.finish(101)?;
                     Message::Error(format!("{error:#}"))
                 };
                 wire::send(guest, &message)
@@ -290,7 +293,9 @@ fn relay(guest: &mut UnixStream, server: &mut Wire, record: &mut Recorder) -> Re
                 server.consume(size);
             }
             REPLY => {
-                let message: Message = server.receive()?;
+                let message: Message = server
+                    .receive()
+                    .context("Lost contact with the build server.")?;
                 let status = match &message {
                     Message::Full | Message::Missing(_) => None,
                     Message::Ready(transfer) => {
@@ -485,6 +490,28 @@ mod tests {
         let history = destination.state.history()?;
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].status, Some(101));
+        Ok(())
+    }
+
+    #[test]
+    fn losing_contact_with_the_pc_does_not_look_like_a_cancelled_task() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let (destination, pc) = pair(home.path(), &listener)?;
+        thread::scope(|scope| -> Result<()> {
+            let job = scope.spawn(|| -> Result<()> {
+                let (mut wire, _) = auth::answer(&pc, listener.accept()?.0)?.unwrap();
+                let _: Request = wire.receive()?;
+                Ok(())
+            });
+            let channel = destination.channel(home.path(), false)?;
+            let mut guest = Guest::connect(&channel.path())?;
+            guest.begin(&request())?;
+            assert!(matches!(guest.reply()?, Message::Error(e) if e.contains("Lost contact")));
+            job.join().unwrap()?;
+            Ok(())
+        })?;
+        assert_eq!(destination.state.history()?[0].status, Some(101));
         Ok(())
     }
 
