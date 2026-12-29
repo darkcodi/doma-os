@@ -76,6 +76,15 @@ pub(crate) fn header(raw: &[u8], id: Id, unread: bool, date: i64) -> Header {
     }
 }
 
+pub(crate) fn attachments<'a>(
+    mail: &'a mail_parser::Message<'_>,
+) -> impl Iterator<Item = (String, &'a mail_parser::MessagePart<'a>)> {
+    mail.attachments()
+        .filter_map(|part| Some((line(part.attachment_name()?), part)))
+        .filter(|(name, _)| !name.is_empty())
+        .take(100)
+}
+
 pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Message> {
     let mail = MessageParser::default().parse(raw).ok_or(Error::Message)?;
     let header = sender(&mail, id, unread, date);
@@ -101,12 +110,7 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         .take(64)
         .map(ToString::to_string)
         .collect();
-    let attachments = mail
-        .attachments()
-        .filter_map(|part| part.attachment_name().map(line))
-        .filter(|s| !s.is_empty())
-        .take(100)
-        .collect();
+    let attachments = attachments(&mail).map(|(name, _)| name).collect();
 
     let mut body = String::new();
     for index in &mail.text_body {
@@ -126,9 +130,14 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
                 .filter(|&c| c == '\t' || c == '\n' || printable(c)),
         );
     }
+    let html = mail.html_bodies().find_map(|part| match &part.body {
+        mail_parser::PartType::Html(html) if !html.trim().is_empty() => Some(html.as_ref().into()),
+        _ => None,
+    });
     Ok(Message {
         header,
         body,
+        html,
         reply_to,
         addresses: Recipients::parse(&mail).unwrap_or_default(),
         message_id,
@@ -335,6 +344,12 @@ mod tests {
         assert_eq!(view.header.date, 105);
         assert_eq!(view.header, header(mail.as_bytes(), id(), true, 105));
         assert_eq!(view.body.trim(), "Café");
+        assert_eq!(view.html.as_deref().unwrap().trim(), "<p>other</p>");
+        assert!(
+            !serde_json::to_string(&view)
+                .unwrap()
+                .contains("<p>other</p>")
+        );
         let reply = view.reply("Tea instead?\nThank you!", false).unwrap();
         assert_eq!(reply.envelope().from().unwrap().to_string(), id().account);
         assert_eq!(reply.envelope().to().len(), 1);

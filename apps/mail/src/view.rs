@@ -415,27 +415,74 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
         // hide a different sender behind the ellipsis on small screens.
         format!("{} ({who})", header.from)
     };
-    let inset = size.unit * 3.0;
+    let inset = size.unit * 2.0;
+    let from = label("mail.from", &from).tooltip(from).cut_end();
+    let from = if let Some(preview) = app.preview.as_ref().filter(|p| p.message.html.is_some()) {
+        let caption = if preview.rendering {
+            "Rendering..."
+        } else if preview.rendered.is_some() {
+            "Plain text"
+        } else {
+            "Render"
+        };
+        row([
+            from.grow(),
+            button("mail.render", caption)
+                .disabled(preview.rendering)
+                .rigid(),
+        ])
+        .align(Align::Center)
+        .gap(size.unit)
+    } else {
+        from
+    };
     let mut details = vec![
-        label("mail.subject", subject)
-            .text(Type::Title)
-            .tooltip(subject)
-            .cut_end(),
-        label("mail.from", format!("From: {from}"))
-            .tooltip(from)
-            .cut_end(),
-        label("mail.date", when(header, cx, true)).soft(),
+        [text("From:"), from],
+        [
+            text("Received:"),
+            label("mail.date", when(header, cx, true)).cut_end(),
+        ],
     ];
+    let mut extra = Vec::new();
     let body = if let Some(preview) = &app.preview {
+        for (id, caption, value) in [
+            ("mail.to", "To:", &preview.message.addresses.to),
+            ("mail.copy", "Cc:", &preview.message.addresses.cc),
+        ] {
+            if !value.is_empty() {
+                details.push([text(caption), label(id, value).tooltip(value).cut_end()]);
+            }
+        }
         if !preview.message.attachments.is_empty() {
-            let names = preview.message.attachments.join(", ");
-            details.push(
-                label("mail.attachments", format!("Attachments: {names}"))
-                    .tooltip(names)
-                    .cut_end(),
+            let names = &preview.message.attachments;
+            extra.push(
+                row([
+                    drop_down(
+                        "mail.attachments",
+                        Some(preview.attachment),
+                        names.iter().map(Choice::new),
+                    )
+                    .name("Attachments")
+                    .tooltip(&names[preview.attachment])
+                    .disabled(preview.opening)
+                    .grow(),
+                    button("mail.open-attachment", "Open")
+                        .disabled(preview.opening)
+                        .tooltip("Open attachment"),
+                ])
+                .gap(size.unit)
+                .align(Align::Center),
             );
         }
-        if preview.message.body.is_empty() {
+        if let Some(picture) = &preview.rendered {
+            scroll(
+                "mail.formatted",
+                image(picture.clone(), Fit::Whole)
+                    .id("mail.pixels")
+                    .name("Formatted message"),
+            )
+            .bar_when_needed()
+        } else if preview.message.body.is_empty() {
             empty("mail.no-text", "This message has no text", "")
         } else {
             paper("mail.body", &preview.body, Letters::default(), true, cx)
@@ -457,14 +504,23 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
     } else {
         empty("mail.loading", "Opening message...", "")
     };
-    let heading = column(details)
+    details.push([
+        text("Subject:"),
+        label("mail.subject", subject)
+            .strong()
+            .tooltip(subject)
+            .cut_end(),
+    ]);
+    let fields = form(details).label_width(Track::Fit).line_gap(0.0);
+    let heading = column(std::iter::once(fields).chain(extra))
         .gap(size.unit)
-        .paddings(0.0, size.field.padding, 0.0, size.field.padding)
+        .paddings(size.unit, inset, size.unit, inset)
+        .surface(Part::Panel)
         .rigid();
-    column([heading, separator(), body])
-        .surface(Part::Sunk)
-        .padding(inset)
-        .gap(size.unit * 2.0)
+    column([
+        heading,
+        column([body]).padding(inset).surface(Part::Sunk).grow(),
+    ])
 }
 
 fn setup(login: &Login, google: bool, cx: &ViewCx) -> View {

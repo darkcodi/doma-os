@@ -1327,6 +1327,7 @@ name = "doma-bus"
 version = "0.2.5"
 dependencies = [
  "doma-profile",
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",
@@ -1862,9 +1863,14 @@ name = "doma-mail"
 version = "0.2.5"
 dependencies = [
  "doma-bus",
+ "doma-look",
  "doma-mail-core",
  "doma-toolkit",
+ "html5gum",
  "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "seccompiler",
  "serde_json",
  "tokio",
  "zbus",
