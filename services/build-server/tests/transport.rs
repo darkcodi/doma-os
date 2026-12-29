@@ -1,0 +1,280 @@
+//! Run in private homes with two independent Doma states. The installed Cargo
+//! front door talks to the real server over TCP. Build doma-build-worker first,
+//! or set DOMA_BUILD_WORKER to a matching binary, for the full server tests.
+
+use anyhow::{Context, Result, ensure};
+use doma_build_engine::Config;
+use doma_build_server::{Service, State};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use std::fs;
+use std::net::TcpListener;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::Arc;
+use std::thread;
+use tempfile::TempDir;
+
+struct Pair {
+    root: TempDir,
+    laptop: State,
+    pc: State,
+    listener: TcpListener,
+    server: Arc<Service>,
+}
+
+impl Pair {
+    fn new(worker: Option<PathBuf>) -> Result<Self> {
+        let root = tempfile::tempdir()?;
+        let state = |name: &str| {
+            State::new(
+                root.path().join(name).join("state"),
+                root.path().join(name).join("cache"),
+            )
+        };
+        let pc = state("server");
+        let laptop = state("laptop");
+        let server = Arc::new(Service::new(
+            pc.clone(),
+            Config {
+                worker,
+                parallel: 2,
+                processors: 2,
+                ..Config::default()
+            },
+        )?);
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        symlink(env!("CARGO_BIN_EXE_doma-cargo"), root.path().join("cargo"))?;
+        let pair = Self {
+            root,
+            laptop,
+            pc,
+            listener,
+            server,
+        };
+        let code = pair.pc.pairing_code()?;
+        let address = pair.listener.local_addr()?.to_string();
+        pair.served(|| pair.laptop.connect(&address, Some(&code)))?;
+        Ok(pair)
+    }
+
+    fn served<T>(&self, call: impl FnOnce() -> Result<T>) -> Result<T> {
+        thread::scope(|scope| {
+            let task = scope.spawn(|| -> Result<()> {
+                let wait = Timespec {
+                    tv_sec: 10,
+                    tv_nsec: 0,
+                };
+                let mut fds = [PollFd::new(&self.listener, PollFlags::IN)];
+                ensure!(poll(&mut fds, Some(&wait))? > 0, "No client connected.");
+                self.server.handle(self.listener.accept()?.0)
+            });
+            let result = call();
+            task.join().unwrap()?;
+            result
+        })
+    }
+
+    fn project(&self, name: &str) -> Result<PathBuf> {
+        let project = self.root.path().join(name);
+        fs::create_dir_all(project.join("src"))?;
+        fs::write(
+            project.join("Cargo.toml"),
+            "[package]\nname='speed'\nversion='0.1.0'\nedition='2024'\n",
+        )?;
+        fs::write(
+            project.join("src/main.rs"),
+            r#"
+fn main() { println!("{} {}",std::env::var("HOME").unwrap(),std::env::args().nth(1).unwrap_or_default()); }
+#[test] fn checks() { assert_eq!(std::env::var("HOME").unwrap(),"/home/build"); }
+#[test] fn failed() { panic!("failure inside the server"); }
+"#,
+        )?;
+        Ok(project)
+    }
+
+    fn command(&self, project: &Path) -> Command {
+        let home = self.root.path().join("laptop");
+        let mut command = Command::new(self.root.path().join("cargo"));
+        command
+            .current_dir(project)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &home)
+            .env("DOMA_BUILD_STATE", home.join("state"))
+            .env("DOMA_BUILD_CACHE", home.join("cache"));
+        command
+    }
+
+    fn cargo(&self, project: &Path, args: &[&str], status: i32) -> Result<Output> {
+        let output = self.served(|| Ok(self.command(project).args(args).output()?))?;
+        ensure!(
+            output.status.code() == Some(status),
+            "cargo {args:?} returned {output:?}"
+        );
+        Ok(output)
+    }
+}
+
+fn worker() -> Result<PathBuf> {
+    let path = std::env::var_os("DOMA_BUILD_WORKER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_BIN_EXE_doma-build-server")).with_file_name("doma-build-worker")
+        });
+    path.canonicalize()
+        .context("Run cargo build -p doma-build-worker before this test")
+}
+
+#[test]
+fn an_unreachable_configured_server_never_falls_back_to_local_cargo() -> Result<()> {
+    let pair = Pair::new(None)?;
+    let mut command = pair.command(&pair.project("offline")?);
+    let mut local = pair.command(&pair.root.path().join("offline"));
+    let state = pair.laptop.clone();
+    drop(pair.listener);
+    // If a local Cargo were started despite the lost connection, even the
+    // error message would come from this test program.
+    let output = command
+        .env("DOMA_LOCAL_CARGO", std::env::current_exe()?)
+        .arg("build")
+        .output()?;
+    assert_eq!(output.status.code(), Some(101));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Cannot reach the build server"));
+    assert_eq!(state.history()?[0].status, Some(101));
+    let output = local
+        .env("DOMA_LOCAL_CARGO", std::env::current_exe()?)
+        .env("DOMA_BUILD_LOCAL", "1")
+        .args(["build", "--list"])
+        .output()?;
+    assert!(output.status.success(), "{output:?}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a built doma-build-worker and Bubblewrap"]
+fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("project with spaces")?;
+    let args = [
+        "build",
+        "--offline",
+        "--target-dir",
+        "other output",
+        "--message-format=json-render-diagnostics",
+    ];
+    let first = pair.cargo(&project, &args, 0)?;
+    let messages = String::from_utf8(first.stdout)?;
+    let executable = project.join("other output/debug/speed");
+    let mut seen = false;
+    for line in messages.lines() {
+        let msg: serde_json::Value = serde_json::from_str(line)?;
+        if msg["reason"] == "compiler-artifact" {
+            assert_eq!(msg["executable"], executable.to_str().unwrap());
+            seen = true;
+        }
+    }
+    assert!(seen && executable.is_file(), "{messages}");
+    assert!(project.join("Cargo.lock").is_file());
+    assert!(pair.laptop.history()?[0].transfer.downloaded_bytes > 0);
+    pair.cargo(&project, &args, 0)?;
+    let second = pair.laptop.history()?.remove(0);
+    assert_eq!(second.transfer.downloaded_files, 0);
+    assert_eq!(second.transfer.uploaded_files, 1, "the new Cargo.lock");
+    assert!(second.report.unwrap().units.iter().any(|u| u.fresh));
+    pair.cargo(&project, &args, 0)?;
+    assert_eq!(pair.laptop.history()?[0].transfer.uploaded_bytes, 0);
+    let run = pair.cargo(
+        &project,
+        &[
+            "run",
+            "--offline",
+            "--target-dir",
+            "other output",
+            "--",
+            "locally",
+        ],
+        0,
+    )?;
+    assert_eq!(
+        String::from_utf8(run.stdout)?.trim(),
+        format!("{} locally", pair.root.path().join("laptop").display())
+    );
+    let test = pair.cargo(&project, &["test", "--offline"], 101)?;
+    assert!(String::from_utf8_lossy(&test.stdout).contains("failure inside the server"));
+    let report = pair.laptop.history()?.remove(0).report.unwrap();
+    assert_eq!(report.tests.len(), 2);
+    assert_eq!(report.suites[0].passed, 1);
+    assert_eq!(report.suites[0].failed, 1);
+    pair.cargo(
+        &project,
+        &["test", "--offline", "--", "checks", "--exact"],
+        0,
+    )?;
+    assert_eq!(
+        pair.laptop.history()?[0]
+            .report
+            .as_ref()
+            .unwrap()
+            .tests
+            .len(),
+        1
+    );
+    fs::write(project.join("src/main.rs"), "fn main() { wrong(); }")?;
+    let failure = pair.cargo(
+        &project,
+        &["check", "--offline", "--message-format=short"],
+        101,
+    )?;
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("wrong"));
+    assert_eq!(pair.pc.history()?.len(), 7);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a built doma-build-worker and Bubblewrap"]
+fn simultaneous_git_worktrees_do_not_see_each_others_edits() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let source = pair.project("first")?;
+    let other = pair.root.path().join("other");
+    let git = |args: &[&str]| -> Result<()> {
+        let status = Command::new("git")
+            .current_dir(&source)
+            .env("HOME", pair.root.path())
+            .args([
+                "-c",
+                "user.name=Builder",
+                "-c",
+                "user.email=builder@example.test",
+            ])
+            .args(args)
+            .output()?;
+        ensure!(status.status.success(), "{status:?}");
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["add", "."])?;
+    git(&["commit", "-qm", "first"])?;
+    git(&["worktree", "add", "--detach", other.to_str().unwrap()])?;
+    fs::write(
+        source.join("src/main.rs"),
+        "fn main(){println!(\"first\");}",
+    )?;
+    fs::write(
+        other.join("src/main.rs"),
+        "fn main(){println!(\"second\");}",
+    )?;
+    let run = |dir: &Path| -> Result<String> {
+        let out = pair.cargo(dir, &["run", "--offline", "--quiet"], 0)?;
+        Ok(String::from_utf8(out.stdout)?)
+    };
+    let (a, b) = thread::scope(|scope| {
+        let first = scope.spawn(|| run(&source));
+        let second = scope.spawn(|| run(&other));
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(a?, "first\n");
+    assert_eq!(b?, "second\n");
+    assert_eq!(pair.pc.history()?.len(), 2);
+    Ok(())
+}
