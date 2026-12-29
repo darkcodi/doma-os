@@ -110,6 +110,7 @@ url = "https://cache.example.org"
 key = "cache.example.org-1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 [keep]
+files = ["~/Scratch/notes.txt"]
 folders = [
   "~/Documents",
   "~/Projects",
