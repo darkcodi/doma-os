@@ -60,7 +60,7 @@ pub fn test() {
     is_whole(&app_set());
     sign_in();
     assert_eq!(pending(), [""; 0]);
-    open_app("foot");
+    open_new_app("foot");
     wait_for_window("foot");
     photo("01-after-a-power-cut");
     press("meta_l-q");

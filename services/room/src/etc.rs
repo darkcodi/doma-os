@@ -24,6 +24,7 @@ const COPIED: &[&str] = &[
     "/etc/firefox",
     "/etc/os-release",
 ];
+const SYSTEM: &str = "/run/current-system";
 /// Where the system has data for all apps. Two parts of that are for apps in a room.
 const DATA: &str = "/run/current-system/sw/share";
 const LOCALES: &str = "/run/current-system/sw/lib/locale/locale-archive";
@@ -33,7 +34,7 @@ const LOCALES: &str = "/run/current-system/sw/lib/locale/locale-archive";
 pub struct System {
     /// A link in the room, and what it leads to in the store.
     pub links: Vec<(PathBuf, PathBuf)>,
-    /// Folders that show at another place in the room.
+    /// Folders that show in the room, often at another place.
     pub folders: Vec<(PathBuf, PathBuf)>,
     pub locales: Option<PathBuf>,
 }
@@ -44,6 +45,8 @@ impl System {
             let real = Path::new(path).canonicalize().ok()?;
             crate::store::item(&real).map(|_| real)
         };
+        // On a virtual screen, `/etc` has only copies of some links, and those lead nowhere.
+        let real = |path: &str| real(path).or_else(|| real(&format!("{SYSTEM}{path}")));
         let links = LINKS
             .iter()
             .filter_map(|path| Some((PathBuf::from(path), real(path)?)));

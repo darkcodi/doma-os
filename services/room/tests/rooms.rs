@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Computer, WITHIN};
+use common::Computer;
 use doma_permissions::App;
 use std::fs;
 use std::os::linux::net::SocketAddrExt;
@@ -142,18 +142,24 @@ async fn the_room_ends_with_the_app_and_keeps_what_a_small_starter_leaves() {
     let (_, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
     assert_eq!(code, 7);
     assert_eq!(computer.rooms(), [""; 0]);
-    // What is left has no window, so it ends after some seconds.
-    let begin = Instant::now();
-    let (said, code) = computer
-        .probe("probe", &[], &["leave", "wait", "/tmp/never"])
+    // What is left may still open a window, so it isn't cut off with its starter.
+    let mut running = computer.probe("probe", &[], &["leave", "wait", "/tmp/go"]);
+    let (left, waits) = (running.line().await.unwrap(), running.line().await.unwrap());
+    let names = [left.0.as_str(), waits.0.as_str()];
+    assert!(
+        names.contains(&"left") && names.contains(&"waits"),
+        "{names:?}"
+    );
+    let (_, code) = computer
+        .probe("probe", &[], &["write", "/tmp/go", ""])
         .end()
         .await;
     assert_eq!(code, 0);
-    assert!(
-        said.contains_key("waits"),
-        "it wasn't cut off at once: {said:?}"
-    );
-    assert!(begin.elapsed() < WITHIN);
+    // Once nobody is in there any more, it doesn't wait for anything.
+    let begin = Instant::now();
+    let (said, code) = running.end().await;
+    assert_eq!((said["found"].as_str(), code), ("/tmp/go", 0));
+    assert!(begin.elapsed().as_secs() < 25);
     assert_eq!(computer.rooms(), [""; 0]);
 }
 

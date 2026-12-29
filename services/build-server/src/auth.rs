@@ -9,6 +9,7 @@ use crate::wire::{Wire, frame, put_frame};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use snow::Builder;
+use std::ffi::CStr;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
@@ -141,8 +142,14 @@ fn dial(
     code: Option<&str>,
     via_tail: bool,
 ) -> Result<(Wire, String)> {
-    let mut socket = TcpStream::connect_timeout(&address, TIMEOUT)
-        .with_context(|| format!("Cannot reach the build server at {address}. Is it on?"))?;
+    let mut socket = TcpStream::connect_timeout(&address, TIMEOUT).with_context(|| {
+        let check = if via_tail {
+            "Check that the PC is on and Tailscale allows incoming connections."
+        } else {
+            "Check that the PC is on and accepts connections on this port."
+        };
+        format!("Cannot reach the build server at {address}. {check}")
+    })?;
     timeout(&socket)?;
     if via_tail {
         tailscale(&socket).context(
@@ -150,16 +157,21 @@ fn dial(
         )?;
     }
     socket.write_all(&[mode])?;
-    handshake(state, socket, true, mode, code)
-        .context("Cannot verify the build server. Check its address and pairing code.")
+    handshake(state, socket, true, mode, code).context(if via_tail {
+        "Cannot verify the build server. Check that both computers use the same Tailscale account."
+    } else {
+        "Cannot verify the build server. Check its address and pairing code."
+    })
 }
 
 pub(crate) fn pair(state: &State, address: SocketAddr, code: Option<&str>) -> Result<Server> {
     let mode = if code.is_some() { CODE } else { TAIL };
     let (mut wire, key) = dial(state, address, mode, code, mode == TAIL)?;
-    let name: String = wire
-        .receive()
-        .context("The server did not accept this computer. Check the pairing code.")?;
+    let name: String = wire.receive().context(if mode == TAIL {
+        "The server did not accept this computer. Check its Tailscale account."
+    } else {
+        "The server did not accept this computer. Check the pairing code."
+    })?;
     ensure!(
         name.len() <= 255 && !name.chars().any(char::is_control),
         "Invalid server name"
@@ -222,9 +234,16 @@ pub(crate) fn answer(state: &State, mut socket: TcpStream) -> Result<Option<(Wir
 }
 
 fn tailscale(socket: &TcpStream) -> Result<()> {
+    check_connection(
+        socket,
+        UnixStream::connect("/run/tailscale/tailscaled.sock")?,
+        c"tailscale0",
+    )
+}
+
+fn check_connection(socket: &TcpStream, mut daemon: UnixStream, name: &CStr) -> Result<()> {
     let local = socket.local_addr()?.ip().to_canonical();
     let remote = socket.peer_addr()?.ip().to_canonical();
-    let mut daemon = UnixStream::connect("/run/tailscale/tailscaled.sock")?;
     daemon.set_read_timeout(Some(TIMEOUT))?;
     daemon.set_write_timeout(Some(TIMEOUT))?;
     daemon.write_all(b"GET /localapi/v0/status HTTP/1.0\r\nHost: local-tailscaled.sock\r\n\r\n")?;
@@ -245,7 +264,6 @@ fn tailscale(socket: &TcpStream) -> Result<()> {
     );
     // Only packets from the tunnel can complete the handshake. An ordinary LAN
     // address in the same number range does not prove ownership.
-    let name = c"tailscale0";
     // SAFETY: socket is live and the NUL-terminated name has the supplied length.
     let result = unsafe {
         libc::setsockopt(
@@ -290,6 +308,49 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
     use tempfile::tempdir;
+
+    #[test]
+    fn each_computer_checks_its_local_daemon_and_uses_the_verified_interface() -> Result<()> {
+        // Keep the entire exchange, including the kernel device binding, on
+        // loopback. Neither end opens the real Tailscale socket.
+        let listener = TcpListener::bind("127.0.0.2:0")?;
+        let mut laptop = TcpStream::connect(listener.local_addr()?)?;
+        let mut pc = listener.accept()?.0;
+        for socket in [&laptop, &pc] {
+            timeout(socket)?;
+            let status = json!({
+                "BackendState":"Running",
+                "Self":{"UserID":12345678901234567u64,"TailscaleIPs":[socket.local_addr()?.ip()]},
+                "Peer":{"nodekey:other":{"UserID":12345678901234567u64,"TailscaleIPs":[socket.peer_addr()?.ip()]}}
+            });
+            let (local, mut daemon) = UnixStream::pair()?;
+            thread::scope(|scope| -> Result<()> {
+                let reply = scope.spawn(move || -> Result<()> {
+                    daemon.set_read_timeout(Some(TIMEOUT))?;
+                    let get =
+                        b"GET /localapi/v0/status HTTP/1.0\r\nHost: local-tailscaled.sock\r\n\r\n";
+                    let mut query = vec![0; get.len()];
+                    daemon.read_exact(&mut query)?;
+                    assert_eq!(query, get);
+                    write!(
+                        daemon,
+                        "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{status}\n"
+                    )?;
+                    Ok(())
+                });
+                check_connection(socket, local, c"lo")?;
+                reply.join().unwrap()
+            })?;
+        }
+        laptop.write_all(b"query")?;
+        let mut bytes = [0; 5];
+        pc.read_exact(&mut bytes)?;
+        assert_eq!(&bytes, b"query");
+        pc.write_all(b"reply")?;
+        laptop.read_exact(&mut bytes)?;
+        assert_eq!(&bytes, b"reply");
+        Ok(())
+    }
 
     #[test]
     fn a_tailnet_address_is_never_an_identity() {

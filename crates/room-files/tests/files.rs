@@ -75,7 +75,7 @@ fn files_behave() {
 
             // Copies inside of the disk
             let copy = both(&path.with_extension("copy"));
-            let n = rustix::fs::copy_file_range(&File::open(&path).unwrap(), None, &copy, None, 99);
+            let n = rustix::fs::copy_file_range(File::open(&path).unwrap(), None, &copy, None, 99);
             assert_eq!(n, Ok(18));
             assert_eq!(
                 fs::read(path.with_extension("copy")).unwrap(),

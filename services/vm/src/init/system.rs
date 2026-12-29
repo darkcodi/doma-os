@@ -57,7 +57,7 @@ pub fn new_root(inside: &Inside) -> io::Result<()> {
     }
     let shared = new("/shared");
     let tag = std::ffi::CString::new(SHARED)?;
-    mount(tag.as_c_str(), shared.as_str(), c"virtiofs", MountFlags::RDONLY, c"")?;
+    mount(tag.as_c_str(), shared.as_str(), c"virtiofs", MountFlags::RDONLY, c"dax=always")?;
     let read_only = MountFlags::RDONLY | MountFlags::BIND | MountFlags::NOSUID | MountFlags::NODEV;
     for (from, to) in [("nix/store", "/nix/store"), ("app", "/app")] {
         let from = Path::new(&shared).join(from);

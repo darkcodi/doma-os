@@ -78,7 +78,7 @@ fn send(
     stop: &Cancellation,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
     let server = match route {
-        Route::Task(path) => return exchange(state, call, cwd, record, Guest::connect(path)?),
+        Route::Task(path) => return exchange(state, call, cwd, record, || Guest::connect(path)),
         Route::Direct(server) => server,
     };
     let wire = auth::connect(state, server).context(
@@ -94,15 +94,15 @@ fn send(
         stop.clone(),
         Side::Laptop,
     )?;
-    exchange(state, call, cwd, record, wire)
+    exchange(state, call, cwd, record, || Ok(wire))
 }
 
-fn exchange(
+fn exchange<L: Link>(
     state: &State,
     call: &mut Call,
     cwd: &Path,
     record: &mut Recorder,
-    mut wire: impl Link,
+    connection: impl FnOnce() -> Result<L>,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
     record.stage("Finding changes")?;
     let start = Instant::now();
@@ -135,6 +135,8 @@ fn exchange(
         interactive: stderr().is_terminal(),
         changes,
     };
+    // No task-channel slot or handshake timeout while scanning a large tree.
+    let mut wire = connection()?;
     wire.begin(&request)?;
     let mut ready = false;
     let mut uploaded = false;

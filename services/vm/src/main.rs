@@ -5,6 +5,7 @@
 mod cable;
 mod desk;
 mod open;
+mod own;
 mod run;
 mod tell;
 
@@ -44,9 +45,12 @@ struct Run {
     /// The folder that the machine has as /app
     #[arg(long)]
     app: Option<PathBuf>,
-    /// The folder with /usr and /lib64
-    #[arg(long)]
+    /// The folder with /usr and /lib64. Nothing is there without one
+    #[arg(long, default_value = "")]
     tree: PathBuf,
+    /// Shows no windows, so that it runs without a desktop
+    #[arg(long)]
+    no_desktop: bool,
     /// Prints what the kernel says, too
     #[arg(long)]
     kernel_talks: bool,
@@ -70,9 +74,10 @@ fn main() -> ExitCode {
     });
     let done = cable.and_then(|cable| match what {
         What::Open { file, .. } => open::open(&file, cable),
-        What::Run(Run { name, app, tree, kernel_talks, params, command, .. }) => {
+        What::Run(Run { name, app, tree, no_desktop, kernel_talks, params, command, .. }) => {
             let wish = run::Wish {
                 loud: true,
+                no_desktop,
                 ..Default::default()
             };
             let wish = run::Wish { name, app, tree, kernel_talks, params, command, cable, ..wish };

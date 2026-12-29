@@ -728,3 +728,41 @@ async fn it_stays_as_long_as_an_app_runs() {
     computer.spawn(&["--linger", "0"]);
     computer.has_ended().await;
 }
+
+#[tokio::test]
+async fn the_portal_can_allow_recording_for_good_and_nothing_else() {
+    let computer = Computer::started().await;
+    computer.knows("obs").await;
+    let portal = computer.program("doma-portal").await;
+    let level = |kind, level| Change::Level { kind, level };
+    let always = level(Kind::Screen, Level::Yes);
+    for changes in [
+        vec![],
+        vec![level(Kind::Screen, Level::Ask)],
+        vec![level(Kind::Camera, Level::Yes)],
+        vec![always.clone(), always.clone()],
+        vec![always.clone(), Change::Everything { on: true }],
+    ] {
+        let answer = portal.call("Change", &["obs", &text(&changes)]).await;
+        assert_eq!(answer.unwrap_err(), DENIED, "{changes:?}");
+    }
+    let always = text(&[always]);
+    // Nobody else gets in through this.
+    for name in ["doma-room", "backup-tool", "doma"] {
+        let other = computer.program(name).await;
+        let answer = other.call("Change", &["obs", &always]).await;
+        assert_eq!(answer.unwrap_err(), DENIED, "{name}");
+    }
+    portal.call("Change", &["obs", &always]).await.unwrap();
+    assert_eq!(computer.app("obs").await.level(Kind::Screen), Level::Yes);
+    portal
+        .call("Used", &["obs", &text(&[Request::Screen])])
+        .await
+        .unwrap();
+    // A no of the owner stands.
+    let no = [level(Kind::Screen, Level::No)];
+    computer.change("obs", &no).await.unwrap();
+    let answer = portal.call("Change", &["obs", &always]).await;
+    assert_eq!(answer.unwrap_err(), DENIED);
+    assert_eq!(computer.app("obs").await.level(Kind::Screen), Level::No);
+}

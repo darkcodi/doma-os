@@ -1,4 +1,4 @@
-//! Sound and the microphone. Owned by the worker `desktop`.
+//! Sound, the microphone and the camera. Owned by the worker `desktop`.
 //!
 //! Apps find a PulseAudio server, as almost all of them know that, and ALSA leads there, too. PipeWire itself isn't in the room. The
 //! server is `pipewire-pulse`, one for each room, which runs outside of it and starts when the app wants sound for the first time.
@@ -7,6 +7,7 @@
 //! While the owner hasn't allowed the microphone, the app hears silence. With **Ask**, the first recording is the question. The app
 //! records silence meanwhile, and its microphone after a yes, without starting again.
 
+mod camera;
 pub mod guard;
 
 use crate::{Extras, Room};
@@ -34,12 +35,16 @@ const PAUSE: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 pub struct Sound {
     task: JoinHandle<()>,
+    camera: Option<JoinHandle<()>>,
 }
 
 impl Drop for Sound {
     fn drop(&mut self) {
         // With it goes the server.
         self.task.abort();
+        if let Some(camera) = &self.camera {
+            camera.abort();
+        }
     }
 }
 
@@ -73,7 +78,9 @@ pub async fn open(room: &Arc<Room>, extras: &mut Extras) -> Result<Sound> {
         pipewire: Some(room.runtime.join("pipewire-0")),
         server: crate::tool("pipewire-pulse"),
     };
-    let sound = serve(needs)?;
+    let mut sound = serve(needs)?;
+    let (bus, app) = (room.bus.clone(), room.app.clone());
+    sound.camera = Some(camera::follow(bus, app, room.now.clone()));
     let inside = room.in_runtime("pulse/native");
     extras.set("PULSE_SERVER", format!("unix:{}", inside.display()));
     if let Ok(alsa) = Path::new(ALSA).canonicalize() {
@@ -112,7 +119,7 @@ pub fn serve(needs: Needs) -> Result<Sound> {
             while listener.accept().is_ok() {}
         }
     });
-    Ok(Sound { task })
+    Ok(Sound { task, camera: None })
 }
 
 fn is_allowed(now: &watch::Receiver<(App, Everywhere)>) -> bool {
@@ -122,7 +129,7 @@ fn is_allowed(now: &watch::Receiver<(App, Everywhere)>) -> bool {
 
 /// One server, until it or PipeWire ends.
 async fn run(needs: &Needs, listener: &UnixListener) -> Result<()> {
-    let (closes, _open) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
+    let (closes, _open) = std::io::pipe()?;
     let door = needs.folder.join("pipewire");
     let _ = std::fs::remove_file(&door);
     let for_server = UnixListener::bind(&door).context("There can't be a way to PipeWire.")?;
@@ -130,7 +137,7 @@ async fn run(needs: &Needs, listener: &UnixListener) -> Result<()> {
     let (guard, mut news) = Guard::open(
         needs.pipewire.clone(),
         for_server,
-        closes,
+        closes.into(),
         needs.app.clone(),
         needs.run.clone(),
     )

@@ -14,6 +14,7 @@ use doma_vm::{Guest, Inside, Machine, Network, Parcel, closure_of};
 
 use crate::cable::{self, Cable};
 use crate::desk::Door;
+use crate::own::Own;
 
 /// Why nothing runs. Each is a whole sentence for the owner.
 pub type Sentence = String;
@@ -32,6 +33,8 @@ pub struct Wish {
     pub env: BTreeMap<String, String>,
     /// With one, the machine has the internet.
     pub cable: Option<Cable>,
+    /// Nobody shows its windows. For tests.
+    pub no_desktop: bool,
     /// Prints what the app says.
     pub loud: bool,
     /// Prints what the kernel says, too.
@@ -74,8 +77,12 @@ pub fn run(wish: Wish) -> Result<Ended, Sentence> {
 fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     let guest = guest()?;
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()));
-    let folder = tempfile::Builder::new().prefix("doma-vm-").tempdir_in(runtime)?;
-    let door = Door::open(&folder.path().join("wayland"), &format!("vm.{}", wish.name))?;
+    let folder = Own::new_in(&runtime.join("doma/vm"))?;
+    let door = folder.path().join("wayland");
+    let door = match wish.no_desktop {
+        true => Door::closed(&door)?,
+        false => Door::open(&door, &format!("vm.{}", wish.name))?,
+    };
     let parcel = folder.path().join("parcel");
     fs::write(&parcel, pack(&guest, &wish, memory)?)?;
 
@@ -154,7 +161,7 @@ fn in_store(path: &Path) -> Option<PathBuf> {
 /// What the machine is made of.
 fn guest() -> io::Result<Guest> {
     let named = std::env::var_os("DOMA_VM_GUEST").map(PathBuf::from);
-    let package = named.unwrap_or_else(|| "/etc/doma/vm".into());
+    let package = named.unwrap_or_else(|| "/run/current-system/doma/vm".into());
     Guest::read(&package)
         .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", package.display())))
 }

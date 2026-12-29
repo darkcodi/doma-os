@@ -230,6 +230,19 @@ fn a_file_is_given_before_the_app_asks() {
 }
 
 #[test]
+fn return_adds_the_address_and_closes_nothing() {
+    let mut screen = open("doma:settings/app/gimp?internet");
+    screen.fill("settings.app.address", "https://www.gimp.org/news");
+    screen.press("Return");
+    assert_eq!(screen.lines("settings.app.list"), ["www.gimp.org"]);
+    assert_eq!(screen.value("settings.app.address"), "");
+    // Now it is OK again.
+    screen.press("Return");
+    assert!(screen.app.has_quit());
+    assert!(screen.answers.world().apps["gimp"].addresses[0].allow);
+}
+
+#[test]
 fn two_apps_have_two_windows() {
     let mut screen = open("doma:settings/app/gimp");
     screen.app.call(&["doma:settings/app/blender?folders"]);
@@ -258,9 +271,10 @@ fn without_the_service_there_is_one_sentence() {
 fn names_from_strangers_break_no_window() {
     use doma_permission_windows::fake::{address, app, folder, program};
     let long = "An app with a name\nthat never \u{202e}ends ".repeat(40);
+    let site = format!("{}org", "very-long.".repeat(20));
     let path = format!("~/{}", "folder\u{7}/".repeat(60));
     let hostile = doma_permissions::App {
-        addresses: vec![address(&"very-long.".repeat(20), true, Some(i64::MAX))],
+        addresses: vec![address(&site, true, Some(i64::MAX))],
         files: vec![folder(&path, May::ReadAndChange, None)],
         programs: vec![program(
             &"p".repeat(255),
@@ -285,6 +299,7 @@ fn names_from_strangers_break_no_window() {
     screen.pictures("strange-change");
     screen.press("Escape");
     screen.click("settings.permissions.remove");
+    assert_eq!(screen.app.active_window(), "permissions.restart");
     screen.pictures("strange-restart");
     screen.press("Escape");
     screen.app.call(&[&format!("doma:settings/app/{id}")]);
@@ -292,5 +307,7 @@ fn names_from_strangers_break_no_window() {
     for tab in 0..4 {
         screen.click(&format!("settings.app.{tab}"));
         screen.pictures(&format!("strange-app-{tab}"));
+        // The address is gone, and the other two have a line.
+        assert_eq!(screen.app.has("settings.app.list.0"), tab > 1);
     }
 }

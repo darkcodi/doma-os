@@ -3,6 +3,7 @@
 use crate::caller::{self, PORTAL, ROOM};
 use crate::service::{Service, Whose};
 use doma_bus::Error;
+use doma_permissions::{Change, Kind, Level};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
@@ -44,6 +45,30 @@ impl Interface {
         ))
     }
 
+    /// The owner changes what they like in Doma's own windows. The portal has one box that is an answer for good: **Always allow OBS
+    /// Studio to record the screen**. So it may say just that, and only as long as the owner hasn't said no.
+    async fn may_change(
+        &self,
+        header: &Header<'_>,
+        app: &str,
+        changes: &[Change],
+    ) -> Result<(), Error> {
+        let always_records = matches!(
+            changes,
+            [Change::Level {
+                kind: Kind::Screen,
+                level: Level::Yes
+            }]
+        );
+        if always_records
+            && self.program(&sender(header)?).await.as_deref() == Some(PORTAL)
+            && self.service.app(app)?.level(Kind::Screen) != Level::No
+        {
+            return Ok(());
+        }
+        self.only_windows(header).await
+    }
+
     async fn whose(&self, header: &Header<'_>, run: &str) -> Result<Whose, Error> {
         let sender = sender(header)?;
         let is_portal = async { self.program(&sender).await.as_deref() == Some(PORTAL) };
@@ -70,8 +95,8 @@ impl Interface {
         changes: String,
     ) -> Result<bool, Error> {
         let _busy = self.service.busy().await;
-        self.only_windows(&header).await?;
-        let changes: Vec<doma_permissions::Change> = read(&changes)?;
+        let changes: Vec<Change> = read(&changes)?;
+        self.may_change(&header, &app, &changes).await?;
         self.service.change(&app, &changes)
     }
 

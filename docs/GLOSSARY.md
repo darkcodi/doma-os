@@ -37,6 +37,10 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Build ID.** Identifies the programs built from one snapshot for one target.
 
+**Build Monitor.** The window that shows what each remote Rust build and test run did and how long it took. Its program is `doma-builds`.
+
+**Build server.** A Doma computer that runs Cargo for another computer. [This kind of build](DEVELOPMENT.md#building-rust-on-another-computer) compiles Rust projects, including Doma's own programs. Nix still builds the system.
+
 **Bundle.** A folder in a single file. A **replay bundle** holds a failed test run, and the image has the profile it installs in one.
 
 **Case.** A named test scenario: a fixture, steps and what has to be true at the end. Chosen with `--case`.
@@ -78,6 +82,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Link to your apps.** It says which app set counts.
 
 **Lock file.** `flake.lock`, which records the exact version of every input.
+
+**Mail.** Doma's app for reading and answering Gmail. Its program is `doma-mail`.
 
 **Maker.** The file in a system that makes the app sets for it.
 

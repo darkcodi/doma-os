@@ -114,6 +114,32 @@ The command is a client of a versioned local API and prints JSON. An optional MC
 
 How controls describe themselves is part of [building the toolkit](DECISIONS.md#what-the-toolkit-is-built-from). For third-party apps, [AT-SPI](https://gnome.pages.gitlab.gnome.org/gtk/atspi2/index.html) is [being evaluated](DECISIONS.md#to-evaluate).
 
+## Mail
+
+`tests/queue.sh cargo test -p doma-mail-core -p doma-mail` checks Gmail replies on private connections, a keyring of the test's own, local drafts after a restart, and the windows at each scale. The case `mail.start-menu` opens the first account dialog in a fresh home. None of these needs an account or sends mail to Google.
+
+## Remote Rust builds
+
+In the development shell, check the engine, launcher and windows on a computer with Bubblewrap and unprivileged user namespaces. The commands inside the parentheses build locally even if you've paired the computer. The connection tests use private homes, their own keys and loopback.
+
+```sh
+(
+    set -e
+    export DOMA_BUILD_LOCAL=1
+    tests/queue.sh cargo build -p doma-build-worker -p doma-build-server
+    export DOMA_BUILD_WORKER="${CARGO_TARGET_DIR:-$PWD/target}/debug/doma-build-worker"
+    tests/queue.sh cargo test -p doma-build-engine -p doma-build-worker --lib --test build
+    tests/queue.sh cargo test -p doma-builds -p doma-build-server
+    tests/queue.sh cargo test -p doma-build-server --test transport -- --ignored
+    tests/queue.sh cargo test -p doma-builds --test window -- --ignored
+    tests/queue.sh cargo test -p doma-dev --test remote -- --ignored
+)
+```
+
+The last three try a real build, concurrent worktrees, cancellation from the monitor and a sandboxed task. The Doma checkout case needs downloaded public dependencies. The task and individual test times need `cargo-nextest`.
+
+The cases `builds.settings` and `taskbar.folders` check the address field and the way in through Programs. The check `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` exercises the installed launcher and the PC's tools. A loopback run can't check a Tailscale connection between two real computers.
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.
