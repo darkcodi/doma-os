@@ -187,6 +187,49 @@ fn local(path: &std::path::Path, key: &oo7::Secret) -> Mail {
     .unwrap()
 }
 
+#[test]
+fn a_profile_uses_its_own_accounts_and_leaves_older_lists_alone() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("mail");
+    let store = Storage(folder.clone());
+    store.save_accounts(&["old@example.com".into()]).unwrap();
+    let open = |accounts| {
+        Mail::with_accounts(
+            Storage(folder.clone()),
+            Passwords {
+                file: Some((temp.path().join("keyring"), oo7::Secret::random().unwrap())),
+            },
+            Some(accounts),
+        )
+    };
+    let mut mail = open(vec![USER.into()]).unwrap();
+    assert_eq!(mail.accounts(), [USER]);
+    assert_eq!(mail.known("old@example.com"), Err(Error::Account));
+    assert!(open(Vec::new()).unwrap().accounts().is_empty());
+    assert!(open(vec!["invalid".into()]).is_err());
+    mail.remove(USER).unwrap();
+    assert_eq!(store.accounts().unwrap(), ["old@example.com"]);
+}
+
+#[test]
+fn only_a_single_from_address_can_qualify_for_rendering() {
+    let sender = |from: &str| {
+        let bytes = format!(
+            "From: {from}\r\nReply-To: other@example.org\r\nContent-Type: text/html\r\n\r\n<b>news</b>"
+        );
+        crate::message::parse(bytes.as_bytes(), Id::default(), true, 0)
+            .unwrap()
+            .render_sender()
+    };
+    assert_eq!(
+        sender("\"Boss@example.org\" <News+today@Example.org>").as_deref(),
+        Some("news+today@example.org")
+    );
+    assert_eq!(sender("news@example.org, other@example.org"), None);
+    assert_eq!(sender("news@example.org\r\nFrom: other@example.org"), None);
+    assert_eq!(sender("Unspecified"), None);
+}
+
 fn with_mail(
     server: impl FnOnce(&mut Peer) + Send,
     client: impl FnOnce(&mut Mail),

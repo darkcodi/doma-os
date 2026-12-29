@@ -41,7 +41,16 @@ fn identifier(s: &str) -> bool {
 
 fn sender(mail: &mail_parser::Message<'_>, id: Id, unread: bool, date: i64) -> Header {
     let name = mail.from().and_then(|v| v.first());
-    let from = line(name.and_then(|v| v.address()).unwrap_or_default());
+    // A display name, Reply-To, a second From field or an address repaired by
+    // stripping control characters must never qualify for automatic rendering.
+    let mut fields = mail.header_values(HeaderName::From);
+    let only = fields.next().and_then(|value| value.as_address());
+    let from = only
+        .filter(|list| list.iter().count() == 1 && fields.next().is_none())
+        .and_then(|list| list.first()?.address())
+        .filter(|s| s.chars().all(printable))
+        .map(line)
+        .unwrap_or_default();
     let sender = name
         .and_then(|v| v.name())
         .map(line)
@@ -147,6 +156,13 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
 }
 
 impl Message {
+    /// Match a single complete From address. Do not fold dots, remove plus
+    /// tags, match domains or follow the address used for replies.
+    pub fn render_sender(&self) -> Option<String> {
+        self.html.as_ref()?;
+        account(&self.header.from).ok()
+    }
+
     pub(crate) fn belongs(&self, bytes: &[u8]) -> bool {
         let Some(draft) = MessageParser::default().parse_headers(bytes) else {
             return false;
