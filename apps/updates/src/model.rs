@@ -19,6 +19,9 @@ const LOCK: &str = "lock";
 /// The Doma build that the profile names. Another release changes it together with the lock file.
 const BUILD: &str = "build";
 
+/// How the names of apps from Flathub begin. They are new without the rest of the system, and need no restart.
+const FLATHUB: &str = "flathub.";
+
 /// While the new versions are on their way.
 const GETTING: &str = "Getting the new versions";
 
@@ -854,14 +857,16 @@ impl Model {
             }
             Phase::Ready => {
                 let updates = updates.cloned().unwrap_or_default();
+                let is_system = !updates.list.iter().all(is_from_flathub);
                 [
                     Some(how_much(&updates)),
                     fixes(&updates),
-                    Some(the_end(&updates)),
-                    self.also(),
+                    is_system.then(|| the_end(&updates)),
+                    self.also().filter(|_| is_system),
                 ]
                 .into_iter()
                 .flatten()
+                .chain(updates.notes)
                 .collect()
             }
             Phase::Unfinished => one(
@@ -885,15 +890,25 @@ impl Model {
             },
             Phase::Done => {
                 let signs_in = self.work.pending("session").is_some();
-                one(match signs_in {
+                let mut lines = one(match signs_in {
                     true => {
                         "Nothing was closed. The last part of it comes the next time you sign in."
                     }
                     false => "Nothing was closed. Apps are new when you open them again.",
-                })
+                });
+                lines.extend(self.notes());
+                lines
             }
             Phase::Nothing if updates.is_some_and(|updates| updates.from_folder) => {
-                one("Doma matches the source in its folder.")
+                let mut lines = one("Doma matches the source in its folder.");
+                lines.extend(self.notes());
+                lines
+            }
+            // Nobody knows whether it is the newest version of every app.
+            Phase::Nothing if !self.notes().is_empty() => {
+                let mut lines = one("Nothing newer was found.");
+                lines.extend(self.notes());
+                lines
             }
             Phase::Nothing => {
                 let build = self
@@ -947,6 +962,12 @@ impl Model {
                 _ => Vec::new(),
             },
         }
+    }
+
+    /// What the service has to say besides, such as that Flathub didn't answer.
+    fn notes(&self) -> Vec<String> {
+        let updates = self.updates.as_ref();
+        updates.map_or_else(Vec::new, |updates| updates.notes.clone())
     }
 
     fn on_the_way(&self, going: Option<Going>) -> Vec<String> {
@@ -1074,6 +1095,10 @@ impl Model {
 /// How the service begins the sentence about versions that don't work together. The title says that already.
 const TOGETHER: &str = "The new versions don't work together yet. ";
 
+fn is_from_flathub(update: &Update) -> bool {
+    update.name.starts_with(FLATHUB)
+}
+
 /// How much there is to download, as exactly as anybody knows.
 fn how_much(updates: &Updates) -> String {
     if updates.from_folder && updates.list.iter().any(|update| update.name == "doma") {
@@ -1082,7 +1107,10 @@ fn how_much(updates: &Updates) -> String {
     let kept = updates.kept.map(size);
     match (updates.download, updates.at_least) {
         _ if updates.list.iter().any(|update| update.tested) => {
-            "Everything is downloaded already.".into()
+            match updates.list.iter().any(is_from_flathub) {
+                true => "Only the apps from Flathub are left to download.".into(),
+                false => "Everything is downloaded already.".into(),
+            }
         }
         (Some(all), _) => match kept {
             Some(kept) => format!(

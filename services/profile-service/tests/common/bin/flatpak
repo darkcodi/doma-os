@@ -3,6 +3,9 @@
 #
 #   calls           what was asked, without the options that are always there
 #   latest/ID       Flathub has this app, in this version
+#   date/COMMIT     the day that this version is from
+#   refuses/ID      nobody gets a newer version of this app
+#   list            what Flathub says instead of its list of apps
 #   offline, full   nothing can be downloaded, or there is no room for it
 #   hold            a pipe. An installation waits until the test writes to it
 here=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -10,12 +13,20 @@ dir=$FLATPAK_USER_DIR
 for last; do :; done
 echo "$*" | sed 's/ --user//; s/ -y//; s/--gpg-import=[^ ]*/KEY/' >>"$here/calls"
 fail() { echo "error: $1" >&2; exit 1; }
-[ ! -e "$here/offline" ] || case "$1" in
-install | update | remote-info) fail "Unable to load summary from remote flathub: [6] Could not resolve hostname" ;;
+[ ! -e "$here/offline" ] || case "$*" in
+*--no-pull*) ;;
+install* | update* | remote-*) fail "Unable to load summary from remote flathub: [6] Could not resolve hostname" ;;
 esac
+
+fetch() { # COMMIT
+    rest=${1#??}
+    mkdir -p "$dir/repo/objects/${1%"$rest"}"
+    : >"$dir/repo/objects/${1%"$rest"}/$rest.commit"
+}
 
 put() { # ID COMMIT
     place=$dir/app/$1/x86_64/stable
+    fetch "$2"
     mkdir -p "$place/$2/export/share/applications" "$place/$2/export/share/icons/hicolor/64x64/apps"
     ln -sfn "$2" "$place/active"
     ln -sfn x86_64/stable "$dir/app/$1/current"
@@ -24,12 +35,31 @@ put() { # ID COMMIT
         >"$place/$2/export/share/applications/$1.desktop"
 }
 
+tell() { # ID COMMIT
+    day=$(cat "$here/date/$2" 2>/dev/null || echo 2026-09-17)
+    printf '\n        ID: %s\n    Commit: %s\n   Subject: Update (1234)\n      Date: %s 15:13:58 +0000\n' "$1" "$2" "$day"
+}
+
 case "$1" in
 remote-add)
     mkdir -p "$dir/repo"
     echo '[remote "flathub"]' >"$dir/repo/config"
     ;;
-remote-info) cat "$here/latest/$last" 2>/dev/null || fail "No such ref '$last' in remote flathub" ;;
+remote-ls)
+    if [ -e "$here/list" ]; then
+        cat "$here/list"
+    else
+        for app in "$here/latest"/*; do printf '%s\t%.12s\n' "${app##*/}" "$(cat "$app")"; done
+    fi
+    ;;
+remote-info)
+    commit=$(cat "$here/latest/$last" 2>/dev/null) || fail "Error searching remote flathub: Can't find ref $last"
+    case "$*" in
+    *--show-commit*) echo "$commit" ;;
+    *) tell "$last" "$commit" ;;
+    esac
+    ;;
+info) tell "$last" "$(readlink "$dir/app/$last/current/active")" ;;
 install)
     [ ! -p "$here/hold" ] || read -r _ <"$here/hold"
     [ ! -e "$here/full" ] || fail "min-free-space-percent would be exceeded: No space left on device"
@@ -38,17 +68,23 @@ install)
     put "$last" "$(cat "$here/latest/$last")"
     ;;
 update)
+    args=$*
+    commit=${args#*--commit=}
+    commit=${commit%% *}
     case "$*" in
     *--appstream*)
         folder=$dir/appstream/flathub/$(uname -m)/active
         mkdir -p "$folder/icons/64x64"
         gzip -c "$here/appstream.xml" >"$folder/appstream.xml.gz"
         ;;
-    *)
-        args=$*
-        commit=${args#*--commit=}
-        put "$last" "${commit%% *}"
+    *--no-deploy*)
+        [ ! -p "$here/hold" ] || read -r _ <"$here/hold"
+        [ ! -e "$here/full" ] || fail "min-free-space-percent would be exceeded: No space left on device"
+        [ ! -e "$here/refuses/$last" ] || fail "Server returned status 404"
+        printf 'Updating… 50%%\r'
+        fetch "$commit"
         ;;
+    *) put "$last" "$commit" ;;
     esac
     ;;
 uninstall) [ "$last" = --unused ] || rm -r "$dir/app/$last" ;;

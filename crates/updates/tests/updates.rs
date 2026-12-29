@@ -709,7 +709,7 @@ fn the_page_of_a_release_says_what_is_new() {
     let mut found = owner.get(&world).unwrap();
     found.passed("sha256-1");
     let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
-    proposal.write(&owner.profile()).unwrap();
+    proposal.write(&owner.profile(), &[]).unwrap();
     found.save(&owner.places()).unwrap();
     let shown = found.shown("1.0.1", owner.lock().as_deref());
     assert_eq!((shown.list.len(), shown.news.as_ref()), (0, Some(&said)));
@@ -750,7 +750,7 @@ fn taking_an_update_is_an_ordinary_change() {
         matches!(&proposal.build, Some(Change::Set { key, value, .. }) if key == "build" && value == "1.0.1")
     );
     assert_eq!(
-        proposal.write(&owner.profile()).unwrap(),
+        proposal.write(&owner.profile(), &[]).unwrap(),
         ["flake.lock", "doma.toml"]
     );
     // One word of the text, and the comment stays.
@@ -976,7 +976,7 @@ fn lists_are_read_once_and_become_the_catalog() {
 
     found.passed("sha256-1");
     let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
-    proposal.write(&owner.profile()).unwrap();
+    proposal.write(&owner.profile(), &[]).unwrap();
     settle(&proposal.lock, &owner.places()).unwrap();
     assert_eq!(newest().revision(), NEW);
     assert_eq!(newest().title("kdePackages.kate"), "Kate");
@@ -1093,7 +1093,7 @@ fn a_release_of_a_fork_is_followed_by_its_next_release() {
     assert_eq!((update.from.as_str(), update.to.as_str()), ("1.0", "1.0.1"));
     found.passed("sha256-1");
     let proposal = found.proposal(build, owner.lock().as_deref()).unwrap();
-    proposal.write(&owner.profile()).unwrap();
+    proposal.write(&owner.profile(), &[]).unwrap();
     let written = fs::read_to_string(owner.profile().join("doma.toml")).unwrap();
     assert_eq!(written, toml.replace("#v1.0", "#v1.0.1"));
     let new = Lock::parse(&proposal.lock).unwrap().build().unwrap();
@@ -1491,7 +1491,7 @@ fn the_whole_system_is_built_and_started_before_anything_is_offered() {
     let proposal = found
         .proposal("1.0", workshop.owner.lock().as_deref())
         .unwrap();
-    proposal.write(&profile).unwrap();
+    proposal.write(&profile, &[]).unwrap();
     let source = doma_snapshot::Source::Folder {
         path: profile,
         entry: None,

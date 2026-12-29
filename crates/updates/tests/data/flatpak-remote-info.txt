@@ -1,0 +1,14 @@
+            ID: org.gnome.clocks
+           Ref: app/org.gnome.clocks/x86_64/stable
+          Arch: x86_64
+        Branch: stable
+    Collection: org.flathub.Stable
+ Download Size: 3.7 MB
+Installed Size: 7.7 MB
+       Runtime: org.gnome.Platform/x86_64/51
+           Sdk: org.gnome.Sdk/x86_64/51
+
+        Commit: 4facc20158d901c62d8e68b2cbf1b52c0577c2497c348eb1512c9d7cfee0a519
+        Parent: 3acf5d86824f9fca00a06546a62bdc2968a6d133603bfbfab12420df868b0809
+       Subject: Merge pull request #66 from flathub/update-master-f1f14c0 (4112a21b74f6)
+          Date: 2026-09-17 15:13:58 +0000
