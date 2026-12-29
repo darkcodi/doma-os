@@ -11,31 +11,38 @@
 #   DOMA_QUEUE_DIR      where the line is, for a line of its own
 set -u
 [ $# -gt 0 ] || { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-# Something that already has a place, such as cargo in stage.sh, doesn't wait for another one.
-[ -n "${DOMA_QUEUE_PLACE:-}" ] && exec "$@"
-
 # Remote Rust jobs are admitted by the other computer. Leave this computer's
 # queue, processor count and test thread count for things that actually run here.
 # Ask the installed launcher, so aliases and options mean the same in both places.
+remote_cargo() {
+  if command -v doma-build-server >/dev/null; then
+    doma-build-server active "$@" && return 0
+    [ "$?" = 1 ] || exit 101
+    return 1
+  fi
+  [ "${DOMA_BUILD_REMOTE:-}" = 1 ]
+}
 if [ "${DOMA_BUILD_LOCAL:-}" != 1 ]; then
   case $1 in
-    cargo|doma-cargo)
+    cargo|doma-cargo|cargo-nextest)
       if [ -n "${DOMA_BUILD_CHANNEL:-}" ]; then
-        exec "$@"
-      elif command -v doma-cargo >/dev/null && doma-build-server active -- "${@:2}" 2>/dev/null; then
+        exec cargo "${@:2}"
+      elif remote_cargo -- "${@:2}"; then
+        command -v doma-cargo >/dev/null || { echo "Remote builds need doma-cargo." >&2; exit 101; }
         DOMA_BUILD_REMOTE=1 exec doma-cargo "${@:2}"
       fi
       ;;
     *stage.sh)
       if [[ "$1" -ef "$(dirname "$0")/stage.sh" ]] && {
-        [ -n "${DOMA_BUILD_CHANNEL:-}" ] ||
-          { command -v doma-cargo >/dev/null && doma-build-server active 2>/dev/null; }
+        [ -n "${DOMA_BUILD_CHANNEL:-}" ] || remote_cargo
       }; then
         DOMA_BUILD_REMOTE=1 exec "$@"
       fi
       ;;
   esac
 fi
+# Something that already has a place doesn't wait for another one.
+[ -n "${DOMA_QUEUE_PLACE:-}" ] && exec "$@"
 
 processors=$(getconf _NPROCESSORS_ONLN)
 gigabytes=$(awk '/^MemTotal/ { print int($2 / 1000000) }' /proc/meminfo)
