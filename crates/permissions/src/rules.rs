@@ -242,7 +242,7 @@ fn best_file(lines: &[FileRule], path: &str) -> Option<(usize, usize)> {
     let fits = |(place, line): (usize, &FileRule)| {
         let folder = path::parts(&line.path)?;
         let fits = path.starts_with(&folder) && (!is_hidden || folder.len() > 1);
-        fits.then(|| (folder.len(), line.until_closed, line.may, place))
+        fits.then_some((folder.len(), line.until_closed, line.may, place))
     };
     let careful = |may: May| match may {
         May::No => 3,
