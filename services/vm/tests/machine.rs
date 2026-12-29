@@ -75,10 +75,9 @@ impl Real {
             let _ = machine.kill();
         }
         let ended = machine.wait().unwrap();
-        let left: Vec<_> = std::fs::read_dir(runtime.path().join("doma/vm"))
-            .unwrap()
-            .collect();
-        assert!(left.is_empty(), "{left:?}");
+        let left = std::fs::read_dir(runtime.path().join("doma/vm"));
+        let left = left.map(Iterator::count);
+        assert_eq!(left.ok(), Some(0), "{said:?}");
         (
             said.expect("the machine went on for a minute"),
             ended.success(),

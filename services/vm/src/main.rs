@@ -46,8 +46,8 @@ struct Run {
     #[arg(long)]
     app: Option<PathBuf>,
     /// The folder with /usr and /lib64. Nothing is there without one
-    #[arg(long, default_value = "")]
-    tree: PathBuf,
+    #[arg(long)]
+    tree: Option<PathBuf>,
     /// Shows no windows, so that it runs without a desktop
     #[arg(long)]
     no_desktop: bool,
@@ -99,7 +99,7 @@ fn main() -> ExitCode {
             let wish = run::Wish {
                 name,
                 app,
-                tree,
+                tree: tree.unwrap_or_default(),
                 kernel_talks,
                 params,
                 command,
