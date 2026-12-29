@@ -109,6 +109,7 @@ fn exchange<L: Link>(
     let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
     call.prepare(&source)?;
     record.record.project = source.project.clone();
+    record.record.project_key = source.workspace_key.clone();
     record.record.branch = source.branch.clone();
     record.record.commit = source.commit.clone();
     let previous = state.cache.join("sent");
@@ -126,6 +127,7 @@ fn exchange<L: Link>(
         branch: source.branch.clone(),
         commit: source.commit.clone(),
         key: source.key.clone(),
+        workspace_key: source.workspace_key.clone(),
         cwd: source.working.clone(),
         scan_ms,
         args: call.args.clone(),

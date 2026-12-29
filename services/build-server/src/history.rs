@@ -38,6 +38,8 @@ pub struct Transfer {
 pub struct Record {
     pub id: String,
     pub project: String,
+    /// Workspace identity on the computer that owns this report.
+    pub project_key: String,
     pub branch: String,
     pub commit: String,
     pub client: String,

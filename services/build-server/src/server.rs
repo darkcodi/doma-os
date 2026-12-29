@@ -76,6 +76,7 @@ impl Service {
             &self.state,
             Record {
                 project: request.project.clone(),
+                project_key: request.project_key(&peer)?,
                 branch: request.branch.clone(),
                 commit: request.commit.clone(),
                 client: request.client.clone(),
@@ -111,11 +112,24 @@ impl Service {
         }
     }
 
+    fn job(&self, peer: &str, request: Request, source: PathBuf, target: PathBuf) -> Result<Job> {
+        let _project_key = request.project_key(peer)?;
+        Ok(Job {
+            workspace: source,
+            target,
+            cwd: request.cwd,
+            args: request.args,
+            env: request.env,
+            toolchain: request.toolchain,
+            interactive: request.interactive,
+        })
+    }
+
     fn build(
         &self,
         wire: &mut Wire,
         peer: &str,
-        request: Request,
+        mut request: Request,
         record: &mut Recorder,
         stop: &Cancellation,
     ) -> Result<i32> {
@@ -125,7 +139,7 @@ impl Service {
         ensure!(!stop.cancelled(), "The build was cancelled.");
         record.stage("Receiving source files")?;
         let start = Instant::now();
-        let names = request.changes.apply(store.previous(), || {
+        let names = std::mem::take(&mut request.changes).apply(store.previous(), || {
             wire.send(&Message::Full)?;
             wire.receive()
         })?;
@@ -148,15 +162,7 @@ impl Service {
         store.prepare(&names)?;
         record.record.transfer.prepare_ms = start.elapsed().as_millis() as u64;
         wire.send(&Message::Ready(record.record.transfer.clone()))?;
-        let job = Job {
-            workspace: store.source.clone(),
-            target: store.target.clone(),
-            cwd: request.cwd,
-            args: request.args,
-            env: request.env,
-            toolchain: request.toolchain,
-            interactive: request.interactive,
-        };
+        let job = self.job(peer, request, store.source.clone(), store.target.clone())?;
         let mut outcome = self.engine.run(&job, stop, |event| {
             let message = match event {
                 Event::Stage(name) => {
