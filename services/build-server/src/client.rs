@@ -149,6 +149,7 @@ pub(crate) fn describe(
         commit: source.commit.clone(),
         key: source.key.clone(),
         workspace_key: source.workspace_key.clone(),
+        tools_key: source.tools_key.clone(),
         cwd: source.working.clone(),
         scan_ms,
         args: call.args.clone(),

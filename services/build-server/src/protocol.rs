@@ -21,6 +21,8 @@ pub(crate) struct Request {
     pub(crate) key: String,
     #[serde(default)]
     pub(crate) workspace_key: String,
+    #[serde(default)]
+    pub(crate) tools_key: String,
     pub(crate) cwd: PathBuf,
     pub(crate) scan_ms: u64,
     pub(crate) args: Vec<String>,
@@ -46,6 +48,17 @@ impl Request {
             return Ok(key.clone());
         }
         files::digest(format!("remote/{peer}/{key}").as_bytes())
+    }
+
+    /// A Git origin may select a compiler, never access to the network or devices.
+    pub(crate) fn tool_project_key(&self, peer: &str) -> Result<String> {
+        if self.tools_key.is_empty() {
+            return self.project_key(peer);
+        }
+        if peer == "local" {
+            return Ok(self.tools_key.clone());
+        }
+        files::digest(format!("remote/{peer}/{}", self.tools_key).as_bytes())
     }
 
     // Both the task coordinator and the PC record the request in their own
@@ -74,6 +87,12 @@ impl Request {
                 || (self.workspace_key.len() == 64
                     && self.workspace_key.bytes().all(|c| c.is_ascii_hexdigit())),
             "Invalid workspace"
+        );
+        ensure!(
+            self.tools_key.is_empty()
+                || (self.tools_key.len() == 64
+                    && self.tools_key.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Invalid build tools project"
         );
         Ok(())
     }

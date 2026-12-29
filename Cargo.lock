@@ -1316,6 +1316,7 @@ dependencies = [
  "doma-build-engine",
  "doma-build-server",
  "doma-bus",
+ "doma-profile",
  "doma-toolkit",
  "jiff",
  "notify",
