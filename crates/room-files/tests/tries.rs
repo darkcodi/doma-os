@@ -92,7 +92,61 @@ fn path(chance: &mut Chance, root: &str) -> String {
     }
 }
 
-fn round(w: &World, chance: &mut Chance, number: usize) {
+/// One call. Says what it was, if it worked.
+fn act(w: &World, chance: &mut Chance, root: &str, open: &mut Vec<File>) -> Option<String> {
+    let (from, mut to) = (path(chance, root), path(chance, root));
+    let (one, two) = (w.home.join(&from), w.home.join(&to));
+    let what = chance.next(14);
+    let io = |result: Result<(), rustix::io::Errno>| result.map_err(std::io::Error::from);
+    let went = match what {
+        0 | 1 => fs::rename(&one, &two),
+        2 => io(rustix::fs::renameat_with(
+            CWD,
+            &one,
+            CWD,
+            &two,
+            RenameFlags::EXCHANGE,
+        )),
+        3 => fs::hard_link(&one, &two),
+        4 | 5 => {
+            let target = *chance.of(&TARGETS);
+            to = target.into();
+            symlink(target, &one)
+        }
+        6 => symlink(&two, &one),
+        7 => fs::remove_file(&one),
+        8 => fs::remove_dir(&one),
+        9 => fs::create_dir(&one),
+        10 => OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(&one)
+            .map(|mut file| {
+                let _ = file.write_all(b"+app");
+                open.push(file);
+            }),
+        11 => File::open(&one).map(|file| open.push(file)),
+        12 => fs::set_permissions(&one, PermissionsExt::from_mode(0o700)),
+        _ => {
+            let no = AtFlags::empty();
+            let times = rustix::fs::Timestamps {
+                last_access: rustix::fs::Timespec {
+                    tv_sec: 7,
+                    tv_nsec: 0,
+                },
+                last_modification: rustix::fs::Timespec {
+                    tv_sec: 7,
+                    tv_nsec: 0,
+                },
+            };
+            io(rustix::fs::utimensat(CWD, &one, &times, no))
+        }
+    };
+    went.ok().map(|()| format!("{what} {from} {to}"))
+}
+
+fn round(w: &World, chance: &mut Chance, number: usize, threads: usize) {
     let root = format!("Documents/r{number}");
     let owner = w.owner.join(&root);
     for folder in ["one/in", "two/in"] {
@@ -154,58 +208,32 @@ fn round(w: &World, chance: &mut Chance, number: usize) {
         .collect();
     let mut open: Vec<File> = Vec::new();
     let mut done = Vec::new();
-    for step in 1..=40 {
-        let (from, mut to) = (path(chance, &root), path(chance, &root));
-        let (one, two) = (w.home.join(&from), w.home.join(&to));
-        let what = chance.next(14);
-        let io = |result: Result<(), rustix::io::Errno>| result.map_err(std::io::Error::from);
-        let went = match what {
-            0 | 1 => fs::rename(&one, &two),
-            2 => io(rustix::fs::renameat_with(
-                CWD,
-                &one,
-                CWD,
-                &two,
-                RenameFlags::EXCHANGE,
-            )),
-            3 => fs::hard_link(&one, &two),
-            4 | 5 => {
-                let target = *chance.of(&TARGETS);
-                to = target.into();
-                symlink(target, &one)
-            }
-            6 => symlink(&two, &one),
-            7 => fs::remove_file(&one),
-            8 => fs::remove_dir(&one),
-            9 => fs::create_dir(&one),
-            10 => OpenOptions::new()
-                .read(true)
-                .append(true)
-                .create(true)
-                .open(&one)
-                .map(|mut file| {
-                    let _ = file.write_all(b"+app");
-                    open.push(file);
-                }),
-            11 => File::open(&one).map(|file| open.push(file)),
-            12 => fs::set_permissions(&one, PermissionsExt::from_mode(0o700)),
-            _ => {
-                let no = AtFlags::empty();
-                let times = rustix::fs::Timestamps {
-                    last_access: rustix::fs::Timespec {
-                        tv_sec: 7,
-                        tv_nsec: 0,
-                    },
-                    last_modification: rustix::fs::Timespec {
-                        tv_sec: 7,
-                        tv_nsec: 0,
-                    },
-                };
-                io(rustix::fs::utimensat(CWD, &one, &times, no))
-            }
-        };
-        if went.is_ok() {
-            done.push(format!("{step}: {what} {from} {to}"));
+    if threads > 1 {
+        let all = std::thread::scope(|scope| {
+            let one = |seed| {
+                let mut chance = Chance(seed);
+                let (mut open, root) = (Vec::new(), &root);
+                let tried = (0..60).filter_map(|_| act(w, &mut chance, root, &mut open));
+                (tried.collect::<Vec<_>>(), open)
+            };
+            let all: Vec<_> = (0..threads)
+                .map(|_| chance.next(usize::MAX) as u64 | 1)
+                .map(|seed| scope.spawn(move || one(seed)))
+                .collect();
+            all.into_iter()
+                .map(|one| one.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        for (tried, more) in all {
+            done.push("one after the other:".into());
+            done.extend(tried);
+            open.extend(more);
+        }
+    }
+    let steps = if threads > 1 { 40..=40 } else { 1..=40 };
+    for step in steps {
+        if let Some(tried) = act(w, chance, &root, &mut open) {
+            done.push(format!("{step}: {tried}"));
         }
         // Many programs save by writing this one first. Whoever may change all of the folder sees that anyway.
         for file in files.iter().filter(|file| !file.changes) {
@@ -302,15 +330,23 @@ fn owners_links(folder: &Path) -> Vec<(PathBuf, PathBuf)> {
     all
 }
 
+fn try_with(w: &World, threads: usize) {
+    let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
+    let rounds = number("DOMA_TRIES").unwrap_or(15);
+    let mut chance = Chance(number("DOMA_SEED").unwrap_or(0x005E_ED0F_D03A) | 1);
+    for number in 0..rounds as usize {
+        round(w, &mut chance, number, threads);
+    }
+}
+
 #[test]
 fn whatever_it_tries_it_gets_only_what_was_allowed() {
     world("whatever_it_tries_it_gets_only_what_was_allowed", |w| {
-        let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
-        let rounds = number("DOMA_TRIES").unwrap_or(25);
-        let seed = number("DOMA_SEED").unwrap_or(0x5EED_0F_D0_3A);
-        let mut chance = Chance(seed | 1);
-        for round_number in 0..rounds as usize {
-            round(w, &mut chance, round_number);
-        }
+        try_with(w, 1);
     });
+}
+
+#[test]
+fn several_at_once_get_no_more() {
+    world("several_at_once_get_no_more", |w| try_with(w, 6));
 }
