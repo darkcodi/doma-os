@@ -41,6 +41,8 @@ pub(crate) enum Wanted {
         window: String,
         id: String,
         forms: &'static [&'static str],
+        target: String,
+        limit: u64,
     },
     ScrollBy {
         window: String,
@@ -171,7 +173,19 @@ impl<A: App> Runner<A> {
                 Wish::Sound(event) => Wanted::Sound(event),
                 Wish::PasteFiles { window } => Wanted::PasteFiles { window },
                 Wish::Paste { window, id } => Wanted::Paste { window, id },
-                Wish::PasteAs { window, id, forms } => Wanted::PasteAs { window, id, forms },
+                Wish::PasteAs {
+                    window,
+                    id,
+                    forms,
+                    target,
+                    limit,
+                } => Wanted::PasteAs {
+                    window,
+                    id,
+                    forms,
+                    target,
+                    limit,
+                },
                 Wish::ScrollBy { window, id, by } => Wanted::ScrollBy { window, id, by },
                 Wish::Handle { window, make } => {
                     let token = self.next;

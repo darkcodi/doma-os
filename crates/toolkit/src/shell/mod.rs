@@ -512,7 +512,7 @@ impl Shell {
             Request::PasteMarked => self.paste_marked(),
             Request::PasteFiles => self.paste_files(),
             Request::Paste => self.paste(),
-            Request::PasteAs(forms) => self.paste_as(forms),
+            Request::PasteAs(forms, to, limit) => self.paste_as(forms, to, limit),
             Request::Handle(id, asked) => self.ask_handle(id, asked),
             Request::Token(asked) => self.ask_token(asked),
             Request::AllKeys(id, all) => self.all_keys(id, all),

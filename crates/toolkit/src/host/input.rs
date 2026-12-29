@@ -878,22 +878,23 @@ impl Host {
     #[cfg_attr(not(feature = "shell"), allow(dead_code))]
     pub fn nothing_pasted(&mut self) {
         self.pasting.clear();
-        self.pasting_as.clear();
     }
 
-    /// The clipboard is here in one of the forms that somebody asked for, or in none of them.
-    pub fn pasted_as(&mut self, found: Option<(&str, Vec<u8>)>) {
-        let waiting = std::mem::take(&mut self.pasting_as);
-        let Some((form, data)) = found else { return };
-        let data: std::sync::Arc<[u8]> = data.into();
-        for (id, key) in waiting {
-            if let Some(win) = self.at(id)
-                && let Some(element) = self.wins[win].element(key)
-            {
-                let own = self.wins[win].elements[element].view.id.clone();
-                let (form, data) = (form.to_string(), data.clone());
-                self.tell(win, &own, "", What::PasteAs { form, data });
-            }
+    /// The clipboard is here in one of the forms that somebody asked for.
+    pub fn pasted_as(&mut self, to: super::PasteTo, form: &str, data: Vec<u8>) {
+        if let Some(win) = self.at(to.window)
+            && let Some(element) = self.wins[win].element(to.key)
+        {
+            let own = self.wins[win].elements[element].view.id.clone();
+            self.tell(
+                win,
+                &own,
+                &to.target,
+                What::PasteAs {
+                    form: form.into(),
+                    data: data.into(),
+                },
+            );
         }
     }
 

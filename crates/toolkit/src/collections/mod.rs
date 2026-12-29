@@ -13,7 +13,6 @@ mod thumbnails;
 mod tree;
 mod typed;
 
-#[cfg(feature = "shell")]
 pub(crate) use carried::TEXT;
 pub use carried::{Carried, FILES, file_address};
 pub(crate) use carried::{TAKES, taken};

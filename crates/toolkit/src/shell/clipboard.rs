@@ -27,7 +27,7 @@ use crate::{
 enum Pasted {
     Text(String),
     Files(&'static str, Vec<u8>),
-    Other(&'static str, Vec<u8>),
+    Other(crate::host::PasteTo, &'static str, Vec<u8>),
     Nothing,
     Marked(Option<String>),
 }
@@ -69,7 +69,7 @@ impl Clipboard {
             .insert_source(arriving, |event, (), shell: &mut Shell| match event {
                 Event::Msg(Pasted::Text(text)) => shell.host.pasted(&text),
                 Event::Msg(Pasted::Files(kind, data)) => shell.host.pasted_files(kind, &data),
-                Event::Msg(Pasted::Other(form, data)) => shell.host.pasted_as(Some((form, data))),
+                Event::Msg(Pasted::Other(to, form, data)) => shell.host.pasted_as(to, form, data),
                 Event::Msg(Pasted::Nothing) => shell.host.nothing_pasted(),
                 Event::Msg(Pasted::Marked(text)) => shell.host.pasted_marked(text.as_deref()),
                 Event::Closed => {}
@@ -159,9 +159,14 @@ impl Shell {
         self.ask_for(&TAKES, read);
     }
 
-    pub(super) fn paste_as(&mut self, forms: &'static [&'static str]) {
-        let read = |pipe, form| match read_up_to(pipe, MOST_OTHERS) {
-            Some(data) => Pasted::Other(form, data),
+    pub(super) fn paste_as(
+        &mut self,
+        forms: &'static [&'static str],
+        to: crate::host::PasteTo,
+        limit: u64,
+    ) {
+        let read = move |pipe, form| match read_up_to(pipe, limit.min(MOST_OTHERS)) {
+            Some(data) => Pasted::Other(to, form, data),
             None => Pasted::Nothing,
         };
         self.ask_for(forms, read);
@@ -211,6 +216,7 @@ impl Shell {
         self.host.clipboard(Holds {
             files: has(&[FILES]),
             picture: has(PICTURES),
+            png_only: has(&["image/png"]) && !has(&TEXT) && !has(&TAKES),
             own: self.clipboard.own.is_some(),
         });
     }

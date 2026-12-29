@@ -38,6 +38,8 @@ const SOON: Duration = Duration::from_millis(250);
 
 pub enum Msg {
     Call(u64, Call),
+    /// A picture pasted into this tab, which may no longer be in front.
+    Picture(u64, Option<String>),
     /// The rest after the last news of a tab is over.
     Listen(u64),
     /// Time to look what runs in a tab.
@@ -63,6 +65,8 @@ pub enum Asking {
 }
 
 pub struct Terminal {
+    pub(crate) png_only: bool,
+    pub(crate) runtime: Option<PathBuf>,
     pub(crate) tabs: Vec<Rc<Session>>,
     pub(crate) front: usize,
     next: u64,
@@ -112,6 +116,8 @@ impl Terminal {
         let settings = file.as_deref().map(Settings::read).unwrap_or_default();
         let palette = Rc::new(Palette::new(settings.ground, Look::built_in()));
         let mut own = Terminal {
+            png_only: false,
+            runtime: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
             tabs: Vec::new(),
             front: 0,
             next: 1,

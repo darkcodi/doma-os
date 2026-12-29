@@ -433,6 +433,17 @@ impl Terminal {
                     cx.copy(text);
                 }
             }
+            "terminal.paste" if self.png_only => {
+                if let Some(tab) = self.tab() {
+                    cx.paste_as_for(
+                        MAIN,
+                        SCREEN,
+                        &["image/png"],
+                        tab.number.to_string(),
+                        crate::picture::MOST,
+                    );
+                }
+            }
             "terminal.paste" => cx.paste(MAIN, SCREEN),
             "terminal.select-all" => {
                 if let Some(tab) = self.tab() {
@@ -577,6 +588,10 @@ impl App for Terminal {
         items
     }
 
+    fn clipboard(&mut self, holds: Holds, _: &mut Cx<Msg>) {
+        self.png_only = holds.png_only;
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match (event.id.as_str(), event.what) {
             ("", What::Close) => match event.window.as_str() {
@@ -592,6 +607,16 @@ impl App for Terminal {
                 }
             }
             (SCREEN, What::Paste(text)) => self.paste(text, cx),
+            (SCREEN, What::PasteAs { data, .. }) => {
+                if let Ok(number) = event.target.parse()
+                    && self.place(number).is_some()
+                    && let Some(folder) = self.runtime.clone()
+                {
+                    cx.work(move || {
+                        Msg::Picture(number, crate::picture::save(&folder, &data).ok())
+                    });
+                }
+            }
             (TABS, What::Change(Value::Choice(at))) => self.go(at, cx),
             (TABS, What::Part(at)) => self.close(at, cx),
             (TABS, What::Move { from, to }) if from.max(to) < self.tabs.len() => {
@@ -624,6 +649,16 @@ impl App for Terminal {
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
+            Msg::Picture(number, path) => {
+                if let Some(text) = path
+                    && let Some(at) = self.place(number)
+                {
+                    self.tabs[at].paste(&text);
+                    if at == self.front {
+                        self.typed(cx);
+                    }
+                }
+            }
             Msg::Call(number, call) => self.called(number, call, cx),
             Msg::Listen(number) => {
                 let tab = self.place(number).map(|at| &self.tabs[at]);

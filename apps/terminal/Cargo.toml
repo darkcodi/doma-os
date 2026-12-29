@@ -23,10 +23,10 @@ memchr = "2"
 rustix = { workspace = true, features = ["event", "fs", "process", "pty", "stdio", "system", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tracing.workspace = true
 unicode-width = "0.2"
 zbus.workspace = true
 
 [dev-dependencies]
 alacritty_terminal = { git = "https://github.com/alacritty/alacritty", rev = "407c3980a89f5e938d0bc3facfa2222fe0af2a79", features = ["serde"] }
-tempfile.workspace = true

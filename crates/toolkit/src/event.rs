@@ -11,7 +11,8 @@ pub struct Event {
     pub window: String,
     /// The control, such as `explorer.keep-after-restart`. Empty if it happened to the window itself.
     pub id: String,
-    /// For a menu item: the control whose menu it was in. Empty for the menu bar.
+    /// For a menu item: the control whose menu it was in. For a paste: the destination given to
+    /// [`Cx::paste_as_for`](crate::Cx::paste_as_for). Otherwise empty.
     pub target: String,
     /// Keys that were held.
     pub mods: Mods,

@@ -43,6 +43,14 @@ use crate::{
 
 pub(crate) type WinId = u64;
 
+/// Travels with the data so two replies can arrive in either order.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PasteTo {
+    window: WinId,
+    key: u64,
+    target: String,
+}
+
 /// What the host wants from whoever shows its windows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Request {
@@ -72,7 +80,7 @@ pub(crate) enum Request {
     /// Answer with [`Host::pasted`].
     Paste,
     /// Answer with [`Host::pasted_as`].
-    PasteAs(&'static [&'static str]),
+    PasteAs(&'static [&'static str], PasteTo, u64),
     /// Answer with [`Host::token`]: the name by which other programs know this window.
     Handle(WinId, u64),
     TextArea(WinId, Option<TextArea>),
@@ -344,8 +352,6 @@ pub(crate) struct Host {
     pasting: Vec<(WinId, u64, bool)>,
     /// The windows that asked for files.
     pasting_files: Vec<WinId>,
-    /// Who asked for another form.
-    pasting_as: Vec<(WinId, u64)>,
     /// Who waits for what is selected somewhere.
     pasting_marked: Option<(WinId, u64)>,
     holds: Holds,
@@ -415,7 +421,6 @@ impl Host {
             mods: Mods::NONE,
             pasting: Vec::new(),
             pasting_files: Vec::new(),
-            pasting_as: Vec::new(),
             pasting_marked: None,
             holds: Holds::default(),
             displays,
@@ -615,11 +620,20 @@ impl Host {
                         self.requests.push(Request::Paste);
                     }
                 }
-                Wanted::PasteAs { window, id, forms } => {
+                Wanted::PasteAs {
+                    window,
+                    id,
+                    forms,
+                    target,
+                    limit,
+                } => {
                     if let Some((win, element)) = self.find(&window, &id) {
-                        let entry = (self.wins[win].id, self.wins[win].elements[element].key);
-                        self.pasting_as.push(entry);
-                        self.requests.push(Request::PasteAs(forms));
+                        let to = PasteTo {
+                            window: self.wins[win].id,
+                            key: self.wins[win].elements[element].key,
+                            target,
+                        };
+                        self.requests.push(Request::PasteAs(forms, to, limit));
                     }
                 }
                 Wanted::ScrollBy { window, id, by } => {
@@ -954,7 +968,6 @@ impl Host {
         self.describing = false;
         self.pasting.clear();
         self.pasting_files.clear();
-        self.pasting_as.clear();
         self.pasting_marked = None;
         // What the last one was asked for is of no use to this one.
         self.requests.clear();

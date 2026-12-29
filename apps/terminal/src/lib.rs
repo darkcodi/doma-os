@@ -12,6 +12,7 @@
 //! | `links`, `find` | Addresses and files under the pointer, and searching |
 //! | `session` | One tab: all of the above, and where the person is in it |
 //! | `pane` | The control: typing, pointing, selecting, scrolling |
+//! | `picture` | A private copy of a pasted PNG in the runtime folder |
 //! | `app`, `view` | The window |
 //!
 //! Every window is a program of its own. Whatever goes wrong in one leaves the others alone.
@@ -26,6 +27,7 @@ mod links;
 mod mouse;
 mod open;
 mod pane;
+mod picture;
 mod reader;
 #[cfg(test)]
 mod recordings;

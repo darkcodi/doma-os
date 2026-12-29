@@ -381,10 +381,14 @@ impl<A: App> Harness<A> {
                 let data = self.files.as_ref().and_then(|carried| carried.data(kind));
                 self.host.pasted_files(kind, &data.unwrap_or_default());
             }
-            Request::PasteAs(forms) => {
+            Request::PasteAs(forms, to, limit) => {
                 let copied = self.copied.as_ref();
-                let data = |form: &&'static str| Some((*form, copied?.data(form)?.to_vec()));
-                self.host.pasted_as(forms.iter().find_map(data));
+                let data = |form: &&'static str| Some((*form, copied?.data(form)?));
+                if let Some((form, bytes)) = forms.iter().find_map(data)
+                    && bytes.len() as u64 <= limit
+                {
+                    self.host.pasted_as(to, form, bytes.to_vec());
+                }
             }
             Request::Handle(_, asked) => self.host.token(asked, "a-window".into()),
             Request::Paste => {
@@ -1091,6 +1095,9 @@ impl<A: App> Harness<A> {
         self.host.clipboard(Holds {
             files: has(&crate::collections::FILES),
             picture: crate::app::PICTURES.iter().any(has),
+            png_only: has(&"image/png")
+                && !crate::collections::TEXT.iter().any(has)
+                && !crate::collections::TAKES.iter().any(has),
             own,
         });
     }

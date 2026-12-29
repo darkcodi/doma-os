@@ -34,6 +34,8 @@ pub struct Holds {
     pub files: bool,
     /// A picture is among it, as [`Cx::paste_as`] gets it from [`PICTURES`].
     pub picture: bool,
+    /// A PNG without accompanying text or file names.
+    pub png_only: bool,
     /// This app copied it.
     pub own: bool,
 }
@@ -965,6 +967,8 @@ pub(crate) enum Wish<M> {
         window: String,
         id: String,
         forms: &'static [&'static str],
+        target: String,
+        limit: u64,
     },
     ScrollBy {
         window: String,
@@ -1128,10 +1132,25 @@ impl<M: Send + 'static> Cx<'_, M> {
         id: impl Into<String>,
         forms: &'static [&'static str],
     ) {
+        self.paste_as_for(window, id, forms, "", u64::MAX);
+    }
+
+    /// Like [`Self::paste_as`], with a byte limit and an [`Event::target`](crate::Event::target)
+    /// identifying the original destination, even if another tab is now in front.
+    pub fn paste_as_for(
+        &mut self,
+        window: impl Into<String>,
+        id: impl Into<String>,
+        forms: &'static [&'static str],
+        target: impl Into<String>,
+        limit: u64,
+    ) {
         self.wishes.push(Wish::PasteAs {
             window: window.into(),
             id: id.into(),
             forms,
+            target: target.into(),
+            limit,
         });
     }
 
