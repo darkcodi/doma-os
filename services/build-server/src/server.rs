@@ -156,6 +156,13 @@ impl Service {
     ) -> Result<Job> {
         let project_key = request.project_key(peer)?;
         let mut job = Job {
+            permissions: self
+                .state
+                .settings()?
+                .projects
+                .get(&project_key)
+                .copied()
+                .unwrap_or_default(),
             tools: Default::default(),
             workspace: source,
             target,

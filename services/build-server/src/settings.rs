@@ -3,6 +3,7 @@
 
 use crate::state::{State, atomic, private, remove};
 use anyhow::{Context, Result, ensure};
+pub use doma_build_engine::Permissions;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -39,14 +40,6 @@ impl Default for Limits {
             cache_gib: 16,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Permissions {
-    pub network: bool,
-    pub kvm: bool,
-    pub fuse: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
