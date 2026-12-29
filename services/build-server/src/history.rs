@@ -57,7 +57,6 @@ pub struct Record {
     pub owner_start: Option<u64>,
 }
 
-const KEEP: usize = 300;
 const MAX_LOG: u64 = 16 * 1024 * 1024;
 const LOG_END: &[u8] = b"\nThis log reached 16 MB.\n";
 
@@ -165,8 +164,12 @@ impl State {
         Ok(())
     }
 
-    fn trim_history(&self) -> Result<()> {
+    pub(crate) fn trim_history(&self) -> Result<()> {
+        let keep = self.settings()?.limits.history;
         let history = self.history_dir();
+        if !history.try_exists()? {
+            return Ok(());
+        }
         // Most runs don't reach the limit. Avoid opening every report on the
         // build path, even when each one describes thousands of tests.
         let mut entries = Vec::new();
@@ -177,9 +180,9 @@ impl State {
                 entries.push((item.metadata()?.modified()?, path));
             }
         }
-        if entries.len() > KEEP {
+        if entries.len() > keep {
             entries.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
-            for (_, path) in entries.into_iter().skip(KEEP) {
+            for (_, path) in entries.into_iter().skip(keep) {
                 let record: Record = serde_json::from_reader(File::open(&path)?)?;
                 if record.status.is_some() || record.owner_start != start_time(record.owner_pid) {
                     remove(&path.with_extension("log"))?;
