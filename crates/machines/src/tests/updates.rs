@@ -143,7 +143,7 @@ pub fn test() {
     click("updates", id("updates.close"));
     assert_eq!(pending(), [""; 0]);
     commit("System update");
-    open_app("foot");
+    open_new_app("foot");
     wait_for_window("foot");
     press("meta_l-q");
 

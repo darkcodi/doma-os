@@ -41,6 +41,7 @@ mod radios;
 mod real_update;
 mod replace;
 mod retry;
+mod rooms;
 mod root_reset;
 mod session;
 mod sign_in;
@@ -86,6 +87,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     real_update
     replace
     retry
+    rooms
     root_reset
     session
     sign_in

@@ -92,6 +92,7 @@ let
   place = config: config.environment.etc."profiles/per-user/amber".source;
   link = "/nix/var/nix/profiles/per-user/amber/profile";
   made = config: import config.doma.recorded."make-apps.nix";
+  makers = config: { inherit (config.doma.recorded) "make-apps.nix" "make-parts.nix"; };
   plan = set: builtins.unsafeDiscardStringContext set.drvPath;
   folders = lib.genAttrs [ "amber" "apart" ] (
     name: (fromFolder (./folders + "/${name}")).nixosConfigurations
@@ -304,8 +305,8 @@ let
     };
     # Or each new wallpaper would seem to need new sets, and an app would seem to need a new system.
     the-maker-only-changes-with-nixpkgs = {
-      expr = folders.apart.doma.config.doma.recorded."make-apps.nix";
-      expected = folders.amber.doma.config.doma.recorded."make-apps.nix";
+      expr = makers folders.apart.doma.config;
+      expected = makers folders.amber.doma.config;
     };
     # Otherwise nobody could tell whether the system of an installation has the passwords of today.
     a-system-says-which-passwords-it-has = {
@@ -1685,10 +1686,14 @@ let
           "flake.lock"
           "hardware.json"
           "make-apps.nix"
+          "make-parts.nix"
           "needs-system.txt"
           "passwords.json"
+          "room-alsa"
+          "room-tools"
           "setup.json"
           "snapshot.json"
+          "vm"
         ]
         true
       ];
