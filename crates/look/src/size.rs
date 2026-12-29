@@ -49,7 +49,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
-        mail: MailSize,
+        mail: MailSize, builds: BuildsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
         system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
@@ -255,6 +255,12 @@ sizes! {
     MinesweeperSize {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
         number: f32, custom: f32, best: f32, time: [f32; 2], name: f32,
+    }
+    /// Build Monitor and Build server settings.
+    BuildsSize {
+        window: [f32; 2], least: [f32; 2], server: [f32; 2], connect: f32, history: [f32; 2], report: f32,
+        project: f32, command: f32, state: f32, branch: f32, machine: f32, date: f32, time: f32,
+        number: f32, title: f32, graph: f32, bar: f32, filter: f32, gap: f32, inset: f32, detail: f32,
     }
     /// Mail.
     MailSize {
