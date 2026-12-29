@@ -27,6 +27,7 @@ fn request(purpose: Purpose) -> FilesRequest {
         filters: vec![],
         filter: None,
         choices: vec![],
+        careful: false,
     }
 }
 

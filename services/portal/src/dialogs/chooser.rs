@@ -227,6 +227,12 @@ pub struct Before {
     pub shape: Shape,
 }
 
+/// Something like `~/.config/autostart`.
+fn is_hidden(path: &Path) -> bool {
+    let mut parts = path.components();
+    parts.any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+}
+
 impl Chooser {
     /// Opens at once. What is in the folder arrives later.
     pub fn start(request: FilesRequest, before: &Before, home: Home) -> (Chooser, Vec<Do>) {
@@ -239,12 +245,16 @@ impl Chooser {
             Purpose::Save { .. } => ("Save", "Save"),
             Purpose::SaveAll { .. } => ("Save in a folder", "Save"),
         };
-        let accept = text::label(request.accept.as_deref().unwrap_or_default(), 24);
+        let accept = request.accept.as_deref().filter(|_| !request.careful);
+        let accept = text::label(accept.unwrap_or_default(), 24);
+        // No app in a room leads the owner to `~/.ssh`, or to a name such as `.bashrc`, where one click would let it out of there.
+        let suggested = |path: &&PathBuf| !request.careful || !is_hidden(path);
         let mut begin_at = Vec::new();
         begin_at.extend(
             request
                 .folder
                 .iter()
+                .filter(suggested)
                 .chain(&before.folder)
                 .filter(|path| path.is_absolute())
                 .cloned(),
@@ -257,9 +267,15 @@ impl Chooser {
         begin_at.dedup();
         let folder = begin_at.remove(0);
         let name = match &request.purpose {
-            Purpose::Save { name } => uri::plain_name(OsStr::new(name))
-                .map(|name| shown(&name))
-                .unwrap_or_default(),
+            Purpose::Save { name } => {
+                let name = match request.careful {
+                    true => name.trim_start_matches('.'),
+                    false => name,
+                };
+                uri::plain_name(OsStr::new(name))
+                    .map(|name| shown(&name))
+                    .unwrap_or_default()
+            }
             _ => String::new(),
         };
         let mut filters = request.filters;

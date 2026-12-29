@@ -34,6 +34,7 @@ fn request(
         filters: filters.iter().map(options::filter).collect(),
         filter,
         choices: options::choices(options),
+        careful: false,
     };
     (request, filters)
 }
@@ -79,11 +80,12 @@ impl FileChooser {
         &self,
         bus: &zbus::Connection,
         handle: OwnedObjectPath,
-        (request, filters): (FilesRequest, Vec<RawFilter>),
+        (mut request, filters): (FilesRequest, Vec<RawFilter>),
     ) -> Reply {
         let opens = matches!(request.purpose, Purpose::Open { .. });
         let folders = matches!(request.purpose, Purpose::Open { folders: true, .. });
         let room = self.0.room(bus, handle.as_str()).await;
+        request.careful = room.is_some();
         let work = async {
             let answer = self.0.ask(Request::Files(request)).await;
             // Before the app hears of them, or it would open them too early.
