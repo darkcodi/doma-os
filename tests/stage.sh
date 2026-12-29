@@ -163,6 +163,8 @@ EOF
 }
 service os.doma.Profile doma-profile-service
 service os.doma.Confirm doma-confirm
+service os.doma.Permissions doma-permission-service
+service os.doma.Ask doma-ask
 service org.freedesktop.Notifications doma-notifications
 service org.freedesktop.impl.portal.desktop.doma doma-portal
 if [ -x "$new/bin/doma-fake" ]; then

@@ -1085,6 +1085,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-ask"
+version = "0.2.5"
+dependencies = [
+ "doma-bus",
+ "doma-log",
+ "doma-permissions",
+ "doma-toolkit",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-beside"
 version = "0.2.5"
 dependencies = [
@@ -1692,6 +1706,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-permission-service"
+version = "0.2.5"
+dependencies = [
+ "doma-bus",
+ "doma-log",
+ "doma-permissions",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-permissions"
+version = "0.2.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "doma-picture-reader"
 version = "0.2.5"
 dependencies = [
@@ -1918,6 +1953,39 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "doma-room"
+version = "0.2.5"
+dependencies = [
+ "doma-bus",
+ "doma-log",
+ "doma-permissions",
+ "doma-room-files",
+ "doma-room-net",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-room-files"
+version = "0.2.5"
+dependencies = [
+ "doma-permissions",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "doma-room-net"
+version = "0.2.5"
+dependencies = [
+ "doma-permissions",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

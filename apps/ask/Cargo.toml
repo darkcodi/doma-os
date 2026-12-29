@@ -1,0 +1,21 @@
+[package]
+name = "doma-ask"
+description = "Asks the owner what an app may do"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-bus.workspace = true
+doma-log.workspace = true
+doma-permissions.workspace = true
+doma-toolkit.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true

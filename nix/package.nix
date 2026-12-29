@@ -308,6 +308,8 @@ let
   onDemand = {
     "os.doma.Profile" = "doma-profile-service";
     "os.doma.Confirm" = "doma-confirm";
+    "os.doma.Permissions" = "doma-permission-service";
+    "os.doma.Ask" = "doma-ask";
     "org.freedesktop.Notifications" = "doma-notifications";
     "org.freedesktop.impl.portal.desktop.doma" = "doma-portal";
   };
