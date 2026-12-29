@@ -519,3 +519,30 @@ fn limit_changes_are_applied_together_and_permissions_stay_with_one_project() {
     app.wait();
     assert_eq!(state.settings().unwrap().projects, saved.projects);
 }
+
+#[test]
+fn a_restored_remote_address_is_prefilled_but_a_pairing_code_is_still_required() {
+    let (_dir, state) = private();
+    state
+        .restore_profile(
+            &doma_profile::BuildServerSettings {
+                enabled: true,
+                mode: doma_profile::BuildMode::Remote,
+                remote: Some("100.64.11.10:42173".parse().unwrap()),
+                ..Default::default()
+            },
+            None,
+            false,
+        )
+        .unwrap();
+    let mut app = open(&state, &["--settings"]);
+    assert_eq!(app.node("builds.server").name, "100.64.11.10  (pair again)");
+    assert!(app.node("builds.remote").disabled);
+    assert!(state.remote().unwrap().is_none());
+    app.click("builds.add-server");
+    assert_eq!(app.node("builds.ip").value.as_deref(), Some("100.64.11.10"));
+    assert!(app.node("builds.connect").disabled);
+    app.click("builds.code");
+    app.type_text("one-time-code");
+    assert!(!app.node("builds.connect").disabled);
+}

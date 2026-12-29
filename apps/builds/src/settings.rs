@@ -22,6 +22,14 @@ impl Settings {
     }
 }
 
+pub(crate) fn address_text(address: std::net::SocketAddr) -> String {
+    if address.port() == PORT {
+        address.ip().to_string()
+    } else {
+        address.to_string()
+    }
+}
+
 fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
     let settings = &app.options;
     let host = &settings.host;
@@ -64,11 +72,7 @@ fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
     )
     .disabled(settings.remote.is_none());
     let pair = if let Some(server) = &settings.remote {
-        let address = if server.address.port() == PORT {
-            server.address.ip().to_string()
-        } else {
-            server.address.to_string()
-        };
+        let address = address_text(server.address);
         let saved = format!("{}  ({address})", server.name);
         let inactive = host.mode != BuildMode::Remote;
         row([
@@ -78,6 +82,18 @@ fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
                 .grow(),
             button("builds.remove", "Remove").disabled(inactive),
             button("builds.add-server", "Change server…").disabled(inactive),
+        ])
+        .align(Align::Center)
+        .gap(gap)
+    } else if let Some(address) = settings.preferred_remote {
+        let saved = format!("{}  (pair again)", address_text(address));
+        row([
+            label("builds.server", &saved)
+                .tooltip(&saved)
+                .cut_end()
+                .grow(),
+            button("builds.remove", "Remove").disabled(host.mode != BuildMode::Remote),
+            button("builds.add-server", "Add remote build server…"),
         ])
         .align(Align::Center)
         .gap(gap)

@@ -78,7 +78,7 @@ impl Pending {
                         }
                         if matches!(
                             file.file_name().and_then(|n| n.to_str()),
-                            Some("settings.json" | "remote.json")
+                            Some("settings.json" | "remote.json" | "profile-address.json")
                         ) {
                             changes.settings = true;
                             continue;
@@ -119,6 +119,7 @@ impl Pending {
 pub(crate) struct Updates {
     pub all: bool,
     pub settings: Option<(Settings, Result<Option<Server>, String>)>,
+    pub preferred_remote: Option<std::net::SocketAddr>,
     pub catalog: Option<(Vec<ToolProject>, ToolSettings)>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
@@ -135,6 +136,7 @@ impl Updates {
         }
         if changes.settings || changes.all {
             updates.settings = Some((state.settings()?, state.remote().map_err(|e| e.to_string())));
+            updates.preferred_remote = state.preferred_remote().ok().flatten();
         }
         if changes.all {
             updates.jobs = state
