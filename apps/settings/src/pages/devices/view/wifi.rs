@@ -3,7 +3,7 @@
 use doma_toolkit::{
     Column, Columns, Event, Group, Kit, List, Paint, Part, Selection, Type, Value, View, ViewCx,
     What, button, check_box, column, form, group, icon, item_name, label, line, note, paragraph,
-    password_field, row, switch, text, text_field,
+    password_field, row, spacer, switch, text, text_field,
 };
 
 use super::{foot, inner_gap, instead};
@@ -32,9 +32,21 @@ pub(crate) fn view(page: &WifiPage, cx: &ViewCx) -> View {
     let content = [
         Some(switch(wifi::ON, "Wi-Fi", on.on).enabled(on.enabled)),
         Some(networks),
-        model
-            .offers_hidden()
-            .then(|| row([button(wifi::HIDDEN, "Hidden network…")])),
+        model.offers_hidden().then(|| {
+            row([
+                button(wifi::HIDDEN, "Hidden network…"),
+                spacer(),
+                label(
+                    "settings.wifi.scanning",
+                    if model.scanning() {
+                        "Looking for networks…"
+                    } else {
+                        ""
+                    },
+                ),
+                button(wifi::REFRESH, "Refresh").enabled(model.can_refresh()),
+            ])
+        }),
         trouble.map(|text| warning(wifi::TROUBLE, text)),
         model.details().map(|details| box_of(details, model, cx)),
     ];
@@ -153,6 +165,7 @@ pub(crate) fn event(page: &mut WifiPage, event: &Event, cx: &mut Cx<Msg>) {
         (wifi::DISCONNECT, What::Activate) => page.act(cx, Wifi::disconnect),
         (wifi::FORGET, What::Activate) => page.act(cx, Wifi::forget),
         (wifi::RECOVERY_KEY, What::Activate) => page.act(cx, Wifi::make_recovery_key),
+        (wifi::REFRESH, What::Activate) => page.refresh(cx),
         (wifi::AGAIN, What::Activate) => page.again(cx),
         _ => {}
     }

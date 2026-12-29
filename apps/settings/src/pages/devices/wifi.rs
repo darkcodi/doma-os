@@ -16,6 +16,7 @@ pub const PASSWORD: &str = "settings.wifi.password";
 pub const USER: &str = "settings.wifi.user";
 /// Opens the box for a network that doesn't tell its name, and closes it.
 pub const HIDDEN: &str = "settings.wifi.hidden";
+pub const REFRESH: &str = "settings.wifi.refresh";
 pub const NAME: &str = "settings.wifi.name";
 pub const INCLUDE: &str = "settings.wifi.password-in-repo";
 pub const CONNECT: &str = "settings.wifi.connect";
@@ -226,6 +227,10 @@ pub struct Wifi {
     password: Password,
     /// The saved password of this network doesn't work any more.
     retype: Option<String>,
+    /// The scan in flight, and whether somebody asked for it with Refresh.
+    scan: Option<(Ticket, bool)>,
+    /// Three seconds from the click, even if the scan ends sooner.
+    cooldown: Option<Ticket>,
     switch: Option<(Ticket, bool)>,
     doing: Option<(Ticket, String, Doing)>,
     /// A password was typed for the attempt that is going on.
@@ -258,6 +263,8 @@ impl Wifi {
             user: String::new(),
             password: Password::default(),
             retype: None,
+            scan: None,
+            cooldown: None,
             switch: None,
             doing: None,
             typed: false,
@@ -280,7 +287,42 @@ impl Wifi {
 
     /// The page is on screen.
     pub fn open(&mut self) -> Vec<Ask> {
-        vec![Ask::Look(self.tickets.next())]
+        if !self.is_on() || self.scanning() {
+            return Vec::new();
+        }
+        let ticket = self.tickets.next();
+        self.scan = Some((ticket, false));
+        vec![Ask::Look(ticket)]
+    }
+
+    /// Turning Wi-Fi on finished after the page closed. No request left the page.
+    pub fn skip_scan(&mut self, ticket: Ticket) {
+        self.scan.take_if(|(waiting, _)| *waiting == ticket);
+    }
+
+    pub fn scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
+    pub fn can_refresh(&self) -> bool {
+        self.offers_hidden() && self.switch.is_none() && !self.scanning() && self.cooldown.is_none()
+    }
+
+    pub fn refresh(&mut self) -> Option<Ticket> {
+        if !self.can_refresh() {
+            return None;
+        }
+        let ticket = self.tickets.next();
+        self.scan = Some((ticket, true));
+        self.cooldown = Some(ticket);
+        self.trouble.take_if(|(id, _)| id.is_none());
+        Some(ticket)
+    }
+
+    pub fn cooled(&mut self, ticket: Ticket) {
+        if self.cooldown == Some(ticket) {
+            self.cooldown = None;
+        }
     }
 
     /// The page isn't on screen any more. A password that was only half typed is gone.
@@ -294,9 +336,8 @@ impl Wifi {
     }
 
     /// **Try again** after the service was gone.
-    pub fn again(&mut self) -> Vec<Ask> {
+    pub fn again(&mut self) {
         self.known = Known::NotYet;
-        self.open()
     }
 
     pub fn switch(&mut self, on: bool) -> Vec<Ask> {
@@ -307,6 +348,7 @@ impl Wifi {
         self.switch = Some((ticket, on));
         self.trouble = None;
         if !on {
+            self.scan = None;
             self.doing = None;
         }
         self.arrange(self.all().cloned().collect());
@@ -487,6 +529,9 @@ impl Wifi {
 
     pub fn seen(&mut self, seen: Seen) -> Vec<Ask> {
         let before = self.all().cloned().collect();
+        if seen.radio != Radio::On {
+            self.scan = None;
+        }
         self.known = Known::Seen(seen);
         if let Some(used) = self.in_use().map(|network| network.id.clone()) {
             self.used = Some(used);
@@ -507,6 +552,7 @@ impl Wifi {
     /// The service behind Wi-Fi is gone. Whatever was asked of it is lost.
     pub fn gone(&mut self, why: String) {
         self.known = Known::Gone(why);
+        self.scan = None;
         self.switch = None;
         self.doing = None;
         self.trouble = None;
@@ -520,6 +566,13 @@ impl Wifi {
 
     /// An answer. One that nobody waits for any more changes nothing.
     pub fn done(&mut self, ticket: Ticket, result: Result<(), Failure>) -> Vec<Ask> {
+        if let Some((_, manual)) = self.scan.take_if(|(waiting, _)| *waiting == ticket) {
+            if manual && let Err(failure) = result {
+                self.trouble
+                    .get_or_insert_with(|| (None, failure.to_string()));
+            }
+            return Vec::new();
+        }
         if self.switch.is_some_and(|(waiting, _)| waiting == ticket) {
             let on = self.switch.take().is_some_and(|(_, on)| on);
             match result {

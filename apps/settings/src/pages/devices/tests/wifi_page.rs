@@ -250,3 +250,63 @@ async fn a_wifi_sign_in_has_one_private_file_of_its_own() {
             .saved
     );
 }
+
+#[tokio::test]
+async fn wifi_refresh_waits_for_both_the_scan_and_three_seconds() {
+    use std::time::Duration;
+
+    let computer = Computer::new().await;
+    let mut bench = bench(&computer).await;
+    bench.settle();
+    let press = |bench: &mut Bench| bench.on::<WifiPage>(|page, _, cx| page.refresh(cx));
+    let script = computer.network.script();
+    let scans = || script.calls().iter().filter(|call| *call == "scan").count();
+    assert_eq!(scans(), 1);
+    assert!(bench.pass().is_empty());
+
+    press(&mut bench);
+    press(&mut bench);
+    bench.settle();
+    assert!(!model(&bench).scanning());
+    assert!(!model(&bench).can_refresh());
+    press(&mut bench);
+    assert_eq!(bench.pass(), [Duration::from_secs(3)]);
+    assert_eq!(scans(), 2);
+    assert!(model(&bench).can_refresh());
+
+    let gate = script.hold();
+    press(&mut bench);
+    assert_eq!(bench.pass(), [Duration::from_secs(3)]);
+    assert!(model(&bench).scanning());
+    press(&mut bench);
+    gate.open();
+    tokio::task::yield_now().await;
+    bench.settle();
+    assert_eq!(scans(), 3);
+    assert!(model(&bench).can_refresh());
+    assert!(bench.pass().is_empty());
+}
+
+#[tokio::test]
+async fn wifi_refresh_after_turning_on_while_the_window_is_closed() {
+    let computer = Computer::new().await;
+    let mut bench = bench(&computer).await;
+    bench.settle();
+    act(&mut bench, |wifi| wifi.switch(false));
+    bench.settle();
+    let script = computer.network.script();
+    let gate = script.hold();
+    act(&mut bench, |wifi| wifi.switch(true));
+    bench.settle();
+    bench.act(|frame, cx| frame.close_wanted("wifi", cx));
+    assert!(bench.frame.shown().next().is_none());
+    gate.open();
+    tokio::task::yield_now().await;
+    bench.settle();
+    assert!(!model(&bench).scanning());
+    assert_eq!(script.calls().last().unwrap(), "set-wifi true");
+    bench.act(|frame, cx| assert!(frame.show("wifi", cx)));
+    bench.settle();
+    assert_eq!(script.calls().last().unwrap(), "scan");
+    assert!(model(&bench).can_refresh());
+}

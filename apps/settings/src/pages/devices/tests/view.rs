@@ -721,3 +721,22 @@ fn main_screen_checkbox_writes_the_selected_display_without_starting_a_trial() {
     assert_eq!(settings.app.windows().len(), 1);
     assert!(settings.desk.before.lock().unwrap().is_none());
 }
+
+#[test]
+fn wifi_refresh_keeps_the_list_and_selected_network_on_screen() {
+    let mut settings = Sheet::open("wifi");
+    let refresh = "settings.wifi.refresh";
+    let status = "settings.wifi.scanning";
+    settings.until("opening scan finished", refresh, |node| !node.disabled);
+    settings.app.click("settings.wifi.network.lindqvist");
+    let gate = settings.computer.network.script().hold();
+    settings.app.click(refresh);
+    assert!(settings.app.node(refresh).disabled);
+    assert_eq!(settings.app.node(status).name, "Looking for networks…");
+    assert!(settings.app.has("settings.wifi.network.atelier"));
+    assert!(settings.app.has("settings.wifi.password"));
+    settings.picture("wifi-15-refresh");
+    gate.open();
+    settings.until("scan finished", status, |node| node.name.is_empty());
+    assert!(settings.app.has("settings.wifi.password"));
+}

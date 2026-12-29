@@ -1,6 +1,7 @@
 //! Wi-Fi, connected to the network and the profile.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use doma_platform::Error;
 use doma_platform::network::{self, NetworkState, Security};
@@ -20,6 +21,7 @@ pub enum Msg {
     Ready(Result<Arc<dyn network::Network>, Fault>),
     Seen(NetworkState),
     Done(Ticket, Result<(), Failure>),
+    Cooled(Ticket),
 }
 
 pub struct WifiPage {
@@ -58,7 +60,17 @@ impl WifiPage {
     pub fn again(&mut self, cx: &mut Cx<Msg>) {
         self.network = None;
         self.watch = None;
-        self.act(cx, Wifi::again);
+        self.model.again();
+        self.start(cx);
+    }
+
+    pub fn refresh(&mut self, cx: &mut Cx<Msg>) {
+        if self.network.is_some()
+            && let Some(ticket) = self.model.refresh()
+        {
+            cx.after(Duration::from_secs(3), Msg::Cooled(ticket));
+            self.carry_out(vec![Ask::Look(ticket)], cx);
+        }
     }
 
     /// The pointer or the keyboard came to the list, or went away. Then the list may move, and what is selected moves along.
@@ -90,6 +102,10 @@ impl WifiPage {
                 ask => ask,
             };
             let Some(network) = self.network.clone() else {
+                if let Ask::Look(ticket) = ask {
+                    self.model.skip_scan(ticket);
+                    continue;
+                }
                 // It is on its way, and the page looks around once it is there.
                 self.start(cx);
                 continue;
@@ -245,6 +261,7 @@ impl Page for WifiPage {
                 self.model.gone(fault.text);
             }
             Msg::Seen(state) => self.take(state, cx),
+            Msg::Cooled(ticket) => self.model.cooled(ticket),
             Msg::Done(ticket, result) => {
                 let again = matches!(result, Err(Failure::WrongPassword(_)));
                 self.act(cx, |wifi| wifi.done(ticket, result));

@@ -257,10 +257,10 @@ fn ticket(ask: &Ask) -> Ticket {
 
 fn page(system: &mut System) -> Wifi {
     let mut page = Wifi::new(Saved::default());
-    let asks = page.open();
-    system.hear(&mut page, asks);
     page.profile(system.listed.clone());
     system.show(&mut page);
+    let asks = page.open();
+    system.hear(&mut page, asks);
     page
 }
 
@@ -640,9 +640,9 @@ fn the_service_can_vanish_and_come_back() {
     assert_eq!(page.details(), None);
 
     system.mood = Mood::Prompt;
-    let asks = page.again();
+    page.again();
     assert_eq!(words(&page).0, "Looking for networks…");
-    system.hear(&mut page, asks);
+    system.show(&mut page);
     assert_eq!(status(&page, "Harbor Cafe"), "Open");
 }
 
@@ -1000,4 +1000,33 @@ fn where_there_is_nothing_to_include_the_page_says_why() {
     // Before it is joined, there is no password that could be included.
     pick(&mut page, "Atelier Guests");
     assert_eq!(details(&page).about_include, None);
+}
+
+#[test]
+fn wifi_refresh_ignores_obsolete_answers_and_allows_retry_after_failure() {
+    let mut system = System::new();
+    let mut page = page(&mut system);
+    let old = page.refresh().unwrap();
+    page.gone("Service stopped.".into());
+    assert!(!page.scanning());
+    assert!(page.refresh().is_none());
+    page.cooled(old);
+    system.show(&mut page);
+    let now = page.refresh().unwrap();
+    page.done(old, Err(Failure::said("Old answer.")));
+    page.cooled(old);
+    assert!(page.scanning());
+    assert_eq!(page.trouble(), None);
+    page.done(now, Err(Failure::said("Can't look for networks.")));
+    assert_eq!(page.trouble(), Some("Can't look for networks."));
+    assert!(page.refresh().is_none());
+    page.cooled(now);
+    let retry = page.refresh().unwrap();
+    assert_eq!(page.trouble(), None);
+    system.seen.radio = Radio::Off;
+    system.show(&mut page);
+    page.cooled(retry);
+    page.done(retry, Err(Failure::said("Too late.")));
+    assert_eq!(page.trouble(), None);
+    assert!(page.refresh().is_none());
 }

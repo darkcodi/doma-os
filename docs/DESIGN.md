@@ -539,6 +539,8 @@ Keyboard Properties and Regional Options are two windows, as in Windows 2000, be
 
 The menu in the tray and the page Wi-Fi have one order. The network in use comes first, always, also while it is still connecting. Then come the others in range, the strongest first. What counts is the number of waves, not the percent, and of two networks with as many waves, the one that was found first stays first.
 
+**Refresh** below the list in Control Panel looks for networks again. The list and the selection stay in place. **Looking for networks…** stands beside the button during the scan. The button is available again when the scan has ended and at least three seconds have passed since the click.
+
 **Nobody hits another network because the list has moved.** In the open menu, and in Control Panel while the pointer or the keyboard is in the list, no network changes its place. One that vanishes turns gray and stays. A new one goes where it moves nothing: at the end of the list in Control Panel, and right below the network in use in the menu, because that grows upwards. The next time the menu opens, and as soon as nobody is in the list, everything is in its order again.
 
 At the right end of each line, a small lock says that a network needs a password or a sign-in, and beside it is the signal. A tick is before the network in use.
