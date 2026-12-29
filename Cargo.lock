@@ -1972,6 +1972,7 @@ name = "doma-room"
 version = "0.2.5"
 dependencies = [
  "anyhow",
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-log",
@@ -1981,6 +1982,7 @@ dependencies = [
  "futures-util",
  "hex",
  "libc",
+ "pipewire",
  "rustix 1.1.7",
  "serde",
  "serde_json",

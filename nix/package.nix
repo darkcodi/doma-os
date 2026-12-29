@@ -141,6 +141,7 @@ let
     openssh
     (lib.getBin pipewire)
     util-linux
+    (lib.getBin wireplumber)
     xdg-dbus-proxy
   ];
   # Nix builds in a folder with next to nothing around it, but Doma's sandboxes and scripts are made for a computer with a
