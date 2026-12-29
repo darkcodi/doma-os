@@ -1,5 +1,7 @@
 //! The owner's own setup: reading it, changing it, keeping folders, and edits by hand.
 
+#[path = "common/assets.rs"]
+mod assets;
 mod common;
 
 use common::{Computer, Helper, PROFILE, Prompt, Signal, error, in_time};
@@ -264,7 +266,8 @@ async fn a_sound_of_ones_own_comes_into_the_profile_and_goes_with_its_last_event
         .apply(&[set("sounds.question", json!("doma"))])
         .await
         .unwrap();
-    assert!(!there());
+    let marked = assets::can_mark_copies(&computer.home(".config/doma/assets"));
+    assert_eq!(there(), !marked);
     let (name, text) = error(
         computer
             .apply(&[set("sounds.start", json!("ding.mp3"))])

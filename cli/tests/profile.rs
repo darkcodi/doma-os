@@ -1,5 +1,7 @@
 //! `doma profile`, `include` and `exclude` on the files alone, as in CI, and through a service on a bus.
 
+#[path = "../../services/profile-service/tests/common/assets.rs"]
+mod assets;
 mod common;
 
 use common::{Bus, Computer, STUDIO, examples};
@@ -99,11 +101,12 @@ fn a_picture_from_elsewhere_comes_into_the_profile() {
         computer.read("home/.config/doma/assets/harbor-2.jpg"),
         "another picture"
     );
+    let folder = computer.path("home/.config/doma/assets");
+    let marked = assets::can_mark_copies(&folder);
+    assert_eq!(computer.path(copy).exists(), !marked);
     assert_eq!(
-        fs::read_dir(computer.path("home/.config/doma/assets"))
-            .unwrap()
-            .count(),
-        1
+        fs::read_dir(folder).unwrap().count(),
+        if marked { 1 } else { 2 }
     );
 }
 
