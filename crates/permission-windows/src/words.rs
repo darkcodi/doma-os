@@ -2,6 +2,7 @@
 //! character or an endless line through.
 
 use doma_permissions::{App, Everywhere, Kind, Level, May, Source};
+pub use doma_permissions::plain;
 use jiff::{Timestamp, ZonedDateTime};
 
 /// If nobody can say what apps may do.
@@ -9,9 +10,6 @@ pub const GONE: &str = "What apps may do can't be read right now, so nothing her
 
 /// In place of an answer, for an app that may do everything.
 pub const NOT_ISOLATED: &str = "Not isolated";
-
-/// So many letters of a name are more than any list has room for.
-const MOST: usize = 200;
 
 /// A line on the left of **App Permissions**.
 pub fn kind(kind: Kind) -> &'static str {
@@ -92,40 +90,6 @@ pub fn source(source: Source) -> &'static str {
         Source::Flathub => "From Flathub",
         Source::Download => "Downloaded",
     }
-}
-
-/// Text from a stranger on one line, without anything that isn't text or that turns the words around it, and not endlessly long.
-pub fn plain(text: &str) -> String {
-    let mut out = String::new();
-    let mut letters = 0;
-    for c in text.chars() {
-        if letters == MOST {
-            out.push('…');
-            break;
-        }
-        match c {
-            '\u{ad}'
-            | '\u{61c}'
-            | '\u{115f}'
-            | '\u{1160}'
-            | '\u{3164}'
-            | '\u{ffa0}'
-            | '\u{e0000}'..='\u{e0fff}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}'
-            | '\u{feff}' => {}
-            c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' => {
-                out.push('\u{fffd}');
-                letters += 1;
-            }
-            c => {
-                out.push(c);
-                letters += 1;
-            }
-        }
-    }
-    out
 }
 
 /// What people call an app. Its ID if nobody knows more.

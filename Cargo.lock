@@ -1690,6 +1690,7 @@ name = "doma-history"
 version = "0.2.5"
 dependencies = [
  "doma-bus",
+ "doma-permissions",
  "doma-profile",
  "rustix 1.1.7",
  "serde",
@@ -2040,6 +2041,7 @@ dependencies = [
  "psl",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

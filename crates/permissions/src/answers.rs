@@ -221,6 +221,7 @@ impl App {
             true => "/",
             false => whole,
         };
+        self.from_dialogs.remove(whole);
         let line = |may: May| FileRule {
             path: whole.into(),
             may,
@@ -294,24 +295,31 @@ impl App {
                     continue;
                 }
             };
-            self.only_read
-                .retain(|line| path::tidy(&line.path).as_ref() != Some(&path));
             let known = self.files.iter().find(|line| line.path == path);
             // Opening it with **Read-only** takes no right away that it has already.
             let changes = known.is_some_and(|line| line.may == May::ReadAndChange);
             let last_used = known.and_then(|line| line.last_used);
+            let was_folder = known.is_some_and(|line| line.is_folder);
             let may = match file.may {
                 May::ReadAndChange => May::ReadAndChange,
                 _ if changes => May::ReadAndChange,
                 _ => May::Read,
             };
+            let until_closed = file.until_closed || path::is_copy(&path);
+            let mut answered = self.files.iter();
+            let answered = answered.find(|line| line.path == path && !line.until_closed);
+            let answered = answered.map(|line| line.may);
+            if !until_closed && answered != Some(may) {
+                self.from_dialogs.entry(path.clone()).or_insert(answered);
+            }
             put_line(
                 &mut self.files,
                 FileRule {
-                    until_closed: file.until_closed || path::is_copy(&path),
+                    until_closed,
                     path,
                     may,
                     last_used,
+                    is_folder: file.is_folder || was_folder,
                     ..file.clone()
                 },
             );
