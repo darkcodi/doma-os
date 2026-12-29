@@ -1959,14 +1959,25 @@ dependencies = [
 name = "doma-room"
 version = "0.2.5"
 dependencies = [
+ "anyhow",
+ "doma-beside",
  "doma-bus",
  "doma-log",
  "doma-permissions",
  "doma-room-files",
  "doma-room-net",
+ "futures-util",
+ "hex",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "tokio",
  "tracing",
+ "wayland-client",
+ "wayland-protocols",
  "zbus",
 ]
 
@@ -1975,6 +1986,9 @@ name = "doma-room-files"
 version = "0.2.5"
 dependencies = [
  "doma-permissions",
+ "libc",
+ "rustix 1.1.7",
+ "tempfile",
  "tokio",
  "tracing",
 ]
