@@ -59,6 +59,10 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub fn changing(&self) -> bool {
+        self.incoming.is_some()
+    }
+
     pub fn receive(&mut self, mut settings: MailSettings) {
         for address in &mut settings.accounts {
             address.make_ascii_lowercase();
@@ -66,8 +70,8 @@ impl Preferences {
         if let Some(selected) = &mut settings.selected {
             selected.make_ascii_lowercase();
         }
-        settings.render = settings
-            .render
+        settings.pictures = settings
+            .pictures
             .into_iter()
             .map(|(account, mut senders)| {
                 for sender in &mut senders {
@@ -114,7 +118,6 @@ impl Window {
         let Some(settings) = self.prefs.incoming.take() else {
             return;
         };
-        let was_always = self.always();
         let index = settings
             .selected
             .as_ref()
@@ -136,8 +139,6 @@ impl Window {
             self.open();
         } else if self.account != index {
             self.switch(index, cx);
-        } else if self.always() != was_always {
-            self.apply_render_choice();
         }
     }
 
@@ -151,11 +152,11 @@ impl Window {
         self.prefs
             .current
             .as_ref()
-            .and_then(|settings| settings.render.get(&message.header.id.account))
+            .and_then(|settings| settings.pictures.get(&message.header.id.account))
             .is_some_and(|addresses| addresses.contains(&sender))
     }
 
-    pub fn toggle_sender(&mut self, cx: &mut Cx<Msg>) {
+    pub fn remember_pictures(&mut self, allow: bool, cx: &mut Cx<Msg>) {
         let Some(message) = self.preview.as_ref().map(|p| &p.message) else {
             return;
         };
@@ -166,31 +167,16 @@ impl Window {
             return;
         };
         let senders = settings
-            .render
+            .pictures
             .entry(message.header.id.account.clone())
             .or_default();
-        if senders.contains(&sender) {
+        if !allow {
             senders.retain(|entry| entry != &sender);
-        } else {
+            self.cancel_pictures();
+        } else if !senders.contains(&sender) {
             senders.push(sender);
         }
         self.save_choices(cx);
-        self.apply_render_choice();
-    }
-
-    fn apply_render_choice(&mut self) {
-        if self.always() {
-            if self
-                .preview
-                .as_ref()
-                .is_some_and(|p| !p.rendering && p.rendered.is_none())
-            {
-                self.render();
-            }
-        } else if let Some(preview) = &mut self.preview {
-            preview.rendered = None;
-            preview.rendering = false;
-        }
     }
 
     pub fn save_choices(&mut self, cx: &mut Cx<Msg>) {
@@ -205,6 +191,9 @@ impl Window {
         settings.width = Some(self.width);
         settings
             .render
+            .retain(|account, senders| !senders.is_empty() && self.accounts.contains(account));
+        settings
+            .pictures
             .retain(|account, senders| !senders.is_empty() && self.accounts.contains(account));
         self.prefs.write(cx);
     }
