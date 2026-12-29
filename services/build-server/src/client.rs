@@ -52,6 +52,17 @@ pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32>
     match result {
         Ok((status, target, bins)) => {
             recorder.finish(status)?;
+            if !call.args.iter().any(|arg| arg == "--doma-tools")
+                && recorder.record.report.as_ref().is_some_and(|r| {
+                    r.backend.starts_with("Cranelift")
+                        || r.package_backends
+                            .values()
+                            .any(|backend| *backend == crate::Backend::Cranelift)
+                })
+                && let Some(retry) = call.retry()
+            {
+                eprintln!("To retry with LLVM, run {retry}");
+            }
             if status == 0
                 && let Some(arguments) = call.run
             {
@@ -144,6 +155,7 @@ pub(crate) fn describe(
         display: record.record.args.clone(),
         env: cargo::environment(),
         toolchain: call.toolchain.clone().or_else(|| source.toolchain.clone()),
+        explicit_toolchain: call.explicit_toolchain,
         interactive: stderr().is_terminal(),
         changes,
     };

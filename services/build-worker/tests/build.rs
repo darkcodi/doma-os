@@ -617,3 +617,21 @@ fn only_explicit_project_permissions_expose_network_or_named_devices() -> Result
     }
     Ok(())
 }
+#[test]
+fn a_compiled_library_is_returned_at_its_public_path() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("library", "fn main() {}")?;
+    fs::rename(
+        job.workspace.join("src/main.rs"),
+        job.workspace.join("src/lib.rs"),
+    )?;
+    job.args.push("--message-format=json".into());
+    let (out, stdout, stderr) = fixture.run(&job, 0)?;
+    assert!(
+        out.artifacts
+            .iter()
+            .any(|item| item.relative == Path::new("debug/liblibrary.rlib")),
+        "{out:?}\n{stdout}\n{stderr}"
+    );
+    Ok(())
+}

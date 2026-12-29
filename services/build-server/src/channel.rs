@@ -450,6 +450,7 @@ mod tests {
             display: vec!["check".into()],
             env: Default::default(),
             toolchain: None,
+            explicit_toolchain: false,
             interactive: true,
             changes: Changes::new(Path::new("/no-previous-manifest"), &Default::default()).unwrap(),
         }

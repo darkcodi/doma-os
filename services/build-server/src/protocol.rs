@@ -27,6 +27,8 @@ pub(crate) struct Request {
     pub(crate) display: Vec<String>,
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) toolchain: Option<String>,
+    #[serde(default)]
+    pub(crate) explicit_toolchain: bool,
     pub(crate) interactive: bool,
     pub(crate) changes: Changes,
 }

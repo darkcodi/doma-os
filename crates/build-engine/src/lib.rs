@@ -71,6 +71,7 @@ pub struct Job {
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
     pub toolchain: Option<String>,
+    pub explicit_toolchain: bool,
     pub interactive: bool,
     pub permissions: Permissions,
 }
@@ -92,6 +93,9 @@ pub struct Outcome {
 #[derive(Debug)]
 pub struct Artifact {
     pub relative: PathBuf,
+    /// When a Cargo version only produced a private, hashed library, use it
+    /// as the source for the public name requested by the client.
+    pub source: Option<PathBuf>,
     pub executable: bool,
 }
 

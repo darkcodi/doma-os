@@ -170,6 +170,7 @@ impl Service {
             args: request.args,
             env: request.env,
             toolchain: request.toolchain,
+            explicit_toolchain: request.explicit_toolchain,
             interactive: request.interactive,
         };
         job.tools =
@@ -265,6 +266,9 @@ impl Service {
         let mut bins = Vec::new();
         for artifact in outcome.artifacts {
             let path = artifact.relative;
+            if let Some(source) = artifact.source {
+                files::install_local(&root, &path, files::open(&root, &source)?)?;
+            }
             let item = index.file(&root, &path)?;
             if artifact.executable {
                 bins.push(path.clone());
