@@ -56,6 +56,23 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 
 On the command line, run `doma-build-server code` on the PC and `doma-build-server connect 100.101.102.103 --code CODE` on the laptop, substituting the address and code. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
 
+### Choosing build tools
+
+On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Linked worktrees share the project settings. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
+
+In a project, `cargo --doma-tools --json` asks the build computer which tools it has and which choices apply. For help without a connection, use `cargo --doma-help`. One command can override either tool. Put the flags before the Cargo command and after any `+toolchain`.
+
+```sh
+cargo --doma-backend=llvm --doma-linker=mold run -p my-app
+cargo --doma-backend=cranelift-workspace build
+cargo --doma-package-backend=doma-compositor=llvm build -p doma-compositor
+cargo --doma-linker=wild test
+```
+
+A backend override applies to the whole run, replacing saved exceptions. A package flag is more specific and can be repeated for different packages. Use `--doma-linker=project` for the usual Cargo linker. Each command leaves the saved settings alone. Doma never repeats a command on its own.
+
+The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for two dependencies. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
+
 ## From a failing case to a commit
 
 Run everything after `start` inside the task shell it opens.

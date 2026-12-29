@@ -2,6 +2,16 @@
 resolver = "3"
 members = ["apps/*", "cli", "compositor", "crates/*", "services/*"]
 
+# The Doma build server reads this preference for development builds.
+# Other Cargo installations and release builds keep the pinned compiler.
+[workspace.metadata.doma]
+backend = "cranelift"
+
+# These two dependencies use SIMD instructions the tested backend cannot emit.
+[workspace.metadata.doma.packages]
+"registry+https://github.com/rust-lang/crates.io-index#vello_cpu@0.5.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#curve25519-dalek@5.1.0" = "llvm"
+
 [workspace.package]
 version = "0.2.5"
 edition = "2024"
