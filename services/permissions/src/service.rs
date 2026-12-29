@@ -7,8 +7,8 @@ use crate::store::{Store, is_app};
 use crate::{balloon, before, bus};
 use doma_bus::{AskProxy, Error, PERMISSIONS};
 use doma_permissions::{
-    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Patience, Request, Source, Start,
-    Started, Verdict, written,
+    App, Change, Everywhere, FileRule, FirstStart, Kind, Level, May, Patience, Request, Source,
+    Start, Started, Verdict, written,
 };
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -237,12 +237,30 @@ impl Service {
         let everywhere = everywhere.checked().map_err(Error::Refused)?;
         let mut state = self.state();
         if *state.store.everywhere() != everywhere {
+            if everywhere.camera_off && !state.store.everywhere().camera_off {
+                self.warn_of_cameras(&state);
+            }
             state.store.put_everywhere(everywhere);
             state.store.write();
             self.tell("");
             self.settle(&mut state, None);
         }
         Ok(())
+    }
+
+    /// The owner turns the camera off for all apps. Those that take it from the portal lose it at once. One that was allowed to use it
+    /// when its room was made has the device itself, and the owner has to know that.
+    fn warn_of_cameras(&self, state: &State) {
+        let with_camera = |run: &&Run| run.before.level(Kind::Camera) == Level::Yes;
+        let apps = state.runs.values().filter(with_camera).map(|run| &run.app);
+        let apps: std::collections::BTreeSet<&String> = apps.collect();
+        for app in apps {
+            let app = state.store.app(app);
+            let (bus, name) = (self.bus.clone(), self.called(&state.store, &app));
+            tokio::spawn(async move {
+                balloon::still_has_the_camera(&bus, &app.app, &name).await;
+            });
+        }
     }
 
     /// `~/Pictures` for `/home/amber/Pictures`. What is no path stays as it is, and is refused by the rules.

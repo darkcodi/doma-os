@@ -195,3 +195,33 @@ async fn what_was_allowed_until_an_app_is_closed_is_not_there_when_it_starts_aga
     let started = room.run("krita").await;
     assert_eq!(started.app.level(Kind::Camera), Level::Ask);
 }
+
+#[tokio::test]
+async fn the_owner_hears_who_keeps_the_camera_after_it_was_turned_off() {
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    let camera = |level| Change::Level {
+        kind: Kind::Camera,
+        level,
+    };
+    for (app, level) in [("zoom", Level::Yes), ("krita", Level::Ask)] {
+        computer.knows(app).await;
+        computer.change(app, &[camera(level)]).await.unwrap();
+    }
+    let room = computer.room().await;
+    for app in ["zoom", "krita", "zoom"] {
+        room.run(app).await;
+    }
+    let off = doma_permissions::Everywhere {
+        camera_off: true,
+        ..Default::default()
+    };
+    computer.set_everywhere(&off).await;
+    let Sees::Balloon { title, address, .. } = owner.sees().await else {
+        panic!("no balloon");
+    };
+    assert_eq!(title, "ZOOM can still use the camera");
+    assert_eq!(address, "doma:settings/app/zoom?general");
+    room.call("Apps", &[]).await.unwrap();
+    owner.sees_nothing();
+}
