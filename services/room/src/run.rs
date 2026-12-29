@@ -1016,24 +1016,23 @@ async fn read_join(mut socket: UnixStream) -> Option<(Join, UnixStream)> {
 
 /// Whether somebody in the room is connected to the screen. The kernel lists every connection by the socket that it went to.
 fn has_window(room: &Room) -> bool {
-    const CONNECTED: &str = "03";
     let list = fs::read_to_string("/proc/net/unix").unwrap_or_default();
-    let sockets: Vec<&Path> = list
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let state = words.nth(5)?;
-            let path = words.nth(1)?;
-            (state == CONNECTED).then_some(Path::new(OsStr::new(path)))
-        })
-        .collect();
-    sockets.iter().any(|path| {
-        path.starts_with(&room.own_runtime)
-            && path.file_name().is_some_and(|name| {
-                let name = name.to_string_lossy();
-                name.starts_with("wayland") || name.starts_with("X")
-            })
-    })
+    // The X server of the room is there as long as the room, and doesn't count.
+    windows(&list, &room.folder) > usize::from(x11::runs())
+}
+
+/// How many connections to the sockets for Wayland and X are in this list.
+fn windows(list: &str, folder: &Path) -> usize {
+    const CONNECTED: &str = "03";
+    let sockets = [folder.join("wayland-0"), folder.join("x11/X0")];
+    let connected = list.lines().filter(|line| {
+        let mut words = line.split_whitespace();
+        let state = words.nth(5);
+        let path = words.nth(1);
+        state == Some(CONNECTED)
+            && path.is_some_and(|path| sockets.iter().any(|socket| socket == Path::new(path)))
+    });
+    connected.count()
 }
 
 /// Says in one sentence why an app didn't start.
@@ -1064,6 +1063,20 @@ pub async fn tell_owner(name: &str, why: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As the kernel writes it: a listening socket, connections to it, and those of others.
+    #[test]
+    fn a_window_is_a_connection_to_the_sockets_of_this_room() {
+        let list = "Num       RefCount Protocol Flags    Type St Inode Path\n\
+             0000000000000000: 00000002 00000000 00010000 0001 01 10 /run/r/wayland-0\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 11 /run/r/wayland-0\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 12\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 13 /run/r/x11/X0\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 14 /run/r/run/wayland-0\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 15 /run/other/wayland-0\n";
+        assert_eq!(windows(list, Path::new("/run/r")), 2);
+        assert_eq!(windows("", Path::new("/run/r")), 0);
+    }
 
     fn read(words: &[&str]) -> Result<Wanted> {
         Wanted::read(words.iter().map(OsString::from))

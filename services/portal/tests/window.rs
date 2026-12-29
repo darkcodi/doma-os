@@ -640,8 +640,11 @@ fn an_app_in_a_room_gets_nothing_by_a_key_that_was_meant_for_it() {
 fn a_click_that_was_meant_for_a_game_allows_nothing() {
     let home = home();
     let request = AccessRequest {
-        asking: firefox(),
-        title: "Let Firefox take a picture of the screen?".into(),
+        asking: Asking {
+            id: "download.firefox.0123456789ab".into(),
+            ..firefox()
+        },
+        title: String::new(),
         subtitle: String::new(),
         body: String::new(),
         allow: None,
@@ -650,6 +653,8 @@ fn a_click_that_was_meant_for_a_game_allows_nothing() {
         choices: vec![],
     };
     let (mut app, _) = open(Request::Access(request), home.path());
+    let title = app.node(access::TITLE).name;
+    assert_eq!(title, "Firefox (downloaded) wants something");
     for _ in 0..8 {
         app.click(access::ALLOW);
         app.pass(Duration::from_millis(300));

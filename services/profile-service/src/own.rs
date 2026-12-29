@@ -739,6 +739,10 @@ pub fn own(loaded: &Loaded) -> Vec<String> {
 }
 
 /// The dotted keys of everything that is in a computer's own files, except for what always belongs to one computer.
+pub(crate) fn of_this_computer(service: &Service, loaded: &Loaded) -> BTreeSet<String> {
+    own_in(&layers::files(&service.places.active()), &loaded.computer)
+}
+
 fn own_in(files: &[Layered], computer: &str) -> BTreeSet<String> {
     let mut keys = BTreeSet::new();
     let files = files

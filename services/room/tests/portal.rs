@@ -134,4 +134,12 @@ async fn a_file_from_a_dialog_can_be_read_and_the_one_beside_it_not() {
         .end()
         .await;
     assert!(!said["read"].contains("chosen"), "{said:?}");
+
+    // The portal isn't in the room. A name that it looks up goes out without a question, and can carry something.
+    let (said, _) = computer
+        .probe("probe", &[], &["reach", "carried-out.invalid"])
+        .end()
+        .await;
+    assert!(said["reach"].contains("AccessDenied"), "{said:?}");
+    assert_eq!(said["available"], "answered", "{said:?}");
 }

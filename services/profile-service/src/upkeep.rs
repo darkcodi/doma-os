@@ -244,6 +244,7 @@ pub async fn tidy(service: &Arc<Service>) -> Result<()> {
     if let Err(failure) = clear_sets(service, days).await {
         tracing::warn!("Old apps are still on the disk: {failure}");
     }
+    crate::flathub::tidy(service).await;
     service
         .apart(|service| {
             let places = &service.places;

@@ -15,7 +15,7 @@ Whatever you committed and pushed is in your [private repository](PROFILES.md): 
 **Have you installed Doma already?** On a computer that has no profile yet, **Get your setup back** in the window **Getting started** does the same after the first sign-in. **Restore…** asks for the address, shows what comes back and where it is from, and begins once you say so.
 
 - **What comes back** is the version of the repository, with its history. The computer pushes to it from then on, unless strangers can read it. Then Doma says so and pushes nothing until you enter the address of a private one in Control Panel, under **Git**.
-- **What doesn't** is everything you never included: other files, sign-ins of browsers, the display layout, host keys and [what each app may do](APP_ISOLATION.md#what-an-answer-means). Files that you keep on the disk are gone with the disk. [They need a backup](VISION.md#what-doma-leaves-out).
+- **What doesn't** is everything you never included: other files, [apps that you opened from a file](APP_ISOLATION.md#from-a-file), sign-ins of browsers, the display layout, host keys and [what each app may do](APP_ISOLATION.md#what-an-answer-means). Files that you keep on the disk are gone with the disk. [They need a backup](VISION.md#what-doma-leaves-out).
 - **Looking changes nothing.** Doma checks the profile against the schema of the build it was made with, and refuses one with [missing or escaping inputs](PROFILES.md#imports-and-assets). Somebody else may have changed the repository, so the review lists [what could do harm](SECURITY.md#sensitive-settings) first. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 ### On a computer that has Doma already

@@ -46,6 +46,8 @@ struct Wishes {
     modal: bool,
     /// From the app proxy, see `wm::NewWindow::number`.
     number: Option<u32>,
+    /// Somebody has just asked for it, by a click or a key elsewhere.
+    called: bool,
 }
 
 /// A window of an app, with or without a picture.
@@ -325,12 +327,20 @@ impl State {
                 let output = self.displays.near(self.seat.pointer_location());
                 output.filter(|_| nothing_active).map(Output::name)
             }),
-            quiet: surface
-                .client()
-                .is_some_and(|client| self.somebody_types_elsewhere(&client)),
+            quiet: !entry.wishes.called
+                && surface
+                    .client()
+                    .is_some_and(|client| self.somebody_types_elsewhere(&client)),
             maximized: entry.wishes.maximized,
             fullscreen: entry.wishes.fullscreen,
         })
+    }
+
+    /// Somebody wants to see this window, which has no picture yet.
+    pub(crate) fn window_was_called(&mut self, surface: &WlSurface) {
+        if let Some(entry) = self.windows.entry_of(surface) {
+            entry.wishes.called = true;
+        }
     }
 
     /// Before the first picture, the app hears which size it should have.

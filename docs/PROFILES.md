@@ -42,6 +42,7 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 
 - **`build`** names the Doma build the profile was made with: a release, or the address of a repository with a branch, release or commit, such as `https://github.com/mira/doma#main`.
 - **`apps`** lists packages by their name in nixpkgs. Blender's version isn't here. It follows from the locked package set, which only an update changes. Most apps are [beside the system](ARCHITECTURE.md#the-app-layer) and come without a build.
+- **`[software.flathub]`** has the apps from [Flathub](APP_ISOLATION.md#from-flathub), by their ID there. Each has the commit that is its version, a number with 64 digits, so that two computers get the same: `"org.gnome.clocks" = "…"`. **Install** in Software writes it. An app that you opened from a file isn't in a profile.
 - **`services`** are switches that the Doma build offers. `tailscale` turns on the private network, and `tailscale-incoming = false` lets no other device of it connect to this computer. Signing in isn't part of a profile, and neither is what you choose there, such as an exit node.
 - **`service-start`** says how a service of systemd starts, if not as it comes: `docker = "never"`, `"when-needed"` or `"by-itself"`. The name is that of systemd without `.service`. One that never starts is masked, so nothing else can start it either. Without its line, it is as before. A build refuses this for what the computer can't start or be repaired without. [Services](DESIGN.md#services) writes it.
 - **`[printing]`** has `drivers`, a list for printers that need one: `brlaser`, `epson-escpr`, `epson-escpr2` and `splix`. They only count while `services.printing` is on. The printers themselves aren't in a profile, because they belong to a place.
@@ -122,6 +123,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Left-handed, acceleration, direction of the wheel, speed of a double-click, size of the pointer, `Ctrl` twice | `private` | `profile` | `live` |
 | Which photos the screen saver shows | `private` | `profile` | `live` |
 | Apps | `system` | `profile` | `live`, or `rebuild` for the few that [need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
+| Apps from Flathub | `system` | `profile` | `live` |
 | Services and how they start, drivers for printers | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |

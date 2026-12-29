@@ -33,6 +33,7 @@ toml.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
 
 [dev-dependencies]
+doma-downloads.workspace = true
 tracing.workspace = true
 doma-log.workspace = true
 

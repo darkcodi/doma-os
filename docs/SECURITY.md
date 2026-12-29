@@ -133,7 +133,11 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 **An app can't answer for Doma.** Whatever it brings for a name that belongs to Doma on the message bus of your session, such as the prompt or notifications, is left out of the set.
 
-**Apps only come from package caches that sign what they have.** The entries with [Doma's finished programs](#finished-programs) don't, and there is no list of hashes for apps. So Nix doesn't ask them when it gets apps.
+**Apps from nixpkgs only come from package caches that sign what they have.** The entries with [Doma's finished programs](#finished-programs) don't, and there is no list of hashes for apps. So Nix doesn't ask them when it gets apps.
+
+**[Flathub](APP_ISOLATION.md#from-flathub) signs what it has, too,** and Doma checks that with the key in its own source (`crates/updates/data/flathub.gpg`). The signature says that a file is from Flathub, and not that the app is harmless.
+
+**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room or in a VM, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives). What it says about itself is cut to one short line, and each question says that it is a download.
 
 ### A new password
 
@@ -286,7 +290,7 @@ Test runs stay private by default. Logs, code and screenshots are reviewed befor
 | Kernel | Less than a program outside: no new kinds of file systems, no debugging of others, no `sudo` |
 
 - **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
-- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful.
+- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful. **[Open in VM](APP_ISOLATION.md#in-a-vm) has two walls:** a kernel of its own, and around the program that runs the machine a sandbox with nothing of yours in it.
 - **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
 - **An app without a room can read and change everything of yours,** also the answers for other apps.
 

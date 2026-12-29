@@ -24,12 +24,18 @@ impl Draft {
         &self.now
     }
 
+    /// The app as it still is.
+    pub fn was(&self) -> &App {
+        &self.was
+    }
+
     /// The error is a sentence for the owner. Then nothing is different.
     pub fn change(&mut self, change: Change) -> Result<(), String> {
-        self.now.apply(std::slice::from_ref(&change))?;
+        self.now.clone().apply(std::slice::from_ref(&change))?;
         // Only the last word about each thing counts.
         self.changes.retain(|old| !replaces(&change, old));
         self.changes.push(change);
+        self.work_out();
         Ok(())
     }
 
@@ -48,8 +54,13 @@ impl Draft {
 
     /// The answers that count are different now. What was changed here and isn't applied stays.
     pub fn read_again(&mut self, app: App) {
-        self.was = app.clone();
-        self.now = app;
+        self.was = app;
+        self.work_out();
+    }
+
+    /// From the beginning, as the service does it. So a change that another one has replaced leaves nothing behind.
+    fn work_out(&mut self) {
+        self.now = self.was.clone();
         // One by one: what can't be done any more doesn't take the others with it.
         self.changes
             .retain(|change| self.now.apply(std::slice::from_ref(change)).is_ok());
@@ -149,6 +160,30 @@ mod tests {
         assert_eq!(draft.changes().len(), 1);
         draft.change(Change::Forget).unwrap();
         assert_eq!(draft.app().level(Kind::Internet), Level::Ask);
+    }
+
+    #[test]
+    fn everything_taken_and_given_back_is_no_change() {
+        let everything = |on| Change::Everything { on };
+        let before = App {
+            decided: true,
+            everything: true,
+            ..App::default()
+        };
+        let asked = App {
+            levels: Kind::ALL.map(|kind| (kind, Level::Ask)).into(),
+            everything: false,
+            ..before.clone()
+        };
+        for (app, first) in [(before, false), (asked, true)] {
+            let mut draft = Draft::new(app.clone());
+            draft.change(everything(first)).unwrap();
+            assert!(draft.is_changed());
+            assert_eq!(draft.was(), &app);
+            draft.change(everything(!first)).unwrap();
+            assert!(!draft.is_changed());
+            assert_eq!(draft.app(), &app);
+        }
     }
 
     #[test]

@@ -2,13 +2,15 @@
 //!
 //! Apps find a PulseAudio server, as almost all of them know that, and ALSA leads there, too. PipeWire itself isn't in the room. The
 //! server is `pipewire-pulse`, one for each room, which runs outside of it and starts when the app wants sound for the first time.
-//! What the app sees through it is in [`guard`].
+//! What the app sees through it is in [`guard`]. It has a sandbox of its own, see [`server`].
 //!
 //! While the owner hasn't allowed the microphone, the app hears silence. With **Ask**, the first recording is the question. The app
 //! records silence meanwhile, and its microphone after a yes, without starting again.
 
+pub mod boxed;
 mod camera;
 pub mod guard;
+pub mod server;
 
 use crate::{Extras, Room};
 use anyhow::{Context, Result};
@@ -16,13 +18,13 @@ use doma_permissions::{App, Asking, Everywhere, Gate, Kind, Level, Request, Verd
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use guard::{Guard, News};
-use std::os::fd::{AsRawFd, OwnedFd};
+use server::Programs;
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
-use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -61,12 +63,14 @@ pub struct Needs {
     pub socket: PathBuf,
     /// The socket of PipeWire. `None`: the usual one.
     pub pipewire: Option<PathBuf>,
-    pub server: PathBuf,
+    pub programs: Programs,
+    /// Asks the system to serve the sound in time.
+    pub in_time: bool,
 }
 
-/// Before the room is made. Puts its socket into [`Room::own_runtime`].
+/// Before the room is made. Adds the socket, where the app can't replace it.
 pub async fn open(room: &Arc<Room>, extras: &mut Extras) -> Result<Sound> {
-    let folder = room.own_runtime.join("pulse");
+    let folder = room.folder.join("pulse");
     std::fs::create_dir_all(&folder)?;
     let needs = Needs {
         app: room.app.clone(),
@@ -76,12 +80,17 @@ pub async fn open(room: &Arc<Room>, extras: &mut Extras) -> Result<Sound> {
         folder: room.folder.clone(),
         socket: folder.join("native"),
         pipewire: Some(room.runtime.join("pipewire-0")),
-        server: crate::tool("pipewire-pulse"),
+        programs: Programs {
+            bubblewrap: crate::tool("bwrap"),
+            server: crate::tool("pipewire-pulse"),
+        },
+        in_time: true,
     };
     let mut sound = serve(needs)?;
-    let (bus, app) = (room.bus.clone(), room.app.clone());
-    sound.camera = Some(camera::follow(bus, app, room.now.clone()));
+    let (bus, app, name) = (room.bus.clone(), room.app.clone(), room.name.clone());
+    sound.camera = Some(camera::follow(bus, app, name, room.now.clone()));
     let inside = room.in_runtime("pulse/native");
+    extras.read(folder.join("native"), &inside);
     extras.set("PULSE_SERVER", format!("unix:{}", inside.display()));
     if let Ok(alsa) = Path::new(ALSA).canonicalize() {
         let settings = room.folder.join("asound.conf");
@@ -146,11 +155,10 @@ async fn run(needs: &Needs, listener: &UnixListener) -> Result<()> {
     let mut allowed = is_allowed(&now);
     // What others play can be recorded only by an app that may record from its beginning.
     let ruled = !allowed;
-    let mut server = start(needs, listener, &door, ruled).await?;
-    let pid = server
-        .id()
-        .context("The sound server has stopped at once.")?;
-    guard.serves(pid, ruled);
+    let settings = needs.folder.join("pulse.conf");
+    std::fs::write(&settings, settings_of_server(needs, ruled))?;
+    let mut server = server::start(&needs.programs, &settings, &door, listener).await?;
+    guard.serves(server.pid, ruled);
     guard.allow(allowed);
 
     let mut asked: FuturesUnordered<Asking> = FuturesUnordered::new();
@@ -161,6 +169,12 @@ async fn run(needs: &Needs, listener: &UnixListener) -> Result<()> {
                 anyhow::bail!("the sound server has stopped: {}", ended?);
             }
             heard = news.recv() => match heard {
+                Some(News::Connected) => {
+                    // By now it has all of its threads.
+                    if needs.in_time {
+                        tokio::spawn(server::goes_first(server.pid));
+                    }
+                }
                 Some(News::Records(true)) => {
                     records = true;
                     match needs.gate.look(&Request::Microphone) {
@@ -198,47 +212,6 @@ async fn run(needs: &Needs, listener: &UnixListener) -> Result<()> {
     }
 }
 
-/// The server gets the listening socket, as systemd passes one on.
-async fn start(needs: &Needs, listener: &UnixListener, door: &Path, ruled: bool) -> Result<Child> {
-    let settings = needs.folder.join("pulse.conf");
-    std::fs::write(&settings, settings_of_server(needs, ruled))?;
-    // systemd passes them on from number 3.
-    let number = listener.as_raw_fd();
-    let mut command = Command::new("/bin/sh");
-    command
-        // Its own number has to be in there, and only a shell knows that before the server starts.
-        .args(["-c", "LISTEN_PID=$$ LISTEN_FDS=1 exec \"$0\" -c \"$1\""])
-        .arg(&needs.server)
-        .arg(&settings)
-        .env("PIPEWIRE_REMOTE", door)
-        // It would take the name of the PulseAudio server of the whole session.
-        .env("DBUS_SESSION_BUS_ADDRESS", "disabled:")
-        .env_remove("PIPEWIRE_CONFIG_NAME")
-        .env_remove("PIPEWIRE_PROPS")
-        .env_remove("PIPEWIRE_NODE")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .kill_on_drop(true);
-    // SAFETY: only system calls run between the fork and the program, and they touch no memory.
-    unsafe {
-        command.pre_exec(move || {
-            // The same number twice would keep it closed for the program.
-            let passed = match number {
-                3 => libc::fcntl(3, libc::F_SETFD, 0),
-                _ => libc::dup2(number, 3),
-            };
-            // It ends with this process, however that ends.
-            if passed == -1 || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    command
-        .spawn()
-        .with_context(|| format!("{} can't be started.", needs.server.display()))
-}
-
 /// As `pipewire-pulse.conf`, without what an app could use to change more than its own sound.
 fn settings_of_server(needs: &Needs, ruled: bool) -> String {
     let rules = match ruled {
@@ -254,8 +227,7 @@ fn settings_of_server(needs: &Needs, ruled: bool) -> String {
     format!(
         "context.properties = {{}}\n\
          context.spa-libs = {{\n  audio.convert.* = audioconvert/libspa-audioconvert\n  support.* = support/libspa-support\n}}\n\
-         context.modules = [\n  {{ name = libpipewire-module-rt args = {{ nice.level = -11 rtportal.enabled = false }} flags = [ ifexists nofail ] }}\n  \
-         {{ name = libpipewire-module-protocol-native }}\n  {{ name = libpipewire-module-client-node }}\n  \
+         context.modules = [\n  {{ name = libpipewire-module-protocol-native }}\n  {{ name = libpipewire-module-client-node }}\n  \
          {{ name = libpipewire-module-adapter }}\n  {{ name = libpipewire-module-metadata }}\n  \
          {{ name = libpipewire-module-protocol-pulse args = {{}} }}\n]\n\
          pulse.properties = {{\n  server.address = [ \"unix:{}\" ]\n  pulse.allow-module-loading = false\n}}\n{rules}",

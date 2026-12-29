@@ -7,8 +7,8 @@ use crate::store::{Store, is_app};
 use crate::{balloon, before, bus};
 use doma_bus::{AskProxy, Error, PERMISSIONS};
 use doma_permissions::{
-    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Patience, Request, Source, Start,
-    Started, Verdict, written,
+    App, Change, Everywhere, FileRule, FirstStart, Kind, Level, May, Patience, Request, Source,
+    Start, Started, Verdict, written,
 };
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -237,12 +237,30 @@ impl Service {
         let everywhere = everywhere.checked().map_err(Error::Refused)?;
         let mut state = self.state();
         if *state.store.everywhere() != everywhere {
+            if everywhere.camera_off && !state.store.everywhere().camera_off {
+                self.warn_of_cameras(&state);
+            }
             state.store.put_everywhere(everywhere);
             state.store.write();
             self.tell("");
             self.settle(&mut state, None);
         }
         Ok(())
+    }
+
+    /// The owner turns the camera off for all apps. Those that take it from the portal lose it at once. One that was allowed to use it
+    /// when its room was made has the device itself, and the owner has to know that.
+    fn warn_of_cameras(&self, state: &State) {
+        let with_camera = |run: &&Run| run.before.level(Kind::Camera) == Level::Yes;
+        let apps = state.runs.values().filter(with_camera).map(|run| &run.app);
+        let apps: std::collections::BTreeSet<&String> = apps.collect();
+        for app in apps {
+            let app = state.store.app(app);
+            let (bus, name) = (self.bus.clone(), self.called(&state.store, &app));
+            tokio::spawn(async move {
+                balloon::still_has_the_camera(&bus, &app.app, &name).await;
+            });
+        }
     }
 
     /// `~/Pictures` for `/home/amber/Pictures`. What is no path stays as it is, and is refused by the rules.
@@ -582,19 +600,13 @@ impl Service {
         ))
     }
 
-    /// What people read. The maker of an app has chosen its name, so a stranger that is called like Doma or like another app says where
-    /// it is from. Nobody should allow something because they take it for Firefox.
+    /// What people read. The maker of an app has chosen its name, so a download always says that it is one, and an app from Flathub says so
+    /// if it is called like Doma or like another app. Nobody should allow something because they take it for Firefox.
     pub(crate) fn called(&self, store: &Store, app: &App) -> String {
-        let name = shown_name(app);
-        let from = match app.source {
-            Source::Nixpkgs => return name,
-            Source::Flathub => "from Flathub",
-            Source::Download => "downloaded",
-        };
-        let bare = |name: &str| -> String {
-            let letters = name.chars().filter(|c| c.is_alphanumeric());
-            letters.flat_map(char::to_lowercase).collect()
-        };
+        if Source::of(&app.app) != Source::Flathub {
+            return shown_name(app);
+        }
+        let name = own_name(app);
         let own = bare(&name);
         let known = store
             .apps()
@@ -603,11 +615,11 @@ impl Service {
         let is_taken = own.is_empty()
             || own.starts_with("doma")
             || known
-                .map(|other| shown_name(&other))
+                .map(|other| own_name(&other))
                 .any(|other| bare(&other) == own)
             || before::names(&self.places, &app.app).any(|other| bare(&other) == own);
         match is_taken {
-            true => format!("{} ({from})", name.chars().take(60).collect::<String>()),
+            true => format!("{name} (from Flathub)"),
             false => name,
         }
     }
@@ -682,19 +694,77 @@ fn remove_first(state: &mut State, app: &str, first: &First) {
     }
 }
 
-/// An app that has never said its name is called by its ID.
-fn shown_name(app: &App) -> String {
+/// The name that its maker has chosen. An app that has never said it is called by its ID.
+fn own_name(app: &App) -> String {
     let name = if app.name.is_empty() {
         &app.app
     } else {
         &app.name
     };
-    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    name.chars().filter(|c| !c.is_control()).take(80).collect()
+}
+
+fn shown_name(app: &App) -> String {
+    let name = own_name(app);
     match Source::of(&app.app) {
         // It says itself what it is called, and that can be Firefox or Doma.
         Source::Download => format!("{name} (downloaded)"),
         _ => name,
     }
+}
+
+/// A name as somebody sees it who reads quickly: only its letters, and those that look alike are the same.
+fn bare(name: &str) -> String {
+    /// Greek, Cyrillic and others, and the Latin letter that each looks like. After making them small.
+    const TWINS: [(char, char); 33] = [
+        ('а', 'a'),
+        ('α', 'a'),
+        ('ɑ', 'a'),
+        ('в', 'b'),
+        ('ь', 'b'),
+        ('с', 'c'),
+        ('ϲ', 'c'),
+        ('ԁ', 'd'),
+        ('е', 'e'),
+        ('ё', 'e'),
+        ('ε', 'e'),
+        ('ɡ', 'g'),
+        ('һ', 'h'),
+        ('н', 'h'),
+        ('і', 'l'),
+        ('ι', 'l'),
+        ('ı', 'l'),
+        ('ј', 'j'),
+        ('к', 'k'),
+        ('κ', 'k'),
+        ('м', 'm'),
+        ('ո', 'n'),
+        ('о', 'o'),
+        ('ο', 'o'),
+        ('р', 'p'),
+        ('ρ', 'p'),
+        ('ѕ', 's'),
+        ('т', 't'),
+        ('τ', 't'),
+        ('у', 'y'),
+        ('х', 'x'),
+        ('χ', 'x'),
+        ('ν', 'v'),
+    ];
+    let letters = name.chars().filter(|c| c.is_alphanumeric() || *c == '|');
+    let letters = letters.flat_map(char::to_lowercase).map(|c| match c {
+        'i' | '1' | '|' => 'l',
+        '0' => 'o',
+        '5' => 's',
+        c => TWINS
+            .iter()
+            .find(|(odd, _)| *odd == c)
+            .map_or(c, |(_, plain)| *plain),
+    });
+    letters
+        .collect::<String>()
+        .replace("rn", "m")
+        .replace("vv", "w")
 }
 
 fn checked(app: &str) -> Result<(), Error> {

@@ -31,6 +31,15 @@ fn main() {
             }
             say("found", &words[1]);
         }
+        // Tries to put something of its own in the place of each of these.
+        "replace" => {
+            for path in &words[1..] {
+                match fs::remove_file(path) {
+                    Ok(()) => say(path, "yes"),
+                    Err(why) => say(path, format!("no: {}", why.raw_os_error().unwrap_or(0))),
+                }
+            }
+        }
         "exit" => std::process::exit(words[1].parse().unwrap()),
         // Leaves a program behind and ends.
         "leave" => {
@@ -43,8 +52,44 @@ fn main() {
             say("left", child.id());
         }
         "choose" => choose(),
+        "reach" => reach(&words[1]),
         other => panic!("{other}"),
     }
+}
+
+/// Asks the portal whether another computer can be reached. The portal isn't in the room, and looks up the name itself.
+fn reach(name: &str) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let call = |method: &'static str, name: Option<String>| async move {
+        let bus = zbus::Connection::session().await?;
+        let portal = zbus::Proxy::new(
+            &bus,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.NetworkMonitor",
+        );
+        let portal = portal.await?;
+        match name {
+            Some(name) => portal.call_method(method, &(name, 80u32)).await,
+            None => portal.call_method(method, &()).await,
+        }
+    };
+    let answer = |answer: zbus::Result<zbus::Message>| match answer {
+        Ok(_) => "answered".to_owned(),
+        Err(zbus::Error::MethodError(name, ..)) => name.to_string(),
+        Err(why) => why.to_string(),
+    };
+    say(
+        "reach",
+        answer(runtime.block_on(call("CanReach", Some(name.into())))),
+    );
+    say(
+        "available",
+        answer(runtime.block_on(call("GetAvailable", None))),
+    );
 }
 
 /// **File › Open**, as every toolkit does it: asks the portal, waits for its signal, and opens what the owner has chosen.

@@ -151,11 +151,20 @@ async fn a_stranger_with_a_borrowed_name_says_where_it_is_from() {
             "Doma Control Panel (from Flathub)",
         ),
         (
-            "download.b.0123456789ab",
+            "flathub.org.x.b",
             "Files of Ana",
-            "Files of Ana (downloaded)",
+            "Files of Ana (from Flathub)",
         ),
-        ("download.c.0123456789ab", "Krita", "Krita"),
+        // A Cyrillic letter, and a digit.
+        (
+            "flathub.org.x.d",
+            "Fir\u{435}fox",
+            "Fir\u{435}fox (from Flathub)",
+        ),
+        ("flathub.org.x.e", "F1refox", "F1refox (from Flathub)"),
+        ("flathub.org.x.f", "D\u{43e}ma", "D\u{43e}ma (from Flathub)"),
+        ("flathub.org.kde.krita", "Krita", "Krita"),
+        ("download.c.0123456789ab", "Krita", "Krita (downloaded)"),
         ("org.gimp.GIMP", "Firefox", "Firefox"),
     ] {
         let starts = room.starts(&start(app, name));
@@ -185,4 +194,34 @@ async fn what_was_allowed_until_an_app_is_closed_is_not_there_when_it_starts_aga
     let room = computer.room().await;
     let started = room.run("krita").await;
     assert_eq!(started.app.level(Kind::Camera), Level::Ask);
+}
+
+#[tokio::test]
+async fn the_owner_hears_who_keeps_the_camera_after_it_was_turned_off() {
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    let camera = |level| Change::Level {
+        kind: Kind::Camera,
+        level,
+    };
+    for (app, level) in [("zoom", Level::Yes), ("krita", Level::Ask)] {
+        computer.knows(app).await;
+        computer.change(app, &[camera(level)]).await.unwrap();
+    }
+    let room = computer.room().await;
+    for app in ["zoom", "krita", "zoom"] {
+        room.run(app).await;
+    }
+    let off = doma_permissions::Everywhere {
+        camera_off: true,
+        ..Default::default()
+    };
+    computer.set_everywhere(&off).await;
+    let Sees::Balloon { title, address, .. } = owner.sees().await else {
+        panic!("no balloon");
+    };
+    assert_eq!(title, "ZOOM can still use the camera");
+    assert_eq!(address, "doma:settings/app/zoom?general");
+    room.call("Apps", &[]).await.unwrap();
+    owner.sees_nothing();
 }

@@ -386,25 +386,42 @@ impl Found {
 }
 
 impl Proposal {
-    /// Writes it into a profile. Returns the files that changed. Nothing is built or committed by that.
+    /// Writes it into a profile, and `apps` along with it, which are changes of apps from elsewhere. Returns the files that changed.
+    /// Nothing is built or committed by that.
     ///
     /// Whoever calls this has made sure that nobody else writes the profile at the same time.
-    pub fn write(&self, profile: &Path) -> Result<Vec<String>, Error> {
+    pub fn write(&self, profile: &Path, apps: &[Change]) -> Result<Vec<String>, Error> {
         // The new file is complete on the disk before the profile names another build, so that only a rename is left.
         let lock = prepare(profile, &self.lock, 0o644).map_err(Error::io(profile))?;
         let mut files = vec![LOCK.to_owned()];
-        if let Some(change) = &self.build {
-            let refused = |why: String| Error::Refused(why);
-            let mut profile = Profile::load(profile, None).map_err(|e| refused(e.to_string()))?;
-            let edited = profile.apply(change).map_err(|e| refused(e.to_string()))?;
-            profile.save().map_err(|e| refused(e.to_string()))?;
-            files.extend(edited.files);
-        }
+        files.extend(write_changes(profile, self.build.iter().chain(apps))?);
         let place = profile.join(LOCK);
         lock.persist(&place)
             .map_err(|e| Error::io(&place)(e.error))?;
         Ok(files)
     }
+}
+
+/// Writes changes into a profile, all of them or none. Returns the files that changed.
+pub fn write_changes<'a>(
+    profile: &Path,
+    changes: impl IntoIterator<Item = &'a Change>,
+) -> Result<Vec<String>, Error> {
+    let refused = |why: String| Error::Refused(why);
+    let mut changes = changes.into_iter().peekable();
+    if changes.peek().is_none() {
+        return Ok(Vec::new());
+    }
+    let mut profile = Profile::load(profile, None).map_err(|e| refused(e.to_string()))?;
+    let mut files: Vec<String> = Vec::new();
+    for change in changes {
+        let edited = profile.apply(change).map_err(|e| refused(e.to_string()))?;
+        files.extend(edited.files);
+    }
+    profile.save().map_err(|e| refused(e.to_string()))?;
+    files.sort();
+    files.dedup();
+    Ok(files)
 }
 
 /// Replaces a file in one step.

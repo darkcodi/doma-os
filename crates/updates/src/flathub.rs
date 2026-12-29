@@ -7,6 +7,10 @@
 //! | `applications/flathub.<id>.desktop` | The entries for the Start menu |
 //! | `.flatpak` | A link to the program, which keeps it from being cleared away |
 
+mod newer;
+
+pub use newer::{Newer, Newest, why};
+
 use crate::catalog::{FILE, PICTURES, make};
 use std::collections::BTreeMap;
 use std::fs;
@@ -138,8 +142,15 @@ impl Flathub {
             let get = ["install", "--user", "-y", "flathub", id];
             self.run(&get, id, &mut tell).await?;
         }
+        let version = format!("--commit={commit}");
+        if self.there().get(id).map(String::as_str) != Some(commit) && self.has(commit) {
+            // An update has fetched it before, so this needs no network.
+            let get = ["update", "--user", "-y", "--no-pull", &version, id];
+            if let Err(error) = self.run(&get, id, &mut tell).await {
+                tracing::info!("{id} needs more than was fetched: {error}");
+            }
+        }
         if self.there().get(id).map(String::as_str) != Some(commit) {
-            let version = format!("--commit={commit}");
             let get = ["update", "--user", "-y", &version, id];
             self.run(&get, id, &mut tell).await?;
         }
@@ -155,11 +166,7 @@ impl Flathub {
             self.run(&["uninstall", "--user", "-y", id], id, |_| {})
                 .await?;
         }
-        // It only costs room.
-        let rest = ["uninstall", "--user", "-y", "--unused"];
-        if let Err(error) = self.run(&rest, "", |_| {}).await {
-            tracing::warn!("Parts that no app needs are still there: {error}");
-        }
+        self.tidy().await;
         Ok(())
     }
 
@@ -291,6 +298,8 @@ fn what_it_means(said: String) -> Error {
         "no entry for",
         "not found",
         "no such commit",
+        "find ref",
+        "status 404",
     ]) {
         Error::Missing(said)
     } else {

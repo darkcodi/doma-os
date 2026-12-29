@@ -136,7 +136,8 @@ impl Screen {
             pages.push(Box::new(DateAndTime::new(system.clone())));
             let me = Person::new("ana", None);
             pages.push(Box::new(Users::new(me, ways.clone(), folders.clone())));
-            let faces = || Faces::new(Places::default());
+            let system = folders.home.join("system");
+            let faces = || Faces::new(Places::default()).with_system(&system);
             let answers = Arc::new(own.clone());
             pages.push(Box::new(Permissions::new(
                 answers.clone(),
@@ -267,6 +268,7 @@ fn home() -> TempDir {
     write("shopping.txt", 900);
     write("Pictures/family.jpg", 10);
     write(".ssh/id_studio.pub", 10);
+    write("system/steam.desktop", 10);
     fs::write(
         home.path().join(".ssh/id_studio"),
         "-----BEGIN OPENSSH PRIVATE KEY-----\n",

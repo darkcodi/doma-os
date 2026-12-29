@@ -1,8 +1,10 @@
 //! The systemd scope of an app, `app-doma-<id>-<pid>.scope`. Its name is how the portal, the watcher and others know which app a
 //! process belongs to, because an app can't leave its scope.
 
-/// So much room is there for the ID, beside the rest of the name and a number of 10 digits.
-const LONGEST: usize = 255 - "app-doma--.scope".len() - 10;
+/// Stands at the end of an ID that is cut off. It is a `/`, which no app has in its ID, so nobody else is called like that.
+const CUT: &str = "\\x2f";
+/// So much room is there for the ID, beside that, the rest of the name and a number of 10 digits.
+const LONGEST: usize = 255 - "app-doma--.scope".len() - 10 - CUT.len();
 
 /// The scope for this app and its first process. What systemd doesn't take in a name is written as `\x2d`, as it does that itself.
 pub fn unit(app: &str, pid: u32) -> String {
@@ -14,6 +16,7 @@ pub fn unit(app: &str, pid: u32) -> String {
         };
         // The whole name of a scope can have 255 characters. An ID that is cut off would have the answers of another app.
         if name.len() + letter.len() > LONGEST {
+            name.push_str(CUT);
             break;
         }
         name.push_str(&letter);
@@ -76,7 +79,10 @@ mod tests {
             assert_eq!(app_of(&unit).as_deref(), Some(app), "{unit}");
         }
         let longest = "a-".repeat(100);
-        assert!(unit(&longest, u32::MAX).len() <= 255);
+        let cut = unit(&longest, u32::MAX);
+        assert!(cut.len() <= 255);
+        // It may not be what another app is called.
+        assert!(app_of(&cut).unwrap().ends_with('/'), "{cut}");
         assert_eq!(
             unit("a-b", 7),
             "app-doma-a\\x2db-7.scope",

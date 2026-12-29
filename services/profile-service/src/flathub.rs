@@ -12,7 +12,7 @@ use crate::jobs::{Handle, Order};
 use crate::service::{Loaded, News, Now, Service};
 use doma_bus::types::{Pending, PendingState};
 use doma_profile::{Change, Computers, Difference, app_title, differences};
-use doma_updates::flathub::{Error, Flathub, is_id};
+use doma_updates::flathub::{Error, Flathub, Newer, Newest, is_id, why};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -191,6 +191,11 @@ fn start(service: &Arc<Service>, id: String, to: Option<String>) {
     let order = Order::new("apps", &*text).app(Some(id.clone()));
     let (worker, its_id, its_to) = (Arc::clone(service), id.clone(), to.clone());
     let mut now = service.flathub.now();
+    // Somebody else can have looked at the same moment.
+    let is_going = |going: &Going| going.to == to && service.jobs.goes_on(&going.job);
+    if now.going.get(&id).is_some_and(is_going) {
+        return;
+    }
     let job = service.jobs.start(order, |job| async move {
         let (service, id, to) = (worker, its_id, its_to);
         let done = work(&service, &job, &id, to.as_deref(), &text).await;
@@ -395,6 +400,139 @@ pub async fn install(service: &Arc<Service>, caller: &Caller, id: &str) -> Resul
         let applied = crate::own::apply(&service, &agreed, "", &changes).await?;
         Ok(json!(applied))
     }))
+}
+
+// Newer versions, for `others::updates`.
+
+/// What the last look has found, as far as it is about the versions that the profile has now.
+pub fn newest(service: &Service, loaded: &Loaded) -> Newest {
+    Newest::load(&service.places.state).of(&loaded.setup.software.flathub)
+}
+
+/// How many that are.
+pub fn count(service: &Service) -> Result<usize> {
+    Ok(newest(service, &*service.loaded()?).list.len())
+}
+
+/// Asks Flathub for newer versions, and notes them down. If it doesn't answer, that is a part of what was found. Returns how many there
+/// are, and whether there were none before.
+pub async fn look_for_newer(service: &Arc<Service>, job: &Handle) -> Result<(usize, bool)> {
+    let loaded = service.loaded()?;
+    let pinned = &loaded.setup.software.flathub;
+    let before = newest(service, &loaded);
+    if pinned.is_empty() && before == Newest::default() {
+        return Ok((0, false));
+    }
+    if !pinned.is_empty() {
+        job.say("Asking Flathub for newer versions", Some(80));
+    }
+    let cache = crate::others::updates::folders(&service.places).cache;
+    let had_none = before.list.is_empty();
+    let flathub = flathub(service);
+    let asked = async { Ok(flathub.look(pinned, &cache, before).await) };
+    let found = job.unless_cancelled(asked).await?;
+    let state = &service.places.state;
+    found.save(state).map_err(Failure::io(state))?;
+    let count = found.list.len();
+    Ok((count, had_none && count > 0))
+}
+
+/// Downloads these versions beside those that are there, and changes nothing else. Returns the ones that have arrived, and why the first
+/// of the others hasn't. The window says that of each.
+pub async fn fetch(
+    service: &Arc<Service>,
+    job: &Handle,
+    mut newest: Newest,
+) -> Result<(Vec<Newer>, Option<Failure>)> {
+    if newest.list.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+    let flathub = flathub(service);
+    let next = async { Ok(service.flathub.turn.lock().await) };
+    let _turn = job.unless_cancelled(next).await?;
+    let (mut arrived, mut trouble) = (Vec::new(), None);
+    if let Err(failure) = get_part(service, job, "flatpak", &flathub.tool(), &FLATPAK).await {
+        if failure.is_cancelled() {
+            return Err(failure);
+        }
+        // The other updates go on.
+        return Ok((arrived, Some(failure)));
+    }
+    for newer in &mut newest.list {
+        let text = format!("Downloading, {} from Flathub", newer.title);
+        job.say(&*text, None);
+        let got = async {
+            let got = flathub.fetch(&newer.id, &newer.to, |percent| {
+                job.say(&*text, Some(percent))
+            });
+            Ok(got.await)
+        };
+        newer.trouble = None;
+        match job.unless_cancelled(got).await? {
+            Ok(()) => arrived.push(newer.clone()),
+            Err(error) => {
+                tracing::warn!("{} stays as it is: {error}", newer.id);
+                newer.trouble = Some(why(&error).into());
+                trouble.get_or_insert_with(|| {
+                    let failure = in_words(error);
+                    Failure {
+                        text: builds::split(&failure.text).0,
+                        ..failure
+                    }
+                });
+            }
+        }
+    }
+    let state = &service.places.state;
+    newest.save(state).map_err(Failure::io(state))?;
+    Ok((arrived, trouble))
+}
+
+/// These versions as changes of the profile. What the owner has changed or removed since stays as it is.
+pub fn changes(service: &Service, loaded: &Loaded, arrived: &[Newer]) -> Vec<Change> {
+    let pinned = &loaded.setup.software.flathub;
+    let own = crate::own::of_this_computer(service, loaded);
+    let arrived = arrived
+        .iter()
+        .filter(|newer| pinned.get(&newer.id) == Some(&newer.from));
+    arrived
+        .map(|newer| {
+            let key = format!("software.flathub.{}", newer.id);
+            Change::Set {
+                computers: match own.contains(&key) {
+                    true => Computers::Only(vec![loaded.computer.clone()]),
+                    // The other computers have the same line.
+                    false => Computers::All,
+                },
+                value: newer.to.clone().into(),
+                key,
+            }
+        })
+        .collect()
+}
+
+/// Waits until these apps have the version that the profile names, or can't get it. Running ones go on with the version before until
+/// they end: Flatpak keeps its files that long.
+pub async fn arrive(service: &Arc<Service>, apps: &[Newer]) {
+    if let Err(failure) = settle(service).await {
+        tracing::warn!("Nobody knows which apps from Flathub are missing: {failure}");
+        return;
+    }
+    let going: Vec<String> = {
+        let now = service.flathub.now();
+        let jobs = apps.iter().filter_map(|newer| now.going.get(&newer.id));
+        jobs.map(|going| going.job.clone()).collect()
+    };
+    let is_over = |jobs: &crate::jobs::Jobs| !going.iter().any(|job| jobs.goes_on(job));
+    service.jobs.until(is_over).await;
+}
+
+/// Clears away what no app needs any more, together with the other old versions.
+pub async fn tidy(service: &Arc<Service>) {
+    // Whoever is at it takes long, and clears away at the end.
+    if let Ok(_turn) = service.flathub.turn.try_lock() {
+        flathub(service).tidy().await;
+    }
 }
 
 /// Fetches the list of all apps there, for Software. The job ends once the catalog is in the cache.

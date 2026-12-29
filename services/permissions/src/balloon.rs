@@ -1,4 +1,5 @@
-//! *Krita couldn't read Documents*: an app has failed because of an old no. A click opens the properties of the app.
+//! *Krita couldn't read Documents*: an app has failed because of an old no. *Zoom can still use the camera*: it had it before the owner
+//! turned it off for all apps. A click opens the properties of the app.
 
 use crate::store::escaped;
 use doma_permissions::{Kind, Refusal};
@@ -55,14 +56,24 @@ fn clean(text: &str) -> String {
 }
 
 pub async fn show(bus: &zbus::Connection, app: &str, name: &str, kind: Kind, refusal: &Refusal) {
-    const NAME: &str = "org.freedesktop.Notifications";
     let date = |time: Timestamp| time.to_zoned_datetime(TimeZone::system()).date();
     let since = refusal
         .since
         .and_then(|since| Timestamp::from_second(since).ok());
     let title = format!("{} couldn't {}", clean(name), clean(&refusal.what));
     let text = when(since.map(date), date(Timestamp::now()));
-    let address = address(app, kind);
+    notify(bus, title, text, address(app, kind)).await;
+}
+
+/// An app that opened its room with the camera has it until it ends. Nothing can take a device away from it.
+pub async fn still_has_the_camera(bus: &zbus::Connection, app: &str, name: &str) {
+    let title = format!("{} can still use the camera", clean(name));
+    let text = "It was opened before you turned the camera off. Close it to end that.";
+    notify(bus, title, text.into(), address(app, Kind::Camera)).await;
+}
+
+async fn notify(bus: &zbus::Connection, title: String, text: String, address: String) {
+    const NAME: &str = "org.freedesktop.Notifications";
     // The program with the balloons opens the address by itself, also when this service has long ended.
     let hints = HashMap::from([("x-doma-address", Variant::from(address))]);
     let nothing: &[&str] = &[];
