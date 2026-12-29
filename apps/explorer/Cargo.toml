@@ -18,6 +18,7 @@ doma-archives.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-downloads.workspace = true
 doma-hardware.workspace = true
 doma-look.workspace = true
 # Answers that exist only in memory are for virtual screens.

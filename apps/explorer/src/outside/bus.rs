@@ -4,7 +4,7 @@
 //! can be. If it ends, its requests fail and [`News::Service`] says so.
 
 use super::apps::Apps;
-use super::{send, versions};
+use super::{downloads, send, versions};
 use crate::disk::{self, drives::Drive};
 use crate::home::Home;
 use crate::model::{Answers, Ask, News, NotOpened, Rights, Sent};
@@ -477,6 +477,11 @@ impl Services {
         let file = path.to_owned();
         if let Some(to) = self.apps_look(move |_| disk::leads_nowhere(&file)).await {
             return Err(NotOpened::Link(to));
+        }
+        let file = path.to_owned();
+        let is_download = self.apps_look(move |_| downloads::is_one(&file).then_some(()));
+        if is_download.await.is_some() {
+            return downloads::open(path).map_err(NotOpened::Because);
         }
         let file = path.to_owned();
         let app = self.apps_look(move |apps| apps.for_file(&file)).await;
