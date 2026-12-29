@@ -72,7 +72,8 @@ impl Parcel {
         ];
         self.bytes.extend_from_slice(b"070701");
         for field in fields {
-            self.bytes.extend_from_slice(format!("{field:08X}").as_bytes());
+            self.bytes
+                .extend_from_slice(format!("{field:08X}").as_bytes());
         }
         self.bytes.extend_from_slice(name.as_bytes());
         self.bytes.push(0);
@@ -126,7 +127,14 @@ mod tests {
         let names: Vec<&str> = read.iter().map(|(name, ..)| name.as_str()).collect();
         assert_eq!(
             names,
-            ["init", "nix", "nix/store", "nix/store/a", "nix/store/a/lib", "nix/store/b"]
+            [
+                "init",
+                "nix",
+                "nix/store",
+                "nix/store/a",
+                "nix/store/a/lib",
+                "nix/store/b"
+            ]
         );
         assert_eq!(read[0].1, PROGRAM);
         assert_eq!(read[1].1, FOLDER);

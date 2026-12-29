@@ -25,7 +25,10 @@ fn real() -> Option<Real> {
         eprintln!("SKIPPED, nothing was tested: {why}.");
         None
     };
-    let kvm = std::fs::File::options().read(true).write(true).open("/dev/kvm");
+    let kvm = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm");
     if let Err(e) = kvm {
         return skip(&format!("/dev/kvm: {e}"));
     }
@@ -35,7 +38,8 @@ fn real() -> Option<Real> {
         return skip("DOMA_VM_GUEST doesn't lead to a machine");
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut found = std::env::split_paths(&path).filter_map(|folder| folder.join("bash").canonicalize().ok());
+    let mut found =
+        std::env::split_paths(&path).filter_map(|folder| folder.join("bash").canonicalize().ok());
     match found.find(|bash| bash.starts_with("/nix/store")) {
         Some(bash) => Some(Real { guest, bash }),
         None => skip("bash isn't in the Nix store"),
@@ -71,9 +75,13 @@ impl Real {
             let _ = machine.kill();
         }
         let ended = machine.wait().unwrap();
-        let left: Vec<_> = std::fs::read_dir(runtime.path().join("doma/vm")).unwrap().collect();
-        assert!(left.is_empty(), "{left:?}");
-        (said.expect("the machine went on for a minute"), ended.success())
+        let left = std::fs::read_dir(runtime.path().join("doma/vm"));
+        let left = left.map(Iterator::count);
+        assert_eq!(left.ok(), Some(0), "{said:?}");
+        (
+            said.expect("the machine went on for a minute"),
+            ended.success(),
+        )
     }
 }
 
@@ -103,12 +111,20 @@ fn a_program_runs_in_there_and_finds_nothing_of_the_owner() {
     has("CapEff: 0000000000000000");
     has("NoNewPrivs: 1");
     assert!(!said.contains("card eth0"), "{said}");
-    let places: Vec<&str> = said.lines().filter(|line| line.starts_with("place ")).collect();
+    let places: Vec<&str> = said
+        .lines()
+        .filter(|line| line.starts_with("place "))
+        .collect();
     assert_eq!(places, ["place /home/user", "place /shared/nix"]);
     // Only what the machine is made of, and not everything that is on this computer.
-    let count = said.lines().find_map(|line| line.strip_prefix("store ")?.parse::<usize>().ok());
+    let count = said
+        .lines()
+        .find_map(|line| line.strip_prefix("store ")?.parse::<usize>().ok());
     let all = std::fs::read_dir("/nix/store").unwrap().count();
-    assert!(count.unwrap() < 400 && count.unwrap() < all, "{count:?} of {all}");
+    assert!(
+        count.unwrap() < 400 && count.unwrap() < all,
+        "{count:?} of {all}"
+    );
 }
 
 #[test]
@@ -150,7 +166,10 @@ fn the_machine_goes_on_for_what_the_app_leaves_behind_and_not_for_long() {
 #[test]
 fn a_program_that_isnt_there_is_said() {
     let Some(real) = real() else { return };
-    let missing = Real { guest: real.guest, bash: "/nowhere/bash".into() };
+    let missing = Real {
+        guest: real.guest,
+        bash: "/nowhere/bash".into(),
+    };
     let (said, is_fine) = missing.run(&[], "");
     assert!(!is_fine);
     assert!(said.contains("the app: "), "{said}");

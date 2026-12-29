@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use doma_permissions::{Asking, Gate, Request, Verdict};
 use rustix::net::{
-    RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage,
-    SendFlags, recvmsg, sendmsg,
+    RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+    SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
 };
 
 const NAME: &[u8] = b"vm0";
@@ -96,7 +96,10 @@ fn made() -> io::Result<Cable> {
     // Otherwise the kernel says things on the cable that nobody wants to know. Without IPv6 it isn't there, and quiet anyway.
     let _ = fs::write("/proc/sys/net/ipv6/conf/default/disable_ipv6", "1");
 
-    let device = File::options().read(true).write(true).open("/dev/net/tun")?;
+    let device = File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/net/tun")?;
     // SAFETY: all zeros is an empty request.
     let mut request: libc::ifreq = unsafe { zeroed() };
     for (to, from) in request.ifr_name.iter_mut().zip(NAME) {
@@ -135,9 +138,19 @@ fn made() -> io::Result<Cable> {
     check(unsafe {
         let length = size_of::<libc::c_int>() as libc::socklen_t;
         let (socket, value) = (frames.as_raw_fd(), (&raw const yes).cast());
-        libc::setsockopt(socket, libc::SOL_PACKET, PACKET_IGNORE_OUTGOING, value, length)
+        libc::setsockopt(
+            socket,
+            libc::SOL_PACKET,
+            PACKET_IGNORE_OUTGOING,
+            value,
+            length,
+        )
     })?;
-    Ok(Cable { device: device.into(), frames, place: Place::here()? })
+    Ok(Cable {
+        device: device.into(),
+        frames,
+        place: Place::here()?,
+    })
 }
 
 fn ask(of: &impl AsRawFd, what: libc::Ioctl, request: &mut libc::ifreq) -> io::Result<()> {
@@ -146,11 +159,19 @@ fn ask(of: &impl AsRawFd, what: libc::Ioctl, request: &mut libc::ifreq) -> io::R
 }
 
 fn check(result: libc::c_int) -> io::Result<libc::c_int> {
-    if result < 0 { Err(io::Error::last_os_error()) } else { Ok(result) }
+    if result < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(result)
+    }
 }
 
 fn send(to: &UnixStream, cable: &Cable) -> io::Result<()> {
-    let Cable { device, frames, place } = cable;
+    let Cable {
+        device,
+        frames,
+        place,
+    } = cable;
     let ends = [device, frames, &place.user, &place.network].map(AsFd::as_fd);
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut more = SendAncillaryBuffer::new(&mut space);
@@ -163,7 +184,12 @@ fn receive(from: &UnixStream) -> io::Result<Cable> {
     let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut more = RecvAncillaryBuffer::new(&mut space);
     let mut word = [0];
-    recvmsg(from, &mut [IoSliceMut::new(&mut word)], &mut more, RecvFlags::CMSG_CLOEXEC)?;
+    recvmsg(
+        from,
+        &mut [IoSliceMut::new(&mut word)],
+        &mut more,
+        RecvFlags::CMSG_CLOEXEC,
+    )?;
     let mut ends = more.drain().filter_map(|message| match message {
         RecvAncillaryMessage::ScmRights(ends) => Some(ends),
         _ => None,
@@ -176,7 +202,10 @@ fn receive(from: &UnixStream) -> io::Result<Cable> {
     Ok(Cable {
         device: next()?,
         frames: next()?,
-        place: Place { user: next()?, network: next()? },
+        place: Place {
+            user: next()?,
+            network: next()?,
+        },
     })
 }
 
@@ -229,7 +258,12 @@ fn is_far(ip: IpAddr) -> bool {
 /// The internet of one machine, for as long as this is there.
 pub fn connect(frames: OwnedFd) -> io::Result<doma_room_net::Running> {
     let gate = Arc::new(OnlyInternet);
-    doma_room_net::run(frames, doma_room_net::Medium::Ethernet, gate, Default::default())
+    doma_room_net::run(
+        frames,
+        doma_room_net::Medium::Ethernet,
+        gate,
+        Default::default(),
+    )
 }
 
 #[cfg(test)]
@@ -238,13 +272,20 @@ mod tests {
 
     fn internet(name: Option<&str>, ip: Option<&str>) -> Verdict {
         let ip = ip.map(|ip| ip.parse().unwrap());
-        OnlyInternet.look(&Request::Internet { name: name.map(Into::into), ip, port: Some(443) })
+        OnlyInternet.look(&Request::Internet {
+            name: name.map(Into::into),
+            ip,
+            port: Some(443),
+        })
     }
 
     #[test]
     fn the_internet_is_open_and_nothing_else() {
         assert_eq!(internet(Some("example.org"), None), Verdict::Yes);
-        assert_eq!(internet(Some("example.org"), Some("93.184.215.14")), Verdict::Yes);
+        assert_eq!(
+            internet(Some("example.org"), Some("93.184.215.14")),
+            Verdict::Yes
+        );
         assert_eq!(internet(None, Some("2606:2800:21f:cb07::1")), Verdict::Yes);
         let home = Request::Home {
             name: None,
@@ -260,11 +301,28 @@ mod tests {
     #[test]
     fn a_far_name_with_a_near_number_stays_closed() {
         for near in [
-            "192.168.1.1", "10.0.0.1", "172.16.0.1", "127.0.0.1", "169.254.1.1", "100.100.1.1", "0.0.0.0",
-            "224.0.0.251", "255.255.255.255", "::1", "::", "fe80::1", "fd00::1", "ff02::fb",
-            "::ffff:192.168.1.1", "::ffff:127.0.0.1",
+            "192.168.1.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "100.100.1.1",
+            "0.0.0.0",
+            "224.0.0.251",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fe80::1",
+            "fd00::1",
+            "ff02::fb",
+            "::ffff:192.168.1.1",
+            "::ffff:127.0.0.1",
         ] {
-            assert_eq!(internet(Some("example.org"), Some(near)), Verdict::No, "{near}");
+            assert_eq!(
+                internet(Some("example.org"), Some(near)),
+                Verdict::No,
+                "{near}"
+            );
         }
     }
 }

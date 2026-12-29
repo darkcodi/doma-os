@@ -88,9 +88,17 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
 
     // The tree, and what a command from the store itself needs. The latter is only for tests.
     let mut roots = Vec::from_iter(in_store(&wish.tree));
-    roots.extend(wish.command.iter().filter_map(|word| in_store(Path::new(word))));
+    roots.extend(
+        wish.command
+            .iter()
+            .filter_map(|word| in_store(Path::new(word))),
+    );
     let usr = |folder: &Path| Some(folder.join("usr")).filter(|usr| usr.is_dir());
-    let own = wish.app.as_deref().filter(|_| wish.is_package).and_then(usr);
+    let own = wish
+        .app
+        .as_deref()
+        .filter(|_| wish.is_package)
+        .and_then(usr);
     let usual = usr(&wish.tree);
     let store = closure_of(&roots)?;
     let cable = wish.cable.take();
@@ -109,7 +117,12 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     };
     let mut command = machine.command()?;
     let mut frames = None;
-    if let Some(Cable { device, frames: ours, place }) = cable {
+    if let Some(Cable {
+        device,
+        frames: ours,
+        place,
+    }) = cable
+    {
         frames = Some(ours);
         // SAFETY: only calls that are allowed between fork and exec, about descriptors that this closure owns.
         unsafe {
@@ -120,14 +133,21 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
         };
     }
     tracing::debug!("crosvm starts");
-    let mut running = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    let mut running = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()?;
     // From here on, only crosvm has the device, so the cable ends with it.
     drop(command);
     let _internet = frames.map(cable::connect).transpose()?;
 
     let mut started = None;
     let mut code = None;
-    let console = running.stdout.take().into_iter().flat_map(|out| BufReader::new(out).split(b'\n'));
+    let console = running
+        .stdout
+        .take()
+        .into_iter()
+        .flat_map(|out| BufReader::new(out).split(b'\n'));
     for line in console.map_while(Result::ok) {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end();
@@ -141,14 +161,25 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
         if said.starts_with(doma_vm::STARTS) {
             started = Some(Instant::now());
         }
-        code = code.or_else(|| said.strip_prefix(doma_vm::ENDED)?.trim().parse::<i32>().ok());
+        code = code.or_else(|| {
+            said.strip_prefix(doma_vm::ENDED)?
+                .trim()
+                .parse::<i32>()
+                .ok()
+        });
     }
     let status = running.wait()?;
     match (started, code) {
-        (Some(started), Some(code)) if code != 0 && started.elapsed() < QUICKLY => Ok(Ended::Quickly),
+        (Some(started), Some(code)) if code != 0 && started.elapsed() < QUICKLY => {
+            Ok(Ended::Quickly)
+        }
         (Some(_), Some(_)) => Ok(Ended::Fine),
-        (Some(_), None) => Err(io::Error::other(format!("crosvm ended with {status} while the app ran"))),
-        (None, _) => Err(io::Error::other(format!("crosvm ended with {status} before the app"))),
+        (Some(_), None) => Err(io::Error::other(format!(
+            "crosvm ended with {status} while the app ran"
+        ))),
+        (None, _) => Err(io::Error::other(format!(
+            "crosvm ended with {status} before the app"
+        ))),
     }
 }
 
@@ -170,17 +201,29 @@ fn guest() -> io::Result<Guest> {
 fn pack(guest: &Guest, wish: &Wish, memory: u64) -> io::Result<Vec<u8>> {
     let mut parcel = Parcel::default();
     parcel.add_null();
-    let init = doma_beside::program()?.with_file_name("doma-vm-init").canonicalize()?;
+    let init = doma_beside::program()?
+        .with_file_name("doma-vm-init")
+        .canonicalize()?;
     for file in doma_vm::with_libraries(&init)? {
-        let to = if file == init { Path::new("init") } else { &file };
+        let to = if file == init {
+            Path::new("init")
+        } else {
+            &file
+        };
         parcel.add_file(&to.to_string_lossy(), &file)?;
     }
     let mut modules = Vec::new();
-    let network = guest.network_modules.iter().filter(|_| wish.cable.is_some());
+    let network = guest
+        .network_modules
+        .iter()
+        .filter(|_| wish.cable.is_some());
     for module in guest.modules.iter().chain(network) {
         let name = module.file_name().unwrap_or_default().to_string_lossy();
         // Both lists begin with the same ones, with a number in front that is the place in the list.
-        let to = format!("/modules/{}", name.split_once('-').map_or(&*name, |(_, name)| name));
+        let to = format!(
+            "/modules/{}",
+            name.split_once('-').map_or(&*name, |(_, name)| name)
+        );
         if !modules.contains(&to) {
             parcel.add_file(&to, module)?;
             modules.push(to);

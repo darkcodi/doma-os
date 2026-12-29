@@ -90,7 +90,9 @@ fn proxy(inside: &Inside, sockets: &[(&str, OwnedFd)]) -> io::Result<u32> {
                 // SAFETY: as above.
                 unsafe { libc::dup2(100 + number, 3 + number) };
             }
-            let failed = command.env("LISTEN_PID", std::process::id().to_string()).exec();
+            let failed = command
+                .env("LISTEN_PID", std::process::id().to_string())
+                .exec();
             say(&format!("the windows: {failed}"));
             std::process::exit(1)
         }
@@ -112,12 +114,18 @@ fn wait(app: &Child, shows: u32) {
         if is_watching && (Instant::now() >= until || !leaves_programs(shows)) {
             return;
         }
-        let how = if is_watching { WaitOptions::NOHANG } else { WaitOptions::empty() };
+        let how = if is_watching {
+            WaitOptions::NOHANG
+        } else {
+            WaitOptions::empty()
+        };
         match rustix::process::wait(how) {
             Ok(Some((ended, status))) => {
                 let ended = ended.as_raw_nonzero().get() as u32;
                 let code = status.exit_status();
-                let code = code.or_else(|| Some(128 + status.terminating_signal()?)).unwrap_or(1);
+                let code = code
+                    .or_else(|| Some(128 + status.terminating_signal()?))
+                    .unwrap_or(1);
                 if ended == shows {
                     say(&format!("nothing shows the windows any more: {code}"));
                     return;
@@ -138,7 +146,10 @@ fn wait(app: &Child, shows: u32) {
 /// Whether a program is connected to the desktop.
 fn is_seen() -> bool {
     let sockets = std::fs::read_to_string("/proc/net/unix").unwrap_or_default();
-    has_connection(&sockets, &[&format!("{RUNTIME}/wayland-0"), "@/tmp/.X11-unix/X0"])
+    has_connection(
+        &sockets,
+        &[&format!("{RUNTIME}/wayland-0"), "@/tmp/.X11-unix/X0"],
+    )
 }
 
 /// In `/proc/net/unix`, each connection to a socket has a line with the path of that, and with the state 3. The proxy keeps some of
@@ -146,7 +157,9 @@ fn is_seen() -> bool {
 fn has_connection(sockets: &str, paths: &[&str]) -> bool {
     sockets.lines().any(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let references = words.get(1).and_then(|word| u32::from_str_radix(word, 16).ok());
+        let references = words
+            .get(1)
+            .and_then(|word| u32::from_str_radix(word, 16).ok());
         references.is_some_and(|references| references > 2)
             && words.get(5) == Some(&"03")
             && words.get(7).is_some_and(|path| paths.contains(path))
@@ -157,13 +170,21 @@ fn has_connection(sockets: &str, paths: &[&str]) -> bool {
 fn leaves_programs(shows: u32) -> bool {
     let mut parents = BTreeMap::new();
     for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-        let Some(id) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+        let Some(id) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
             continue;
         };
         let stat = std::fs::read_to_string(entry.path().join("stat")).unwrap_or_default();
         // The name is in brackets and can have anything in it.
         let after = stat.rsplit_once(')').map_or("", |(_, after)| after);
-        if let Some(parent) = after.split_whitespace().nth(1).and_then(|word| word.parse().ok()) {
+        if let Some(parent) = after
+            .split_whitespace()
+            .nth(1)
+            .and_then(|word| word.parse().ok())
+        {
             parents.insert(id, parent);
         }
     }

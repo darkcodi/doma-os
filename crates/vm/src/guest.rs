@@ -37,7 +37,11 @@ impl Guest {
 
     pub fn list(file: &Path) -> std::io::Result<Vec<PathBuf>> {
         let list = std::fs::read_to_string(file)?;
-        Ok(list.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect())
+        Ok(list
+            .lines()
+            .filter(|line| !line.is_empty())
+            .map(PathBuf::from)
+            .collect())
     }
 }
 
@@ -46,10 +50,16 @@ pub fn closure_of(paths: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let asked = std::process::Command::new("nix-store").args(["--query", "--requisites"]).args(paths).output()?;
+    let asked = std::process::Command::new("nix-store")
+        .args(["--query", "--requisites"])
+        .args(paths)
+        .output()?;
     if !asked.status.success() {
         let why = String::from_utf8_lossy(&asked.stderr).trim().to_owned();
         return Err(std::io::Error::other(format!("nix-store: {why}")));
     }
-    Ok(String::from_utf8_lossy(&asked.stdout).lines().map(PathBuf::from).collect())
+    Ok(String::from_utf8_lossy(&asked.stdout)
+        .lines()
+        .map(PathBuf::from)
+        .collect())
 }
