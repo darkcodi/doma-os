@@ -210,6 +210,20 @@ fn keys_and_clicks_that_were_meant_for_something_else_do_nothing() {
         app.press("Return");
         assert!(is_off(&app));
     }
+    // Or goes on clicking, as in a game: the app has put something to click where the button is now.
+    for id in ["ask.this", "ask.this", "ask.text", "ask.folder", "ask.this"] {
+        for _ in 0..3 {
+            app.pass(LOOK_FIRST / 2);
+            app.click(id);
+            assert!(is_off(&app), "after a click on {id}");
+        }
+    }
+    // Space, too, which presses what has the keyboard.
+    for _ in 0..8 {
+        app.pass(LOOK_FIRST / 2);
+        app.press("Space");
+        assert!(is_off(&app));
+    }
     assert!(said.try_recv().is_err(), "nothing was answered");
     app.pass(LOOK_FIRST * 2);
     assert!(!is_off(&app));
