@@ -140,7 +140,8 @@ Keys do what their picture shows, on a laptop as on any other keyboard. They wor
 | A row of windows | Shows all windows in the box of `Alt+Tab`. It stays until one is chosen with the arrow keys and `Return`, or with a click. The same key or `Esc` closes it |
 | Tiles, for all apps | Opens the Start menu |
 | Folder | Opens Explorer |
-| Globe, envelope, note, calendar, calculator | Opens the app for it. If there is none, nothing happens |
+| Globe, note, calendar, calculator | Opens the app for it. If there is none, nothing happens |
+| Envelope | Opens the mail app you chose, or [Mail](#mail) if you haven't chosen one |
 | Padlock, camera or scissors | Locks, or takes a picture of the screen |
 | Lit keyboard | The light of the keyboard. Where it has only one key, that goes from off to bright and round again |
 | Touchpad | Turns the touchpad off and on, the same as in [Mouse Properties](#mouse-properties), so it stays like that |
@@ -889,6 +890,26 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**: a gre
 - **Undo goes back to the deal,** step by step. It was a single step then.
 - **After a win, the cards jump** from their places, the kings first, and bounce over the table. Each one leaves its trail, until a click ends it or all are gone. Only what moves is drawn.
 - **It remembers** the game, the deck and the options, also after a restart. That is part of Doma's state on this computer and not of the profile. While nobody can see the window, the time goes on without waking up the computer.
+
+### Mail
+
+Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each Gmail address has its own inbox. Choose the address above the list. The newest messages come first, 50 at a time. **Show older messages** extends the list. **Refresh** (`F5`) checks Gmail again.
+
+![Mail with a sample inbox on the left and the selected message still unread on the right](images/mail/inbox.png)
+
+**Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
+
+- If you see **Sign in with Google**, sign in to the same account in your browser. This option needs a [Google desktop client on this computer](SECURITY.md#mail).
+- Otherwise turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.
+- If you changed your Google password, make a fresh app password and choose **File > Sign in again…**. Some work and school accounts and some security settings [don't allow app passwords](https://support.google.com/accounts/answer/185833?hl=en).
+
+**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. Open Gmail to get it back, open an attachment or start a new message.
+
+**Reply** (`Ctrl+R`) uses the account that received the message. Check the **To** line, especially on a mailing list. **Send** (`Ctrl+Enter`) marks the original as read once Gmail accepts the reply. If the connection broke during sending and Mail couldn't tell you whether it went through, check **Sent** in Gmail before trying again.
+
+**Finish later.** Close the reply. Mail saves your changes here and in Gmail Drafts. On the other computer, choose the same account, open the message and choose **Reply**. If you edited both copies, Mail shows them side by side so you can choose which one to keep.
+
+If you're offline, you can keep writing. Open the reply again when you're connected. Before you choose **File > Remove account…**, make sure any drafts you want have reached Gmail. Removing the account leaves Gmail alone and discards any drafts saved only here.
 
 ### Notepad
 

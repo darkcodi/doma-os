@@ -191,6 +191,14 @@ Tailscale is off until the owner turns it on. After that:
 
 The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile.
 
+## Mail
+
+[Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes in the keyring that opens at sign-in. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
+
+**Browser sign-in** needs a [Google OAuth desktop client](https://developers.google.com/identity/protocols/oauth2/native-app). Doma ships no Google client ID. For a project allowed to use Gmail with your account, download the **Desktop app** client settings and keep the file private at `~/.local/state/doma/mail/google.json` (under `$XDG_STATE_HOME` if set). Reopen Mail. The browser returns to a temporary address on this computer. Google requires [full mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) for IMAP and SMTP. Only grant it to a client you know.
+
+The same folder holds account addresses, the last inbox lists and unfinished replies with enough of the original message to resume offline. These are private local files, outside your profile repository. The keyring protects the credentials. The text of those files is readable by programs running as you. Mail keeps a few recently opened messages in memory. It shows formatted mail as text, names attachments and loads no remote pictures.
+
 ## Printing
 
 Printing is off until the owner turns it on. After that:

@@ -114,6 +114,10 @@ The command is a client of a versioned local API and prints JSON. An optional MC
 
 How controls describe themselves is part of [building the toolkit](DECISIONS.md#what-the-toolkit-is-built-from). For third-party apps, [AT-SPI](https://gnome.pages.gitlab.gnome.org/gtk/atspi2/index.html) is [being evaluated](DECISIONS.md#to-evaluate).
 
+## Mail
+
+`tests/queue.sh cargo test -p doma-mail-core -p doma-mail` checks Gmail replies on private connections, a keyring of the test's own, local drafts after a restart, and the windows at each scale. The case `mail.start-menu` opens the first account dialog in a fresh home. None of these needs an account or sends mail to Google.
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.

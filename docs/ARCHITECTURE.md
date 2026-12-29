@@ -233,6 +233,14 @@ The session manager, and nobody else. It is there all the time anyway, knows mos
 - **A file of somebody's own** can come from a stranger, together with a profile. A small reader in `crates/platform/src/sound/clip.rs` believes nothing that its head says, and takes no more than 10 seconds of it. If it can't be read, Doma's own sound plays.
 - **At rest there is no connection to PipeWire.** Each sound opens one, sends everything at once, and closes it when it has been heard.
 
+## Mail
+
+[Mail](DESIGN.md#mail) asks Gmail for one inbox at a time. A worker owns its IMAP connections and answers the window with the account, mailbox version and message number. A late answer for another message can't take the place of the one you're reading. Changing accounts and **Refresh** check for new mail. There is no timer that keeps asking.
+
+The first request reads only headers and flags. Selecting a message reads it with `BODY.PEEK`, which leaves the read flag alone. Replies carry the original message ID in `In-Reply-To`. The worker submits a reply once over SMTP. If Gmail accepts it but marking the message or removing the draft fails, Mail reports that separately.
+
+A reply is saved locally while you type. After a pause or on closing, Mail compares the draft in Gmail with the one it last saw. It adds a replacement before retiring the old copy. If both drafts changed, it keeps both until you choose. [Security](SECURITY.md#mail) describes what stays here.
+
 ## Printing
 
 CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/cups.sock`, without its libraries (`crates/printing`). Three things make sure that a computer with a printer rests as well as one without:
