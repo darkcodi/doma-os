@@ -33,8 +33,10 @@ use tokio::sync::mpsc;
 
 /// How long the kernel may take to make a room. Nobody is asked anything meanwhile.
 const MADE_WITHIN: Duration = Duration::from_secs(30);
-/// What an app leaves behind may take so long to open a window, for example because the app starts itself again.
+/// What a program leaves behind has so long to open a window, for example because the app starts itself again.
 const LEFT_BEHIND: Duration = Duration::from_secs(5);
+/// A program that ends so soon was only there to start the app, which can take a while on a slow computer.
+const STARTER: Duration = Duration::from_secs(30);
 
 /// The command line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -780,6 +782,8 @@ struct Watch {
     code: Option<i32>,
     joined: mpsc::UnboundedReceiver<(Join, UnixStream)>,
     joining: mpsc::UnboundedSender<(Join, UnixStream)>,
+    /// When the last program was started.
+    last: Instant,
     /// When to look whether what is left has a window.
     look_at: Option<tokio::time::Instant>,
 }
@@ -816,6 +820,7 @@ impl Watch {
             code: None,
             joined,
             joining,
+            last: Instant::now(),
             look_at: None,
         })
     }
@@ -913,7 +918,9 @@ impl Watch {
         // Some apps are started by a small program that ends at once, and some start themselves again. What is left without any
         // window is of no use to anybody.
         if self.running.is_empty() {
-            self.look_at = Some(tokio::time::Instant::now() + LEFT_BEHIND);
+            let is_starter = self.last.elapsed() < STARTER;
+            let patience = if is_starter { STARTER } else { LEFT_BEHIND };
+            self.look_at = Some(tokio::time::Instant::now() + patience);
         }
         false
     }
@@ -958,6 +965,7 @@ impl Watch {
         };
         self.next += 1;
         self.look_at = None;
+        self.last = Instant::now();
         self.running.insert(start.id, Some(socket));
         self.tell(&ToRoom::Start(start)).await
     }
