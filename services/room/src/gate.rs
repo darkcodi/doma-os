@@ -144,6 +144,10 @@ impl Gate for Held {
         answers.0.verdict(&answers.1, request)
     }
 
+    fn has_line(&self, path: &str) -> bool {
+        self.0.answers.borrow().0.has_line(path)
+    }
+
     fn closed_inside(&self, folder: &str) -> Option<bool> {
         let answers = self.0.answers.borrow();
         Some(answers.0.has_closed_inside(&answers.1, folder))

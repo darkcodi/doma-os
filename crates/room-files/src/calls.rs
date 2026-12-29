@@ -14,6 +14,7 @@ use rustix::fs::{
 use rustix::io::Errno;
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -468,7 +469,7 @@ impl Files {
         match self.fs.child(a, &spot, name, None) {
             Ok(_) => Err(Errno::EXIST),
             Err(Errno::NOENT) => match spot {
-                Spot::Home => Ok(home(Side::Own).join(name)),
+                Spot::Home => Ok(self.fs.new_at_home(a, name)),
                 Spot::In(place) => Ok(place.join(name)),
                 _ => Err(Errno::PERM),
             },
@@ -627,13 +628,19 @@ impl Files {
             None if exchange => return Err(Errno::NOENT.into()),
             _ => {}
         }
-        let place = match (&target, spot) {
+        let place = match (&target, &spot) {
             (Some(found), _) => found.place.clone(),
-            (None, Spot::Home) => home(Side::Own).join(new),
+            (None, Spot::Home) => self.fs.new_at_home(a, new),
             (None, Spot::In(place)) => place.join(new),
             _ => return Err(Errno::PERM.into()),
         };
-        if source.place.side != place.side {
+        // A new file that takes the place of the owner's at the top of Home, where new files are the app's own.
+        let saves = (source.place.side, place.side) == (Side::Own, Side::Owner)
+            && spot == Spot::Home
+            && !exchange
+            && source.stat.is_file()
+            && target.as_ref().is_none_or(|found| found.stat.is_file());
+        if source.place.side != place.side && !saves {
             return Err(Errno::XDEV.into());
         }
         // First everything that may be a question.
@@ -648,6 +655,13 @@ impl Files {
                 self.fs.right_to_make(a, &place, to, is_folder)?
             }
         };
+        if saves {
+            let id = self.carry(&source, &place, target.is_some())?;
+            let mut nodes = self.fs.nodes.lock().unwrap();
+            nodes.rename((from, old), (to, new), false);
+            nodes.becomes(to, new, Side::Owner, id);
+            return Ok(());
+        }
         let _alone = self.fs.moving.write().unwrap();
         if place.side == Side::Owner {
             self.can_move(&source, &place, a)?;
@@ -680,6 +694,45 @@ impl Files {
             }
         }
         Ok(())
+    }
+
+    /// Brings a file of the app over to the owner's. The two can be on different disks, so it is a copy, which is there in one step
+    /// and whole. Until then, the old one stays.
+    fn carry(&self, source: &Found, place: &Place, replaces: bool) -> Result<Identity, Stop> {
+        let from = self.fs.open(&source.place, OFlags::RDONLY, Mode::empty())?;
+        if disk::stat(&from, OsStr::new(""))?.id != source.stat.id {
+            return Err(Errno::STALE.into());
+        }
+        let folder = place.parent().ok_or(Errno::BUSY)?;
+        let mode = Mode::from_raw_mode(harmless(source.stat.mode, false));
+        let copy = self
+            .fs
+            .open(&folder, OFlags::WRONLY | OFlags::TMPFILE, mode);
+        // Programs know what to do then.
+        let copy = copy.map_err(|_| Errno::XDEV)?;
+        let (mut from, mut copy) = (File::from(from), File::from(copy));
+        std::io::copy(&mut from, &mut copy).map_err(error_of)?;
+        rustix::fs::fchmod(&copy, mode)?;
+        copy.sync_all().map_err(error_of)?;
+        let (folder, open) = (self.fs.around(place)?, path_of(&copy));
+        let link = |name: &OsStr| {
+            let follow = AtFlags::SYMLINK_FOLLOW;
+            rustix::fs::linkat(rustix::fs::CWD, open.as_str(), &folder, name, follow)
+        };
+        if replaces {
+            let number = self.next.fetch_add(1, Ordering::Relaxed);
+            let between = format!(".doma-{}-{number}.part", std::process::id());
+            link(OsStr::new(&between))?;
+            let put = rustix::fs::renameat(&folder, between.as_str(), &folder, place.name());
+            put.inspect_err(|_| {
+                let _ = rustix::fs::unlinkat(&folder, between.as_str(), AtFlags::empty());
+            })?;
+        } else {
+            link(place.name())?;
+        }
+        let own = self.fs.around(&source.place)?;
+        rustix::fs::unlinkat(own, source.place.name(), AtFlags::empty())?;
+        Ok(disk::stat(&copy, OsStr::new(""))?.id)
     }
 
     fn can_move(&self, what: &Found, to: &Place, a: &Answers) -> Result<(), Errno> {
@@ -1092,6 +1145,10 @@ impl Files {
         }
         self.locks.set(file, handle.node, owner, lock, flags, waits)
     }
+}
+
+fn error_of(error: std::io::Error) -> Errno {
+    Errno::from_io_error(&error).unwrap_or(Errno::IO)
 }
 
 /// What of the flags counts for the file on the disk. The kernel has done the rest.

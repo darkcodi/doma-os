@@ -466,7 +466,11 @@ impl Fs {
                 if let Some(found) = self.owners(answers, home(Side::Owner).join(name), None)? {
                     return Ok(found);
                 }
-                home(Side::Own).join(name)
+                let place = self.new_at_home(answers, name);
+                if place.side == Side::Owner {
+                    return Err(Errno::NOENT);
+                }
+                place
             }
             Spot::In(place) if place.side == Side::Owner => {
                 let found = self.owners(answers, place.join(name), open)?;
@@ -483,6 +487,19 @@ impl Fs {
             stat,
             shown: true,
         })
+    }
+
+    /// Where something new at the top of Home goes: into the app's own home, unless the owner has chosen a file with this name. He
+    /// would look for it in vain. Hidden ones are always the app's own.
+    pub fn new_at_home(&self, answers: &Answers, name: &OsStr) -> Place {
+        let theirs = home(Side::Owner).join(name);
+        let (words, is_around) = self.words(&theirs, false);
+        let chosen = !is_around
+            && !name.as_bytes().starts_with(b".")
+            && self.gate.has_line(&words)
+            && !self.closed(&theirs)
+            && self.look(answers, &theirs, false, true) == Verdict::Yes;
+        theirs.on(if chosen { Side::Owner } else { Side::Own })
     }
 
     /// The same for something of the owner. `None`: for the app, nothing is there.

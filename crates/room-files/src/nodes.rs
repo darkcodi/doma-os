@@ -238,6 +238,14 @@ impl Nodes {
         self.tidy(from.0);
     }
 
+    /// Another file has this name now, and for the kernel it is the same one.
+    pub fn becomes(&mut self, parent: u64, name: &OsStr, side: Side, id: Identity) {
+        let known = self.all.get(&parent).and_then(|p| p.children.get(name));
+        if let Some(node) = known.copied().and_then(|number| self.all.get_mut(&number)) {
+            (node.side, node.id, node.looked) = (side, Some(id), None);
+        }
+    }
+
     pub fn forget(&mut self, number: u64, times: u64) {
         if number < self.fixed {
             return;

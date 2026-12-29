@@ -29,6 +29,12 @@ pub trait Gate: Send + Sync + 'static {
         }
     }
 
+    /// Whether there is a line for exactly this file or folder, as [`crate::App::has_line`] says it.
+    fn has_line(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
+
     /// Whether something below this folder is more closed than the folder itself, as [`crate::App::has_closed_inside`] says it. `None`:
     /// this gate doesn't know it, and whoever wants to move the folder has to look at everything in it.
     fn closed_inside(&self, folder: &str) -> Option<bool> {
