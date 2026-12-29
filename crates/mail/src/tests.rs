@@ -1,0 +1,437 @@
+//! Drive the real IMAP and SMTP clients through private loopback sockets.
+//! Only the TLS connection and Doma's already-unlocked keyring are stood in for.
+
+use crate::{
+    Error, Id, Mail, Message,
+    gmail::Gmail,
+    message,
+    storage::{Credential, Passwords, Storage},
+};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use rustix::event::{PollFd, PollFlags, poll};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+const USER: &str = "me@gmail.com";
+const OTHER: &str = "other@gmail.com";
+const WAIT: Duration = Duration::from_secs(8);
+const SOURCE: &[u8] = b"From: Ana <ana@example.com>\r\nReply-To: team@example.com\r\nSubject: Proposal\r\nMessage-ID: <proposal@office>\r\n\r\nWednesday?";
+const HEADERS: &str = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM DATE SUBJECT)])";
+const PARENTS: &str = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (X-DOMA-PARENT IN-REPLY-TO)])";
+
+fn id() -> Id {
+    Id {
+        account: USER.into(),
+        validity: 50,
+        uid: 103,
+    }
+}
+
+fn original() -> Message {
+    message::parse(SOURCE, id(), true, 1).unwrap()
+}
+
+struct Peer(BufReader<TcpStream>);
+
+impl Peer {
+    fn accept(server: &TcpListener) -> Self {
+        let delay = WAIT.try_into().unwrap();
+        assert_eq!(
+            poll(&mut [PollFd::new(server, PollFlags::IN)], Some(&delay)).unwrap(),
+            1
+        );
+        let (socket, _) = server.accept().unwrap();
+        socket.set_read_timeout(Some(WAIT)).unwrap();
+        socket.set_write_timeout(Some(WAIT)).unwrap();
+        socket.set_nodelay(true).unwrap();
+        Self(BufReader::new(socket))
+    }
+
+    fn line(&mut self) -> String {
+        let mut value = String::new();
+        assert_ne!(
+            self.0.read_line(&mut value).unwrap(),
+            0,
+            "unexpected disconnect"
+        );
+        value.strip_suffix("\r\n").unwrap().to_string()
+    }
+
+    fn say(&mut self, text: &str) {
+        self.0.get_mut().write_all(text.as_bytes()).unwrap();
+    }
+
+    fn command(&mut self, expected: &str) -> String {
+        let line = self.line();
+        let (tag, cmd) = line.split_once(' ').unwrap();
+        assert_eq!(cmd, expected);
+        tag.to_owned()
+    }
+
+    fn answer(&mut self, expected: &str, result: &str) {
+        let tag = self.command(expected);
+        self.say(&format!("{result}{tag} OK done\r\n"));
+    }
+
+    fn login(&mut self, address: &str) {
+        self.say("* OK Gimap\r\n");
+        self.answer(&format!("LOGIN \"{address}\" \"abcdefghabcdefgh\""), "");
+    }
+
+    fn inbox(&mut self, count: usize) {
+        self.answer(
+            "SELECT \"INBOX\"",
+            &format!("* {count} EXISTS\r\n* OK [UIDVALIDITY 50] current\r\n"),
+        );
+    }
+
+    fn folders(&mut self) {
+        self.answer(
+            "LIST \"\" \"*\"",
+            concat!(
+                "* LIST (\\HasNoChildren \\Drafts) \"/\" \"[Gmail]/Brouillons\"\r\n",
+                "* LIST (\\HasNoChildren \\Junk) \"/\" \"[Gmail]/Indesirables\"\r\n",
+                "* LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Corbeille\"\r\n"
+            ),
+        );
+    }
+
+    fn drafts(&mut self, count: usize) {
+        self.answer(
+            "SELECT \"[Gmail]/Brouillons\"",
+            &format!("* {count} EXISTS\r\n* OK [UIDVALIDITY 81] next\r\n"),
+        );
+    }
+
+    fn draft(&mut self, uid: u32, bytes: &[u8]) {
+        self.drafts(1);
+        let end = bytes.windows(4).position(|c| c == b"\r\n\r\n").unwrap() + 4;
+        let header = std::str::from_utf8(&bytes[..end]).unwrap();
+        self.answer(&format!("FETCH 1:1 {PARENTS}"),
+            &format!("* 1 FETCH (UID {uid} FLAGS (\\Draft \\Seen) BODY[HEADER.FIELDS (X-DOMA-PARENT IN-REPLY-TO)] {{{end}}}\r\n{header})\r\n"));
+        let text = std::str::from_utf8(bytes).unwrap();
+        let size = text.len();
+        self.answer(
+            &format!("UID FETCH {uid} (UID RFC822.SIZE BODY.PEEK[]<0.4194304>)"),
+            &format!("* 1 FETCH (UID {uid} RFC822.SIZE {size} BODY[]<0> {{{size}}}\r\n{text})\r\n"),
+        );
+    }
+
+    fn append(&mut self, uid: u32) -> Vec<u8> {
+        let line = self.line();
+        let (tag, arg) = line.split_once(' ').unwrap();
+        let size = arg
+            .strip_prefix("APPEND \"[Gmail]/Brouillons\" (\\Draft \\Seen) {")
+            .unwrap()
+            .strip_suffix('}')
+            .unwrap()
+            .parse()
+            .unwrap();
+        self.say("+ ready\r\n");
+        let mut bytes = vec![0; size];
+        self.0.read_exact(&mut bytes).unwrap();
+        assert_eq!(self.line(), "");
+        self.say(&format!("{tag} OK [APPENDUID 81 {uid}] appended\r\n"));
+        bytes
+    }
+
+    fn delete_draft(&mut self, uid: u32) {
+        self.drafts(2);
+        self.answer(&format!("UID STORE {uid} +FLAGS.SILENT (\\Deleted)"), "");
+        self.answer(&format!("UID EXPUNGE {uid}"), "* 1 EXPUNGE\r\n");
+    }
+}
+
+fn listener() -> TcpListener {
+    TcpListener::bind(("127.0.0.1", 0)).unwrap()
+}
+
+fn session(server: &TcpListener, user: &str, oauth: bool) -> crate::Result<Gmail> {
+    let socket = TcpStream::connect_timeout(&server.local_addr().unwrap(), WAIT).unwrap();
+    socket.set_read_timeout(Some(WAIT)).unwrap();
+    socket.set_write_timeout(Some(WAIT)).unwrap();
+    let mut access = Credential::password("abcdefghabcdefgh")
+        .unwrap()
+        .access()
+        .unwrap();
+    access.oauth = oauth;
+    Gmail::fake(user, access, socket)
+}
+
+fn local(path: &std::path::Path, key: &oo7::Secret) -> Mail {
+    Mail::at(
+        Storage(path.join("mail")),
+        Passwords {
+            file: Some((path.join("keyring"), key.clone())),
+        },
+    )
+    .unwrap()
+}
+
+fn with_mail(
+    server: impl FnOnce(&mut Peer) + Send,
+    client: impl FnOnce(&mut Mail),
+    smtp: Option<u16>,
+) {
+    let host = listener();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mail = local(temp.path(), &oo7::Secret::random().unwrap());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut incoming = Peer::accept(&host);
+            incoming.login(USER);
+            server(&mut incoming);
+        });
+        let mut gmail = session(&host, USER, false).unwrap();
+        gmail.test_smtp = smtp;
+        mail.register_session(
+            USER.into(),
+            Credential::password("abcd efgh abcd efgh").unwrap(),
+            gmail,
+        )
+        .unwrap();
+        client(&mut mail);
+    });
+}
+
+#[test]
+fn peek_leaves_flags_alone_and_both_special_folders_follow_the_accounts_language() {
+    with_mail(
+        |peer| {
+            peer.inbox(3);
+            let old = "From: Ada <ada@example.com>\r\nSubject: Old\r\n\r\n";
+            let new = "From: Ana <ana@example.com>\r\nSubject: Proposal\r\n\r\n";
+            peer.answer(&format!("FETCH 2:3 {HEADERS}"), &format!(
+            "* 2 FETCH (UID 101 FLAGS (\\Seen) INTERNALDATE \"27-Dec-2026 13:05:30 +0100\" BODY[HEADER.FIELDS (FROM DATE SUBJECT)] {{{}}}\r\n{old})\r\n* 3 FETCH (UID 103 FLAGS () INTERNALDATE \"28-Dec-2026 12:15:40 +0100\" BODY[HEADER.FIELDS (FROM DATE SUBJECT)] {{{}}}\r\n{new})\r\n", old.len(), new.len()
+        ));
+            let size = SOURCE.len();
+            let mail = std::str::from_utf8(SOURCE).unwrap();
+            peer.answer("UID FETCH 103 (UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[]<0.67108864>)",
+            &format!("* 3 FETCH (UID 103 FLAGS () RFC822.SIZE {size} BODY[]<0> {{{size}}}\r\n{mail})\r\n"));
+            peer.answer(
+                r"UID STORE 103 +FLAGS (\Seen)",
+                "* 3 FETCH (UID 103 FLAGS (\\Seen))\r\n",
+            );
+            peer.folders();
+            peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 3 EXPUNGE\r\n");
+            peer.answer("UID MOVE 101 \"[Gmail]/Corbeille\"", "* 2 EXPUNGE\r\n");
+        },
+        |mail| {
+            assert_eq!(mail.accounts(), [USER]);
+            let inbox = mail.inbox(USER, 2).unwrap();
+            assert_eq!(inbox.total, 3);
+            let [new, old] = inbox.messages.as_slice() else {
+                panic!("wrong number of messages")
+            };
+            assert_eq!(new.id, id());
+            assert_eq!(new.subject, "Proposal");
+            assert!(new.date > old.date);
+            assert!(!old.unread && new.unread);
+            assert_eq!(mail.read(&new.id).unwrap().body, "Wednesday?");
+            assert!(mail.read(&new.id).unwrap().header.unread);
+            assert!(mail.cached_inbox(USER).unwrap().messages[0].unread);
+            mail.mark_read(&new.id).unwrap();
+            assert!(!mail.read(&new.id).unwrap().header.unread);
+            assert!(!mail.cached_inbox(USER).unwrap().messages[0].unread);
+            mail.spam(&new.id).unwrap();
+            mail.trash(&old.id).unwrap();
+            assert!(mail.cached_inbox(USER).unwrap().messages.is_empty());
+        },
+        None,
+    );
+}
+
+#[test]
+fn a_stale_message_number_never_changes_another_message() {
+    with_mail(
+        |peer| {
+            peer.answer(
+                "SELECT \"INBOX\"",
+                "* 3 EXISTS\r\n* OK [UIDVALIDITY 51] changed\r\n",
+            );
+        },
+        |mail| {
+            assert_eq!(mail.trash(&id()), Err(Error::Changed));
+            let other = Id {
+                account: OTHER.into(),
+                ..id()
+            };
+            assert_eq!(mail.mark_read(&other), Err(Error::Account));
+        },
+        None,
+    );
+}
+
+#[test]
+fn oauth_uses_the_current_account_and_stops_after_a_google_error_challenge() {
+    let host = listener();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut peer = Peer::accept(&host);
+            peer.say("* OK Gmail\r\n");
+            let tag = peer.command("AUTHENTICATE XOAUTH2");
+            peer.say("+ \r\n");
+            assert_eq!(
+                STANDARD.decode(peer.line()).unwrap(),
+                b"user=me@gmail.com\x01auth=Bearer abcdefghabcdefgh\x01\x01"
+            );
+            peer.say("+ e30=\r\n");
+            assert_eq!(peer.line(), "");
+            peer.say(&format!("{tag} NO refused\r\n"));
+        });
+        assert!(matches!(session(&host, USER, true), Err(Error::SignIn)));
+    });
+}
+
+#[test]
+fn a_draft_survives_offline_restarts_and_both_editors_keep_their_copy_on_conflict() {
+    let temp = tempfile::tempdir().unwrap();
+    let key = oo7::Secret::random().unwrap();
+    let store = Storage(temp.path().join("mail"));
+    store.save_accounts(&[USER.into(), OTHER.into()]).unwrap();
+    let msg = original();
+    local(temp.path(), &key)
+        .remember(&msg, "On laptop")
+        .unwrap();
+    let mut mail = local(temp.path(), &key);
+    assert_eq!(mail.local_draft(&msg).unwrap(), "On laptop");
+    let mut other = msg.clone();
+    other.header.id.account = OTHER.into();
+    assert_eq!(mail.local_draft(&other).unwrap(), "");
+    let host = listener();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut peer = Peer::accept(&host);
+            peer.login(USER);
+            peer.inbox(8);
+            peer.folders();
+            let web = msg.reply("On PC", true).unwrap().formatted();
+            peer.draft(8, &web);
+            peer.inbox(8);
+            peer.draft(8, &web);
+            let next = peer.append(9);
+            assert_eq!(msg.draft_text(&next).unwrap(), "On laptop");
+            peer.delete_draft(8);
+            peer.inbox(8);
+            peer.draft(9, &next);
+            peer.delete_draft(9);
+        });
+        let gmail = session(&host, USER, false).unwrap();
+        mail.register_session(
+            USER.into(),
+            Credential::password("abcd efgh abcd efgh").unwrap(),
+            gmail,
+        )
+        .unwrap();
+        let draft = mail.draft(&msg).unwrap();
+        assert_eq!(draft.text, "On laptop");
+        assert_eq!(draft.conflict.as_deref(), Some("On PC"));
+        mail.choose_draft(&msg, false).unwrap();
+        mail.sync_draft(&msg).unwrap();
+        mail.remember(&msg, "").unwrap();
+        mail.sync_draft(&msg).unwrap();
+        assert_eq!(mail.local_draft(&msg).unwrap(), "");
+        mail.remember(&msg, "editing without a connection").unwrap();
+        let mut offline = local(temp.path(), &key);
+        assert_eq!(offline.read(&msg.header.id).unwrap(), msg);
+        assert_eq!(offline.sync_draft(&msg), Err(Error::Offline));
+        assert_eq!(
+            offline.local_draft(&msg).unwrap(),
+            "editing without a connection"
+        );
+        offline.remove(USER).unwrap();
+        assert_eq!(offline.accounts(), [OTHER]);
+        assert!(!store.folder(USER).exists());
+    });
+}
+
+fn smtp(server: &TcpListener, accept: bool) {
+    let mut outgoing = Peer::accept(server);
+    outgoing.say("220 localhost ready\r\n");
+    assert!(outgoing.line().starts_with("EHLO "));
+    outgoing.say("250-test\r\n250 AUTH PLAIN\r\n");
+    let auth = outgoing.line();
+    assert_eq!(
+        STANDARD
+            .decode(auth.strip_prefix("AUTH PLAIN ").unwrap())
+            .unwrap(),
+        b"\0me@gmail.com\0abcdefghabcdefgh"
+    );
+    outgoing.say("235 authenticated\r\n");
+    assert_eq!(outgoing.line(), "MAIL FROM:<me@gmail.com>");
+    outgoing.say("250 accepted\r\n");
+    assert_eq!(outgoing.line(), "RCPT TO:<team@example.com>");
+    outgoing.say("250 accepted\r\n");
+    assert_eq!(outgoing.line(), "DATA");
+    outgoing.say("354 go on\r\n");
+    let mut lines = String::new();
+    loop {
+        let line = outgoing.line();
+        if line == "." {
+            break;
+        }
+        lines.push_str(&line);
+        lines.push_str("\r\n");
+    }
+    let sent = mail_parser::MessageParser::default()
+        .parse(lines.as_bytes())
+        .unwrap();
+    assert_eq!(sent.in_reply_to().as_text(), Some("proposal@office"));
+    assert_eq!(sent.body_text(0).unwrap(), "Yes, please!");
+    if accept {
+        outgoing.say("250 delivered\r\n");
+    } else {
+        outgoing.say("550 refused\r\n");
+    }
+    assert_eq!(outgoing.line(), "QUIT");
+    outgoing.say("221 bye\r\n");
+}
+
+#[test]
+fn accepted_reply_marks_read_and_deleted_draft_uses_only_its_own_uid() {
+    let host = listener();
+    std::thread::scope(|scope| {
+        scope.spawn(|| smtp(&host, true));
+        with_mail(
+            |peer| {
+                peer.inbox(8);
+                peer.folders();
+                let web = original().reply("Yes, please!", true).unwrap().formatted();
+                peer.draft(82, &web);
+                peer.inbox(8);
+                peer.answer(
+                    r"UID STORE 103 +FLAGS (\Seen \Answered)",
+                    "* 3 FETCH (UID 103 FLAGS (\\Seen \\Answered))\r\n",
+                );
+                peer.delete_draft(82);
+            },
+            |mail| {
+                let result = mail.send(&original(), "Yes, please!").unwrap();
+                assert_eq!(result.warning, None);
+                assert_eq!(mail.local_draft(&original()).unwrap(), "");
+            },
+            Some(host.local_addr().unwrap().port()),
+        );
+    });
+}
+
+#[test]
+fn smtp_rejection_leaves_mail_unread_and_reply_available() {
+    let host = listener();
+    std::thread::scope(|scope| {
+        scope.spawn(|| smtp(&host, false));
+        with_mail(
+            |peer| {
+                peer.inbox(8);
+                peer.folders();
+                peer.drafts(0);
+            },
+            |mail| {
+                assert_eq!(mail.send(&original(), "Yes, please!"), Err(Error::Refused));
+                assert_eq!(mail.local_draft(&original()).unwrap(), "Yes, please!");
+            },
+            Some(host.local_addr().unwrap().port()),
+        );
+    });
+}

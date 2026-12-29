@@ -2,7 +2,11 @@
 //! Mail worker, away from the window's event loop. Messages are always text.
 //! Fetching one, or beginning a reply, never sets its read flag.
 
+mod draft;
+mod gmail;
 mod google;
+mod mail;
+pub use mail::Mail;
 mod message;
 mod storage;
 pub use google::{Cancel, Google};
@@ -36,7 +40,7 @@ pub struct Inbox {
     pub total: usize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub header: Header,
     pub body: String,
@@ -102,8 +106,13 @@ pub enum Error {
     Empty,
     #[error("The draft changed in Gmail. Open the reply again to choose which copy to keep.")]
     Conflict,
+    #[error("This draft has other recipients or attachments. Finish it in Gmail to keep them.")]
+    Complex,
     #[error("Gmail didn't accept the reply. Your draft is still on this computer.")]
     Refused,
     #[error("Mail lost the connection while sending. Check Sent in Gmail before sending again.")]
     Unconfirmed,
 }
+
+#[cfg(test)]
+mod tests;
