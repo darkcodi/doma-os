@@ -59,6 +59,10 @@ impl Pair {
     }
 
     fn served<T>(&self, call: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.served_jobs(1, call)
+    }
+
+    fn served_jobs<T>(&self, count: usize, call: impl FnOnce() -> Result<T>) -> Result<T> {
         thread::scope(|scope| {
             let task = scope.spawn(|| -> Result<()> {
                 let wait = Timespec {
@@ -66,12 +70,15 @@ impl Pair {
                     tv_nsec: 0,
                 };
                 let mut fds = [PollFd::new(&self.listener, PollFlags::IN)];
-                ensure!(poll(&mut fds, Some(&wait))? > 0, "No client connected.");
-                self.server.handle(self.listener.accept()?.0)
+                for _ in 0..count {
+                    ensure!(poll(&mut fds, Some(&wait))? > 0, "No client connected.");
+                    self.server.handle(self.listener.accept()?.0)?;
+                }
+                Ok(())
             });
-            let result = call();
+            let result = call()?;
             task.join().unwrap()?;
-            result
+            Ok(result)
         })
     }
 
@@ -190,16 +197,13 @@ fn the_laptop_queue_only_steps_aside_for_the_pcs_rust_commands() -> Result<()> {
     assert_eq!(offline.status.code(), Some(101), "{offline:?}");
     assert!(String::from_utf8_lossy(&offline.stderr).contains("Cannot reach the build server"));
     assert!(!line.exists(), "a remote command used a local slot");
-    for mut local in [queued(), queued()].into_iter().enumerate() {
-        if local.0 == 0 {
-            local.1.args(["fmt", "--list"]);
+    for (i, mut local) in [queued(), queued()].into_iter().enumerate() {
+        if i == 0 {
+            local.args(["fmt", "--list"]);
         } else {
-            local
-                .1
-                .env("DOMA_BUILD_LOCAL", "1")
-                .args(["test", "--list"]);
+            local.env("DOMA_BUILD_LOCAL", "1").args(["test", "--list"]);
         }
-        let result = local.1.output()?;
+        let result = local.output()?;
         assert!(result.status.success(), "{result:?}");
         assert!(line.exists(), "a local command didn't queue");
         fs::remove_dir_all(&line)?;
@@ -553,5 +557,99 @@ fn explicit_manifest_lint_and_unrun_test_paths_work_for_tools() -> Result<()> {
         executable.starts_with(outside.join("bin")) && executable.is_file(),
         "{lines}"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a built doma-build-worker, Bubblewrap and jq"]
+fn staging_builds_all_three_programs_on_the_pc_and_runs_the_generators_here() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let root = pair.root.path();
+    let home = root.join("laptop");
+    let project = root.join("little Doma");
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let bin = root.join("bin");
+    fs::create_dir(&bin)?;
+    symlink(env!("CARGO_BIN_EXE_doma-cargo"), bin.join("doma-cargo"))?;
+    symlink(
+        env!("CARGO_BIN_EXE_doma-build-server"),
+        bin.join("doma-build-server"),
+    )?;
+    // Deliberately leave the ordinary Cargo in PATH, as in a plain dev shell.
+    let mut paths = vec![bin];
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    fs::create_dir_all(project.join("tests"))?;
+    for name in ["queue.sh", "stage.sh"] {
+        fs::copy(scripts.join(name), project.join("tests").join(name))?;
+    }
+    fs::write(
+        project.join("Cargo.toml"),
+        "[workspace]\nresolver='3'\nmembers=['apps/desk','crates/tunes','crates/updates']\n",
+    )?;
+    for (folder, name, extra) in [
+        ("apps/desk", "doma-desk", ""),
+        ("crates/tunes", "doma-tunes", ""),
+        (
+            "crates/updates",
+            "doma-updates",
+            "[features]\nmake=[]\n[[bin]]\nname='doma-catalog'\npath='src/main.rs'\n",
+        ),
+    ] {
+        let package = project.join(folder);
+        fs::create_dir_all(package.join("src"))?;
+        fs::write(
+            package.join("Cargo.toml"),
+            format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n{extra}"),
+        )?;
+        fs::write(
+            package.join("src/main.rs"),
+            r#"
+fn main() {
+    let destination = std::env::args_os().last().unwrap();
+    std::fs::write(destination, std::env::var("HOME").unwrap()).unwrap();
+}
+"#,
+        )?;
+    }
+    for name in [
+        "crates/look/assets/look.toml",
+        "crates/profile/tests/data/schema.json",
+        "services/session-manager/session.toml",
+        "apps/terminal/data/terminal.desktop",
+        "apps/notepad/data/notepad.desktop",
+        "apps/paint/data/paint.desktop",
+        "apps/viewer/data/viewer.desktop",
+    ] {
+        let file = project.join(name);
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(file, "")?;
+    }
+    let stage = root.join("staged");
+    let output = pair.served_jobs(3, || {
+        let output = Command::new("tests/queue.sh")
+            .current_dir(&project)
+            .env_clear()
+            .env("PATH", std::env::join_paths(paths)?)
+            .env("HOME", &home)
+            .env("DOMA_BUILD_STATE", home.join("state"))
+            .env("DOMA_BUILD_CACHE", home.join("cache"))
+            .env("DOMA_QUEUE_DIR", root.join("queue"))
+            .arg("tests/stage.sh")
+            .arg(root.join("custom target"))
+            .arg(&stage)
+            .arg("doma-desk")
+            .output()?;
+        ensure!(output.status.success(), "stage.sh: {output:?}");
+        Ok(output)
+    })?;
+    assert!(stage.join("bin/doma-desk").is_file(), "{output:?}");
+    assert!(!root.join("queue").exists());
+    for generated in ["sounds", "catalog.bin"] {
+        let result = stage.join("share/doma").join(generated);
+        assert_eq!(fs::read_to_string(result)?, home.to_string_lossy());
+    }
+    let history = pair.pc.history()?;
+    assert_eq!(history.len(), 3);
+    assert!(history.iter().all(|job| job.status == Some(0)));
     Ok(())
 }
