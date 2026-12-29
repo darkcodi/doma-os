@@ -70,6 +70,9 @@ pub(crate) fn ready() -> bool {
 fn start(cache: &OsStr) -> bool {
     Command::new(cache)
         .arg("--start-server")
+        // One daemon for this job. Even when a long test follows the last
+        // compile, the supervisor still needs its statistics and exit status.
+        .env("SCCACHE_IDLE_TIMEOUT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
