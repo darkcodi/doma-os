@@ -565,7 +565,41 @@ fn a_close_during_submission_waits_for_gmail_and_never_sends_twice() {
         revision,
         Write::Send,
         Ok(Receipt::Sent(Sent {
+            read_failed: false,
             warning: Some("The draft might still be in Gmail.".into()),
+        })),
+    ));
+    assert_eq!(desk.app.active_window(), "main");
+    assert!(desk.app.node("mail.mark").disabled);
+    assert!(
+        desk.app
+            .node("mail.warning")
+            .name
+            .starts_with("Reply sent.")
+    );
+    desk.app.pass(Duration::from_secs(30));
+    desk.idle();
+}
+
+#[test]
+fn a_sent_reply_with_unconfirmed_flags_can_still_be_marked_read_without_resending() {
+    let mut desk = Desk::inbox();
+    desk.reply("Yes", None);
+    desk.app.click("mail.send");
+    let Request::Write {
+        revision,
+        how: Write::Send,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(
+        revision,
+        Write::Send,
+        Ok(Receipt::Sent(Sent {
+            read_failed: true,
+            warning: Some("Mail couldn't mark the original as read.".into()),
         })),
     ));
     assert_eq!(desk.app.active_window(), "main");
@@ -575,7 +609,13 @@ fn a_close_during_submission_waits_for_gmail_and_never_sends_twice() {
             .name
             .starts_with("Reply sent.")
     );
-    desk.app.pass(Duration::from_secs(30));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    desk.app.click("mail.mark");
+    let Request::Change(id, Action::Read) = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Change(id, Action::Read, Ok(())));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Read"));
     desk.idle();
 }
 

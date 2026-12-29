@@ -4,9 +4,13 @@
 use crate::files::{self, Item, Manifest, checked_copy};
 use crate::state::{State, atomic, private, remove};
 use anyhow::{Context, Result, ensure};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::fs::inotify;
+use rustix::io::retry_on_intr;
 use std::collections::BTreeSet;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File, Permissions, TryLockError};
 use std::io::{BufRead, ErrorKind};
+use std::net::TcpStream;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
@@ -14,7 +18,7 @@ use tempfile::NamedTempFile;
 pub(crate) struct Store {
     blobs: PathBuf,
     manifest: PathBuf,
-    _lease: File,
+    lease: File,
     pub(crate) source: PathBuf,
     pub(crate) target: PathBuf,
 }
@@ -26,28 +30,62 @@ fn key(name: &str) -> bool {
 impl Store {
     /// The lock survives until artifacts have been read. Agents in different
     /// worktrees never hold each other up.
-    pub(crate) fn acquire(state: &State, client: &str, worktree: &str) -> Result<Self> {
+    pub(crate) fn acquire(
+        state: &State,
+        client: &str,
+        worktree: &str,
+        socket: &TcpStream,
+    ) -> Result<Self> {
         ensure!(key(client) && key(worktree), "Invalid build directory.");
         let owner = state.cache.join("clients").join(client);
         let blobs = owner.join("files");
         let folder = owner.join("trees").join(worktree);
         private(&blobs)?;
         private(&folder)?;
+        let path = folder.join("lease");
         let lease = File::options()
             .create(true)
             .write(true)
             .truncate(false)
-            .open(folder.join("lease"))?;
-        lease.lock()?;
+            .open(&path)?;
         let target = folder.join("target");
         private(&target)?;
-        Ok(Self {
+        let store = Self {
             blobs,
             manifest: folder.join("source.json"),
             source: folder.join("source"),
             target,
-            _lease: lease,
-        })
+            lease,
+        };
+        store.wait_for_turn(&path, socket)?;
+        Ok(store)
+    }
+
+    // A monitor on the PC interrupts the read half of this connection. A
+    // laptop can also go away while a different job still owns the tree.
+    fn wait_for_turn(&self, path: &Path, socket: &TcpStream) -> Result<()> {
+        let mut changes = None;
+        loop {
+            match self.lease.try_lock() {
+                Ok(()) => return Ok(()),
+                Err(TryLockError::WouldBlock) => (),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+            let Some(watch) = &changes else {
+                let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+                inotify::add_watch(&watch, path, inotify::WatchFlags::CLOSE_WRITE)?;
+                changes = Some(watch);
+                // Retry with the watch in place in case the other job just finished.
+                continue;
+            };
+            let mut fds = [
+                PollFd::new(socket, PollFlags::RDHUP),
+                PollFd::new(watch, PollFlags::IN),
+            ];
+            retry_on_intr(|| poll(&mut fds, None))?;
+            ensure!(fds[0].revents().is_empty(), "The build was cancelled.");
+            retry_on_intr(|| rustix::io::read(watch, &mut [0; 512]))?;
+        }
     }
 
     pub(crate) fn missing(&self, files: &Manifest) -> Result<Vec<PathBuf>> {
@@ -152,6 +190,13 @@ impl Store {
     }
 }
 
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A waiter must see the lock released by the time it gets CLOSE_WRITE.
+        let _ = self.lease.unlock();
+    }
+}
+
 pub(crate) fn wanted_outputs(
     root: &Path,
     index: &mut files::Index,
@@ -175,7 +220,49 @@ pub(crate) fn wanted_outputs(
 mod tests {
     use super::*;
     use crate::files::Index;
+    use std::net::{Shutdown, TcpListener};
     use std::os::unix::fs::MetadataExt;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    fn peers() -> Result<(TcpStream, TcpStream)> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let laptop = TcpStream::connect(listener.local_addr()?)?;
+        Ok((laptop, listener.accept()?.0))
+    }
+
+    #[test]
+    fn cancelling_a_job_waiting_for_its_worktree_leaves_the_running_job_alone() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let (owner, tree) = ("a".repeat(64), "b".repeat(64));
+        let (_first_client, first_pc) = peers()?;
+        for on_pc in [true, false] {
+            let first = Store::acquire(&state, &owner, &tree, &first_pc)?;
+            let (laptop, pc) = peers()?;
+            let (done, wait) = mpsc::channel();
+            thread::scope(|scope| -> Result<()> {
+                scope.spawn(|| {
+                    let result = Store::acquire(&state, &owner, &tree, &pc);
+                    let _ = done.send(result);
+                });
+                if on_pc {
+                    pc.shutdown(Shutdown::Read)?;
+                } else {
+                    laptop.shutdown(Shutdown::Both)?;
+                }
+                let outcome = wait.recv_timeout(Duration::from_secs(3));
+                // Release the first lease even on a regression so that the
+                // other thread can end before the test reports its failure.
+                drop(first);
+                let error = outcome?.err().context("The second job took the lease.")?;
+                assert_eq!(error.to_string(), "The build was cancelled.");
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
 
     fn send(store: &Store, dir: &Path, names: &[&str]) -> Result<usize> {
         let mut files = Manifest::new();
@@ -199,10 +286,11 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let state = State::new(dir.path().join("state"), dir.path().join("cache"));
         let owner = "a".repeat(64);
-        let a = Store::acquire(&state, &owner, &"1".repeat(64))?;
-        let b = Store::acquire(&state, &owner, &"2".repeat(64))?;
+        let (_laptop, pc) = peers()?;
+        let a = Store::acquire(&state, &owner, &"1".repeat(64), &pc)?;
+        let b = Store::acquire(&state, &owner, &"2".repeat(64), &pc)?;
         assert_ne!(a.target, b.target);
-        assert!(Store::acquire(&state, &owner, "../outside").is_err());
+        assert!(Store::acquire(&state, &owner, "../outside", &pc).is_err());
         fs::write(dir.path().join("a"), "same")?;
         fs::write(dir.path().join("b"), "same")?;
         assert_eq!(send(&a, dir.path(), &["a", "b"])?, 1);
