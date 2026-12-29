@@ -87,8 +87,8 @@ pub async fn open(room: &Arc<Room>, extras: &mut Extras) -> Result<Sound> {
         in_time: true,
     };
     let mut sound = serve(needs)?;
-    let (bus, app) = (room.bus.clone(), room.app.clone());
-    sound.camera = Some(camera::follow(bus, app, room.now.clone()));
+    let (bus, app, name) = (room.bus.clone(), room.app.clone(), room.name.clone());
+    sound.camera = Some(camera::follow(bus, app, name, room.now.clone()));
     let inside = room.in_runtime("pulse/native");
     extras.read(folder.join("native"), &inside);
     extras.set("PULSE_SERVER", format!("unix:{}", inside.display()));
