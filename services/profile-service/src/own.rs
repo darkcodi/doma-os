@@ -322,6 +322,15 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
             .iter()
             .any(|change| matches!(change, Change::Set { key, .. } if key == "build"));
     if !applied.changed {
+        // Starting Build server can fail after the profile was saved. Let
+        // the owner's next Apply retry without changing the profile again.
+        if matches!(agreed, Agreed::ToAll | Agreed::Window(_))
+            && changes.iter().any(|change| {
+                matches!(change, Change::Set { key, .. } if key == "build-server" || key == "build-tools")
+            })
+        {
+            crate::preferences::project(service, &service.now(), false);
+        }
         if from_folder {
             set_local(places, "build", None)?;
             service.tell(News::Status);
