@@ -67,6 +67,40 @@ impl Fixture {
 }
 
 #[test]
+fn live_counts_reach_the_monitor_without_printing_a_terminal_progress_bar() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "counts",
+        "fn main() {}\n#[test] fn one() {}\n#[test] fn two() {}",
+    )?;
+    job.args[0] = "test".into();
+    let mut stages = Vec::new();
+    let mut errors = Vec::new();
+    let outcome = fixture
+        .engine
+        .run(&job, &Cancellation::default(), |event| {
+            match event {
+                Event::Stage(name) => stages.push(name),
+                Event::Stderr(bytes) => errors.extend(bytes),
+                Event::Stdout(_) => {}
+            }
+            Ok(())
+        })?;
+    let errors = String::from_utf8_lossy(&errors);
+    assert_eq!(outcome.report.status, 0, "{errors}");
+    assert!(!errors.contains("Building ["), "{errors}");
+    assert!(
+        stages.iter().any(|s| s.starts_with("Building · ")),
+        "{stages:?}"
+    );
+    assert!(
+        stages.iter().any(|s| s == "Testing · 2 of 2 tests"),
+        "{stages:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn real_build_returns_the_binary_and_lock_file_and_reuses_a_warm_target() -> Result<()> {
     let fixture = Fixture::new()?;
     let mut job = fixture.project("first", "fn main() { println!(\"hello\"); }")?;
