@@ -111,6 +111,16 @@ fn real_build_returns_the_binary_and_lock_file_and_reuses_a_warm_target() -> Res
         let _: serde_json::Value = serde_json::from_str(line)?;
     }
     assert!(json.contains("/target/debug/first"), "{json}");
+    let (same, _, _) = fixture.run(&job, 0)?;
+    assert!(same.report.fetch_reused);
+    assert!(!same.report.spans.iter().any(|s| s.kind == "fetch"));
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='first'\nversion='0.1.1'\nedition='2024'\n",
+    )?;
+    let (changed, _, _) = fixture.run(&job, 0)?;
+    assert!(!changed.report.fetch_reused);
+    assert!(changed.report.spans.iter().any(|s| s.kind == "fetch"));
     fs::write(
         job.workspace.join("src/main.rs"),
         "fn main() { unknown(); }",
