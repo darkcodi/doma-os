@@ -1343,3 +1343,83 @@ async fn a_photo_can_be_only_on_one_computer() {
     assert_eq!((there(""), there("hosts/thinkpad/")), (None, None));
     assert!(!own().await.contains(&"account.picture".to_owned()));
 }
+
+/// A Doma window uses the real writer, even with a saved connection and no
+/// daemon running. No credentials or runtime reports are part of the request.
+#[tokio::test]
+async fn mail_and_build_windows_save_live_profile_preferences_on_the_session_bus() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let service = std::path::Path::new(env!("CARGO_BIN_EXE_doma-profile-service"));
+    let window = service.with_file_name(format!("doma-preferences-test-{}", std::process::id()));
+    std::fs::hard_link(std::env::current_exe().unwrap(), &window).unwrap();
+    let ran = tokio::process::Command::new(&window)
+        .args([
+            "--ignored",
+            "--exact",
+            "save_as_a_mail_and_build_window",
+            "--nocapture",
+        ])
+        .env_clear()
+        .env("HOME", computer.home(""))
+        .env("DBUS_SESSION_BUS_ADDRESS", computer.address())
+        .env("DOMA_TEST_BUS", computer.address())
+        .output();
+    let ran = in_time(ran).await;
+    std::fs::remove_file(&window).unwrap();
+    let ran = ran.unwrap();
+    assert!(
+        ran.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert!(prompt.asked().is_empty());
+    let setup = computer.setup().await;
+    assert_eq!(
+        setup.mail.unwrap().render["reader@example.org"],
+        ["from@example.org"]
+    );
+    assert_eq!(setup.build_server.unwrap().limits.parallel, 7);
+    assert_eq!(
+        setup.build_tools.unwrap().defaults.linker,
+        Some(doma_profile::BuildLinker::Wild)
+    );
+    let text = computer.doma_toml();
+    assert!(text.contains("from@example.org"));
+    assert!(text.contains("wild"));
+    assert!(text.contains("parallel = 7"));
+}
+
+#[tokio::test]
+#[ignore = "the preceding test supplies a private home and session bus"]
+async fn save_as_a_mail_and_build_window() {
+    let address = std::env::var("DOMA_TEST_BUS").unwrap();
+    assert_eq!(std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(), address);
+    let mail = doma_profile::MailSettings {
+        accounts: vec!["reader@example.org".into()],
+        render: [("reader@example.org".into(), vec!["from@example.org".into()])].into(),
+        ..Default::default()
+    };
+    let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let listener = tokio::spawn(doma_bus::preferences::follow(move |setup| {
+        let _ = sender.send(setup.mail);
+    }));
+    assert_eq!(in_time(seen.recv()).await.unwrap(), None);
+    in_time(doma_bus::preferences::save("mail", &mail))
+        .await
+        .unwrap();
+    assert_eq!(in_time(seen.recv()).await.unwrap(), Some(mail));
+    listener.abort();
+    let _ = listener.await;
+    tokio::task::spawn_blocking(|| {
+        let state = doma_build_server::State::discover().unwrap();
+        let mut settings = state.settings().unwrap();
+        settings.limits.parallel = 7;
+        state.set_settings(&settings).unwrap();
+        let mut tools = state.tool_settings().unwrap();
+        tools.defaults.linker = Some(doma_build_server::Linker::Wild);
+        state.save_tool_settings(&tools).unwrap();
+    })
+    .await
+    .unwrap();
+}
