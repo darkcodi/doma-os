@@ -76,13 +76,25 @@ impl Explorer {
                     return Vec::new();
                 }
                 let chosen = chosen.into_iter();
-                chosen.map(|entry| folder.path.join(&entry.name)).collect()
+                chosen
+                    .map(|entry| folder.path.join(entry.target_or_name()))
+                    .collect()
             }
             Show::Properties(sheet) if sheet.of == Of::Files => {
                 if sheet.all.iter().any(|one| one.folder) {
                     return Vec::new();
                 }
-                sheet.all.iter().map(|one| one.path.clone()).collect()
+                sheet
+                    .all
+                    .iter()
+                    .map(|one| {
+                        one.link
+                            .as_ref()
+                            .filter(|path| path.is_absolute())
+                            .unwrap_or(&one.path)
+                            .clone()
+                    })
+                    .collect()
             }
             _ => Vec::new(),
         };

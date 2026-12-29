@@ -283,6 +283,7 @@ fn home_looks_like_the_mock() {
             "",
             "Rename",
             "Duplicate",
+            "Create shortcut",
             "Compress",
             "Move to Trash",
             "",
@@ -1854,7 +1855,9 @@ fn the_3mf_logo_follows_the_usual_app_in_every_view() {
             .count()
     };
     for (arg, window) in [("~/Desktop", "~/Desktop"), ("--desktop", "desktop")] {
-        let mut s = screen("3mf", DATA, &[arg], |_| {});
+        let mut s = screen("3mf", DATA, &[arg], |service| {
+            service.setup.keep.temporary.push("~/Desktop".into());
+        });
         if window == "desktop" {
             s.app.resize(window, 900.0, 620.0);
             s.app.wait();
@@ -1906,4 +1909,88 @@ fn the_3mf_logo_follows_the_usual_app_in_every_view() {
         assert_eq!(count(&mut s, window, FIRST), 0);
         assert_eq!(count(&mut s, window, SECOND), 0);
     }
+}
+
+#[test]
+fn shortcuts_to_a_folder_and_a_file_can_be_cut_and_pasted_on_the_desktop() {
+    let mut s = desk(
+        "shortcuts",
+        &[
+            ("Desktop/", 0, "24 10:00"),
+            ("Documents/Drawings/plan.txt", 100, "24 10:00"),
+            ("Documents/Notes.txt", 30, "24 10:00"),
+        ],
+    );
+    s.app.double_click("desktop.item.Home");
+    s.app.wait();
+    s.app.double_click("explorer.item.Documents");
+    s.app.wait();
+    s.click("explorer.item.Drawings");
+    s.app
+        .click_with("explorer.item.Notes.txt", MouseButton::Left, Mods::CTRL);
+    s.menu("explorer.item.Notes.txt", "explorer.create-shortcut");
+    let links = [
+        ("Drawings", "Drawings - Shortcut"),
+        ("Notes.txt", "Notes - Shortcut.txt"),
+    ];
+    s.app.wait_until("both shortcuts selected", |app| {
+        links.iter().all(|(_, link)| {
+            let id = format!("explorer.item.{link}");
+            app.has(&id) && app.node(&id).selected
+        })
+    });
+    for (name, _) in links {
+        assert!(!s.app.node(&format!("explorer.item.{name}")).selected);
+    }
+    s.press("Ctrl+X");
+    s.app.activate_window("desktop");
+    s.click("desktop.icons");
+    s.press("Ctrl+V");
+    s.app.wait_until("both on the desktop", |app| {
+        links
+            .iter()
+            .all(|(_, link)| app.has(&format!("desktop.item.{link}")))
+    });
+    for (name, link) in links {
+        let desktop = s.home.join("Desktop").join(link);
+        assert!(!s.home.join("Documents").join(link).is_symlink());
+        assert_eq!(
+            fs::read_link(&desktop).unwrap(),
+            s.home.join("Documents").join(name)
+        );
+        assert!(desktop.exists());
+        s.click(&format!("desktop.item.{link}"));
+        s.menu(&format!("desktop.item.{link}"), "explorer.move-to-trash");
+        assert!(!desktop.is_symlink());
+    }
+    assert!(s.home.join("Documents/Drawings/plan.txt").is_file());
+    assert!(s.home.join("Documents/Notes.txt").is_file());
+}
+
+#[test]
+fn shortcuts_in_a_read_only_folder_offer_the_desktop_and_allow_cancel() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut s = screen(
+        "shortcut-read-only",
+        &[("Documents/Notes.txt", 10, "24 10:00")],
+        &["~/Documents"],
+        |_| {},
+    );
+    let folder = s.home.join("Documents");
+    let target = folder.join("Notes.txt");
+    let desktop = s.home.join("Desktop/Notes - Shortcut.txt");
+    let permissions = fs::metadata(&folder).unwrap().permissions();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    s.menu("explorer.item.Notes.txt", "explorer.create-shortcut");
+    assert_eq!(
+        s.app.node("alert.more").name,
+        "Create a shortcut to Notes.txt on the desktop instead?"
+    );
+    s.click("alert.cancel");
+    assert!(!desktop.is_symlink());
+    s.menu("explorer.item.Notes.txt", "explorer.create-shortcut");
+    s.click("alert.create-on-desktop");
+    fs::set_permissions(&folder, permissions).unwrap();
+    assert_eq!(fs::read_link(desktop).unwrap(), target);
+    assert!(!folder.join("Notes - Shortcut.txt").is_symlink());
 }

@@ -595,7 +595,8 @@ impl Explorer {
                     }
                     self.ask(Ask::Follow(path));
                 }
-                (false, _) => self.ask(Ask::Open(path)),
+                (false, true) => self.ask(Ask::Follow(path)),
+                (false, false) => self.ask(Ask::Open(path)),
             }
         }
     }
@@ -782,6 +783,15 @@ impl Explorer {
             "explorer.open-in-terminal" => self.open_terminal(key),
             "explorer.rename" => self.start_rename(key),
             "explorer.duplicate" => self.duplicate(key),
+            "explorer.create-shortcut" => {
+                if let Some(folder) = self.folder(key).filter(|folder| folder.finding.is_none()) {
+                    self.ask(Ask::Shortcuts {
+                        parent: key.into(),
+                        into: folder.path.clone(),
+                        paths: self.chosen(key),
+                    });
+                }
+            }
             "explorer.move-to-trash" | "explorer.delete" => self.trash_chosen(key),
             "explorer.erase" => self.ask_to_erase(key),
             "explorer.copy-to" | "explorer.copy-to-folder" => {
@@ -1066,6 +1076,7 @@ impl Explorer {
                     self.sorry("Open", text, &more);
                 }
             },
+            News::Shortcuts { parent, done } => self.shortcuts_created(&parent, done),
             News::NewFolder(result) => match result {
                 Ok(path) => self.is_new(undo::Done::NewFolder(path.clone()), path),
                 Err(why) => self.sorry(

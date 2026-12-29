@@ -21,6 +21,7 @@ pub struct Thing_ {
     icon: String,
     temporary: bool,
     link: bool,
+    icon_path: std::path::PathBuf,
     folder: bool,
     /// It lies in `~/Desktop`, and isn't always there.
     file: bool,
@@ -42,6 +43,7 @@ fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
         key: fixed.key(),
         temporary: false,
         link: false,
+        icon_path: Default::default(),
         file: false,
         folder: fixed.thing == Thing::Trash || files.folder_of(&fixed.thing).is_some(),
         name: fixed.name,
@@ -51,11 +53,15 @@ fn all(files: &Explorer, folder: &Folder) -> Vec<Thing_> {
         key: crate::home::shown(&entry.name),
         name: crate::home::shown(&entry.name),
         icon: match entry.kind {
-            FileKind::Folder => files.home().icon(&folder.path.join(&entry.name)).into(),
+            FileKind::Folder => files
+                .home()
+                .icon(&folder.path.join(entry.target_or_name()))
+                .into(),
             kind => kind.icon().into(),
         },
         temporary: folder.state_of(&entry.name).0.is_temporary(),
         link: entry.link.is_some(),
+        icon_path: entry.target_or_name().to_owned(),
         folder: entry.folder,
         file: true,
     });
@@ -246,7 +252,7 @@ fn icon_view(
         dims: true,
     };
     let picture = logo
-        .show(icon, one.name.as_ref(), one.link)
+        .show(icon, &one.icon_path, one.link)
         // In the middle, and if that is between two pixels, further right. The name as well.
         .margins(0.0, 0.0, 0.0, 1.0)
         .selected(selected);

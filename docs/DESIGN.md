@@ -250,6 +250,10 @@ At sign-in, Explorer draws the desktop. It opens a folder only if asked, for ins
 
 **Kept or temporary.** Everything that Doma erases at the next restart has a small clock on its icon. Everything else is kept and has no clock. All of it stands in one list, in one order. Text says the same: at the left about what you selected, in the status bar as a number, and in the details as **Kept** or **Erased**, below **After restart**.
 
+**Create shortcut** puts a link beside each selected file or folder and selects the new links. For example, **Drawings** gets **Drawings - Shortcut**, and **Notes.txt** gets **Notes - Shortcut.txt**. If that name is taken, the next one is **Notes - Shortcut 2.txt**. Cut the shortcuts and paste them on the desktop or in another folder. If the folder is read-only, Explorer offers **Create on desktop** or **Cancel**.
+
+A shortcut opens the original at its full path. Moving or deleting the shortcut leaves the original alone. A shortcut stays after restart in a kept folder, such as Desktop. An individual file rule cannot keep it. Including a shortcut in the repository saves only the link, including the full path to the original. If the original moves or is on a drive that is unplugged, the shortcut stops working until the original is at that path again.
+
 **Links.** The icon of a link has a small arrow, at the lower left or, if the clock is there, at the lower right. If what it leads to isn't there, its name is pale in a window, and opening it says so and offers to delete the link.
 
 | State | Meaning | Value in tests |

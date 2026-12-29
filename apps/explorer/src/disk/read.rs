@@ -29,6 +29,14 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Shortcuts use the icon and app of what they open, even after a rename.
+    pub fn target_or_name(&self) -> &Path {
+        self.link
+            .as_deref()
+            .filter(|target| target.is_absolute() && !self.broken)
+            .unwrap_or_else(|| Path::new(&self.name))
+    }
+
     pub fn is_hidden(&self) -> bool {
         self.name.as_bytes().starts_with(b".")
     }
@@ -190,7 +198,11 @@ fn entry_of(name: &OsStr, stat: &Statx, link: Option<PathBuf>) -> Entry {
         kind: if folder {
             Kind::Folder
         } else {
-            kinds::kind_of(&name.to_string_lossy(), runs)
+            let target = link
+                .as_deref()
+                .filter(|path| path.is_absolute() && !link_itself)
+                .and_then(Path::file_name);
+            kinds::kind_of(&target.unwrap_or(name).to_string_lossy(), runs)
         },
         folder,
         link,

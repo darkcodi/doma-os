@@ -256,6 +256,16 @@ impl Hands {
                 hands.make_desktop(&folder);
                 tell(News::NewFolder(disk::new_folder(&folder).map_err(|e| e.0)));
             }),
+            Ask::Shortcuts {
+                parent,
+                into,
+                paths,
+            } => Box::new(move |tell| {
+                hands.make_desktop(&into);
+                let desktop = into == hands.home.path().join("Desktop");
+                let done = disk::shortcuts::create(&into, paths, desktop);
+                tell(News::Shortcuts { parent, done });
+            }),
             Ask::NewFile(folder) => Box::new(move |tell| {
                 hands.make_desktop(&folder);
                 tell(News::NewFile(disk::new_file(&folder).map_err(|e| e.0)));

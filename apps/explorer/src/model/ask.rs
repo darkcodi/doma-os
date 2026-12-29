@@ -56,6 +56,11 @@ pub enum Ask {
     NewFolder(PathBuf),
     /// Makes an empty text file in this folder.
     NewFile(PathBuf),
+    Shortcuts {
+        parent: String,
+        into: PathBuf,
+        paths: Vec<PathBuf>,
+    },
     Rename {
         from: PathBuf,
         to: PathBuf,
@@ -342,6 +347,10 @@ pub enum News {
     },
     NewFolder(Result<PathBuf, Sentence>),
     NewFile(Result<PathBuf, Sentence>),
+    Shortcuts {
+        parent: String,
+        done: crate::disk::shortcuts::Shortcuts,
+    },
     Renamed {
         from: PathBuf,
         to: PathBuf,

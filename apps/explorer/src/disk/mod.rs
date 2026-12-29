@@ -11,6 +11,7 @@ pub mod erase;
 pub mod inspect;
 pub mod many;
 pub mod read;
+pub mod shortcuts;
 pub mod transfer;
 pub mod trash;
 pub mod watch;

@@ -28,6 +28,7 @@ pub(super) enum Done {
     /// New names for several at once, from where, to where.
     RenamedAll(Vec<(PathBuf, PathBuf)>),
     Copied(Vec<Placed>),
+    Shortcuts(Vec<Placed>),
     NewFolder(PathBuf),
     NewFile(PathBuf),
     /// What came out of an archive, and an archive that was made.
@@ -69,7 +70,7 @@ impl Explorer {
     /// Remembers what was done.
     pub(super) fn did(&mut self, done: Done) {
         let empty = match &done {
-            Done::Moved(files) | Done::Copied(files) => files.is_empty(),
+            Done::Moved(files) | Done::Copied(files) | Done::Shortcuts(files) => files.is_empty(),
             Done::Trashed(files) => files.is_empty(),
             Done::RenamedAll(files) => files.is_empty(),
             Done::PutBack(files) => files.is_empty(),
@@ -137,7 +138,9 @@ impl Explorer {
                 self.move_kept_back(kept);
                 self.take_back(WorkKind::Move, files, words, key);
             }
-            Done::Copied(files) => self.take_back(WorkKind::Trash, files, words, key),
+            Done::Copied(files) | Done::Shortcuts(files) => {
+                self.take_back(WorkKind::Trash, files, words, key)
+            }
             Done::Extracted(made) | Done::Compressed(made) => {
                 self.take_back(WorkKind::Trash, vec![made], words, key);
             }
@@ -279,6 +282,7 @@ impl Done {
             Done::Renamed { .. } | Done::RenamedAll(_) => "Undo rename",
             Done::Moved(_) => "Undo move",
             Done::Copied(_) => "Undo copy",
+            Done::Shortcuts(_) => "Undo create shortcut",
             Done::NewFolder(_) => NEW_FOLDER,
             Done::NewFile(_) => "Undo new text file",
             Done::Extracted(_) => EXTRACT,

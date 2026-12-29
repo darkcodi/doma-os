@@ -322,6 +322,8 @@ impl Explorer {
             Item::line(),
             Item::new("explorer.rename", "Rename", ""),
             Item::new("explorer.duplicate", "Duplicate", ""),
+            Item::new("explorer.create-shortcut", "Create shortcut", "")
+                .only_if(folder.finding.is_none()),
             Item::new("explorer.compress", "Compress", ""),
             Item::new("explorer.move-to-trash", "Move to Trash", ""),
             Item::line(),

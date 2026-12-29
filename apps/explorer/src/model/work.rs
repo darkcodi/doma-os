@@ -402,6 +402,42 @@ impl Explorer {
     }
 
     // Copying and moving.
+    pub(super) fn shortcuts_created(&mut self, key: &str, done: crate::disk::shortcuts::Shortcuts) {
+        self.all_appear(&done.made);
+        let links = done.made.into_iter().map(|path| Placed::new(path, None));
+        self.did(Done::Shortcuts(links.collect()));
+        if let [(_, why), ..] = done.failed.as_slice() {
+            let names: Vec<_> = done.failed.iter().map(|(path, _)| name_of(path)).collect();
+            self.sorry(
+                "Create shortcut",
+                format!("Couldn't create a shortcut to {}.", words::names(&names)),
+                &sentence(&why.0),
+            );
+        }
+        if done.read_only.is_empty() {
+            return;
+        }
+        let more = match done.read_only.as_slice() {
+            [one] => format!(
+                "Create a shortcut to {} on the desktop instead?",
+                name_of(one)
+            ),
+            many => format!("Create {} shortcuts on the desktop instead?", many.len()),
+        };
+        self.alert(
+            Some(key),
+            Alert {
+                title: "Create shortcut".into(),
+                icon: "warn",
+                text: "This folder is read-only.".into(),
+                more,
+                buttons: vec![
+                    AlertButton::main("Create on desktop", Then::DesktopShortcuts(done.read_only)),
+                    AlertButton::plain("Cancel", Then::Nothing),
+                ],
+            },
+        );
+    }
 
     pub(super) fn duplicate(&mut self, key: &str) {
         let paths = self.chosen(key);

@@ -2197,3 +2197,61 @@ fn always_open_3mf_leaves_zip_archives_alone() {
     assert_eq!(zip.usual.as_deref(), Some("unpack"));
     assert!(select(&mut s, &["part.3mf", "files.zip"]).kind.is_none());
 }
+
+#[test]
+fn a_shortcut_opens_the_original_file_and_undo_leaves_it_alone() {
+    let mut s = Stage::new(&["Work/plan.txt"]);
+    s.open("~/Work");
+    s.choose("~/Work", "plan.txt", "explorer.create-shortcut");
+    let target = s.path("~/Work/plan.txt");
+    s.open_in("~/Work", "plan - Shortcut.txt");
+    assert_eq!(s.sent.pop(), Some(Ask::Open(target.clone())));
+    s.click("~/Work", "explorer.undo");
+    assert!(!s.exists("~/Work/plan - Shortcut.txt"));
+    assert!(target.is_file());
+}
+
+#[test]
+fn shortcuts_are_disabled_in_search_results() {
+    let mut s = Stage::new(&["Work/plan.txt", "Other/plan.txt"]);
+    s.open("~");
+    s.click("~", "explorer.search");
+    s.files.typed("~", "explorer.search.words", "plan.txt");
+    s.click("~", "explorer.search.start");
+    s.select("~", &["Work/plan.txt", "Other/plan.txt"]);
+    assert_eq!(s.folder("~").chosen().len(), 2);
+    let menu = s.files.context_menu("~", s.folder("~"));
+    assert!(
+        menu.iter()
+            .any(|item| item.id == "explorer.create-shortcut" && item.off)
+    );
+    s.click("~", "explorer.create-shortcut");
+    assert!(!s.exists("~/plan - Shortcut.txt"));
+    assert!(!s.exists("~/Work/plan - Shortcut.txt"));
+}
+
+#[test]
+fn a_renamed_shortcut_uses_the_originals_app_and_path_for_open_with() {
+    let mut s = Stage::new(&["Work/plan.txt"]);
+    install(&s.path("~"), "pad", "Pad", "text/plain;");
+    install(&s.path("~"), "draw", "Draw", "image/png;");
+    let target = s.path("~/Work/plan.txt");
+    symlink(&target, s.path("~/Work/picture.png")).unwrap();
+    s.open("~/Work");
+    s.select("~/Work", &["picture.png"]);
+    s.settle();
+    let apps = s.files.openers("~/Work").unwrap();
+    assert_eq!(apps.usual.as_deref(), Some("pad"));
+    assert_eq!(apps.kind.as_deref(), Some("text/plain"));
+    s.click("~/Work", "explorer.open-with.app.pad");
+    assert_eq!(
+        s.sent.pop(),
+        Some(Ask::OpenWith {
+            files: vec![target.clone()],
+            app: "pad".into(),
+            name: "Pad".into()
+        })
+    );
+    s.open_in("~/Work", "picture.png");
+    assert_eq!(s.sent.pop(), Some(Ask::Open(target)));
+}

@@ -7,6 +7,7 @@ use std::path::Component;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Then {
     Nothing,
+    DesktopShortcuts(Vec<PathBuf>),
     /// Into the repository, encrypted, or out of it.
     SetFiles(Vec<PathBuf>, bool),
     Software,
@@ -152,6 +153,11 @@ impl Explorer {
         self.close(key);
         match then {
             Then::Nothing => {}
+            Then::DesktopShortcuts(paths) => self.ask(Ask::Shortcuts {
+                parent: parent.unwrap_or_else(|| DESK.into()),
+                into: self.home.path().join("Desktop"),
+                paths,
+            }),
             Then::SetFiles(paths, include) => {
                 self.set_files(&paths, include, include.then_some(true));
             }

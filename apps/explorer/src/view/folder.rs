@@ -83,7 +83,7 @@ pub fn icon_of(kind: Kind) -> &'static str {
 /// The icon of something in a folder. Downloads, Music and the like have their own.
 pub fn icon_for(home: &Home, folder: &Folder, entry: &Entry, kind: Kind) -> &'static str {
     match kind {
-        Kind::Folder => home.icon(&folder.path.join(&entry.name)),
+        Kind::Folder => home.icon(&folder.path.join(entry.target_or_name())),
         kind => icon_of(kind),
     }
 }
@@ -219,7 +219,7 @@ impl Drawing<'_> {
             dims: true,
         };
         let icon = marked(
-            self.logo.show(icon, entry.name.as_ref(), row_.link),
+            self.logo.show(icon, entry.target_or_name(), row_.link),
             row_,
             self.folder.look.view,
             cx,
@@ -275,7 +275,7 @@ impl Drawing<'_> {
         };
         let small = self
             .small(entry, row_.kind, size, cx)
-            .or_else(|| self.logo.apply(&mut icon_, entry.name.as_ref()));
+            .or_else(|| self.logo.apply(&mut icon_, entry.target_or_name()));
         let shown = picture(icon_, row_.link, small);
         let shown = marked(shown, row_, Shape::LargeIcons, cx);
         let cell = match self.field(entry, cx) {
@@ -295,7 +295,7 @@ impl Drawing<'_> {
         };
         let picture = self
             .small(entry, row_.kind, cx.look().size.cells.thumbnail, cx)
-            .or_else(|| self.logo.apply(&mut icon, entry.name.as_ref()));
+            .or_else(|| self.logo.apply(&mut icon, entry.target_or_name()));
         let cell = match self.field(entry, cx) {
             Some(field) => renamed_thumbnail(picture, icon, row_.link, field, cx),
             None => thumbnail_cell(picture, icon, row_.link, &row_.name, cx),
