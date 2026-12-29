@@ -14,6 +14,29 @@ set -u
 # Something that already has a place, such as cargo in stage.sh, doesn't wait for another one.
 [ -n "${DOMA_QUEUE_PLACE:-}" ] && exec "$@"
 
+# Remote Rust jobs are admitted by the other computer. Leave this computer's
+# queue, processor count and test thread count for things that actually run here.
+# Ask the installed launcher, so aliases and options mean the same in both places.
+if [ "${DOMA_BUILD_LOCAL:-}" != 1 ]; then
+  case $1 in
+    cargo|doma-cargo)
+      if [ -n "${DOMA_BUILD_CHANNEL:-}" ]; then
+        exec "$@"
+      elif command -v doma-cargo >/dev/null && doma-build-server active -- "${@:2}" 2>/dev/null; then
+        DOMA_BUILD_REMOTE=1 exec doma-cargo "${@:2}"
+      fi
+      ;;
+    *stage.sh)
+      if [[ "$1" -ef "$(dirname "$0")/stage.sh" ]] && {
+        [ -n "${DOMA_BUILD_CHANNEL:-}" ] ||
+          { command -v doma-cargo >/dev/null && doma-build-server active 2>/dev/null; }
+      }; then
+        DOMA_BUILD_REMOTE=1 exec "$@"
+      fi
+      ;;
+  esac
+fi
+
 processors=$(getconf _NPROCESSORS_ONLN)
 gigabytes=$(awk '/^MemTotal/ { print int($2 / 1000000) }' /proc/meminfo)
 places=${DOMA_QUEUE_PLACES:-$((gigabytes / 10 < processors / 2 ? gigabytes / 10 : processors / 2))}

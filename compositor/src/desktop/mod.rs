@@ -77,6 +77,11 @@ impl Desktop {
         self.lines.set_session(pid);
     }
 
+    /// Asks the room of this app about the clipboard. Returns whether there is one.
+    pub(crate) fn ask_for_clipboard(&mut self, app: &str, by_hand: bool) -> bool {
+        self.lines.ask_for_clipboard(app, by_hand)
+    }
+
     /// How many milliseconds may lie between the two clicks of a double-click.
     pub fn double_click(&self) -> u32 {
         self.lines.double_click()

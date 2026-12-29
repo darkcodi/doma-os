@@ -2753,6 +2753,8 @@ impl Session {
                     program: self.machine.plan().build.join("bin/doma-portal"),
                     arguments: vec!["picture".into()],
                     folder: None,
+                    id: None,
+                    room: None,
                 };
                 if let Err(text) = self.launch("picture", "", vec![launch]) {
                     self.notify("No picture was taken".into(), text);
@@ -2940,7 +2942,15 @@ impl Session {
             environment.insert("XDG_ACTIVATION_TOKEN".into(), token.into());
         }
         let mut first = None;
-        for launch in launches {
+        let doma_room = self.machine.plan().build.join("bin/doma-room");
+        for mut launch in launches {
+            // Without the program, this build has no rooms at all. If it fails, it says so itself, and the app doesn't start.
+            if let Some(room) = launch.room.take().filter(|_| doma_room.is_file()) {
+                (launch.program, launch.arguments) =
+                    room.through(doma_room.clone(), launch.program, launch.arguments);
+            }
+            // By this, the portal knows whose the process is.
+            let id = launch.id.unwrap_or_else(|| app.to_owned());
             let folder = launch.folder.as_deref().unwrap_or(self.folder());
             let started = process::start(&Program {
                 path: &launch.program,
@@ -2955,7 +2965,7 @@ impl Session {
             let pid = started.pid;
             self.watch(started);
             self.launched.insert(pid, app.to_owned());
-            self.tell(Tell::Separate(app.to_owned(), pid));
+            self.tell(Tell::Separate(id, pid));
             first.get_or_insert(pid);
         }
         first.ok_or_else(|| format!("\"{app}\" can't be started."))
@@ -2966,6 +2976,8 @@ impl Session {
             program: "/bin/sh".into(),
             arguments: vec!["-c".into(), command.into()],
             folder: None,
+            id: None,
+            room: None,
         };
         if let Err(text) = self.launch("command", "", vec![launch]) {
             self.notify("A command didn't start".into(), text);
@@ -2990,6 +3002,7 @@ impl Session {
         let build = &self.machine.plan().build;
         places.data.push(build.join("share"));
         places.programs.push(build.join("bin"));
+        places.build = Some(build.clone());
         places
     }
 

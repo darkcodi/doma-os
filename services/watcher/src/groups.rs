@@ -235,10 +235,13 @@ fn is_ours(unit: &str) -> bool {
 
 /// The app that a unit is for, by the ways in which desktops name them: `app-doma-firefox-4123.scope`,
 /// `app-flatpak-org.gimp.GIMP-99.scope`, `app-org.gnome.Maps@1a2b.service`.
-pub fn app_of(unit: &str) -> &str {
+pub fn app_of(unit: &str) -> String {
+    if let Some(app) = doma_bus::scope::app_of(unit) {
+        return app;
+    }
     let name = unit.rsplit_once('.').map_or(unit, |(name, _)| name);
     let Some(name) = name.strip_prefix("app-") else {
-        return name;
+        return name.to_owned();
     };
     let name = name.split_once('@').map_or(name, |(name, _)| name);
     let name = match name.rsplit_once('-') {
@@ -247,7 +250,7 @@ pub fn app_of(unit: &str) -> &str {
     };
     let launcher = ["doma-", "flatpak-", "gnome-", "dbus-"];
     let mut without = launcher.iter().filter_map(|l| name.strip_prefix(l));
-    without.next().unwrap_or(name)
+    without.next().unwrap_or(name).to_owned()
 }
 
 #[cfg(test)]
