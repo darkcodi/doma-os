@@ -339,25 +339,26 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 ### Control Panel
 
-[Control Panel](../design/control-panel.png) opens in **Classic View**. All the large icons share one window, under five headings.
+[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under five headings.
 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has Doma Update, Git, History, Software and Your changes.
-- **System and maintenance** has Event Viewer, Power Options, Services, Storage and System Properties.
+- **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services.
+- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
+| Build server | Let your other computers build Rust projects here, or [choose another computer](DEVELOPMENT.md#building-rust-on-another-computer) by its IP address |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
 | Power Options | [What the computer does](#power-options) by itself, with its lid and its buttons, and when the battery runs out |
 | Sounds and Multimedia | [What Doma plays when something happens](#sounds), and [which loudspeaker plays and which microphone listens](#sounds-and-multimedia), how loud each is, and the sound devices. Volume Control has a column for each app |
@@ -814,6 +815,22 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 - **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
+
+### Build Monitor
+
+Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of up to 300 jobs. Drag the divider to see more runs or more of the report.
+
+![Build Monitor with a sample test run selected and the time spent at each step](images/builds/overview.png)
+
+Choose a build or a test run. **Overview** shows the command, result, computers, branch and time spent at each step. To find out why a build took longer, choose **Compare** and pick the earlier run under **Compare with**. Check the commands and toolchains before comparing the times. **CPU time** can exceed elapsed time when several processors are busy. **Peak memory** is the largest amount one process used.
+
+- **Transfers** shows how many files and bytes went each way. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
+- **Crates** distinguishes what Cargo found up to date from what it built. The compiler cache can still save work on a crate Cargo asks it to build.
+- **Timeline** shows which processes ran together. A link fits inside a compilation, and both fit inside the Cargo command. Adding those times would count the same work more than once.
+- **Tests** shows results and times. Choose **Suites** for the totals. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run. For [individual times on stable Rust](DEVELOPMENT.md#building-rust-on-another-computer), use `cargo nextest run`.
+- **Output** has the compiler messages and test log, up to 16 MiB per run. **View output** on a failed run leads there.
+
+![The timeline for the same example, with compilers running together before the link and the test](images/builds/timeline.png)
 
 ### Task Manager
 

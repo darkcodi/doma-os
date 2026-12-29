@@ -42,6 +42,7 @@ flowchart TB
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command. It also gets [your apps](#the-app-layer) |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
 | Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Lets apps that you can see [go before the others](#who-goes-first). Sleeps until the kernel or the compositor has something to say |
+| [Build server](#rust-builds) | You | Accepts Rust builds from paired computers while you're signed in, if you turned it on |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
@@ -255,6 +256,16 @@ Notepad, Paint and Picture Viewer print with one program, `doma-print`. An app s
 **A printer that needs a driver** gets it through the profile, like an app. `crates/printing/src/drivers.rs` finds the model in a list that is compiled in, and Printers asks the profile service for one job after the other: write `printing.drivers`, build, activate. CUPS starts again with the driver in its folder, and only then the printer is added, with the name of its description from the list. As long as that goes on, the program of Printers stays, also without a window.
 
 With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
+
+## Rust builds
+
+**The laptop owns the files.** The [Cargo launcher](DEVELOPMENT.md#building-rust-on-another-computer), `doma-cargo`, sends one job to the PC. It describes each file by its path, kind, mode and content hash. The PC asks for missing content. A second worktree can therefore use the same files without another upload. The PC applies additions, changes and deletions to a private copy. Unchanged files keep their times so Cargo can tell what still needs compiling.
+
+**The PC owns the queue.** The server holds the worktree until its results have gone back. Other worktrees have their own copies and target folders. They can build at the same time. The server divides the available processors among jobs and gives interactive jobs a turn ahead of background work. On the laptop, `tests/queue.sh` leaves those jobs to the PC.
+
+Cargo reuses the worktree's incremental build. Across projects the server keeps downloaded dependencies and shares eligible finished compiler outputs through `sccache` on kernels with Landlock version 3 or later. Reuse depends on the toolchain, target, features and compiler inputs. For ordinary development links the PC prefers `mold` when available. It respects an explicit linker.
+
+**The result comes back to the right worktree.** The client translates paths in diagnostics and Cargo's machine-readable messages. It brings back requested files and checks that the local `Cargo.lock` hasn't changed before applying an update. The PC keeps intermediate files. Both computers write a report and a separate log. [Build Monitor](DESIGN.md#build-monitor) follows changes to those files without polling. [Security](SECURITY.md#the-build-server) describes the connection and the sandbox.
 
 ## Where a setting can be
 

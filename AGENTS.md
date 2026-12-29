@@ -60,6 +60,7 @@ tests/queue.sh cargo test -p doma-explorer
 ```
 
 - **All agents share one line.** Whoever comes first goes first. It fits the number of places to the computer, and all builds together get at most 90% of the processors and 60% of the memory. What the Nix daemon builds is outside of that limit.
+- **On a laptop with a [remote build server](docs/DEVELOPMENT.md#building-rust-on-another-computer),** keep using `tests/queue.sh`. The PC queues supported Cargo commands and runs their tests. If it's unavailable, the command fails. `DOMA_BUILD_LOCAL=1 tests/queue.sh cargo test -p doma-explorer` asks for a local run.
 - **Waiting is part of the command.** Start it in the background if your harness ends long commands, and don't start it a second time.
 - **Only commands that end by themselves,** because each one keeps its place until then. A session of `tests/run-screen.sh` stays outside.
 - **One part of several? Then no Nix from you.** Whoever works on one part tests that part: `cargo test` for its packages, clippy, its cases. `tests/nix.sh` and the tests of whole systems compile all of Doma from nothing and keep a place for 10 to 15 minutes. Whoever puts the parts together runs them once, for all.
