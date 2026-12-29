@@ -38,22 +38,6 @@ pub fn find(kind: &str) -> Option<String> {
     find_in(kind, &settings, &apps)
 }
 
-/// The same for a file, in the order that Explorer has: what somebody has chosen, then the usual app, and then any that says it can.
-pub fn find_for_file(kind: &str) -> Option<String> {
-    let (settings, apps) = folders();
-    find_for_file_in(kind, &settings, &apps)
-}
-
-fn find_for_file_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
-    let is_there = |id: &&str| {
-        apps.iter()
-            .any(|folder| folder.join(format!("{id}.desktop")).is_file())
-    };
-    let usual = usual(kind).filter(is_there).map(str::to_owned);
-    let chosen = chosen_in(kind, settings, apps, &handlers(kind, apps));
-    chosen.or(usual).or_else(|| find_in(kind, settings, apps))
-}
-
 /// The ID of the app that shows a terminal. It is Doma's own, unless the person names another one in `xdg-terminals.list`.
 /// `xdg-terminal-exec` reads the same file.
 pub fn terminal() -> String {
@@ -92,21 +76,9 @@ fn folders() -> (Vec<PathBuf>, Vec<PathBuf>) {
 
 fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
     let handlers = handlers(kind, apps);
-    let chosen = chosen_in(kind, settings, apps, &handlers);
-    // One that is hidden from menus is a helper. It is better than nothing.
-    let shown = handlers.iter().find(|(_, hidden)| !**hidden);
-    chosen.or_else(|| shown.or(handlers.iter().next()).map(|(id, _)| id.clone()))
-}
-
-fn chosen_in(
-    kind: &str,
-    settings: &[PathBuf],
-    apps: &[PathBuf],
-    handlers: &BTreeMap<String, bool>,
-) -> Option<String> {
     let folders = settings.iter().chain(apps);
     let mut lists = folders.flat_map(|folder| LISTS.map(|list| folder.join(list)));
-    lists.find_map(|list| {
+    let chosen = lists.find_map(|list| {
         let text = std::fs::read_to_string(list).ok()?;
         let line = text.lines().find_map(|line| {
             let (key, value) = line.split_once('=')?;
@@ -114,7 +86,10 @@ fn chosen_in(
         })?;
         let mut ids = line.split(';').map(|id| desktop_id(id.trim()));
         ids.find(|id| handlers.contains_key(*id)).map(str::to_owned)
-    })
+    });
+    // One that is hidden from menus is a helper. It is better than nothing.
+    let shown = handlers.iter().find(|(_, hidden)| !**hidden);
+    chosen.or_else(|| shown.or(handlers.iter().next()).map(|(id, _)| id.clone()))
 }
 
 /// The apps that open this kind, and whether menus hide them.
@@ -183,25 +158,6 @@ mod tests {
         let list = "[Default Applications]\nx-scheme-handler/https=gone.desktop;zen.desktop\n";
         std::fs::write(at("config/mimeapps.list"), list).unwrap();
         assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("zen"));
-        // Without a choice, Doma's own comes before others that can.
-        app("a-paint", "MimeType=image/png;");
-        assert_eq!(
-            find_for_file_in("image/png", &settings, &apps).as_deref(),
-            Some("a-paint")
-        );
-        app("viewer", "MimeType=image/png;");
-        assert_eq!(
-            find_in("image/png", &settings, &apps).as_deref(),
-            Some("a-paint")
-        );
-        assert_eq!(
-            find_for_file_in("image/png", &settings, &apps).as_deref(),
-            Some("viewer")
-        );
-        assert_eq!(
-            find_for_file_in(WEB, &settings, &apps).as_deref(),
-            Some("zen")
-        );
         // What the profile says comes before that.
         let list = "[Default Applications]\nx-scheme-handler/https=firefox.desktop\n";
         std::fs::write(at("config/doma-mimeapps.list"), list).unwrap();

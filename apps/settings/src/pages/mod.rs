@@ -1,6 +1,5 @@
 //! The pages, in the order of the list.
 
-pub mod app;
 pub mod appearance;
 pub mod devices;
 pub mod display;
@@ -8,7 +7,6 @@ pub mod git;
 pub mod keyboard;
 pub mod locales;
 pub mod mouse;
-pub mod permissions;
 pub mod power;
 pub mod region;
 pub mod saver;

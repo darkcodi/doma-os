@@ -278,13 +278,6 @@ impl App {
             .with_list(|list| list.iter().any(|global| global.interface == interface))
     }
 
-    /// Every protocol that it sees.
-    pub fn interfaces(&self) -> Vec<String> {
-        self.globals
-            .contents()
-            .with_list(|list| list.iter().map(|global| global.interface.clone()).collect())
-    }
-
     /// For protocols that only one test speaks. It implements `Dispatch` for [`Notes`] itself.
     pub fn handle(&self) -> &QueueHandle<Notes> {
         &self.handle
@@ -862,26 +855,6 @@ impl App {
     pub fn pastes(&mut self) -> OwnedFd {
         let (reader, writer) = rustix::pipe::pipe().expect("a pipe");
         let offer = self.notes.clipboard.clone().expect("something to paste");
-        offer.receive("text/plain".into(), writer.as_fd());
-        drop(writer);
-        self.roundtrip();
-        reader
-    }
-
-    /// The same for what the middle button pastes.
-    pub fn pastes_primary(&mut self) -> OwnedFd {
-        let (reader, writer) = rustix::pipe::pipe().expect("a pipe");
-        let offer = self.notes.primary.clone().expect("something to paste");
-        offer.receive("text/plain".into(), writer.as_fd());
-        drop(writer);
-        self.roundtrip();
-        reader
-    }
-
-    /// The same for what is dragged over it.
-    pub fn looks_at_drag(&mut self) -> OwnedFd {
-        let (reader, writer) = rustix::pipe::pipe().expect("a pipe");
-        let offer = self.notes.dragged.clone().expect("something is dragged");
         offer.receive("text/plain".into(), writer.as_fd());
         drop(writer);
         self.roundtrip();

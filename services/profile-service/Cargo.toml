@@ -22,7 +22,6 @@ clap.workspace = true
 doma-activation-helper = { path = "../activation-helper" }
 doma-beside.workspace = true
 doma-bus.workspace = true
-doma-downloads.workspace = true
 doma-history.workspace = true
 doma-pictures.workspace = true
 doma-profile.workspace = true
@@ -51,6 +50,5 @@ zeroize = "1.9"
 doma-explorer = { path = "../../apps/explorer" }
 doma-picture-reader.workspace = true
 image.workspace = true
-tar.workspace = true
 doma-units = { workspace = true, features = ["fake"] }
 tokio = { workspace = true, features = ["test-util"] }

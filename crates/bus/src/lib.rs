@@ -5,7 +5,6 @@
 //! while the desktop is replaced in place.
 
 pub mod handler;
-pub mod scope;
 pub mod types;
 
 use types::Name;
@@ -91,69 +90,6 @@ pub const CONFIRM: Name = Name {
     path: "/os/doma/Confirm",
     interface: "os.doma.Confirm1",
 };
-
-/// The permission service, on the session bus. Keeps what each app may do, and is the only code that writes it.
-pub const PERMISSIONS: Name = Name {
-    bus: "os.doma.Permissions",
-    path: "/os/doma/Permissions",
-    interface: "os.doma.Permissions1",
-};
-/// The window that asks what an app may do, on the session bus. Only the permission service may ask there.
-pub const ASK: Name = Name {
-    bus: "os.doma.Ask",
-    path: "/os/doma/Ask",
-    interface: "os.doma.Ask1",
-};
-
-/// The types are in `doma-permissions`, as JSON.
-#[zbus::proxy(
-    interface = "os.doma.Permissions1",
-    default_service = "os.doma.Permissions",
-    default_path = "/os/doma/Permissions"
-)]
-pub trait Permissions {
-    /// Every app with an answer. Returns a list of `App`.
-    fn apps(&self) -> zbus::Result<String>;
-    /// Returns `App`. One that nobody has opened yet has the answers that a new app gets.
-    fn app(&self, app: &str) -> zbus::Result<String>;
-    /// Takes a list of `Change`, applied together or not at all. Only for Doma's own windows. Returns whether the app runs and has to be
-    /// restarted for all of it to count, because it may have files or connections open that it has no right to any more.
-    fn change(&self, app: &str, changes: &str) -> zbus::Result<bool>;
-    /// Returns `Everywhere`.
-    fn everywhere(&self) -> zbus::Result<String>;
-    /// Takes `Everywhere`. Only for Doma's own windows.
-    fn set_everywhere(&self, everywhere: &str) -> zbus::Result<()>;
-
-    /// An app is about to start. Takes `Start`, shows the window of the first start if it is one, and returns `Started`. Only for
-    /// `doma-room`. The run ends with the caller's connection.
-    fn start(&self, start: &str) -> zbus::Result<String>;
-    /// Takes `Request` for a run, and waits until the owner has answered. Returns `Verdict`. Only for whoever started that run, and for
-    /// the portal, which names the app in place of the run.
-    fn ask(&self, run: &str, request: &str) -> zbus::Result<String>;
-    /// The owner has chosen these files or folders for the app, in a file dialog or with **Open with**. Takes a list of `FileRule`.
-    /// `run` as in `ask`.
-    fn chosen(&self, run: &str, files: &str) -> zbus::Result<()>;
-    /// What an app has used since the last time, for **Last used**. Takes a list of `Request`.
-    fn used(&self, run: &str, requests: &str) -> zbus::Result<()>;
-
-    /// The answers of this app are different now. Empty: what counts for all apps.
-    #[zbus(signal)]
-    fn permissions_changed(&self, app: String) -> zbus::Result<()>;
-}
-
-#[zbus::proxy(
-    interface = "os.doma.Ask1",
-    default_service = "os.doma.Ask",
-    default_path = "/os/doma/Ask"
-)]
-pub trait Ask {
-    /// Takes `Question`, shows it above everything and waits for the click. Returns `Answer`. If the caller goes, so does the question.
-    fn ask(&self, question: &str) -> zbus::Result<String>;
-    /// Takes `FirstStart` and returns it with what the owner has chosen.
-    fn first_start(&self, first_start: &str) -> zbus::Result<String>;
-    /// This app has ended, or the owner has decided about it elsewhere. Its questions go away and answer with a no that counts once.
-    fn gone(&self, app: &str) -> zbus::Result<()>;
-}
 
 /// The portal's part of [`POINTERS`].
 #[zbus::proxy(
@@ -253,20 +189,6 @@ pub trait Profile {
     fn activate(&self, snapshot: &str) -> zbus::Result<String>;
     /// Undoes the change behind a failed build.
     fn undo(&self, change: &str) -> zbus::Result<()>;
-    /// The apps that came as a file. Returns a list of `doma_downloads::Download`.
-    fn downloads(&self) -> zbus::Result<String>;
-    /// Unpacks an AppImage, a `.deb` or a `.rpm`, by its whole path. Returns a job ID. The job ends with `{"id": "download.…"}`, and then
-    /// the app can be opened.
-    fn add_download(&self, file: &str) -> zbus::Result<String>;
-    /// Takes such an app away with everything it kept. The caller has asked the owner.
-    fn remove_download(&self, id: &str) -> zbus::Result<()>;
-    /// Asks Flathub for the present version of an app, by its ID there, and puts it into the profile. Returns a job ID. From then on it is
-    /// like every other app of the profile.
-    fn install_from_flathub(&self, id: &str) -> zbus::Result<String>;
-    /// Fetches the list of all apps of Flathub, and makes a catalog of it: `~/.cache/doma/flathub/catalog.bin`. Returns a job ID.
-    fn read_flathub(&self) -> zbus::Result<String>;
-    /// Gets the usual Linux that these apps need, if it isn't there yet. Returns a job ID. The job ends with `{"path": …}`.
-    fn get_usual_linux(&self) -> zbus::Result<String>;
     /// Which computers have which app. Returns a map from the app's name in nixpkgs to the names of its computers.
     fn apps(&self) -> zbus::Result<String>;
     /// What the last look for updates found, without looking again. Returns [`types::Updates`].

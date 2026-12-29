@@ -361,20 +361,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "backhand"
-version = "0.25.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "deb8799e91f66c730e3ae50e8a260d63401e9479f236fb74f793d7656f143f0c"
-dependencies = [
- "deku",
- "flate2",
- "no_std_io2",
- "solana-nohash-hasher",
- "thiserror 2.0.24",
- "xxhash-rust",
-]
-
-[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -483,18 +469,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "bitvec"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddcec3d12c579d40898fe0a9a358a803c23e9c52ca3c425707f81c9436211837"
-dependencies = [
- "funty",
- "radium",
- "tap",
- "wyz",
 ]
 
 [[package]]
@@ -1035,41 +1009,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "darling"
-version = "0.21.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cdf337090841a411e2a7f3deb9187445851f91b309c0c0a29e05f74a00a48c0"
-dependencies = [
- "darling_core",
- "darling_macro",
-]
-
-[[package]]
-name = "darling_core"
-version = "0.21.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1247195ecd7e3c85f83c8d2a366e4210d588e802133e1e355180a9870b517ea4"
-dependencies = [
- "fnv",
- "ident_case",
- "proc-macro2",
- "quote",
- "strsim",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "darling_macro"
-version = "0.21.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d38308df82d1080de0afee5d069fa14b0326a88c14f15c5ccda35b4a6c414c81"
-dependencies = [
- "darling_core",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1080,31 +1019,6 @@ name = "deflate64"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac6b926516df9c60bfa16e107b21086399f8285a44ca9711344b9e553c5146e2"
-
-[[package]]
-name = "deku"
-version = "0.20.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebf55291257a2a5c90cf50ae17b6bbaabc3fd13642cf3895a71c412513c19630"
-dependencies = [
- "bitvec",
- "deku_derive",
- "no_std_io2",
- "rustversion",
-]
-
-[[package]]
-name = "deku_derive"
-version = "0.20.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bec2a42b511fc5efd9183f4f71c17885d627b17e7fd9a61a92089406caa4397e"
-dependencies = [
- "darling",
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "der"
@@ -1221,25 +1135,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "zip",
-]
-
-[[package]]
-name = "doma-ask"
-version = "0.2.5"
-dependencies = [
- "doma-bus",
- "doma-changes",
- "doma-look",
- "doma-permissions",
- "doma-taskbar",
- "doma-toolkit",
- "futures-util",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "zbus",
 ]
 
 [[package]]
@@ -1512,32 +1407,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "doma-downloads"
-version = "0.2.5"
-dependencies = [
- "backhand",
- "doma-archives",
- "doma-beside",
- "doma-bus",
- "doma-log",
- "flate2",
- "futures-util",
- "hex",
- "lzma-rust2 0.27.0",
- "rustix 1.1.7",
- "ruzstd",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "zbus",
-]
-
-[[package]]
 name = "doma-events"
 version = "0.2.5"
 dependencies = [
@@ -1564,11 +1433,8 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
- "doma-downloads",
  "doma-hardware",
  "doma-look",
- "doma-permission-windows",
- "doma-permissions",
  "doma-picture-reader",
  "doma-pictures",
  "doma-platform",
@@ -1982,55 +1848,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "doma-permission-service"
-version = "0.2.5"
-dependencies = [
- "clap",
- "doma-beside",
- "doma-bus",
- "doma-desktop",
- "doma-log",
- "doma-permissions",
- "futures-util",
- "jiff",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "zbus",
-]
-
-[[package]]
-name = "doma-permission-windows"
-version = "0.2.5"
-dependencies = [
- "doma-bus",
- "doma-permission-windows",
- "doma-permissions",
- "futures-util",
- "jiff",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "zbus",
-]
-
-[[package]]
-name = "doma-permissions"
-version = "0.2.5"
-dependencies = [
- "idna",
- "psl",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "doma-picture-reader"
 version = "0.2.5"
 dependencies = [
@@ -2108,8 +1925,6 @@ dependencies = [
  "doma-explorer",
  "doma-log",
  "doma-look",
- "doma-permissions",
- "doma-processes",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",
@@ -2220,7 +2035,6 @@ dependencies = [
  "doma-activation-helper",
  "doma-beside",
  "doma-bus",
- "doma-downloads",
  "doma-explorer",
  "doma-history",
  "doma-log",
@@ -2239,7 +2053,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tar",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
@@ -2261,55 +2074,6 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
-]
-
-[[package]]
-name = "doma-room"
-version = "0.2.5"
-dependencies = [
- "anyhow",
- "doma-beside",
- "doma-bus",
- "doma-desktop",
- "doma-log",
- "doma-permissions",
- "doma-room-files",
- "doma-room-net",
- "futures-util",
- "hex",
- "libc",
- "pipewire",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "tracing",
- "zbus",
-]
-
-[[package]]
-name = "doma-room-files"
-version = "0.2.5"
-dependencies = [
- "doma-permissions",
- "libc",
- "rustix 1.1.7",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "doma-room-net"
-version = "0.2.5"
-dependencies = [
- "doma-permissions",
- "rustix 1.1.7",
- "socket2",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -2444,8 +2208,6 @@ dependencies = [
  "doma-layouts",
  "doma-lock",
  "doma-look",
- "doma-permission-windows",
- "doma-permissions",
  "doma-picture-reader",
  "doma-pictures",
  "doma-platform",
@@ -2453,7 +2215,6 @@ dependencies = [
  "doma-profile",
  "doma-screens",
  "doma-secrets",
- "doma-taskbar",
  "doma-toolkit",
  "futures-util",
  "image",
@@ -2521,7 +2282,6 @@ version = "0.2.5"
 dependencies = [
  "doma-beside",
  "doma-bus",
- "doma-downloads",
  "doma-look",
  "doma-profile",
  "doma-toolkit",
@@ -2797,43 +2557,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
- "zbus",
-]
-
-[[package]]
-name = "doma-vm"
-version = "0.2.5"
-dependencies = [
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.24",
- "tracing",
-]
-
-[[package]]
-name = "doma-vm-app"
-version = "0.2.5"
-dependencies = [
- "clap",
- "doma-beside",
- "doma-bus",
- "doma-downloads",
- "doma-log",
- "doma-permissions",
- "doma-room-net",
- "doma-vm",
- "futures-util",
- "libc",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "wayland-client",
- "wayland-protocols",
  "zbus",
 ]
 
@@ -3327,12 +3050,6 @@ checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
-
-[[package]]
-name = "funty"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
 name = "futures"
@@ -3975,12 +3692,6 @@ name = "icu_segmenter_data"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3"
-
-[[package]]
-name = "ident_case"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 
 [[package]]
 name = "idna"
@@ -4950,15 +4661,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "no_std_io2"
-version = "0.9.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "418abd1b6d34fbf6cae440dc874771b0525a604428704c76e48b29a5e67b8003"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "nom"
 version = "7.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5669,21 +5371,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "psl"
-version = "2.1.284"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1efa97a61df3b3d545f834703de3e5557f9f3669f7795e66c7bbac012a89afe"
-dependencies = [
- "psl-types",
-]
-
-[[package]]
-name = "psl-types"
-version = "2.0.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
-
-[[package]]
 name = "ptr_meta"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5772,12 +5459,6 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
-
-[[package]]
-name = "radium"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc33ff2d4973d518d823d61aa239014831e521c75da58e3df4840d3f47749d09"
 
 [[package]]
 name = "rand"
@@ -6655,12 +6336,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "solana-nohash-hasher"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b8a731ed60e89177c8a7ab05fe0f1511cedd3e70e773f288f9de33a9cfdc21e"
-
-[[package]]
 name = "spki"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6801,12 +6476,6 @@ dependencies = [
  "slotmap",
  "smallvec",
 ]
-
-[[package]]
-name = "tap"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "tar"
@@ -7897,15 +7566,6 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
-
-[[package]]
-name = "wyz"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
-dependencies = [
- "tap",
-]
 
 [[package]]
 name = "x-wing"

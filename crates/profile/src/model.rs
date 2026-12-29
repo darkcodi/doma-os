@@ -547,9 +547,6 @@ pub struct Software {
     /// Attribute names in nixpkgs.
     #[serde(default)]
     pub apps: Vec<String>,
-    /// Apps from Flathub: their ID there, and the commit that pins the version, so that two computers get the same.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub flathub: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

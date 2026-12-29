@@ -470,34 +470,3 @@ fn the_catalog_is_made_of_the_packages_that_doma_uses() {
         "flake.lock has moved: run nix/catalog/update.sh"
     );
 }
-
-#[test]
-fn the_apps_of_flathub_are_a_catalog_of_their_own() {
-    let app = |id: &str, branch: &str, more: &str| {
-        format!(
-            "<component type=\"desktop-application\"><id>{id}</id><name>Paint &amp; More</name><name xml:lang=\"de\">Malen</name>\
-             <summary>Draw</summary><summary xml:lang=\"de\">Zeichnen</summary><description><p>Draws a lot.</p></description>\
-             <project_license>LicenseRef-proprietary</project_license><developer><name>Ada</name></developer>\
-             <icon type=\"cached\" width=\"64\">{id}.png</icon><bundle type=\"flatpak\">app/{id}/x86_64/{branch}</bundle>{more}</component>"
-        )
-    };
-    let release =
-        "<releases><release version=\"3.1\" timestamp=\"1\"/><release version=\"3.0\"/></releases>";
-    let data = format!(
-        "<components>{}{}{}{}</components>",
-        app("org.example.Paint", "stable", release),
-        app("org.example.Next", "beta", release),
-        // Its name ends up in commands and paths.
-        app("--user/../x", "stable", ""),
-        "<component type=\"runtime\"><id>org.example.Platform</id><name>Parts</name></component>",
-    );
-    let file = doma_updates::catalog::make::flathub(data.as_bytes(), 7).unwrap();
-    let catalog = Catalog::from_bytes(file).unwrap();
-    assert_eq!((catalog.count(), catalog.time()), (1, 7));
-    let paint = catalog.find("org.example.Paint").unwrap();
-    assert_eq!((&*paint.title, &*paint.summary), ("Paint & More", "Draw"));
-    assert_eq!(paint.version.as_deref(), Some("3.1"));
-    assert_eq!(paint.maker.as_deref(), Some("Ada"));
-    assert!(paint.unfree);
-    assert_eq!(catalog.search("paint"), [0]);
-}

@@ -5,10 +5,9 @@
 
 use crate::disk::read;
 use crate::kinds;
-use crate::model::{AppIcon, Known as WithAnswers, Opener, Openers};
+use crate::model::{Opener, Openers};
 use doma_bus::handler::{LISTS, usual};
 use doma_taskbar::installed::{Opener as Installed, Places};
-use doma_taskbar::model::apps::Catalog;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -156,49 +155,6 @@ impl Apps {
             can: can.into_iter().map(|at| opener(&installed[at])).collect(),
             others,
         }
-    }
-
-    /// These apps with their icons, and all others that are installed.
-    pub fn with_answers(&self, apps: Vec<doma_permissions::App>) -> Vec<WithAnswers> {
-        let installed = self.installed();
-        let icon = |app: &doma_permissions::App| {
-            let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_lowercase();
-            let (own, named) = (last(&app.app), last(&app.icon));
-            let known = installed.iter().find(|one| one.app.id == app.app);
-            let of_the_look = doma_look::icon_names().find(|icon| *icon == own || *icon == named);
-            let theirs = || self.places().icon(&app.icon, None).map(AppIcon::File);
-            known
-                .map(|known| known.app.icon.clone())
-                .or_else(|| of_the_look.map(AppIcon::look))
-                .or_else(theirs)
-                .unwrap_or_else(|| AppIcon::look("app"))
-        };
-        let others = installed.iter().filter(|one| {
-            let is_known = apps.iter().any(|app| app.app == one.app.id);
-            !one.app.hidden && !is_known && Catalog::own(&one.app.id).is_none()
-        });
-        let others = others.map(|one| WithAnswers {
-            app: doma_permissions::App {
-                app: one.app.id.clone(),
-                name: one.app.name.clone(),
-                ..doma_permissions::App::default()
-            },
-            icon: one.app.icon.clone(),
-        });
-        let mut all: Vec<WithAnswers> = others.collect();
-        all.extend(apps.into_iter().map(|app| {
-            let known = installed.iter().find(|one| one.app.id == app.app);
-            let name = known.filter(|_| app.name.trim().is_empty());
-            let name = name.map(|known| known.app.name.clone());
-            WithAnswers {
-                icon: icon(&app),
-                app: doma_permissions::App {
-                    name: name.unwrap_or_else(|| app.name.clone()),
-                    ..app
-                },
-            }
-        }));
-        all
     }
 
     /// What people and programs have chosen, the most important first.

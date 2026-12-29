@@ -74,13 +74,10 @@ impl Pending {
         self.difference.key.starts_with(Pending::NEXT_START)
     }
 
-    /// The app, by its name in nixpkgs or its ID on Flathub, if this is one that needs no part of the system: it is on its way in
-    /// or out by itself, and nobody activates it. `None` for an app that needs a part of the system, and for everything from a service that knows no set.
+    /// The app, by its name in nixpkgs, if this is one of the set of apps: it is on its way in or out by itself, and nobody
+    /// activates it. `None` for an app that needs a part of the system, and for everything from a service that knows no set.
     pub fn app_of_the_set(&self) -> Option<&str> {
-        let key = &self.difference.key;
-        let app = key
-            .strip_prefix("software.apps.")
-            .or_else(|| key.strip_prefix("software.flathub."))?;
+        let app = self.difference.key.strip_prefix("software.apps.")?;
         (self.difference.activation < Activation::Rebuild).then_some(app)
     }
 

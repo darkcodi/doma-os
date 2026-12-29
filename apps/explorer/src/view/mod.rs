@@ -762,7 +762,6 @@ impl<W: World> ExplorerApp<W> {
             }
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
             Show::OpenWith(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 360.0),
-            Show::Right(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 340.0),
             Show::Properties(sheet) => {
                 let [width, height] = properties::size(&self.files, sheet);
                 WindowSpec {
@@ -982,16 +981,6 @@ impl<W: World> App for ExplorerApp<W> {
                     cx.reveal(window, id, found.lead.unwrap_or(0));
                 }
             }
-            What::Typed(typed) if id == properties::APPS => {
-                let Some(reach) = self.files.reach(window) else {
-                    return;
-                };
-                let found = typed.find(reach.at(), reach.rows.len(), |at| &reach.rows[at].name);
-                if let Some(at) = found {
-                    self.select(window, &Selection::one(at));
-                    cx.reveal(window, id, at);
-                }
-            }
             What::Typed(typed) => {
                 let Some(folder) = self.files.folder(window) else {
                     return;
@@ -1056,10 +1045,6 @@ impl<W: World> App for ExplorerApp<W> {
                         self.select(window, &Selection::one(row));
                         self.files.click(window, "explorer.open");
                     }
-                    None if id == properties::APPS => {
-                        self.files.select(window, [OsString::from(row.to_string())]);
-                        self.files.click(window, "properties.apps.change");
-                    }
                     None if id == properties::VERSIONS => {
                         self.files.select(window, [OsString::from(row.to_string())]);
                         self.files.click(window, "properties.view");
@@ -1081,9 +1066,6 @@ impl<W: World> App for ExplorerApp<W> {
             }
             What::Change(Value::Choice(tab)) if id == properties::SHEET => {
                 self.files.turn_to(window, tab);
-            }
-            What::Change(Value::Choice(at)) if id == dialogs::RIGHT_APP => {
-                self.files.choose_right(window, at);
             }
             What::Change(Value::Text(text)) => self.files.typed(window, id, &text),
             What::Change(Value::Bool(_)) | What::Activate => {

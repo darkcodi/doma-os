@@ -229,9 +229,6 @@ in
       # makes two starters for Perl on the spot, and gets gcc for them.)
       finished = pkgs.writeText "doma-finished" (toString build.finished);
 
-      # What the machine of **Open in VM** is made of, for its test: `DOMA_VM_GUEST=$(nix build --print-out-paths --no-link .#vm-guest)`.
-      vm-guest = import ./vm-guest { inherit pkgs; };
-
       # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
       # doma.qcow2 in the folder it is started from.
       vm = (exampleFor system ./vm.nix).config.system.build.vm;

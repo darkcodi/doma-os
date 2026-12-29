@@ -181,19 +181,7 @@ impl Desk {
         desk
     }
 
-    /// Every process belongs to the same app in a room.
-    async fn in_rooms(displays: &[&str]) -> Desk {
-        let rooms = Arc::new(|_| Some("org.example.Room".to_owned()));
-        let desk = Desk::made(displays, |portal| portal.with_rooms(rooms)).await;
-        desk.frontend.request_name(FRONTEND).await.unwrap();
-        desk
-    }
-
     async fn without_frontend(displays: &[&str]) -> Desk {
-        Desk::made(displays, |portal| portal).await
-    }
-
-    async fn made(displays: &[&str], change: impl FnOnce(Portal) -> Portal) -> Desk {
         let folder = tempfile::tempdir().unwrap();
         let (desktop, thread) = compositor(folder.path(), displays);
         // Without a folder for services. With the usual ones, the bus would start the document portal and others for the
@@ -226,7 +214,7 @@ impl Desk {
             pipewire: Some(folder.path().join("pipewire-0")),
             pictures: Some(folder.path().join("pictures")),
         };
-        let portal = change(Portal::new(owner.clone(), places));
+        let portal = Portal::new(owner.clone(), places);
         let served = connect(&address).await;
         portal.serve(&served).await.unwrap();
         Desk {
@@ -431,146 +419,6 @@ async fn a_file_that_the_owner_picks_reaches_the_app() {
     let body = (path("request/2"), "org.example.Editor", "", "Save", options);
     let reply = desk.call("FileChooser", "SaveFile", &body).await.unwrap();
     assert_eq!(reply.0, 1);
-}
-
-/// Stands in for the permission service: says this to every question, and remembers what it was told.
-struct Permissions {
-    says: Mutex<Vec<doma_permissions::Verdict>>,
-    told: mpsc::Sender<(String, String)>,
-    app: Mutex<doma_permissions::App>,
-    everywhere: Mutex<doma_permissions::Everywhere>,
-}
-
-#[zbus::interface(name = "os.doma.Permissions1")]
-impl Permissions {
-    fn app(&self, _app: &str) -> String {
-        serde_json::to_string(&*self.app.lock().unwrap()).unwrap()
-    }
-    fn everywhere(&self) -> String {
-        serde_json::to_string(&*self.everywhere.lock().unwrap()).unwrap()
-    }
-    fn ask(&self, run: &str, request: &str) -> String {
-        self.told.send((run.into(), request.into())).unwrap();
-        let says = self.says.lock().unwrap().pop();
-        serde_json::to_string(&says.unwrap_or(doma_permissions::Verdict::No)).unwrap()
-    }
-    fn chosen(&self, run: &str, files: &str) {
-        self.told.send((run.into(), files.into())).unwrap();
-    }
-    fn change(&self, app: &str, changes: &str) -> bool {
-        self.told.send((app.into(), changes.into())).unwrap();
-        false
-    }
-}
-
-/// The permission service, and what it hears.
-async fn permissions(
-    desk: &Desk,
-    says: &[doma_permissions::Verdict],
-) -> (Connection, mpsc::Receiver<(String, String)>) {
-    let service = connect(&desk.address).await;
-    let (told, heard) = mpsc::channel();
-    let permissions = Permissions {
-        says: Mutex::new(says.iter().rev().copied().collect()),
-        told,
-        app: Mutex::default(),
-        everywhere: Mutex::default(),
-    };
-    let server = service.object_server();
-    server
-        .at(doma_bus::PERMISSIONS.path, permissions)
-        .await
-        .unwrap();
-    service
-        .request_name(doma_bus::PERMISSIONS.bus)
-        .await
-        .unwrap();
-    (service, heard)
-}
-
-/// The handle that xdg-desktop-portal makes for a request or a session of this connection.
-fn handle(kind: &str, app: &Connection, token: &str) -> ObjectPath<'static> {
-    let sender = app.unique_name().unwrap().as_str()[1..].replace('.', "_");
-    path(&format!("{kind}/{sender}/{token}"))
-}
-
-#[tokio::test]
-async fn a_file_from_a_dialog_is_allowed_before_the_app_hears_of_it() {
-    use doma_permissions::{FileRule, May};
-    let desk = Desk::in_rooms(&["300x200"]).await;
-    let (_service, heard) = permissions(&desk, &[]).await;
-    let app = connect(&desk.address).await;
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
-    let rules = |heard: (String, String)| {
-        assert_eq!(heard.0, "org.example.Room");
-        let rules: Vec<FileRule> = serde_json::from_str(&heard.1).unwrap();
-        assert!(rules.iter().all(|rule| rule.may == May::ReadAndChange));
-        let short = |rule: FileRule| (rule.path, rule.is_folder);
-        rules.into_iter().map(short).collect::<Vec<_>>()
-    };
-    let cases = [
-        (
-            "OpenFile",
-            home.join("Pictures/sea.png"),
-            "~/Pictures/sea.png",
-            false,
-        ),
-        ("SaveFile", home.join("new.txt"), "~/new.txt", false),
-        (
-            "OpenFile",
-            PathBuf::from("/run/media/ana/usb"),
-            "/run/media/ana/usb",
-            true,
-        ),
-    ];
-    for (at, (method, file, written, folder)) in cases.into_iter().enumerate() {
-        desk.owner.says(Answer::Files {
-            files: vec![file],
-            filter: None,
-            choices: vec![],
-        });
-        let options: Given = HashMap::from([("directory", Variant::from(folder))]);
-        let handle = handle("request", &app, &format!("a{at}"));
-        let body = (handle, "", "", "A picture", options);
-        let reply = desk.call("FileChooser", method, &body).await.unwrap();
-        assert_eq!(reply.0, 0);
-        // It was there before the answer, so nothing has to be waited for.
-        assert_eq!(rules(heard.try_recv().unwrap()), [(written.into(), folder)]);
-    }
-    desk.owner.says(Answer::No);
-    let body = (handle("request", &app, "no"), "", "", "", Given::new());
-    let reply = desk.call("FileChooser", "OpenFile", &body).await.unwrap();
-    assert_eq!(reply.0, 1);
-    assert!(heard.try_recv().is_err(), "nothing was chosen");
-}
-
-#[tokio::test]
-async fn the_permission_service_decides_about_the_camera_for_an_app_in_a_room() {
-    use doma_permissions::Verdict;
-    let desk = Desk::in_rooms(&["300x200"]).await;
-    let (_service, heard) = permissions(&desk, &[Verdict::Yes, Verdict::No]).await;
-    let app = connect(&desk.address).await;
-    for (token, code) in [("a", 0), ("b", 1)] {
-        let options: Given = HashMap::from([("icon", Variant::from("camera-web-symbolic"))]);
-        let handle = handle("request", &app, token);
-        let body = (
-            handle,
-            "",
-            "",
-            "Allow Apps to Use the Camera?",
-            "",
-            "",
-            options,
-        );
-        let reply = desk.call("Access", "AccessDialog", &body).await.unwrap();
-        assert_eq!(reply.0, code);
-        let asked = heard.try_recv().unwrap();
-        assert_eq!(
-            asked,
-            ("org.example.Room".into(), r#"{"wants":"camera"}"#.into())
-        );
-    }
-    assert!(desk.owner.questions().is_empty(), "no second window asks");
 }
 
 #[tokio::test]

@@ -14,7 +14,6 @@ let
     "wireplumber"
   ];
   ours = sound ++ [
-    "doma-ask"
     "doma-confirm"
     "doma-notifications"
     "doma-portal"

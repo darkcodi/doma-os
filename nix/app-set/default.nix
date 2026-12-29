@@ -144,23 +144,6 @@ pkgs.buildEnv {
         lib.concatMapStringsSep "|" lib.escapeRegex (import ./bus-names.nix)
       })[[:space:]]*$" "$service"; then
         rm "$service"
-        continue
-      fi
-      # The bus would start all others itself, outside of their rooms, and an app can ask for its own name. So Doma opens the app.
-      if [ -e "$service" ]; then
-        package=$(readlink "$service")
-        package=''${package%/share/dbus-1/services/*}
-        name=$(sed -nE 's/^Name[[:space:]]*=[[:space:]]*([A-Za-z0-9_.-]+)[[:space:]]*$/\1/p' "$service" | head -n 1)
-        rm "$service"
-        [ -n "$name" ] || continue
-        app=$name
-        if [ ! -e "$package/share/applications/$name.desktop" ]; then
-          for file in "$package"/share/applications/*.desktop; do
-            [ ! -e "$file" ] || app=$(basename "$file" .desktop)
-            break
-          done
-        fi
-        printf '[D-BUS Service]\nName=%s\nExec=/run/current-system/sw/bin/doma-room open %s\n' "$name" "$app" > "$service"
       fi
     done
     rmdir --ignore-fail-on-non-empty $out/share/dbus-1/services

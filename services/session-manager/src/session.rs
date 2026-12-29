@@ -433,7 +433,6 @@ async fn session(
         .unwrap_or_else(|| home.join(".local/state/doma"));
 
     let real = matches!(options.mode, Mode::Real);
-    let has_begun = state.join("permissions/.begun.json").exists();
     let is_virtual = matches!(options.mode, Mode::Virtual(_));
     let greeter = options.mode == Mode::Greeter;
     let which = Which {
@@ -556,9 +555,6 @@ async fn session(
     if let Some(bus) = &bus {
         tokio::spawn(speak(bus.clone(), words));
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
-        if real && !has_begun {
-            tokio::spawn(begin_with_permissions(bus.clone()));
-        }
         tokio::spawn(remember_touchpad(bus.clone(), touchpad_now));
     }
 
@@ -911,21 +907,6 @@ async fn speak(bus: Connection, mut words: mpsc::UnboundedReceiver<Say>) {
         if let Err(e) = said {
             tracing::debug!("nobody heard about a change: {e}");
         }
-    }
-}
-
-/// At its first start, the permission service notes which apps are there already. Those stay as they are, and get no room. That has to
-/// be before somebody installs a new one.
-async fn begin_with_permissions(bus: Connection) {
-    let asked = async {
-        doma_bus::PermissionsProxy::new(&bus)
-            .await?
-            .everywhere()
-            .await
-    };
-    if let Err(why) = asked.await {
-        // It starts again with the first app.
-        tracing::debug!("nobody notes which apps are there: {why}");
     }
 }
 
@@ -2772,8 +2753,6 @@ impl Session {
                     program: self.machine.plan().build.join("bin/doma-portal"),
                     arguments: vec!["picture".into()],
                     folder: None,
-                    id: None,
-                    room: None,
                 };
                 if let Err(text) = self.launch("picture", "", vec![launch]) {
                     self.notify("No picture was taken".into(), text);
@@ -2961,15 +2940,7 @@ impl Session {
             environment.insert("XDG_ACTIVATION_TOKEN".into(), token.into());
         }
         let mut first = None;
-        let doma_room = self.machine.plan().build.join("bin/doma-room");
-        for mut launch in launches {
-            // Without the program, this build has no rooms at all. If it fails, it says so itself, and the app doesn't start.
-            if let Some(room) = launch.room.take().filter(|_| doma_room.is_file()) {
-                (launch.program, launch.arguments) =
-                    room.through(doma_room.clone(), launch.program, launch.arguments);
-            }
-            // By this, the portal knows whose the process is.
-            let id = launch.id.unwrap_or_else(|| app.to_owned());
+        for launch in launches {
             let folder = launch.folder.as_deref().unwrap_or(self.folder());
             let started = process::start(&Program {
                 path: &launch.program,
@@ -2984,7 +2955,7 @@ impl Session {
             let pid = started.pid;
             self.watch(started);
             self.launched.insert(pid, app.to_owned());
-            self.tell(Tell::Separate(id, pid));
+            self.tell(Tell::Separate(app.to_owned(), pid));
             first.get_or_insert(pid);
         }
         first.ok_or_else(|| format!("\"{app}\" can't be started."))
@@ -2995,8 +2966,6 @@ impl Session {
             program: "/bin/sh".into(),
             arguments: vec!["-c".into(), command.into()],
             folder: None,
-            id: None,
-            room: None,
         };
         if let Err(text) = self.launch("command", "", vec![launch]) {
             self.notify("A command didn't start".into(), text);
@@ -3021,7 +2990,6 @@ impl Session {
         let build = &self.machine.plan().build;
         places.data.push(build.join("share"));
         places.programs.push(build.join("bin"));
-        places.build = Some(build.clone());
         places
     }
 

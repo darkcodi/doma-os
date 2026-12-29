@@ -10,9 +10,7 @@ pub mod compositor;
 pub mod cursor;
 pub mod decoration;
 mod dialog;
-pub(crate) mod drops;
 pub mod output;
-pub(crate) mod paste;
 pub mod presentation;
 pub mod scale;
 pub mod seat;
@@ -62,11 +60,6 @@ pub struct Protocols {
     pub primary_selection: PrimarySelectionState,
     pub data_control: DataControlState,
     pub(crate) helpers: clipboard::Helpers,
-    /// What apps in rooms know of the clipboard, and what is dragged.
-    pub(crate) paste: paste::Paste,
-    pub(crate) drag: Option<drops::Drag>,
-    /// Smithay asks for one of the states above right before it says that somebody has copied. This was the one of data control.
-    pub(super) with_control: bool,
     pub viewporter: ViewporterState,
     pub fractional_scale: FractionalScaleManagerState,
     pub cursor_shape: CursorShapeManagerState,
@@ -90,9 +83,6 @@ impl Protocols {
             // Only for Doma's own parts. An app could read whatever anybody copies.
             data_control: DataControlState::new::<State, _>(display, None, is_part),
             helpers: clipboard::Helpers::new(),
-            paste: paste::Paste::default(),
-            drag: None,
-            with_control: false,
             viewporter: ViewporterState::new::<State>(display),
             fractional_scale: FractionalScaleManagerState::new::<State>(display),
             cursor_shape: CursorShapeManagerState::new::<State>(display),

@@ -12,17 +12,13 @@ use std::{
 
 use smithay::{
     reexports::wayland_server::{
-        Client, Resource,
+        Client,
         backend::{ClientData, ClientId, DisconnectReason},
-        protocol::wl_surface::WlSurface,
     },
-    wayland::{compositor::CompositorClientState, security_context::SecurityContext},
+    wayland::compositor::CompositorClientState,
 };
 
 use crate::state::State;
-
-/// How `doma-room` calls itself in a security context.
-pub(crate) const ROOM: &str = "os.doma.Room";
 
 /// Which door a program came through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,8 +41,6 @@ pub struct ClientState {
     pid: OnceLock<i32>,
     /// It is the app proxy, which speaks for the app behind this connection.
     is_proxy: bool,
-    /// What the sandbox has said about its app.
-    sandbox: Option<SecurityContext>,
     /// That app's process, as the proxy says.
     behind: OnceLock<i32>,
     left: Left,
@@ -94,30 +88,6 @@ pub fn is_proxy(client: &Client) -> bool {
         .is_some_and(|state| state.is_proxy)
 }
 
-/// Whether it is an app in a sandbox, whoever made that.
-pub(crate) fn is_sandboxed(client: &Client) -> bool {
-    client
-        .get_data::<ClientState>()
-        .is_some_and(|state| state.kind == Kind::Sandboxed)
-}
-
-/// The ID of an app in one of Doma's rooms.
-pub(crate) fn room(client: &Client) -> Option<Arc<str>> {
-    let state = client.get_data::<ClientState>()?;
-    let sandbox = state.sandbox.as_ref()?;
-    if sandbox.sandbox_engine.as_deref() != Some(ROOM) {
-        return None;
-    }
-    sandbox.app_id.as_deref().map(Into::into)
-}
-
-/// What the sandbox of a surface says about itself: its engine, and the ID of the app.
-pub fn sandbox(surface: &WlSurface) -> Option<(String, String)> {
-    let client = surface.client()?;
-    let sandbox = client.get_data::<ClientState>()?.sandbox.clone()?;
-    Some((sandbox.sandbox_engine?, sandbox.app_id?))
-}
-
 /// The proxy says who is behind this connection. Counts once.
 pub(crate) fn speaks_for(client: &Client, process: i32) -> bool {
     if let Some(state) = client.get_data::<ClientState>()
@@ -129,18 +99,13 @@ pub(crate) fn speaks_for(client: &Client, process: i32) -> bool {
     false
 }
 
-/// Whether a process runs the program of the app proxy.
-fn is_program_proxy(pid: i32) -> bool {
-    let program = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default();
-    let name = program.file_name().unwrap_or_default().to_string_lossy();
-    // The kernel adds this once the file is replaced on the disk.
-    name.trim_end_matches(" (deleted)") == "doma-app-proxy"
-}
-
 /// Whether a process is the app proxy: it runs that program, and the session manager started it, as it did this compositor.
 /// The proxy may come from another build than this one, so its folder doesn't count.
 fn runs_proxy(pid: i32) -> bool {
-    if !is_program_proxy(pid) {
+    let program = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default();
+    let name = program.file_name().unwrap_or_default().to_string_lossy();
+    // The kernel adds this once the file is replaced on the disk.
+    if name.trim_end_matches(" (deleted)") != "doma-app-proxy" {
         return false;
     }
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
@@ -170,37 +135,13 @@ impl State {
 
     /// Takes in a program that has just connected.
     pub fn add_client(&mut self, stream: UnixStream, kind: Kind) -> Option<Client> {
-        self.add(stream, kind, None)
-    }
-
-    /// The same for an app that comes through the socket of its sandbox.
-    pub(crate) fn add_sandboxed(&mut self, stream: UnixStream, sandbox: SecurityContext) {
-        self.add(stream, Kind::Sandboxed, Some(sandbox));
-    }
-
-    fn add(
-        &mut self,
-        stream: UnixStream,
-        kind: Kind,
-        sandbox: Option<SecurityContext>,
-    ) -> Option<Client> {
         let pid = rustix::net::sockopt::socket_peercred(&stream)
             .ok()
             .map(|peer| peer.pid.as_raw_nonzero().get());
-        let is_room = sandbox
-            .as_ref()
-            .is_some_and(|sandbox| sandbox.sandbox_engine.as_deref() == Some(ROOM));
         let state = Arc::new(ClientState {
             kind,
-            is_proxy: pid.is_some_and(|pid| match kind {
-                Kind::App => self.app_proxy == Some(pid) || runs_proxy(pid),
-                // Each room has a proxy of its own, and lets its app through to nothing else.
-                Kind::Sandboxed => {
-                    is_room && (self.app_proxy == Some(pid) || is_program_proxy(pid))
-                }
-                Kind::Part => false,
-            }),
-            sandbox,
+            is_proxy: kind == Kind::App
+                && pid.is_some_and(|pid| self.app_proxy == Some(pid) || runs_proxy(pid)),
             behind: OnceLock::new(),
             compositor: CompositorClientState::default(),
             pid: OnceLock::new(),

@@ -12,10 +12,7 @@ use smithay::{
     },
     wayland::{
         Dispatch2, GlobalDispatch2,
-        selection::{
-            SelectionTarget,
-            data_device::{clear_data_device_selection, set_data_device_selection},
-        },
+        selection::data_device::{clear_data_device_selection, set_data_device_selection},
     },
 };
 
@@ -115,7 +112,7 @@ impl Dispatch2<DomaAppProxyV1, State> for ForProxy {
     ) {
         match request {
             Request::SetProcess { process } => {
-                if clients::speaks_for(client, process) && !clients::is_sandboxed(client) {
+                if clients::speaks_for(client, process) {
                     state.recognize_clipboard_helper(client);
                 }
             }
@@ -142,7 +139,6 @@ impl State {
         let types = source.metadata().unwrap_or_default().mime_types;
         proxied.restored = Some(source.clone());
         let seat = self.seat.handle().clone();
-        self.note_copied(SelectionTarget::Clipboard, types.clone(), source.client());
         set_data_device_selection(
             &self.display_handle,
             &seat,
@@ -157,7 +153,6 @@ impl State {
         if restored.take_if(|source| !source.is_alive()).is_some() {
             let seat = self.seat.handle().clone();
             clear_data_device_selection(&self.display_handle, &seat);
-            self.note_copied(SelectionTarget::Clipboard, Vec::new(), None);
         }
     }
 }

@@ -74,8 +74,6 @@ pub enum News {
     Places(Places),
     Pins(Option<Vec<String>>),
     PinWindow(u64, bool),
-    /// **Properties** in the menu of a window.
-    AppProperties(u64),
     Status(Box<Status>),
     Job(Box<Job>),
     /// The profile service has stopped, and hasn't come back.
@@ -161,12 +159,7 @@ pub enum Order {
     /// Ends the app of a window that doesn't answer, by the number of its process.
     End(u32),
     /// The menu of a window, at the pointer.
-    WindowMenu {
-        id: u64,
-        pinned: Option<bool>,
-        /// Whether its app has properties: what it may do.
-        properties: bool,
-    },
+    WindowMenu(u64, Option<bool>),
     /// Types with this one of the keyboard layouts from now on.
     Layout(u32),
     /// Minimizes all windows, or brings them back.
@@ -917,11 +910,6 @@ impl Taskbar {
                     return self.act(Act::Pin(app, pinned));
                 }
             }
-            News::AppProperties(id) => {
-                if let Some(page) = self.app_page(id) {
-                    return self.act(Act::Settings(page));
-                }
-            }
             News::Status(status) => {
                 self.known.status = Some(*status);
                 self.known.gone = false;
@@ -1194,7 +1182,7 @@ impl Taskbar {
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
-            | Order::WindowMenu { .. }
+            | Order::WindowMenu(..)
             | Order::Layout(_)
             | Order::ToggleDesktop
             | Order::Project(..)
@@ -1256,11 +1244,7 @@ impl Taskbar {
             }
             Act::WindowMenu(id) => {
                 let pinned = self.pinnable_window(id).map(|app| self.is_pinned(&app));
-                self.one(Order::WindowMenu {
-                    id,
-                    pinned,
-                    properties: self.app_page(id).is_some(),
-                })
+                self.one(Order::WindowMenu(id, pinned))
             }
             Act::Pin(..) | Act::MovePin(..) => {
                 self.pin_edits.queue.push_back(act);

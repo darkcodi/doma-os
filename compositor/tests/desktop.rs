@@ -684,7 +684,7 @@ mod places {
         assert_eq!(active(&session), Some(session.window("One")));
     }
 
-    pub fn list((x, y): (i32, i32), size: (i32, i32)) -> app::Place {
+    fn list((x, y): (i32, i32), size: (i32, i32)) -> app::Place {
         app::Place {
             anchor: (x, y, 10, 10),
             size,
@@ -861,147 +861,6 @@ mod places {
         // The one that it still knows is gone, and another one won't do.
         parts.prepare_layer("late", overlay().on(1));
         assert!(parts.saw(&Seen::CloseWindow("late".into())));
-    }
-}
-
-/// `doma-ask` opens the way to files and to the internet, so an app would gain from covering it or from answering it.
-mod ask {
-    use super::{places::list, *};
-
-    fn ask() -> Spot {
-        Spot::new(Layer::Overlay, (300, 200)).with_all_keys()
-    }
-
-    /// What is left of a color behind a question.
-    fn in_the_dark(color: [u8; 4], seen: [u8; 4]) -> bool {
-        (0..3).all(|part| {
-            let left = f32::from(color[part]) * 0.6;
-            (left - f32::from(seen[part])).abs() <= 2.0
-        })
-    }
-
-    #[test]
-    fn nothing_covers_it_and_everything_else_goes_dark() {
-        let session = start(&["800x600", "400x300"]);
-        let mut app = session.app();
-        let mut doma = Part::connect(&session.shell_socket());
-        let bottom = Spot {
-            keeps_free: 30,
-            ..Spot::new(Layer::Top, (0, 30)).at(Anchor::Bottom | Anchor::Left | Anchor::Right)
-        };
-        doma.layer("taskbar", bottom, GREEN);
-        app.window("Far", (100, 100), RED);
-        session.put("Far", 900, 20);
-        app.window("One", (300, 200), RED);
-        session.put("One", 0, 0);
-        // Its own picture for the pointer can be as large as it likes, and hangs over the middle.
-        session.input(motion(150.0, 100.0));
-        app.until("it has the pointer", |app| {
-            app.count(|seen| matches!(seen, Seen::PointerEnter { .. })) > 0
-        });
-        app.set_cursor((600, 500), (0, 0), BLUE);
-        session.rest();
-        assert_eq!(pixel(&session, 200, 150), RED);
-        app.popup("Trick", "One", list((150, 180), (500, 300)), BLUE, None);
-        assert_eq!(pixel(&session, 400, 300), BLUE);
-
-        doma.layer("ask", ask(), WHITE);
-        session.rest();
-        for (x, y) in [(260, 210), (400, 300), (540, 380)] {
-            assert_eq!(pixel(&session, x, y), WHITE, "{x}, {y}");
-            let panel = session.panel("HEADLESS-1").pixel(x as u32, y as u32);
-            assert_eq!(panel, Some(WHITE), "also with the pointer: {x}, {y}");
-        }
-        assert!(in_the_dark(RED, pixel(&session, 20, 20)), "the window");
-        assert!(in_the_dark(BLUE, pixel(&session, 200, 300)), "its list");
-        assert!(in_the_dark(GREEN, pixel(&session, 400, 590)), "the taskbar");
-        let far = session.picture("HEADLESS-2").pixel(150, 60).unwrap();
-        assert!(in_the_dark(RED, far), "the other display: {far:?}");
-
-        // A list that opens now is behind it, and so is a window that fills the display.
-        app.popup("Late", "One", list((100, 150), (500, 300)), BLUE, None);
-        assert_eq!(pixel(&session, 400, 300), WHITE);
-        app.toplevel("One").set_fullscreen(None);
-        app.roundtrip();
-        app.roundtrip();
-        assert_eq!(pixel(&session, 400, 300), WHITE);
-
-        doma.close_layer("ask");
-        assert_eq!(pixel(&session, 20, 20), RED, "and then it is light again");
-    }
-
-    #[test]
-    fn what_is_dragged_goes_behind_it() {
-        let session = start(&["800x600"]);
-        let mut app = session.app();
-        app.window("One", (200, 200), RED);
-        session.put("One", 50, 50);
-        session.inputs([motion(60.0, 60.0), press(LEFT)]);
-        app.until("the press arrives", |app| {
-            app.saw(&Seen::Button(LEFT, true))
-        });
-        app.drag("One", "a file", Some(((600, 500), BLUE)));
-        session.rest();
-        assert_eq!(pixel(&session, 400, 300), BLUE);
-        let mut doma = Part::connect(&session.shell_socket());
-        doma.layer("ask", ask(), WHITE);
-        assert_eq!(pixel(&session, 400, 300), WHITE);
-        session.input(release(LEFT));
-    }
-
-    #[test]
-    fn it_gets_every_key_and_nobody_else_a_click() {
-        let session = start(&["800x600"]);
-        let mut app = session.app();
-        app.window("One", (300, 200), RED);
-        session.put("One", 0, 0);
-        session.click(100.0, 100.0);
-        app.until("the click arrives", |app| {
-            app.saw(&Seen::Button(LEFT, false))
-        });
-        // A menu keeps the keyboard, whatever else opens.
-        let press = app.notes.press;
-        app.popup("Menu", "One", list((20, 20), (100, 100)), BLUE, Some(press));
-        app.roundtrip();
-        let mut doma = Part::connect(&session.shell_socket());
-        doma.layer("ask", ask(), WHITE);
-        doma.until("it has the keyboard", |doma| {
-            doma.saw(&Seen::KeyboardEnter("ask".into()))
-        });
-        app.roundtrip();
-        app.take();
-        session.click(100.0, 100.0);
-        session.click(700.0, 550.0);
-        session.tap(keys::A);
-        doma.until("it gets the key", |doma| {
-            doma.saw(&Seen::Key(keys::A, true))
-        });
-        app.roundtrip();
-        assert_eq!(app.count(|seen| matches!(seen, Seen::Button(..))), 0);
-        assert_eq!(app.count(|seen| matches!(seen, Seen::Key(..))), 0);
-        session.click(400.0, 300.0);
-        doma.until("and the click", |doma| doma.saw(&Seen::Button(LEFT, true)));
-
-        // A window that opens doesn't take the keyboard, and the one that was active is active again afterwards.
-        doma.close_layer("ask");
-        app.until("the window has the keyboard again", |app| {
-            app.saw(&Seen::KeyboardEnter("One".into()))
-        });
-    }
-
-    #[test]
-    fn it_waits_behind_the_lock_screen() {
-        let session = start(&["800x600"]);
-        let mut doma = Part::connect(&session.shell_socket());
-        doma.layer("ask", ask(), WHITE);
-        let mut lock = Part::connect(&session.shell_socket());
-        lock.lock_and_cover(1, BLUE);
-        assert_plain(&session, "HEADLESS-1", BLUE);
-        doma.roundtrip();
-        doma.take();
-        session.tap(keys::A);
-        doma.roundtrip();
-        assert!(!doma.saw(&Seen::Key(keys::A, true)));
     }
 }
 
@@ -3286,7 +3145,6 @@ mod lines {
                 ToCompositor::WindowMenu {
                     id: two,
                     pinned: None,
-                    properties: false,
                 },
                 "One",
             ),

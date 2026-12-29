@@ -10,7 +10,6 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{ArgGroup, Parser};
-use doma_app_proxy::door::{self, Door};
 use doma_app_proxy::proxy::Proxy;
 use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
 use rustix::net::sockopt::socket_acceptconn;
@@ -28,9 +27,6 @@ struct Arguments {
     /// Where the compositor listens
     #[arg(long, value_name = "PATH")]
     compositor: PathBuf,
-    /// Serves the app in a room, which the compositor knows by this ID from then on. Ends with its standard input
-    #[arg(long, value_name = "ID")]
-    room: Option<String>,
     /// Takes one line as soon as apps can connect
     #[arg(long, value_name = "NUMBER")]
     ready_fd: Option<RawFd>,
@@ -56,14 +52,8 @@ fn serve(arguments: &Arguments) -> Result<()> {
     let ready = arguments.ready_fd.map(take).transpose()?.map(File::from);
     let started = listener(arguments).and_then(|listener| {
         let retires = retirement().context("The session manager can't be heard.")?;
-        let door = door(arguments)?;
-        let compositor = match &door {
-            Some(door) => door.path(),
-            None => arguments.compositor.clone(),
-        };
-        let proxy =
-            Proxy::new(listener, compositor, retires).context("The sockets can't be watched.")?;
-        Ok((proxy, door))
+        Proxy::new(listener, arguments.compositor.clone(), retires)
+            .context("The sockets can't be watched.")
     });
     let line = match &started {
         Ok(_) => serde_json::json!({ "pid": std::process::id(), "retires": true }),
@@ -74,19 +64,7 @@ fn serve(arguments: &Arguments) -> Result<()> {
     {
         tracing::warn!("The session manager didn't get the news: {error}");
     }
-    let (mut proxy, _door) = started?;
-    proxy.run().context("Apps can't be served any more.")
-}
-
-/// The app in a room comes to the compositor on a way of its own.
-fn door(arguments: &Arguments) -> Result<Option<Door>> {
-    let Some(app) = &arguments.room else {
-        return Ok(None);
-    };
-    door::end_with_the_room()?;
-    let folder = arguments.listen.as_deref().and_then(Path::parent);
-    let folder = folder.context("A room needs the path of its socket, with --listen.")?;
-    Door::open(folder, arguments.compositor.clone(), app.clone()).map(Some)
+    started?.run().context("Apps can't be served any more.")
 }
 
 /// There is something to read here once the session manager says that another proxy takes the new apps: `SIGUSR1`.

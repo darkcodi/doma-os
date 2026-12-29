@@ -44,27 +44,6 @@ let
       overlays = [ ${toString cfg.overlays} ];
     }
   '';
-  # What apps from elsewhere need, for the profile service: `[ "usual-linux" ]` or `[ "flatpak" ]`. Nobody has it before the first of
-  # these apps comes. Asked like the other file.
-  rooms = builtins.path {
-    path = ../rooms;
-    name = "doma-rooms";
-  };
-  parts = builtins.toFile "make-parts.nix" ''
-    { apps }:
-    let
-      pkgs = import ${nixpkgs} {
-        localSystem = ${builtins.toJSON pkgs.stdenv.hostPlatform.system};
-        config = builtins.fromJSON ${lib.strings.escapeNixString (builtins.toJSON settings)};
-        overlays = map import [ ${toString cfg.overlays} ];
-      };
-    in
-    {
-      usual-linux = import ${rooms}/fhs.nix { inherit pkgs; };
-      inherit (pkgs) flatpak;
-    }
-    .''${builtins.head (builtins.fromJSON apps)}
-  '';
   # With the maker itself, so that it is the same set in any case.
   make = import maker;
 in
@@ -144,7 +123,6 @@ in
 
     (lib.mkIf (!cfg.fixed) {
       doma.recorded."make-apps.nix" = maker;
-      doma.recorded."make-parts.nix" = parts;
       environment.etc."profiles/per-user/${owner}".source = lib.mkForce "${folder}/profile";
       systemd.tmpfiles.settings.doma-apps = {
         # The owner's profile service moves the link. Nix keeps whatever a link in here leads to.

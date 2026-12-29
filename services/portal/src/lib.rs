@@ -18,7 +18,6 @@
 //! | [`cast`] | Pictures as a stream |
 //! | [`service::sharing`] | Tells the taskbar who sees something, and lets the owner end it |
 //! | [`apps`] | What people call an app |
-//! | [`rooms`] | Which isolated app is asking, and what the owner has allowed it |
 //!
 //! The bus starts it with the first question, and it ends half a minute after the last one.
 
@@ -26,6 +25,5 @@ pub mod apps;
 pub mod cast;
 pub mod clipboard;
 pub mod dialogs;
-pub mod rooms;
 pub mod screen;
 pub mod service;

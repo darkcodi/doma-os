@@ -510,18 +510,11 @@ impl Decor for Frames {
         controls
     }
 
-    fn menu(
-        &mut self,
-        dress: &Dress,
-        minimized: bool,
-        pinned: Option<bool>,
-        properties: bool,
-    ) -> Option<Menu> {
+    fn menu(&mut self, dress: &Dress, minimized: bool, pinned: Option<bool>) -> Option<Menu> {
         Some(Menu::new(
             dress,
             minimized,
             pinned,
-            properties,
             &self.style,
             &mut self.pen,
         ))

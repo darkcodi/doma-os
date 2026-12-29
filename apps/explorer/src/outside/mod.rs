@@ -2,7 +2,6 @@
 
 pub mod apps;
 pub mod bus;
-mod downloads;
 mod hands;
 pub mod send;
 mod versions;

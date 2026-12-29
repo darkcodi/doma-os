@@ -171,20 +171,6 @@ impl<R: Read> Read for Metered<R> {
     }
 }
 
-/// What is in it, without its packing.
-pub fn plain(input: impl BufRead + 'static, packing: Packing) -> Box<dyn Read> {
-    match packing {
-        Packing::Not => Box::new(input),
-        Packing::Gzip => Box::new(MultiGzDecoder::new(input)),
-        Packing::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, MEMORY)),
-        Packing::Zstd => Box::new(Frames {
-            source: Rc::new(RefCell::new(input)),
-            now: None,
-        }),
-        Packing::Bzip2 => Box::new(bzip2::bufread::MultiBzDecoder::new(input)),
-    }
-}
-
 pub fn unpack(
     input: impl BufRead + 'static,
     size: u64,
@@ -197,7 +183,16 @@ pub fn unpack(
         inner: input,
         read: read.clone(),
     };
-    let mut plain = plain(input, packing);
+    let mut plain: Box<dyn Read> = match packing {
+        Packing::Not => Box::new(input),
+        Packing::Gzip => Box::new(MultiGzDecoder::new(input)),
+        Packing::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, MEMORY)),
+        Packing::Zstd => Box::new(Frames {
+            source: Rc::new(RefCell::new(input)),
+            now: None,
+        }),
+        Packing::Bzip2 => Box::new(bzip2::bufread::MultiBzDecoder::new(input)),
+    };
     // A look at what is inside. Names of downloads often don't say.
     let mut head = Vec::new();
     let looked = plain.by_ref().take(512).read_to_end(&mut head);

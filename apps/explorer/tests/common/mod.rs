@@ -3,9 +3,7 @@
 
 use doma_bus::types::{Cleared, FileVersion, Job, JobState, Reach, Status, Uncommitted, Version};
 use doma_explorer::home::Home;
-use doma_explorer::model::{
-    Answers, Ask, Explorer, Folder, Item, Moving, News, Saved, Show, Window,
-};
+use doma_explorer::model::{Ask, Explorer, Folder, Item, Moving, News, Saved, Show, Window};
 use doma_explorer::outside::{Hands, apps::Apps};
 use doma_explorer::rules::Rules;
 use doma_explorer::words::Now;
@@ -53,11 +51,6 @@ pub struct Service {
     pub uncommitted: Vec<String>,
     pub versions: Vec<Version>,
     pub cleared: Vec<Cleared>,
-    /// What apps may do, by the permission service.
-    pub answers: Answers,
-    /// These run, and a change makes them start again.
-    pub running: Vec<String>,
-    pub restarted: Vec<String>,
     /// The work that sends files to another device.
     pub sending: Option<u64>,
     jobs: u32,
@@ -76,9 +69,6 @@ impl Service {
             uncommitted: Vec::new(),
             versions: Vec::new(),
             cleared: Vec::new(),
-            answers: Answers::default(),
-            running: Vec::new(),
-            restarted: Vec::new(),
             sending: None,
             jobs: 0,
         }
@@ -303,37 +293,6 @@ impl Service {
                     about,
                     result: or(refused),
                 }]
-            }
-            Ask::Apps { turn } => vec![News::Apps {
-                turn,
-                result: match refused {
-                    Some(why) => Err(why),
-                    None => Ok(Box::new(self.answers.clone())),
-                },
-            }],
-            Ask::ChangeApps(rights) => {
-                if let Some(why) = refused {
-                    return vec![News::AppsChanged(Err(why))];
-                }
-                let mut again = Vec::new();
-                for (id, changes) in rights.changes {
-                    let mut apps = self.answers.apps.iter_mut();
-                    let known = apps.find(|known| known.app.app == id).unwrap();
-                    known.app.apply(&changes).unwrap();
-                    if self.running.contains(&id) {
-                        again.push((id, known.app.name.clone()));
-                    }
-                }
-                if let Some((folder, closed)) = rights.closed {
-                    let folders = &mut self.answers.everywhere.closed_folders;
-                    folders.retain(|own| *own != folder);
-                    folders.extend(closed.then_some(folder));
-                }
-                vec![News::AppsChanged(Ok(again)), News::RightsChanged]
-            }
-            Ask::RestartApp(app) => {
-                self.restarted.push(app);
-                vec![News::AppsChanged(Ok(Vec::new()))]
             }
             Ask::Versions { turn, .. } => {
                 vec![News::Versions {
@@ -754,65 +713,4 @@ pub fn cleared(id: &str, path: &str, until: &str) -> Cleared {
 
 pub fn exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
-}
-
-/// Apps with answers for `~/Scratch`, and others.
-pub fn reaching() -> Vec<doma_explorer::model::Known> {
-    use doma_explorer::model::{AppIcon, Known};
-    use doma_permissions::{App, FileRule, Level, May};
-    let time = |time: &str| Some(time.parse::<jiff::Timestamp>().unwrap().as_second());
-    let app = |id: &str, name: &str, files: &[(&str, May, &str)]| Known {
-        app: App {
-            app: id.into(),
-            name: name.into(),
-            decided: true,
-            files: files
-                .iter()
-                .map(|(path, may, used)| FileRule {
-                    path: path.to_string(),
-                    may: *may,
-                    is_folder: true,
-                    last_used: time(used),
-                    until_closed: false,
-                })
-                .collect(),
-            ..App::default()
-        },
-        icon: AppIcon::look(id),
-    };
-    let (today, before) = ("2026-12-24T13:58:00Z", "2026-12-23T10:00:00Z");
-    let all = App {
-        everything: true,
-        ..app("firefox", "Firefox", &[]).app
-    };
-    let levels = [(doma_permissions::Kind::Folders, Level::No)];
-    let no = App {
-        levels: levels.into(),
-        ..app("blender", "Blender", &[]).app
-    };
-    vec![
-        app("telegram", "Telegram", &[("~/Scratch", May::No, before)]),
-        app("keepassxc", "KeePassXC", &[("~/Scratch", May::Read, today)]),
-        app(
-            "vscodium",
-            "VS Codium",
-            &[("~/Scratch", May::ReadAndChange, today)],
-        ),
-        app(
-            "gimp",
-            "GIMP",
-            &[
-                ("~/Projects", May::ReadAndChange, before),
-                ("~/Pictures", May::Read, before),
-            ],
-        ),
-        Known {
-            app: all,
-            icon: AppIcon::look("firefox"),
-        },
-        Known {
-            app: no,
-            icon: AppIcon::look("blender"),
-        },
-    ]
 }

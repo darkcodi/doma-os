@@ -3,7 +3,7 @@
 use crate::model::{Effect, Model};
 use crate::pictures::{Pictures, Source};
 use crate::service::{Ask, Services, Told};
-use crate::shelf::{Both, Shelf};
+use crate::shelf::Shelf;
 use crate::view;
 use doma_toolkit::{
     App, AppInfo, Cx, Event, Key, KeyPress, Mods, Picture, Start, Value, View, ViewCx, What,
@@ -85,11 +85,7 @@ fn open_shelf() -> Result<Arc<dyn Shelf>, String> {
         None => Catalog::newest(&shipped(), &cache()),
     };
     catalog
-        .map(|catalog| {
-            // Nobody has searched yet, or it is a broken one. A search gets it.
-            let flathub = Catalog::open(&cache().join("flathub").join(doma_updates::catalog::FILE));
-            Arc::new(Both::new(catalog, flathub.ok())) as Arc<dyn Shelf>
-        })
+        .map(|catalog| Arc::new(catalog) as Arc<dyn Shelf>)
         .map_err(|error| error.to_string())
 }
 

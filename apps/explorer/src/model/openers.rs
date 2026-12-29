@@ -166,14 +166,6 @@ impl Explorer {
         self.ask(Ask::ModelIcon { turn });
     }
 
-    fn reaching_icons(&self) -> impl Iterator<Item = &AppIcon> {
-        let sheets = self.windows.iter().filter_map(|window| match &window.what {
-            Show::Properties(sheet) => sheet.reach.as_ref(),
-            _ => None,
-        });
-        sheets.flat_map(Reach::icons)
-    }
-
     /// The icons of other makers that are on screen, or in a menu that may open.
     pub fn app_icons(&self) -> impl Iterator<Item = &PathBuf> {
         let known = self
@@ -187,7 +179,6 @@ impl Explorer {
         let apps = known.map(|found| &found.can).chain(shown).flatten();
         apps.map(|app| &app.icon)
             .chain(&self.model_icon)
-            .chain(self.reaching_icons())
             .filter_map(|icon| match icon {
                 AppIcon::File(path) => Some(path),
                 AppIcon::Look(_) => None,

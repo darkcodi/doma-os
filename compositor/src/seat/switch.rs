@@ -145,7 +145,7 @@ impl State {
     }
 
     /// Closes the box, and all stays as it was. Returns whether there was one.
-    pub(crate) fn cancel_window_switch(&mut self) -> bool {
+    pub(super) fn cancel_window_switch(&mut self) -> bool {
         let Some(switch) = self.seat.switch.take() else {
             return false;
         };

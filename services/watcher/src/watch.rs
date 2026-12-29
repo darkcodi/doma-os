@@ -325,7 +325,7 @@ impl Watcher {
             let app = groups::app_of(&unit);
             !judge::is_build(&process.name)
                 && !self.pardoned.contains(&process.key())
-                && !self.state.watched.left_alone.contains_key(&app)
+                && !self.state.watched.left_alone.contains_key(app)
         });
         let look = process.as_ref().and_then(|process| {
             let look = Look::at(self.reader.proc(), pid, process.memory)?;
@@ -586,7 +586,7 @@ impl Watcher {
         let Some(suspect) = self.suspects.get(&pid) else {
             return;
         };
-        let app = groups::app_of(unit);
+        let app = groups::app_of(unit).to_owned();
         let known = apps.first().filter(|_| apps.len() == 1);
         let ids = [
             known.map_or("", String::as_str),
@@ -790,7 +790,7 @@ impl Watcher {
         let own = own.filter(|(_, other)| *other == unit);
         let largest = own.max_by_key(|(pid, _)| look.get(*pid).map_or(0, |process| process.memory));
         let Some((pid, _)) = largest else { return };
-        let app = groups::app_of(&unit);
+        let app = groups::app_of(&unit).to_owned();
         let Some(process) = look.get(pid) else { return };
         if self.state.watched.left_alone.contains_key(&app) {
             return;

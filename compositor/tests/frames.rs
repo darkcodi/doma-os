@@ -58,14 +58,8 @@ impl Decor for Counted {
     fn controls(&self, dress: &Dress) -> Vec<Node> {
         self.0.controls(dress)
     }
-    fn menu(
-        &mut self,
-        dress: &Dress,
-        minimized: bool,
-        pinned: Option<bool>,
-        properties: bool,
-    ) -> Option<Menu> {
-        self.0.menu(dress, minimized, pinned, properties)
+    fn menu(&mut self, dress: &Dress, minimized: bool, pinned: Option<bool>) -> Option<Menu> {
+        self.0.menu(dress, minimized, pinned)
     }
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
         self.0.paint_menu(menu, scale)
@@ -756,7 +750,7 @@ fn taskbar_pins_only_appear_when_requested_and_leave_window_actions_intact() {
     let id = desk.session.window("One");
     for (pinned, text) in [(false, "Pin to taskbar"), (true, "Unpin from taskbar")] {
         desk.session
-            .call(move |state| state.window_menu_at(id, (60., 400.).into(), Some(pinned), true));
+            .call(move |state| state.window_menu_at(id, (60., 400.).into(), Some(pinned)));
         let names: Vec<_> = menu(&desk, "One")
             .into_iter()
             .map(|(name, _)| name)
@@ -764,14 +758,7 @@ fn taskbar_pins_only_appear_when_requested_and_leave_window_actions_intact() {
         assert_eq!(
             names,
             [
-                "Restore",
-                "Move",
-                "Size",
-                "Minimize",
-                "Maximize",
-                text,
-                "Properties",
-                "Close"
+                "Restore", "Move", "Size", "Minimize", "Maximize", text, "Close"
             ]
         );
         click_in_menu(&desk, "One", if pinned { "unpin" } else { "pin" });

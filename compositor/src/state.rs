@@ -234,8 +234,6 @@ impl State {
         }
         desktop::settled(self);
         screen::settled(self);
-        self.follow_drag();
-        self.tell_reader();
         if let Err(error) = self.display_handle.flush_clients() {
             tracing::warn!("Programs didn't get their events: {error}");
         }

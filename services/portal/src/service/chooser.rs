@@ -9,10 +9,7 @@ use super::{
     options::{self, Options, RawFilter},
     value,
 };
-use crate::{
-    dialogs::{Answer, FilesRequest, Purpose, Request, uri},
-    rooms,
-};
+use crate::dialogs::{Answer, FilesRequest, Purpose, Request, uri};
 
 pub struct FileChooser(pub(super) Portal);
 
@@ -82,14 +79,8 @@ impl FileChooser {
         (request, filters): (FilesRequest, Vec<RawFilter>),
     ) -> Reply {
         let opens = matches!(request.purpose, Purpose::Open { .. });
-        let folders = matches!(request.purpose, Purpose::Open { folders: true, .. });
-        let room = self.0.room(bus, handle.as_str()).await;
         let work = async {
             let answer = self.0.ask(Request::Files(request)).await;
-            // Before the app hears of them, or it would open them too early.
-            if let (Some(app), Some(Answer::Files { files, .. })) = (&room, &answer) {
-                rooms::chosen(bus, app, files, folders).await;
-            }
             reply(answer, &filters, opens)
         };
         self.0.answer(bus, handle, work).await

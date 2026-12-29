@@ -322,7 +322,6 @@ impl State {
                 self.seat.swallowed.insert(code);
                 return FilterResult::Intercept(None);
             }
-            self.seat.typed_for_app = Some(pastes(modifiers, &key));
             return FilterResult::Forward;
         }
         self.seat.swallowed.insert(code);
@@ -642,23 +641,6 @@ fn is_a_way_out(modifiers: &ModifiersState, symbol: Keysym) -> bool {
 /// The symbols that are named `XF86…` in xkb.
 fn has_a_picture(key: Keysym) -> bool {
     (0x1008_0000..=0x1008_ffff).contains(&key.raw())
-}
-
-/// Whether apps paste with this key: `Ctrl+V`, `Ctrl+Shift+V`, `Shift+Insert`, or one that has it as its picture.
-fn pastes(modifiers: &ModifiersState, key: &KeysymHandle<'_>) -> bool {
-    if key.modified_sym() == Keysym::XF86_Paste {
-        return true;
-    }
-    if modifiers.alt || modifiers.logo {
-        return false;
-    }
-    // With another alphabet, apps go by the Latin letter that is on the key, too.
-    let printed = key.raw_latin_sym_or_raw_current_sym();
-    match printed.unwrap_or_else(|| key.modified_sym()) {
-        Keysym::v | Keysym::V => modifiers.ctrl,
-        Keysym::Insert | Keysym::KP_Insert => modifiers.shift && !modifiers.ctrl,
-        _ => false,
-    }
 }
 
 /// How a key press can be read, the most likely way first. The same key says different things in different layouts:

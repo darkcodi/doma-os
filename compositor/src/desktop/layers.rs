@@ -7,16 +7,11 @@
 //! | Notifications | overlay | None |
 //! | Search | overlay | At once |
 //! | Greeter | overlay | All of them |
-//! | What an app may do | overlay, above everything | All of them |
 //!
 //! A part that lies over everything and takes keys was called by the person, so it gets the keyboard as soon as it shows. One
 //! that is always there has to be clicked first. Whoever has the keyboard loses it to the next click elsewhere, and knows by
 //! that when to close. A window that opens by itself is no click: it takes the keyboard from the taskbar, but not from Search,
 //! where somebody may be typing.
-//!
-//! **The question what an app may do** is `doma-ask`, and its answer opens the way to files. Nothing covers it, not even what is being
-//! dragged. Everything else goes dark, which no app can imitate outside of its own window, and gets no clicks. Only a real
-//! keyboard types in it.
 
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
@@ -39,9 +34,6 @@ use crate::{clients, displays::set_scale, state::State};
 
 /// What the taskbar calls itself.
 const TASKBAR: &str = "taskbar";
-
-/// The question what an app may do.
-const ASK: &str = "ask";
 
 #[derive(Debug, Default)]
 pub(super) struct Layers {
@@ -93,24 +85,6 @@ impl State {
         self.desktop.layers.shown.contains(surface)
     }
 
-    /// Whether the owner is being asked what an app may do. Nobody else gets keys or clicks then.
-    pub(crate) fn is_asking(&self) -> bool {
-        let shown = &self.desktop.layers.shown;
-        !self.is_covered()
-            && shown.iter().any(|surface| {
-                let place = self.layer_of(surface);
-                place.is_some_and(|(_, layer)| is_ask(&layer))
-            })
-    }
-
-    /// A question is there now. What an app had open or had taken for itself would keep the keyboard from it.
-    fn make_way_for_question(&mut self) {
-        self.dismiss_popups();
-        self.close_window_menu();
-        self.cancel_window_switch();
-        self.take_keys_from_input_method();
-    }
-
     pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
         self.displays.outputs().find_map(|output| {
             let map = layer_map_for_output(output);
@@ -144,9 +118,7 @@ impl State {
     pub(crate) fn is_search_in_front(&self) -> bool {
         let layer = self.focused_layer.as_ref();
         let place = layer.and_then(|surface| self.layer_of(surface));
-        self.is_asking()
-            || place
-                .is_some_and(|(_, layer)| layer.layer() == Layer::Overlay && !is_taskbar(&layer))
+        place.is_some_and(|(_, layer)| layer.layer() == Layer::Overlay && !is_taskbar(&layer))
     }
 
     /// A click on the taskbar gave it the keyboard, and what was clicked is about windows. The next key is for the active one.
@@ -198,7 +170,6 @@ impl State {
             layer.layer_surface().send_configure();
         }
         match (before, now) {
-            (None, true) if is_ask(&layer) => self.make_way_for_question(),
             (None, true)
                 if layer.layer() == Layer::Overlay
                     && layer.cached_state().keyboard_interactivity
@@ -213,11 +184,6 @@ impl State {
         }
         true
     }
-}
-
-/// Whether it asks what an app may do. Only parts of the desktop have layers, so no app can call itself that.
-pub(crate) fn is_ask(layer: &LayerSurface) -> bool {
-    layer.namespace() == ASK
 }
 
 /// The taskbar lies over everything while somebody sees a window. Unlike other parts there, it has the keyboard only for as

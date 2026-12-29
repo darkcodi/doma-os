@@ -89,8 +89,6 @@ pub struct Service {
     pub builds: Builds,
     /// The state of [`crate::apps`].
     pub apps: Apps,
-    /// The state of [`crate::flathub`].
-    pub flathub: crate::flathub::State,
     /// The state of [`crate::notes`].
     pub notes: crate::notes::State,
     /// The state of [`crate::start`].
@@ -258,7 +256,6 @@ impl Service {
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
-            flathub: crate::flathub::State::default(),
             notes: crate::notes::State::default(),
             start: crate::start::State::default(),
             known_systems: crate::visits::Known::default(),
@@ -606,7 +603,6 @@ impl Writer<'_> {
         }
         if !keys.is_empty() {
             service.apps.wish_changed(&keys);
-            service.flathub.wish_changed(&keys);
             if keys.iter().any(|key| {
                 ["profile", "keep", "files", "storage"]
                     .iter()

@@ -5,17 +5,14 @@
 
 use crate::app::{APP, ControlPanel, MAIN};
 use crate::desk::Desk;
-use crate::faces::Faces;
 use crate::folders::Folders;
 use crate::gallery;
 use crate::page::{AnyPage, Cx, Page};
-use crate::pages::app::Properties;
 use crate::pages::devices::tests::system::{Computer, Kept};
 use crate::pages::display::Display;
 use crate::pages::keyboard::Keyboard;
 use crate::pages::mouse::Mouse;
 use crate::pages::of_the_profile;
-use crate::pages::permissions::Permissions;
 use crate::pages::power::Power;
 use crate::pages::sound::Sounds;
 use crate::pages::tailscale::Tailscale;
@@ -27,7 +24,6 @@ use crate::words::Clock;
 use doma_bus::types::{Cleared, Repository, Uncommitted};
 use doma_lock::person::Person;
 use doma_look::LookPlace;
-use doma_permission_windows::fake::Fake as Answers;
 use doma_platform::power::{FakePower, FakePowerControl};
 use doma_platform::region::{FakeRegion, Region as _};
 use doma_platform::tailscale::{
@@ -35,7 +31,6 @@ use doma_platform::tailscale::{
 };
 use doma_profile::{Activation, Difference};
 use doma_screens::protocol::Node;
-use doma_taskbar::installed::Places;
 use doma_toolkit::{Harness, View, ViewCx, column, text};
 use std::collections::BTreeMap;
 use std::fs;
@@ -71,8 +66,6 @@ pub struct Screen {
     pub power_control: Arc<FakePowerControl>,
     kept: Arc<Mutex<Kept>>,
     pub account: super::users_tests::Shared,
-    /// What apps may do.
-    pub answers: Answers,
 }
 
 impl Screen {
@@ -101,8 +94,6 @@ impl Screen {
         let (region, tailscale) = (computer.region.clone(), computer.tailscale.clone());
         let kept = computer.kept.clone();
         let account = super::users_tests::Shared::default();
-        let answers = Answers::seen_from(noon());
-        let own = answers.clone();
         let ways = account.ways();
         let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
@@ -136,14 +127,6 @@ impl Screen {
             pages.push(Box::new(DateAndTime::new(system.clone())));
             let me = Person::new("ana", None);
             pages.push(Box::new(Users::new(me, ways.clone(), folders.clone())));
-            let faces = || Faces::new(Places::default());
-            let answers = Arc::new(own.clone());
-            pages.push(Box::new(Permissions::new(
-                answers.clone(),
-                faces(),
-                folders.clone(),
-            )));
-            pages.push(Box::new(Properties::new(answers, faces(), folders.clone())));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),
@@ -166,7 +149,6 @@ impl Screen {
             power_control,
             kept,
             account,
-            answers,
         }
     }
 
@@ -245,12 +227,6 @@ impl Screen {
     }
 }
 
-/// The clock of the harness, so that times read as in the approved pictures.
-fn noon() -> i64 {
-    let now: jiff::Timestamp = "2026-12-24T14:05:00Z".parse().unwrap();
-    now.as_second()
-}
-
 /// The home folder of the mock, as far as Control Panel looks into it.
 fn home() -> TempDir {
     let home = tempfile::tempdir().unwrap();
@@ -276,8 +252,7 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 13] = [
-    "permissions",
+const PAGES: [&str; 12] = [
     "keyboard",
     "region",
     "tailscale",

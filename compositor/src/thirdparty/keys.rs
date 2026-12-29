@@ -3,19 +3,17 @@
 //!
 //! It works while the window has the keyboard. **`Super+Escape` ends it**, until somebody comes back to the window. `Ctrl+Alt+F1`
 //! and its siblings work in any case, and so does `Ctrl+Shift+Esc`, which opens Task Manager.
-//!
-//! An app in a sandbox can ask, and nothing comes of it.
 
 use smithay::{
     input::keyboard::Keysym,
-    reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
     wayland::keyboard_shortcuts_inhibit::{
         KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor,
         KeyboardShortcutsInhibitorSeat,
     },
 };
 
-use crate::{clients, seat::Input, state::State, wm::WindowId};
+use crate::{seat::Input, state::State, wm::WindowId};
 
 #[derive(Debug)]
 pub struct Keys {
@@ -31,13 +29,6 @@ impl Keys {
 }
 
 impl State {
-    /// An app in a sandbox gets only what is typed for its window, and never a shortcut of the desktop.
-    fn may_have_every_key(&self, surface: &WlSurface) -> bool {
-        surface
-            .client()
-            .is_some_and(|client| !clients::is_sandboxed(&client))
-    }
-
     fn inhibitor_of(&self, surface: &WlSurface) -> Option<KeyboardShortcutsInhibitor> {
         self.seat
             .handle()
@@ -80,7 +71,6 @@ impl State {
             .surface(id)
             .and_then(|surface| self.inhibitor_of(&surface))
             && !inhibitor.is_active()
-            && self.may_have_every_key(inhibitor.wl_surface())
         {
             inhibitor.activate();
         }
@@ -93,8 +83,6 @@ impl KeyboardShortcutsInhibitHandler for State {
     }
 
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
-        if self.may_have_every_key(inhibitor.wl_surface()) {
-            inhibitor.activate();
-        }
+        inhibitor.activate();
     }
 }

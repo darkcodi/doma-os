@@ -42,8 +42,6 @@
     ./power.nix
     ./printing.nix
     ./radios.nix
-    ./room-sound.nix
-    ./rooms.nix
     ./secrets.nix
     ./services.nix
     ./session.nix
@@ -51,7 +49,6 @@
     ./splash.nix
     ./storage.nix
     ./store.nix
-    ./vm.nix
   ];
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};

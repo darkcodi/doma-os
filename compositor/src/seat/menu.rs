@@ -21,16 +21,14 @@ const STEP: f64 = 10.0;
 impl State {
     /// Opens the menu of a window at this spot, also if the window is minimized.
     pub fn open_window_menu(&mut self, window: WindowId, at: Point<f64, Logical>) {
-        self.window_menu_at(window, at, None, false);
+        self.window_menu_at(window, at, None);
     }
 
-    /// With what a button in the taskbar offers besides: to pin the app or not any more, and its properties.
     pub fn window_menu_at(
         &mut self,
         window: WindowId,
         at: Point<f64, Logical>,
         pinned: Option<bool>,
-        properties: bool,
     ) {
         self.close_window_menu();
         if self.is_covered() {
@@ -42,7 +40,7 @@ impl State {
         let Some(dress) = self.dress(window) else {
             return;
         };
-        let Some(mut menu) = self.decor.menu(&dress, info.minimized, pinned, properties) else {
+        let Some(mut menu) = self.decor.menu(&dress, info.minimized, pinned) else {
             return;
         };
         self.dismiss_popups();
@@ -208,7 +206,6 @@ impl State {
             Some(Choice::Maximize) => self.maximize_window(window),
             Some(Choice::Close) => self.close_window(window),
             Some(Choice::Pin(pinned)) => self.tell_pin_app(window, pinned),
-            Some(Choice::Properties) => self.tell_app_properties(window),
             None => {}
         }
     }

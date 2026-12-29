@@ -1,4 +1,4 @@
-//! Picks one file: a wallpaper, a sound, an SSH key, or any other. Or a folder. Shows the folders on the way and the files that fit, and nothing else.
+//! Picks one file: a wallpaper, a sound, or an SSH key. Shows the folders on the way and the files that fit, and nothing else.
 
 use crate::page::{Cx, Latest};
 use std::fs::{self, File};
@@ -14,10 +14,6 @@ pub enum Wanted {
     Sound,
     /// The private half of an SSH key.
     Key,
-    /// Any file that isn't hidden.
-    File,
-    /// Only folders. **Choose** takes the selected one, or the one that is open.
-    Folder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +44,6 @@ pub struct Chooser {
     problem: Option<String>,
     /// What is wrong with the file that was chosen last.
     refused: Option<String>,
-    /// **Choose** was clicked, which takes a folder and doesn't open it.
-    takes: bool,
     latest: Latest,
 }
 
@@ -72,7 +66,6 @@ impl Chooser {
             reading: false,
             problem: None,
             refused: None,
-            takes: false,
             latest: Latest::default(),
         };
         chooser.read(folder, cx, wrap);
@@ -133,8 +126,6 @@ impl Chooser {
                 Wanted::Picture => "No pictures in here",
                 Wanted::Sound => "No WAV files in here",
                 Wanted::Key => "No keys in here",
-                Wanted::File => "Nothing in here",
-                Wanted::Folder => "No folders in here",
             }
             .into(),
         )
@@ -163,9 +154,6 @@ impl Chooser {
         cx: &mut Cx<M>,
         wrap: impl Fn(Listed) -> M + Send + Sync + 'static,
     ) -> Option<PathBuf> {
-        if std::mem::take(&mut self.takes) && self.wanted == Wanted::Folder {
-            return Some(path.to_owned());
-        }
         let entry = self.listing.entries.iter().find(|e| e.path == path)?;
         if !entry.folder {
             return Some(entry.path.clone());
@@ -173,19 +161,6 @@ impl Chooser {
         let folder = entry.path.clone();
         self.read(folder, cx, wrap);
         None
-    }
-
-    /// What **Choose** takes now. The next [`Chooser::choose`] does that.
-    pub fn take(&mut self) -> Option<PathBuf> {
-        self.takes = true;
-        self.taken().map(Path::to_owned)
-    }
-
-    /// What there is for **Choose**.
-    pub fn taken(&self) -> Option<&Path> {
-        let open = (self.wanted == Wanted::Folder && !self.reading && self.problem.is_none())
-            .then_some(&*self.folder);
-        self.selected().or(open)
     }
 
     /// The folder above.
@@ -230,8 +205,6 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
                     Wanted::Picture => !name.starts_with('.') && is_picture(&name),
                     Wanted::Sound => is_sound(&name),
                     Wanted::Key => is_key(&path),
-                    Wanted::File => !name.starts_with('.'),
-                    Wanted::Folder => false,
                 }
         };
         if !fits {

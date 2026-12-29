@@ -14,8 +14,6 @@
 
 pub mod catalog;
 #[cfg(feature = "updates")]
-pub mod flathub;
-#[cfg(feature = "updates")]
 pub mod updates;
 
 pub use catalog::{App, Catalog};

@@ -25,8 +25,6 @@ impl SeatHandler for State {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         // Only the app with the keyboard sees the clipboard.
         let client = focused.and_then(|surface| surface.client());
-        // An app in a room is told by Doma itself, see [`super::paste`].
-        let client = self.reader_changed(client);
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
     }

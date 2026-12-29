@@ -38,8 +38,6 @@ const SYSTEM: &[&str] = &[
     "/nix/store",
     "/run/current-system",
     "/run/opengl-driver",
-    // Which paths in the store belong together. `doma-room` asks for it.
-    "/nix/var/nix/daemon-socket",
 ];
 /// Links to `/usr` on most distributions, folders on others.
 const ROOTS: &[&str] = &["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
@@ -143,10 +141,6 @@ impl Sandbox {
         }
         for path in SYSTEM {
             add(&[s("--ro-bind-try"), s(path), s(path)]);
-        }
-        // An app in a room has a network and a home folder of its own, which take these.
-        for device in ["/dev/net/tun", "/dev/fuse"] {
-            add(&[s("--dev-bind-try"), s(device), s(device)]);
         }
         for path in ROOTS {
             match fs::read_link(path) {

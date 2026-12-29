@@ -181,8 +181,6 @@ pub enum Format {
     MenuFolder,
     /// A kind of file by its MIME type, such as `text/plain`, or of address as `x-scheme-handler/https`.
     FileKind,
-    /// Which version of an app from Flathub: the checksum that names it there.
-    Commit,
     /// An app by the ID of its desktop file, without `.desktop`, or one of Doma's own.
     Opener,
     /// A service of systemd, without `.service`.
@@ -709,15 +707,6 @@ fn current() -> Schema {
         system("keyboard.show-layout", Live, Kind::Switch).starts_as(keys.show_layout),
         // Links in the set of apps. Some apps need a build all the same: `activation_of` knows which.
         system("software.apps", Live, list(text(Format::App))),
-        // Beside the set of apps. The profile service gets them.
-        system(
-            "software.flathub",
-            Live,
-            Kind::Map {
-                keys: Format::App,
-                of: Box::new(text(Format::Commit)),
-            },
-        ),
         system(
             "taskbar",
             Live,
@@ -1092,7 +1081,6 @@ impl Format {
             Format::MenuFolder => {
                 "a folder of the Start menu such as \"Work\" or \"Work/Drawing\", or \"\" for none"
             }
-            Format::Commit => "the commit of an app on Flathub, which has 64 digits",
             Format::FileKind => "a kind of file such as \"text/plain\" or \"image/png\"",
             Format::Opener => "the name of an app such as \"gimp\" or \"org.inkscape.Inkscape\"",
             Format::ServiceName => "the name of a service such as \"docker\"",
@@ -1177,12 +1165,6 @@ impl Format {
                     })
             }
             Format::Line | Format::Asset | Format::Unknown => true,
-            Format::Commit => {
-                text.len() == 64
-                    && text
-                        .bytes()
-                        .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
-            }
             Format::FileKind => text.split_once('/').is_some_and(|(group, name)| {
                 let is_part = |part: &str| {
                     part.starts_with(|c: char| c.is_ascii_alphanumeric())

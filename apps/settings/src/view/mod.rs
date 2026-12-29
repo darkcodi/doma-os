@@ -1,7 +1,5 @@
 //! What the pages look like, after `design/`. Reads the models and decides nothing.
 
-pub mod answers;
-pub mod app;
 pub mod appearance;
 pub mod chooser;
 pub mod git;
@@ -14,9 +12,6 @@ pub mod panel;
 #[cfg(test)]
 mod panel_tests;
 pub mod parts;
-pub mod permissions;
-#[cfg(test)]
-mod permissions_tests;
 pub mod power;
 #[cfg(test)]
 mod power_tests;

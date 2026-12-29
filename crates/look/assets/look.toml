@@ -16,7 +16,6 @@ palette = [
 [color]
 sharing = "#a0140a"
 shared-edge = "#c8281e"
-behind-question = "#00000066"  # over everything else while Doma asks what an app may do
 unread = "#c8281e"        # behind the count on the tray bell
 # Surfaces: one grey, its light side and its two shadows
 face = "#d4d0c8"          # windows, buttons, bars
@@ -1010,8 +1009,6 @@ mouse = [390, 365]
 users = [378, 238]
 keyboard = [372, 330]
 region = [372, 290]
-permissions = [584, 240]
-app = [480, 420]          # the properties of an app, with everything around them
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other

@@ -49,14 +49,6 @@ impl Caller {
         }
     }
 
-    /// The same, after the owner has agreed to all of what it wants.
-    pub(crate) fn agreed(&self) -> Caller {
-        Caller {
-            bus: self.bus.clone(),
-            name: None,
-        }
-    }
-
     async fn program(&self) -> Option<Program> {
         let name = self.name.clone()?;
         let bus = zbus::fdo::DBusProxy::new(&self.bus).await.ok()?;

@@ -101,8 +101,6 @@ pub struct Work {
     /// A build was asked for, which also tries again what failed. Until a look with this number is back, the state says how
     /// that was before.
     asked: Option<u64>,
-    /// The job that asks Flathub for an app. Until it is over, nothing is in the profile.
-    asking: Option<String>,
     activation: Option<Activating>,
     /// A change was taken back. If others are left once a look with this number is back, they need a build.
     rebuild: Option<u64>,
@@ -313,7 +311,6 @@ impl Work {
         self.apps.clear();
         self.asked = None;
         self.activation = None;
-        self.asking = None;
         self.rebuild = None;
         self.ended.clear();
         if let Some(doing) = self.doing.take() {
@@ -343,15 +340,6 @@ impl Work {
                 self.look();
                 self.doing = None;
                 return Some(News::Kept);
-            }
-            (Ask::InstallFromFlathub(_), Ok(Reply::Job(job))) => {
-                self.asking = Some(job.id.clone());
-                return self.job(*job);
-            }
-            (Ask::RemoveDownload(_), Ok(_)) => self.settle(),
-            (Ask::InstallFromFlathub(_) | Ask::RemoveDownload(_), Err(trouble)) => {
-                self.refused(trouble);
-                return Some(News::Refused);
             }
             (Ask::Apply(_) | Ask::Undo(_) | Ask::KeepVersion, Err(trouble)) => {
                 self.refused(trouble);
@@ -478,21 +466,6 @@ impl Work {
                         self.look();
                     }
                     self.build = Some(job);
-                }
-            }
-            "apps" if self.asking.as_ref() == Some(&job.id) => {
-                let Some(doing) = &mut self.doing else {
-                    self.asking = None;
-                    return None;
-                };
-                if !over(&job) {
-                    doing.text = job.text;
-                    return None;
-                }
-                self.asking = None;
-                match job.error {
-                    Some(error) => self.refused(Trouble::new(Kind::Refused, error)),
-                    None => self.settle(),
                 }
             }
             "apps" if over(&job) => {
@@ -627,10 +600,10 @@ impl Work {
 
     /// The profile has it on this computer.
     fn is_wanted(&self, app: &str) -> bool {
-        let mut apps = self.state.iter().flat_map(|state| {
-            let software = &state.setup.software;
-            software.apps.iter().chain(software.flathub.keys())
-        });
+        let mut apps = self
+            .state
+            .iter()
+            .flat_map(|state| &state.setup.software.apps);
         apps.any(|name| name == app)
     }
 

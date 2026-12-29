@@ -59,12 +59,6 @@ const fn item(
 /// Everything in Control Panel, by name.
 pub const ITEMS: &[Item] = &[
     item(
-        ("permissions", "App Permissions", "permissions"),
-        Opens::Page("permissions"),
-        "What each app may reach: the internet, your folders, the camera and more.",
-        &["privacy", "sandbox", "firewall", "app access", "isolation"],
-    ),
-    item(
         ("bluetooth", "Bluetooth", "bluetooth"),
         Opens::Page("bluetooth"),
         "Headphones, mice and other devices without a cable.",
@@ -301,14 +295,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Date, region and accounts", &["time", "region", "users"]),
     (
         "Software and changes",
-        &[
-            "permissions",
-            "updates",
-            "git",
-            "history",
-            "software",
-            "changes",
-        ],
+        &["updates", "git", "history", "software", "changes"],
     ),
     (
         "System and maintenance",

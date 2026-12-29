@@ -96,11 +96,6 @@ trap 'rm -rf "$new"' EXIT
 chmod 755 "$new"
 mkdir -p "$new/bin" "$new/share/doma" "$new/share/dbus-1/services"
 
-# What `doma-room` starts. A Doma system has them beside its other parts (nix/modules/rooms.nix), and a virtual screen finds them here.
-for tool in bwrap xdg-dbus-proxy xwayland-satellite; do
-  if found=$(command -v "$tool"); then ln -s "$(realpath "$found")" "$new/bin/$tool"; fi
-done
-
 # On a virtual screen, the lock screen asks this one for the password instead of PAM.
 examples=()
 [[ " ${names[*]} " != *" doma-lock "* ]] || examples=(--example fake-checker)
@@ -182,8 +177,6 @@ EOF
 }
 service os.doma.Profile doma-profile-service
 service os.doma.Confirm doma-confirm
-service os.doma.Permissions doma-permission-service
-service os.doma.Ask doma-ask
 service org.freedesktop.Notifications doma-notifications
 service org.freedesktop.impl.portal.desktop.doma doma-portal
 if [ -x "$new/bin/doma-fake" ]; then

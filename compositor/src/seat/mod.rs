@@ -45,7 +45,6 @@ use crate::{
     frame::{menu::Menu, switch::SwitchBox},
     options::Keyboard,
     state::State,
-    thirdparty::tablet::Pen,
     wm::WindowId,
 };
 
@@ -193,8 +192,6 @@ pub struct Seat {
     pub(crate) may: May,
     /// A letter went to an app just now.
     typed: bool,
-    /// An app has got a key. Whether it is one that means pasting.
-    typed_for_app: Option<bool>,
     /// Keys whose press didn't go to an app. Their release doesn't either.
     swallowed: HashSet<Keycode>,
     /// The key whose shortcut goes on while it is held. The last one that was pressed.
@@ -252,7 +249,6 @@ impl Seat {
             settings,
             may: May::Anything,
             typed: false,
-            typed_for_app: None,
             swallowed: HashSet::new(),
             going_on: None,
             leds: None,
@@ -388,37 +384,10 @@ fn config(keyboard: &Keyboard) -> XkbConfig<'_> {
     }
 }
 
-/// What was pressed or let go, for [`crate::protocols::paste`].
-#[derive(Debug, Clone, Copy)]
-enum Click {
-    Button(u32),
-    Finger,
-    /// Apps can have a protocol of their own for it.
-    Pen,
-}
-
-impl Click {
-    fn of(input: &Input) -> Option<Click> {
-        match input {
-            Input::Button { button, .. } => Some(Click::Button(*button)),
-            Input::FingerDown { .. } | Input::FingerUp { .. } => Some(Click::Finger),
-            Input::Pen(Pen::Tip { .. } | Pen::Button { .. }) => Some(Click::Pen),
-            _ => None,
-        }
-    }
-}
-
 impl State {
     /// A person did something, or a test did it in their place. Everything that follows has happened when this returns,
     /// except for what apps answer. The picture follows at the end of the turn.
     pub fn input(&mut self, input: Input) {
-        let clicks = Click::of(&input);
-        self.do_input(input);
-        self.note_for_the_clipboard(clicks);
-        self.follow_drag();
-    }
-
-    fn do_input(&mut self, input: Input) {
         crate::thirdparty::before_input(self, &input);
         let may = match self.touched(&input) {
             Touch::Counts => May::Anything,
@@ -460,20 +429,6 @@ impl State {
             Input::Gesture(gesture) => self.gesture(gesture),
             Input::Pen(pen) => self.pen(pen),
         }
-    }
-
-    /// What a person does in an app in a room decides what it may read, see [`crate::protocols::paste`].
-    fn note_for_the_clipboard(&mut self, click: Option<Click>) {
-        if let Some(pastes) = self.seat.typed_for_app.take() {
-            self.typed_in_app(pastes);
-        }
-        let below = match click {
-            None => return,
-            Some(Click::Button(_)) => self.seat.pointer.current_focus(),
-            Some(Click::Finger) => self.seat.touched.clone(),
-            Some(Click::Pen) => self.seat.keyboard.current_focus(),
-        };
-        self.clicked_in_app(below, matches!(click, Some(Click::Button(MIDDLE))));
     }
 
     /// Ends whatever a person is in the middle of: a menu, a drag, a tap on `Super`. Used before the session is covered and

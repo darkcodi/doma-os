@@ -8,7 +8,7 @@
 //!
 //! - Layers, screen locks and captures. They belong to Doma's own parts, which don't come through here.
 //! - `wp_security_context_v1`. Sandboxed apps would connect to the compositor directly and close with it. Without it
-//!   they use the app socket, like all others. The rooms of Doma have a proxy each, see [`crate::door`].
+//!   they use the app socket, like all others.
 //! - `wp_linux_drm_syncobj_v1` (explicit sync). An app waits for points in time that a compositor which is gone never
 //!   reaches. Without it, drivers sync by themselves.
 //! - `wl_surface.get_release`, by offering `wl_compositor` up to version 6 only.

@@ -927,47 +927,6 @@ fn properties_look_like_the_mock() {
 }
 
 #[test]
-fn the_apps_of_a_folder_look_like_the_picture() {
-    let mut s = home("apps");
-    s.service().answers.apps = common::reaching();
-    s.menu("explorer.item.Scratch", "explorer.properties");
-    s.click("properties.1");
-    s.click("properties.apps.1");
-    s.look("folder");
-    for scale in [1.0, 1.5] {
-        s.app.set_scale(scale);
-        s.look(&format!("folder-{scale}"));
-    }
-    s.app.set_scale(2.0);
-    assert_eq!(s.app.node("properties.apps.1").name, "KeePassXC");
-    s.click("properties.apps.change");
-    s.look("change");
-    s.click("right.answer.3");
-    s.click("right.ok");
-    assert!(!s.app.node("properties.apply").disabled);
-    s.click("properties.apps.add");
-    s.look("add");
-    assert!(s.app.node("right.ok").disabled);
-    s.click("right.app");
-    s.click("right.app.0");
-    s.click("right.ok");
-    assert_eq!(s.app.node("properties.apps.0").name, "Blender");
-    s.click("properties.apps.close-folder");
-    s.look("changed");
-    s.click("properties.ok");
-    let answers = s.service().answers.clone();
-    assert_eq!(answers.everywhere.closed_folders, ["~/Scratch"]);
-    // The answer of GIMP is for the folder around this one.
-    s.app.double_click("explorer.item.Projects");
-    s.app.wait();
-    s.menu("explorer.item.film", "explorer.properties");
-    s.click("properties.1");
-    s.click("properties.apps.1");
-    assert!(s.app.node("properties.apps.remove").disabled);
-    s.look("around");
-}
-
-#[test]
 fn drives_and_the_trash_have_a_sheet_too() {
     let mut s = home("sheets");
     s.hears(News::Drives(vec![Drive {

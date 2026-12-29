@@ -196,11 +196,6 @@ impl Apps {
         self.nearly.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Something that this service got has arrived, or didn't. [`follow`] looks once more.
-    pub(crate) fn settle_again(&self) {
-        self.matter.notify_one();
-    }
-
     fn step(&self) {
         self.steps.send_modify(|steps| *steps += 1);
     }
@@ -474,9 +469,6 @@ pub async fn follow(service: Arc<Service>) {
         if let Err(failure) = settle(&service).await {
             tracing::warn!("Nobody knows which apps are missing: {failure}");
         }
-        if let Err(failure) = crate::flathub::settle(&service).await {
-            tracing::warn!("Nobody knows which apps from Flathub are missing: {failure}");
-        }
         service.apps.matter.notified().await;
     }
 }
@@ -726,12 +718,11 @@ impl State {
 pub async fn network_changed(service: &Arc<Service>) {
     service.notes.network_changed();
     service.start.network.notify_one();
-    let from_flathub = crate::flathub::waits_for_network(service);
     let waits = |now: &State| {
         let mut stuck = now.stuck.values();
         now.ahead_waits || stuck.any(|stuck| *stuck == Stuck::ForNetwork)
     };
-    if (!waits(&service.apps.now()) && !from_flathub) || service.is_metered().await {
+    if !waits(&service.apps.now()) || service.is_metered().await {
         return;
     }
     let mut now = service.apps.now();
@@ -739,7 +730,6 @@ pub async fn network_changed(service: &Arc<Service>) {
     now.given_up = None;
     now.ahead_waits = false;
     drop(now);
-    crate::flathub::network_is_free(service);
     service.apps.matter.notify_one();
     service.tell(News::Status);
 }
@@ -1104,7 +1094,7 @@ async fn make_in_turn(
 }
 
 /// What Nix says, and what that means for the owner.
-pub(crate) fn in_words(error: doma_activation_helper::error::Error) -> Failure {
+fn in_words(error: doma_activation_helper::error::Error) -> Failure {
     let text = error.to_string();
     match trial::of_nix(error.clone()) {
         Trouble::Offline(_) => Failure::new(

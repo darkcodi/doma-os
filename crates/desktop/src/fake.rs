@@ -538,7 +538,6 @@ impl State {
             | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
             | ToCompositor::Sharing { .. }
-            | ToCompositor::GuardClipboard { .. }
             | ToCompositor::Unknown => {}
         }
     }

@@ -91,17 +91,6 @@ pub trait Page: 'static {
         false
     }
 
-    /// Whether the page is a window. One that isn't only has those of [`Page::windows`], one for each app for example, and is over
-    /// with the last of them.
-    fn has_window(&self) -> bool {
-        true
-    }
-
-    /// Buttons at the left of **Close**.
-    fn foot(&self, _desk: &Desk) -> Vec<View> {
-        Vec::new()
-    }
-
     /// The tab with a place for [`Page::go_to`].
     fn tab_of(&self, _place: &str, _desk: &Desk) -> usize {
         0
@@ -190,10 +179,6 @@ pub enum Wish<M> {
     Apply(Vec<Change>, Option<Sender<Result<(), Fault>>>),
     /// Opens an app, or shows it if it is running. The files are paths or `doma:` addresses.
     Open { app: String, files: Vec<String> },
-    /// Goes to a place in Control Panel, by its address.
-    Go(String),
-    /// Brings a window to the front.
-    Raise(String),
     /// Something didn't work. The window says so.
     Report(Fault),
     /// Puts text on the clipboard.
@@ -362,8 +347,6 @@ impl<M: Send + 'static> Cx<M> {
                 Wish::After(wait, message) => Wish::After(wait, wrap(message)),
                 Wish::Apply(changes, tell) => Wish::Apply(changes, tell),
                 Wish::Open { app, files } => Wish::Open { app, files },
-                Wish::Go(address) => Wish::Go(address),
-                Wish::Raise(window) => Wish::Raise(window),
                 Wish::Report(fault) => Wish::Report(fault),
                 Wish::Copy(text) => Wish::Copy(text),
                 Wish::Focus { window, id } => Wish::Focus { window, id },
@@ -423,8 +406,6 @@ pub trait AnyPage: 'static {
     fn takes_back(&self, id: &str, desk: &Desk) -> bool;
     fn tabs(&self, desk: &Desk) -> &'static [&'static str];
     fn stands_alone(&self) -> bool;
-    fn has_window(&self) -> bool;
-    fn foot(&self, desk: &Desk) -> Vec<View>;
     fn tab_of(&self, place: &str, desk: &Desk) -> usize;
     fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View;
     fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<AnyMessage>);
@@ -494,14 +475,6 @@ impl<P: Page> AnyPage for P {
 
     fn stands_alone(&self) -> bool {
         Page::stands_alone(self)
-    }
-
-    fn has_window(&self) -> bool {
-        Page::has_window(self)
-    }
-
-    fn foot(&self, desk: &Desk) -> Vec<View> {
-        Page::foot(self, desk)
     }
 
     fn tab_of(&self, place: &str, desk: &Desk) -> usize {

@@ -4,12 +4,11 @@
 //! can be. If it ends, its requests fail and [`News::Service`] says so.
 
 use super::apps::Apps;
-use super::{downloads, send, versions};
+use super::{send, versions};
 use crate::disk::{self, drives::Drive};
 use crate::home::Home;
-use crate::model::{Answers, Ask, News, NotOpened, Rights, Sent};
+use crate::model::{Ask, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
-use doma_permission_windows::{Permissions, words};
 use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks, Volume};
 use doma_platform::tailscale::{FakeTailscale, Tailscale, Tailscaled};
 use doma_profile::Setup;
@@ -36,8 +35,6 @@ pub struct Services {
     system: OnceCell<Connection>,
     drives: OnceCell<Arc<dyn Drives>>,
     tailscale: OnceCell<Arc<dyn Tailscale>>,
-    /// What apps may do.
-    permissions: OnceCell<Arc<dyn Permissions>>,
     /// Stops what is being sent, by the number of the work.
     sending: Mutex<HashMap<u64, oneshot::Sender<()>>>,
 }
@@ -56,7 +53,6 @@ impl Services {
             system: OnceCell::new(),
             drives: OnceCell::new(),
             tailscale: OnceCell::new(),
-            permissions: OnceCell::new(),
             sending: Mutex::default(),
         }
     }
@@ -117,54 +113,6 @@ impl Services {
                 Ok(Arc::new(Tailscaled::start(bus).await) as Arc<dyn Tailscale>)
             })
             .await
-    }
-
-    async fn permissions(&self) -> Said<&Arc<dyn Permissions>> {
-        let over = || async {
-            let bus = self.session_bus().await?;
-            Ok(doma_permission_windows::service::over(bus.clone()))
-        };
-        self.permissions.get_or_try_init(over).await
-    }
-
-    /// All apps with an answer, and all others that are installed.
-    async fn answers(&self) -> Said<Answers> {
-        let permissions = self.permissions().await?;
-        let apps = permissions.apps().await.map_err(|problem| problem.0)?;
-        let everywhere = permissions
-            .everywhere()
-            .await
-            .map_err(|problem| problem.0)?;
-        let known = self.apps.clone();
-        let apps = tokio::task::spawn_blocking(move || known.with_answers(apps)).await;
-        Ok(Answers {
-            apps: apps.map_err(|e| e.to_string())?,
-            everywhere,
-        })
-    }
-
-    /// Says which of the apps run and have to be started again.
-    async fn change_apps(&self, rights: Rights) -> Said<Vec<(String, String)>> {
-        let permissions = self.permissions().await?;
-        let mut again = Vec::new();
-        for (app, changes) in rights.changes {
-            let known = permissions.app(app.clone()).await;
-            let runs = permissions.change(app.clone(), changes).await;
-            if runs.map_err(|problem| problem.0)? {
-                let name = known.map_or_else(|_| app.clone(), |app| words::app(&app));
-                again.push((app, name));
-            }
-        }
-        if let Some((folder, closed)) = rights.closed {
-            let mut everywhere = permissions.everywhere().await.map_err(|p| p.0)?;
-            everywhere.closed_folders.retain(|own| *own != folder);
-            if closed {
-                everywhere.closed_folders.push(folder);
-            }
-            let done = permissions.set_everywhere(everywhere).await;
-            done.map_err(|problem| problem.0)?;
-        }
-        Ok(again)
     }
 
     fn sending(&self) -> MutexGuard<'_, HashMap<u64, oneshot::Sender<()>>> {
@@ -299,18 +247,6 @@ impl Services {
                     result: result.and_then(|text| read::<Vec<types::FileVersion>>(&text)),
                 }
             }
-            Ask::Apps { turn } => News::Apps {
-                turn,
-                result: self.answers().await.map(Box::new),
-            },
-            Ask::ChangeApps(rights) => News::AppsChanged(self.change_apps(*rights).await),
-            Ask::RestartApp(app) => News::AppsChanged(match self.permissions().await {
-                Ok(permissions) => {
-                    let done = permissions.restart(app).await;
-                    done.map(|()| Vec::new()).map_err(|problem| problem.0)
-                }
-                Err(why) => Err(why),
-            }),
             Ask::BringBack { path, version } => {
                 let of = path.clone();
                 let result = self
@@ -479,11 +415,6 @@ impl Services {
             return Err(NotOpened::Link(to));
         }
         let file = path.to_owned();
-        let is_download = self.apps_look(move |_| downloads::is_one(&file).then_some(()));
-        if is_download.await.is_some() {
-            return downloads::open(path).map_err(NotOpened::Because);
-        }
-        let file = path.to_owned();
         let app = self.apps_look(move |apps| apps.for_file(&file)).await;
         let Some(app) = app else {
             return Err(NotOpened::NoApp);
@@ -520,7 +451,6 @@ impl Services {
         tokio::join!(
             self.listen_to_profile(tell.clone()),
             self.listen_to_drives(tell.clone()),
-            self.listen_to_rights(tell.clone()),
             self.listen_to_devices(tell)
         );
     }
@@ -564,21 +494,6 @@ impl Services {
                 }
                 else => return,
             }
-        }
-    }
-
-    async fn listen_to_rights(&self, tell: impl Fn(News) + Send) {
-        if let Ok(permissions) = self.permissions().await {
-            let (hears, mut heard) = tokio::sync::mpsc::unbounded_channel();
-            let watch = permissions.watch(Arc::new(move || {
-                let _ = hears.send(());
-            }));
-            let pass_on = async {
-                while heard.recv().await.is_some() {
-                    tell(News::RightsChanged);
-                }
-            };
-            tokio::join!(watch, pass_on);
         }
     }
 

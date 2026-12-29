@@ -1,16 +1,14 @@
-//! The property sheets: General with the attributes, Apps of a folder, and Earlier versions.
+//! The property sheets: General with the attributes, and Earlier versions.
 
 use super::window::{Extra, app_icon};
-use crate::model::{Earlier, Explorer, Of, Openers, Properties, Reach, Tab, Tick};
+use crate::model::{Earlier, Explorer, Of, Openers, Properties, Tick};
 use crate::rules::{Lasting, Repo};
 use crate::words::{self, Now};
-use doma_permission_windows::words as rights;
 use doma_toolkit::*;
 
 /// The ID of the sheet. Its buttons are `properties.ok` and so on.
 pub const SHEET: &str = "properties";
 pub const VERSIONS: &str = "properties.versions";
-pub const APPS: &str = "properties.apps";
 
 /// Where the values stand beside their names.
 const NAMES: f32 = 76.0;
@@ -48,14 +46,17 @@ pub fn sheet(
     extra: &Extra,
     cx: &ViewCx,
 ) -> View {
-    let page = match (&properties.of, properties.front(), properties.one()) {
-        (Of::Files, Tab::Earlier, Some(_)) => earlier(files, properties, extra, cx),
-        (Of::Files, Tab::Apps, Some(_)) => apps(properties.reach.as_ref(), extra, cx),
+    let page = match (&properties.of, properties.tab, properties.one()) {
+        (Of::Files, 1, Some(_)) => earlier(files, properties, extra, cx),
         (Of::Files, ..) => general(files, key, properties, extra, cx),
         (Of::Drive(id), ..) => drive(files, properties, id, cx),
         (Of::Trash, ..) => trash(files),
     };
-    let tabs = properties.tabs().iter().map(|tab| tab.name());
+    let tabs = if properties.has_earlier() {
+        vec!["General", "Earlier versions"]
+    } else {
+        vec!["General"]
+    };
     let buttons = sheet_buttons(SHEET, files.has_wishes(properties));
     let fine = files.problem_of(properties).is_empty();
     let buttons = buttons.map(|button| match button.id.ends_with(".cancel") {
@@ -397,102 +398,6 @@ fn earlier(files: &Explorer, properties: &Properties, extra: &Extra, cx: &ViewCx
             one("restore", "Restore"),
         ])
         .margins(10.0, 0.0, 0.0, 0.0),
-    ])
-    .grow()
-}
-
-/// Which apps can reach the folder, after `docs/images/app-isolation/folder-apps.png`.
-fn apps(reach: Option<&Reach>, extra: &Extra, cx: &ViewCx) -> View {
-    let rows = reach.map_or(&[][..], |reach| &reach.rows);
-    // Most folders have answers of their own, and then nobody needs the column.
-    let through = rows.iter().any(|row| row.through.is_some());
-    let column_of = |id: &str, name: &str, width: f32| Column::new(id, name, width).unsorted();
-    let columns = match through {
-        false => Columns::new([
-            column_of("app", "App", 130.0),
-            column_of("may", "May", 130.0),
-            column_of("last", "Last used", 86.0),
-        ]),
-        true => Columns::new([
-            column_of("app", "App", 96.0),
-            column_of("may", "May", 100.0),
-            column_of("through", "Through", 76.0),
-            column_of("last", "Last used", 76.0),
-        ]),
-    };
-    let list = List::new(APPS, rows.len())
-        .name("Apps")
-        .columns(&columns)
-        .selection(&Selection::maybe(reach.and_then(Reach::at)))
-        .typing()
-        .show(cx, |at| {
-            let own = &rows[at];
-            let answer = text(own.answer());
-            let answer = match own.may {
-                Some(doma_permissions::May::No) => answer.ink(Paint::InkOff),
-                _ => answer,
-            };
-            let icon = app_icon(&own.icon, 16.0, extra.pictures);
-            let mut cells = vec![named_with(icon, own.name.as_str()), answer];
-            if through {
-                cells.push(text(own.through.as_deref().unwrap_or_default()));
-            }
-            cells.push(text(rights::last(own.last, cx.now())));
-            columns
-                .row(cx, cells)
-                .id(format!("{APPS}.{at}"))
-                .role(Kit::ListItem)
-                .name(own.name.as_str())
-        })
-        .bar_when_needed()
-        .surface(Part::Sunk)
-        .first_focus();
-    let there = reach.is_some_and(|reach| reach.is_there() && reach.gone.is_none());
-    let words = match reach.map(|reach| &reach.gone) {
-        Some(Some(why)) => why.as_str(),
-        _ if there && rows.is_empty() => "No app has an answer for this folder.",
-        _ => "",
-    };
-    let words = (!words.is_empty()).then(|| {
-        row([label("properties.apps.note", words)
-            .ink(Paint::InkOff)
-            .wrapped()
-            .grow()])
-        .pinned(27.0, 12.0, 12.0, Len::Auto)
-    });
-    let one = |id: &str, words: &str, can: bool| {
-        button(format!("properties.apps.{id}"), words).enabled(there && can)
-    };
-    let closed = reach.map(Reach::closed).unwrap_or_default();
-    let note = (!closed.note.is_empty()).then(|| {
-        note(closed.note.as_str())
-            .id("properties.apps.close-folder.note")
-            .margins(2.0, 0.0, 0.0, 19.0)
-    });
-    let close = check_box(
-        "properties.apps.close-folder",
-        "No app may ask for this folder",
-        closed.on,
-    );
-    column([
-        paragraph("These apps can reach this folder:")
-            .margins(0.0, 0.0, 6.0, 0.0)
-            .rigid(),
-        stack([list].into_iter().chain(words)).grow(),
-        row([
-            one("add", "Add…", true),
-            one("change", "Change…", reach.is_some_and(Reach::can_change)),
-            one("remove", "Remove", reach.is_some_and(Reach::can_remove)),
-        ])
-        .gap(6.0)
-        .margins(10.0, 0.0, 10.0, 0.0)
-        .rigid(),
-        column(
-            [close.enabled(there && !closed.fixed)]
-                .into_iter()
-                .chain(note),
-        )
-        .rigid(),
     ])
     .grow()
 }

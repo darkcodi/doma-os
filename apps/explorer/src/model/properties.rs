@@ -1,4 +1,4 @@
-//! **Properties**: what something is, what happens to it at the next restart, which apps can reach it, and its earlier versions.
+//! **Properties**: what something is, what happens to it at the next restart, and its earlier versions.
 //!
 //! Ticks and names count when **OK** or **Apply** is pressed. Until then they are wishes. What is so already comes from the
 //! profile, also while the window is open.
@@ -85,30 +85,12 @@ pub struct Earlier {
     turn: u64,
 }
 
-/// A tab of a sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tab {
-    General,
-    Apps,
-    Earlier,
-}
-
-impl Tab {
-    pub fn name(self) -> &'static str {
-        match self {
-            Tab::General => "General",
-            Tab::Apps => "Apps",
-            Tab::Earlier => "Earlier versions",
-        }
-    }
-}
-
 /// A property sheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Properties {
     pub of: Of,
     pub all: Vec<One>,
-    /// Which of [`Properties::tabs`].
+    /// General, or Earlier versions.
     pub tab: usize,
     /// What is in the field.
     pub name: String,
@@ -119,8 +101,6 @@ pub struct Properties {
     /// How large a drive is, and how much of it is free.
     pub space: Option<(u64, u64)>,
     pub earlier: Option<Earlier>,
-    /// Which apps can reach it, as soon as somebody wants to know.
-    pub reach: Option<Reach>,
     wishes: Wishes,
     /// Those that are on their way already.
     sent: Wishes,
@@ -138,7 +118,6 @@ impl Properties {
             sums: vec![None; all.len()],
             space: None,
             earlier: None,
-            reach: None,
             wishes: Wishes::default(),
             sent: Wishes::default(),
             turn,
@@ -179,18 +158,8 @@ impl Properties {
         )
     }
 
-    /// A folder can be reached by apps, and a single file or folder has earlier versions.
-    pub fn tabs(&self) -> &'static [Tab] {
-        match self.one() {
-            Some(one) if one.folder => &[Tab::General, Tab::Apps, Tab::Earlier],
-            Some(_) => &[Tab::General, Tab::Earlier],
-            None => &[Tab::General],
-        }
-    }
-
-    /// The tab in front.
-    pub fn front(&self) -> Tab {
-        self.tabs().get(self.tab).copied().unwrap_or(Tab::General)
+    pub fn has_earlier(&self) -> bool {
+        self.one().is_some()
     }
 }
 
@@ -304,7 +273,7 @@ impl Explorer {
         });
     }
 
-    pub(super) fn sheets_mut(&mut self) -> impl Iterator<Item = &mut Properties> {
+    fn sheets_mut(&mut self) -> impl Iterator<Item = &mut Properties> {
         self.windows
             .iter_mut()
             .filter_map(|window| match &mut window.what {
@@ -320,7 +289,7 @@ impl Explorer {
         }
     }
 
-    pub(super) fn sheet_mut(&mut self, key: &str) -> Option<&mut Properties> {
+    fn sheet_mut(&mut self, key: &str) -> Option<&mut Properties> {
         match &mut self.window_mut(key)?.what {
             Show::Properties(properties) => Some(properties),
             _ => None,
@@ -485,8 +454,7 @@ impl Explorer {
                     || differs(wishes.include, repo.is_in())
                     || differs(wishes.encrypted, repo == Repo::Encrypted)
             });
-        let reach = properties.reach.as_ref().is_some_and(Reach::is_changed);
-        renamed || reach || (*wishes != properties.sent && (rights || ticks))
+        renamed || (*wishes != properties.sent && (rights || ticks))
     }
 
     /// What is wrong with the name in the field. Empty if nothing is.
@@ -554,7 +522,6 @@ impl Explorer {
             "properties.run" => wishes.run = Some(!run),
             "properties.empty" => self.empty_trash(),
             "properties.room" => self.ask(Ask::Settings("storage".into())),
-            id if id.starts_with("properties.apps.") => self.click_apps(key, id),
             id => self.click_earlier(key, id),
         }
     }
@@ -570,7 +537,6 @@ impl Explorer {
         if !self.has_wishes(&sheet) {
             return true;
         }
-        self.apply_reach(key);
         if let (Some(one), Some(facts)) = (sheet.one(), &sheet.facts) {
             let (change, run) = sheet.rights();
             if (change, run) != (facts.change, facts.run) {
@@ -668,10 +634,7 @@ impl Explorer {
         }) else {
             return;
         };
-        let tabs = self.sheet(&sheet).map(Properties::tabs).unwrap_or_default();
-        if let Some(at) = tabs.iter().position(|tab| *tab == Tab::Earlier) {
-            self.turn_to(&sheet, at);
-        }
+        self.turn_to(&sheet, 1);
     }
 
     /// Another tab of a sheet.
@@ -685,10 +648,9 @@ impl Explorer {
         let Some(sheet) = self.sheet_mut(key) else {
             return;
         };
-        sheet.tab = if tab < sheet.tabs().len() { tab } else { 0 };
-        let front = sheet.front();
+        sheet.tab = if sheet.has_earlier() { tab } else { 0 };
         let known = sheet.earlier.is_some();
-        if let (Tab::Earlier, false, Some(short)) = (front, known, short) {
+        if let (1, false, Some(short)) = (sheet.tab, known, short) {
             sheet.earlier = Some(Earlier {
                 short: short.clone(),
                 versions: None,
@@ -699,9 +661,6 @@ impl Explorer {
             });
             self.ask(Ask::Status);
             self.ask(Ask::Versions { path: short, turn });
-        }
-        if front == Tab::Apps {
-            self.look_who_reaches(key);
         }
     }
 
@@ -787,9 +746,6 @@ impl Explorer {
     }
 
     pub(super) fn select_version(&mut self, key: &str, at: usize) {
-        if self.sheet(key).is_some_and(|own| own.front() == Tab::Apps) {
-            return self.select_app(key, Some(at));
-        }
         if let Some(earlier) = self.sheet_mut(key).and_then(|own| own.earlier.as_mut()) {
             earlier.selected = at;
         }
