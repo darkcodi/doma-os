@@ -1072,6 +1072,29 @@ picture-gap = 14
 label-beside = 70         # the words, if there is a picture at their left
 
 
+[size.builds]               # Build Monitor
+window = [912, 576]
+least = [546, 336]
+server = [440, 344]
+connect = 388
+history = [170, 78]         # starting and minimum height of the build list
+report = 232                # room to keep below the list, including both bars
+project = 108
+command = 156
+state = 116
+branch = 120
+machine = 100
+date = 120
+time = 84
+number = 76
+title = 146
+graph = 224
+bar = 10
+filter = 184
+gap = 6
+inset = 8
+detail = 124
+
 [size.mail]
 window = [902, 532]
 least = [532, 256]
