@@ -4,6 +4,7 @@
 //! time and [view] draws the windows. Only [worker] talks to Gmail or the disk.
 
 mod app;
+mod fetch;
 mod preferences;
 mod render;
 #[doc(hidden)]
