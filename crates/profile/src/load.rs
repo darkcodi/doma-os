@@ -128,7 +128,14 @@ impl Profile {
             return Err(Problems(reader.report.problems));
         }
         reader.follow_all();
-        reader.computers();
+        if let Some((repo, name)) = crate::host_of(root) {
+            crate::host_folder(repo, name)?;
+            if root.join(HARDWARE).symlink_metadata().is_ok() {
+                reader.own_file(HARDWARE.into(), name);
+            }
+        } else {
+            reader.computers();
+        }
 
         let sources = reader.sources;
         let mut checker = Checker::new(root, &entry, schema);

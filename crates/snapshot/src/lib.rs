@@ -190,6 +190,18 @@ pub fn resolve(
 pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<Snapshot, Error> {
     let store = Store::open(store)?;
     let mut checkout = checkout::check_out(source, &store, options)?;
+    if checkout.entry == "doma.toml" && !checkout.root.join("doma.toml").exists() {
+        let names = doma_profile::host_names(&checkout.root).map_err(Problems::from)?;
+        if !names.is_empty() {
+            let name = match options.computer {
+                Computer::Named(name) => name,
+                Computer::Ask if names.len() == 1 => &names[0],
+                _ => return Err(Error::ChooseComputer(names)),
+            };
+            checkout.root =
+                doma_profile::host_folder(&checkout.root, name).map_err(Problems::from)?;
+        }
+    }
     let profile = load(&mut checkout, source)?;
     let computer = choose(&profile, options.computer)?;
     let known = computer
@@ -302,6 +314,11 @@ fn load(checkout: &mut Checkout, source: &Source) -> Result<Profile, Error> {
 
 fn choose(profile: &Profile, computer: Computer) -> Result<Option<String>, Error> {
     let mut computers = profile.computers();
+    if computers.is_empty()
+        && let Some((_, name)) = doma_profile::host_of(profile.root())
+    {
+        computers.push(name.into());
+    }
     match computer {
         Computer::Common => Ok(None),
         Computer::Ask if computers.len() > 1 => Err(Error::ChooseComputer(computers)),

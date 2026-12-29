@@ -55,7 +55,7 @@ impl Checkout {
                     let has_parts = [lock::FILE, "hosts", "home"]
                         .iter()
                         .any(|part| std::fs::symlink_metadata(root.join(part)).is_ok());
-                    if !leaves || has_parts {
+                    if !leaves || has_parts || doma_profile::host_of(&root).is_some() {
                         for problem in &mut problems.0 {
                             if let Some(file) = &mut problem.file {
                                 *file = format!("{folder}/{file}");

@@ -1412,3 +1412,97 @@ async fn a_service_stops_only_for_domas_profile_service() {
     assert_eq!(systemd.asked(), ["stop docker", "restart greetd"]);
     assert!(!systemd.unit("docker").unwrap().active);
 }
+
+#[tokio::test]
+async fn only_the_locally_bound_setup_reaches_the_generated_flake() {
+    let pc = Computer::new().await;
+    let root = pc.path("profile");
+    let local = pc.path("state/local.toml");
+    pc.write("state/local.toml", "computer = \"thinkpad\"\n");
+    let legacy = pc.snapshot();
+    assert_eq!(doma_profile::local_profile(&root, &local).unwrap(), root);
+    let checkout = pc.path("private");
+    let active = checkout.join("hosts/thinkpad");
+    let second = checkout.join("hosts/desk");
+    fs::create_dir_all(&second).unwrap();
+    fs::rename(&root, &active).unwrap();
+    for host in [&active, &second] {
+        fs::write(
+            host.join("installation"),
+            format!("{}\n", doma_profile::new_installation().unwrap()),
+        )
+        .unwrap();
+        fs::write(host.join("hardware.toml"), "platform = \"x86_64-linux\"\n").unwrap();
+    }
+    fs::write(
+        second.join("doma.toml"),
+        "schema = 1\nname = \"Desk\"\nbuild = \"1.0\"\n",
+    )
+    .unwrap();
+    fs::write(second.join("flake.lock"), "unrelated").unwrap();
+    for path in [
+        "home/document",
+        "secrets/keys.toml",
+        "secrets/home/document.age",
+    ] {
+        let path = active.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "private").unwrap();
+    }
+    // A pre-existing local name alone is never a binding. Never silently fall back
+    // to a root profile if the selected setup has gone away or been replaced.
+    assert!(doma_profile::local_profile(&checkout, &local).is_err());
+    let id = doma_profile::installation(&active).unwrap();
+    fs::write(
+        &local,
+        format!("computer = \"thinkpad\"\ninstallation = \"{id}\"\n"),
+    )
+    .unwrap();
+    assert!(doma_profile::local_profile(&second, &local).is_err());
+    let selected = doma_profile::local_profile(&checkout, &local).unwrap();
+    assert_eq!(selected, active);
+    let source = doma_snapshot::Source::Folder {
+        path: selected,
+        entry: None,
+    };
+    let store = pc.path("snapshots");
+    let frozen = doma_snapshot::resolve(&source, Some("thinkpad"), None, &store).unwrap();
+    assert_eq!(frozen.id, legacy.id);
+    let build = pc.path("build");
+    fs::create_dir(&build).unwrap();
+    fs::write(build.join("flake.nix"), "{ }").unwrap();
+    fs::write(
+        build.join("flake.lock"),
+        include_bytes!("../../../flake.lock"),
+    )
+    .unwrap();
+    let with_source =
+        doma_snapshot::resolve(&source, Some("thinkpad"), build.to_str(), &store).unwrap();
+    for (name, snapshot) in [("release", frozen), ("local", with_source)] {
+        let flake = Flake::write(
+            &snapshot.folder,
+            Some(&machine()),
+            Apps::Apart,
+            &pc.path(name),
+        )
+        .unwrap();
+        assert_eq!(flake.source().is_some(), name == "local");
+        let folder = flake.folder();
+        assert_eq!(
+            fs::read_to_string(folder.join("flake.nix")).unwrap(),
+            FLAKE_NIX
+        );
+        assert!(
+            fs::read_to_string(folder.join("hardware.json"))
+                .unwrap()
+                .contains("thinkpad")
+        );
+        assert!(folder.join("flake.lock").is_file());
+        for path in ["home", "secrets", "hosts", "installation"] {
+            assert!(!folder.join(path).exists());
+        }
+    }
+    fs::write(checkout.join("doma.toml"), "stale").unwrap();
+    fs::remove_file(active.join("installation")).unwrap();
+    assert!(doma_profile::local_profile(&checkout, &local).is_err());
+}

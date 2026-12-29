@@ -493,7 +493,12 @@ fn entry(key: &str) -> Result<&'static Entry, Problem> {
 
 impl Profile {
     fn scope(&self, computers: &Computers, hardware: bool) -> Result<Reach, Problem> {
-        let known = self.computers();
+        let mut known = self.computers();
+        if known.is_empty()
+            && let Some((_, name)) = crate::host_of(&self.root)
+        {
+            known.push(name.into());
+        }
         let Computers::Only(names) = computers else {
             return match known.as_slice() {
                 [only] if hardware => Ok(Reach::Only(vec![only.clone()])),
@@ -560,6 +565,7 @@ impl Profile {
         match layer {
             Layer::Shared => self.entry.clone(),
             Layer::Own(name) => format!("{HOSTS}/{name}/{ENTRY}"),
+            Layer::Hardware(_) if crate::host_of(&self.root).is_some() => HARDWARE.into(),
             Layer::Hardware(name) => format!("{HOSTS}/{name}/{HARDWARE}"),
         }
     }

@@ -60,6 +60,13 @@ impl Snapshot {
             Source::Folder { path, .. } => path.clone(),
             _ => self.kept_source()?,
         };
+        if let Some(name) = self.computer.as_deref()
+            && !folder.join("doma.toml").exists()
+            && let Ok(host) = doma_profile::host_folder(&folder, name)
+            && host.join("doma.toml").is_file()
+        {
+            return Some(host);
+        }
         folder.is_dir().then_some(folder)
     }
 

@@ -565,3 +565,25 @@ fn the_folder_of_a_computer_does_not_count() {
         "assets/harbor.jpg"
     );
 }
+
+#[test]
+fn only_selected_hosts_assets_imports_and_lock_count() {
+    let place = Place::new();
+    let laptop = place.profile("mine/hosts/laptop");
+    place.profile("mine/hosts/desk");
+    let source = folder(place.path("mine"));
+    place.write("mine/hosts/desk/flake.lock", "broken");
+    place.write("mine/hosts/desk/doma.toml", "broken");
+    assert!(matches!(
+        place.resolve(&source),
+        Err(doma_snapshot::Error::ChooseComputer(_))
+    ));
+    let selected = resolve(&source, Some("laptop"), None, &place.store()).unwrap();
+    assert_eq!(selected.id, id(&place, &laptop));
+    assert_eq!(selected.profile_folder(), Some(laptop));
+    place.write(
+        "mine/hosts/laptop/doma.toml",
+        PROFILE.replace("shortcuts.toml", "../desk/shortcuts.toml"),
+    );
+    assert!(resolve(&source, Some("laptop"), None, &place.store()).is_err());
+}
