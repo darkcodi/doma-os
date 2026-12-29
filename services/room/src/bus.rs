@@ -24,7 +24,6 @@ const PORTALS: &[&str] = &[
     "GlobalShortcuts",
     "Inhibit",
     "MemoryMonitor",
-    "NetworkMonitor",
     "Notification",
     "PowerProfileMonitor",
     "Print",
@@ -37,6 +36,9 @@ const PORTALS: &[&str] = &[
     "Session",
     "Settings",
 ];
+/// What an app may ask the portal about the network. `CanReach` isn't here: the portal looks up the name itself, outside of the room, and so
+/// without a question. A name can carry something out.
+const NETWORK: &[&str] = &["GetAvailable", "GetConnectivity", "GetMetered", "GetStatus"];
 /// Names that belong to the desktop, whatever an app says that it is called.
 const RESERVED: &[&str] = &[
     "os.doma.",
@@ -63,6 +65,14 @@ pub fn rules(names: &BTreeSet<String>) -> Vec<String> {
         call(
             PORTAL,
             &format!("org.freedesktop.portal.{part}.*@/org/freedesktop/portal/desktop/*"),
+        );
+    }
+    for what in NETWORK {
+        call(
+            PORTAL,
+            &format!(
+                "org.freedesktop.portal.NetworkMonitor.{what}@/org/freedesktop/portal/desktop"
+            ),
         );
     }
     for (to, path) in [
