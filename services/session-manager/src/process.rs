@@ -63,15 +63,16 @@ impl Rank {
 
     /// For `oom_score_adj`: so many thousandths of all memory count on top of what a program really holds.
     ///
-    /// Task Manager tells apps from the parts of the desktop by this, so an app never has `ours`. That is 0, except on a virtual
-    /// screen.
+    /// Task Manager tells apps from parts of the desktop by this. On a virtual screen the session can inherit a minimum
+    /// from the builder (500 for Nix). The kernel refuses a better rank, so keep the same order above that minimum.
     fn mark(self, ours: i32) -> Option<String> {
-        let mark = match self {
+        let (usual, offset) = match self {
             Rank::Compositor | Rank::Part => return None,
-            Rank::Own => 200,
-            Rank::App => 300,
+            Rank::Own => (200, 1),
+            Rank::App => (300, 2),
         };
-        Some(if mark == ours { mark + 1 } else { mark }.to_string())
+        // 1000 is reserved for helpers.
+        Some((ours + offset).clamp(usual, 999).to_string())
     }
 }
 
@@ -375,6 +376,15 @@ mod tests {
     fn never_everybody() {
         for not_one_process in [0, 1, u32::MAX, i32::MAX as u32 + 1] {
             assert_eq!(to_pid(not_one_process), None);
+        }
+    }
+
+    #[test]
+    fn apps_keep_their_order_even_under_the_nix_builder() {
+        for (ours, own, app) in [(0, "200", "300"), (500, "501", "502")] {
+            assert_eq!(Rank::Part.mark(ours), None);
+            assert_eq!(Rank::Own.mark(ours).as_deref(), Some(own));
+            assert_eq!(Rank::App.mark(ours).as_deref(), Some(app));
         }
     }
 
