@@ -97,29 +97,43 @@ impl State {
             if path.extension().is_none_or(|s| s != "json") {
                 continue;
             }
-            let Some(mut record) = File::open(&path)
-                .ok()
-                .and_then(|file| serde_json::from_reader::<_, Record>(file).ok())
-            else {
-                continue;
-            };
-            if !valid_id(&record.id) || path.file_stem().unwrap() != record.id.as_str() {
-                continue;
+            if let Some(id) = path.file_stem().and_then(|name| name.to_str())
+                && let Ok(Some(record)) = self.record(id)
+            {
+                records.push(record);
             }
-            if record.status.is_none() {
-                if record.owner_start.is_none()
-                    || record.owner_start != start_time(record.owner_pid)
-                {
-                    record.status = Some(130);
-                    record.stage = "Interrupted".into();
-                } else {
-                    record.elapsed_ms = millis().saturating_sub(record.started_ms);
-                }
-            }
-            records.push(record);
         }
         records.sort_by_key(|r| std::cmp::Reverse(r.started_ms));
         Ok(records)
+    }
+
+    /// Read just the build that changed. A finished job can leave history between
+    /// the monitor receiving a file event and opening the report.
+    pub fn record(&self, id: &str) -> Result<Option<Record>> {
+        use std::os::unix::fs::OpenOptionsExt;
+        ensure!(valid_id(id), "Invalid build number");
+        let path = self.history_dir().join(format!("{id}.json"));
+        let file = match File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        ensure!(file.metadata()?.is_file(), "Invalid build report");
+        let mut record: Record = serde_json::from_reader(std::io::BufReader::new(file))?;
+        ensure!(record.id == id, "The build number doesn't match the report");
+        if record.status.is_none() {
+            if record.owner_start.is_none() || record.owner_start != start_time(record.owner_pid) {
+                record.status = Some(130);
+                record.stage = "Interrupted".into();
+            } else {
+                record.elapsed_ms = millis().saturating_sub(record.started_ms);
+            }
+        }
+        Ok(Some(record))
     }
 
     pub fn log(&self, id: &str) -> Result<String> {
@@ -349,6 +363,36 @@ impl Drop for Recorder {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn the_monitor_can_follow_one_of_two_jobs_while_reports_change() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let mut first = Recorder::start(&state, Record::default())?;
+        let mut second = Recorder::start(&state, Record::default())?;
+        let id = first.record.id.clone();
+        second.stage("Checking")?;
+        first.stage("Building")?;
+        thread::scope(|scope| -> Result<()> {
+            let writer = scope.spawn(|| second.finish(0));
+            assert_eq!(state.record(&id)?.unwrap().stage, "Building");
+            writer.join().unwrap()
+        })?;
+        assert!(state.record("../job").is_err());
+        let other = "a".repeat(32);
+        let path = state.history_dir().join(format!("{other}.json"));
+        fs::copy(&first.file, &path)?;
+        assert!(state.record(&other).is_err());
+        fs::remove_file(&path)?;
+        std::os::unix::fs::symlink(&first.file, &path)?;
+        assert!(state.record(&other).is_err());
+        assert_eq!(state.history()?.len(), 2);
+        first.finish(0)?;
+        assert_eq!(state.record(&id)?.unwrap().status, Some(0));
+        fs::remove_file(&first.file)?;
+        assert!(state.record(&id)?.is_none());
+        Ok(())
+    }
 
     #[test]
     fn monitor_reads_live_and_past_builds_and_stops_only_the_chosen_job() -> Result<()> {
