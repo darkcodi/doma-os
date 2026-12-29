@@ -2238,6 +2238,7 @@ dependencies = [
  "doma-explorer",
  "doma-history",
  "doma-log",
+ "doma-permission-service",
  "doma-permissions",
  "doma-picture-reader",
  "doma-pictures",
