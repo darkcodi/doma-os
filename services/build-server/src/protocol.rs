@@ -124,6 +124,7 @@ pub(crate) enum Message {
         locks: Vec<(PathBuf, String)>,
     },
     Done(Box<Report>, Transfer),
+    Cancelled(Option<Box<Report>>),
     Error(String),
 }
 

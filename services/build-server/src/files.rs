@@ -394,6 +394,26 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     #[test]
+    fn lockfile_updates_preserve_edits_made_during_the_build() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = File::open(dir.path())?;
+        let lock = Path::new("Cargo.lock");
+        let manifest = Path::new("Cargo.toml");
+        fs::write(dir.path().join(manifest), "[workspace]")?;
+        let mut index = Index::default();
+        let mut files = Manifest::from([(manifest.into(), index.file(&root, manifest)?)]);
+        install_lock(&root, &files, lock, b"initial")?;
+        files.insert(lock.into(), index.file(&root, lock)?);
+        fs::write(dir.path().join(lock), "edited here")?;
+        assert!(install_lock(&root, &files, lock, b"from the server").is_err());
+        assert!(install_lock(&root, &files, manifest, b"changed").is_err());
+        assert!(install_lock(&root, &files, Path::new("other/Cargo.lock"), b"new").is_err());
+        assert_eq!(fs::read(dir.path().join(lock))?, b"edited here");
+        assert_eq!(fs::read(dir.path().join(manifest))?, b"[workspace]");
+        Ok(())
+    }
+
+    #[test]
     fn the_other_computer_cannot_choose_files_outside_a_build() -> Result<()> {
         let item = Item::File {
             hash: digest(b"x".as_slice())?,
