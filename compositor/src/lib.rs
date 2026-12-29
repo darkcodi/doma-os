@@ -119,6 +119,7 @@ pub mod run;
 pub mod scene;
 pub mod screen;
 pub mod seat;
+mod sharing;
 pub mod sockets;
 pub mod state;
 pub mod steady;

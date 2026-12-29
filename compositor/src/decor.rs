@@ -257,6 +257,20 @@ pub trait Decor {
         None
     }
 
+    /// Local screen sharing controls, separate from window decorations sent to apps.
+    fn sharing_look(&self) -> &doma_look::Look {
+        doma_look::Look::built_in()
+    }
+    fn paint_sharing(
+        &mut self,
+        _label: &str,
+        _stop: &str,
+        _width: i32,
+        _scale: f64,
+    ) -> Option<MemoryRenderBuffer> {
+        None
+    }
+
     /// The picture of an open menu for one scale. As with [`Decor::paint`], keep what was painted.
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
         let _ = (menu, scale);

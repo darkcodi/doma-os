@@ -131,6 +131,7 @@ fn find(remembered: &[Known], there: &[Source], wish: &Wish) -> Option<Vec<Strin
 pub(super) struct Shared {
     wish: Wish,
     casts: Vec<Cast>,
+    indicator: Option<Indicator>,
     /// What the taskbar says about it.
     pub(super) told: Option<doma_bus::types::Shared>,
     /// For as long as something is shared, this program goes on.
@@ -139,6 +140,81 @@ pub(super) struct Shared {
 }
 
 pub(super) type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, Shared>>>;
+/// One private connection per session. The compositor needs no bus access and knows no
+/// session handles. Dropping it removes all this session's strips, even after a crash.
+struct Indicator(tokio::task::AbortHandle);
+impl Drop for Indicator {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+impl Indicator {
+    fn show(
+        places: &crate::cast::Places,
+        app: String,
+        sources: Vec<String>,
+        over: Arc<Notify>,
+    ) -> Option<Self> {
+        use doma_desktop::{Client, ClientEvent, ToCompositor, ToProgram};
+        use std::os::fd::AsFd;
+        let connection = match &places.desktop {
+            Some(shell) => Client::connect_to(
+                &shell.with_file_name("desktop.sock"),
+                "portal",
+                env!("CARGO_PKG_VERSION"),
+            )
+            .map(Some),
+            None => Client::connect("portal", env!("CARGO_PKG_VERSION")),
+        };
+        let mut client = match connection {
+            Ok(client) => client?,
+            Err(error) => {
+                tracing::warn!("Only the taskbar will show sharing: {error}");
+                return None;
+            }
+        };
+        let fd = client.as_fd().try_clone_to_owned().ok()?;
+        // SAFETY: AsyncFd owns this duplicate descriptor until it unregisters it.
+        let ready = unsafe {
+            tokio::io::unix::AsyncFd::register_with_interest(fd, tokio::io::Interest::READABLE)
+        }
+        .ok()?;
+        client.send(&ToCompositor::Sharing { app, sources });
+        Some(Self(
+            tokio::spawn(async move {
+                while let Ok(mut signal) = ready.readable().await {
+                    signal.clear_ready();
+                    for event in client.dispatch() {
+                        match event {
+                            ClientEvent::Line(ToProgram::StopSharing) => {
+                                over.notify_one();
+                                return;
+                            }
+                            ClientEvent::Gone => return,
+                            ClientEvent::Line(
+                                ToProgram::Sync { request }
+                                | ToProgram::Idle { request }
+                                | ToProgram::Save { request },
+                            ) => client.answer(request, Ok(())),
+                            ClientEvent::Line(line) => {
+                                if let Some(request) = line.request() {
+                                    client.answer(
+                                        request,
+                                        Err::<(), _>(doma_desktop::Refusal::new(
+                                            doma_desktop::code::UNSUPPORTED,
+                                            "This connection only stops sharing.",
+                                        )),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+            .abort_handle(),
+        ))
+    }
+}
 
 /// `org.freedesktop.impl.portal.Session`.
 struct Session {
@@ -239,6 +315,7 @@ impl ScreenCast {
             return Ok((found, true));
         }
         let request = ShareRequest {
+            picture: false,
             asking: asking(app, window),
             screens: wish.displays,
             windows: wish.windows,
@@ -287,6 +364,12 @@ impl ScreenCast {
             },
             sees: there.into_iter().map(|source| source.name).collect(),
         };
+        let indicator = Indicator::show(
+            &self.portal.places,
+            asking(app, window).called(),
+            sources.clone(),
+            over.clone(),
+        );
         let mut casts = Vec::new();
         let mut streams = Vec::new();
         for source in sources {
@@ -306,6 +389,7 @@ impl ScreenCast {
         match lock(&self.sessions).get_mut(session) {
             Some(shared) => {
                 shared.casts = casts;
+                shared.indicator = indicator;
                 shared.told = Some(told);
                 shared._busy = Some(self.portal.busy());
             }
@@ -393,6 +477,7 @@ impl ScreenCast {
         let shared = Shared {
             wish: Wish::default(),
             casts: Vec::new(),
+            indicator: None,
             told: None,
             // Also before anything is shared, or the session would be lost with the program.
             _busy: Some(self.portal.busy()),
@@ -479,6 +564,36 @@ impl ScreenCast {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sharing_strip_reports_the_sources_and_stops_the_group() {
+        use doma_desktop::{Server, ServerEvent, ToCompositor, ToProgram};
+        use std::os::unix::net::UnixListener;
+        let folder = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(folder.path().join("desktop.sock")).unwrap();
+        let places = cast::Places {
+            desktop: Some(folder.path().join("wayland-shell")),
+            ..Default::default()
+        };
+        let over = Arc::new(Notify::new());
+        let ids = vec!["window-7".to_owned(), "window-8".to_owned()];
+        let _indicator =
+            Indicator::show(&places, "Firefox".into(), ids.clone(), over.clone()).unwrap();
+        let mut server = Server::new().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let id = server.add(listener.accept().unwrap().0).unwrap();
+        assert!(server.dispatch().contains(&ServerEvent::Line(
+            id,
+            ToCompositor::Sharing {
+                app: "Firefox".into(),
+                sources: ids
+            }
+        )));
+        server.send(id, &ToProgram::StopSharing);
+        tokio::time::timeout(std::time::Duration::from_secs(5), over.notified())
+            .await
+            .unwrap();
+    }
 
     fn source(id: &str, kind: Kind, name: &str, detail: &str) -> Source {
         Source {

@@ -712,7 +712,7 @@ fn start_pipewire(desk: &mut Desk) {
         .arg("-c")
         .arg(&file)
         .env_clear()
-        .env("PATH", "/usr/bin")
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", desk.folder.path())
         .env("XDG_RUNTIME_DIR", desk.folder.path())
         .env("DBUS_SESSION_BUS_ADDRESS", "disabled:")
@@ -1448,4 +1448,120 @@ async fn a_preview_shares_its_clipboard() {
     assert!(readable(&reader, Instant::now() + PATIENCE));
     std::io::Read::read_to_string(&mut std::fs::File::from(reader), &mut text).unwrap();
     assert_eq!(text, "made outside");
+}
+
+/// The portal, two independent sessions on the same display, and the local Stop buttons.
+/// Compare the real renderer with the view an app can get, including the outline.
+#[tokio::test]
+async fn sharing_strip_stays_local_and_stops_just_its_session() {
+    use doma_desktop::{Client as Link, ClientEvent, ToCompositor, ToProgram, Topic};
+    let mut desk = Desk::new(&["600x400", "600x400"]).await;
+    start_pipewire(&mut desk);
+    desk.desktop
+        .call(|state| {
+            let frames =
+                doma_compositor::frame::Frames::new(&doma_look::LookPlace::find()).unwrap();
+            state.set_decor(Box::new(frames));
+        })
+        .unwrap();
+    let display = "screen-HEADLESS-2";
+    let path = desk.folder.path().join("doma");
+    let picture = || {
+        desk.desktop
+            .call(|state| {
+                let view = state.view_of_display("HEADLESS-2", false).unwrap();
+                state.picture(&view).unwrap()
+            })
+            .unwrap()
+    };
+    let before = picture();
+    let session = |app: &str| {
+        let mut link = Link::connect_to(&path.join("desktop.sock"), "portal", "test").unwrap();
+        link.send(&ToCompositor::Sharing {
+            app: app.into(),
+            sources: vec![display.into()],
+        });
+        // The response to the following command orders the two connections.
+        link.send(&ToCompositor::Watch {
+            what: vec![Topic::Lock],
+        });
+        let until = Instant::now() + PATIENCE;
+        loop {
+            assert!(readable(&link, until));
+            if link
+                .dispatch()
+                .iter()
+                .any(|e| matches!(e, ClientEvent::Line(ToProgram::Lock { .. })))
+            {
+                break;
+            }
+        }
+        link
+    };
+    let impostor = session("Pretending to be the portal");
+    assert_eq!(
+        before,
+        picture(),
+        "Hello by itself cannot put up a sharing strip"
+    );
+    drop(impostor);
+    desk.desktop
+        .call(|state| state.desktop.trust(std::process::id()))
+        .unwrap();
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.impl.portal.Session")
+        .member("Closed")
+        .build()
+        .unwrap();
+    let mut closed = zbus::MessageStream::for_match_rule(rule, &desk.frontend, None)
+        .await
+        .unwrap();
+    for name in ["first", "second"] {
+        desk.session(name, HashMap::new()).await;
+        desk.owner.says(share(&[display], false));
+        assert_eq!(desk.start(name).await.0, 0);
+    }
+    let local = picture();
+    assert_ne!(before, local);
+    let look = doma_look::Look::built_in();
+    let pixel = |x: usize, y: usize| &local.pixels[(600 * y + x) * 4..(600 * y + x + 1) * 4];
+    assert_eq!(
+        pixel(0, 100),
+        look.color(doma_look::Paint::SharedEdge).to_array()
+    );
+    assert_eq!(
+        pixel(200, 35),
+        look.color(doma_look::Paint::Sharing).to_array()
+    );
+    let mut screen = Screen::connect_to(&path.join("wayland-shell")).unwrap();
+    screen.share(display, false).unwrap();
+    assert_eq!(screen.picture().unwrap().1, before.pixels);
+    desk.does(vec![Action::Click {
+        target: Target {
+            at: Some((1020., 50.)),
+            ..Target::default()
+        },
+        button: Button::Left,
+        count: None,
+        held: vec![],
+    }])
+    .await;
+    let signal = in_time(closed.next()).await.unwrap().unwrap();
+    assert_eq!(
+        signal.header().path().unwrap().as_str(),
+        self::path("second").as_str()
+    );
+    let bus = connect(&desk.address).await;
+    let sharing = doma_bus::SharingProxy::new(&bus).await.unwrap();
+    let remaining: Vec<doma_bus::types::Shared> =
+        serde_json::from_str(&sharing.list().await.unwrap()).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, self::path("first").as_str());
+    sharing.stop(&remaining[0].id).await.unwrap();
+    let signal = in_time(closed.next()).await.unwrap().unwrap();
+    assert_eq!(
+        signal.header().path().unwrap().as_str(),
+        self::path("first").as_str()
+    );
 }

@@ -417,6 +417,7 @@ fn allowing_the_camera() {
 fn sharing_a_window() {
     let home = home();
     let request = ShareRequest {
+        picture: false,
         asking: firefox(),
         screens: true,
         windows: true,

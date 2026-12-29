@@ -62,6 +62,9 @@ impl Share {
     }
 
     pub fn title(&self) -> String {
+        if self.request.picture {
+            return format!("One picture for {}", self.who());
+        }
         format!("Share with {}", self.who())
     }
 
@@ -72,11 +75,26 @@ impl Share {
         }
     }
 
+    pub fn action(&self) -> &'static str {
+        if self.request.picture {
+            "Send picture"
+        } else {
+            "Share"
+        }
+    }
+
     pub fn question(&self) -> String {
         let who = match self.who() {
             who if who == "an app" => "this app".to_string(),
             who => who,
         };
+        if self.request.picture {
+            return if self.request.screens {
+                format!("Which window or display may {who} take one picture of?")
+            } else {
+                format!("Which window may {who} take one picture of?")
+            };
+        }
         match (self.request.screens, self.request.windows) {
             (true, false) => format!("Which screen may {who} see?"),
             (false, true) => format!("Which window may {who} see?"),
@@ -175,6 +193,7 @@ mod tests {
 
     fn request(multiple: bool) -> ShareRequest {
         ShareRequest {
+            picture: false,
             asking: Asking {
                 name: "Firefox".into(),
                 ..Asking::default()
@@ -259,6 +278,19 @@ mod tests {
         let mut share = Share::new(request(false));
         share.there_is(there(&["screen-1"]));
         assert!(share.is_picked("screen-1"));
+    }
+
+    #[test]
+    fn sharing_strip_is_only_for_live_views() {
+        let mut r = request(false);
+        r.picture = true;
+        r.remember = false;
+        let share = Share::new(r);
+        assert!(share.title().starts_with("One picture for "));
+        assert!(share.question().contains("one picture"));
+        assert_eq!(share.action(), "Send picture");
+        assert!(!share.offers_to_remember());
+        assert_eq!(Share::new(request(false)).action(), "Share");
     }
 
     #[test]

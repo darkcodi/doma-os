@@ -91,6 +91,9 @@ impl Clicks {
 impl State {
     /// What would get a click here.
     pub fn under(&self, at: Point<f64, Logical>) -> Under {
+        if self.sharing_at(at).is_some() {
+            return Under::Nothing;
+        }
         if let Some(menu) = &self.seat.menu
             && menu.area().contains(wm::Point::floor(at.x, at.y))
         {
@@ -326,7 +329,9 @@ impl State {
             }
             return;
         }
-        if self.click_windows(self.seat.pointer_location()) {
+        if self.click_sharing(self.seat.pointer_location(), button == LEFT)
+            || self.click_windows(self.seat.pointer_location())
+        {
             // Letting go of the button belongs to it.
             self.seat.hover.swallowed.push(button);
             return;

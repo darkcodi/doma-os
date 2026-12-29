@@ -53,6 +53,9 @@ use crate::{
 /// What this module remembers.
 #[derive(Debug, Default)]
 pub struct Desktop {
+    pub(crate) sharing:
+        std::collections::BTreeMap<doma_desktop::ProgramId, crate::sharing::Session>,
+    pub(crate) shared_edge: Option<crate::decor::Fill>,
     layers: layers::Layers,
     lock: lock::Lock,
     alive: alive::Alive,
@@ -85,6 +88,8 @@ impl Desktop {
 
 pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartError> {
     state.desktop = Desktop {
+        sharing: Default::default(),
+        shared_edge: None,
         layers: layers::announce(&state.display_handle),
         lock: lock::announce(&state.display_handle, options.locked),
         alive: alive::Alive::default(),

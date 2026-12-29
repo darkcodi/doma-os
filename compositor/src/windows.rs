@@ -382,6 +382,10 @@ impl State {
         }
         let changes = self.windows.wm.take_changes();
         if !changes.is_empty() {
+            if !self.desktop.sharing.is_empty() && !changes.changed.is_empty() {
+                // A minimized window can still change the title in its docked strip.
+                self.redraw_all();
+            }
             for (id, ask) in &changes.asks {
                 self.tell_window(*id, ask);
             }

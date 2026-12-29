@@ -240,6 +240,12 @@ Every agent is authorized for its own session only. When you take over a screen,
 
 Test runs stay private by default. Logs, code and screenshots are reviewed before a [replay bundle](TESTING.md#when-a-test-fails) leaves the computer. Source locations appear only in development builds.
 
+## What an app sees
+
+An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
+
+Each portal session keeps a separate connection to the compositor for its indicators. The compositor checks the socket peer’s running executable against the installed portal. The portal names the selected windows by their IDs and the displays by their output names. This grants no access. The compositor draws the line and the strip only locally, outside the picture given to the portal. Stop ends every stream in that session. Other sessions continue, including one that can see the same window as part of a display.
+
 ## Showing an agent one live window
 
 By default an agent has no access to your live desktop. You can share a single window with it, under these conditions:

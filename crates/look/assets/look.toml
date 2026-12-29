@@ -14,6 +14,8 @@ palette = [
 ]
 
 [color]
+sharing = "#a0140a"
+shared-edge = "#c8281e"
 # Surfaces: one grey, its light side and its two shadows
 face = "#d4d0c8"          # windows, buttons, bars
 light = "#ffffff"         # lines that face the light
@@ -579,6 +581,15 @@ control = 23              # the height of push buttons
 row = 18                  # one line of a list
 icon-small = 16           # in lists, menus and bars
 icon = 32
+
+[size.sharing]
+edge = 3
+height = 34
+width = 337
+group-width = 365
+stop = 88
+group-stop = 128
+side = 7
 
 [size.window]             # everything around what an app shows
 frame = 4                 # its two lines and 2 px of face

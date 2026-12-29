@@ -167,6 +167,32 @@ impl Lines {
             .is_some_and(|program| program.pid == self.session)
     }
 
+    /// Never use the name in Hello as proof. The peer credentials came from the
+    /// socket. Compare the running file itself, including through the build's links.
+    fn is_portal(&self, id: ProgramId) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let program = &self.programs[&id];
+        if program.app != "portal" {
+            return false;
+        }
+        // In a headless test the compositor and portal share one process. Only
+        // the embedding test harness can designate itself as the session.
+        if program.pid == std::process::id() && self.is_session(id) {
+            return true;
+        }
+        let Ok(peer) = std::fs::metadata(format!("/proc/{}/exe", program.pid)) else {
+            return false;
+        };
+        let installed = PathBuf::from("/run/current-system/sw/bin/doma-portal");
+        let beside = doma_beside::program()
+            .ok()
+            .map(|own| own.with_file_name("doma-portal"));
+        beside.into_iter().chain([installed]).any(|path| {
+            std::fs::metadata(path)
+                .is_ok_and(|file| (file.dev(), file.ino()) == (peer.dev(), peer.ino()))
+        })
+    }
+
     pub(super) fn is_watched(&self, topic: Topic) -> bool {
         self.programs
             .values()
@@ -332,6 +358,10 @@ pub(super) fn listen(state: &mut State, listen: Listen) -> Result<(), StartError
 
 /// Reading and sending.
 impl State {
+    pub(crate) fn stop_sharing(&mut self, id: ProgramId) {
+        self.desktop.lines.send(id, &ToProgram::StopSharing);
+    }
+
     /// Everything that has arrived.
     pub(super) fn read_lines(&mut self) {
         let Some(server) = self.desktop.lines.server() else {
@@ -341,6 +371,9 @@ impl State {
             match event {
                 ServerEvent::Line(id, line) => self.hear(id, line),
                 ServerEvent::Gone(id) => {
+                    if self.desktop.sharing.remove(&id).is_some() {
+                        self.redraw_all();
+                    }
                     if self.desktop.lines.programs.contains_key(&id) {
                         crate::screen::program_went(self, id);
                         self.desktop.lines.forget(id);
@@ -374,6 +407,14 @@ impl State {
         }
         match line {
             ToCompositor::Hello { .. } | ToCompositor::Unknown => {}
+            ToCompositor::Sharing { app, sources } => {
+                if lines.is_portal(id) {
+                    self.desktop
+                        .sharing
+                        .insert(id, crate::sharing::Session { app, sources });
+                    self.redraw_all();
+                }
+            }
             ToCompositor::Tree { window, root } => crate::screen::tree(self, id, window, root),
             ToCompositor::Done(done) => {
                 if let Some(done) = lines.answered(id, done) {

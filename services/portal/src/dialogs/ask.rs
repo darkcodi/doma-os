@@ -101,6 +101,7 @@ mod tests {
 
     fn request() -> Request {
         Request::Share(ShareRequest {
+            picture: false,
             asking: Asking::default(),
             screens: true,
             windows: false,

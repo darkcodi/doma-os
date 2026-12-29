@@ -142,6 +142,7 @@ impl State {
             scale,
             cursor,
             only: None,
+            local: false,
         }
     }
 

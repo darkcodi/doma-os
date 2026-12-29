@@ -182,6 +182,8 @@ pub struct View {
     pub scale: f64,
     /// Whether the pointer is in the picture.
     pub cursor: bool,
+    /// Local indicators never enter a portal picture.
+    pub local: bool,
     /// Only this window with its frame and popups, also where others cover it.
     pub only: Option<WindowId>,
 }
@@ -193,6 +195,7 @@ impl View {
             area: crate::displays::geometry(output),
             scale: output.current_scale().fractional_scale(),
             cursor: true,
+            local: true,
             only: None,
         }
     }
@@ -405,6 +408,77 @@ impl State {
                 picture(renderer, at, rings, None, Kind::Unspecified, &mut elements);
             }
         }
+        let sharing = if view.local && view.only.is_none() {
+            self.sharing()
+        } else {
+            crate::sharing::Sharing::default()
+        };
+        for (index, strip) in sharing.strips.iter().enumerate() {
+            if from_rect(strip.area).overlaps(view.area)
+                && let Some(buffer) = self.decor.paint_sharing(
+                    &strip.label,
+                    &strip.action,
+                    strip.area.width,
+                    view.scale,
+                )
+            {
+                picture(
+                    renderer,
+                    view.place(from_rect(strip.area).loc),
+                    &buffer,
+                    Some(index),
+                    Kind::Unspecified,
+                    &mut elements,
+                );
+            }
+        }
+        // Window edges belong at that window's depth. A different window can cover
+        // an edge, but can never acquire a red outline by covering the shared one.
+        let look = self.decor.sharing_look();
+        let edge = look.size.sharing.edge as i32;
+        let ink = look.color(doma_look::Paint::SharedEdge);
+        let color = [ink.r, ink.g, ink.b, ink.a].map(|n| f32::from(n) / 255.);
+        let edge_fill = self
+            .desktop
+            .shared_edge
+            .get_or_insert_with(|| Fill::new(view.area, color))
+            .clone();
+        let outline =
+            |renderer: &mut R, window: Option<WindowId>, elements: &mut Vec<Element<R>>| {
+                let mut part = 0;
+                for (_, r) in sharing.edges.iter().filter(|(id, _)| *id == window) {
+                    let outer = if window.is_some() {
+                        r.grown(crate::wm::Insets::new(edge, edge, edge, edge))
+                    } else {
+                        *r
+                    };
+                    let screen = view.area;
+                    let Some(visible) = from_rect(outer).intersection(screen) else {
+                        continue;
+                    };
+                    let mut paint = edge_fill.clone();
+                    let (x, y) = (visible.loc.x, visible.loc.y);
+                    let (w, h) = (visible.size.w, visible.size.h);
+                    for (x, y, w, h) in [
+                        (x, y, w, edge),
+                        (x, y + h - edge, w, edge),
+                        (x, y, edge, h),
+                        (x + w - edge, y, edge, h),
+                    ] {
+                        paint.set(Rectangle::new((x, y).into(), (w, h).into()), color);
+                        let id = mark(window.unwrap_or(WindowId(0)), &mut part);
+                        self::paint(
+                            renderer,
+                            view,
+                            Point::default(),
+                            Paint::Fill(paint.clone()),
+                            id,
+                            elements,
+                        );
+                    }
+                }
+            };
+        outline(renderer, None, &mut elements);
         // It is closed before the session is covered.
         if let Some(menu) = &self.seat.menu
             && view.only.is_none()
@@ -459,6 +533,9 @@ impl State {
             }
             if !item.may_touch(view.area) {
                 continue;
+            }
+            if let Item::Window(shown) = item {
+                outline(renderer, Some(shown.id), &mut elements);
             }
             let mut part = 0;
             if let Some((root, at)) = item.root() {

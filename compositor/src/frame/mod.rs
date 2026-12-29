@@ -82,6 +82,7 @@ pub struct Frames {
     large: Icons,
     /// Pictures of the menu that was open last, by scale.
     menus: Vec<(Menu, f32, MemoryRenderBuffer)>,
+    strips: Vec<(String, String, i32, f32, MemoryRenderBuffer)>,
     /// The outline that was shown last, by scale.
     outlines: Vec<Outline>,
 }
@@ -129,6 +130,7 @@ impl Frames {
             buttons: HashMap::new(),
             held: None,
             menus: Vec::new(),
+            strips: Vec::new(),
             outlines: Vec::new(),
             switches: Vec::new(),
         })
@@ -235,6 +237,86 @@ impl Frames {
 }
 
 impl Decor for Frames {
+    fn sharing_look(&self) -> &doma_look::Look {
+        &self.style.look
+    }
+
+    fn paint_sharing(
+        &mut self,
+        label: &str,
+        stop: &str,
+        width: i32,
+        scale: f64,
+    ) -> Option<MemoryRenderBuffer> {
+        use doma_look::{Paint as Ink, Part as Surface, State, Type};
+        use doma_toolkit::{Op, Point, Rect as Area, TextSpec, surface};
+        let scale = scale as f32;
+        if let Some((.., picture)) = self
+            .strips
+            .iter()
+            .find(|(a, b, w, s, _)| a == label && b == stop && *w == width && *s == scale)
+        {
+            return Some(picture.clone());
+        }
+        let look = &self.style.look;
+        let sizes = &look.size.sharing;
+        let edge = |n: i32| px(n as f32, scale);
+        let size = doma_toolkit::Size::new(edge(width), px(sizes.height, scale));
+        let whole = Area::from_size(size);
+        let mut ops = vec![Op::Fill {
+            rect: whole,
+            color: look.color(Ink::Sharing),
+        }];
+        let button = crate::sharing::stop_rect(
+            Rect::new(0, 0, width, sizes.height as i32),
+            stop != "Stop sharing",
+            sizes,
+            look.size.control,
+        );
+        let button = Area::from_edges(
+            edge(button.x),
+            edge(button.y),
+            edge(button.right()),
+            edge(button.bottom()),
+        );
+        surface(
+            look.surface(Surface::Button, State::Rest),
+            button,
+            scale,
+            &mut ops,
+        );
+        let gap = px(sizes.side, scale);
+        let text = self.pen.text(
+            &TextSpec::new(label, Type::ControlStrong).within((button.x - 2 * gap).max(0)),
+            scale,
+        );
+        ops.push(Op::Text {
+            at: Point::new(gap, (size.height - text.size().height) / 2),
+            ink: look.color(Ink::Light),
+            text,
+            tones: vec![],
+        });
+        let text = self.pen.text(
+            &TextSpec::new(stop, Type::Control).within(button.width),
+            scale,
+        );
+        ops.push(Op::Text {
+            at: Point::new(
+                button.x + (button.width - text.size().width) / 2,
+                (size.height - text.size().height) / 2,
+            ),
+            ink: look.color(Ink::Ink),
+            text,
+            tones: vec![],
+        });
+        let picture = self.pen.paint(size, ops);
+        if self.strips.len() >= 32 {
+            self.strips.remove(0);
+        }
+        self.strips
+            .push((label.into(), stop.into(), width, scale, picture.clone()));
+        Some(picture)
+    }
     fn frames(&self) -> wm::Frames {
         let size = &self.style.size;
         let around = insets(size, false, 1.0);
@@ -501,6 +583,7 @@ impl Decor for Frames {
                 self.edges.clear();
                 self.buttons.clear();
                 self.menus.clear();
+                self.strips.clear();
                 self.outlines.clear();
                 self.switches.clear();
             }

@@ -27,6 +27,8 @@ names! {
     /// A color of the table `[color]`. Small enough to be the brush of a text layout.
     #[derive(Default)]
     Paint {
+        Sharing = "sharing",
+        SharedEdge = "shared-edge",
         Face = "face",
         Light = "light",
         Shadow = "shadow",

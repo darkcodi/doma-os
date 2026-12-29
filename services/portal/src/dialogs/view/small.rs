@@ -155,7 +155,7 @@ pub fn share(share: &Share, cx: &ViewCx) -> View {
     }
     parts.push(
         buttons([
-            button(ids::share::SHARE, "Share")
+            button(ids::share::SHARE, share.action())
                 .on_return()
                 .enabled(share.can_share()),
             button(ids::share::CANCEL, "Cancel").on_escape(),

@@ -244,6 +244,7 @@ impl State {
     fn view_of(&self, target: &Target, cursor: bool) -> Option<View> {
         match target {
             Target::Display(output) => Some(View {
+                local: false,
                 cursor,
                 ..View::of(self.displays.named(&output.name())?)
             }),

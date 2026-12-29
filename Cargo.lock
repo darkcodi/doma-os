@@ -1182,6 +1182,7 @@ dependencies = [
  "calloop",
  "clap",
  "doma-app-proxy",
+ "doma-beside",
  "doma-desktop",
  "doma-log",
  "doma-look",

@@ -232,6 +232,7 @@ impl Screenshot {
         let source = if picks {
             // Picking something is a yes as well.
             let request = ShareRequest {
+                picture: true,
                 asking: asking(app, window),
                 screens: target.is_none(),
                 windows: true,
@@ -293,7 +294,38 @@ impl Screenshot {
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
         let work = self.work(app_id, parent_window, &options);
-        Ok(self.0.answer(bus, handle, work).await)
+        let reply = self.0.answer(bus, handle, work).await;
+        if reply.0 == 0
+            && (options::get::<u32>(&options, "target") == Some(WINDOW)
+                || options::is_on(&options, "interactive"))
+        {
+            let bus = bus.clone();
+            let who = asking(app_id, parent_window).called();
+            tokio::spawn(async move {
+                let hints = HashMap::<&str, zbus::Variant<'_>>::new();
+                let actions: Vec<&str> = Vec::new();
+                let body = (
+                    "Doma",
+                    0u32,
+                    "",
+                    "One picture sent",
+                    format!("{who} received a picture."),
+                    actions,
+                    hints,
+                    -1i32,
+                );
+                let _ = bus
+                    .call_method(
+                        Some("org.freedesktop.Notifications"),
+                        "/org/freedesktop/Notifications",
+                        Some("org.freedesktop.Notifications"),
+                        "Notify",
+                        &body,
+                    )
+                    .await;
+            });
+        }
+        Ok(reply)
     }
 
     /// Picking a color needs a magnifying glass over the whole screen, which doesn't exist yet. The app hears that it didn't

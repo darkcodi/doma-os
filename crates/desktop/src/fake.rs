@@ -537,6 +537,7 @@ impl State {
             | ToCompositor::KeepAwake { .. }
             | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
+            | ToCompositor::Sharing { .. }
             | ToCompositor::Unknown => {}
         }
     }

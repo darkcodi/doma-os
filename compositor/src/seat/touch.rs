@@ -22,7 +22,7 @@ impl State {
 
         let at = self.displays.confine(at);
         self.seat.finger = at;
-        if self.click_windows(at) {
+        if self.click_sharing(at, true) || self.click_windows(at) {
             return;
         }
         let touch = self.seat.touch.clone();

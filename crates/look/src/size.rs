@@ -40,6 +40,7 @@ impl<const N: usize> Each for [f32; N] {
 sizes! {
     /// All sizes, in logical pixels.
     Sizes {
+        sharing: SharingSize,
         unit: f32, control: f32, row: f32, icon_small: f32, icon: f32,
         window: WindowSize, menu: MenuSize, tool: ToolSize, button: ButtonSize,
         field: FieldSize, check: CheckSize, slider: SliderSize, meter: MeterSize, full: FullSize, progress: ProgressSize, group: GroupSize,
@@ -52,6 +53,7 @@ sizes! {
         system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
+    SharingSize { edge: f32, height: f32, width: f32, group_width: f32, stop: f32, group_stop: f32, side: f32 }
     /// The list behind `Super+P`.
     ProjectionSize { width: f32, row: f32, drawing: [f32; 2], gap: f32, side: f32, padding: f32, above: f32, mark: [f32; 2], corner: f32 }
     /// Solitaire.

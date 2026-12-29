@@ -192,6 +192,8 @@ pub enum ToCompositor {
     /// Every display keeps the picture that it has now, until whoever comes next has one of its own. The session is about to end,
     /// and nobody has to see how its parts go one by one. Only from the session manager.
     Stay,
+    /// Local indicator for a single portal session. Closing this connection removes it. Grants no access.
+    Sharing { app: String, sources: Vec<String> },
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -234,6 +236,7 @@ impl ToCompositor {
             | ToCompositor::KeepAwake { .. }
             | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
+            | ToCompositor::Sharing { .. }
             | ToCompositor::Unknown => None,
         }
     }
@@ -425,6 +428,8 @@ pub enum ToProgram {
         how: String,
     },
 
+    /// Stop the portal session that owns this connection.
+    StopSharing,
     /// A line from a newer compositor.
     #[serde(other, skip_serializing)]
     Unknown,
@@ -463,6 +468,7 @@ impl ToProgram {
             | ToProgram::LockScreenStuck { .. }
             | ToProgram::Displays { .. }
             | ToProgram::Leave { .. }
+            | ToProgram::StopSharing
             | ToProgram::Unknown => None,
         }
     }

@@ -161,6 +161,12 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 - **A press that wakes the computer** does nothing else.
 - **Holding the button** for some seconds cuts the power. The computer itself does that, and no program can save anything.
 
+### Sharing a window or display
+
+A red line runs around each shared window. A strip beside it says who sees it and has **Stop sharing**. It moves with the window, above it where there is room and below it otherwise. A hidden window keeps its named strip at the top. A shared display has the line along its edges and the strip at the top of that display. The tray still lists every session, also in full screen.
+
+When two apps see one window, each gets a row and its own button. When one app asked for two windows together, either button says **Stop sharing both**. Separate requests stay separate, even from the same app. [What an app sees](SECURITY.md#what-an-app-sees) explains how this differs from sending one picture.
+
 ## The taskbar
 
 **The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Doma Update at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and System Properties, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).

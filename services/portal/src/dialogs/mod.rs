@@ -215,6 +215,9 @@ pub struct AccessRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct ShareRequest {
+    /// A single interactive screenshot, never a continuing stream.
+    #[serde(default)]
+    pub picture: bool,
     #[serde(default)]
     pub asking: Asking,
     #[serde(default)]
