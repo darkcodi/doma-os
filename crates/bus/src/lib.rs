@@ -150,6 +150,8 @@ pub trait Ask {
     fn ask(&self, question: &str) -> zbus::Result<String>;
     /// Takes `FirstStart` and returns it with what the owner has chosen.
     fn first_start(&self, first_start: &str) -> zbus::Result<String>;
+    /// This app has ended, or the owner has decided about it elsewhere. Its questions go away and answer with a no that counts once.
+    fn gone(&self, app: &str) -> zbus::Result<()>;
 }
 
 /// The portal's part of [`POINTERS`].
