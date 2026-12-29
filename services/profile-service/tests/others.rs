@@ -422,7 +422,7 @@ fn letting_a_computer_in_needs_the_code_on_its_screen() {
         secrets::set_secret(desktop.here(), "wifi-home", b"x")
             .unwrap_err()
             .code,
-        "refused"
+        "needs-recovery-key"
     );
     let recovery = doma_secrets::RecoveryKey::generate();
     let words = recovery.words();

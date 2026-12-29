@@ -478,7 +478,8 @@ fn a_right_click_discards_what_is_selected_after_a_question() {
 
 #[test]
 fn all_changes_go_with_one_question() {
-    let stage = Stage::new(World::studio());
+    // Keep the check for new versions from refreshing the list while the question is open.
+    let stage = Stage::still(World::studio());
     let mut app = open(&stage);
     // Beside the name it is still about this one change, and not about all of them.
     app.point_at("changes.changes", 0.9, 0.33);

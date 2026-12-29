@@ -25,14 +25,14 @@ pub struct Button {
 }
 
 /// What a button in an [`Alert`] leads to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Choice {
     /// Only closes the window. So does `Esc`.
     Nothing,
     GetChanges,
     PushAnyway,
-    /// Takes the changes with these IDs out of the profile.
-    Discard(Vec<String>),
+    /// The changes as they were when the question opened.
+    Discard(Vec<doma_bus::types::Uncommitted>),
     Return,
     /// The owner knows which files would be gone.
     Restart,

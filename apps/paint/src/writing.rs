@@ -193,8 +193,14 @@ impl Writing {
         let (shift, ctrl) = (press.mods.shift, press.mods.ctrl);
         let marked = self.marked.refresh(on);
         let moved = match press.key {
-            Key::Left if ctrl => marked.previous_visual_word(on, shift),
-            Key::Right if ctrl => marked.next_visual_word(on, shift),
+            Key::Left | Key::Right if ctrl => {
+                let focus = layout.visual_word(marked.focus(), press.key == Key::Right);
+                if shift {
+                    Marked::new(marked.anchor(), focus)
+                } else {
+                    focus.into()
+                }
+            }
             Key::Left => marked.previous_visual(on, shift),
             Key::Right => marked.next_visual(on, shift),
             Key::Up => marked.previous_line(on, shift),

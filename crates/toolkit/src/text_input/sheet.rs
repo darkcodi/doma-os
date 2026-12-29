@@ -326,8 +326,8 @@ impl Page<'_, '_> {
         let next = match to {
             To::Left => cursor.previous_visual(letters),
             To::Right => cursor.next_visual(letters),
-            To::WordLeft => cursor.previous_visual_word(letters),
-            To::WordRight => cursor.next_visual_word(letters),
+            To::WordLeft => layout.visual_word(cursor, false),
+            To::WordRight => layout.visual_word(cursor, true),
             To::LineStart => Selection::from(cursor).line_start(letters, false).focus(),
             _ => Selection::from(cursor).line_end(letters, false).focus(),
         };

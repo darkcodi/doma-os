@@ -784,3 +784,18 @@ fn the_whole_picture_goes_to_the_print_window() {
     );
     assert_eq!(*printed, [one.clone(), one]);
 }
+
+#[test]
+fn word_keys_keep_the_anchor_in_a_text_box() {
+    let mut desk = Desk::new();
+    desk.app.click("paint.tool.text");
+    desk.pull((100.0, 100.0), (400.0, 160.0));
+    desk.app.type_text("one two");
+    desk.app.press("Ctrl+Shift+Left");
+    desk.app.press("Ctrl+C");
+    assert_eq!(desk.app.clipboard(), "two");
+    desk.app.press("Ctrl+Left");
+    desk.app.press("Ctrl+Shift+Right");
+    desk.app.press("Ctrl+C");
+    assert_eq!(desk.app.clipboard(), "one");
+}
