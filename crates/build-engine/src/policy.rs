@@ -93,7 +93,10 @@ pub struct ToolProject {
     pub root: Option<PathBuf>,
     pub manifest: ToolChoice,
     pub native: ToolChoice,
+    pub metadata_scope: String,
     pub config_linker: Option<Linker>,
+    pub config_path: Option<PathBuf>,
+    pub config_key: Option<String>,
     pub packages: Vec<ToolPackage>,
 }
 
@@ -221,10 +224,7 @@ fn text(root: &Path, path: &Path, limit: usize) -> Option<String> {
     String::from_utf8(read(root, path, limit)?).ok()
 }
 
-pub(crate) fn manifest_settings(
-    job: &Job,
-    manifest: &Path,
-) -> Result<(PathBuf, ToolChoice, ToolChoice, Option<ToolPackage>)> {
+fn manifest_settings(job: &Job, manifest: &Path) -> Result<(PathBuf, ToolProject)> {
     let mut selected = None;
     for folder in manifest.ancestors().skip(1) {
         let path = folder.join("Cargo.toml");
@@ -281,6 +281,11 @@ pub(crate) fn manifest_settings(
             .collect(),
         ..Default::default()
     };
+    let metadata_scope = if doc.workspace.is_some() {
+        "workspace"
+    } else {
+        "package"
+    };
     let package = doc.package.map(|p| ToolPackage {
         id: p.name.clone(),
         name: p.name,
@@ -292,7 +297,49 @@ pub(crate) fn manifest_settings(
             .to_string(),
         ..Default::default()
     });
-    Ok((folder, choice, native, package))
+    Ok((
+        folder,
+        ToolProject {
+            manifest: choice,
+            native,
+            metadata_scope: metadata_scope.into(),
+            packages: package.into_iter().collect(),
+            ..Default::default()
+        },
+    ))
+}
+
+// A comment about a linker or a flag for a different target cannot lock
+// the host's linker field in the settings window.
+pub(crate) fn configured_linker(body: &str) -> Option<(String, Linker)> {
+    let doc = toml::from_str::<toml::Value>(body).ok()?;
+    let host = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let target = doc.get("target").and_then(|v| v.get(&host));
+    for (base, section) in [
+        (format!("target.{host}"), target),
+        ("build".to_string(), doc.get("build")),
+    ] {
+        let Some(section) = section else {
+            continue;
+        };
+        for key in ["linker", "rustflags"] {
+            let Some(value) = section.get(key) else {
+                continue;
+            };
+            let text = value.to_string();
+            if key == "linker" || text.contains("linker=") || text.contains("fuse-ld=") {
+                let linker = if text.contains("mold") {
+                    Linker::Mold
+                } else if text.contains("wild") {
+                    Linker::Wild
+                } else {
+                    Linker::Project
+                };
+                return Some((format!("{base}.{key}"), linker));
+            }
+        }
+    }
+    None
 }
 
 impl ToolProject {
@@ -300,8 +347,7 @@ impl ToolProject {
     /// the server account just to populate Control Panel.
     pub fn inspect(job: &Job, key: &str, name: &str, local: bool) -> Result<Self> {
         let manifest = crate::request::Request::parse(job)?.manifest;
-        let (folder, manifest, native, own) = manifest_settings(job, &manifest)?;
-        let mut config_linker = None;
+        let (folder, mut project) = manifest_settings(job, &manifest)?;
         for dir in job.cwd.ancestors() {
             for filename in [".cargo/config", ".cargo/config.toml"] {
                 let path = dir.join(filename);
@@ -309,33 +355,27 @@ impl ToolProject {
                     continue;
                 }
                 let config = text(&job.workspace, &path, 1024 * 1024).unwrap_or_default();
-                if config.contains("linker") || config.contains("fuse-ld=") {
-                    config_linker = Some(if config.contains("mold") {
-                        Linker::Mold
-                    } else if config.contains("wild") {
-                        Linker::Wild
-                    } else {
-                        Linker::Project
-                    });
+                if let Some((key, linker)) = configured_linker(&config) {
+                    project.config_linker = Some(linker);
+                    project.config_path = path.strip_prefix(&folder).ok().map(Path::to_owned);
+                    project.config_key = Some(key);
                 }
                 break;
             }
-            if config_linker.is_some() {
+            if project.config_linker.is_some() {
                 break;
             }
         }
         let packages = text(&job.workspace, &folder.join("Cargo.lock"), 16 * 1024 * 1024)
             .and_then(|s| toml::from_str::<Lock>(&s).ok())
             .map(|lock| packages(&lock))
-            .unwrap_or_else(|| own.into_iter().collect());
+            .unwrap_or_else(|| std::mem::take(&mut project.packages));
         Ok(Self {
             key: key.to_string(),
             name: name.to_string(),
             root: local.then(|| job.workspace.join(folder)),
-            manifest,
-            native,
-            config_linker,
             packages,
+            ..project
         })
     }
 }
@@ -349,6 +389,11 @@ mod tests {
     fn catalog_reads_the_workspace_and_distinguishes_dependency_sources() -> Result<()> {
         let root = tempfile::tempdir()?;
         fs::create_dir(root.path().join("member"))?;
+        fs::create_dir(root.path().join(".cargo"))?;
+        fs::write(
+            root.path().join(".cargo/config.toml"),
+            "[build]\nrustflags=['-C','link-arg=-fuse-ld=mold']",
+        )?;
         fs::write(
             root.path().join("member/Cargo.toml"),
             "[package]\nname='member'\nversion='1.0.0'",
@@ -370,6 +415,13 @@ mod tests {
         };
         let p = ToolProject::inspect(&job, "key", "demo", false)?;
         assert!(p.root.is_none());
+        assert_eq!(p.config_linker, Some(Linker::Mold));
+        assert_eq!(p.config_key.as_deref(), Some("build.rustflags"));
+        assert_eq!(
+            p.config_path.as_deref(),
+            Some(Path::new(".cargo/config.toml"))
+        );
+        assert_eq!(p.metadata_scope, "workspace");
         assert_eq!(p.manifest.backend, Some(Backend::Cranelift));
         assert_eq!(p.manifest.packages["math"], Backend::Llvm);
         assert_eq!(p.native.packages["member"], Backend::Llvm);
