@@ -15,6 +15,7 @@ use std::{
 use zeroize::Zeroizing;
 
 const PAGE: usize = 50;
+const CHECK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 pub struct Login {
@@ -71,6 +72,8 @@ pub struct Window {
     /// A refreshed copy of a cached list opens the newest message unless
     /// somebody has already picked another one.
     picked: bool,
+    check_scheduled: bool,
+    check_pending: bool,
 }
 
 impl Window {
@@ -104,6 +107,8 @@ impl Window {
             ticket: 0,
             limit: PAGE,
             picked: false,
+            check_scheduled: false,
+            check_pending: false,
         };
         window.ask(Request::Open);
         window
@@ -153,6 +158,7 @@ impl Window {
         self.inbox = Inbox::default();
         self.selected = None;
         self.picked = false;
+        self.check_pending = false;
         self.preview = None;
         self.preview_error = None;
         self.note = None;
@@ -161,6 +167,10 @@ impl Window {
         self.fetching = false;
         self.fetch_error = None;
         if self.address().is_some() {
+            if !self.check_scheduled {
+                self.check_scheduled = true;
+                cx.after(CHECK, Msg::Check);
+            }
             self.refresh(true);
             cx.focus(view::MAIN, view::LIST);
         }
@@ -173,8 +183,11 @@ impl Window {
         let Some(address) = self.address().map(str::to_string) else {
             return;
         };
-        self.warning = None;
-        self.note = None;
+        if !self.check_pending || self.fetch_error.is_some() {
+            self.warning = None;
+            self.note = None;
+        }
+        self.check_pending = false;
         self.fetching = true;
         self.fetch_error = None;
         self.serial += 1;
@@ -209,7 +222,7 @@ impl Window {
             if changed || old_index != index {
                 cx.reveal(view::MAIN, view::LIST, at);
             }
-            if changed {
+            if changed && self.dialog.is_none() {
                 cx.focus(view::MAIN, view::LIST);
             }
         }
@@ -282,7 +295,6 @@ impl Window {
             if replacing {
                 login.address = self.address().unwrap_or_default().to_string();
             }
-            login.google = self.google;
             self.dialog = Some(Dialog::Login(login));
         }
     }
@@ -458,7 +470,12 @@ impl Window {
             News::Inbox(ticket, result) if ticket == self.ticket => {
                 self.fetching = false;
                 match result {
-                    Ok(inbox) => self.show(inbox, cx),
+                    Ok(inbox) => {
+                        self.show(inbox, cx);
+                        // An incoming message must not replace the one open
+                        // in the reading pane, even on the first row.
+                        self.picked = true;
+                    }
                     Err(e) => {
                         self.warning = Some(e.to_string());
                         self.fetch_error = Some(e);
@@ -556,6 +573,16 @@ impl App for Window {
                 self.show(inbox, cx);
             }
             Msg::Cached(..) => {}
+            Msg::Check => {
+                self.check_scheduled = self.address().is_some();
+                if self.check_scheduled {
+                    cx.after(CHECK, Msg::Check);
+                    self.check_pending = true;
+                }
+            }
+            Msg::Changed(account) => {
+                self.check_pending |= self.address() == Some(&account);
+            }
             Msg::Browser(cancel) => {
                 if let Some(Dialog::Login(login)) = self.dialog.as_mut() {
                     login.cancel = Some(cancel);
@@ -564,6 +591,9 @@ impl App for Window {
                 }
             }
             Msg::Pause(revision) => self.pause(revision, cx),
+        }
+        if self.check_pending {
+            self.refresh(false);
         }
     }
 

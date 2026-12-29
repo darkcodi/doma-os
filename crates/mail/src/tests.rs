@@ -663,3 +663,38 @@ fn gmail_acceptance_is_final_even_if_the_read_flag_could_not_be_saved() {
         );
     });
 }
+
+#[test]
+fn idle_listens_for_inbox_changes_and_stops_on_an_account_switch() {
+    let host = listener();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut peer = Peer::accept(&host);
+            peer.login(USER);
+            peer.inbox(2);
+            peer.command("IDLE");
+            peer.say("+ idling\r\n* OK Still here\r\n* 3 EXISTS\r\n* 1 FETCH (FLAGS (\\Seen))\r\n* 1 EXPUNGE\r\n");
+            let mut line = String::new();
+            assert_eq!(peer.0.read_line(&mut line).unwrap(), 0);
+        });
+        with_mail(
+            |_| {},
+            |mail| {
+                let watch = crate::gmail::Watch::fake(
+                    mail.session(USER).unwrap(),
+                    host.local_addr().unwrap(),
+                    move || send.send(()).unwrap(),
+                )
+                .unwrap();
+                // One delivery raced the initial SELECT, then three IDLE notifications.
+                for _ in 0..4 {
+                    receive.recv_timeout(WAIT).unwrap();
+                }
+                drop(watch);
+                assert!(receive.recv_timeout(WAIT).is_err());
+            },
+            None,
+        );
+    });
+}

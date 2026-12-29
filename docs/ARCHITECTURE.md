@@ -241,7 +241,9 @@ The session manager, and nobody else. It is there all the time anyway, knows mos
 
 ## Mail
 
-[Mail](DESIGN.md#mail) asks Gmail for one inbox at a time. A worker owns its IMAP connections and answers the window with the account, mailbox version and message number. A late answer for another message can't take the place of the one you're reading. Changing accounts and **Refresh** check for new mail. There is no timer that keeps asking.
+[Mail](DESIGN.md#mail) asks Gmail for one inbox at a time. A worker owns its IMAP connections and answers the window with the account, mailbox version and message number. A late answer for another message can't take the place of the one you're reading.
+
+Mail checks the selected inbox on opening, on switching accounts, on **Refresh** and every five minutes while open. A separate IMAP connection waits in IDLE for the selected inbox, so opening Drafts on the worker connection doesn't interrupt delivery notices. Account changes close the old listener. A lost connection reconnects with a delay and checks for missed changes. A burst of notices during a fetch causes one follow-up check.
 
 The first request reads only headers and flags. Selecting a message reads it with `BODY.PEEK`, which leaves the read flag alone. Replies carry the original message ID in `In-Reply-To`. The worker submits a reply once over SMTP. If Gmail accepts it but marking the message or removing the draft fails, Mail reports that separately.
 
