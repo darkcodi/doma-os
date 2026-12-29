@@ -1053,3 +1053,48 @@ fn the_message_header_shows_who_received_it_and_only_open_requests_an_attachment
     assert!(desk.app.has("mail.warning"));
     assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
 }
+
+#[test]
+fn only_render_requests_a_picture_and_an_isolation_failure_keeps_the_text() {
+    let mut desk = Desk::open(&[HOME], false);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    let mut letter = example(&id);
+    let message = std::sync::Arc::make_mut(&mut letter.message);
+    message.addresses.to = HOME.into();
+    message.html = Some("<h1>News</h1>".into());
+    desk.done(News::Preview(id.clone(), Ok(letter)));
+    assert!(desk.app.has("mail.body"));
+    desk.picture("render");
+    desk.idle();
+    desk.app.click("mail.render");
+    let Request::Render(ref parent, html, width) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(*parent, id);
+    assert_eq!(html.as_ref(), "<h1>News</h1>");
+    assert!(width > 200);
+    desk.done(News::Rendered(id.clone(), Err(Error::Render)));
+    assert!(desk.app.has("mail.warning"));
+    assert!(desk.app.has("mail.body"));
+    desk.app.click("mail.render");
+    assert!(matches!(desk.next(), Request::Render(..)));
+    let picture = doma_toolkit::Picture {
+        width,
+        height: 5000,
+        pixels: vec![[255; 4]; width as usize * 5000].into(),
+    };
+    desk.done(News::Rendered(id, Ok(picture)));
+    assert!(desk.app.has("mail.pixels"));
+    assert_eq!(desk.app.node("mail.render").name, "Plain text");
+    desk.app.scroll("mail.formatted", 500.0);
+    desk.app.click("mail.render");
+    assert!(desk.app.has("mail.body"));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    desk.idle();
+}

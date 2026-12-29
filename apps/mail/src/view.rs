@@ -416,11 +416,28 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
         format!("{} ({who})", header.from)
     };
     let inset = size.unit * 2.0;
+    let from = label("mail.from", &from).tooltip(from).cut_end();
+    let from = if let Some(preview) = app.preview.as_ref().filter(|p| p.message.html.is_some()) {
+        let caption = if preview.rendering {
+            "Rendering..."
+        } else if preview.rendered.is_some() {
+            "Plain text"
+        } else {
+            "Render"
+        };
+        row([
+            from.grow(),
+            button("mail.render", caption)
+                .disabled(preview.rendering)
+                .rigid(),
+        ])
+        .align(Align::Center)
+        .gap(size.unit)
+    } else {
+        from
+    };
     let mut details = vec![
-        [
-            text("From:"),
-            label("mail.from", &from).tooltip(from).cut_end(),
-        ],
+        [text("From:"), from],
         [
             text("Received:"),
             label("mail.date", when(header, cx, true)).cut_end(),
@@ -457,7 +474,15 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
                 .align(Align::Center),
             );
         }
-        if preview.message.body.is_empty() {
+        if let Some(picture) = &preview.rendered {
+            scroll(
+                "mail.formatted",
+                image(picture.clone(), Fit::Whole)
+                    .id("mail.pixels")
+                    .name("Formatted message"),
+            )
+            .bar_when_needed()
+        } else if preview.message.body.is_empty() {
             empty("mail.no-text", "This message has no text", "")
         } else {
             paper("mail.body", &preview.body, Letters::default(), true, cx)

@@ -215,7 +215,7 @@ impl Mail {
             Err(Error::Offline) => return self.original(id)?.ok_or(Error::Offline),
             Err(e) => return Err(e),
         };
-        if msg.body.len() <= 512 * 1024 {
+        if msg.body.len() + msg.html.as_ref().map_or(0, |html| html.len()) <= 512 * 1024 {
             if self.recent.len() == 16 {
                 self.recent.pop_front();
             }

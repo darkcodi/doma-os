@@ -48,6 +48,7 @@ pub enum Request {
     },
     Preview(Id),
     Attachment(Id, usize),
+    Render(Id, Arc<str>, u32),
     Change(Id, Action),
     Draft(Arc<Message>),
     Choose(Arc<Message>, bool),
@@ -96,6 +97,7 @@ pub enum News {
     Inbox(u64, Result<Inbox>),
     Preview(Id, Result<Letter>),
     Attachment(Id, Result<doma_mail_core::Attachment>),
+    Rendered(Id, Result<doma_toolkit::Picture>),
     Change(Id, Action, Result<()>),
     Draft(Result<Editing>),
     Written(u64, Write, Result<Receipt>),
@@ -233,6 +235,12 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
         Request::Preview(id) => {
             let result = mail.read(&id).map(Letter::new);
             News::Preview(id, result)
+        }
+        Request::Render(id, html, width) => {
+            let picture =
+                crate::render::render_at(std::path::Path::new("/proc/self/exe"), &html, width)
+                    .map_err(|_| Error::Render);
+            News::Rendered(id, picture)
         }
         Request::Attachment(id, index) => {
             let result = mail.attachment(&id, index).and_then(|file| {
