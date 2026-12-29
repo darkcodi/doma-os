@@ -782,6 +782,13 @@ fn current() -> Schema {
                         of: Box::new(list(text(Format::MailAddress))),
                     },
                 ),
+                may_have(
+                    "pictures",
+                    Kind::Map {
+                        keys: Format::MailAddress,
+                        of: Box::new(list(text(Format::MailAddress))),
+                    },
+                ),
             ]),
         )
         .sensitive(),
