@@ -328,7 +328,9 @@ fn story() {
     forget("probe");
     PROBE.open();
     // The other rows stay as they are. This one says No by itself.
+    first_start_is_ready();
     click("ask", id("ask.home.ask"));
+    shows("ask", id("ask.home.ask").is("checked", true));
     answer("ask.start");
     PROBE.is_open();
 
