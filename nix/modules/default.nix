@@ -25,6 +25,7 @@
     ./boot-menu.nix
     ./clipboard.nix
     ./clock.nix
+    ./dbus.nix
     ./firefox.nix
     ./first.nix
     ./hardware.nix

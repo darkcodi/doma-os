@@ -317,6 +317,10 @@ in
             };
           }).packages.${system}.finished;
       };
+      dbus = import ./checks/dbus.nix {
+        pkgs = pkgsFor.${system};
+        inherit fromFolderWith;
+      };
       app-set = import ./checks/app-set.nix {
         pkgs = pkgsFor.${system};
         nixpkgs = inputs.nixpkgs.outPath;
