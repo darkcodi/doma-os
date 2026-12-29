@@ -174,7 +174,6 @@ fn who_is_here() -> io::Result<()> {
     write("/etc/passwd", &format!("root:x:0:0::/:/bin/sh\nuser:x:{USER}:{USER}::{HOME}:/bin/sh\n"))?;
     write("/etc/group", &format!("root:x:0:\nuser:x:{USER}:\n"))?;
     write("/etc/hosts", "127.0.0.1 localhost vm\n::1 localhost vm\n")?;
-    write("/etc/nsswitch.conf", "passwd: files\ngroup: files\nhosts: files dns\n")?;
     write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;
     rustix::system::sethostname(b"vm")?;
     for at in [HOME, RUNTIME] {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use domafilter(|_| with_internet)room_net::inside::{ADDRESS4, GATEWAY4, PREFIX4};
+use doma_room_net::inside::{ADDRESS4, ADDRESS6, GATEWAY4, GATEWAY6, PREFIX4, PREFIX6};
 use doma_vm::{Guest, Inside, Machine, Network, Parcel, closure_of};
 
 use crate::cable::{self, Cable};
@@ -84,12 +84,14 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     roots.extend(wish.command.iter().filter_map(|word| in_store(Path::new(word))));
     let usr = |folder: &Path| Some(folder.join("usr")).filter(|usr| usr.is_dir());
     let own = wish.app.as_deref().filter(|_| wish.is_package).and_then(usr);
+    let usual = usr(&wish.tree);
+    let store = closure_of(&roots)?;
     let cable = wish.cable.take();
     let machine = Machine {
         guest: &guest,
-        store: &closure_of(&roots)?,
+        store: &store,
         app: wish.app.as_deref(),
-        usr: usr(&wish.tree).as_deref().zip(own.as_deref()),
+        usr: usual.as_deref().zip(own.as_deref()),
         parcel: &parcel,
         wayland: &door.socket,
         memory,
@@ -183,9 +185,11 @@ fn pack(guest: &Guest, wish: &Wish, memory: u64) -> io::Result<Vec<u8>> {
         links: guest.links.clone(),
         files: memory / 2,
         network: wish.cable.as_ref().map(|_| Network {
-            address: ADDRESS4,
-            prefix: PREFIX4,
-            gateway: GATEWAY4,
+            addresses: vec![
+                (ADDRESS4.into(), PREFIX4, GATEWAY4.into()),
+                (ADDRESS6.into(), PREFIX6, GATEWAY6.into()),
+            ],
+            mtu: cable::MTU,
         }),
         loud: wish.loud,
     };

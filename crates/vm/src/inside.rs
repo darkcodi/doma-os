@@ -1,6 +1,7 @@
 //! What `doma-vm` tells the first program in the machine.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
@@ -45,8 +46,8 @@ pub struct Inside {
 /// The one cable of the machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Network {
-    pub address: std::net::Ipv4Addr,
-    pub prefix: u8,
-    /// Also answers for names.
-    pub gateway: std::net::Ipv4Addr,
+    /// The machine's own, how many digits of it are the network, and the gateway.
+    pub addresses: Vec<(IpAddr, u8, IpAddr)>,
+    /// The largest packet.
+    pub mtu: u16,
 }

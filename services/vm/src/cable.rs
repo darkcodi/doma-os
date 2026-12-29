@@ -19,6 +19,8 @@ use rustix::net::{
 };
 
 const NAME: &[u8] = b"vm0";
+/// The largest packet, as on every other Ethernet.
+pub const MTU: u16 = 1500;
 
 #[derive(Debug)]
 pub struct Cable {

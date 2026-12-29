@@ -35,11 +35,6 @@ fn run() -> Result<(), String> {
     let step = |what: &str| {
         let up = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
         say(&format!("{what} after {} ms", up.tv_sec * 1000 + up.tv_nsec / 1_000_000));
-    };|what: &str| {
-        if inside.loud {
-            let up = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
-            say(&format!("{what} after {} ms", up.tv_sec * 1000 + up.tv_nsec / 1_000_000));
-        }
     };
     for module in &inside.modules {
         system::load(Path::new(module)).map_err(|e| format!("{module}: {e}"))?;

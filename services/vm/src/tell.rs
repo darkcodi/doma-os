@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use zbus::zvariant::{DynamicType, Value};
+use zbus::zvariant::DynamicType;
 
 const NAME: &str = "org.freedesktop.Notifications";
 
@@ -17,7 +17,7 @@ impl Balloon {
     pub async fn say(&mut self, title: &str, text: &str) {
         tracing::info!("{title}: {text}");
         let nothing: [&str; 0] = [];
-        let hints: HashMap<&str, Value> = HashMap::new();
+        let hints: HashMap<&str, zbus::Variant> = HashMap::new();
         // Its text can have markup, and names of files must have none.
         let text = text.replace('&', "&amp;").replace('<', "&lt;");
         let arguments = ("Doma", self.id, "software", title, text, &nothing[..], hints, 0i32);
