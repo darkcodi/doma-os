@@ -186,7 +186,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
 - **A newer key of Flathub.** The one in Doma ends on 14 June 2027. A Doma from before then can't get anything from Flathub afterwards, so a release has to bring the next one in time.
-- **Reading the controls of third-party apps,** and screen readers for Doma's own.
+- **Reading the controls of third-party apps.**
 - **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
 - **Page Setup, and Doma's print window for Firefox** and other third-party apps. They have their own.
 - **Starting without a password,** and *Do not disturb*.

@@ -57,7 +57,7 @@ flowchart LR
 | 1 | Design, as a picture that clicks | M0: approved by the owner | |
 | 2 | Profile library and service, `doma profile` | M1: read, check and edit one file | M2: inherited folders, several files, snapshots |
 | 3 | Compositor | M1: headless, with windows and menus | M3: nested in a window. M4: on a display, in a VM. M7: real graphics cards, several displays, sleep |
-| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop. M10: screen readers |
+| 4 | Toolkit | M1: window, text, list and menu, with state that can be saved | M4: text fields. M5: forms and a diff view. M7: drag and drop |
 | 5 | `doma screen` | M1 | M3: one sandbox per task. M10: one live window, and the controls of third-party apps |
 | 6 | Explorer | M1: one window with **Keep after restart** | M2: inherited state. M4: moves real files, and lists what was cleared away. M6: **Include in repository**. M7: **Encrypted**, everyday file work |
 | 7 | `doma dev`, `doma test` and `doma replay` | M2: on a virtual screen | M3: a check of the combined tree. M4: in a VM. M6: from a link |
@@ -228,7 +228,7 @@ You find Doma on GitHub and click on the demo. A desktop opens in the browser ta
 New features:
 
 1. Showing an agent [one live window](SECURITY.md#showing-an-agent-one-live-window), read-only. That takes a broker between the desktop and the agent's sandbox. The time limit and the separate consent for the names and values of controls belong there too.
-2. Reading the controls of third-party apps, so that an agent can press a button in Firefox by its name. The other way round, screen readers can read Doma's own controls.
+2. Reading the controls of third-party apps, so that an agent can press a button in Firefox by its name.
 3. [When nobody is there](ARCHITECTURE.md#when-nobody-is-there), a picture comes, the session locks, displays switch off and the computer sleeps, but not while a video plays. [Display Properties and Power Options](DESIGN.md#when-nobody-is-there) change the times or turn them off. It works on virtual screens, and a real laptop still has to show that it does there.
 
 4. Control Panel changes the hours of the night light. Done.
