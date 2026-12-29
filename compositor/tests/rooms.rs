@@ -24,11 +24,15 @@ use doma_compositor::{
 };
 use doma_desktop::{Client, ClientEvent, Refusal, ToCompositor, ToProgram, code};
 use wayland_client::delegate_noop;
-use wayland_protocols::wp::security_context::v1::client::{
-    wp_security_context_manager_v1::WpSecurityContextManagerV1,
-    wp_security_context_v1::WpSecurityContextV1,
+use wayland_protocols::{
+    wp::security_context::v1::client::{
+        wp_security_context_manager_v1::WpSecurityContextManagerV1,
+        wp_security_context_v1::WpSecurityContextV1,
+    },
+    xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1,
 };
 
+delegate_noop!(Notes: XdgActivationV1);
 delegate_noop!(Notes: WpSecurityContextManagerV1);
 delegate_noop!(Notes: WpSecurityContextV1);
 
@@ -605,6 +609,18 @@ fn an_app_in_a_room_cant_open_a_window_below_somebodys_fingers() {
     let id = session.window("Sign in");
     let waits = session.call(move |state| state.windows.info(id).unwrap().attention);
     assert!(waits, "the taskbar shows it");
+
+    // Unless they have called it themselves, with Return in Explorer.
+    session.tap(keys::A);
+    let token = session.call(|state| state.activation_token(Some("game")));
+    let activation: XdgActivationV1 = game.bind();
+    game.prepare_window("Called", (200, 200), RED);
+    activation.activate(token, game.surface("Called"));
+    game.show_window("Called");
+    session.tap(keys::A);
+    game.until("the key", |app| app.saw(&Seen::Key(keys::A, true)));
+    game.close("Called");
+    game.take();
 
     // After a click, somebody may well want it.
     session.inputs([press(LEFT), release(LEFT)]);

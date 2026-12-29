@@ -210,6 +210,10 @@ fn keys_and_clicks_that_were_meant_for_something_else_do_nothing() {
         app.press("Return");
         assert!(is_off(&app));
     }
+    // Or thinks for a moment before the end of the sentence.
+    app.pass(Duration::from_secs(1));
+    app.press("Return");
+    assert!(is_off(&app));
     // Or goes on clicking, as in a game: the app has put something to click where the button is now.
     for id in ["ask.this", "ask.this", "ask.text", "ask.folder", "ask.this"] {
         for _ in 0..3 {
@@ -225,7 +229,7 @@ fn keys_and_clicks_that_were_meant_for_something_else_do_nothing() {
         assert!(is_off(&app));
     }
     assert!(said.try_recv().is_err(), "nothing was answered");
-    app.pass(LOOK_FIRST * 2);
+    app.pass(AFTER_KEYS * 2);
     assert!(!is_off(&app));
     app.press("Return");
     assert_eq!(next(&said), yes());
@@ -244,7 +248,7 @@ fn it_waits_again_after_the_lock_screen() {
     assert!(app.node("ask.this").disabled);
     app.press("Return");
     assert!(said.try_recv().is_err());
-    app.pass(LOOK_FIRST * 2);
+    app.pass(AFTER_KEYS * 2);
     app.press("Return");
     assert!(next(&said).allow);
 }
@@ -282,7 +286,7 @@ fn one_question_after_the_other_each_in_its_own_window() {
         "the second half of a double-click hits nothing"
     );
     app.click("ask.this");
-    app.pass(LOOK_FIRST * 2);
+    app.pass(AFTER_KEYS * 2);
     app.click("ask.deny");
     assert!(!next(&said).allow);
 }

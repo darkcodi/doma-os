@@ -591,10 +591,6 @@ impl Service {
             Source::Flathub => "from Flathub",
             Source::Download => "downloaded",
         };
-        let bare = |name: &str| -> String {
-            let letters = name.chars().filter(|c| c.is_alphanumeric());
-            letters.flat_map(char::to_lowercase).collect()
-        };
         let own = bare(&name);
         let known = store
             .apps()
@@ -695,6 +691,60 @@ fn shown_name(app: &App) -> String {
         Source::Download => format!("{name} (downloaded)"),
         _ => name,
     }
+}
+
+/// A name as somebody sees it who reads quickly: only its letters, and those that look alike are the same.
+fn bare(name: &str) -> String {
+    /// Greek, Cyrillic and others, and the Latin letter that each looks like. After making them small.
+    const TWINS: [(char, char); 33] = [
+        ('а', 'a'),
+        ('α', 'a'),
+        ('ɑ', 'a'),
+        ('в', 'b'),
+        ('ь', 'b'),
+        ('с', 'c'),
+        ('ϲ', 'c'),
+        ('ԁ', 'd'),
+        ('е', 'e'),
+        ('ё', 'e'),
+        ('ε', 'e'),
+        ('ɡ', 'g'),
+        ('һ', 'h'),
+        ('н', 'h'),
+        ('і', 'l'),
+        ('ι', 'l'),
+        ('ı', 'l'),
+        ('ј', 'j'),
+        ('к', 'k'),
+        ('κ', 'k'),
+        ('м', 'm'),
+        ('ո', 'n'),
+        ('о', 'o'),
+        ('ο', 'o'),
+        ('р', 'p'),
+        ('ρ', 'p'),
+        ('ѕ', 's'),
+        ('т', 't'),
+        ('τ', 't'),
+        ('у', 'y'),
+        ('х', 'x'),
+        ('χ', 'x'),
+        ('ν', 'v'),
+    ];
+    let letters = name.chars().filter(|c| c.is_alphanumeric() || *c == '|');
+    let letters = letters.flat_map(char::to_lowercase).map(|c| match c {
+        'i' | '1' | '|' => 'l',
+        '0' => 'o',
+        '5' => 's',
+        c => TWINS
+            .iter()
+            .find(|(odd, _)| *odd == c)
+            .map_or(c, |(_, plain)| *plain),
+    });
+    letters
+        .collect::<String>()
+        .replace("rn", "m")
+        .replace("vv", "w")
 }
 
 fn checked(app: &str) -> Result<(), Error> {

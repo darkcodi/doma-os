@@ -1,7 +1,7 @@
 //! One window for the oldest question, and none while nobody asks.
 
 use crate::bus::{self, News};
-use crate::guard::{Guard, LOOK_FIRST, Wait};
+use crate::guard::{AFTER_KEYS, Guard, LOOK_FIRST, Wait};
 use crate::queue::{Queue, Said, Ticket};
 use crate::sheet::Tick;
 use crate::view::{self, CLOSE, Icon};
@@ -243,7 +243,7 @@ impl App for Ask {
             }
             Msg::Looked(wait) => {
                 if let Some(again) = self.guard.over(wait) {
-                    cx.after(LOOK_FIRST, Msg::Looked(again));
+                    cx.after(AFTER_KEYS, Msg::Looked(again));
                 }
             }
             Msg::TooLong(ticket) => {
