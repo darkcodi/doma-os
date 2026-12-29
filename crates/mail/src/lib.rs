@@ -1,5 +1,5 @@
 //! A separate Gmail inbox for each address. All network work belongs on the
-//! Mail worker, away from the window's event loop. Messages are always text.
+//! Mail worker, away from the window's event loop. Messages open as text.
 //! Fetching one, or beginning a reply, never sets its read flag.
 
 mod attachment;
@@ -8,6 +8,7 @@ mod draft;
 mod gmail;
 mod google;
 mod html;
+pub use html::destination;
 mod mail;
 pub use mail::Mail;
 mod message;
@@ -49,6 +50,10 @@ pub struct Inbox {
 pub struct Message {
     pub header: Header,
     pub body: String,
+    /// The optional alternative goes only to the isolated renderer. Never
+    /// put active markup in saved drafts or in the window's text controls.
+    #[serde(skip)]
+    pub html: Option<std::sync::Arc<str>>,
     /// One address. No reply if empty.
     pub reply_to: String,
     /// The original's visible To and Cc, for Reply all.
@@ -115,6 +120,8 @@ pub enum Error {
     TooLarge,
     #[error("Mail can't open this attachment. You can still open it in Gmail.")]
     UnsupportedAttachment,
+    #[error("Mail couldn't render this message safely. Showing plain text.")]
+    Render,
     #[error("Check To and Cc. Use each email address once, separated by commas.")]
     Recipient,
     #[error("Write a reply before you send it.")]

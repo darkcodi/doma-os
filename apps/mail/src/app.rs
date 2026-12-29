@@ -48,6 +48,8 @@ pub struct Preview {
     pub body: Rc<Paper>,
     pub attachment: usize,
     pub opening: bool,
+    pub rendering: bool,
+    pub rendered: Option<Arc<Picture>>,
 }
 
 pub struct Window {
@@ -70,6 +72,7 @@ pub struct Window {
     pub warning: Option<String>,
     pub dialog: Option<Dialog>,
     pub width: f32,
+    window_width: f32,
     /// Distinguish repeated requests for the same account or draft.
     pub serial: u64,
     ticket: u64,
@@ -110,6 +113,7 @@ impl Window {
                 .as_f64()
                 .map(|n| n as f32)
                 .unwrap_or(Look::built_in().size.mail.inbox),
+            window_width: Look::built_in().size.mail.window[0],
             serial: 0,
             ticket: 0,
             limit: PAGE,
@@ -384,6 +388,25 @@ impl Window {
         }
     }
 
+    fn render(&mut self) {
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        if preview.rendered.take().is_some() || preview.rendering {
+            return;
+        }
+        let Some(html) = preview.message.html.clone() else {
+            return;
+        };
+        let size = &Look::built_in().size;
+        let pane = (self.window_width - self.width - size.pane.divider).max(size.mail.reading);
+        let width = (pane - size.scroll.width - size.unit * 5.0).clamp(128., 4096.) as u32;
+        preview.rendering = true;
+        let id = preview.message.header.id.clone();
+        self.warning = None;
+        self.ask(Request::Render(id, html, width));
+    }
+
     fn command(&mut self, id: &str, cx: &mut Cx<Msg>) {
         match id {
             "mail.close" => cx.quit(),
@@ -403,6 +426,7 @@ impl Window {
                 self.ask(Request::Open);
             }
             "mail.retry-read" => self.select(self.selected),
+            "mail.render" => self.render(),
             "mail.open-attachment" => {
                 if let Some(preview) = self.preview.as_mut()
                     && !preview.opening
@@ -532,9 +556,24 @@ impl Window {
                             body,
                             attachment: 0,
                             opening: false,
+                            rendering: false,
+                            rendered: None,
                         });
                     }
                     Err(e) => self.preview_error = Some(e),
+                }
+            }
+            News::Rendered(id, result) => {
+                if let Some(preview) = self
+                    .preview
+                    .as_mut()
+                    .filter(|p| p.message.header.id == id && p.rendering)
+                {
+                    preview.rendering = false;
+                    match result {
+                        Ok(picture) => preview.rendered = Some(Arc::new(picture)),
+                        Err(error) => self.warning = Some(error.to_string()),
+                    }
                 }
             }
             News::Attachment(id, result) => {
@@ -597,6 +636,7 @@ impl App for Window {
         }
         match (event.id.as_str(), event.what) {
             (_, What::Close) => cx.quit(),
+            (_, What::Resized { width, .. }) => self.window_width = width,
             (view::LIST, What::Select(rows)) => {
                 let at = rows.single();
                 if at != self.selected {
