@@ -132,9 +132,18 @@ fn only_the_call_that_asks_waits() {
         w.gate.says(May::No);
         assert_eq!(errno(File::open(&file)), libc::EACCES);
         assert_eq!(w.gate.asked(), ["read ~/Documents/a.txt"]);
+        assert_eq!(w.gate.refused(), NONE);
         w.gate.allow("~/Documents/a.txt", May::No);
         assert_eq!(errno(File::open(&file)), libc::EACCES);
         assert_eq!(w.gate.asked(), NONE);
+        // The owner hears of an old no only if the app wanted the file itself.
+        assert_eq!(w.gate.refused(), ["read ~/Documents/a.txt"]);
+        w.gate.allow("~/Documents", May::Read);
+        let folder = w.home.join("Documents");
+        assert_eq!(names(&folder), ["a.txt", "b.txt", "deep"]);
+        assert_eq!(fs::metadata(&file).unwrap().len(), 0);
+        assert!(names(&w.home).contains(&"own".into()));
+        assert_eq!(w.gate.refused(), NONE);
         // A yes counts from the next time on, too.
         w.gate.allow("~/Documents/a.txt", May::Read);
         assert_eq!(text(&file), "about a");

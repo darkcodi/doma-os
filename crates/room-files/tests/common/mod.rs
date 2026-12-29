@@ -163,6 +163,7 @@ struct State {
     app: App,
     everywhere: Everywhere,
     asked: Vec<Request>,
+    refused: Vec<Request>,
 }
 
 /// Decides with the real rules, and answers questions as a test says.
@@ -179,6 +180,7 @@ impl Owner {
                 app: App::default(),
                 everywhere: Everywhere::default(),
                 asked: Vec::new(),
+                refused: Vec::new(),
             }),
             news: Condvar::new(),
             says: watch::Sender::new(Some(May::No)),
@@ -223,6 +225,12 @@ impl Owner {
         asked.iter().map(shown).collect()
     }
 
+    /// What an old no has stopped since the last time. The owner hears about these.
+    pub fn refused(&self) -> Vec<String> {
+        let refused = std::mem::take(&mut self.state.lock().unwrap().refused);
+        refused.iter().map(shown).collect()
+    }
+
     /// Waits until so many questions are open.
     pub fn wait_for(&self, questions: usize) {
         let state = self.state.lock().unwrap();
@@ -249,6 +257,19 @@ fn shown(request: &Request) -> String {
 /// The gate needs itself in its futures.
 impl Gate for Owner {
     fn look(&self, request: &Request) -> Verdict {
+        let verdict = self.peek(request);
+        if verdict == Verdict::No {
+            self.state.lock().unwrap().refused.push(request.clone());
+        }
+        verdict
+    }
+
+    fn closed_inside(&self, folder: &str) -> Option<bool> {
+        let state = self.state.lock().unwrap();
+        Some(state.app.has_closed_inside(&state.everywhere, folder))
+    }
+
+    fn peek(&self, request: &Request) -> Verdict {
         let state = self.state.lock().unwrap();
         state.app.verdict(&state.everywhere, request)
     }
