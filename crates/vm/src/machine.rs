@@ -136,7 +136,8 @@ impl Machine<'_> {
         all.add([
             "--no-syslog",
             "--log-level",
-            "warn",
+            // These parts only complain that nobody shows a whole screen of the machine, which nobody wants.
+            "warn,gpu_display=off,devices::virtio::gpu=off,devices::virtio::virtio_pci_device=off",
             "run",
             "--pivot-root",
             "/empty",
@@ -146,8 +147,7 @@ impl Machine<'_> {
         all.add(["--mem", &format!("size={}", self.memory)]);
         all.add(["--serial", "type=stdout,hardware=virtio-console,num=1"]);
         // Nothing changes while the machine runs, so it may remember everything it has read.
-        let shared =
-            format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false");
+        let shared = format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false");
         all.add(["--shared-dir", &shared]);
         all.add(["--gpu", "backend=2d,context-types=cross-domain"]);
         all.add(["--wayland-sock", DOOR]);

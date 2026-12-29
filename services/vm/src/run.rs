@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufReader};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use doma_room_net::inside::{ADDRESS4, ADDRESS6, GATEWAY4, GATEWAY6, PREFIX4, PRE
 use doma_vm::{Guest, Inside, Machine, Network, Parcel, closure_of};
 
 use crate::cable::{self, Cable};
+use crate::console;
 use crate::desk::Door;
 use crate::own::Own;
 
@@ -142,42 +143,37 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     let _internet = frames.map(cable::connect).transpose()?;
 
     let mut started = None;
-    let mut code = None;
-    let console = running
-        .stdout
-        .take()
-        .into_iter()
-        .flat_map(|out| BufReader::new(out).split(b'\n'));
-    for line in console.map_while(Result::ok) {
-        let line = String::from_utf8_lossy(&line);
-        let line = line.trim_end();
+    let mut ended = None;
+    let everything = wish.loud || wish.kernel_talks;
+    let out = running.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    console::listen(BufReader::new(out), everything, |line| {
         let Some(said) = line.strip_prefix(doma_vm::SAYS) else {
-            if wish.loud || wish.kernel_talks {
+            if everything {
                 eprintln!("{line}");
             }
-            continue;
+            return;
         };
         tracing::info!("In the machine: {said}");
         if said.starts_with(doma_vm::STARTS) {
             started = Some(Instant::now());
         }
-        code = code.or_else(|| {
-            said.strip_prefix(doma_vm::ENDED)?
-                .trim()
-                .parse::<i32>()
-                .ok()
-        });
-    }
+        if let Some(code) = said.strip_prefix(doma_vm::ENDED) {
+            ended = started.map(|started| (code.trim() == "0", started.elapsed()));
+        }
+    })?;
     let status = running.wait()?;
-    match (started, code) {
-        (Some(started), Some(code)) if code != 0 && started.elapsed() < QUICKLY => {
+    match (started, ended) {
+        // Some apps end at once and leave a program behind that goes on.
+        (Some(started), Some((false, after)))
+            if after < QUICKLY && started.elapsed() < QUICKLY + doma_vm::PATIENCE * 2 =>
+        {
             Ok(Ended::Quickly)
         }
-        (Some(_), Some(_)) => Ok(Ended::Fine),
+        (_, Some(_)) => Ok(Ended::Fine),
         (Some(_), None) => Err(io::Error::other(format!(
             "crosvm ended with {status} while the app ran"
         ))),
-        (None, _) => Err(io::Error::other(format!(
+        (None, None) => Err(io::Error::other(format!(
             "crosvm ended with {status} before the app"
         ))),
     }

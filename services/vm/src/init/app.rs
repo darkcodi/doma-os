@@ -9,7 +9,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use doma_vm::{ENDED, Inside, USER};
+use doma_vm::{ENDED, Inside, PATIENCE, USER};
 use rustix::process::WaitOptions;
 
 use crate::say;
@@ -99,9 +99,6 @@ fn proxy(inside: &Inside, sockets: &[(&str, OwnedFd)]) -> io::Result<u32> {
         child => Ok(child as u32),
     }
 }
-
-/// How long something that the app has left behind may take to open a window. Some apps start another program and end at once.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Waits until nobody can see anything of the app any more. Everything that lost its parent comes here, because this is the first
 /// program.
