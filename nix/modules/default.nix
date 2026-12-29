@@ -23,6 +23,10 @@
     ./arrival.nix
     ./boot.nix
     ./boot-menu.nix
+    (import ./build-server.nix {
+      inherit own;
+      source = inputs.self.outPath;
+    })
     ./clipboard.nix
     ./clock.nix
     ./dbus.nix
@@ -38,6 +42,7 @@
     ./power.nix
     ./printing.nix
     ./radios.nix
+    ./rooms.nix
     ./secrets.nix
     ./services.nix
     ./session.nix

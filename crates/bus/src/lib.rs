@@ -5,6 +5,7 @@
 //! while the desktop is replaced in place.
 
 pub mod handler;
+pub mod scope;
 pub mod types;
 
 use types::Name;

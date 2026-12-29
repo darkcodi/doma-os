@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs>
+<linearGradient id="side" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#FFF4BB"/><stop offset="1" stop-color="#E9A527"/></linearGradient>
+<linearGradient id="top" x1="0.5" y1="0" x2="0.5" y2="1"><stop stop-color="#FFFCE0"/><stop offset="1" stop-color="#FFE17C"/></linearGradient>
+<linearGradient id="base" x1="0" y1="0" x2="0.4" y2="1"><stop stop-color="#FFFADE"/><stop offset="1" stop-color="#FFCD4B"/></linearGradient>
+</defs>
+<path fill="#573908" d="M2 6h28v20H2z"/>
+<path fill="#9C6E12" d="M2 6h28v1H3v18H2z"/>
+<path fill="url(#side)" d="M3 7h26v18H3z"/>
+<path fill="#FFF7CE" d="M3 7h1v17H3z"/>
+<path fill="url(#base)" stroke="#A46A09" stroke-width="1" d="M3 24.5l12-10h2l12 10z"/>
+<path fill="none" stroke="#FFF7CA" d="M4.5 24.5L15 16h2"/>
+<path fill="#D08A16" d="M3 8L14 19l2 1 2-1L29 8z"/>
+<path fill="url(#top)" stroke="#9F6800" d="M3 7.5L14.5 17.5Q16 19 17.5 17.5L29 7.5"/>
+<path fill="#FFF" d="M3 7h26v1H3z"/>
+</svg>

@@ -437,3 +437,49 @@ fn a_file_from_an_older_or_newer_doma_is_read() {
     assert_eq!(app.app, "krita");
     assert!(!app.decided && !app.everything);
 }
+
+#[test]
+fn an_old_no_can_say_what_it_stops() {
+    let mut app = with(
+        &[("*.example.org", false), ("*.*.*.*", false)],
+        &[
+            ("~/Documents", May::No),
+            ("~/Pictures", May::Read),
+            ("~", May::Read),
+        ],
+    );
+    app.levels = [(Kind::Camera, Level::No), (Kind::Home, Level::No)].into();
+    app.only_read = vec![line("~/Pictures", May::Read)];
+    app.programs = vec![started("firefox", From::YourApps, Some(Level::No))];
+    app.date_noes(NOW);
+    app.date_noes(NOW + 60);
+    let everywhere = Everywhere {
+        closed_folders: vec!["~/Secret".into()],
+        ..Everywhere::default()
+    };
+    for (request, what) in [
+        (read("~/Documents/a/b"), Some("read Documents")),
+        (write("~/Documents/a/b"), Some("change Documents")),
+        (write("~/Pictures/a"), Some("change Pictures")),
+        (net("www.example.org"), Some("reach example.org")),
+        (number("203.0.113.7"), Some("reach 203.0.113.7")),
+        (link("firefox"), Some("open FIREFOX")),
+        (Request::Camera, Some("use the camera")),
+        // Nobody has said anything about these, nobody is told about them, or they aren't refused.
+        (Request::Microphone, None),
+        (device(None, Some("192.168.1.1")), None),
+        (read("~/Secret/a"), None),
+        (read("~/Music/a"), None),
+        (net("blender.org"), None),
+    ] {
+        let refusal = app.refusal(&everywhere, &request);
+        assert_eq!(refusal.as_ref().map(|no| &*no.what), what, "{request:?}");
+        assert!(
+            refusal.is_none_or(|no| no.since == Some(NOW)),
+            "{request:?}"
+        );
+    }
+    app.files.clear();
+    app.date_noes(NOW);
+    assert!(!app.said_no.contains_key("read ~/Documents"));
+}
