@@ -84,7 +84,12 @@ fn kept_list(root: &Path, file: &Path) -> Option<Vec<PathBuf>> {
 }
 
 fn ask(root: &Path) -> Result<Child> {
-    Command::new(crate::tool("nix-store"))
+    let mut command = Command::new(crate::tool("nix-store"));
+    // Nix would look into its files itself if it could write there, and on a virtual screen it seems so.
+    if Path::new("/nix/var/nix/daemon-socket/socket").exists() {
+        command.env("NIX_REMOTE", "daemon");
+    }
+    command
         .arg("--query")
         .arg("--requisites")
         .arg(root)

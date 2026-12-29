@@ -1010,6 +1010,8 @@ mouse = [390, 365]
 users = [378, 238]
 keyboard = [372, 330]
 region = [372, 290]
+permissions = [584, 240]
+app = [480, 420]          # the properties of an app, with everything around them
 
 [size.paint]
 tool = 25                 # a tool of the box at the left, as wide as high. There are two beside each other

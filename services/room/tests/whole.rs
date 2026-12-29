@@ -13,8 +13,11 @@ fn program(name: &str) -> PathBuf {
     all.find(|path| path.exists()).unwrap()
 }
 
+/// Which app was opened, and with what.
+type Opened = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+
 #[derive(Default)]
-struct Session(Arc<Mutex<Vec<(String, Vec<String>)>>>);
+struct Session(Opened);
 
 #[zbus::interface(name = "os.doma.Session1")]
 impl Session {
@@ -103,6 +106,11 @@ async fn a_link_goes_through_the_session() {
         "[Desktop Entry]\nName=Browser\nMimeType=x-scheme-handler/https;text/plain;\n",
     )
     .unwrap();
+    // Whatever is installed on the computer that runs this.
+    let config = computer.home().join(".config");
+    std::fs::create_dir_all(&config).unwrap();
+    let chosen = "[Default Applications]\nx-scheme-handler/https=browser.desktop\ntext/plain=browser.desktop\n";
+    std::fs::write(config.join("mimeapps.list"), chosen).unwrap();
     let session = Session::default();
     let opened = session.0.clone();
     let _bus = zbus::connection::Builder::address(computer.bus.address.as_str())

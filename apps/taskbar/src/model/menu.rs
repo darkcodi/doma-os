@@ -889,7 +889,26 @@ fn exits(tailscale: &Tailscale) -> Vec<Entry> {
     entries
 }
 
-/// What can be done with an app in **Programs**: open it, and put it into another folder.
+/// The page of Control Panel about what an app may do. Doma's own can do everything, and have none.
+pub(super) fn app_page(app: &App) -> Option<String> {
+    let page = || format!("app/{}", in_address(&app.id));
+    Catalog::own(&app.id).is_none().then(page)
+}
+
+/// **Properties**, below a line of its own.
+fn properties(id: &str, app: &App) -> impl Iterator<Item = Entry> + use<> {
+    let entry = app_page(app).map(|page| {
+        let entry = Entry::new(
+            format!("{id}.properties"),
+            "Properties",
+            Act::Settings(page),
+        );
+        [Entry::separator(), entry]
+    });
+    entry.into_iter().flatten()
+}
+
+/// What can be done with an app in **Programs**: open it, put it into another folder, and see what it may do.
 fn about_app(
     id: &str,
     app: &App,
@@ -911,7 +930,7 @@ fn about_app(
         let decide = Act::Place(app.id.clone(), None);
         places.push(Entry::new(format!("{id}.unset"), "Let Doma decide", decide));
     }
-    vec![
+    let mut entries = vec![
         Entry::new(format!("{id}.open"), "Open", Act::Open(app.id.clone())),
         pin_choice(id, app, pinned),
         Entry::separator(),
@@ -919,7 +938,9 @@ fn about_app(
             icon: None,
             ..Entry::submenu(&format!("{id}.move"), "Move to", "", places)
         },
-    ]
+    ];
+    entries.extend(properties(id, app));
+    entries
 }
 
 /// What can be done with a folder of the owner's. Those that Doma makes come and go with the apps.
@@ -1099,7 +1120,7 @@ fn pin_choice(id: &str, app: &App, pinned: bool) -> Entry {
 
 fn pin_menu(app: &App, at: usize, count: usize) -> Vec<Entry> {
     let id = format!("pin.{}", app.id);
-    vec![
+    let mut entries = vec![
         Entry::new(
             format!("{id}.launch"),
             format!("Open {}", app.name),
@@ -1121,5 +1142,7 @@ fn pin_menu(app: &App, at: usize, count: usize) -> Vec<Entry> {
         .enabled(at + 1 < count),
         Entry::separator(),
         pin_choice(&id, app, true),
-    ]
+    ];
+    entries.extend(properties(&id, app));
+    entries
 }

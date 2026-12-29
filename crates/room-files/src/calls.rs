@@ -173,12 +173,24 @@ impl Files {
     /// Tells the kernel a name.
     fn entry(&self, folder: u64, name: &OsStr, found: &Found, out: &mut Answer) -> u64 {
         let side = found.place.side;
+        self.tell(folder, name, side, &found.stat, found.shown, out)
+    }
+
+    fn tell(
+        &self,
+        folder: u64,
+        name: &OsStr,
+        side: Side,
+        stat: &Stat,
+        shown: bool,
+        out: &mut Answer,
+    ) -> u64 {
         let mut nodes = self.fs.nodes.lock().unwrap();
-        let node = nodes.enter(folder, name, side, found.stat.id);
+        let node = nodes.enter(folder, name, side, stat.id);
         drop(nodes);
-        let seconds = Self::seconds(side, found.shown);
+        let seconds = Self::seconds(side, shown);
         out.u64s([node, 0, seconds, seconds, 0]);
-        self.attributes(&found.stat, found.shown, out);
+        self.attributes(stat, shown, out);
         node
     }
 
@@ -898,9 +910,13 @@ impl Files {
                 all
             }
         };
-        let folder = match &spot {
-            Spot::In(place) if more => Some(self.fs.folder(place)?),
-            _ => None,
+        let (folder, all_open) = match &spot {
+            Spot::In(place) if more => {
+                let folder = self.fs.folder(place)?;
+                let side = self.fs.all_open(a, place).then_some(place.side);
+                (Some(folder), side)
+            }
+            _ => (None, None),
         };
         let size = (size as usize).min(MOST);
         for (n, line) in listing.iter().enumerate().skip(offset as usize) {
@@ -911,15 +927,16 @@ impl Files {
                 break;
             }
             if more {
-                let found = match name {
-                    b"." | b".." => None,
-                    _ => self.fs.child(a, &spot, &line.name, folder.as_ref()).ok(),
+                let known = match (name, &folder, all_open) {
+                    (b"." | b"..", ..) => None,
+                    (_, Some(folder), Some(side)) => disk::stat(folder, &line.name)
+                        .ok()
+                        .map(|stat| self.tell(node, &line.name, side, &stat, true, out)),
+                    _ => (self.fs.child(a, &spot, &line.name, folder.as_ref()).ok())
+                        .map(|found| self.entry(node, &line.name, &found, out)),
                 };
-                match found {
-                    Some(found) => {
-                        self.entry(node, &line.name, &found, out);
-                    }
-                    None => out.put(&[0; 128]),
+                if known.is_none() {
+                    out.put(&[0; 128]);
                 }
             }
             out.u64s([line.number, n as u64 + 1]);
@@ -964,9 +981,10 @@ impl Files {
             };
         }
         if mask.contains(Access::WRITE_OK)
-            && let Err(Stop::Error(error)) = self.fs.right(a, &place, &stat, true)
+            && self.fs.look(a, &place, stat.is_folder(), true) == Verdict::No
+            && self.fs.has_made(a, &stat.id).is_none()
         {
-            return Err(error.into());
+            return Err(Errno::ACCESS.into());
         }
         let around = self.fs.around(&place)?;
         let flags = AtFlags::SYMLINK_NOFOLLOW;

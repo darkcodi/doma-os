@@ -42,6 +42,7 @@
     ./power.nix
     ./printing.nix
     ./radios.nix
+    ./room-sound.nix
     ./rooms.nix
     ./secrets.nix
     ./services.nix

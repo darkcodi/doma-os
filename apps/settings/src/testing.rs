@@ -579,8 +579,8 @@ impl Bench {
                 Wish::Copy(text) => self.copied.push(text),
                 Wish::Focus { id, .. } => self.focused = Some(id),
                 Wish::Reveal { row, .. } => self.revealed = Some(row),
-                Wish::Menu { .. } => {}
-                Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {
+                Wish::Menu { .. } | Wish::Raise(_) => {}
+                Wish::Apply(..) | Wish::Open { .. } | Wish::Go(_) | Wish::Report(_) => {
                     unreachable!("the frame does these itself")
                 }
             }

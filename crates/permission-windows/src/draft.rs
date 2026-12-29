@@ -1,6 +1,6 @@
 //! What somebody has changed in a property sheet and not applied yet.
 
-use doma_permissions::{App, Change};
+use doma_permissions::{App, Change, Kind};
 
 /// An app as a window shows it: the answers that count, with the changes on top.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,16 +24,18 @@ impl Draft {
         &self.now
     }
 
-    pub fn change(&mut self, change: Change) {
+    /// The error is a sentence for the owner. Then nothing is different.
+    pub fn change(&mut self, change: Change) -> Result<(), String> {
+        self.now.apply(std::slice::from_ref(&change))?;
         // Only the last word about each thing counts.
         self.changes.retain(|old| !replaces(&change, old));
         self.changes.push(change);
-        self.work_out();
+        Ok(())
     }
 
     /// Whether there is something to apply.
     pub fn is_changed(&self) -> bool {
-        self.now != self.was
+        !self.changes.is_empty() && told(&self.now) != told(&self.was)
     }
 
     /// What the service has to do. Empty if everything is as it was.
@@ -46,8 +48,11 @@ impl Draft {
 
     /// The answers that count are different now. What was changed here and isn't applied stays.
     pub fn read_again(&mut self, app: App) {
-        self.was = app;
-        self.work_out();
+        self.was = app.clone();
+        self.now = app;
+        // One by one: what can't be done any more doesn't take the others with it.
+        self.changes
+            .retain(|change| self.now.apply(std::slice::from_ref(change)).is_ok());
     }
 
     /// The service has taken all of them.
@@ -55,13 +60,22 @@ impl Draft {
         self.was = self.now.clone();
         self.changes.clear();
     }
+}
 
-    fn work_out(&mut self) {
-        self.now = self.was.clone();
-        for change in &self.changes {
-            apply(&mut self.now, change);
-        }
+/// The same app without what no window says: the order of the lines, whether an answer is written down or the usual one, and how
+/// often somebody has said no.
+fn told(app: &App) -> App {
+    let mut app = app.clone();
+    app.noes.clear();
+    for kind in Kind::ALL {
+        app.levels.entry(kind).or_insert(kind.at_first());
     }
+    app.own_programs = Some(app.own_programs());
+    app.addresses.sort_by(|a, b| a.address.cmp(&b.address));
+    app.at_home.sort_by(|a, b| a.address.cmp(&b.address));
+    app.files.sort_by(|a, b| a.path.cmp(&b.path));
+    app.programs.sort_by(|a, b| a.program.cmp(&b.program));
+    app
 }
 
 /// Whether nothing is left of `old` after `new`.
@@ -71,17 +85,19 @@ fn replaces(new: &Change, old: &Change) -> bool {
         (Forget, _) => true,
         (Level { kind, .. }, Level { kind: before, .. }) => kind == before,
         (OwnPrograms { .. }, OwnPrograms { .. }) | (Everything { .. }, Everything { .. }) => true,
-        (Address { address: new }, Address { address: old }) => new.address == old.address,
-        (Address { address: new }, RemoveAddress { address: old }) => new.address == *old,
-        (RemoveAddress { address: new }, Address { address: old }) => *new == old.address,
-        (DeviceAtHome { address: new }, DeviceAtHome { address: old }) => {
+        (Address { address: new }, Address { address: old })
+        | (DeviceAtHome { address: new }, DeviceAtHome { address: old }) => {
             new.address == old.address
         }
-        (DeviceAtHome { address: new }, RemoveDeviceAtHome { address: old }) => new.address == *old,
-        (RemoveDeviceAtHome { address: new }, DeviceAtHome { address: old }) => *new == old.address,
+        (Address { address: new }, RemoveAddress { address: old })
+        | (DeviceAtHome { address: new }, RemoveDeviceAtHome { address: old }) => {
+            new.address == *old
+        }
+        (RemoveAddress { address: new }, Address { address: old })
+        | (RemoveDeviceAtHome { address: new }, DeviceAtHome { address: old }) => {
+            *new == old.address
+        }
         (File { file: new }, File { file: old }) => new.path == old.path,
-        (File { file: new }, RemoveFile { path: old }) => new.path == *old,
-        (RemoveFile { path: new }, File { file: old }) => *new == old.path,
         (Program { program: new }, Program { program: old }) => {
             (&new.program, new.from) == (&old.program, old.from)
         }
@@ -89,53 +105,10 @@ fn replaces(new: &Change, old: &Change) -> bool {
     }
 }
 
-/// Does to an app what the service does with a change.
-pub fn apply(app: &mut App, change: &Change) {
-    fn put<T: Clone>(all: &mut Vec<T>, new: &T, same: impl Fn(&T) -> bool) {
-        match all.iter_mut().find(|old| same(old)) {
-            Some(old) => *old = new.clone(),
-            None => all.push(new.clone()),
-        }
-    }
-    match change {
-        Change::Level { kind, level } => {
-            app.levels.insert(*kind, *level);
-        }
-        Change::OwnPrograms { level } => app.own_programs = Some(*level),
-        Change::Address { address } => put(&mut app.addresses, address, |old| {
-            old.address == address.address
-        }),
-        Change::RemoveAddress { address } => app.addresses.retain(|old| old.address != *address),
-        Change::DeviceAtHome { address } => put(&mut app.at_home, address, |old| {
-            old.address == address.address
-        }),
-        Change::RemoveDeviceAtHome { address } => app.at_home.retain(|old| old.address != *address),
-        Change::File { file } => put(&mut app.files, file, |old| old.path == file.path),
-        Change::RemoveFile { path } => app.files.retain(|old| old.path != *path),
-        Change::Program { program } => put(&mut app.programs, program, |old| {
-            (&old.program, old.from) == (&program.program, program.from)
-        }),
-        Change::RemoveProgram { program, from } => app
-            .programs
-            .retain(|old| (&old.program, old.from) != (program, *from)),
-        Change::Everything { on } => app.everything = *on,
-        Change::Forget => {
-            *app = App {
-                app: std::mem::take(&mut app.app),
-                name: std::mem::take(&mut app.name),
-                icon: std::mem::take(&mut app.icon),
-                source: app.source,
-                last_opened: app.last_opened,
-                ..App::default()
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doma_permissions::{Address, Kind, Level};
+    use doma_permissions::{Address, Level};
 
     fn address(name: &str, allow: bool) -> Change {
         let address = Address {
@@ -147,16 +120,23 @@ mod tests {
         Change::Address { address }
     }
 
+    fn shown(draft: &Draft) -> Vec<&str> {
+        let all = draft.app().addresses.iter();
+        all.map(|line| &*line.address).collect()
+    }
+
     #[test]
     fn what_ends_as_it_was_is_no_change() {
         let mut draft = Draft::new(App::default());
-        draft.change(address("example.org", true));
+        draft.change(address("example.org", true)).unwrap();
         assert!(draft.is_changed());
-        draft.change(Change::RemoveAddress {
-            address: "example.org".into(),
-        });
+        let address = "example.org".into();
+        draft.change(Change::RemoveAddress { address }).unwrap();
         assert!(!draft.is_changed());
         assert_eq!(draft.changes(), []);
+        let (kind, level) = (Kind::Internet, Level::Ask);
+        draft.change(Change::Level { kind, level }).unwrap();
+        assert!(!draft.is_changed(), "it was that already");
     }
 
     #[test]
@@ -164,24 +144,30 @@ mod tests {
         let mut draft = Draft::new(App::default());
         for level in [Level::No, Level::Yes, Level::No] {
             let kind = Kind::Internet;
-            draft.change(Change::Level { kind, level });
+            draft.change(Change::Level { kind, level }).unwrap();
         }
         assert_eq!(draft.changes().len(), 1);
-        draft.change(Change::Forget);
+        draft.change(Change::Forget).unwrap();
         assert_eq!(draft.app().level(Kind::Internet), Level::Ask);
+    }
+
+    #[test]
+    fn what_cant_be_leaves_everything_as_it_was() {
+        let mut draft = Draft::new(App::default());
+        assert!(draft.change(address("no address", true)).is_err());
+        assert!(!draft.is_changed() && shown(&draft).is_empty());
     }
 
     #[test]
     fn news_from_the_service_keep_what_was_typed() {
         let mut draft = Draft::new(App::default());
-        draft.change(address("a.org", false));
+        draft.change(address("a.org", false)).unwrap();
         let mut news = App::default();
-        apply(&mut news, &address("b.org", true));
+        news.apply(&[address("b.org", true)]).unwrap();
         draft.read_again(news);
-        let shown: Vec<&str> = draft.app().addresses.iter().map(|a| &*a.address).collect();
-        assert_eq!(shown, ["b.org", "a.org"]);
+        assert_eq!(shown(&draft), ["b.org", "a.org"]);
         draft.applied();
         assert!(!draft.is_changed());
-        assert_eq!(draft.app().addresses.len(), 2);
+        assert_eq!(shown(&draft).len(), 2);
     }
 }

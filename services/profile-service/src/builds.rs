@@ -668,6 +668,7 @@ pub fn pending(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
     let mut pending = of_the_system(service, loaded)?;
     let apps = apps::pending(service, loaded, &pending);
     pending.extend(apps);
+    pending.extend(crate::flathub::pending(service, loaded));
     Ok(pending)
 }
 
@@ -878,6 +879,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
             Ok((loaded, keys, differences))
         })
         .await?;
+    let from_flathub = crate::flathub::try_again(service).await?;
     let old = service.builds.now().going_on.clone();
     let mut old = old.filter(|going| going.alone);
     if let Some(going) = old.take_if(|going| !going.keys.is_same(&keys, &service.places)) {
@@ -886,6 +888,10 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
     }
     if differences.is_empty() {
         if let Some(job) = apps::wait_for_all(service, &loaded).await? {
+            return Ok(job);
+        }
+        // Nothing else is missing, so there is nothing to build.
+        if let Some(job) = from_flathub {
             return Ok(job);
         }
     } else {
@@ -1533,6 +1539,7 @@ pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
     };
     let mut waiting = not_active(places, loaded)?;
     waiting.extend(apps::not_active(places, loaded));
+    waiting.extend(crate::flathub::not_active(service, loaded));
     if !waiting.iter().any(|difference| difference.key == key) {
         return Err(gone());
     }
@@ -1544,6 +1551,9 @@ pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
             )
         })?;
         return Ok(Back::Lock(lock));
+    }
+    if let Some(id) = key.strip_prefix("software.flathub.") {
+        return Ok(Back::Changes(vec![crate::flathub::back(service, id)]));
     }
     let running = serde_json::to_value(Running::read(places, loaded)?.setup)?;
     let entry = Schema::current().profile.iter().find(|entry| {

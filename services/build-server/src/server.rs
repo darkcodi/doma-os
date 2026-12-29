@@ -71,19 +71,7 @@ impl Service {
         wire.socket
             .set_write_timeout(Some(Duration::from_secs(60)))?;
         let request: Request = wire.receive()?;
-        ensure!(
-            request.project.len() <= 1024
-                && request.client.len() <= 255
-                && request.branch.len() <= 4096
-                && request.commit.len() <= 128
-                && request.args.len() <= 8192
-                && request.display.len() <= 8192,
-            "Request metadata is too long"
-        );
-        ensure!(
-            request.cwd.as_os_str().is_empty() || files::valid_path(&request.cwd),
-            "Invalid working folder."
-        );
+        request.validate()?;
         let mut record = Recorder::start(
             &self.state,
             Record {

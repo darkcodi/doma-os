@@ -3,7 +3,9 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{arrivals, builds, changes, downloads, folders, others, own, services, visits};
+use crate::{
+    arrivals, builds, changes, downloads, flathub, folders, others, own, services, visits,
+};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -325,6 +327,20 @@ impl Interface {
             .await?;
         self.apart(move |service| downloads::remove(service, &id))
             .await
+    }
+
+    async fn install_from_flathub(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        id: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(flathub::install(&self.service, &caller, &id).await?)
+    }
+
+    async fn read_flathub(&self) -> Result<String, Error> {
+        Ok(flathub::read_catalog(&self.service))
     }
 
     async fn get_usual_linux(&self) -> Result<String, Error> {

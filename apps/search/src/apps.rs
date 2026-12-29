@@ -39,21 +39,34 @@ pub struct Tab {
     pub words: &'static [&'static str],
 }
 
-pub const TABS: &[Tab] = &[Tab {
-    app: "about",
-    address: "doma:system/advanced",
-    name: "Startup and Recovery",
-    words: &[
-        "startup",
-        "boot",
-        "boot menu",
-        "recovery",
-        "restore",
-        "earlier version",
-        "previous version",
-        "advanced",
-    ],
-}];
+pub const TABS: &[Tab] = &[
+    Tab {
+        app: "builds",
+        address: "doma:builds/settings",
+        name: "Build server",
+        words: &[
+            "add remote build server",
+            "remote builds",
+            "cargo server",
+            "rust server",
+        ],
+    },
+    Tab {
+        app: "about",
+        address: "doma:system/advanced",
+        name: "Startup and Recovery",
+        words: &[
+            "startup",
+            "boot",
+            "boot menu",
+            "recovery",
+            "restore",
+            "earlier version",
+            "previous version",
+            "advanced",
+        ],
+    },
+];
 
 /// Doma's own apps: short name, name, picture and other words.
 const OWN: &[(&str, &str, &str, &[&str])] = &[
@@ -110,6 +123,25 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
             "my computer",
             "winver",
         ],
+    ),
+    (
+        "builds",
+        "Build Monitor",
+        "builds",
+        &[
+            "rust",
+            "cargo",
+            "compilation",
+            "compiler",
+            "build history",
+            "test results",
+        ],
+    ),
+    (
+        "mail",
+        "Mail",
+        "mail",
+        &["gmail", "email", "e-mail", "inbox", "messages"],
     ),
     (
         "calculator",

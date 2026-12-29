@@ -38,10 +38,14 @@ cd "$repository"
 # can come first again, e.g. when a caller sets PATH. Keep the queue's choice
 # for the build and both generators, even if settings change along the way.
 builder=cargo
-if [ -z "${DOMA_BUILD_CHANNEL:-}" ] && [ "${DOMA_BUILD_LOCAL:-}" != 1 ] &&
-  { [ "${DOMA_BUILD_REMOTE:-}" = 1 ] || { command -v doma-build-server >/dev/null && doma-build-server active; }; }; then
-  builder=doma-cargo
-  export DOMA_BUILD_REMOTE=1
+if [ -z "${DOMA_BUILD_CHANNEL:-}" ] && [ "${DOMA_BUILD_LOCAL:-}" != 1 ]; then
+  if [ "${DOMA_BUILD_REMOTE:-}" = 1 ] || { command -v doma-build-server >/dev/null && doma-build-server active; }; then
+    command -v doma-cargo >/dev/null || { echo "Remote builds need doma-cargo." >&2; exit 101; }
+    builder=doma-cargo
+    export DOMA_BUILD_REMOTE=1
+  elif [ "$?" != 1 ]; then
+    exit 101
+  fi
 fi
 
 # --- What there is to build ---------------------------------------------------------------------------------------------
@@ -91,6 +95,11 @@ new=$(mktemp -d "$(dirname "$stage")/.stage.XXXXXX" 2>/dev/null) || {
 trap 'rm -rf "$new"' EXIT
 chmod 755 "$new"
 mkdir -p "$new/bin" "$new/share/doma" "$new/share/dbus-1/services"
+
+# What `doma-room` starts. A Doma system has them beside its other parts (nix/modules/rooms.nix), and a virtual screen finds them here.
+for tool in bwrap xdg-dbus-proxy xwayland-satellite; do
+  if found=$(command -v "$tool"); then ln -s "$(realpath "$found")" "$new/bin/$tool"; fi
+done
 
 # On a virtual screen, the lock screen asks this one for the password instead of PAM.
 examples=()

@@ -171,6 +171,12 @@ impl<'a> Sandbox<'a> {
             .arg("--ro-bind")
             .arg(temp.join("group"))
             .arg("/etc/group")
+            .arg("--bind")
+            .arg(temp.join("measure"))
+            .arg("/measure")
+            .arg("--ro-bind")
+            .arg(&self.worker)
+            .arg("/tools/worker")
             .arg("--overlay-src")
             .arg(&self.job.workspace)
             .arg("--overlay")
@@ -222,7 +228,9 @@ impl<'a> Sandbox<'a> {
         // Cargo searches for configuration from its current directory, independent
         // of --manifest-path. Do not read untrusted .cargo/config in this step.
         command
-            .args(["--dir", "/empty", "--chdir", "/empty", "--"])
+            .args(["--dir", "/empty", "--chdir", "/empty"])
+            .args(["--symlink", "/tools/worker", "/tools/fetch-in-sandbox"])
+            .args(["--", "/tools/fetch-in-sandbox"])
             .arg(&self.tools.cargo)
             .args(self.request.fetch(&self.tools.host));
         Ok(command)
@@ -244,13 +252,7 @@ impl<'a> Sandbox<'a> {
             .arg("/slots")
             .arg("--bind")
             .arg(&self.job.target)
-            .arg("/target")
-            .arg("--bind")
-            .arg(temp.join("measure"))
-            .arg("/measure")
-            .arg("--ro-bind")
-            .arg(&self.worker)
-            .arg("/tools/worker");
+            .arg("/target");
         for name in ["cc", "rustdoc", "test", "cargo-in-sandbox"] {
             command
                 .args(["--symlink", "/tools/worker"])

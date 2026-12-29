@@ -217,8 +217,10 @@ pub(crate) fn environment() -> BTreeMap<String, String> {
             | "CARGO_BUILD_TARGET"
             | "CARGO_TERM_COLOR"
             | "CARGO_INCREMENTAL"
-            | "CARGO_NET_OFFLINE"
             | "RUST_BACKTRACE" => true,
+            // A task's local Cargo has no network. The PC still needs to
+            // fetch pinned dependencies before its own offline build.
+            "CARGO_NET_OFFLINE" => env::var_os(crate::TASK_CHANNEL).is_none(),
             "RUST_TEST_THREADS" => env::var_os("DOMA_QUEUE_PLACE").is_none(),
             name => {
                 name.starts_with("CARGO_PROFILE_")
@@ -301,7 +303,10 @@ pub fn builds_remotely(args: &[OsString]) -> bool {
 /// own CPU and memory budget. A malformed configuration must not enable a local
 /// build by accident.
 pub fn active(state: &State) -> Result<bool> {
-    Ok(!on("DOMA_BUILD_LOCAL") && (on("DOMA_BUILD_REMOTE") || state.remote()?.is_some()))
+    Ok(!on("DOMA_BUILD_LOCAL")
+        && (on("DOMA_BUILD_REMOTE")
+            || env::var_os(crate::TASK_CHANNEL).is_some()
+            || state.remote()?.is_some()))
 }
 
 /// Front door installed under the name cargo. Arguments exclude argv[0].
@@ -313,7 +318,11 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
         return local(&args);
     }
     let state = State::discover()?;
-    let Some(server) = state.remote()? else {
+    let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
+        crate::client::Route::Task(path.into())
+    } else if let Some(server) = state.remote()? {
+        crate::client::Route::Direct(server)
+    } else {
         ensure!(!on("DOMA_BUILD_REMOTE"), "Add a remote build server first.");
         return local(&args);
     };
@@ -325,7 +334,7 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
     });
-    crate::client::build(&state, &server, call)
+    crate::client::build(&state, &destination, call)
 }
 
 #[cfg(test)]

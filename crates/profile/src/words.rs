@@ -280,6 +280,8 @@ const APPS: &[(&str, &str)] = &[
 /// Doma's own programs, which a shortcut names without them being in `software.apps`.
 const OWN: &[(&str, &str)] = &[
     ("about", "System Properties"),
+    ("builds", "Build Monitor"),
+    ("mail", "Mail"),
     ("calculator", "Calculator"),
     ("paint", "Paint"),
     ("changes", "Your changes"),
@@ -459,6 +461,22 @@ fn apps(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
             let what = format!("{} {what}", plain(&titles(app)));
             out.push(Said::new(format!("software.apps.{app}"), rank::APP, what));
         }
+    }
+    let (old, new) = (&old.software.flathub, &new.software.flathub);
+    let both: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for app in both {
+        let what = match (old.get(app), new.get(app)) {
+            (None, _) => "installed from Flathub",
+            (_, None) => "removed",
+            (before, after) if before != after => "gets another version",
+            _ => continue,
+        };
+        let what = format!("{} {what}", plain(&titles(&format!("flathub.{app}"))));
+        out.push(Said::new(
+            format!("software.flathub.{app}"),
+            rank::APP,
+            what,
+        ));
     }
 }
 

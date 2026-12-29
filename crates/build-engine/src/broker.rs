@@ -7,16 +7,20 @@ use landlock::{
     ABI, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr,
     RulesetStatus, path_beneath_rules,
 };
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
-use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use rustix::net::sockopt::socket_peercred;
+use rustix::process::{
+    Pid, PidfdFlags, WaitId, WaitIdOptions, pidfd_open, set_child_subreaper, waitid,
+};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{self, Command, Stdio};
+use std::process::{self, Command, ExitStatus, Stdio};
 
 const BEGIN: &str = "/cache-control/begin";
 
@@ -73,10 +77,49 @@ fn start(cache: &OsStr) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-pub(crate) fn supervise(args: &[OsString]) -> Result<()> {
-    let Some(cache) = env::var_os("DOMA_SCCACHE") else {
-        return Err(Command::new(&args[0]).args(&args[1..]).exec().into());
+/// Bubblewrap's outer launcher may finish without waiting for processes in
+/// its PID namespace. Keep the wall clock and exit status at the server, and
+/// record CPU and maximum RSS at the point that actually reaps Cargo.
+pub(crate) fn supervise(args: &[OsString], phase: &str) -> Result<()> {
+    let usage = fs::File::create_new(format!("/measure/{phase}"))?;
+    let (status, complete) = if let Some(cache) = env::var_os("DOMA_SCCACHE") {
+        with_cache(args, &cache)?
+    } else {
+        (Command::new(&args[0]).args(&args[1..]).status()?, true)
     };
+    if let Ok((cpu, peak)) = crate::process::children() {
+        let _ = serde_json::to_writer(usage, &(cpu, peak, complete));
+    }
+    process::exit(
+        status
+            .code()
+            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
+    )
+}
+
+/// The server started by sccache detaches from its parent. As the nearest
+/// subreaper we can wait on that exact daemon, including the compilers it
+/// launched. Never wait on arbitrary children left behind by a build script.
+fn cache_pidfd() -> Option<OwnedFd> {
+    let server = UnixStream::connect(env::var_os("SCCACHE_SERVER_UDS")?).ok()?;
+    pidfd_open(socket_peercred(&server).ok()?.pid, PidfdFlags::empty()).ok()
+}
+
+fn reap_cache(pidfd: OwnedFd) -> bool {
+    let timeout = Timespec {
+        tv_sec: 2,
+        tv_nsec: 0,
+    };
+    let mut fds = [PollFd::new(&pidfd, PollFlags::IN)];
+    matches!(poll(&mut fds, Some(&timeout)), Ok(1))
+        && matches!(
+            waitid(WaitId::PidFd(pidfd.as_fd()), WaitIdOptions::EXITED),
+            Ok(Some(_))
+        )
+}
+
+fn with_cache(args: &[OsString], cache: &OsStr) -> Result<(ExitStatus, bool)> {
+    let can_reap = set_child_subreaper(Some(Pid::INIT)).is_ok();
     let requests = UnixListener::bind(BEGIN)?;
     let mut child = Command::new("/tools/worker")
         .arg0("private-cargo")
@@ -98,13 +141,14 @@ pub(crate) fn supervise(args: &[OsString]) -> Result<()> {
         }
         if !fds[1].revents().is_empty() {
             let (mut reply, _) = requests.accept()?;
-            let serving = *enabled.get_or_insert_with(|| start(&cache));
+            let serving = *enabled.get_or_insert_with(|| can_reap && start(cache));
             let _ = reply.write_all(&[u8::from(serving)]);
         }
     }
     let status = child.wait()?;
     if enabled == Some(true) {
-        if let Ok(data) = Command::new(&cache)
+        let daemon = cache_pidfd();
+        if let Ok(data) = Command::new(cache)
             .args(["--show-stats", "--stats-format=json"])
             .stdin(Stdio::null())
             .output()
@@ -115,16 +159,13 @@ pub(crate) fn supervise(args: &[OsString]) -> Result<()> {
                 let _ = file.write_all(&data.stdout);
             }
         }
-        let _ = Command::new(&cache)
+        let _ = Command::new(cache)
             .arg("--stop-server")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+        return Ok((status, daemon.is_some_and(reap_cache)));
     }
-    process::exit(
-        status
-            .code()
-            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
-    )
+    Ok((status, true))
 }

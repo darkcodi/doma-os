@@ -674,6 +674,23 @@
       }
     },
     {
+      "key": "software.flathub",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "app",
+        "of": {
+          "is": "text",
+          "format": "commit"
+        }
+      }
+    },
+    {
       "key": "taskbar",
       "scope": "system",
       "storage": "profile",

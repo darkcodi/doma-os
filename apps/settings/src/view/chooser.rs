@@ -47,16 +47,24 @@ pub fn view_beside(
         Wanted::Picture => "image",
         Wanted::Sound => "music",
         Wanted::Key => "key",
+        Wanted::File | Wanted::Folder => "file",
     };
     let at = chooser
         .selected()
         .and_then(|path| chooser.entries().iter().position(|e| e.path == path));
     let list = List::new(LIST, chooser.entries().len())
-        .name("Files")
+        .name(match chooser.wanted {
+            Wanted::Folder => "Folders",
+            _ => "Files",
+        })
         .selection(&Selection::maybe(at))
         .show(cx, |at| {
             let entry = &chooser.entries()[at];
-            let picture = if entry.folder { "folder" } else { file };
+            let picture = match chooser.wanted {
+                _ if entry.folder => "folder",
+                Wanted::File => doma_permission_windows::words::place_icon(&entry.name, false),
+                _ => file,
+            };
             named(picture, entry.name.as_str(), false)
                 .id(format!("settings.chooser.item.{}", entry.name))
                 .role(if entry.folder {
@@ -117,7 +125,7 @@ pub fn view_beside(
             spacer(),
             button("settings.chooser.choose", "Choose")
                 .on_return()
-                .enabled(at.is_some()),
+                .enabled(chooser.taken().is_some()),
             button("settings.chooser.cancel", "Cancel").on_escape(),
         ]))
         .gap(look.size.button.between)
@@ -139,9 +147,7 @@ pub fn event(chooser: Option<&mut Chooser>, event: &Event) -> Option<Done> {
             None
         }
         (LIST, What::Open(at)) => path(*at).map(Done::Choose),
-        ("settings.chooser.choose", What::Activate) => {
-            chooser.selected().map(|path| Done::Choose(path.to_owned()))
-        }
+        ("settings.chooser.choose", What::Activate) => chooser.take().map(Done::Choose),
         ("settings.chooser.up", What::Activate) => Some(Done::Up),
         ("settings.chooser.cancel", What::Activate) | ("", What::Close) => Some(Done::Close),
         _ => None,

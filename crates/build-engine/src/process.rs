@@ -21,7 +21,27 @@ pub(crate) fn elapsed_ms(start: Instant) -> u64 {
     start.elapsed().as_millis() as u64
 }
 
-/// getrusage(RUSAGE_CHILDREN) would count unrelated jobs running simultaneously.
+fn resources(usage: &libc::rusage) -> (u64, u64) {
+    let time = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
+    (
+        (time(usage.ru_utime) + time(usage.ru_stime)) / 1000,
+        usage.ru_maxrss.max(0) as u64,
+    )
+}
+
+/// Called *inside* the job's private supervisor, once Cargo and any cache
+/// daemon have been reaped. Linux includes their own reaped descendants.
+/// In the server process this would also count children of unrelated jobs.
+pub(crate) fn children() -> io::Result<(u64, u64)> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage initializes the writable buffer on success.
+    if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: getrusage succeeded.
+    Ok(resources(unsafe { usage.assume_init_ref() }))
+}
+
 pub(crate) fn measure(child: &mut Child, mut span: Span, start: Instant) -> Result<Span> {
     let mut status = 0;
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
@@ -39,10 +59,8 @@ pub(crate) fn measure(child: &mut Child, mut span: Span, start: Instant) -> Resu
     }
     // SAFETY: wait4 succeeded above.
     let usage = unsafe { usage.assume_init() };
-    let time = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
     span.elapsed_ms = elapsed_ms(start);
-    span.cpu_ms = (time(usage.ru_utime) + time(usage.ru_stime)) / 1000;
-    span.peak_kib = usage.ru_maxrss.max(0) as u64;
+    (span.cpu_ms, span.peak_kib) = resources(&usage);
     let status = ExitStatus::from_raw(status);
     span.status = status
         .code()

@@ -93,7 +93,7 @@ const CONFIG: &str = r#"<busconfig><type>session</type><listen>unix:path=PLACE/b
 impl Computer {
     /// `None`, and a line that says so, where no room can be made: in a build of Nix, and in some containers.
     pub async fn new() -> Option<Computer> {
-        let devices = ["/dev/net/tun", "/dev/fuse", "/nix/var/nix/db"];
+        let devices = ["/dev/net/tun", "/dev/fuse", "/nix/var/nix"];
         let missing = devices.iter().find(|path| !Path::new(path).exists());
         let namespaces = std::process::Command::new("unshare")
             .args(["--user", "--net", "true"])

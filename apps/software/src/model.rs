@@ -1,11 +1,12 @@
 //! What Software knows and decides. It draws nothing, waits for nothing and asks nobody directly.
 
 use crate::service::{Ask, Reply, Told, Trouble};
-use crate::shelf::{App, Shelf};
+use crate::shelf::{App, DOWNLOAD, FLATHUB, Shelf};
 use crate::words::{about, and, keys, number, size};
 pub use crate::work::Going;
-use crate::work::{News, Work};
+use crate::work::{News, Work, over};
 use doma_bus::types::PendingState;
+use doma_downloads::Download;
 use doma_profile::{Change, Computers, needs_system};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -119,6 +120,14 @@ enum Standing {
     },
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Flathub {
+    #[default]
+    NotAsked,
+    Reading,
+    Over,
+}
+
 enum Rows {
     Places(Vec<u32>),
     /// Apps by name, because the profile can name one that the catalog hasn't.
@@ -135,6 +144,8 @@ pub struct Model {
     rows_for: String,
     /// The words that a search is running for.
     searching: Option<String>,
+    /// Whether the list of Flathub was asked for since Software is open. Once is enough.
+    flathub: Flathub,
     selected: Option<String>,
     /// Where the selected one is in `rows`.
     at: Option<usize>,
@@ -162,6 +173,7 @@ impl Model {
             rows: Rows::Places(Vec::new()),
             rows_for: String::new(),
             searching: None,
+            flathub: Flathub::default(),
             selected: saved.selected,
             at: None,
             wanted,
@@ -202,6 +214,8 @@ impl Model {
             Ok(shelf) => {
                 self.shelf = Some(shelf);
                 self.shelf_trouble = None;
+                // Another list can have more for the same words.
+                self.rows_for.clear();
                 self.fill();
                 if let Some(app) = self.wanted.take() {
                     self.show(&app);
@@ -303,6 +317,17 @@ impl Model {
     fn search(&mut self) {
         let words = self.words();
         let wanted = !self.only_installed && !words.is_empty() && words != self.rows_for;
+        if wanted
+            && self.flathub == Flathub::NotAsked
+            && self.work.is_there()
+            && self
+                .shelf
+                .as_ref()
+                .is_some_and(|shelf| shelf.wants_flathub())
+        {
+            self.flathub = Flathub::Reading;
+            self.out.push(Effect::Ask(Ask::ReadFlathub));
+        }
         if wanted && self.searching.is_none() && self.shelf.is_some() {
             self.searching = Some(words.clone());
             self.out.push(Effect::Search { words });
@@ -315,8 +340,12 @@ impl Model {
             return Vec::new();
         };
         let mut apps: BTreeMap<(String, String), ()> = BTreeMap::new();
-        for name in &state.setup.software.apps {
-            let app = self.app(name);
+        let software = &state.setup.software;
+        let nixpkgs = software.apps.iter().cloned();
+        let flathub = software.flathub.keys().map(|id| format!("{FLATHUB}{id}"));
+        let files = state.downloads.iter().map(|download| download.id.clone());
+        for name in nixpkgs.chain(flathub).chain(files) {
+            let app = self.app(&name);
             let text = format!("{} {} {name}", app.title, app.summary).to_lowercase();
             if words.split(' ').all(|word| text.contains(word)) {
                 apps.insert((app.title.to_lowercase(), name.clone()), ());
@@ -339,7 +368,31 @@ impl Model {
         self.at = place.or((asked && self.count() > 0).then_some(0));
     }
 
+    fn download(&self, id: &str) -> Option<&Download> {
+        let mut all = self
+            .work
+            .state()
+            .into_iter()
+            .flat_map(|state| &state.downloads);
+        all.find(|download| download.id == id)
+    }
+
     fn app(&self, name: &str) -> App {
+        if let Some(download) = self.download(name) {
+            return App {
+                name: name.into(),
+                title: download.title.clone(),
+                summary: match &*download.comment {
+                    "" => format!("From {}", download.file),
+                    comment => comment.into(),
+                },
+                version: Some(download.version.clone()),
+                size: Some(download.size),
+                icon_file: download.icon.clone(),
+                has_window: Some(true),
+                ..App::default()
+            };
+        }
         let shelf = self.shelf.as_ref();
         shelf
             .and_then(|shelf| Some(shelf.app(shelf.place(name)?)))
@@ -367,6 +420,11 @@ impl Model {
         let app = self.app_in(row)?;
         let standing = self.standing(&app.name);
         let mut label = label(&standing);
+        if label.is_empty()
+            && let Some(source) = App::source(&app.name)
+        {
+            label = source.into();
+        }
         if label.is_empty() && app.unfree {
             label = "Unfree".into();
         }
@@ -423,7 +481,11 @@ impl Model {
         if self.rows_for.is_empty() {
             "Searching".into()
         } else {
-            format!("{} found", number(self.count()))
+            let found = number(self.count());
+            match self.flathub {
+                Flathub::Reading => format!("{found} found. Reading the list of Flathub"),
+                _ => format!("{found} found"),
+            }
         }
     }
 
@@ -467,6 +529,10 @@ impl Model {
             }
             Some(News::Gone | News::Refused) => self.keeping = None,
             Some(News::Answer { ask, reply }) => self.answered(ask, reply),
+            Some(News::Job(job)) if job.kind == "list" && over(&job) => {
+                self.flathub = Flathub::Over;
+                self.out.push(Effect::ReadShelf);
+            }
             Some(News::Ready | News::State | News::Job(_)) | None => {}
         }
     }
@@ -481,8 +547,15 @@ impl Model {
     }
 
     fn answered(&mut self, ask: Ask, reply: Result<Reply, Trouble>) {
-        if let (Ask::Cancel(_) | Ask::Open(_), Err(trouble)) = (ask, reply) {
-            self.work.complain(None, trouble.text)
+        match (ask, reply) {
+            (Ask::Cancel(_) | Ask::Open(_), Err(trouble)) => self.work.complain(None, trouble.text),
+            // Everything else is there all the same.
+            (Ask::ReadFlathub, Err(_)) => self.flathub = Flathub::Over,
+            (Ask::ReadFlathub, Ok(Reply::Job(job))) if over(&job) => {
+                self.flathub = Flathub::Over;
+                self.out.push(Effect::ReadShelf);
+            }
+            _ => {}
         }
     }
 
@@ -494,7 +567,11 @@ impl Model {
         let Some(state) = self.work.state() else {
             return Standing::Absent;
         };
-        let here = state.setup.software.apps.iter().any(|name| name == app);
+        let here = match app.strip_prefix(FLATHUB) {
+            Some(id) => state.setup.software.flathub.contains_key(id),
+            None if app.starts_with(DOWNLOAD) => self.download(app).is_some(),
+            None => state.setup.software.apps.iter().any(|name| name == app),
+        };
         match self.work.pending(&key(app)) {
             Some(pending) => Standing::Going {
                 removing: !here,
@@ -554,6 +631,13 @@ impl Model {
         };
         fact("Version", app.version.clone());
         fact("Size", app.size.map(size));
+        fact(
+            "From",
+            match self.download(&app.name) {
+                Some(download) => Some(download.file.clone()),
+                None => App::source(&app.name).map(String::from),
+            },
+        );
         fact("Made by", app.maker.clone());
         if app.maker.is_none() {
             fact("Website", app.website.as_deref().map(address));
@@ -617,9 +701,14 @@ impl Model {
     pub fn dialog(&self) -> Option<DialogView> {
         Some(match self.dialog.as_ref()? {
             Dialog::Remove { app } => {
+                let its_file = self.download(app).map(|download| download.file.clone());
                 let app = self.app(app);
-                let mut more =
-                    vec!["Your files stay. The version before this one stays in History.".into()];
+                let mut more = vec![match its_file {
+                    Some(file) => format!(
+                        "Your files stay. Its settings go with it, and so does Doma's copy of {file}."
+                    ),
+                    None => "Your files stay. The version before this one stays in History.".into(),
+                }];
                 let gone = self.shortcuts_of(&app.name);
                 if !gone.is_empty() {
                     let gone: Vec<String> = gone.iter().map(|k| keys(k)).collect();
@@ -688,16 +777,24 @@ impl Model {
 
     fn apply(&mut self, intent: &Intent) {
         let app = intent.app.clone();
+        if let Some(id) = app.strip_prefix(FLATHUB)
+            && intent.install
+        {
+            let text = format!("Asking Flathub for {}", self.app(&app).title);
+            let ask = Ask::InstallFromFlathub(id.into());
+            return self.work.begin(&key(&app), &text, ask, false);
+        }
+        if app.starts_with(DOWNLOAD) {
+            let ask = Ask::RemoveDownload(app.clone());
+            return self.work.begin(&key(&app), "Taking it away", ask, false);
+        }
         // One setup is for one computer, and the profile service knows its place in the files.
         let computers = Computers::All;
         let mut changes = Vec::new();
         if intent.install {
             changes.push(Change::AddApp { app, computers });
         } else {
-            changes.push(Change::RemoveApp {
-                app: app.clone(),
-                computers: computers.clone(),
-            });
+            changes.push(taken_out(&app));
             // A shortcut to an app that is gone does nothing.
             let shortcuts = self.shortcuts_of(&app).into_iter();
             changes.extend(shortcuts.map(|keys| Change::RemoveShortcut {
@@ -742,12 +839,12 @@ impl Model {
         };
         let computers = Computers::All;
         let key = key(&app);
-        let opposite = if removing {
-            Change::AddApp { app, computers }
-        } else {
-            Change::RemoveApp { app, computers }
+        let opposite = match (removing, app.strip_prefix(FLATHUB)) {
+            (true, Some(id)) => Ask::InstallFromFlathub(id.into()),
+            (true, None) => Ask::Apply(vec![Change::AddApp { app, computers }]),
+            (false, _) => Ask::Apply(vec![taken_out(&app)]),
         };
-        self.work.undo(&key, Ask::Apply(vec![opposite]));
+        self.work.undo(&key, opposite);
     }
 }
 
@@ -755,9 +852,29 @@ impl Model {
 const NEEDS_SYSTEM: &str =
     "It becomes a part of the system. That takes some minutes, and you activate it at the end.";
 
+/// The change that takes an app out of the profile.
+fn taken_out(app: &str) -> Change {
+    let computers = Computers::All;
+    match app.starts_with(FLATHUB) {
+        true => Change::Unset {
+            key: key(app),
+            computers,
+        },
+        false => Change::RemoveApp {
+            app: app.into(),
+            computers,
+        },
+    }
+}
+
 /// The key of an app in the list of differences.
 fn key(app: &str) -> String {
-    format!("software.apps.{app}")
+    match (app.strip_prefix(FLATHUB), app.starts_with(DOWNLOAD)) {
+        (Some(id), _) => format!("software.flathub.{id}"),
+        // It is in no profile.
+        (_, true) => app.into(),
+        _ => format!("software.apps.{app}"),
+    }
 }
 
 /// Without what every address begins with.
