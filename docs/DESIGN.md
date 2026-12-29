@@ -838,13 +838,15 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Build Monitor
 
-Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of up to 300 jobs. Drag the divider to see more runs or more of the report.
+Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of 300 jobs by default. Drag the divider to see more runs or more of the report.
+
+Under **Build server**, choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
 
 ![Build Monitor with a sample test run selected and the time spent at each step](images/builds/overview.png)
 
 Choose a build or a test run. **Overview** shows the command, result, computers, branch and time spent at each step. To find out why a build took longer, choose **Compare** and pick the earlier run under **Compare with**. Check the commands and toolchains before comparing the times. **CPU time** can exceed elapsed time when several processors are busy. **Peak memory** is the largest amount one process used.
 
-- **Transfers** shows how many files and bytes went each way. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
+- **Transfers** shows the exact bytes, file count and elapsed seconds to the millisecond for **Uploaded** and **Downloaded** separately, including zero transfers. The byte count covers compressed, encrypted file data. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
 - **Crates** distinguishes what Cargo found up to date from what it built. The compiler cache can still save work on a crate Cargo asks it to build.
 - **Timeline** shows which processes ran together. A link fits inside a compilation, and both fit inside the Cargo command. Adding those times would count the same work more than once.
 - **Tests** shows results and times. Choose **Suites** for the totals. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run. For [individual times on stable Rust](DEVELOPMENT.md#building-rust-on-another-computer), use `cargo nextest run`.
@@ -935,6 +937,8 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 ![Mail with a sample inbox on the left and the selected message still unread on the right](images/mail/inbox.png)
 
 **Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
+
+**Render** appears when the message has an HTML version. It shows headings, emphasis, lists, quotes and web addresses. Remote pictures stay blocked. **Plain text** switches back to the selectable text. Neither choice marks the message as read.
 
 **Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
 

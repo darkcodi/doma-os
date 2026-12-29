@@ -30,7 +30,7 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 1. On the PC enable **Build server** and **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Use a remote build server**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
+3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
 
 ![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
 
@@ -61,6 +61,12 @@ On the command line, run `doma-build-server enable --incoming` and `doma-build-s
 ### Choosing build tools
 
 On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Linked worktrees share the project settings. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
+
+Open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
+
+To use a different backend for an external dependency, select the project, choose **Add dependency override…** and search for the dependency. Check its version, source and which packages use it. Choose a backend and select **Add**. Under **Dependency overrides** you can change the backend or choose **Remove override** to restore the inherited choice. These settings leave the project's manifest and lockfile untouched.
+
+![Choosing a dependency and a compiler backend in Build tools](images/builds/dependency.png)
 
 In a project, `cargo --doma-tools --json` asks the build computer which tools it has and which choices apply. For help without a connection, use `cargo --doma-help`. One command can override either tool. Put the flags before the Cargo command and after any `+toolchain`.
 

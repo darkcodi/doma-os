@@ -140,6 +140,9 @@ pub enum Format {
     #[default]
     Line,
     ProfileName,
+    MailAddress,
+    BuildAddress,
+    BuildProject,
     /// A shell command, which may have several lines.
     Command,
     /// A package by its name in nixpkgs, or one of Doma's own apps.
@@ -742,6 +745,103 @@ fn current() -> Schema {
         ),
     ];
     profile.extend(pointing());
+    let map = |of| Kind::Map {
+        keys: Format::Line,
+        of: Box::new(of),
+    };
+    let projects = |of| Kind::Map {
+        keys: Format::BuildProject,
+        of: Box::new(of),
+    };
+    let width = || Kind::Number {
+        min: 0.0,
+        max: 65535.0,
+    };
+    let tools = || {
+        table(vec![
+            may_have(
+                "backend",
+                choice(&["llvm", "cranelift", "cranelift-workspace", "project"]),
+            ),
+            may_have("linker", choice(&["mold", "wild", "project"])),
+            may_have("packages", map(choice(&["llvm", "cranelift"]))),
+        ])
+    };
+    profile.extend([
+        private(
+            "mail",
+            Live,
+            table(vec![
+                may_have("accounts", ordered_list(text(Format::MailAddress))),
+                may_have("selected", text(Format::MailAddress)),
+                may_have("width", width()),
+                may_have(
+                    "render",
+                    Kind::Map {
+                        keys: Format::MailAddress,
+                        of: Box::new(list(text(Format::MailAddress))),
+                    },
+                ),
+            ]),
+        )
+        .sensitive(),
+        private(
+            "build-monitor",
+            Live,
+            table(vec![
+                may_have("split", width()),
+                may_have("wrap", Kind::Switch),
+                may_have(
+                    "columns",
+                    table(vec![
+                        may_have("widths", map(width())),
+                        may_have("sort", text(Format::Line)),
+                        may_have("backwards", Kind::Switch),
+                    ]),
+                ),
+            ]),
+        ),
+        entry(
+            "build-server",
+            Scope::Host,
+            Storage::Profile,
+            Live,
+            table(vec![
+                may_have("enabled", Kind::Switch),
+                may_have("mode", choice(&["local", "remote", "normal"])),
+                may_have("incoming", Kind::Switch),
+                may_have("remote", text(Format::BuildAddress)),
+                may_have(
+                    "limits",
+                    table(vec![
+                        may_have("parallel", integer(0, 1024)),
+                        may_have("cpu-percent", integer(1, 100)),
+                        may_have("memory-percent", integer(1, 100)),
+                        may_have("history", integer(1, 100_000)),
+                        may_have("cache-gib", integer(0, 65536)),
+                    ]),
+                ),
+                may_have(
+                    "projects",
+                    projects(table(vec![
+                        may_have("network", Kind::Switch),
+                        may_have("kvm", Kind::Switch),
+                        may_have("fuse", Kind::Switch),
+                    ])),
+                ),
+            ]),
+        )
+        .sensitive(),
+        private(
+            "build-tools",
+            Live,
+            table(vec![
+                may_have("defaults", tools()),
+                may_have("projects", projects(tools())),
+            ]),
+        )
+        .sensitive(),
+    ]);
     for event in SoundEvent::ALL {
         let key = format!("sounds.{}", event.name());
         profile.push(system(&key, Live, text(Format::Sound)).starts_as("doma"));
@@ -1054,6 +1154,9 @@ impl Format {
     fn expected(self) -> &'static str {
         match self {
             Format::Line | Format::Unknown | Format::ProfileName => "text in quotes, on one line",
+            Format::MailAddress => "one email address",
+            Format::BuildAddress => "an IP address and port",
+            Format::BuildProject => "a build project identifier",
             Format::Command => "a command such as \"notify-send hello\"",
             Format::App => "the name of an app such as \"blender\"",
             Format::Keys => "keys such as \"Super+B\"",
@@ -1177,6 +1280,18 @@ impl Format {
                     })
             }
             Format::Line | Format::Asset | Format::Unknown => true,
+            Format::MailAddress => {
+                text.len() <= 254
+                    && text.is_ascii()
+                    && !text.contains([' ', '<', '>', ',', ';'])
+                    && text.split_once('@').is_some_and(|(name, domain)| {
+                        !name.is_empty() && !domain.is_empty() && !domain.contains('@')
+                    })
+            }
+            Format::BuildAddress => text.parse::<std::net::SocketAddr>().is_ok_and(|addr| {
+                addr.port() != 0 && !addr.ip().is_multicast() && !addr.ip().is_unspecified()
+            }),
+            Format::BuildProject => text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()),
             Format::Commit => {
                 text.len() == 64
                     && text

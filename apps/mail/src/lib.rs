@@ -4,6 +4,9 @@
 //! time and [view] draws the windows. Only [worker] talks to Gmail or the disk.
 
 mod app;
+mod render;
+#[doc(hidden)]
+pub use render::render_at;
 mod reply;
 #[cfg(test)]
 mod tests;
@@ -16,5 +19,11 @@ const APP: doma_toolkit::AppInfo = doma_toolkit::AppInfo {
 };
 
 pub fn run() -> std::process::ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|v| v == "--render-message")
+    {
+        return render::child();
+    }
     doma_toolkit::run_once(APP, app::Window::new)
 }
