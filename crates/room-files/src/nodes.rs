@@ -304,3 +304,43 @@ impl Nodes {
         self.all.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(ino: u64) -> Identity {
+        Identity {
+            dev: (0, 1),
+            ino,
+            born: (0, 0),
+        }
+    }
+
+    #[test]
+    fn numbers_come_and_go() {
+        let mut nodes = Nodes::new(1);
+        let empty = nodes.count();
+        let (a, b) = (OsStr::new("a"), OsStr::new("b"));
+        let folder = nodes.enter(HOME, a, Side::Owner, id(1));
+        let file = nodes.enter(folder, b, Side::Owner, id(2));
+        assert_eq!(nodes.enter(folder, b, Side::Owner, id(2)), file);
+        let place = |nodes: &Nodes, n| match nodes.spot(n) {
+            Ok(Spot::In(place)) => place.rel.to_str().unwrap().to_owned(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(place(&nodes, file), "a/b");
+        nodes.rename((HOME, a), (FIRST_OTHER, b), false);
+        assert_eq!(place(&nodes, file), "b/b");
+
+        // Another file has the name now. The old number leads nowhere.
+        let other = nodes.enter(folder, b, Side::Owner, id(3));
+        assert!(other != file && nodes.spot(file) == Err(Errno::STALE));
+
+        // The folder first, then what is in it: two threads were at it.
+        nodes.forget(folder, 1);
+        nodes.forget(other, 1);
+        nodes.forget(file, 2);
+        assert_eq!(nodes.count(), empty);
+    }
+}

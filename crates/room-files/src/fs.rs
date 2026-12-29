@@ -238,6 +238,19 @@ impl Fs {
         }
     }
 
+    /// Whether a folder is still the owner's or still an empty one. If not, `ESTALE` lets the kernel look at the names again.
+    pub fn still(&self, answers: &Answers, place: &Place) -> Result<(), Errno> {
+        if place.side == Side::Own {
+            return Ok(());
+        }
+        let owners = place.on(Side::Owner);
+        let is_empty = self.look(answers, &owners, true, false) == Verdict::EmptyFolder;
+        match is_empty == (place.side == Side::Empty) && !self.closed(&owners) {
+            true => Ok(()),
+            false => Err(Errno::STALE),
+        }
+    }
+
     /// Whether the app may do this. Without an answer, it is a question.
     pub fn right(
         &self,
