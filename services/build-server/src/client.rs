@@ -3,13 +3,14 @@
 
 use crate::auth;
 use crate::cargo::{self, Call};
+use crate::channel::{Guest, Link};
 use crate::files::{self, Index, Item, Manifest};
 use crate::history::{Record, Recorder, Side, Watch};
 use crate::protocol::{Changes, Message, Request, remember};
 use crate::source::Source;
 use crate::state::{Server, State, computer, private};
 use crate::store::wanted_outputs;
-use crate::wire::Wire;
+use crate::wire;
 use anyhow::{Context, Result, bail, ensure};
 use doma_build_engine::Cancellation;
 use serde_json::Value;
@@ -19,13 +20,21 @@ use std::io::{IsTerminal, Write, stderr, stdout};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub(crate) fn build(state: &State, server: &Server, mut call: Call) -> Result<i32> {
+pub(crate) enum Route {
+    Direct(Server),
+    Task(PathBuf),
+}
+
+pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32> {
     let cwd = env::current_dir()?;
     let mut recorder = Recorder::start(
         state,
         Record {
             client: computer(),
-            server: server.name.clone(),
+            server: match route {
+                Route::Direct(server) => server.name.clone(),
+                Route::Task(_) => "Build server".to_owned(),
+            },
             project: cwd
                 .file_name()
                 .unwrap_or_default()
@@ -37,7 +46,7 @@ pub(crate) fn build(state: &State, server: &Server, mut call: Call) -> Result<i3
         },
     )?;
     let stop = Cancellation::default();
-    let result = send(state, server, &mut call, &cwd, &mut recorder, &stop);
+    let result = send(state, route, &mut call, &cwd, &mut recorder, &stop);
     match result {
         Ok((status, target, bins)) => {
             recorder.finish(status)?;
@@ -62,13 +71,17 @@ pub(crate) fn build(state: &State, server: &Server, mut call: Call) -> Result<i3
 
 fn send(
     state: &State,
-    server: &Server,
+    route: &Route,
     call: &mut Call,
     cwd: &Path,
     record: &mut Recorder,
     stop: &Cancellation,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
-    let mut wire = auth::connect(state, server).context(
+    let server = match route {
+        Route::Task(path) => return exchange(state, call, cwd, record, Guest::connect(path)?),
+        Route::Direct(server) => server,
+    };
+    let wire = auth::connect(state, server).context(
         "The remote build could not start. Set DOMA_BUILD_LOCAL=1 to build on this computer.",
     )?;
     wire.socket.set_read_timeout(None)?;
@@ -81,6 +94,16 @@ fn send(
         stop.clone(),
         Side::Laptop,
     )?;
+    exchange(state, call, cwd, record, wire)
+}
+
+fn exchange(
+    state: &State,
+    call: &mut Call,
+    cwd: &Path,
+    record: &mut Recorder,
+    mut wire: impl Link,
+) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
     record.stage("Finding changes")?;
     let start = Instant::now();
     let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
@@ -112,16 +135,16 @@ fn send(
         interactive: stderr().is_terminal(),
         changes,
     };
-    wire.send(&request)?;
+    wire.begin(&request)?;
     let mut ready = false;
     let mut uploaded = false;
     let mut artifacts = None;
     loop {
         let message: Message = wire
-            .receive()
+            .reply()
             .context("Lost contact with the build server.")?;
         match message {
-            Message::Full if !uploaded => wire.send(&source.files)?,
+            Message::Full if !uploaded => wire::send(&mut wire, &source.files)?,
             Message::Missing(paths) if !uploaded => {
                 files::send(&mut wire, &source.base, &source.files, &paths)?;
                 uploaded = true;
@@ -155,7 +178,7 @@ fn send(
                 }
                 outputs(state, &source, &mut wire, &files)?;
                 artifacts = Some(bins);
-                wire.send(&true)?;
+                wire::send(&mut wire, &true)?;
             }
             Message::Done(report, transfer) => {
                 let bins =
@@ -175,9 +198,9 @@ fn send(
     }
 }
 
-fn outputs(state: &State, source: &Source, wire: &mut Wire, files: &Manifest) -> Result<()> {
+fn outputs(state: &State, source: &Source, wire: &mut impl Link, files: &Manifest) -> Result<()> {
     if files.is_empty() {
-        wire.send(&Vec::<PathBuf>::new())?;
+        wire::send(wire, &Vec::<PathBuf>::new())?;
         return Ok(());
     }
     files::validate(files, false)?;
@@ -188,7 +211,7 @@ fn outputs(state: &State, source: &Source, wire: &mut Wire, files: &Manifest) ->
     }
     let mut index = Index::load(&state.cache.join("received"), &source.target)?;
     let paths = wanted_outputs(&source.target, &mut index, files)?;
-    wire.send(&paths)?;
+    wire::send(wire, &paths)?;
     let root = File::open(&source.target)?;
     files::receive(wire, files, &paths, |path, hash, execute, input| {
         files::install(&root, path, hash, execute, input)

@@ -23,13 +23,13 @@ pub(crate) struct Wire {
     pub(crate) sent: u64,
 }
 
-pub(crate) fn put_frame(socket: &mut TcpStream, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn put_frame(socket: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
     let length = u16::try_from(bytes.len()).map_err(io::Error::other)?;
     socket.write_all(&length.to_be_bytes())?;
     socket.write_all(bytes)
 }
 
-pub(crate) fn frame(socket: &mut TcpStream, buf: &mut [u8]) -> io::Result<usize> {
+pub(crate) fn frame(socket: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     let mut header = [0; 2];
     socket.read_exact(&mut header)?;
     let length = u16::from_be_bytes(header) as usize;
@@ -58,47 +58,55 @@ impl Wire {
     }
 
     pub(crate) fn send(&mut self, message: &impl Serialize) -> Result<()> {
-        let mut bytes = Vec::from([0; 4]);
-        serde_json::to_writer(&mut bytes, message)?;
-        let n = bytes.len() - 4;
-        ensure!(n <= CONTROL, "The build description is too large.");
-        let mut length = n as u32;
-        if n > 4096 {
-            let mut encoder = ZlibEncoder::new(Vec::from([0; 4]), Compression::fast());
-            encoder.write_all(&bytes[4..])?;
-            let compressed = encoder.finish()?;
-            if compressed.len() < bytes.len() {
-                bytes = compressed;
-                length = (bytes.len() - 4) as u32 | (1 << 31);
-            }
-        }
-        bytes[..4].copy_from_slice(&length.to_be_bytes());
-        self.write_all(&bytes)?;
-        Ok(())
+        send(self, message)
     }
 
     pub(crate) fn receive<T: DeserializeOwned>(&mut self) -> Result<T> {
-        let mut header = [0; 4];
-        self.read_exact(&mut header)?;
-        let size = u32::from_be_bytes(header);
-        let compressed = size & (1 << 31) != 0;
-        let size = (size & 0x7fff_ffff) as usize;
-        ensure!(size <= CONTROL, "The other computer sent too much data.");
-        let mut bytes = vec![0; size];
-        self.read_exact(&mut bytes)?;
-        if compressed {
-            let mut decoded = Vec::new();
-            ZlibDecoder::new(bytes.as_slice())
-                .take(CONTROL as u64 + 1)
-                .read_to_end(&mut decoded)?;
-            ensure!(
-                decoded.len() <= CONTROL,
-                "The build description is too large."
-            );
-            bytes = decoded;
-        }
-        Ok(serde_json::from_slice(&bytes)?)
+        receive(self)
     }
+}
+
+pub(crate) fn send(output: &mut impl Write, message: &impl Serialize) -> Result<()> {
+    let mut bytes = Vec::from([0; 4]);
+    serde_json::to_writer(&mut bytes, message)?;
+    let n = bytes.len() - 4;
+    ensure!(n <= CONTROL, "The build description is too large.");
+    let mut length = n as u32;
+    if n > 4096 {
+        let mut encoder = ZlibEncoder::new(Vec::from([0; 4]), Compression::fast());
+        encoder.write_all(&bytes[4..])?;
+        let compressed = encoder.finish()?;
+        if compressed.len() < bytes.len() {
+            bytes = compressed;
+            length = (bytes.len() - 4) as u32 | (1 << 31);
+        }
+    }
+    bytes[..4].copy_from_slice(&length.to_be_bytes());
+    output.write_all(&bytes)?;
+    Ok(())
+}
+
+pub(crate) fn receive<T: DeserializeOwned>(input: &mut impl Read) -> Result<T> {
+    let mut header = [0; 4];
+    input.read_exact(&mut header)?;
+    let size = u32::from_be_bytes(header);
+    let compressed = size & (1 << 31) != 0;
+    let size = (size & 0x7fff_ffff) as usize;
+    ensure!(size <= CONTROL, "The other computer sent too much data.");
+    let mut bytes = vec![0; size];
+    input.read_exact(&mut bytes)?;
+    if compressed {
+        let mut decoded = Vec::new();
+        ZlibDecoder::new(bytes.as_slice())
+            .take(CONTROL as u64 + 1)
+            .read_to_end(&mut decoded)?;
+        ensure!(
+            decoded.len() <= CONTROL,
+            "The build description is too large."
+        );
+        bytes = decoded;
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 impl Read for Wire {
