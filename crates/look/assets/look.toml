@@ -16,6 +16,7 @@ palette = [
 [color]
 sharing = "#a0140a"
 shared-edge = "#c8281e"
+behind-question = "#00000066"  # over everything else while Doma asks what an app may do
 unread = "#c8281e"        # behind the count on the tray bell
 # Surfaces: one grey, its light side and its two shadows
 face = "#d4d0c8"          # windows, buttons, bars
@@ -1071,6 +1072,41 @@ picture = 48              # the one that somebody has chosen, without its frame
 picture-gap = 14
 label-beside = 70         # the words, if there is a picture at their left
 
+
+[size.builds]               # Build Monitor
+window = [912, 576]
+least = [546, 360]
+server = [440, 344]
+connect = 388
+history = [170, 78]         # starting and minimum height of the build list
+report = 270                # room to keep below the list, including both bars
+project = 108
+command = 204
+state = 106
+branch = 96
+machine = 100
+date = 120
+time = 84
+number = 76
+title = 146
+graph = 224
+bar = 10
+filter = 184
+gap = 6
+inset = 8
+detail = 124
+
+[size.mail]
+window = [902, 532]
+least = [532, 256]
+inbox = 304                # initial width of the message list
+narrow = 190               # the narrowest it gets
+reading = 268              # keep this much space for a message
+letter = 42                # sender, date and subject on two lines
+account = 414              # width of the sign-in window
+reply = [602, 400]
+conflict = 54              # minimum height of one of two drafts to choose between
+status = 152               # how many messages are in view
 
 # The size of a new window, without its frame, which adds 8 across and 27 down
 [size.events]               # Event Viewer

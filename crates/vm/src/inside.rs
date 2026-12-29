@@ -1,0 +1,46 @@
+//! What `doma-vm` tells the first program in the machine.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Where the first program finds this, as JSON.
+pub const FILE: &str = "/doma-vm.json";
+/// The name of the shared folder with everything the machine may read.
+pub const SHARED: &str = "doma";
+/// The owner of the app in the machine. Files of the computer belong to nobody in there.
+pub const USER: u32 = 1000;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Inside {
+    /// The parts of the kernel to load, in this order. Files of the parcel that the kernel starts with.
+    pub modules: Vec<String>,
+    /// The app and its arguments.
+    pub command: Vec<String>,
+    /// Where the app starts. Home if there is none.
+    pub folder: Option<String>,
+    pub env: BTreeMap<String, String>,
+    /// Shows the windows of the machine outside of it.
+    pub proxy: String,
+    /// The X server, for apps that need one.
+    pub xwayland: Option<String>,
+    /// The folder with `usr`, `lib64`, `etc` and the like, as programs from elsewhere expect them at the top.
+    pub tree: String,
+    /// More links to make, by where they are.
+    pub links: BTreeMap<String, String>,
+    /// How much its memory may hold of files, in MiB.
+    pub files: u64,
+    pub network: Option<Network>,
+    /// Writes what the app says to the console of the machine.
+    pub loud: bool,
+}
+
+/// The one cable of the machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Network {
+    pub address: std::net::Ipv4Addr,
+    pub prefix: u8,
+    /// Also answers for names.
+    pub gateway: std::net::Ipv4Addr,
+}

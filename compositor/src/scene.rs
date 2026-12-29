@@ -3,7 +3,7 @@
 //! [`State::items`] is the one list of everything that shows. Drawing, pictures for tests, finding what is under the pointer,
 //! frame callbacks and the scale that surfaces are told all come from it.
 //!
-//! From the front: the cover, or else the menu of a window and the box of `Alt+Tab`, the outline of the place where a dragged
+//! From the front: the cover, or else the question what an app may do with the dark behind it, the menu of a window and the box of `Alt+Tab`, the outline of the place where a dragged
 //! window would go, what is being dragged, the overlay layer, the top layer, windows with their frames, the bottom layer and the
 //! background. The top layer goes away on a display that a window fills, also while a dialog of that window is open. The pointer
 //! is on top of it all, and right below it the rings that show where it is.
@@ -49,6 +49,7 @@ use smithay::{
 
 use crate::{
     decor::{Dress, Fill, Paint},
+    desktop::is_ask,
     state::State,
     windows::from_rect,
     wm::WindowId,
@@ -313,7 +314,14 @@ impl State {
                 })
                 .collect();
         }
-        let mut items = Vec::new();
+        let outputs: Vec<&Output> = self.displays.outputs().collect();
+        let mut overlay = Vec::new();
+        for output in &outputs {
+            layers(output, Layer::Overlay, &mut overlay);
+        }
+        let is_question = |item: &Item| matches!(item, Item::Layer { layer, .. } if is_ask(layer));
+        let (mut items, overlay): (Vec<Item>, Vec<Item>) =
+            overlay.into_iter().partition(is_question);
         if let Some(icon) = &self.dragged
             && icon.surface.alive()
         {
@@ -328,10 +336,7 @@ impl State {
             });
         }
         let windows = self.shown_windows();
-        let outputs: Vec<&Output> = self.displays.outputs().collect();
-        for output in &outputs {
-            layers(output, Layer::Overlay, &mut items);
-        }
+        items.extend(overlay);
         for output in &outputs {
             if self.windows.wm.covering(&output.name()).is_none() {
                 layers(output, Layer::Top, &mut items);
@@ -383,7 +388,9 @@ impl State {
         match front {
             Item::Dragged { .. } => true,
             Item::Cover { .. } => false,
-            Item::Layer { area: own, .. } => own.overlaps(area) && self.is_question(front),
+            Item::Layer {
+                layer, area: own, ..
+            } => is_ask(layer) || own.overlaps(area) && self.is_question(front),
             Item::Window(shown) => match shown.fullscreen {
                 Some(display) => display.overlaps(area),
                 None => shown.whole.overlaps(area) && self.is_question(front),
@@ -531,6 +538,15 @@ impl State {
                 tree(renderer, view, popup.wl_surface(), *at, None, &mut elements);
                 continue;
             }
+            if let Item::Layer { layer, .. } = item
+                && is_ask(layer)
+            {
+                if let Some((root, at)) = item.root() {
+                    tree(renderer, view, &root, at, item.cut(), &mut elements);
+                }
+                self.behind_question(renderer, view, &mut elements);
+                continue;
+            }
             if !item.may_touch(view.area) {
                 continue;
             }
@@ -568,6 +584,22 @@ impl State {
             }
         }
         elements
+    }
+
+    /// Everything but the question goes dark, on every display.
+    fn behind_question<R>(&mut self, renderer: &mut R, view: &View, elements: &mut Vec<Element<R>>)
+    where
+        R: Renderer + ImportAll + ImportMem,
+        <R as RendererSuper>::TextureId: Clone + Send + 'static,
+    {
+        let look = self.decor.sharing_look();
+        let ink = look.color(doma_look::Paint::BehindQuestion);
+        let dark = [ink.r, ink.g, ink.b, ink.a].map(|n| f32::from(n) / 255.);
+        let fill = &mut self.desktop.behind_question;
+        let fill = fill.get_or_insert_with(|| Fill::new(view.area, dark));
+        fill.set(view.area, dark);
+        let paint = Paint::Fill(fill.clone());
+        self::paint(renderer, view, Point::default(), paint, 0, elements);
     }
 
     fn cursor_elements<R>(&mut self, renderer: &mut R, view: &View, elements: &mut Vec<Element<R>>)

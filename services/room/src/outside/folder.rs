@@ -16,6 +16,8 @@ const NEVER: &[&str] = &[
 ];
 /// Doma's program for links has these names, too, and comes before what the app brings along.
 pub const OPENERS: &[&str] = &["xdg-open", "gio", "gtk-launch"];
+/// The ID of the app that stands for every other one.
+const OPENER: &str = "doma-open";
 /// So many folders are kept, for rooms that still have an older one.
 const KEPT: usize = 4;
 
@@ -83,9 +85,10 @@ fn names(path: &[PathBuf]) -> BTreeSet<String> {
 }
 
 /// The folder with a link for each name in `last`, and one for each of [`OPENERS`] in `first`. They all lead to `program`, which is a path
-/// in the room. Made once for each state of these folders, in `cache`.
-pub fn links(path: &[PathBuf], cache: &Path, program: &Path) -> Result<PathBuf> {
-    let folder = cache.join(state(path, program));
+/// in the room. `share` has an app that opens whatever one of the owner's apps opens, and `data` is where those are. Made once for each
+/// state of all these folders, in `cache`.
+pub fn links(path: &[PathBuf], data: &[PathBuf], cache: &Path, program: &Path) -> Result<PathBuf> {
+    let folder = cache.join(state(path, data, program));
     if folder.is_dir() {
         return Ok(folder);
     }
@@ -112,6 +115,7 @@ pub fn links(path: &[PathBuf], cache: &Path, program: &Path) -> Result<PathBuf> 
                 symlink(program, part.join(name))?;
             }
         }
+        opener(&new.join("share/applications"), data)?;
         match fs::rename(&new, &folder) {
             Err(_) if folder.is_dir() => fs::remove_dir_all(&new),
             result => result,
@@ -122,10 +126,55 @@ pub fn links(path: &[PathBuf], cache: &Path, program: &Path) -> Result<PathBuf> 
     Ok(folder)
 }
 
-fn state(path: &[PathBuf], program: &Path) -> String {
+/// Libraries such as GIO look for an app and not for `xdg-open`. This one is `xdg-open`.
+fn opener(folder: &Path, data: &[PathBuf]) -> io::Result<()> {
+    let mut kinds = BTreeSet::from(
+        [
+            "x-scheme-handler/http",
+            "x-scheme-handler/https",
+            "x-scheme-handler/mailto",
+            "inode/directory",
+        ]
+        .map(String::from),
+    );
+    let files = data
+        .iter()
+        .filter_map(|data| fs::read_dir(data.join("applications")).ok());
+    for file in files.flat_map(|files| files.flatten()) {
+        let text = fs::read_to_string(file.path()).unwrap_or_default();
+        let line = text.lines().find_map(|line| line.strip_prefix("MimeType="));
+        let own = line.into_iter().flat_map(|line| line.split(';'));
+        let is_kind = |kind: &&str| kind.contains('/') && !kind.contains(['=', '[', ' ']);
+        kinds.extend(own.map(str::trim).filter(is_kind).map(str::to_owned));
+    }
+    fs::create_dir_all(folder)?;
+    let all = kinds
+        .iter()
+        .map(|kind| format!("{kind};"))
+        .collect::<String>();
+    let app = format!(
+        "[Desktop Entry]\nType=Application\nName=Another app\nNoDisplay=true\nExec=xdg-open %u\nMimeType={all}\n"
+    );
+    fs::write(folder.join(format!("{OPENER}.desktop")), app)?;
+    let lines = kinds
+        .iter()
+        .map(|kind| format!("{kind}={OPENER}.desktop;\n"));
+    let lines = lines.collect::<String>();
+    fs::write(
+        folder.join("mimeapps.list"),
+        format!("[Default Applications]\n{lines}"),
+    )?;
+    fs::write(
+        folder.join("mimeinfo.cache"),
+        format!("[MIME Cache]\n{lines}"),
+    )
+}
+
+fn state(path: &[PathBuf], data: &[PathBuf], program: &Path) -> String {
     let mut state = Sha256::new();
     state.update(program.as_os_str().as_bytes());
-    for folder in path {
+    let apps: Vec<PathBuf> = data.iter().map(|data| data.join("applications")).collect();
+    for folder in path.iter().chain(&apps) {
         // What is in the store never changes.
         let real = folder.canonicalize().unwrap_or_default();
         let changed = real
@@ -205,7 +254,7 @@ mod tests {
         fs::create_dir(place("own")).unwrap();
         let own = [place("own"), bash.parent().unwrap().to_owned()];
         let program = Path::new("/run/doma-room/programs/doma-outside");
-        let make = || links(&own, &place("cache"), program).unwrap();
+        let make = || links(&own, &[place("data")], &place("cache"), program).unwrap();
         let first = make();
         assert_eq!(fs::read_link(first.join("last/bash")).unwrap(), program);
         assert_eq!(
@@ -219,6 +268,14 @@ mod tests {
         let second = make();
         assert_ne!(second, first);
         assert!(second.join("last/ls").is_symlink());
+        fs::create_dir_all(place("data/applications")).unwrap();
+        let app = "[Desktop Entry]\nMimeType=x-scheme-handler/tg;image/png;\n";
+        fs::write(place("data/applications/telegram.desktop"), app).unwrap();
+        let list = fs::read_to_string(make().join("share/applications/mimeapps.list")).unwrap();
+        assert!(
+            list.contains("\nx-scheme-handler/tg=doma-open.desktop;\n"),
+            "{list}"
+        );
         // It isn't in the store, so it can't be brought.
         fs::write(place("own/script"), "x").unwrap();
         fs::set_permissions(place("own/script"), PermissionsExt::from_mode(0o755)).unwrap();

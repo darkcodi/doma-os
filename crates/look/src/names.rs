@@ -29,6 +29,7 @@ names! {
     Paint {
         Sharing = "sharing",
         SharedEdge = "shared-edge",
+        BehindQuestion = "behind-question",
         Unread = "unread",
         Face = "face",
         Light = "light",

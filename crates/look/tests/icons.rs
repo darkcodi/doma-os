@@ -47,7 +47,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
     let wanted = "folder folder-open projects downloads documents music pictures videos desktop home computer trash \
         trash-full explorer \
         file text note toml image video audio sheet table pdf document slides model archive key-file key font program \
-        disk-image code web calendar mail \
+        disk-image code web calendar builds mail mail-read mail-reply \
         usb sd-card disc drive disk storage laptop display displays phone tablet headphones speaker sound microphone \
         keyboard mouse gamepad printer print camera battery network internet maintenance computers \
         processor memory graphics \

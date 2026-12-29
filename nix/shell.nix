@@ -34,15 +34,13 @@ pkgs.mkShell {
     ])
     ++ build.testTools;
 
-  env = {
-    # rust-analyzer and links into the standard library.
-    RUST_SRC_PATH = "${build.rust.rustPlatform.rustLibSrc}";
-    # What the compositor opens by its name at run time, and the password checker of the lock screen.
-    LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
-      pkgs.libglvnd
-      pkgs.libgbm
-      pkgs.pam
-      pkgs.wayland
-    ];
-  };
+  env = import ./dev-env.nix { inherit pkgs build; };
+
+  # Nix puts its own Cargo before the one in the session. Keep the installed
+  # launcher first, with the Cargo of this shell right behind it.
+  shellHook = ''
+    if [ -x /run/current-system/doma/cargo/bin/cargo ]; then
+      export PATH="/run/current-system/doma/cargo/bin:$PATH"
+    fi
+  '';
 }

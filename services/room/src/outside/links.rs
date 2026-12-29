@@ -15,11 +15,13 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Longer links don't happen by themselves.
 const LONGEST: usize = 16 * 1024;
-/// A file that only the room has is copied for the other app, up to this size.
-const LARGEST: u64 = 512 * 1024 * 1024;
+/// A file that only the room has is copied for the other app. All copies of one run together have no more than this, because they are in
+/// memory.
+const LARGEST: u64 = 256 * 1024 * 1024;
 /// They are no addresses, or would run what is written in them.
 const STRANGE: &[&str] = &[
     "javascript",
@@ -45,11 +47,13 @@ pub struct Links {
     pub open: Opener,
     /// Folders in the room, and where they are outside.
     pub places: Vec<(PathBuf, PathBuf)>,
-    /// The owner's home, and the app's own, which it sees together at the first path.
+    /// The owner's home, and the app's own, which it sees together at the first path. No other app sees what is in the second one.
     pub home: PathBuf,
     pub own_home: PathBuf,
     /// Where copies go for other apps. They stay until the owner signs out.
     pub copies: PathBuf,
+    /// How much was copied until now.
+    pub copied: AtomicU64,
 }
 
 /// What an app wants to open.
@@ -128,7 +132,10 @@ fn decode(text: &str) -> Option<String> {
 
 /// A file as the room sees it, and as others do.
 struct Shown {
-    outside: PathBuf,
+    real: PathBuf,
+    /// `None`: only the room has it.
+    outside: Option<PathBuf>,
+    file: File,
     kinds: Vec<String>,
     is_program: bool,
 }
@@ -145,6 +152,7 @@ impl Links {
         root: Option<Arc<OwnedFd>>,
     ) -> Result<(), String> {
         let target = Target::read(target, folder)?;
+        let mut file = None;
         let (what, kinds, is_program) = match target {
             Target::Nothing if with.is_empty() => return Err("There is nothing to open.".into()),
             Target::Nothing => (String::new(), Vec::new(), false),
@@ -161,9 +169,10 @@ impl Links {
                 // Reading there can be a question of its own, which waits.
                 let shown = tokio::task::spawn_blocking(move || links.show(&path, &root));
                 let shown = shown.await.map_err(|e| e.to_string())??;
-                let path = shown.outside.into_os_string().into_string();
-                let path = path.map_err(|_| "The name of this file isn't written in UTF-8.")?;
-                (path, shown.kinds, shown.is_program)
+                let path = written(&shown.real)?;
+                let found = (path, shown.kinds.clone(), shown.is_program);
+                file = Some(shown);
+                found
             }
         };
         let app = match with {
@@ -197,6 +206,16 @@ impl Links {
                 return Err(format!("{} may not open {}.", self.name, about.name));
             }
         }
+        let what = match file {
+            // The app itself finds it where it is.
+            Some(shown) if app != self.app => {
+                let links = self.clone();
+                // Only now, so that nobody fills the memory without a yes.
+                let place = tokio::task::spawn_blocking(move || links.for_others(shown));
+                written(&place.await.map_err(|e| e.to_string())??)?
+            }
+            _ => what,
+        };
         let files = Vec::from_iter(Some(what).filter(|what| !what.is_empty()));
         (self.open)(app, files, token.to_owned()).await
     }
@@ -222,19 +241,33 @@ impl Links {
         let real = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
         let real = real.map_err(missing)?;
         let kinds = kinds::of(self.apps.as_ref(), &real, &mut file);
-        let outside = match self.outside(&real) {
-            Some(outside) => outside,
-            None if about.is_file() => self
-                .copy(&real, &mut file)
-                .map_err(|e| format!("{} can't be given to another app: {e}.", path.display()))?,
-            None => return Err("This folder is only there for the app itself.".into()),
-        };
-        let is_program = kinds::is_program(&kinds, &outside);
+        let outside = self.outside(&real);
+        if outside.is_none() && about.is_dir() {
+            return Err("This folder is only there for the app itself.".into());
+        }
         Ok(Shown {
+            is_program: kinds::is_program(&kinds, &real, &about),
+            real,
             outside,
+            file,
             kinds,
-            is_program,
         })
+    }
+
+    /// Where another app finds this file.
+    fn for_others(&self, shown: Shown) -> Result<PathBuf, String> {
+        let Shown {
+            real,
+            outside,
+            mut file,
+            ..
+        } = shown;
+        match outside {
+            Some(outside) => Ok(outside),
+            None => self
+                .copy(&real, &mut file)
+                .map_err(|e| format!("{} can't be given to another app: {e}.", real.display())),
+        }
     }
 
     /// Where a path of the room is outside, if others can open it there. `None`: only the room has it.
@@ -242,11 +275,10 @@ impl Links {
         let place = match real.strip_prefix(&self.home) {
             Ok(rest) => {
                 let hidden = matches!(rest.components().next(), Some(Component::Normal(name)) if name.to_string_lossy().starts_with('.'));
-                let own = self.own_home.join(rest);
-                match hidden || own.symlink_metadata().is_ok() {
-                    true => own,
-                    false => real.to_owned(),
+                if hidden || self.own_home.join(rest).symlink_metadata().is_ok() {
+                    return None;
                 }
+                real.to_owned()
             }
             Err(_) => {
                 let fits = self
@@ -264,7 +296,10 @@ impl Links {
     fn copy(&self, real: &Path, file: &mut File) -> io::Result<PathBuf> {
         use std::io::{Read, Seek};
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        if file.metadata()?.len() > LARGEST {
+        let size = file.metadata()?.len();
+        let before = self.copied.fetch_add(size, Ordering::Relaxed);
+        if before.saturating_add(size) > LARGEST {
+            self.copied.fetch_sub(size, Ordering::Relaxed);
             return Err(io::Error::other("it is too large"));
         }
         std::fs::create_dir_all(&self.copies)?;
@@ -289,9 +324,14 @@ impl Links {
             .mode(0o600)
             .open(&copy)?;
         file.rewind()?;
-        io::copy(&mut file.take(LARGEST), &mut to)?;
+        io::copy(&mut file.take(size), &mut to)?;
         Ok(copy)
     }
+}
+
+fn written(path: &Path) -> Result<String, String> {
+    let path = path.to_str().map(str::to_owned);
+    path.ok_or_else(|| "The name of this file isn't written in UTF-8.".into())
 }
 
 fn is_id(app: &str) -> bool {

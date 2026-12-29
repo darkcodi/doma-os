@@ -1036,6 +1036,51 @@ let
           ]).config.doma.owner;
       expected = true;
     };
+    cargo-in-the-session = {
+      expr =
+        let
+          bin = "/run/current-system/doma/cargo/bin";
+          pam = plain.environment.etc."pam/environment".text;
+        in
+        [
+          (lib.hasInfix "${bin}:@{HOME}/.nix-profile/bin" pam)
+          (lib.hasInfix "${bin}:$HOME/.nix-profile/bin" plain.system.build.setEnvironment.text)
+          (plain.doma.recorded."cargo/bin/cargo" == "${plain.doma.package}/bin/doma-cargo")
+        ];
+      expected = [
+        true
+        true
+        true
+      ];
+    };
+    build-server-is-opt-in = {
+      expr =
+        let
+          unit = plain.systemd.user.services.doma-build-server;
+        in
+        [
+          unit.unitConfig.ConditionUser
+          unit.unitConfig.ConditionPathExists
+          unit.wantedBy
+          unit.partOf
+          unit.environment.DOMA_BUILD_CACHE
+          (unit.environment.DOMA_BUILD_WORKER == "${plain.doma.package}/bin/doma-build-worker")
+          (lib.hasSuffix "--out-link %S/doma/builds/tools" unit.serviceConfig.ExecStartPre)
+          (lib.hasSuffix "/bin/doma-build-server serve" unit.serviceConfig.ExecStart)
+          (lib.elem 42173 plain.networking.firewall.allowedTCPPorts)
+        ];
+      expected = [
+        "amber"
+        "%S/doma/builds/enabled"
+        [ "doma-session.target" ]
+        [ "doma-session.target" ]
+        "%S/doma/builds/cache"
+        true
+        true
+        true
+        false
+      ];
+    };
     who-goes-first = {
       expr = [
         plain.systemd.user.slices.session.sliceConfig.CPUWeight
@@ -1636,6 +1681,7 @@ let
         true
         [
           "apps"
+          "cargo/bin/cargo"
           "flake.lock"
           "hardware.json"
           "make-apps.nix"

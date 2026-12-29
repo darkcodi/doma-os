@@ -34,6 +34,16 @@ fi
 
 cd "$repository"
 
+# In a task the launcher is mounted as cargo itself. Outside it the real Cargo
+# can come first again, e.g. when a caller sets PATH. Keep the queue's choice
+# for the build and both generators, even if settings change along the way.
+builder=cargo
+if [ -z "${DOMA_BUILD_CHANNEL:-}" ] && [ "${DOMA_BUILD_LOCAL:-}" != 1 ] &&
+  { [ "${DOMA_BUILD_REMOTE:-}" = 1 ] || { command -v doma-build-server >/dev/null && doma-build-server active; }; }; then
+  builder=doma-cargo
+  export DOMA_BUILD_REMOTE=1
+fi
+
 # --- What there is to build ---------------------------------------------------------------------------------------------
 
 # Every program in apps, services, cli and compositor, as in nix/package.nix, and the stand-ins for tests. One line each:
@@ -96,7 +106,7 @@ release=()
 
 # cargo says itself which files it has made, so nothing old from an earlier build gets in.
 compiled=yes
-cargo build "${release[@]}" --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins "${examples[@]}" \
+"$builder" build "${release[@]}" --keep-going --target-dir "$target" --message-format json-render-diagnostics "${packages[@]}" --bins "${examples[@]}" \
   >"$new/messages" || compiled=no
 while IFS=$'\t' read -r name file; do
   if [ "$name" = fake-checker ]; then
@@ -125,7 +135,7 @@ done
 
 cp --reflink=auto -r crates/look/assets "$new/share/doma/look"
 ln -s look/wallpapers "$new/share/doma/wallpapers"
-cargo run --quiet "${release[@]}" --target-dir "$target" --package doma-tunes -- write "$new/share/doma/sounds"
+"$builder" run --quiet "${release[@]}" --target-dir "$target" --package doma-tunes -- write "$new/share/doma/sounds"
 cp services/session-manager/session.toml "$new/share/doma/session.toml"
 cp crates/profile/tests/data/schema.json "$new/share/doma/schema.json"
 mkdir -p "$new/share/applications"
@@ -144,7 +154,7 @@ if [ -n "${DOMA_CATALOG:-}" ]; then
 else
   recorded=crates/updates/tests/data
   # It says which well-known apps aren't in the recorded list. That matters only if it fails.
-  cargo run --quiet "${release[@]}" --target-dir "$target" --package doma-updates --features make --bin doma-catalog -- make \
+  "$builder" run --quiet "${release[@]}" --target-dir "$target" --package doma-updates --features make --bin doma-catalog -- make \
     --packages $recorded/packages-new.json --appstream $recorded/appstream.xml \
     --revision 0000000000000000000000000000000000000000 --time 1766000000 --out "$new/share/doma/catalog.bin" >"$new/messages" 2>&1 || {
     cat "$new/messages" >&2
