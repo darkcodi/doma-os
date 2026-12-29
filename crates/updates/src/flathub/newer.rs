@@ -294,7 +294,7 @@ fn told(said: &str) -> Option<Told> {
         lines.filter_map(move |line| Some(line.strip_prefix(name)?.strip_prefix(": ")?.trim()))
     };
     let commit = fields("Commit").next().filter(|commit| is_commit(commit))?;
-    let time = fields("Date").last();
+    let time = fields("Date").next_back();
     let time = time.and_then(|time| Timestamp::strptime("%Y-%m-%d %H:%M:%S %z", time).ok());
     Some(Told {
         commit: commit.to_owned(),
