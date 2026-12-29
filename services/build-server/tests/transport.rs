@@ -451,3 +451,51 @@ fn main() {}
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "requires clippy, a built doma-build-worker and Bubblewrap"]
+fn explicit_manifest_lint_and_unrun_test_paths_work_for_tools() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("specific")?;
+    let manifest = project.join("Cargo.toml");
+    let outside = pair.root.path().join("caller");
+    fs::create_dir(&outside)?;
+    pair.cargo(
+        &outside,
+        &[
+            "clippy",
+            "--offline",
+            "--manifest-path",
+            manifest.to_str().unwrap(),
+            "--",
+            "-D",
+            "warnings",
+        ],
+        0,
+    )?;
+    let out = pair.cargo(
+        &outside,
+        &[
+            "test",
+            "--no-run",
+            "--offline",
+            "--manifest-path",
+            manifest.to_str().unwrap(),
+            "--target-dir",
+            "bin",
+            "--message-format=json",
+        ],
+        0,
+    )?;
+    let lines = String::from_utf8(out.stdout)?;
+    let executable = lines
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find_map(|v| v["executable"].as_str().map(PathBuf::from))
+        .context("Missing test executable.")?;
+    ensure!(
+        executable.starts_with(outside.join("bin")) && executable.is_file(),
+        "{lines}"
+    );
+    Ok(())
+}
