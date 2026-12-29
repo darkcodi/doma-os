@@ -88,8 +88,46 @@ pub fn icon_for(home: &Home, folder: &Folder, entry: &Entry, kind: Kind) -> &'st
     }
 }
 
+/// All 3MF files share the usual app's icon. Until it is ready, keep the model icon.
+#[derive(Clone, Copy)]
+pub struct ModelLogo<'a> {
+    pub app: Option<&'a crate::model::AppIcon>,
+    pub pictures: &'a doma_taskbar::pictures::Pictures,
+}
+
+impl ModelLogo<'_> {
+    pub fn apply(self, icon: &mut Icon, path: &std::path::Path) -> Option<Arc<Picture>> {
+        use crate::model::AppIcon;
+        if icon.name != Kind::Model.icon() || !crate::kinds::is_3mf(path) {
+            return None;
+        }
+        match self.app? {
+            AppIcon::Look(name) if name != "app" => icon.name.clone_from(name),
+            AppIcon::File(path) => return self.pictures.get(path),
+            _ => {}
+        }
+        None
+    }
+
+    pub fn show(self, mut icon: Icon, path: &std::path::Path, link: bool) -> View {
+        let logo = self.apply(&mut icon, path);
+        picture(icon, link, logo)
+    }
+}
+
 /// An icon with everything on it that says something about the file: the clock, and the arrow of a link.
-pub fn picture(icon: Icon, link: bool) -> View {
+pub fn picture(icon: Icon, link: bool, image: Option<Arc<Picture>>) -> View {
+    if let Some(image) = image {
+        let size = icon.size;
+        let clock = icon
+            .temporary
+            .then(|| doma_toolkit::icon("badge-clock", size).at(0.0, 0.0));
+        let arrow = link.then(|| link_arrow(size, icon.temporary));
+        return stack([thumbnail(Some(image), icon)])
+            .children(clock)
+            .children(arrow)
+            .rigid();
+    }
     match link {
         true => link_icon(icon),
         false => icon_as(icon),
@@ -103,6 +141,7 @@ pub struct Drawing<'a> {
     pub selection: &'a Selection,
     pub renaming: Option<&'a Rename>,
     pub small: &'a Thumbnails,
+    pub logo: ModelLogo<'a>,
 }
 
 impl Drawing<'_> {
@@ -179,7 +218,12 @@ impl Drawing<'_> {
             temporary: row_.temporary,
             dims: true,
         };
-        let icon = marked(picture(icon, row_.link), row_, self.folder.look.view, cx);
+        let icon = marked(
+            self.logo.show(icon, entry.name.as_ref(), row_.link),
+            row_,
+            self.folder.look.view,
+            cx,
+        );
         match self.field(entry, cx) {
             None => named_with(icon, row_.name.as_str()).when(row_.cut || row_.broken, View::soft),
             Some(field) => renamed(icon, field),
@@ -223,24 +267,16 @@ impl Drawing<'_> {
     /// An icon of 32 or the picture itself, with the name below.
     fn cell(&self, entry: &Entry, row_: &Row, cx: &ViewCx) -> View {
         let size = cx.look().size.icon;
-        let icon_ = Icon {
+        let mut icon_ = Icon {
             name: icon_for(self.files.home(), self.folder, entry, row_.kind).into(),
             size,
             temporary: row_.temporary,
             dims: true,
         };
-        let shown = match self.small(entry, row_.kind, size, cx) {
-            Some(small) => {
-                let clock = row_
-                    .temporary
-                    .then(|| icon("badge-clock", size).at(0.0, 0.0));
-                let arrow = row_.link.then(|| link_arrow(size, row_.temporary));
-                stack([thumbnail(Some(small), icon_)])
-                    .children(clock)
-                    .children(arrow)
-            }
-            None => picture(icon_, row_.link),
-        };
+        let small = self
+            .small(entry, row_.kind, size, cx)
+            .or_else(|| self.logo.apply(&mut icon_, entry.name.as_ref()));
+        let shown = picture(icon_, row_.link, small);
         let shown = marked(shown, row_, Shape::LargeIcons, cx);
         let cell = match self.field(entry, cx) {
             Some(field) => renamed_cell(shown, field, cx),
@@ -251,13 +287,15 @@ impl Drawing<'_> {
 
     /// The picture in a frame, or the icon of what isn't one.
     fn framed(&self, entry: &Entry, row_: &Row, cx: &ViewCx) -> View {
-        let icon = Icon {
+        let mut icon = Icon {
             name: icon_for(self.files.home(), self.folder, entry, row_.kind).into(),
             size: cx.look().size.cells.mounted_icon,
             temporary: row_.temporary,
             dims: true,
         };
-        let picture = self.small(entry, row_.kind, cx.look().size.cells.thumbnail, cx);
+        let picture = self
+            .small(entry, row_.kind, cx.look().size.cells.thumbnail, cx)
+            .or_else(|| self.logo.apply(&mut icon, entry.name.as_ref()));
         let cell = match self.field(entry, cx) {
             Some(field) => renamed_thumbnail(picture, icon, row_.link, field, cx),
             None => thumbnail_cell(picture, icon, row_.link, &row_.name, cx),

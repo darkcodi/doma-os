@@ -96,6 +96,13 @@ impl Explorer {
     }
 
     pub(super) fn has_read_trash(&mut self, result: Result<Vec<Trashed>, String>) {
+        if result.as_ref().is_ok_and(|items| {
+            items
+                .iter()
+                .any(|item| !item.folder && crate::kinds::is_3mf(&item.from))
+        }) {
+            self.look_for_model_icon();
+        }
         self.trash = result.as_ref().ok().cloned();
         let result = result.map_err(|why| sentence(&why));
         for list in self.trash_lists() {
@@ -208,6 +215,13 @@ impl Explorer {
     }
 
     pub(super) fn has_cleared(&mut self, result: Result<Vec<Cleared>, String>) {
+        if result.as_ref().is_ok_and(|items| {
+            items
+                .iter()
+                .any(|item| !item.folder && crate::kinds::is_3mf(Path::new(&item.path)))
+        }) {
+            self.look_for_model_icon();
+        }
         let result = result.map(|mut items| {
             // What goes first is at the top.
             items.sort_by(|a, b| {

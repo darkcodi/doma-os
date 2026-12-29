@@ -148,6 +148,12 @@ impl Explorer {
         self.openers.get(key)?.found.as_ref()
     }
 
+    pub(super) fn look_for_model_icon(&mut self) {
+        let turn = self.turn();
+        self.model_icon_turn = Some(turn);
+        self.ask(Ask::ModelIcon { turn });
+    }
+
     /// The icons of other makers that are on screen, or in a menu that may open.
     pub fn app_icons(&self) -> impl Iterator<Item = &PathBuf> {
         let known = self
@@ -159,10 +165,12 @@ impl Explorer {
             _ => None,
         });
         let apps = known.map(|found| &found.can).chain(shown).flatten();
-        apps.filter_map(|app| match &app.icon {
-            AppIcon::File(path) => Some(path),
-            AppIcon::Look(_) => None,
-        })
+        apps.map(|app| &app.icon)
+            .chain(&self.model_icon)
+            .filter_map(|icon| match icon {
+                AppIcon::File(path) => Some(path),
+                AppIcon::Look(_) => None,
+            })
     }
 
     /// **Open with**, for files.

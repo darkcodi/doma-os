@@ -1,6 +1,6 @@
 //! What is in the Trash, and in what was cleared away.
 
-use super::folder::{icon_of, picture};
+use super::folder::{ModelLogo, icon_of};
 use crate::disk::trash::Trashed;
 use crate::home::shown;
 use crate::kinds::{Kind, kind_of};
@@ -31,7 +31,7 @@ pub(super) fn or_note(list: View, id: &str, words: Option<&str>) -> View {
     stack([list, note.pinned(24.0, 48.0, 24.0, Len::Auto)]).grow()
 }
 
-pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
+pub fn trash(files: &Explorer, list: &TrashList, logo: ModelLogo, cx: &ViewCx) -> Parts {
     let columns = [
         Column::new("name", "Name", 176.0),
         Column::new("from", "From", 120.0),
@@ -71,7 +71,7 @@ pub fn trash(files: &Explorer, list: &TrashList, cx: &ViewCx) -> Parts {
             let row = columns.row(
                 cx,
                 [
-                    named_with(picture(icon, one.link), name.as_str()),
+                    named_with(logo.show(icon, &one.from, one.link), name.as_str()),
                     text(from.unwrap_or_default()),
                     text(size),
                     text(one.kind.words()),
@@ -111,7 +111,7 @@ fn label_count<T>(count: usize, items: &Option<Result<T, String>>) -> String {
     }
 }
 
-pub fn cleared(files: &Explorer, list: &ClearedList, cx: &ViewCx) -> Parts {
+pub fn cleared(files: &Explorer, list: &ClearedList, logo: ModelLogo, cx: &ViewCx) -> Parts {
     let columns = [
         Column::new("name", "Name", 220.0),
         Column::new("size", "Size", 64.0).right(),
@@ -142,7 +142,19 @@ pub fn cleared(files: &Explorer, list: &ClearedList, cx: &ViewCx) -> Parts {
             let row = columns.row(
                 cx,
                 [
-                    named(icon_of(kind), path, true),
+                    named_with(
+                        logo.show(
+                            Icon {
+                                name: icon_of(kind).into(),
+                                size: cx.look().size.icon_small,
+                                temporary: true,
+                                dims: true,
+                            },
+                            name.as_ref(),
+                            false,
+                        ),
+                        path,
+                    ),
                     text(words::size(one.size)),
                     text(time(&one.cleared).map_or(String::new(), |t| now.just_day(t))),
                     text(time(&one.until).map_or(String::new(), |t| now.until(t))),

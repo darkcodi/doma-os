@@ -26,6 +26,7 @@ pub struct Extra<'a> {
     pub small: &'a Thumbnails,
     /// The icons of apps that aren't part of Doma.
     pub pictures: &'a Pictures,
+    pub logo: folder::ModelLogo<'a>,
     /// How wide the tree is, if somebody has pulled it.
     pub split: Option<f32>,
 }
@@ -90,13 +91,14 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
                 selection: extra.selection,
                 renaming: frame.renaming.as_ref(),
                 small: extra.small,
+                logo: extra.logo,
             };
             let about = folder::about(files, open, extra.small, cx);
             (about, drawing.view(cx), open.status())
         }
         Show::Computer(rows) => disks::view(files, rows, cx),
-        Show::Trash(list) => lists::trash(files, list, cx),
-        Show::Cleared(list) => lists::cleared(files, list, cx),
+        Show::Trash(list) => lists::trash(files, list, extra.logo, cx),
+        Show::Cleared(list) => lists::cleared(files, list, extra.logo, cx),
         _ => return View::new(),
     };
     let pane = if frame.search.is_some() {

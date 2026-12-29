@@ -88,6 +88,13 @@ impl Apps {
         *lock(&self.profile) = Some(choices.clone());
     }
 
+    /// The same order as a double-click, without opening each file in a folder.
+    pub(super) fn icon_for_kind(&self, kind: &str) -> Option<crate::model::AppIcon> {
+        let apps = self.installed();
+        let at = *for_kind(kind, &apps, &self.lists()).first()?;
+        Some(apps[at].app.icon.clone())
+    }
+
     /// The ID of the app for this file, if there is one.
     pub fn for_file(&self, path: &Path) -> Option<String> {
         self.openers(&[path.to_owned()]).usual

@@ -404,6 +404,10 @@ impl Hands {
                 tell(News::Inspected { turn, found });
             }),
             Ask::Measure { path, turn } => Box::new(move |tell| hands.measure(&path, turn, tell)),
+            Ask::ModelIcon { turn } => Box::new(move |tell| {
+                let icon = hands.apps.icon_for_kind(crate::kinds::THREE_MF);
+                tell(News::ModelIcon { turn, icon });
+            }),
             Ask::Openers { files, turn } => Box::new(move |tell| {
                 let found = hands.apps.openers(&files);
                 tell(News::Openers { turn, found });

@@ -834,6 +834,10 @@ impl<W: World> App for ExplorerApp<W> {
             selection: &selection,
             small: &self.small,
             pictures: &self.pictures,
+            logo: folder::ModelLogo {
+                app: self.files.model_icon.as_ref(),
+                pictures: &self.pictures,
+            },
             split: self.split,
         };
         let Some(shown) = self.files.window(window) else {
@@ -845,7 +849,7 @@ impl<W: World> App for ExplorerApp<W> {
         match &shown.what {
             Show::Folder(open) if window == DESK => {
                 let wallpaper = self.wall(window, cx);
-                desk::window(&self.files, open, &selection, wallpaper, cx)
+                desk::window(&self.files, open, &selection, wallpaper, extra.logo, cx)
             }
             Show::Folder(_) | Show::Computer(_) | Show::Trash(_) | Show::Cleared(_) => {
                 window::window(&self.files, shown, &extra, cx)

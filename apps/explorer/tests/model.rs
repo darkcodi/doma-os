@@ -2161,3 +2161,39 @@ fn pictures_open_as_thumbnails_until_somebody_chooses_another_view() {
     let pictures = s.open("~/Pictures");
     assert_eq!(s.folder(&pictures).look.view, View::Details);
 }
+
+#[test]
+fn always_open_3mf_leaves_zip_archives_alone() {
+    use doma_explorer::kinds::{Kind, is_archive, kind_of, mime_of};
+
+    let header = b"PK\x03\x04";
+    assert_eq!(kind_of("part.3MF", false), Kind::Model);
+    assert!(!is_archive("part.3mf"));
+    assert!(is_archive("files.zip"));
+    assert_eq!(mime_of("unknown", header), "application/zip");
+
+    let mut s = Stage::new(&["Models/part.3mf", "Models/other.3MF", "Models/files.zip"]);
+    let home = s.path("~");
+    install(&home, "BambuStudio", "Bambu Studio", "model/3mf;");
+    install(&home, "unpack", "Unpack", "application/zip;");
+    for name in ["part.3mf", "other.3MF", "files.zip"] {
+        fs::write(home.join("Models").join(name), header).unwrap();
+    }
+    let key = s.open("~/Models");
+    let select = |s: &mut Stage, names: &[&str]| {
+        s.select(&key, names);
+        s.settle();
+        s.files.openers(&key).unwrap().clone()
+    };
+    let models = select(&mut s, &["part.3mf", "other.3MF"]);
+    assert_eq!(models.kind.as_deref(), Some("model/3mf"));
+    assert_eq!(models.usual.as_deref(), Some("BambuStudio"));
+    s.click(&key, "explorer.open-with.other");
+    s.click("open-with", "open-with.always");
+    s.click("open-with", "open-with.ok");
+    assert_eq!(s.service.setup.open_with["model/3mf"], "BambuStudio");
+    assert!(!s.service.setup.open_with.contains_key("application/zip"));
+    let zip = select(&mut s, &["files.zip"]);
+    assert_eq!(zip.usual.as_deref(), Some("unpack"));
+    assert!(select(&mut s, &["part.3mf", "files.zip"]).kind.is_none());
+}

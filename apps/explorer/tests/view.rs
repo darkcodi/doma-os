@@ -19,6 +19,7 @@ use std::time::{Duration, SystemTime};
 
 /// Real files, and a profile service in memory.
 struct Fake {
+    apps: doma_explorer::outside::apps::Apps,
     home: Home,
     hands: Option<Hands>,
     service: Arc<Mutex<Service>>,
@@ -34,6 +35,9 @@ impl World for Fake {
         let news = self.service.lock().unwrap().answer(ask);
         let sender = cx.sender();
         for one in news {
+            if let News::Setup(Ok(setup)) = &one {
+                self.apps.follow(&setup.open_with);
+            }
             sender.send(Msg::News(one));
         }
         sender.send(Msg::Ended(None));
@@ -45,13 +49,8 @@ impl World for Fake {
         let data = self.home.path().join(".local/share");
         let changed = move |changes| sender.send(Msg::News(News::Changed(changes)));
         self.hands = Some(
-            Hands::new(
-                self.home.clone(),
-                &data,
-                common::apps_in(self.home.path()),
-                changed,
-            )
-            .helped_by(env!("CARGO_BIN_EXE_doma-explorer").into()),
+            Hands::new(self.home.clone(), &data, self.apps.clone(), changed)
+                .helped_by(env!("CARGO_BIN_EXE_doma-explorer").into()),
         );
     }
 
@@ -157,6 +156,7 @@ fn screen(
             }
             let home = Home::new(&home);
             let world = Fake {
+                apps: common::apps_in(home.path()),
                 home: home.clone(),
                 hands: None,
                 service: service.clone(),
@@ -1811,5 +1811,77 @@ fn repository_marks_follow_the_closest_rule_in_every_view() {
         } else {
             assert!(git.x + git.width <= lock.x);
         }
+    }
+}
+
+#[test]
+fn the_3mf_logo_follows_the_usual_app_in_every_view() {
+    const DATA: Data = &[
+        ("Desktop/part.3MF", 500, "24 10:00"),
+        ("Desktop/other.stl", 500, "24 10:00"),
+        ("Desktop/files.zip", 500, "24 10:00"),
+    ];
+    const FIRST: [u8; 4] = [13, 211, 83, 255];
+    const SECOND: [u8; 4] = [179, 37, 203, 255];
+    let count = |s: &mut Screen, window: &str, colour| {
+        s.app
+            .picture_of(window)
+            .pixels
+            .iter()
+            .filter(|pixel| **pixel == colour)
+            .count()
+    };
+    for (arg, window) in [("~/Desktop", "~/Desktop"), ("--desktop", "desktop")] {
+        let mut s = screen("3mf", DATA, &[arg], |_| {});
+        if window == "desktop" {
+            s.app.resize(window, 900.0, 620.0);
+            s.app.wait();
+        }
+        let icons = s.home.join(".local/share/icons/hicolor/32x32/apps");
+        fs::create_dir_all(&icons).unwrap();
+        for (id, colour) in [("first-slicer", FIRST), ("second-slicer", SECOND)] {
+            let kinds = if colour == FIRST { "model/3mf;" } else { "" };
+            common::install(&s.home, id, id, kinds);
+            image::RgbaImage::from_pixel(32, 32, image::Rgba(colour))
+                .save(icons.join(format!("{id}.png")))
+                .unwrap();
+        }
+        common::install(&s.home, "no-logo", "No logo", "");
+        let choose = |s: &mut Screen, id: &str| {
+            s.service()
+                .setup
+                .open_with
+                .insert("model/3mf".into(), id.into());
+            s.hears(News::ProfileChanged(vec!["open-with.model/3mf".into()]));
+        };
+        choose(&mut s, "second-slicer");
+        s.look("logo");
+        // Only the 3MF file shows this logo. The clock covers part of it.
+        assert!((800..1024).contains(&count(&mut s, window, SECOND)));
+        s.app.restart();
+        if window == "desktop" {
+            s.app.resize(window, 900.0, 620.0);
+        }
+        s.app.wait();
+        assert!((800..1024).contains(&count(&mut s, window, SECOND)));
+        choose(&mut s, "first-slicer");
+        assert_eq!(count(&mut s, window, SECOND), 0);
+        assert!((800..1024).contains(&count(&mut s, window, FIRST)));
+        if window == "desktop" {
+            continue;
+        }
+        for view in ["small-icons", "list", "details", "thumbnails"] {
+            s.app
+                .invoke(window, &format!("explorer.view.{view}"), "click", None)
+                .unwrap();
+            s.app.wait();
+            assert!(count(&mut s, window, FIRST) > 140, "{view}");
+        }
+        // An unavailable choice falls back to the installed handler.
+        choose(&mut s, "missing");
+        assert!(count(&mut s, window, FIRST) > 140);
+        choose(&mut s, "no-logo");
+        assert_eq!(count(&mut s, window, FIRST), 0);
+        assert_eq!(count(&mut s, window, SECOND), 0);
     }
 }

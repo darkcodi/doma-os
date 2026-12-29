@@ -47,7 +47,7 @@ pub fn sheet(
     cx: &ViewCx,
 ) -> View {
     let page = match (&properties.of, properties.tab, properties.one()) {
-        (Of::Files, 1, Some(_)) => earlier(files, properties, cx),
+        (Of::Files, 1, Some(_)) => earlier(files, properties, extra, cx),
         (Of::Files, ..) => general(files, key, properties, extra, cx),
         (Of::Drive(id), ..) => drive(files, properties, id, cx),
         (Of::Trash, ..) => trash(files),
@@ -83,7 +83,7 @@ pub fn icon_of(files: &Explorer, properties: &Properties) -> &'static str {
     }
 }
 
-fn picture(files: &Explorer, properties: &Properties) -> View {
+fn picture(files: &Explorer, properties: &Properties, extra: &Extra) -> View {
     let one = properties.one();
     let icon = Icon {
         name: icon_of(files, properties).into(),
@@ -91,7 +91,11 @@ fn picture(files: &Explorer, properties: &Properties) -> View {
         temporary: one.is_some_and(|one| files.state(&one.path).0.is_temporary()),
         dims: false,
     };
-    super::folder::picture(icon, one.is_some_and(|one| one.link.is_some())).rigid()
+    match one {
+        Some(one) => extra.logo.show(icon, &one.path, one.link.is_some()),
+        None => icon_as(icon),
+    }
+    .rigid()
 }
 
 /// Names and values. An empty value is left out. The ID of each is `properties.` and what it is called here.
@@ -208,7 +212,7 @@ fn general(
         .ok()
         .filter(|_| changed != 0);
     let mut parts = vec![
-        row([picture(files, properties), name])
+        row([picture(files, properties, extra), name])
             .gap(14.0)
             .margins(0.0, 0.0, 11.0, 0.0)
             .rigid(),
@@ -296,7 +300,7 @@ fn attribute(id: &str, words: &str, tick: &Tick) -> View {
     ])
 }
 
-fn earlier(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
+fn earlier(files: &Explorer, properties: &Properties, extra: &Extra, cx: &ViewCx) -> View {
     let none = Vec::new();
     let earlier = properties.earlier.as_ref();
     let versions = match earlier.and_then(|earlier| earlier.versions.as_ref()) {
@@ -377,7 +381,7 @@ fn earlier(files: &Explorer, properties: &Properties, cx: &ViewCx) -> View {
     let one = |id: &str, words: &str| button(format!("properties.{id}"), words).enabled(can);
     column([
         row([
-            picture(files, properties),
+            picture(files, properties, extra),
             paragraph(about).id("properties.about").grow(),
         ])
         .gap(14.0)

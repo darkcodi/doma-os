@@ -182,6 +182,7 @@ pub fn window(
     folder: &Folder,
     selection: &Selection,
     wallpaper: (Option<Arc<Picture>>, Option<String>),
+    logo: super::folder::ModelLogo,
     cx: &ViewCx,
 ) -> View {
     let icons = all(files, folder);
@@ -197,7 +198,10 @@ pub fn window(
                 .renaming(DESK)
                 .filter(|rename| one.file && folder.path.join(&one.key) == rename.path);
             let naming = naming.map(|rename| rename_field(NAME, rename.name.as_str(), cx));
-            Some(icon_view(one, at, selection, naming, wallpaper.0.is_some(), cx).at(left, top))
+            Some(
+                icon_view(one, at, selection, naming, wallpaper.0.is_some(), logo, cx)
+                    .at(left, top),
+            )
         })
         .collect();
     let field = Field {
@@ -230,6 +234,7 @@ fn icon_view(
     selection: &Selection,
     naming: Option<View>,
     ground: bool,
+    logo: super::folder::ModelLogo,
     cx: &ViewCx,
 ) -> View {
     let sizes = &cx.look().size.desk;
@@ -240,7 +245,8 @@ fn icon_view(
         temporary: one.temporary,
         dims: true,
     };
-    let picture = super::folder::picture(icon, one.link)
+    let picture = logo
+        .show(icon, one.name.as_ref(), one.link)
         // In the middle, and if that is between two pixels, further right. The name as well.
         .margins(0.0, 0.0, 0.0, 1.0)
         .selected(selected);

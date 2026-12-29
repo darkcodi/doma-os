@@ -292,6 +292,8 @@ You have the last word, even about your SSH keys.
 
 **Open with.** A double-click opens a file with the usual app. The menu of a file has **Open with** for another one: the apps that say they can open it, with the usual one first and bold, and **Choose another app…** for all others. That opens a small window as in Windows 2000, with a list of the programs and the tick **Always use this program to open these files**. Properties say which app it is, with **Change…** beside it. All of it works for several files, too, and **Always** for files of one kind.
 
+A 3MF file shows the full icon of the app that opens it, or the 3D model icon if the app has no icon or is missing. **Always** for a 3MF file leaves ZIP archives alone.
+
 A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
 
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.

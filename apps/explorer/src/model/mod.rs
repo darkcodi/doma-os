@@ -143,6 +143,8 @@ pub struct Explorer {
     openers: HashMap<String, openers::Asked>,
     /// Which app the profile has for which kind of file. `None` until somebody knows.
     open_with: Option<BTreeMap<String, String>>,
+    model_icon_turn: Option<u64>,
+    pub(crate) model_icon: Option<AppIcon>,
     /// Another program has put files on the clipboard.
     others_clip: bool,
     looks: saved::Looks,
@@ -198,6 +200,8 @@ impl Explorer {
             clip: None,
             openers: HashMap::new(),
             open_with: None,
+            model_icon_turn: None,
+            model_icon: None,
             others_clip: false,
             looks: saved::Looks::default(),
             drives: Vec::new(),
@@ -1106,6 +1110,11 @@ impl Explorer {
             }
             News::Inspected { turn, found } => self.inspected(turn, found),
             News::Measured { turn, facts } => self.measured(turn, facts),
+            News::ModelIcon { turn, icon } => {
+                if self.model_icon_turn == Some(turn) {
+                    self.model_icon = icon;
+                }
+            }
             News::Openers { turn, found } => self.has_openers(turn, found),
             News::RightsSet(result) => {
                 if let Err(why) = result {
@@ -1338,6 +1347,14 @@ impl Explorer {
             return;
         }
         if read {
+            if result.as_ref().is_ok_and(|entries| {
+                entries.iter().any(|entry| {
+                    entry.kind == crate::kinds::Kind::Model
+                        && crate::kinds::is_3mf(Path::new(&entry.name))
+                })
+            }) {
+                self.look_for_model_icon();
+            }
             self.count(path);
             self.look_for_lapsing(path);
             self.name_new_item();
@@ -1517,6 +1534,9 @@ impl Explorer {
                 if self.open_with.as_ref() != Some(&setup.open_with) {
                     self.open_with = Some(setup.open_with);
                     self.look_for_openers_again();
+                    if self.model_icon_turn.is_some() {
+                        self.look_for_model_icon();
+                    }
                 }
                 self.rules_changed();
                 let unchecked = std::mem::take(&mut self.unchecked);

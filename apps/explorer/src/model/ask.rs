@@ -156,6 +156,10 @@ pub enum Ask {
         run: bool,
     },
 
+    /// The app icon shared by all 3MF files.
+    ModelIcon {
+        turn: u64,
+    },
     /// Which apps open all of these files.
     Openers {
         files: Vec<PathBuf>,
@@ -390,6 +394,10 @@ pub enum News {
         facts: Facts,
     },
     RightsSet(Result<(), Sentence>),
+    ModelIcon {
+        turn: u64,
+        icon: Option<super::AppIcon>,
+    },
     Openers {
         turn: u64,
         found: Openers,

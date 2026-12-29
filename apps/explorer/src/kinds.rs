@@ -73,6 +73,13 @@ impl Kind {
     }
 }
 
+pub(crate) const THREE_MF: &str = "model/3mf";
+
+pub(crate) fn is_3mf(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|end| end.eq_ignore_ascii_case("3mf"))
+}
+
 /// Ending, kind and MIME type. The types are those of the
 /// [shared MIME database](https://specifications.freedesktop.org/shared-mime-info-spec/latest/), which desktop files use.
 const ENDINGS: &[(&str, Kind, &str)] = &[
@@ -189,6 +196,7 @@ const ENDINGS: &[(&str, Kind, &str)] = &[
     ),
     ("ppt", Kind::Slides, "application/vnd.ms-powerpoint"),
     ("blend", Kind::Model, "application/x-blender"),
+    ("3mf", Kind::Model, THREE_MF),
     ("obj", Kind::Model, "model/obj"),
     ("stl", Kind::Model, "model/stl"),
     ("gltf", Kind::Model, "model/gltf+json"),
