@@ -168,6 +168,22 @@ impl Message {
         Ok(draft.body_text(0).unwrap_or_default().replace("\r\n", "\n"))
     }
 
+    /// What to show above the editor and send as the subject, even when
+    /// the original had no subject or is already a reply.
+    pub fn reply_subject(&self) -> String {
+        let subject = line(&self.header.subject);
+        if subject.is_empty() {
+            "Re:".into()
+        } else if subject
+            .get(..3)
+            .is_some_and(|p| p.eq_ignore_ascii_case("re:"))
+        {
+            subject
+        } else {
+            format!("Re: {subject}")
+        }
+    }
+
     pub(crate) fn reply(&self, text: &str, draft: bool) -> Result<lettre::Message> {
         if text.len() > MAX_REPLY {
             return Err(Error::TooLarge);
@@ -177,20 +193,11 @@ impl Message {
         }
         let from = self.header.id.account.parse().map_err(|_| Error::Address)?;
         let to = self.reply_to.parse().map_err(|_| Error::Recipient)?;
-        let subject = line(&self.header.subject);
-        let subject = if subject
-            .get(..3)
-            .is_some_and(|p| p.eq_ignore_ascii_case("re:"))
-        {
-            subject
-        } else {
-            format!("Re: {subject}")
-        };
         let mut reply = lettre::Message::builder()
             .from(Mailbox::new(None, from))
             .to(Mailbox::new(None, to))
             .message_id(None)
-            .subject(subject)
+            .subject(self.reply_subject())
             .header(header::ContentType::TEXT_PLAIN)
             .header(header::ContentTransferEncoding::Base64);
         if identifier(&self.message_id) {
@@ -236,6 +243,27 @@ mod tests {
             account: "second@gmail.com".into(),
             validity: 90,
             uid: 5,
+        }
+    }
+
+    #[test]
+    fn the_subject_in_the_editor_is_the_one_that_arrives() {
+        for (original, expected) in [
+            ("", "Re:"),
+            ("Hello", "Re: Hello"),
+            ("  RE: Hello ", "RE: Hello"),
+            ("茶", "Re: 茶"),
+        ] {
+            let mut letter = Message {
+                reply_to: "team@example.org".into(),
+                ..Message::default()
+            };
+            letter.header.id = id();
+            letter.header.subject = original.into();
+            assert_eq!(letter.reply_subject(), expected);
+            let raw = letter.reply("See you", false).unwrap().formatted();
+            let sent = MessageParser::default().parse(&raw).unwrap();
+            assert_eq!(sent.subject(), Some(expected));
         }
     }
 
