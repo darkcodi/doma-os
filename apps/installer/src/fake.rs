@@ -410,8 +410,13 @@ pub fn own() -> Offer {
         build: "1.0".into(),
         apps: apps(),
         own: true,
+        independent: true,
         computers: vec![
             Computer {
+                title: "Animation studio".into(),
+                login: Some("ana".into()),
+                full_name: Some("Ana".into()),
+                locked_secrets: true,
                 name: "desktop".into(),
                 apps: with(Some(app("blender", "Blender"))),
                 layouts: "us".into(),
@@ -419,6 +424,10 @@ pub fn own() -> Offer {
                 detail: "Last change today 09:12".into(),
             },
             Computer {
+                title: "Animation studio".into(),
+                login: Some("ana".into()),
+                full_name: Some("Ana".into()),
+                locked_secrets: true,
                 name: "thinkpad".into(),
                 apps: with(None),
                 layouts: "us".into(),

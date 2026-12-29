@@ -39,6 +39,8 @@ pub const REPOSITORY_STATE: &str = "installer.repository.state";
 pub const REPOSITORY_VERSIONS: &str = "installer.repository.versions";
 pub const REPOSITORY_PUSH: &str = "installer.repository.push";
 
+pub const COMPUTER_NEW: &str = "installer.computer.new";
+pub const COMPUTER_REPLACE: &str = "installer.computer.replace";
 pub const COMPUTER_NAME: &str = "installer.computer.name";
 pub const COMPUTER_NAME_PROBLEM: &str = "installer.computer.name-problem";
 pub const COMPUTER_PLACE: &str = "installer.computer.place";

@@ -94,6 +94,10 @@ fn offer(offer: real::Offer) -> Offer {
             .collect::<Vec<_>>()
     };
     let computers = offer.computers.into_iter().map(|computer| Computer {
+        title: computer.title,
+        login: computer.login,
+        full_name: computer.full_name,
+        locked_secrets: computer.locked_secrets,
         name: computer.name,
         apps: apps(computer.apps),
         layouts: computer.layouts,
@@ -104,6 +108,7 @@ fn offer(offer: real::Offer) -> Offer {
             .unwrap_or_default(),
     });
     Offer {
+        independent: offer.independent,
         name: offer.name,
         build: offer.build,
         own: offer.own,

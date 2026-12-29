@@ -75,6 +75,9 @@ impl Home {
             Path::new("hosts").join(computer).join("home"),
             PathBuf::from("home"),
         ] {
+            if doma_profile::host_of(profile).is_some() && home.starts_with("hosts") {
+                continue;
+            }
             let from = profile.join(&home);
             if std::fs::symlink_metadata(&from).is_ok_and(|about| about.is_symlink()) {
                 continue;

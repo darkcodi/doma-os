@@ -201,6 +201,8 @@ pub struct Drive {
 /// A desktop that can be installed.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Offer {
+    #[serde(default)]
+    pub independent: bool,
     /// Such as `Animation studio`.
     pub name: String,
     /// The Doma build it was made with.
@@ -231,6 +233,14 @@ pub struct App {
 /// One of the computers in a profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Computer {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub login: Option<String>,
+    #[serde(default)]
+    pub full_name: Option<String>,
+    #[serde(default)]
+    pub locked_secrets: bool,
     pub name: String,
     pub apps: Vec<App>,
     /// It can have keyboard layouts of its own.

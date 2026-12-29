@@ -664,3 +664,122 @@ fn room_for_a_system_from_the_repository() {
     let error = start(5_000_000_000).unwrap_err();
     assert_eq!(error.fix, "Write the image to a larger drive.");
 }
+
+#[test]
+fn recovery_and_a_fresh_install_in_one_repository_are_independent() {
+    let old = Old::new();
+    let root = old.folder.path().join("combined");
+    let laptop = root.join("hosts/thinkpad");
+    let desktop = root.join("hosts/desktop");
+    for (name, folder) in [("thinkpad", &laptop), ("desktop", &desktop)] {
+        let id = doma_profile::new_installation().unwrap();
+        image::put(folder, "installation", format!("{id}\n"));
+        image::put(folder, "hardware.toml", HARDWARE);
+        image::put(folder, "flake.lock", image::LOCK);
+        if name == "thinkpad" {
+            for part in ["doma.toml", "home", "secrets"] {
+                fs::rename(old.profile().join(part), folder.join(part)).unwrap();
+            }
+        } else {
+            image::put(
+                folder,
+                "doma.toml",
+                "schema = 1\nname = \"Desk\"\nbuild = \"1.0\"\n[account]\nname = \"other\"\n",
+            );
+        }
+        let repo = Repository::open(
+            folder,
+            Options {
+                computer: Some(name.into()),
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        repo.commit("Install", &[]).unwrap();
+    }
+    let address = root.to_str().unwrap();
+    for which in [
+        known("thinkpad"),
+        Which::New {
+            name: "tablet".into(),
+            without: vec![],
+        },
+    ] {
+        let new = New::with_any_drive();
+        let recovery = matches!(which, Which::Known { .. }).then_some(old.recovery.as_str());
+        let wanted = from_repository(&new, address, which);
+        let Desktop::Repository { version, .. } = &wanted.desktop else {
+            unreachable!()
+        };
+        let offer = new
+            .installer
+            .read_version(address, version, &Job::quiet())
+            .unwrap();
+        assert_eq!(offer.computers.len(), 2);
+        assert!(!offer.computers[0].locked_secrets);
+        assert!(offer.computers[1].locked_secrets);
+        assert_eq!(offer.computers[1].login.as_deref(), Some("ana"));
+        new.installer.verify(&wanted, &Job::quiet()).unwrap();
+        if let Some(key) = recovery {
+            new.installer
+                .try_recovery_key(&wanted, &Secret::new(key), &Job::quiet())
+                .unwrap();
+        }
+        let mut order = new.order(&wanted, recovery);
+        order.account.login = "ana".into();
+        let installed = new.install(order);
+        assert!(installed.notes.is_empty(), "{:?}", installed.notes);
+        let repo = new.kept(".config/doma");
+        let selected =
+            doma_profile::local_profile(&repo, &new.kept(".local/state/doma/local.toml")).unwrap();
+        assert_eq!(selected, repo.join("hosts").join(wanted.which.name()));
+        assert_eq!(
+            read(repo.join("hosts/desktop/doma.toml")),
+            read(desktop.join("doma.toml"))
+        );
+        assert_eq!(read(repo.join("hosts/desktop/hardware.toml")), HARDWARE);
+        assert!(!repo.join("doma.toml").exists());
+        assert_eq!(new.cleared(".aws/credentials").exists(), recovery.is_some());
+        if recovery.is_none() {
+            assert_eq!(
+                read(repo.join("hosts/thinkpad/installation")),
+                read(laptop.join("installation"))
+            );
+        }
+    }
+}
+
+#[test]
+fn a_repository_without_named_computers_keeps_its_original_layout() {
+    let old = Old::new();
+    let root = old.profile();
+    fs::remove_dir_all(root.join("hosts")).unwrap();
+    Repository::open(&root, Options::default())
+        .unwrap()
+        .commit("No named computers", &[])
+        .unwrap();
+    let new = New::with_any_drive();
+    let wanted = from_repository(
+        &new,
+        root.to_str().unwrap(),
+        Which::New {
+            name: "thinkpad".into(),
+            without: vec![],
+        },
+    );
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let mut order = new.order(&wanted, Some(&old.recovery));
+    order.account.login = "ana".into();
+    let installed = new.install(order);
+    assert!(installed.notes.is_empty(), "{:?}", installed.notes);
+    let profile = new.kept(".config/doma");
+    assert_eq!(
+        doma_profile::local_profile(&profile, &new.kept(".local/state/doma/local.toml")).unwrap(),
+        profile
+    );
+    assert!(profile.join("doma.toml").is_file());
+    assert!(profile.join("hosts/thinkpad/hardware.toml").is_file());
+    assert!(!profile.join("hosts/thinkpad/installation").exists());
+    assert!(!profile.join("hosts/thinkpad/doma.toml").exists());
+    assert_eq!(read(new.cleared(".aws/credentials")), "aws secret");
+}

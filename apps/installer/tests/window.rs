@@ -302,6 +302,9 @@ fn moving_to_a_new_laptop() {
     let (mut app, _) = open(quick("repository"));
     to_the_versions(&mut app);
     next(&mut app);
+    assert_eq!(app.node(ids::COMPUTER_NEW).checked, Some(true));
+    assert!(app.has(ids::COMPUTER_NAME));
+    app.click(ids::COMPUTER_REPLACE);
     look(&mut app, "23-which-computer");
     app.click(&ids::computer("desktop"));
     look(&mut app, "24-known-computer");
@@ -394,6 +397,7 @@ fn from_the_owners_repository() {
     app.wait();
     look(&mut app, "36-versions");
     next(&mut app);
+    app.click(ids::COMPUTER_REPLACE);
     look(&mut app, "37-computer");
     next(&mut app);
     passwords(&mut app);
@@ -580,6 +584,9 @@ fn a_restarted_window_goes_on() {
 fn a_push_is_never_hidden() {
     let mut script = quick("repository");
     script.repository.locked_secrets = false;
+    for computer in &mut script.repository.computers {
+        computer.locked_secrets = false;
+    }
     let (mut app, _) = open(script);
     app.wait();
     app.click(ids::SOURCE_REPOSITORY);
@@ -600,6 +607,7 @@ fn a_push_is_never_hidden() {
     app.press("Return");
     app.wait();
     next(&mut app);
+    app.click(ids::COMPUTER_REPLACE);
     next(&mut app);
     passwords(&mut app);
     next(&mut app);
@@ -787,6 +795,7 @@ fn time_zone_comes_from_the_computer_being_restored() {
     let (mut app, _) = open(quick("repository"));
     to_the_versions(&mut app);
     next(&mut app);
+    app.click(ids::COMPUTER_REPLACE);
     app.click(&ids::computer("thinkpad"));
     app.click(ids::NEXT);
     assert!(app.node(ids::ZONE_PLACE).name.starts_with("Tokyo"));

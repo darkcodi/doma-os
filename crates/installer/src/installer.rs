@@ -7,7 +7,7 @@ use crate::download;
 use crate::drive;
 use crate::error::{Error, Kind, Result, at};
 use crate::extra::{self, Part};
-use crate::folder::{copy_all, give_to};
+use crate::folder::{Folder, copy_all, give_to};
 use crate::hardware::{self, Computer};
 use crate::home::{Home, root_file};
 use crate::identity;
@@ -287,7 +287,12 @@ impl Installer {
     pub fn read_version(&self, address: &str, version: &str, job: &Job) -> Result<Offer> {
         let _turn = lock(&self.working);
         self.go_to(address, version, job)?;
-        desktop::offer(&self.repository_folder(), true)
+        let folder = self.repository_folder();
+        if folder.join("doma.toml").symlink_metadata().is_ok() {
+            desktop::offer(&folder, true)
+        } else {
+            desktop::independent(&folder, &self.drive_desktop(job)?)
+        }
     }
 
     /// Puts the repository at this version. The computer then has no newer ones yet, and **Get changes** finds them.
@@ -332,6 +337,29 @@ impl Installer {
         }
     }
 
+    fn setup_for(&self, wanted: &Wanted, job: &Job) -> Result<(PathBuf, bool)> {
+        let (root, own) = self.base(&wanted.desktop, job)?;
+        if !own || root.join("doma.toml").symlink_metadata().is_ok() {
+            return Ok((root, own));
+        }
+        let folder = doma_profile::host_folder(&root, wanted.which.name())?;
+        match &wanted.which {
+            Which::Known { .. } => {
+                doma_profile::installation(&folder)?;
+                Ok((folder, true))
+            }
+            Which::New { .. } => {
+                if folder.symlink_metadata().is_ok() {
+                    return Err(Error::refused(
+                        "That computer name is taken.",
+                        "Choose another name.",
+                    ));
+                }
+                Ok((self.drive_desktop(job)?, false))
+            }
+        }
+    }
+
     // Step 2
 
     /// Checks everything that is on the drive, and downloads what is missing to its free space. Goes on where it was stopped
@@ -355,12 +383,12 @@ impl Installer {
             lock(&self.state).drive_is_fine = true;
         }
         let supply = self.supply(&wanted.desktop, &manifest, job)?;
-        let (base, _) = self.base(&wanted.desktop, job)?;
+        let (base, own) = self.setup_for(wanted, job)?;
         let mut hardware = self.computer(job)?.hardware;
         hardware.disks = vec![a_disk(places)?];
         let which = &wanted.which;
         let push_to = self.push_to(wanted);
-        let trial = desktop::prepare(places, &base, wanted, None, &hardware, push_to, job)?;
+        let trial = desktop::prepare(places, (&base, own), wanted, None, &hardware, push_to, job)?;
         let passwords = trial_passwords(places, &trial, which)?;
         let (snapshot, machine) = (&trial.snapshot, &trial.machine);
         let passwords = passwords.as_deref();
@@ -422,7 +450,7 @@ impl Installer {
     pub fn try_recovery_key(&self, wanted: &Wanted, key: &Secret, job: &Job) -> Result<()> {
         let _turn = lock(&self.working);
         let key = RecoveryKey::parse(key.expose())?;
-        let (base, _) = self.base(&wanted.desktop, job)?;
+        let (base, _) = self.setup_for(wanted, job)?;
         // On a copy, with a computer key that is thrown away.
         let trial = self.places.work.join("trial");
         let _ = std::fs::remove_dir_all(&trial);
@@ -541,7 +569,7 @@ impl Installer {
 
         // Still before step 5: whatever can go wrong without the disk goes wrong now.
         self.arrive(Step::Confirm, job);
-        let (base, own) = self.base(&order.wanted.desktop, job)?;
+        let (base, own) = self.setup_for(&order.wanted, job)?;
         let person = Person {
             login: order.account.login.clone(),
             full_name: order.account.full_name.clone(),
@@ -552,7 +580,7 @@ impl Installer {
         let person = Some(&person);
         let prepared = desktop::prepare(
             places,
-            &base,
+            (&base, own),
             &order.wanted,
             person,
             &hardware,
@@ -656,11 +684,12 @@ impl Installer {
         copy_all(&self.new_state(), &state, |_| true)?;
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700))
             .map_err(at(&state))?;
-        root_file(
-            &state.join("local.toml"),
-            format!("computer = \"{computer}\"\n").as_bytes(),
-            0o644,
-        )
+        let mut local = format!("computer = \"{computer}\"\n");
+        if doma_profile::host_of(&prepared.folder).is_some() {
+            let id = doma_profile::installation(&prepared.folder)?;
+            local.push_str(&format!("installation = \"{id}\"\n"));
+        }
+        root_file(&state.join("local.toml"), local.as_bytes(), 0o644)
     }
 
     /// Puts the whole profile onto the new disk, with the hardware settings of this computer. If it was in a repository, it
@@ -676,12 +705,27 @@ impl Installer {
         let (places, profile) = (&self.places, home.profile());
         if let Desktop::Repository { .. } = &order.wanted.desktop {
             copy_all(&self.repository_folder(), &profile, |_| !job.is_stopped())?;
+        }
+        let profile = if let Some((_, name)) = doma_profile::host_of(&prepared.folder) {
+            let host = Folder::own(&profile)?
+                .below(&Path::new("hosts").join(name), 0o755)?
+                .ok_or_else(|| Error::other("The computer folder isn't available."))?;
+            host.path().to_owned()
         } else {
+            profile
+        };
+        let fresh = doma_profile::host_of(&prepared.folder).is_some()
+            && matches!(&order.wanted.which, Which::New { .. });
+        if fresh {
             job.say("Copying your files");
             extra::unpack_shared(&drive::bundle(places), Part::Everything, &profile, job)?;
         }
         // Before anything in it changes.
-        let before = desktop::uncommitted(places, &profile);
+        let before = if fresh {
+            Ok(None)
+        } else {
+            desktop::uncommitted(places, &profile)
+        };
         desktop::lay_over(&prepared.folder, &profile)?;
         if let Err(error) = before.and_then(|before| self.commit(order, prepared, home, before)) {
             // It is all there, only not committed. Your changes offers that.
@@ -704,7 +748,18 @@ impl Installer {
     /// The profile on the new disk, as this computer sees it.
     fn repository(&self, order: &Order, author: &str, home: &Home) -> Result<Repository> {
         let options = desktop::options(&self.places, Some(order.wanted.which.name()), author);
-        Ok(Repository::open(&home.profile(), options)?)
+        Ok(Repository::open(
+            &self.installed_profile(home, order)?,
+            options,
+        )?)
+    }
+
+    fn installed_profile(&self, home: &Home, order: &Order) -> Result<PathBuf> {
+        let root = home.profile();
+        if root.join("doma.toml").is_file() {
+            return Ok(root);
+        }
+        Ok(doma_profile::host_folder(&root, order.wanted.which.name())?)
     }
 
     /// Makes a version of what the installation has changed, and of nothing else. `before` is what the owner hadn't committed
@@ -723,6 +778,9 @@ impl Installer {
             .unwrap_or("Doma");
         let repository = self.repository(order, author, home)?;
         let (message, changes) = match before {
+            None if matches!(order.wanted.desktop, Desktop::Repository { .. }) => {
+                (format!("Add {computer}"), Vec::new())
+            }
             None => ("Install Doma".to_owned(), Vec::new()),
             Some(before) => {
                 let now = repository.uncommitted()?.into_iter();
@@ -786,10 +844,10 @@ impl Installer {
         self.bring_profile(order, prepared, home, installed, job)?;
         job.check()?;
         let setup = &prepared.snapshot.setup;
-        home.take_included(&home.profile(), order.wanted.which.name(), setup)?;
+        let profile = self.installed_profile(home, order)?;
+        home.take_included(&profile, order.wanted.which.name(), setup)?;
         if own && order.recovery_key.is_some() {
-            let secrets =
-                Secrets::open(&home.profile(), &home.kept().join(extra::STATE).join("key"))?;
+            let secrets = Secrets::open(&profile, &home.kept().join(extra::STATE).join("key"))?;
             home.take_secrets(&secrets)?;
         }
 

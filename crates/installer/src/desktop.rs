@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 /// A desktop that can be installed.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Offer {
+    /// New computers start with their own copy of the drive's setup.
+    pub independent: bool,
     /// Such as `Animation studio`.
     pub name: String,
     /// The Doma build it was made with.
@@ -47,6 +49,10 @@ pub struct App {
 /// One of the computers in a profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Known {
+    pub title: String,
+    pub login: Option<String>,
+    pub full_name: Option<String>,
+    pub locked_secrets: bool,
     pub name: String,
     pub apps: Vec<App>,
     /// It can have keyboard layouts of its own.
@@ -120,6 +126,10 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
     for name in known.into_iter().filter(|_| own) {
         let setup = profile.setup(Some(&name))?;
         computers.push(Known {
+            title: setup.name.clone(),
+            login: setup.account.as_ref().map(|a| a.name.clone()),
+            full_name: setup.account.as_ref().and_then(|a| a.full_name.clone()),
+            locked_secrets: folder.join("secrets/keys.toml").is_file(),
             apps: apps(&setup.software.apps),
             layouts: setup.system.keyboard.clone(),
             time_zone: setup.system.time_zone.clone(),
@@ -129,6 +139,7 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
     }
     let account = common.account.as_ref().filter(|_| own);
     Ok(Offer {
+        independent: false,
         name: common.name.clone(),
         build: common.build.clone(),
         apps: apps(&common.software.apps),
@@ -140,6 +151,49 @@ pub(crate) fn offer(folder: &Path, own: bool) -> Result<Offer> {
         time_zone: common.system.time_zone.clone(),
         locked_secrets: own && folder.join("secrets/keys.toml").is_file(),
     })
+}
+
+/// The drive supplies defaults for a *new* setup. No existing host supplies those defaults.
+pub(crate) fn independent(folder: &Path, drive: &Path) -> Result<Offer> {
+    let mut offer = offer(drive, false)?;
+    offer.own = true;
+    offer.independent = true;
+    for name in doma_profile::host_names(folder)? {
+        let host = doma_profile::host_folder(folder, &name)?;
+        doma_profile::installation(&host)?;
+        let profile = Profile::load(&host, None)?;
+        let setup = profile.setup(profile.computers().contains(&name).then_some(name.as_str()))?;
+        offer.computers.push(Known {
+            title: setup.name.clone(),
+            login: setup.account.as_ref().map(|a| a.name.clone()),
+            full_name: setup.account.as_ref().and_then(|a| a.full_name.clone()),
+            locked_secrets: host.join("secrets/keys.toml").is_file(),
+            name: name.clone(),
+            apps: setup
+                .software
+                .apps
+                .into_iter()
+                .map(|name| App {
+                    title: app_title(&name),
+                    name,
+                })
+                .collect(),
+            layouts: setup.system.keyboard,
+            time_zone: setup.system.time_zone,
+            changed: Repository::open(
+                &host,
+                Options {
+                    computer: Some(name.clone()),
+                    ..Options::default()
+                },
+            )
+            .ok()
+            .and_then(|r| r.versions(1).ok())
+            .and_then(|mut list| list.pop())
+            .map(|v| v.time),
+        });
+    }
+    Ok(offer)
 }
 
 /// Who signs in. Only used if the profile doesn't say.
@@ -163,7 +217,7 @@ pub(crate) struct Prepared {
 /// A different keyboard or time zone counts for this computer alone, unless it is the only one in the profile.
 pub(crate) fn prepare(
     places: &Places,
-    base: &Path,
+    (base, own): (&Path, bool),
     wanted: &Wanted,
     person: Option<&Person>,
     hardware: &Hardware,
@@ -174,7 +228,14 @@ pub(crate) fn prepare(
         which, keyboard, ..
     } = wanted;
     check_computer_name(which.name())?;
-    let folder = places.work.join("profile");
+    let staged = places.work.join("profile");
+    let independent =
+        (!own && matches!(which, Which::New { .. })) || doma_profile::host_of(base).is_some();
+    let folder = if independent {
+        doma_profile::host_folder(&staged, which.name())?
+    } else {
+        staged
+    };
     if folder.exists() {
         std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
     }
@@ -194,7 +255,7 @@ pub(crate) fn prepare(
     let before = Profile::load(&folder, None)?;
     let there = before.computers();
     match which {
-        Which::Known { .. } if !there.iter().any(|computer| computer == name) => {
+        Which::Known { .. } if !independent && !there.iter().any(|computer| computer == name) => {
             return Err(Error::refused(
                 format!("There is no computer named {name} in this profile."),
                 "Choose another one.",
@@ -215,6 +276,19 @@ pub(crate) fn prepare(
         login: "doma".into(),
         full_name: String::new(),
     });
+    if independent {
+        let id = doma_profile::new_installation().map_err(at(&folder))?;
+        let path = folder.join("installation");
+        let _ = std::fs::remove_file(&path);
+        if !Folder::own(&folder)?.file(
+            OsStr::new("installation"),
+            &mut format!("{id}\n").as_bytes(),
+            0o644,
+            None,
+        )? {
+            return Err(Error::other("Could not write the installation ID."));
+        }
+    }
     write_hardware(&folder, name, hardware)?;
     let mut profile = Profile::load(&folder, None)?;
     if let Which::New { without, .. } = which {
@@ -309,10 +383,12 @@ pub(crate) fn prepare(
 
 /// What isn't committed in a profile. `None` if it isn't in a repository.
 pub(crate) fn uncommitted(places: &Places, folder: &Path) -> Result<Option<BTreeSet<String>>> {
-    if !folder.join(".git").is_dir() {
+    let (repo, computer) =
+        doma_profile::host_of(folder).map_or((folder, None), |(root, name)| (root, Some(name)));
+    if !repo.join(".git").is_dir() {
         return Ok(None);
     }
-    let changes = Repository::open(folder, options(places, None, "Doma"))?.uncommitted()?;
+    let changes = Repository::open(folder, options(places, computer, "Doma"))?.uncommitted()?;
     Ok(Some(changes.into_iter().map(|change| change.id).collect()))
 }
 
@@ -373,9 +449,13 @@ fn write_host(folder: &Path, name: &str, file: &str, content: &toml::Table) -> R
             "Something is in the way of hosts/{name}/{file} in this profile."
         ))
     };
-    let host = Folder::own(folder)?
-        .below(&Path::new("hosts").join(name), 0o755)?
-        .ok_or_else(in_the_way)?;
+    let host = if doma_profile::host_of(folder).is_some() {
+        Folder::own(folder)?
+    } else {
+        Folder::own(folder)?
+            .below(&Path::new("hosts").join(name), 0o755)?
+            .ok_or_else(in_the_way)?
+    };
     let _ = std::fs::remove_file(host.path().join(file));
     if host.file(OsStr::new(file), &mut text.as_bytes(), 0o644, None)? {
         Ok(())

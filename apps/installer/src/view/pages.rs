@@ -152,7 +152,7 @@ fn buttons(model: &Model) -> Vec<View> {
 
 /// The button inside of a page that comes before **Next**, once something is typed for it. `Return` uses it then.
 fn own_button(model: &Model) -> Option<&'static str> {
-    let secrets = model.offer().is_some_and(|offer| offer.locked_secrets);
+    let secrets = model.locked_secrets();
     match model.page() {
         Page::Network if model.can_join() => Some(ids::NETWORK_JOIN),
         Page::Repository
@@ -572,6 +572,11 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
             "What is this computer called?",
             "Other computers in your network see this name.",
         ),
+        _ if offer.independent => banner(
+            "computer",
+            "Which computer is this?",
+            "Start a new setup or bring one back from your repository.",
+        ),
         [one] => banner(
             "computer",
             format!("This computer takes the place of {}", one.name),
@@ -593,7 +598,25 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
         problem(ids::COMPUTER_NAME_PROBLEM, model.computer_name_problem()).grow(),
     ])
     .gap(10.0);
-    if known.len() > 1 {
+    if offer.independent && !known.is_empty() {
+        parts.push(radios(
+            "installer.computer.setup",
+            "Setup",
+            [
+                radio(
+                    ids::COMPUTER_NEW,
+                    "Set up a new computer",
+                    model.known.is_none(),
+                ),
+                radio(
+                    ids::COMPUTER_REPLACE,
+                    "Replace a computer in my repository",
+                    model.known.is_some(),
+                ),
+            ],
+        ));
+    }
+    if model.known.is_some() && (offer.independent || known.len() > 1) {
         let beside = |name: &str, about: String| {
             column([text(name).strong(), text(about).soft()])
                 .paddings(0.0, 0.0, 6.0, 0.0)
@@ -618,7 +641,7 @@ fn computer(model: &Model, app: &Selection, cx: &ViewCx) -> Parts {
     }
     if let Some(name) = &model.known {
         let words = format!(
-            "A setup is for one computer. If you go on using the {name} that you had, give it a repository of its own."
+            "This replaces {name}. The old computer will no longer be able to push changes."
         );
         parts.push(paragraph(words).id(ids::COMPUTER_PLACE));
     } else {
@@ -854,7 +877,7 @@ fn drive(model: &Model) -> Parts {
         };
         parts.push(note(words));
     }
-    if model.offer().is_some_and(|offer| offer.locked_secrets) {
+    if model.locked_secrets() {
         let waiting = model.secrets.is_waiting();
         let mut inside = Vec::new();
         if model.secrets.ready().is_some() {
@@ -1056,7 +1079,11 @@ fn pieces(id: &str, title: &str, parts: &[Piece], all: u64) -> View {
 
 fn confirm(model: &Model) -> Parts {
     let offer = model.offer();
-    let name = offer.map(|offer| offer.name.as_str()).unwrap_or_default();
+    let name = model
+        .selected()
+        .map(|computer| computer.title.as_str())
+        .or_else(|| offer.map(|o| o.name.as_str()))
+        .unwrap_or_default();
     let from = match model.source {
         Source::Drive => "from this drive".to_string(),
         Source::Repository => "from your repository".into(),

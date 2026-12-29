@@ -452,6 +452,14 @@ fn act_of(model: &Model, event: &Event) -> Option<Act> {
             ids::NETWORK_SHOW => Act::ShowNetworks,
             ids::NETWORK_JOIN => Act::Join,
             ids::NETWORK_LOOK => Act::LookForNetworks,
+            ids::COMPUTER_NEW => Act::PickComputer(String::new()),
+            ids::COMPUTER_REPLACE => Act::PickComputer(
+                model
+                    .selected()
+                    .or_else(|| model.offer()?.computers.first())?
+                    .name
+                    .clone(),
+            ),
             ids::REPOSITORY_COPY_KEY => Act::CopyKey,
             ids::REPOSITORY_CONNECT => Act::Connect,
             ids::HARDWARE_AGAIN => Act::CheckHardware,

@@ -351,7 +351,11 @@ fn a_new_computer_gets_a_name_and_may_leave_out_apps() {
 fn this_computer_takes_the_place_of_one_in_the_profile() {
     let mut bench = Bench::new();
     at_the_computer(&mut bench);
-    assert_eq!(bench.model.known.as_deref(), Some("desktop"));
+    assert!(bench.model.known.is_none());
+    assert!(!bench.model.locked_secrets());
+    assert!(!bench.model.account_is_known());
+    bench.act(Act::ComputerName("desktop".into()));
+    assert!(bench.model.computer_name_problem().is_some());
     bench.act(Act::PickComputer("thinkpad".into()));
     assert_eq!(bench.model.computer_name(), "thinkpad");
     bench.act(Act::PickComputer("no-such-computer".into()));
@@ -387,6 +391,7 @@ fn this_computer_takes_the_place_of_one_in_the_profile() {
 fn secrets_open_with_the_recovery_key_now_or_later() {
     let mut bench = Bench::new();
     at_the_computer(&mut bench)
+        .act(Act::PickComputer("desktop".into()))
         .act(Act::Next)
         .type_password()
         .act(Act::Next)
@@ -731,6 +736,7 @@ fn the_owner_decides_whether_the_repository_changes() {
             .settle();
         bench
             .act(Act::Next)
+            .act(Act::PickComputer("desktop".into()))
             .act(Act::Next)
             .type_password()
             .act(Act::Next)
@@ -764,6 +770,7 @@ fn up_to_confirm_from_the_repository(bench: &mut Bench) {
         .settle();
     bench
         .act(Act::Next)
+        .act(Act::PickComputer("desktop".into()))
         .act(Act::Next)
         .type_password()
         .act(Act::Next)
@@ -982,6 +989,7 @@ mod keyboard {
         let mut bench = Bench::new();
         bench.sees_keyboard = true;
         let mut own = fake::own();
+        own.independent = false;
         own.computers.truncate(1);
         own.layouts = "de,us".into();
         own.computers[0].layouts = "de,us".into();
@@ -1010,6 +1018,7 @@ mod keyboard {
         bench.act(Act::Connect);
         bench.say(Answer::Versions(Ok(fake::versions())));
         let mut own = fake::own();
+        own.independent = false;
         own.layouts = "de,us".into();
         own.computers[0].layouts = "de,us".into();
         own.computers[1].layouts = "gb".into();
@@ -1061,4 +1070,22 @@ fn the_time_zone_in_the_order_is_the_one_that_was_checked() {
         .act(Act::Install)
         .act(Act::Yes);
     assert_eq!(bench.orders[0].wanted.time_zone, "Asia/Tokyo");
+}
+
+#[test]
+fn a_legacy_repository_without_computers_keeps_its_account_and_recovery() {
+    let mut bench = Bench::new();
+    let mut offer = fake::own();
+    offer.independent = false;
+    offer.computers.clear();
+    offer.login = Some("maya".into());
+    offer.full_name = Some("Maya".into());
+    offer.locked_secrets = true;
+    bench
+        .say(Answer::Drive(Ok(fake::drive(offer))))
+        .settle()
+        .act(Act::Next);
+    assert!(bench.model.locked_secrets());
+    assert_eq!(bench.model.login(), "maya");
+    assert_eq!(bench.model.full_name(), "Maya");
 }

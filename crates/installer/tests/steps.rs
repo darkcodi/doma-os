@@ -215,7 +215,7 @@ fn the_desktop_on_the_drive_offline() {
     // The profile is a repository of the owner's own.
     let home = persistent.join("home/ana");
     assert_eq!(mode(&home), 0o700);
-    let toml = read(home.join(".config/doma/doma.toml"));
+    let toml = read(home.join(".config/doma/hosts/thinkpad/doma.toml"));
     assert!(toml.contains("name = \"ana\"") && toml.contains("blender"));
     assert!(toml.contains("keyboard = \"de(nodeadkeys)\""), "{toml}");
     assert!(toml.contains("time-zone = \"Europe/Berlin\""), "{toml}");
@@ -224,13 +224,23 @@ fn the_desktop_on_the_drive_offline() {
         own.contains(id) && own.contains("graphics = [\"i915\"]"),
         "{own}"
     );
-    let repository =
-        doma_history::Repository::open(&home.join(".config/doma"), Default::default()).unwrap();
+    let repository = doma_history::Repository::open(
+        &home.join(".config/doma/hosts/thinkpad"),
+        doma_history::Options {
+            computer: Some("thinkpad".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(repository.versions(0).unwrap()[0].message, "Install Doma");
     assert!(repository.uncommitted().unwrap().is_empty());
     assert_eq!(
-        read(home.join(".local/state/doma/local.toml")),
-        "computer = \"thinkpad\"\n"
+        doma_profile::local_profile(
+            &home.join(".config/doma"),
+            &home.join(".local/state/doma/local.toml")
+        )
+        .unwrap(),
+        home.join(".config/doma/hosts/thinkpad")
     );
     assert_eq!(mode(home.join(".local/state/doma/key")), 0o600);
 
@@ -564,10 +574,14 @@ fn files_of_the_desktop_wait_for_the_new_disk() {
         assert_eq!(all(&it) < 1 << 20, wallpaper.starts_with("assets"));
         it.installer.install(confirmed, &quiet()).unwrap();
         let home = it.computer.new_disk("persistent/home/ana");
-        for place in ["Documents", ".config/doma/home/Documents"] {
+        for place in ["Documents", ".config/doma/hosts/thinkpad/home/Documents"] {
             assert!(fs::read(home.join(place).join("brushes.txt")).unwrap() == film);
         }
-        assert!(home.join(".config/doma").join(wallpaper).is_file());
+        assert!(
+            home.join(".config/doma/hosts/thinkpad")
+                .join(wallpaper)
+                .is_file()
+        );
     }
 }
 

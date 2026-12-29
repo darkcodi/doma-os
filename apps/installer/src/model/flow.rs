@@ -200,22 +200,41 @@ impl Model {
             .then(|| "Small letters, digits and “-” are fine, such as “thinkpad”.".into())
     }
 
+    pub fn selected(&self) -> Option<&Computer> {
+        self.known.as_deref().and_then(|name| self.computer(name))
+    }
+
+    pub fn locked_secrets(&self) -> bool {
+        self.selected().map_or_else(
+            || {
+                self.offer()
+                    .is_some_and(|o| !o.independent && o.locked_secrets)
+            },
+            |c| c.locked_secrets,
+        )
+    }
+
+    fn account(&self) -> Option<(&str, &str)> {
+        let (login, full_name) = if let Some(computer) = self.selected() {
+            (&computer.login, &computer.full_name)
+        } else {
+            let root = self.offer().filter(|o| !o.independent)?;
+            (&root.login, &root.full_name)
+        };
+        Some((login.as_deref()?, full_name.as_deref().unwrap_or_default()))
+    }
+
     /// The profile says who signs in, so there is nothing to choose.
     pub fn account_is_known(&self) -> bool {
-        self.offer().is_some_and(|offer| offer.login.is_some())
+        self.account().is_some()
     }
 
     pub fn full_name(&self) -> &str {
-        match self.offer().filter(|offer| offer.login.is_some()) {
-            Some(offer) => offer.full_name.as_deref().unwrap_or_default(),
-            None => &self.full_name,
-        }
+        self.account().map_or(&self.full_name, |(_, name)| name)
     }
 
     pub fn login(&self) -> &str {
-        self.offer()
-            .and_then(|offer| offer.login.as_deref())
-            .unwrap_or(&self.login.text)
+        self.account().map_or(&self.login.text, |(login, _)| login)
     }
 
     pub fn login_problem(&self) -> Option<String> {
@@ -386,8 +405,7 @@ impl Model {
     }
 
     fn secrets_obstacle(&self) -> Option<String> {
-        let typed =
-            self.offer().is_some_and(|offer| offer.locked_secrets) && !self.recovery_key.is_empty();
+        let typed = self.locked_secrets() && !self.recovery_key.is_empty();
         (typed && self.secrets.ready().is_none())
             .then(|| "Open the secrets with the recovery key, or leave it empty.".into())
     }

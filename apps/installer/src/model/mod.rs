@@ -498,11 +498,15 @@ impl Model {
             Act::PickVersion(id) => self.pick_version(id, out),
 
             Act::PickComputer(name) => {
-                if self.computer(&name).is_some() {
-                    if self.known.as_ref() != Some(&name) {
+                let new = name.is_empty() && self.offer().is_some_and(|offer| offer.independent);
+                if new || self.computer(&name).is_some() {
+                    let computer = (!new).then_some(name);
+                    if self.known != computer {
                         self.time_zone = None;
+                        self.recovery_key = Default::default();
+                        self.drop_load(out, |m| &mut m.secrets);
                     }
-                    self.known = Some(name);
+                    self.known = computer;
                 }
             }
             Act::ComputerName(name) => self.computer_name.type_in(name),
@@ -997,7 +1001,7 @@ impl Model {
     }
 
     fn open_secrets(&mut self, out: &mut Vec<Do>) {
-        if self.offer().is_some_and(|offer| offer.locked_secrets)
+        if self.locked_secrets()
             && !self.recovery_key.is_empty()
             && matches!(self.secrets, Load::Idle | Load::Failed(_))
             && let Some(wanted) = self.wanted()
@@ -1076,8 +1080,17 @@ impl Model {
             .known
             .take()
             .filter(|name| self.computer(name).is_some());
-        // One setup is for one computer, so this one takes the place of the one in it.
-        let first = || Some(self.offer()?.computers.first()?.name.clone());
+        // Replacement is an explicit choice. Older root profiles offered replacement only.
+        let first = || {
+            Some(
+                self.offer()
+                    .filter(|o| !o.independent)?
+                    .computers
+                    .first()?
+                    .name
+                    .clone(),
+            )
+        };
         self.known = known.or_else(first);
         self.suggest_names();
     }
