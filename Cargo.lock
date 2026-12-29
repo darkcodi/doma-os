@@ -1863,6 +1863,7 @@ dependencies = [
  "doma-bus",
  "doma-look",
  "doma-mail-core",
+ "doma-profile",
  "doma-toolkit",
  "html5gum",
  "jiff",

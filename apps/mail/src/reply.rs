@@ -159,7 +159,7 @@ impl Window {
         }
         if reply.phase != Phase::Ready || (!reply.edited && reply.text.is_empty()) {
             if reply.quit {
-                cx.quit();
+                self.quit(cx);
             }
             self.dialog = None;
             return;
@@ -309,7 +309,7 @@ impl Window {
             }
         }
         if quit && self.dialog.is_none() {
-            cx.quit();
+            self.quit(cx);
         }
     }
 }

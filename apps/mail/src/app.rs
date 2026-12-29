@@ -2,6 +2,7 @@
 //! selection, a late answer, or even a momentary view of the old message.
 
 use crate::{
+    preferences::{self, Preferences},
     reply::Reply,
     view,
     worker::{self, Action, Msg, News, Outbox, Request},
@@ -53,6 +54,7 @@ pub struct Preview {
 }
 
 pub struct Window {
+    pub prefs: Preferences,
     pub outbox: Outbox,
     pub ready: bool,
     pub accounts: Vec<String>,
@@ -86,12 +88,27 @@ pub struct Window {
 
 impl Window {
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> Self {
-        Self::with(start, worker::connect(cx.sender()))
+        let mut window = Self::start(start, worker::connect(cx.sender()));
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
+            window.prefs.following = true;
+            preferences::follow(cx);
+        } else {
+            window.open();
+        }
+        window
     }
 
+    #[cfg(test)]
     pub fn with(start: Start, send: mpsc::Sender<Request>) -> Self {
+        let mut window = Self::start(start, send);
+        window.open();
+        window
+    }
+
+    pub fn start(start: Start, send: mpsc::Sender<Request>) -> Self {
         let saved = start.saved.unwrap_or_default();
-        let mut window = Self {
+        Self {
+            prefs: Preferences::default(),
             outbox: Outbox::new(send),
             ready: false,
             accounts: Vec::new(),
@@ -120,9 +137,15 @@ impl Window {
             picked: false,
             check_scheduled: false,
             check_pending: false,
-        };
-        window.ask(Request::Open);
-        window
+        }
+    }
+
+    pub fn open(&mut self) {
+        self.prefs.opening = true;
+        self.ask(match &self.prefs.current {
+            Some(settings) => Request::Profile(settings.accounts.clone()),
+            None => Request::Open,
+        });
     }
 
     pub fn ask(&mut self, request: Request) {
@@ -160,7 +183,7 @@ impl Window {
                 .is_some_and(|h| action != Action::Read || h.unread)
     }
 
-    fn switch(&mut self, index: usize, cx: &mut Cx<Msg>) {
+    pub fn switch(&mut self, index: usize, cx: &mut Cx<Msg>) {
         self.moved = None;
         self.account = if index < self.accounts.len() {
             index
@@ -178,6 +201,8 @@ impl Window {
         self.limit = PAGE;
         self.fetching = false;
         self.fetch_error = None;
+        self.serial += 1;
+        self.ticket = self.serial;
         if self.address().is_some() {
             if !self.check_scheduled {
                 self.check_scheduled = true;
@@ -388,7 +413,7 @@ impl Window {
         }
     }
 
-    fn render(&mut self) {
+    pub fn render(&mut self) {
         let Some(preview) = &mut self.preview else {
             return;
         };
@@ -409,7 +434,7 @@ impl Window {
 
     fn command(&mut self, id: &str, cx: &mut Cx<Msg>) {
         match id {
-            "mail.close" => cx.quit(),
+            "mail.close" => self.quit(cx),
             "mail.add" | "mail.start" => self.login(false),
             "mail.again" | "mail.sign-in-again" | "mail.reconnect" if self.address().is_some() => {
                 self.login(true)
@@ -423,7 +448,11 @@ impl Window {
             "mail.refresh" | "mail.refresh-inbox" => self.refresh(false),
             "mail.retry-open" => {
                 self.warning = None;
-                self.ask(Request::Open);
+                if self.prefs.following && self.prefs.current.is_none() {
+                    preferences::follow(cx);
+                } else {
+                    self.open();
+                }
             }
             "mail.retry-read" => self.select(self.selected),
             "mail.render" => self.render(),
@@ -465,6 +494,9 @@ impl Window {
     }
 
     fn received(&mut self, news: News, cx: &mut Cx<Msg>) {
+        if matches!(news, News::Open(_)) {
+            self.prefs.opening = false;
+        }
         match news {
             News::Open(Ok((accounts, google))) => {
                 self.ready = true;
@@ -488,6 +520,7 @@ impl Window {
                             self.accounts.len() - 1
                         });
                     self.switch(at, cx);
+                    self.save_choices(cx);
                 }
                 Err(_) if matches!(&self.dialog, Some(Dialog::Login(login)) if login.cancelling) => {
                     self.dialog = None;
@@ -521,6 +554,7 @@ impl Window {
                     self.accounts.remove(self.account);
                     self.dialog = None;
                     self.switch(self.account, cx);
+                    self.save_choices(cx);
                 }
                 Err(e) => {
                     self.dialog = Some(Dialog::Remove {
@@ -559,6 +593,9 @@ impl Window {
                             rendering: false,
                             rendered: None,
                         });
+                        if self.always() {
+                            self.render();
+                        }
                     }
                     Err(e) => self.preview_error = Some(e),
                 }
@@ -609,18 +646,8 @@ impl Window {
     }
 }
 
-impl App for Window {
-    type Msg = Msg;
-
-    fn windows(&self) -> Vec<WindowSpec> {
-        view::windows(self)
-    }
-
-    fn view(&self, window: &str, cx: &ViewCx) -> View {
-        view::show(self, window, cx)
-    }
-
-    fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+impl Window {
+    fn handle_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match event.window.as_str() {
             view::LOGIN => return self.sign_in(event, cx),
             view::REMOVE => return self.remove(event),
@@ -635,7 +662,7 @@ impl App for Window {
             _ => {}
         }
         match (event.id.as_str(), event.what) {
-            (_, What::Close) => cx.quit(),
+            (_, What::Close) => self.quit(cx),
             (_, What::Resized { width, .. }) => self.window_width = width,
             (view::LIST, What::Select(rows)) => {
                 let at = rows.single();
@@ -651,9 +678,13 @@ impl App for Window {
             ("mail.account", What::Change(Value::Choice(at))) if self.changing.is_none() => {
                 if at != self.account {
                     self.switch(at, cx);
+                    self.save_choices(cx);
                 }
             }
-            ("mail.split", What::Change(Value::Number(n))) => self.width = n as f32,
+            ("mail.split", What::Change(Value::Number(n))) => {
+                self.width = n as f32;
+                self.save_choices(cx);
+            }
             ("mail.attachments", What::Change(Value::Choice(at))) => {
                 if let Some(preview) = self.preview.as_mut()
                     && at < preview.message.attachments.len()
@@ -665,9 +696,33 @@ impl App for Window {
             _ => {}
         }
     }
+}
+
+impl App for Window {
+    type Msg = Msg;
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        view::windows(self)
+    }
+
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        view::show(self, window, cx)
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        self.handle_event(event, cx);
+        self.apply_profile(cx);
+    }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
+            Msg::Profile(settings) => self.prefs.receive(settings),
+            Msg::ProfileUnavailable => {
+                // A temporary failure is never a reason to display accounts
+                // from an earlier profile on this computer.
+                self.warning = Some("Mail couldn't read your profile.".into());
+            }
+            Msg::Stored(ok) => self.stored(ok, cx),
             Msg::Done(news) => {
                 self.received(news, cx);
                 if !self.outbox.done() {
@@ -698,6 +753,7 @@ impl App for Window {
             }
             Msg::Pause(revision) => self.pause(revision, cx),
         }
+        self.apply_profile(cx);
         if self.check_pending {
             self.refresh(false);
         }
@@ -717,6 +773,10 @@ impl App for Window {
 
     fn save(&self) -> serde_json::Value {
         // Never save passwords, the reply or even message subjects in session state.
-        serde_json::json!({ "account": self.account, "width": self.width })
+        if self.prefs.following || self.prefs.current.is_some() {
+            serde_json::Value::Null
+        } else {
+            serde_json::json!({ "account": self.account, "width": self.width })
+        }
     }
 }

@@ -37,6 +37,7 @@ pub enum Write {
 /// never include app passwords, sign-in URLs or the text of a reply by accident.
 pub enum Request {
     Open,
+    Profile(Vec<String>),
     Add(String, Option<Zeroizing<String>>),
     PasswordPage,
     Remove(String),
@@ -105,6 +106,9 @@ pub enum News {
 
 pub enum Msg {
     Done(News),
+    Profile(doma_profile::MailSettings),
+    ProfileUnavailable,
+    Stored(bool),
     /// Progress, without completing the current request.
     Cached(u64, Inbox),
     Browser(Cancel),
@@ -178,8 +182,16 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
         .spawn(move || {
             let mut mail = None;
             for request in receive {
-                let news = if matches!(request, Request::Open) {
-                    News::Open(Mail::open().map(|new| {
+                let news = if matches!(request, Request::Open | Request::Profile(_)) {
+                    // Drop every connection to the previous profile before
+                    // opening the new one. Its keyring and drafts stay intact.
+                    mail = None;
+                    let opened = if let Request::Profile(accounts) = request {
+                        Mail::in_profile(accounts)
+                    } else {
+                        Mail::open()
+                    };
+                    News::Open(opened.map(|new| {
                         let accounts = new.accounts().to_vec();
                         mail = Some(new);
                         (accounts, Google::configured())
@@ -197,7 +209,7 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
 
 fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
     match request {
-        Request::Open => unreachable!(),
+        Request::Open | Request::Profile(_) => unreachable!(),
         Request::PasswordPage => News::PasswordPage(browse(PASSWORDS)),
         Request::Add(address, Some(password)) => {
             News::Added(mail.add(&address, &password).map_err(|e| e.to_string()))

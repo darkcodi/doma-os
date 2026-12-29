@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 doma-mail-core = { path = "../../crates/mail" }
 doma-bus.workspace = true
+doma-profile.workspace = true
 tokio.workspace = true
 zbus.workspace = true
 doma-toolkit.workspace = true

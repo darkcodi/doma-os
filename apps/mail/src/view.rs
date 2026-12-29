@@ -135,6 +135,9 @@ fn main(app: &Window, cx: &ViewCx) -> View {
         };
         parts.push(waiting.surface(Part::Sunk));
     } else if app.accounts.is_empty() {
+        if let Some(warning) = &app.warning {
+            parts.push(paragraph(warning).id("mail.warning").surface(Part::Tip));
+        }
         parts.push(
             column([
                 spacer().share(2.0),
