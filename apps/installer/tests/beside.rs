@@ -54,11 +54,14 @@ impl Window {
         }
         self
     }
+    fn start_check(&mut self) -> &mut Window {
+        self.act(Act::Next).act(Act::Next).act(Act::Next);
+        assert_eq!(self.model.page(), Page::TimeZone);
+        self.act(Act::TimeZone("UTC".into())).act(Act::Next)
+    }
     fn ask_the_question(&mut self) -> &mut Window {
         self.until("the drive", |m| m.drive.ready().is_some())
-            .act(Act::Next)
-            .act(Act::Next)
-            .act(Act::Next);
+            .start_check();
         let password = || Secret::new("ship ahoy");
         self.act(Act::FullName("Ana".into()))
             .act(Act::Password(password()))
@@ -121,9 +124,7 @@ fn a_refusal_can_be_tried_again() {
     window
         .until("the hardware", |m| m.hardware.ready().is_some())
         .until("the drive", |m| m.drive.ready().is_some())
-        .act(Act::Next)
-        .act(Act::Next)
-        .act(Act::Next);
+        .start_check();
     window.until("a trouble", |m| m.verified.trouble().is_some());
     window
         .act(Act::Verify)
@@ -135,11 +136,7 @@ fn canceling_stops_a_check_that_takes_long() {
     let mut window = Window::open(Script::default());
     window.until("the drive", |m| m.drive.ready().is_some());
     window.computer.script.lock().unwrap().pace = Duration::from_millis(20);
-    window
-        .act(Act::Next)
-        .act(Act::Next)
-        .act(Act::Next)
-        .act(Act::Cancel);
+    window.start_check().act(Act::Cancel);
     assert!(window.runner.is_idle());
     // The thread itself ends too: its answer is the last thing that comes.
     let deadline = Instant::now() + Duration::from_secs(20);
