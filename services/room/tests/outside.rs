@@ -73,6 +73,7 @@ fn app(gate: &Arc<TestGate>) -> (Bubble, Opened) {
         home: at("home"),
         own_home: at("own"),
         copies: at("copies"),
+        copied: Default::default(),
     };
     let desk = Desk {
         state: Arc::downgrade(&app.outside),

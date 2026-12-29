@@ -4,6 +4,7 @@ use doma_bus::handler;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 pub const FOLDER: &str = "inode/directory";
@@ -136,7 +137,7 @@ fn is_text(head: &[u8]) -> bool {
 }
 
 /// Files that are programs, or name one. Whoever opens them may start it.
-pub fn is_program(kinds: &[String], path: &Path) -> bool {
+pub fn is_program(kinds: &[String], path: &Path, about: &fs::Metadata) -> bool {
     const PROGRAMS: [&str; 12] = [
         "application/x-desktop",
         "application/x-shellscript",
@@ -159,10 +160,7 @@ pub fn is_program(kinds: &[String], path: &Path) -> bool {
     let ending = path
         .extension()
         .map(|end| end.to_string_lossy().to_lowercase());
-    let runs = path.metadata().is_ok_and(|about| {
-        about.is_file()
-            && std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o111 != 0
-    });
+    let runs = about.is_file() && about.permissions().mode() & 0o111 != 0;
     kinds.iter().any(|kind| known.contains(kind.as_str()))
         || ending.is_some_and(|ending| ENDINGS.contains(&ending.as_str()))
         || runs

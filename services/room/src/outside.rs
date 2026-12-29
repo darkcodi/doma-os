@@ -137,13 +137,13 @@ impl Outside {
                 Box::pin(async move { open_outside(&bus, &app, &files, &token).await })
             }),
             places: vec![
-                (room.runtime.clone(), room.own_runtime.clone()),
                 ("/nix/store".into(), "/nix/store".into()),
                 ("/run/media".into(), "/run/media".into()),
             ],
             home: room.home.clone(),
             own_home: room.own_home.clone(),
             copies: room.runtime.join("doma/opened"),
+            copied: Default::default(),
         };
         let all = room.closure.own.iter().chain(&room.closure.system);
         let desk = Desk {

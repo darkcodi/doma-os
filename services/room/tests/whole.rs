@@ -126,15 +126,20 @@ async fn a_link_goes_through_the_session() {
     ] {
         assert_eq!(said[name], value, "{name}: {said:?}");
     }
-    let own = computer.own_home("film").join(".cache/own.txt");
-    let letter = computer.home().join("letter.txt");
-    let files = [
-        "https://a.example/".into(),
-        own.display().to_string(),
-        letter.display().to_string(),
-    ];
-    let wanted = files.map(|file| ("browser".to_owned(), vec![file]));
-    assert_eq!(*opened.lock().unwrap(), wanted);
+    let letter = computer.home().join("letter.txt").display().to_string();
+    let opened = opened.lock().unwrap();
+    let one = |file: &str| ("browser".to_owned(), vec![file.to_owned()]);
+    assert_eq!(
+        [&opened[0], &opened[2]],
+        [&one("https://a.example/"), &one(&letter)]
+    );
+    // Nobody else sees the home folder of the app, so the browser gets a copy.
+    let copy = PathBuf::from(&opened[1].1[0]);
+    assert!(
+        copy.starts_with(computer.runtime().join("doma/opened")),
+        "{copy:?}"
+    );
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), "hi\n");
     let asked = &computer.said.lock().unwrap().asked;
     assert!(
         asked
