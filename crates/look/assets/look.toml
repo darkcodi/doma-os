@@ -1074,15 +1074,15 @@ label-beside = 70         # the words, if there is a picture at their left
 
 [size.builds]               # Build Monitor
 window = [912, 576]
-least = [546, 336]
+least = [546, 360]
 server = [440, 344]
 connect = 388
 history = [170, 78]         # starting and minimum height of the build list
-report = 232                # room to keep below the list, including both bars
+report = 270                # room to keep below the list, including both bars
 project = 108
-command = 156
-state = 116
-branch = 120
+command = 204
+state = 106
+branch = 96
 machine = 100
 date = 120
 time = 84
