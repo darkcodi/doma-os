@@ -76,6 +76,15 @@ pub(crate) fn header(raw: &[u8], id: Id, unread: bool, date: i64) -> Header {
     }
 }
 
+pub(crate) fn attachments<'a>(
+    mail: &'a mail_parser::Message<'_>,
+) -> impl Iterator<Item = (String, &'a mail_parser::MessagePart<'a>)> {
+    mail.attachments()
+        .filter_map(|part| Some((line(part.attachment_name()?), part)))
+        .filter(|(name, _)| !name.is_empty())
+        .take(100)
+}
+
 pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Message> {
     let mail = MessageParser::default().parse(raw).ok_or(Error::Message)?;
     let header = sender(&mail, id, unread, date);
@@ -101,12 +110,7 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         .take(64)
         .map(ToString::to_string)
         .collect();
-    let attachments = mail
-        .attachments()
-        .filter_map(|part| part.attachment_name().map(line))
-        .filter(|s| !s.is_empty())
-        .take(100)
-        .collect();
+    let attachments = attachments(&mail).map(|(name, _)| name).collect();
 
     let mut body = String::new();
     for index in &mail.text_body {

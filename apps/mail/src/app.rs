@@ -46,6 +46,8 @@ pub enum Dialog {
 pub struct Preview {
     pub message: Arc<Message>,
     pub body: Rc<Paper>,
+    pub attachment: usize,
+    pub opening: bool,
 }
 
 pub struct Window {
@@ -57,6 +59,8 @@ pub struct Window {
     pub inbox: Inbox,
     pub selected: Option<usize>,
     pub preview: Option<Preview>,
+    // Let a viewer finish opening the temporary file after D-Bus replies.
+    opened: std::collections::VecDeque<doma_mail_core::Attachment>,
     pub preview_error: Option<Error>,
     pub fetching: bool,
     pub fetch_error: Option<Error>,
@@ -93,6 +97,7 @@ impl Window {
             inbox: Inbox::default(),
             selected: None,
             preview: None,
+            opened: Default::default(),
             preview_error: None,
             fetching: false,
             fetch_error: None,
@@ -398,6 +403,18 @@ impl Window {
                 self.ask(Request::Open);
             }
             "mail.retry-read" => self.select(self.selected),
+            "mail.open-attachment" => {
+                if let Some(preview) = self.preview.as_mut()
+                    && !preview.opening
+                    && preview.attachment < preview.message.attachments.len()
+                {
+                    preview.opening = true;
+                    self.warning = None;
+                    let request =
+                        Request::Attachment(preview.message.header.id.clone(), preview.attachment);
+                    self.ask(request);
+                }
+            }
             "mail.older" if !self.fetching && self.changing.is_none() => {
                 self.limit = self
                     .limit
@@ -513,9 +530,26 @@ impl Window {
                         self.preview = Some(Preview {
                             message: letter.message,
                             body,
+                            attachment: 0,
+                            opening: false,
                         });
                     }
                     Err(e) => self.preview_error = Some(e),
+                }
+            }
+            News::Attachment(id, result) => {
+                let current = self.preview.as_mut().filter(|p| p.message.header.id == id);
+                if let Some(preview) = current {
+                    preview.opening = false;
+                    if let Err(error) = &result {
+                        self.warning = Some(error.to_string());
+                    }
+                }
+                if let Ok(file) = result {
+                    if self.opened.len() == 4 {
+                        self.opened.pop_front();
+                    }
+                    self.opened.push_back(file);
                 }
             }
             News::Change(id, action, result) => {
@@ -580,6 +614,13 @@ impl App for Window {
                 }
             }
             ("mail.split", What::Change(Value::Number(n))) => self.width = n as f32,
+            ("mail.attachments", What::Change(Value::Choice(at))) => {
+                if let Some(preview) = self.preview.as_mut()
+                    && at < preview.message.attachments.len()
+                {
+                    preview.attachment = at;
+                }
+            }
             (id, What::Activate) => self.command(id, cx),
             _ => {}
         }

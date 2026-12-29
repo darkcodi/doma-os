@@ -2,6 +2,8 @@
 //! Mail worker, away from the window's event loop. Messages are always text.
 //! Fetching one, or beginning a reply, never sets its read flag.
 
+mod attachment;
+pub use attachment::Attachment;
 mod draft;
 mod gmail;
 mod google;
@@ -111,6 +113,8 @@ pub enum Error {
     Message,
     #[error("This message is too large to open here. You can still read it in Gmail.")]
     TooLarge,
+    #[error("Mail can't open this attachment. You can still open it in Gmail.")]
+    UnsupportedAttachment,
     #[error("Check To and Cc. Use each email address once, separated by commas.")]
     Recipient,
     #[error("Write a reply before you send it.")]
