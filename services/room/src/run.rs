@@ -295,7 +295,7 @@ async fn first(
         icon: wanted.icon.clone(),
         source: wanted.source(),
         files: files.collect(),
-        at_first: at_first(&wanted),
+        at_first: at_first(&wanted, home),
     };
     let started = service.start(&serde_json::to_string(&start)?).await;
     let started = started.context("Doma can't find out what it may do.")?;
@@ -370,8 +370,18 @@ async fn first(
     ended
 }
 
-/// A browser is there for the internet, so a new one from nixpkgs starts with a yes for that.
-fn at_first(wanted: &Wanted) -> BTreeMap<Kind, Level> {
+/// A browser is there for the internet, so a new one from nixpkgs starts with a yes for that. An app from Flathub says itself what it
+/// needs, and one that doesn't need the internet starts with a no. A stranger has written that, so it never gives an app more.
+fn at_first(wanted: &Wanted, home: &Path) -> BTreeMap<Kind, Level> {
+    if let (Source::Flathub, Some(id)) = (wanted.source(), wanted.app.strip_prefix("flathub.")) {
+        let place = home.join(bubble::FLATHUB).join("app").join(id);
+        let metadata = fs::read_to_string(place.join("current/active/metadata"));
+        let is_offline = metadata.is_ok_and(|metadata| !shares_the_network(&metadata));
+        return is_offline
+            .then_some((Kind::Internet, Level::No))
+            .into_iter()
+            .collect();
+    }
     let package = wanted
         .package()
         .filter(|_| wanted.source() == Source::Nixpkgs);
@@ -389,6 +399,16 @@ fn at_first(wanted: &Wanted) -> BTreeMap<Kind, Level> {
         .then_some((Kind::Internet, Level::Yes))
         .into_iter()
         .collect()
+}
+
+/// Whether the metadata of a Flatpak app has the network in it: `shared=network;ipc;` below `[Context]`.
+fn shares_the_network(metadata: &str) -> bool {
+    let mut lines = metadata.lines().map(str::trim);
+    lines.any(|line| line == "[Context]")
+        && lines
+            .take_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.strip_prefix("shared")?.trim_start().strip_prefix('='))
+            .any(|shared| shared.split(';').any(|one| one.trim() == "network"))
 }
 
 /// The time since this program was started.
@@ -1067,6 +1087,31 @@ mod tests {
 
     fn read(words: &[&str]) -> Result<Wanted> {
         Wanted::read(words.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn an_app_from_flathub_that_needs_no_internet_begins_without_it() {
+        let home = tempfile::tempdir().unwrap();
+        let place = home.path().join(bubble::FLATHUB);
+        let place = place.join("app/org.x.Y/current/active");
+        fs::create_dir_all(&place).unwrap();
+        let wanted = read(&["--app", "flathub.org.x.Y", "--", "a"]).unwrap();
+        let of = |metadata: &str| {
+            fs::write(place.join("metadata"), metadata).unwrap();
+            at_first(&wanted, home.path())
+        };
+        let no = BTreeMap::from([(Kind::Internet, Level::No)]);
+        assert_eq!(
+            of("[Application]\nname=org.x.Y\n\n[Context]\nshared=ipc;\n"),
+            no
+        );
+        assert_eq!(of("[Application]\nname=org.x.Y\n"), no);
+        // Only its own part of the file counts.
+        assert_eq!(of("[Context]\nsockets=x11;\n[Else]\nshared=network;\n"), no);
+        // It is asked for each site, as ever.
+        assert!(of("[Context]\nshared=network;ipc;\nsockets=x11;\n").is_empty());
+        fs::remove_file(place.join("metadata")).unwrap();
+        assert!(at_first(&wanted, home.path()).is_empty());
     }
 
     #[test]
