@@ -254,10 +254,33 @@ impl Service {
         }
     }
 
+    /// Where a path really leads. Apps come by that one, so a rule for a link would say nothing.
+    fn real(&self, path: &str) -> String {
+        let home = &self.places.home;
+        let short = self.path_in_short(path);
+        let on_disk = match short.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => short.clone().into(),
+        };
+        let real = on_disk.is_absolute().then(|| on_disk.canonicalize().ok());
+        let (Some(Some(real)), Ok(real_home)) = (real, home.canonicalize()) else {
+            return short;
+        };
+        // Home itself can be behind a link, too, and stays what it is.
+        let real = match real.strip_prefix(&real_home) {
+            Ok(rest) => home.join(rest),
+            Err(_) => real,
+        };
+        written(&real, home).unwrap_or(short)
+    }
+
     fn in_short(&self, change: &Change) -> Change {
         match change {
             Change::File { file } => Change::File {
-                file: self.file_in_short(file),
+                file: self.file_in_short(&FileRule {
+                    path: self.real(&file.path),
+                    ..file.clone()
+                }),
             },
             Change::RemoveFile { path } => Change::RemoveFile {
                 path: self.path_in_short(path),
