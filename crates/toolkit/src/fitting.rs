@@ -39,7 +39,7 @@ pub(crate) fn whole_pixels(mut font: Vec<u8>, pixels: f32) -> Option<Vec<u8>> {
 }
 
 /// The font with the widths of its pixel letters of this size, for whole pixels at any whole scale. No pair stands closer
-/// than others, and no letters are joined. `None` if it has no pixel letters of this size.
+/// than others. `None` if it has no pixel letters of this size.
 pub(crate) fn pixel_letters(mut font: Vec<u8>, pixels: f32) -> Option<Vec<u8>> {
     let count = usize::from(u16_at(&font, table(&font, b"hhea")? + 34)?);
     let drawn: Vec<Option<f32>> = {
@@ -67,22 +67,7 @@ pub(crate) fn pixel_letters(mut font: Vec<u8>, pixels: f32) -> Option<Vec<u8>> {
             put(&mut font, at, 0)?;
         }
     }
-    if let Some(start) = table(&font, b"GSUB") {
-        split_joined(&mut font, start);
-    }
     Some(font)
-}
-
-/// Gives the usual joined letters, such as "fi", the name of those that nobody gets without asking for them.
-fn split_joined(font: &mut [u8], gsub: usize) -> Option<()> {
-    let features = gsub + usize::from(u16_at(font, gsub + 6)?);
-    for feature in 0..usize::from(u16_at(font, features)?) {
-        let name = font.get_mut(features + 2 + feature * 6..)?.get_mut(..4)?;
-        if name == b"liga" || name == b"clig" {
-            name.copy_from_slice(b"dlig");
-        }
-    }
-    Some(())
 }
 
 fn u16_at(font: &[u8], at: usize) -> Option<u16> {

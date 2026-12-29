@@ -1828,6 +1828,7 @@ name = "doma-look"
 version = "0.2.5"
 dependencies = [
  "doma-beside",
+ "harfrust",
  "image",
  "memmap2",
  "resvg",

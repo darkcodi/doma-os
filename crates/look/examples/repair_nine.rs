@@ -5,37 +5,24 @@
 //! cargo run -p doma-look --example repair_nine -- wine/fonts/tahoma.ttf crates/look/assets/fonts/tahoma.ttf
 //! ```
 //!
-//! The pixel letters for small sizes are well drawn and stay, and so does the bold weight.
+//! The pixel letters for small sizes are well drawn and stay. Like `repair_joined`, which is for the bold weight, it also has
+//! "fi" and "fl" joined only for whoever asks.
+
+mod wine;
 
 use std::error::Error;
 
-use sha2::{Digest, Sha256};
 use skrifa::{
-    GlyphId, MetadataProvider,
+    GlyphId,
     raw::{FontRef, TableProvider, tables::glyf::Glyph},
 };
+use wine::{ALWAYS, WHEN_ASKED, glyph, renamed, replaced};
 
-/// The file of Wine that this was written for, as `sha256sum` prints it.
+/// The file of Wine that this was written for.
 const WINE: &str = "f1e0bfc7e7102145f2416fdc19e375fe61d0038910dcf4e8c07750aaaeb8e801";
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args().skip(1);
-    let (Some(from), Some(to)) = (args.next(), args.next()) else {
-        return Err("name the font of Wine and the file to write".into());
-    };
-    let font = std::fs::read(from)?;
-    if sha256(&font) != WINE {
-        return Err("this isn't the file of Wine that this program knows".into());
-    }
-    std::fs::write(to, repaired(&font)?)?;
-    Ok(())
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    wine::repair(WINE, repaired)
 }
 
 fn repaired(file: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -47,11 +34,8 @@ fn repaired(file: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
         return Err("the 6 and the 9 aren't equally wide".into());
     }
     let shape = turned(&shape(&font, six)?, width);
-    Ok(replaced(file, nine, &written(&shape), shape.edges[0]))
-}
-
-fn glyph(font: &FontRef, letter: char) -> GlyphId {
-    font.charmap().map(letter).expect("every font has digits")
+    let file = replaced(file, nine, &written(&shape), shape.edges[0]);
+    Ok(renamed(&file, ALWAYS, WHEN_ASKED))
 }
 
 #[derive(Debug, PartialEq)]
@@ -135,94 +119,10 @@ fn written(shape: &Shape) -> Vec<u8> {
     bytes
 }
 
-/// The same font with another drawing for one letter. `left` is the room before it.
-fn replaced(file: &[u8], glyph: GlyphId, drawing: &[u8], left: i16) -> Vec<u8> {
-    let mut tables = tables(file);
-    let mut table = |name: &[u8; 4]| {
-        let found = tables.iter().position(|(tag, _)| tag == name);
-        std::mem::take(&mut tables[found.expect("every font has this table")].1)
-    };
-    let (mut head, mut places) = (table(b"head"), table(b"loca"));
-    let (mut drawings, mut widths) = (table(b"glyf"), table(b"hmtx"));
-    let glyph = glyph.to_u32() as usize;
-
-    assert_eq!(head[50..52], [0, 0], "places of two bytes, in steps of two");
-    let place = |at: &[u8]| u16::from_be_bytes([at[0], at[1]]) as usize * 2;
-    let (start, end) = (place(&places[glyph * 2..]), place(&places[glyph * 2 + 2..]));
-    drawings.splice(start..end, drawing.iter().copied());
-    for later in places[glyph * 2 + 2..].as_chunks_mut::<2>().0 {
-        let moved = (place(later) + drawing.len() - (end - start)) / 2;
-        *later = (moved as u16).to_be_bytes();
-    }
-    widths[glyph * 4 + 2..][..2].copy_from_slice(&left.to_be_bytes());
-    head[8..12].fill(0);
-    for (name, changed) in [
-        (b"head", head),
-        (b"loca", places),
-        (b"glyf", drawings),
-        (b"hmtx", widths),
-    ] {
-        let found = tables.iter_mut().find(|(tag, _)| tag == name);
-        found.expect("it was there before").1 = changed;
-    }
-    put_together(&file[..12], &tables)
-}
-
-type Table = ([u8; 4], Vec<u8>);
-
-fn number(bytes: &[u8]) -> u32 {
-    let mut four = [0; 4];
-    four[..bytes.len()].copy_from_slice(bytes);
-    u32::from_be_bytes(four)
-}
-
-/// The tables of a font, in the order in which they stand in the file.
-fn tables(file: &[u8]) -> Vec<Table> {
-    let count = u16::from_be_bytes([file[4], file[5]]) as usize;
-    let mut list: Vec<_> = file[12..].as_chunks::<16>().0.iter().take(count).collect();
-    list.sort_by_key(|entry| number(&entry[8..12]));
-    list.iter()
-        .map(|entry| {
-            let [start, length] = [8, 12].map(|at| number(&entry[at..at + 4]) as usize);
-            let tag = entry[..4].try_into().expect("four bytes");
-            (tag, file[start..start + length].to_vec())
-        })
-        .collect()
-}
-
-fn sum(bytes: &[u8]) -> u32 {
-    bytes.chunks(4).map(number).fold(0, u32::wrapping_add)
-}
-
-fn put_together(start: &[u8], tables: &[Table]) -> Vec<u8> {
-    let first = start.len() + tables.len() * 16;
-    let (mut list, mut body, mut head) = (Vec::new(), Vec::new(), 0);
-    for (tag, bytes) in tables {
-        let at = first + body.len();
-        if tag == b"head" {
-            head = at;
-        }
-        let numbers = [sum(bytes), at as u32, bytes.len() as u32];
-        list.push((tag, numbers.map(u32::to_be_bytes).concat()));
-        body.extend(bytes);
-        body.resize(body.len().next_multiple_of(4), 0);
-    }
-    list.sort();
-    let mut file = start.to_vec();
-    for (tag, numbers) in list {
-        file.extend(tag);
-        file.extend(numbers);
-    }
-    file.extend(body);
-    // This number makes the sum of the whole file the same for every font.
-    let rest = 0xB1B0_AFBA_u32.wrapping_sub(sum(&file));
-    file[head + 8..head + 12].copy_from_slice(&rest.to_be_bytes());
-    file
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wine::{from_hex, joins_latin_letters_only_when_asked, sha256};
 
     const OURS: &[u8] = include_bytes!("../assets/fonts/tahoma.ttf");
 
@@ -252,16 +152,22 @@ mod tests {
         assert_eq!(widths.side_bearing(nine), Some(65));
     }
 
-    /// With its old 9 the file is that of Wine again, byte by byte. So nothing else in it is different.
-    #[test]
-    fn only_the_nine_is_different_from_the_file_of_wine() {
-        let digits = OLD.0.as_bytes().chunks(2);
-        let old: Vec<u8> = digits
-            .map(|two| u8::from_str_radix(std::str::from_utf8(two).unwrap(), 16).unwrap())
-            .collect();
+    /// Our file with the old 9 and the old name of the rule for "fi" and "fl".
+    fn wine() -> Vec<u8> {
         let nine = glyph(&FontRef::new(OURS).unwrap(), '9');
-        let wine = replaced(OURS, nine, &old, OLD.1);
-        assert_eq!(sha256(&wine), WINE);
-        assert!(repaired(&wine).unwrap() == OURS, "it can be made again");
+        let file = replaced(OURS, nine, &from_hex(OLD.0), OLD.1);
+        renamed(&file, WHEN_ASKED, ALWAYS)
+    }
+
+    /// Byte by byte, this is the file of Wine again. So nothing else in it is different.
+    #[test]
+    fn only_the_nine_and_one_rule_are_different_from_the_file_of_wine() {
+        assert_eq!(sha256(&wine()), WINE);
+        assert!(repaired(&wine()).unwrap() == OURS, "it can be made again");
+    }
+
+    #[test]
+    fn latin_letters_are_joined_only_when_asked_and_arabic_ones_as_before() {
+        joins_latin_letters_only_when_asked(OURS, &wine());
     }
 }
