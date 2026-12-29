@@ -8,11 +8,11 @@ use crate::schedule::compiler_slot;
 use anyhow::{Context, Result, ensure};
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{self, Command, Stdio};
+use std::process::{self, Command};
 use std::time::Instant;
 
 fn option<'a>(args: &'a [OsString], key: &str) -> Option<&'a str> {
@@ -37,33 +37,6 @@ fn record(span: &Span) -> Result<()> {
     Ok(())
 }
 
-fn supervise(args: &[OsString]) -> Result<()> {
-    let status = Command::new(&args[0]).args(&args[1..]).status()?;
-    if let Some(cache) = env::var_os("DOMA_SCCACHE")
-        && Path::new("/measure/requested").exists()
-    {
-        if let Ok(data) = Command::new(&cache)
-            .args(["--show-stats", "--stats-format=json"])
-            .stdin(Stdio::null())
-            .output()
-            && data.status.success()
-        {
-            let _ = fs::write("/measure/cache", data.stdout);
-        }
-        let _ = Command::new(&cache)
-            .arg("--stop-server")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    process::exit(
-        status
-            .code()
-            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
-    )
-}
-
 fn cacheable(args: &[OsString]) -> bool {
     matches!(option(args, "--crate-type"), Some("lib" | "rlib"))
         && option(args, "--emit").is_some_and(|v| v.split(',').any(|name| name == "link"))
@@ -85,7 +58,8 @@ pub(crate) fn run() -> Result<()> {
     let mut span = Span::default();
     let mut command;
     match name {
-        Some("cargo-in-sandbox") => return supervise(&args),
+        Some("cargo-in-sandbox") => return crate::broker::supervise(&args),
+        Some("private-cargo") => return crate::broker::private_cargo(&args),
         Some("test") => {
             command = Command::new(&args[0]);
             command.args(&args[1..]);
@@ -136,8 +110,8 @@ pub(crate) fn run() -> Result<()> {
             }
             if let Some(cache) = env::var_os("DOMA_SCCACHE")
                 && cacheable(&args)
+                && crate::broker::ready()
             {
-                let _ = File::create("/measure/requested");
                 command = Command::new(cache);
                 command.args(&args);
             } else {

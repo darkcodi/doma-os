@@ -87,7 +87,7 @@ impl<'a> Sandbox<'a> {
             && !request.release
             && !request.custom_linker
             && request.targets.is_empty();
-        let cache = tools.cache.is_some() && !request.check;
+        let cache = tools.cache.is_some() && !request.check && crate::broker::available();
         Ok(Self {
             scratch,
             state,
@@ -300,7 +300,8 @@ impl<'a> Sandbox<'a> {
             variable(&mut command, "SCCACHE_DIR", "/cache");
             variable(&mut command, "SCCACHE_CACHE_SIZE", "20G");
             variable(&mut command, "SCCACHE_ALLOW_INCREMENTAL", "1");
-            variable(&mut command, "SCCACHE_SERVER_UDS", "/tmp/sccache.sock");
+            command.args(["--perms", "0700", "--dir", "/cache-control"]);
+            variable(&mut command, "SCCACHE_SERVER_UDS", "/cache-control/sccache");
         }
         for (name, value) in &self.job.env {
             if name != "CARGO_NET_OFFLINE" {
