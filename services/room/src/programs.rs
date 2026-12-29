@@ -20,6 +20,7 @@ use listener::{Held, Listener};
 use std::collections::HashMap;
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::runtime::Handle;
@@ -292,7 +293,9 @@ impl Judge {
                 let real = reader.canonicalize();
                 names::shown(real.as_deref().unwrap_or(reader), reader)
             }
-            _ if real.starts_with("/memfd:") => "a program without a file".into(),
+            _ if real.as_os_str().as_bytes().starts_with(b"/memfd:") => {
+                "a program without a file".into()
+            }
             _ => names::shown(real, called),
         };
         match self.look(From::App, &name) {
