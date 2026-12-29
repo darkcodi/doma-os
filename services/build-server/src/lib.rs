@@ -17,7 +17,7 @@ mod state;
 mod store;
 mod wire;
 
-pub use cargo::{active, launch};
+pub use cargo::{active, builds_remotely, launch};
 pub use history::{Record, Transfer};
 pub use server::Service;
 pub use state::{PORT, Server, State};

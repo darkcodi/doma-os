@@ -43,7 +43,11 @@ enum Action {
     /// Say which computer handles builds.
     Status,
     /// Exit successfully only if commands should go to another computer.
-    Active,
+    Active {
+        /// If supplied after --, check that Cargo invocation too.
+        #[arg(last = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Show build history and active requests as JSON.
     History,
     /// Show a single build's timing report as JSON.
@@ -100,8 +104,10 @@ fn main() -> Result<()> {
                 None => println!("Builds run on this computer."),
             }
         }
-        Action::Active => {
-            if !doma_build_server::active(&state)? {
+        Action::Active { args } => {
+            if !doma_build_server::active(&state)?
+                || (!args.is_empty() && !doma_build_server::builds_remotely(&args))
+            {
                 std::process::exit(1)
             }
         }

@@ -152,6 +152,62 @@ fn an_unreachable_configured_server_never_falls_back_to_local_cargo() -> Result<
 }
 
 #[test]
+fn the_laptop_queue_only_steps_aside_for_the_pcs_rust_commands() -> Result<()> {
+    let pair = Pair::new(None)?;
+    let root = pair.root.path();
+    let project = pair.project("via-queue")?;
+    let line = root.join("queue");
+    symlink(std::env::current_exe()?, root.join("no-build"))?;
+    let queue = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/queue.sh");
+    for (binary, name) in [
+        (env!("CARGO_BIN_EXE_doma-build-server"), "doma-build-server"),
+        (env!("CARGO_BIN_EXE_doma-cargo"), "doma-cargo"),
+    ] {
+        symlink(binary, root.join(name))?;
+    }
+    let mut paths = vec![root.to_owned()];
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let path = std::env::join_paths(paths)?;
+    let queued = || {
+        let mut command = Command::new("bash");
+        command
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", root.join("laptop"))
+            .env("DOMA_BUILD_STATE", root.join("laptop/state"))
+            .env("DOMA_BUILD_CACHE", root.join("laptop/cache"))
+            .env("DOMA_LOCAL_CARGO", root.join("no-build"))
+            .env("DOMA_QUEUE_DIR", &line)
+            .current_dir(&project)
+            .arg(&queue)
+            .arg("cargo");
+        command
+    };
+    drop(pair.listener);
+    let offline = queued()
+        .args(["+stable", "--color=never", "nextest", "run"])
+        .output()?;
+    assert_eq!(offline.status.code(), Some(101), "{offline:?}");
+    assert!(String::from_utf8_lossy(&offline.stderr).contains("Cannot reach the build server"));
+    assert!(!line.exists(), "a remote command used a local slot");
+    for mut local in [queued(), queued()].into_iter().enumerate() {
+        if local.0 == 0 {
+            local.1.args(["fmt", "--list"]);
+        } else {
+            local
+                .1
+                .env("DOMA_BUILD_LOCAL", "1")
+                .args(["test", "--list"]);
+        }
+        let result = local.1.output()?;
+        assert!(result.status.success(), "{result:?}");
+        assert!(line.exists(), "a local command didn't queue");
+        fs::remove_dir_all(&line)?;
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires a built doma-build-worker and Bubblewrap"]
 fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
     let pair = Pair::new(Some(worker()?))?;

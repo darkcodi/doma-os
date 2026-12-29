@@ -287,6 +287,16 @@ fn on(name: &str) -> bool {
     env::var_os(name).as_deref() == Some(OsStr::new("1"))
 }
 
+/// The local queue asks the same parser as the launcher. Don't let a command
+/// like `cargo fmt` or an unrelated Cargo plugin skip local scheduling.
+pub fn builds_remotely(args: &[OsString]) -> bool {
+    command(args).is_some()
+        && !args
+            .iter()
+            .take_while(|s| *s != "--")
+            .any(|s| s == "--help" || s == "-h")
+}
+
 /// True for a remote build. Used by the local queue so the PC can allocate its
 /// own CPU and memory budget. A malformed configuration must not enable a local
 /// build by accident.
@@ -299,12 +309,7 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     let Some(index) = command(&args) else {
         return local(&args);
     };
-    if on("DOMA_BUILD_LOCAL")
-        || args
-            .iter()
-            .take_while(|s| *s != "--")
-            .any(|s| s == "--help" || s == "-h")
-    {
+    if on("DOMA_BUILD_LOCAL") || !builds_remotely(&args) {
         return local(&args);
     }
     let state = State::discover()?;
