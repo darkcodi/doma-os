@@ -15,7 +15,7 @@ use doma_vm::{Guest, Inside, Machine, Network, Parcel, closure_of};
 use crate::cable::{self, Cable};
 use crate::console;
 use crate::desk::Door;
-use crate::own::Own;
+use crate::own::{self, Own};
 
 /// Why nothing runs. Each is a whole sentence for the owner.
 pub type Sentence = String;
@@ -101,7 +101,13 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
         .filter(|_| wish.is_package)
         .and_then(usr);
     let usual = usr(&wish.tree);
-    let store = closure_of(&roots)?;
+    let store = closure_of(
+        &roots,
+        own::cache()
+            .ok()
+            .map(|cache| cache.join("closures"))
+            .as_deref(),
+    )?;
     let cable = wish.cable.take();
     let machine = Machine {
         guest: &guest,
