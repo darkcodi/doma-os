@@ -176,6 +176,14 @@ impl State {
         mut service: impl FnMut(&str) -> Result<()>,
     ) -> Result<()> {
         settings.validate()?;
+        // A restored destination may still need pairing. Without even a saved
+        // address, there is no valid remote route to enable.
+        if settings.enabled && settings.mode == BuildMode::Remote {
+            ensure!(
+                self.preferred_remote()?.is_some(),
+                "Add a remote build server first."
+            );
+        }
         private(&self.root)?;
         let lock = File::options()
             .append(true)
