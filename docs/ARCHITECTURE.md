@@ -247,6 +247,8 @@ Mail checks the selected inbox on opening, on switching accounts, on **Refresh**
 
 The first request reads only headers and flags. Selecting a message reads it with `BODY.PEEK`, which leaves the read flag alone. Replies carry the original message ID in `In-Reply-To`. The worker submits a reply once over SMTP. If Gmail accepts it but marking the message or removing the draft fails, Mail reports that separately.
 
+For **Render**, the worker starts its own executable again as `doma-mail --render-message`, before the toolkit opens a session. The [isolated process](SECURITY.md#mail) reads sealed input from an anonymous file and writes only pixels to a second one. The window discards a late answer if another message has replaced the original. The ordinary reading pane keeps its plain text throughout.
+
 A reply is saved locally while you type. After a pause or on closing, Mail compares the draft in Gmail with the one it last saw. It adds a replacement before retiring the old copy. If both drafts changed, it keeps both until you choose. [Security](SECURITY.md#mail) describes what stays here.
 
 ## Printing

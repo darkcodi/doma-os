@@ -936,6 +936,8 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 
 **Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
 
+**Render** appears when the message has an HTML version. It shows headings, emphasis, lists, quotes and web addresses. Remote pictures stay blocked. **Plain text** switches back to the selectable text. Neither choice marks the message as read.
+
 **Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
 
 - Turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.

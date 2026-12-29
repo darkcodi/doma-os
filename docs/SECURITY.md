@@ -211,6 +211,8 @@ The same folder holds account addresses, the last inbox lists and unfinished rep
 
 **Open** asks the viewer for a picture, PDF or plain text file to open a private temporary copy. Mail chooses the extension from the content, uses a fresh name and never runs the attachment. It keeps the four most recent copies until you close Mail. The sender's filename is only a label.
 
+**Render** starts a separate process for one message. Mail passes only the HTML and the available width, with an empty environment. Before reading the HTML the process closes inherited descriptors, limits memory, output and CPU time, and installs a seccomp filter. It cannot open files, reach the network, start programs or contact the session. Its fonts are built in. It recognizes a small set of formatting tags and never runs scripts, loads remote pictures or interprets style sheets. The window checks the size and opacity of every returned picture. An error or timeout leaves the plain text in place.
+
 ## The build server
 
 Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. Enabling **Build server** starts a service in your session on TCP port 42173. It leaves the firewall and [Tailscale](#the-private-network) settings alone.
