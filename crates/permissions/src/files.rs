@@ -10,14 +10,16 @@
 //! 2. **Changed only here:** the profile gets it. If the profile service was gone, it finds out at its next start by comparing.
 //! 3. **Changed only in the profile:** what allows less always comes here. What allows more comes only if the profile service saw the
 //!    change happen while it ran: with **Get changes**, **Undo** or an edit by hand, where the owner has decided. A change that it finds
-//!    when it starts can come from a crash, or from an older Doma that went back in History. Then the answer from here goes back.
+//!    when it starts, or after something went wrong, can come from a crash, or from an older Doma that went back in History. Then the
+//!    answer from here goes back.
 //! 4. **Changed in both:** the one that allows less.
-//! 5. **Nothing known here,** as on a computer that was just set up again: the profile.
-//! 6. **What can't be read** in the profile says nothing. What can't be read here allows nothing.
+//! 5. **Nothing known here,** as on a computer that was just set up again, or if somebody has deleted a file: what both agreed on last.
+//! 6. **A file in the profile that is gone or can't be read as a whole** takes nothing away and gives nothing: of what is left in it, only
+//!    what allows less counts. A file here that can't be read allows nothing, and what both had agreed to refuse stays refused.
 //!
 //! On the way here, answers wait in [`ARRIVING`]. The permission service renames that to [`TAKING`], writes the files of the apps and then
-//! removes it. Every file is replaced whole and is on the disk before the next step, so each step can be done again after a crash.
-//! An older Doma knows only the files of the apps, and those are what counts.
+//! removes it. Every file is replaced whole and is on the disk before the next step. If that breaks off, what is left in [`TAKING`] only
+//! takes rights away, because the owner can have answered since. An older Doma knows only the files of the apps, and those are what counts.
 
 use crate::kept::{Kept, Lines};
 use crate::types::{App, Everywhere, Source};
@@ -52,7 +54,7 @@ pub struct Arrival {
 }
 
 /// What is on the disk here.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Here {
     /// `None`: the file can't be read.
     pub apps: BTreeMap<String, Option<App>>,
@@ -73,7 +75,7 @@ impl Here {
         Ok(here)
     }
 
-    /// Reads the files of the apps as they are.
+    /// Reads the files of the apps, with what the permission service has begun to take.
     pub fn without_arriving(folder: &Path) -> io::Result<Here> {
         #[derive(Default, Deserialize)]
         #[serde(rename_all = "kebab-case", default)]
@@ -97,22 +99,28 @@ impl Here {
                 here.apps.insert(id, app);
             }
         }
+        here.take(folder, TAKING, false);
         Ok(here)
     }
 
-    fn arrive(&mut self, folder: &Path) {
-        let here = self;
-        for name in [TAKING, ARRIVING] {
-            let arriving: Arriving = read(&folder.join(name)).unwrap_or_default();
-            for (id, Arrival { was, then }) in arriving.0 {
-                if id == ALL_APPS {
-                    let all = here.everywhere.take().unwrap_or_default();
-                    here.everywhere = Some(all.take(&was, &then, true));
-                } else if is_app(&id) {
-                    let app = here.apps.entry(id.clone());
-                    let app = app.or_insert_with(|| Some(App::new(&id)));
-                    *app = app.as_ref().map(|app| app.take(&was, &then, true));
+    /// Adds what is arriving.
+    pub fn arrive(&mut self, folder: &Path) {
+        self.take(folder, ARRIVING, true);
+    }
+
+    fn take(&mut self, folder: &Path, name: &str, agreed: bool) {
+        let arriving: Arriving = read(&folder.join(name)).unwrap_or_default();
+        for (id, Arrival { was, then }) in arriving.0 {
+            if id == ALL_APPS {
+                // One that can't be read allows nothing.
+                if self.everywhere.is_some() || !folder.join(EVERYWHERE).exists() {
+                    let all = self.everywhere.take().unwrap_or_default();
+                    self.everywhere = Some(all.take(&was, &then, agreed));
                 }
+            } else if is_app(&id) {
+                let app = self.apps.entry(id.clone());
+                let app = app.or_insert_with(|| Some(App::new(&id)));
+                *app = app.as_ref().map(|app| app.take(&was, &then, agreed));
             }
         }
     }

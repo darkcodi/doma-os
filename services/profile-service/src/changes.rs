@@ -591,7 +591,11 @@ pub async fn undo(service: &Arc<Service>, caller: &Caller, change: &str) -> Resu
 }
 
 /// Returns the apps that the owner has to agree to first. Then nothing has changed.
-fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<Vec<Difference>>> {
+pub(crate) fn take_back(
+    service: &Service,
+    change: &str,
+    agreed: &Agreed,
+) -> Result<Option<Vec<Difference>>> {
     let writer = service.write()?;
     // The repository compares what is on the disk, and somebody may have written that a moment ago.
     writer.reload();
@@ -626,7 +630,7 @@ fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<
             None => drop(repository.undo(std::slice::from_ref(&found.id))?),
         }
         writer.reload();
-        crate::answers::settle(&writer)?;
+        crate::answers::settle_after_a_click(&writer)?;
         service.tell(News::Status);
         return Ok(None);
     }

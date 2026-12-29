@@ -7,11 +7,11 @@
 //! ```
 //!
 //! Each is written whole. One that can't be read is kept as `krita.json.unreadable`, and then the app is one that nobody has decided
-//! about: what is broken never allows anything.
+//! about: what is broken never allows anything. What it has refused is taken from [`IN_PROFILE`], so that stays refused.
 
 use crate::before::Begun;
 use crate::places::{Places, write_whole};
-use doma_permissions::{App, Everywhere, Kept};
+use doma_permissions::{App, Everywhere, Kept, Lines};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 
 /// Which copy counts, here or in the profile, is in there, too.
 use doma_permissions::files::{
-    ALL_APPS, ARRIVING, Arrival, Arriving, BEGUN, EVERYWHERE, TAKING, file_name, from_file_name,
+    ALL_APPS, ARRIVING, Arrival, Arriving, BEGUN, EVERYWHERE, IN_PROFILE, TAKING, file_name,
+    from_file_name, read as read_there,
 };
 pub use doma_permissions::files::{escaped, is_app};
 
@@ -67,6 +68,14 @@ impl Store {
     /// Reads everything, and writes nothing yet: only the service that has the name on the bus may do that.
     pub fn load(places: &Places) -> Store {
         let folder = places.answers();
+        let agreed: BTreeMap<String, Lines> =
+            read_there(&folder.join(IN_PROFILE)).unwrap_or_default();
+        let known = |id: &str| {
+            let mut lines = agreed.get(id).cloned().unwrap_or_default();
+            // Its next start asks as the first one did.
+            lines.remove("first-start");
+            lines
+        };
         let mut due = BTreeSet::new();
         let mut apps = BTreeMap::new();
         for file in folder.read_dir().into_iter().flatten().flatten() {
@@ -78,7 +87,7 @@ impl Store {
                 Read::Fine(app) => app,
                 _ => {
                     due.insert(id.clone());
-                    App::new(&id)
+                    App::new(&id).take(&Lines::new(), &known(&id), false)
                 }
             };
             apps.insert(id, app);
@@ -89,11 +98,12 @@ impl Store {
             // It may have said so, and turning them on again is a click.
             Read::Broken => {
                 due.insert(EVERYWHERE.into());
-                Everywhere {
+                let off = Everywhere {
                     camera_off: true,
                     microphone_off: true,
                     ..Everywhere::default()
-                }
+                };
+                off.take(&Lines::new(), &known(ALL_APPS), false)
             }
         };
         let begun = match read(&folder.join(BEGUN)) {
@@ -162,25 +172,20 @@ impl Store {
     pub fn arrive(&mut self) -> Vec<String> {
         let (taking, arriving) = (self.folder.join(TAKING), self.folder.join(ARRIVING));
         let mut news = Vec::new();
-        // What the service before this one hasn't finished comes first.
+        // What the service before this one hasn't finished comes first. The owner can have answered since, so it allows nothing any more.
         for is_new in [false, true] {
             if is_new && std::fs::rename(&arriving, &taking).is_err() {
                 break;
             }
-            let all = match read::<Arriving>(&taking) {
-                Read::Fine(all) => all,
-                Read::None => continue,
-                // The profile service finds out what is missing here and says it again.
-                Read::Broken => Arriving::default(),
-            };
+            let all: Arriving = read_there(&taking).unwrap_or_default();
             for (id, Arrival { was, then }) in all.0 {
                 if id == ALL_APPS {
-                    let everywhere = self.everywhere.take(&was, &then, true);
+                    let everywhere = self.everywhere.take(&was, &then, is_new);
                     if everywhere != self.everywhere {
                         self.put_everywhere(everywhere);
                         news.push(id);
                     }
-                } else if is_app(&id) && self.put(self.app(&id).take(&was, &then, true)) {
+                } else if is_app(&id) && self.put(self.app(&id).take(&was, &then, is_new)) {
                     news.push(id);
                 }
             }
@@ -188,9 +193,6 @@ impl Store {
             if !self.due.is_empty() {
                 // The disk is full. They count, and the next one tries it again.
                 break;
-            }
-            if let Err(error) = std::fs::remove_file(&taking) {
-                tracing::warn!("\"{}\" stays: {error}", taking.display());
             }
         }
         news
@@ -208,6 +210,9 @@ impl Store {
                 tracing::error!("The answers in \"{name}\" can't be written: {error}");
                 self.due.insert(name);
             }
+        }
+        if self.due.is_empty() {
+            let _ = std::fs::remove_file(self.folder.join(TAKING));
         }
     }
 

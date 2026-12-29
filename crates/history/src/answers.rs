@@ -10,8 +10,8 @@
 //! only a file for them, which they commit, push and merge like any other. Which copy of an answer counts is said in
 //! `crates/permissions/src/files.rs`.
 //!
-//! **What can't be read says nothing.** The line can have been a no, so its app has no answers in here then. If nobody can tell which
-//! app it was about, that goes for the ones above and below.
+//! **What can't be read as a whole only takes rights away.** The line that is missing or broken can have been a no. So what is left counts if
+//! it allows less, a yes in there doesn't, and nothing says that an answer is gone.
 
 use crate::tree::{Kind, Name, Store, Tree};
 use doma_permissions::files::ALL_APPS;
@@ -23,8 +23,9 @@ use toml_edit::{DocumentMut, Item, TableLike};
 /// Relative to the folder of the computer.
 pub const ANSWERS: &str = "permissions.toml";
 
-/// More than anybody ever answers.
-pub const LARGEST: usize = 8 << 20;
+/// More than anybody ever answers, in all of it and about one app. Somebody else can have written the file.
+pub const LARGEST: usize = 1 << 20;
+const MOST: usize = 1000;
 
 const FIRST_LINE: &str =
     "# What each app may do on this computer. Doma writes a line for each answer.\n";
@@ -33,67 +34,50 @@ const FIRST_LINE: &str =
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Answers {
     pub apps: BTreeMap<String, Lines>,
-    /// Apps with a line that can't be read. They aren't in `apps`.
+    /// Apps with a line that can't be read.
     pub unsure: BTreeSet<String>,
+    /// It isn't TOML, or has a line that is about no app. That line can have been about any of them.
+    pub is_torn: bool,
 }
 
 /// An answer: the app, the name of the line in `doma_permissions`, and its value.
 type Line = (String, String, String);
 
-/// What one entry of the file says. The error is the app that it is about, if it says so.
-fn line(path: &[String], value: Option<&str>) -> Result<Line, Option<String>> {
+/// What one entry of the file says. The error is the app that it is about. `None`: it is about none.
+fn line(path: &[String], value: Option<&str>) -> Option<Result<Line, String>> {
     let path: Vec<&str> = path.iter().map(String::as_str).collect();
     let (app, rest) = match &path[..] {
         ["all-apps", rest @ ..] => (ALL_APPS, rest),
         ["app", app, rest @ ..] if is_app(app) => (*app, rest),
-        _ => return Err(None),
+        _ => return None,
     };
     let name = match rest {
         [what] => what.to_string(),
         [what, thing] if !what.contains(' ') && !thing.is_empty() => format!("{what} {thing}"),
-        _ => return Err(Some(app.into())),
+        _ => return Some(Err(app.into())),
     };
-    let value = value.ok_or(Some(app.to_owned()))?;
-    Ok((app.into(), name, value.into()))
+    let line = value.map(|value| (app.to_owned(), name, value.to_owned()));
+    Some(line.ok_or_else(|| app.into()))
 }
 
-fn entries(
-    table: &dyn TableLike,
-    path: &mut Vec<String>,
-    found: &mut Vec<Result<Line, Option<String>>>,
-) {
+fn entries(table: &dyn TableLike, path: &mut Vec<String>) -> Option<Vec<Result<Line, String>>> {
+    let mut found = Vec::new();
     for (key, item) in table.iter() {
         path.push(key.into());
         match item.as_table_like() {
-            Some(table) if !table.is_empty() => entries(table, path, found),
+            Some(table) if !table.is_empty() => found.extend(entries(table, path)?),
             Some(_) if item.is_table() => {}
-            _ => found.push(line(path, item.as_str())),
+            _ => found.push(line(path, item.as_str())?),
         }
         path.pop();
     }
-}
-
-fn parsed(text: &str) -> Option<Vec<Result<Line, Option<String>>>> {
-    let doc: DocumentMut = text.parse().ok()?;
-    let mut found = Vec::new();
-    entries(doc.as_table(), &mut Vec::new(), &mut found);
     Some(found)
 }
 
-/// Whose line this is, if it is broken only further on.
-fn whose(broken: &str) -> Option<String> {
-    let broken = broken.trim_start();
-    if broken.starts_with("all-apps.") {
-        return Some(ALL_APPS.into());
-    }
-    let rest = broken.strip_prefix("app.")?;
-    let dots = rest.match_indices('.').map(|(at, _)| at);
-    let mut ids = dots.filter_map(|at| {
-        let doc: DocumentMut = format!("{} = 1", &rest[..at]).parse().ok()?;
-        let (id, item) = doc.iter().next()?;
-        (item.is_integer() && is_app(id)).then(|| id.to_owned())
-    });
-    ids.next()
+/// `None`: it isn't TOML, or something in it is about no app.
+fn parsed(text: &str) -> Option<Vec<Result<Line, String>>> {
+    let doc: DocumentMut = text.parse().ok()?;
+    entries(doc.as_table(), &mut Vec::new())
 }
 
 fn is_comment(line: &str) -> bool {
@@ -103,41 +87,31 @@ fn is_comment(line: &str) -> bool {
 
 impl Answers {
     pub fn read(text: &str) -> Answers {
-        let found = parsed(text).unwrap_or_else(|| {
-            let lines = text.split('\n').filter(|line| !is_comment(line));
-            let each = |line: &str| match parsed(line) {
-                Some(found) if !found.is_empty() => found,
-                _ => vec![Err(whose(line))],
-            };
-            lines.flat_map(each).collect()
-        });
-        let mut answers = Answers::default();
-        let app = |at: usize| match found.get(at) {
-            Some(Ok((app, ..)) | Err(Some(app))) => Some(app.clone()),
-            _ => None,
+        let whole = parsed(text);
+        let mut answers = Answers {
+            is_torn: whole.is_none(),
+            ..Answers::default()
         };
-        for (at, entry) in found.iter().enumerate() {
+        let found = whole.unwrap_or_else(|| text.lines().filter_map(parsed).flatten().collect());
+        for entry in found {
             match entry {
                 Ok((app, name, value)) => {
-                    let lines = answers.apps.entry(app.clone()).or_default();
-                    // Both sides of a merge that nobody has settled.
-                    if lines
-                        .insert(name.clone(), value.clone())
-                        .is_some_and(|old| old != *value)
-                    {
-                        answers.unsure.insert(app.clone());
+                    let lines = answers.apps.entry(app).or_default();
+                    // Both sides of a merge that nobody has settled can be in there.
+                    if refuses(Some(&value)) || !lines.contains_key(&name) {
+                        lines.insert(name, value);
                     }
                 }
-                Err(Some(app)) => _ = answers.unsure.insert(app.clone()),
-                Err(None) => {
-                    let above = (0..at).rev().find_map(app);
-                    answers.unsure.extend(above);
-                    answers.unsure.extend((at + 1..found.len()).find_map(app));
-                }
+                Err(app) => _ = answers.unsure.insert(app),
             }
         }
-        for (id, lines) in &answers.apps {
+        for (id, lines) in &mut answers.apps {
+            let is_too_long = lines.len() > MOST;
+            if is_too_long {
+                lines.clear();
+            }
             let is_fine = match id.as_str() {
+                _ if is_too_long => false,
                 ALL_APPS => Everywhere::default().with_lines(lines).is_ok(),
                 id => App::new(id).with_lines(lines).is_ok(),
             };
@@ -145,74 +119,63 @@ impl Answers {
                 answers.unsure.insert(id.clone());
             }
         }
-        answers.apps.retain(|id, _| !answers.unsure.contains(id));
         answers
+    }
+
+    /// Whether this doesn't say everything about an app. Then nothing is known about what isn't in here.
+    pub fn is_unsure(&self, id: &str) -> bool {
+        self.is_torn || self.unsure.contains(id)
     }
 
     /// `text` with these answers and no others. Comments stay, and so does what a newer Doma has written. Lines that can't be read go:
     /// whoever writes knows better.
     pub fn write(&self, text: &str) -> String {
-        let mut wanted: BTreeSet<Line> = BTreeSet::new();
-        for (id, lines) in &self.apps {
-            wanted.extend(
-                lines
-                    .iter()
-                    .map(|(name, value)| (id.clone(), name.clone(), value.clone())),
-            );
+        // Below a header, a line doesn't say everything. Then the whole file is written anew.
+        let has_header = text.lines().any(|line| line.trim_start().starts_with('['));
+        if !text.is_empty() && (has_header || parsed(text).is_none()) {
+            return self.write("");
         }
-        let mut out: Vec<(Option<(String, String)>, String)> = Vec::new();
+        type Place = (String, String);
+        let mut wanted: BTreeMap<Place, &String> = BTreeMap::new();
+        for (id, lines) in &self.apps {
+            let places = lines
+                .iter()
+                .map(|(name, value)| ((id.clone(), name.clone()), value));
+            wanted.extend(places);
+        }
+        let mut out: Vec<(Option<Place>, String)> = Vec::new();
         for old in text.split_inclusive('\n') {
             let old = old.trim_end();
-            if is_comment(old) {
-                out.push((None, old.into()));
-                continue;
-            }
-            // Nobody here knows better what these say, so they stay for whoever repairs them.
-            let is_unsure = |app: &Option<String>| match app {
-                Some(app) => self.unsure.contains(app),
-                None => !self.unsure.is_empty(),
-            };
-            let found = parsed(old).filter(|found| found.len() == 1);
-            let of = match found.as_deref() {
-                Some([Ok((app, ..))]) => Some(app.clone()),
-                Some([Err(app)]) => app.clone(),
-                _ => whose(old),
-            };
-            if is_unsure(&of) {
-                out.push((None, old.into()));
-                continue;
-            }
-            // Below a header, a line doesn't say everything. Then the whole file is written anew, as here.
-            let Some([Ok((app, name, _))]) = parsed(old)
-                .as_deref()
-                .map(|found| found.to_vec().try_into().unwrap_or([Err(None)]))
-            else {
-                continue;
-            };
-            let place = (app.clone(), name.clone());
-            if !is_known(&name) && app != ALL_APPS {
-                out.push((Some(place), old.into()));
-            } else if let Some(line) = wanted
-                .iter()
-                .find(|line| line.0 == app && line.1 == name)
-                .cloned()
-            {
-                let is_same = parsed(old).is_some_and(|found| found == [Ok(line.clone())]);
-                out.push((
-                    Some(place),
-                    if is_same { old.into() } else { written(&line) },
-                ));
-                wanted.remove(&line);
+            let found = parsed(old).unwrap_or_default();
+            match &found[..] {
+                _ if is_comment(old) => out.push((None, old.into())),
+                // Nobody here knows better what these say.
+                [Ok((app, ..)) | Err(app)] if self.unsure.contains(app) => {
+                    out.push((None, old.into()));
+                }
+                [Ok((app, name, value))] => {
+                    let is_newer = !is_known(name) && app != ALL_APPS;
+                    let place = (app.clone(), name.clone());
+                    match wanted.remove(&place) {
+                        Some(new) if new != value => {
+                            let line = written(&place, new);
+                            out.push((Some(place), line));
+                        }
+                        None if !is_newer => {}
+                        _ => out.push((Some(place), old.into())),
+                    }
+                }
+                _ => {}
             }
         }
-        for line in wanted {
-            let place = (line.0.clone(), line.1.clone());
+        for (place, value) in wanted {
             let after = out
                 .iter()
                 .rposition(|(other, _)| other.as_ref().is_some_and(|other| *other < place));
             let before = out.iter().position(|(other, _)| other.is_some());
             let at = after.map(|at| at + 1).or(before).unwrap_or(out.len());
-            out.insert(at, (Some(place), written(&line)));
+            let line = written(&place, value);
+            out.insert(at, (Some(place), line));
         }
         if out
             .iter()
@@ -225,13 +188,9 @@ impl Answers {
             new = format!("{FIRST_LINE}\n{}", new.trim_start());
         }
         // Whatever comes out has to say the same again.
-        match !self.unsure.is_empty() || parsed(&new).is_some() {
+        match text.is_empty() || parsed(&new).is_some() {
             true => new,
-            false => Answers {
-                unsure: BTreeSet::new(),
-                ..self.clone()
-            }
-            .write(""),
+            false => self.write(""),
         }
     }
 }
@@ -240,7 +199,7 @@ fn key(text: &str) -> String {
     toml_edit::Key::new(text).display_repr().into_owned()
 }
 
-fn written((app, name, value): &Line) -> String {
+fn written((app, name): &(String, String), value: &str) -> String {
     let whose = match app.as_str() {
         ALL_APPS => "all-apps".into(),
         app => format!("app.{}", key(app)),
@@ -251,8 +210,13 @@ fn written((app, name, value): &Line) -> String {
     };
     format!(
         "{whose}.{name} = {}",
-        Item::from(toml_edit::Value::from(value.as_str()))
+        Item::from(toml_edit::Value::from(value))
     )
+}
+
+fn refuses(value: Option<&String>) -> bool {
+    let no = ["no", "empty-folder", "off", "closed"];
+    value.is_some_and(|value| no.contains(&value.as_str()))
 }
 
 /// What people call an app, from its ID and not from what it says about itself. A stranger says where it is from.
@@ -288,10 +252,7 @@ fn about(id: &str) -> String {
 
 /// The words of a question about a line that both sides have changed.
 pub(crate) fn label(key: &str) -> Option<String> {
-    let doc: DocumentMut = format!("{key} = \"\"").parse().ok()?;
-    let mut found = Vec::new();
-    entries(doc.as_table(), &mut Vec::new(), &mut found);
-    let (app, name, _) = found.pop()?.ok()?;
+    let (app, name, _) = parsed(&format!("{key} = \"\""))?.pop()?.ok()?;
     Some(format!("{}: {}", about(&app), of_line(&name)))
 }
 
@@ -340,8 +301,18 @@ fn said(id: &str, old: &Lines, new: &Lines) -> Difference {
     if names.len() > 1 {
         names.retain(|name| *name != "first-start");
     }
-    // What was named by hand matters more than the rows of the first window.
-    names.sort_by_key(|name| (*name != "everything", !name.contains(' ')));
+    // Only three are said. So whatever allows something comes first, and of that the widest: everything, a whole kind, a short path.
+    names.sort_by_key(|name| {
+        let rank = match new.get(*name).map(String::as_str) {
+            None if refuses(old.get(*name)) => 0,
+            None | Some("answered") => 2,
+            Some("ask") => 1,
+            _ if refuses(new.get(*name)) => 2,
+            Some(_) => 0,
+        };
+        let thing = name.split_once(' ').map_or(0, |(_, thing)| thing.len());
+        (rank, *name != "everything", thing)
+    });
     let mut words: Vec<String> = names
         .iter()
         .map(|name| answer(name, new.get(*name)))
@@ -399,12 +370,15 @@ pub(crate) struct Both {
 }
 
 impl Both {
-    /// `None` if a side is no text.
+    /// `None` if a side is no text, or too much of it.
     pub(crate) fn of(store: &Store, name: &Name, old: &Tree, new: &Tree) -> Option<Both> {
         let text = |tree: &Tree| match tree.get(name) {
             None => Some(String::new()),
-            Some(entry) if entry.kind != Kind::Link => store.text(name, entry).ok(),
-            Some(_) => None,
+            Some(entry) if entry.kind == Kind::Link => None,
+            Some(entry) => store
+                .text(name, entry)
+                .ok()
+                .filter(|text| text.len() <= LARGEST),
         };
         let old_text = text(old)?;
         Some(Both {
@@ -416,18 +390,22 @@ impl Both {
 
     /// Whether it can't be told apart whose answers are different.
     pub(crate) fn is_unsure(&self) -> bool {
-        !self.old.unsure.is_empty() || !self.new.unsure.is_empty()
+        let is_unsure = |side: &Answers| side.is_torn || !side.unsure.is_empty();
+        is_unsure(&self.old) || is_unsure(&self.new)
     }
 
     pub(crate) fn differences(&self) -> Vec<(String, Difference)> {
         let ids: BTreeSet<&String> = self.old.apps.keys().chain(self.new.apps.keys()).collect();
         let none = Lines::new();
-        let of = |answers: &Answers, id: &String| answers.apps.get(id).unwrap_or(&none).clone();
+        let of = |answers: &Answers, id: &String| {
+            let lines = answers.apps.get(id).filter(|_| !answers.is_unsure(id));
+            lines.unwrap_or(&none).clone()
+        };
         let sides = ids
             .into_iter()
             .map(|id| (id, of(&self.old, id), of(&self.new, id)));
-        // Nothing happens to an app whose lines can no longer be read.
-        let news = sides.filter(|(id, old, new)| old != new && !self.new.unsure.contains(*id));
+        // An app whose lines can no longer be read gets nothing more.
+        let news = sides.filter(|(id, old, new)| old != new && !self.new.is_unsure(id));
         news.map(|(id, old, new)| (id.clone(), said(id, &old, &new)))
             .collect()
     }
@@ -465,8 +443,10 @@ app.blender.internet = \"ask\"
 app.\"org.gimp.GIMP\".folder.\"~/Secret\" = \"no\"
 ";
 
+    /// The apps that this says everything about.
     fn ids(answers: &Answers) -> Vec<&str> {
-        answers.apps.keys().map(String::as_str).collect()
+        let ids = answers.apps.keys().map(String::as_str);
+        ids.filter(|id| !answers.is_unsure(id)).collect()
     }
 
     #[test]
@@ -495,26 +475,113 @@ app.\"org.gimp.GIMP\".folder.\"~/Secret\" = \"no\"
     }
 
     #[test]
-    fn a_line_that_cant_be_read_takes_only_its_app_along() {
+    fn a_line_that_cant_be_read_only_takes_rights_away() {
+        let others = vec!["", "org.gimp.GIMP"];
         for (broken, left) in [
-            (
-                "app.blender.folder.\"~/a = \"no\"",
-                vec!["", "org.gimp.GIMP"],
-            ),
-            (
-                "app.blender.folder.\"~/a\" = \"maybe\"",
-                vec!["", "org.gimp.GIMP"],
-            ),
-            ("app.blender.internet = \"yes\"", vec!["", "org.gimp.GIMP"]),
-            ("app.blender.folder = [\"~\"]", vec!["", "org.gimp.GIMP"]),
-            ("all-apps.camera = off", vec!["blender", "org.gimp.GIMP"]),
-            // Below the last line.
-            (">>>>>>> theirs", vec!["", "blender"]),
+            ("app.blender.folder.\"~/a\" = \"maybe\"", &others),
+            ("app.blender.camera = 1", &others),
+            ("app.blender.folder.\"~/a = \"no\"", &vec![]),
+            ("app.blender.internet = \"yes\"", &vec![]),
+            ("all-apps.microphone = off", &vec![]),
+            ("ap.blender.camera = \"no\"", &vec![]),
+            (">>>>>>> theirs", &vec![]),
         ] {
             let answers = Answers::read(&format!("{TEXT}{broken}\n"));
-            assert_eq!(ids(&answers), left, "{broken}");
+            assert_eq!(ids(&answers), *left, "{broken}");
+            assert_eq!(answers.apps["org.gimp.GIMP"]["folder ~/Secret"], "no");
+            assert_eq!(answers.apps[""]["camera"], "off");
         }
+        let both = "app.a.camera = \"no\"\n=======\napp.a.camera = \"yes\"\n";
+        assert_eq!(Answers::read(both).apps["a"]["camera"], "no");
         assert_eq!(ids(&Answers::read("\0\u{1}[[[")), [""; 0]);
+    }
+
+    #[test]
+    fn whatever_is_in_a_file_what_is_written_can_be_read() {
+        let parts = [
+            "app.blender.internet = \"no\"",
+            "app.blender.internet = \"yes\"",
+            "app.blender.location = \"no\"",
+            "app.\"org.gimp.GIMP\".folder.\"~/Secret\" = \"no\"",
+            "[app.blender]",
+            "[app.krita.folder]",
+            "internet = \"ask\"",
+            "\"~/a\" = \"read\"",
+            "app.krita.camera = \"no",
+            "# A note",
+            "",
+            "<<<<<<< here",
+            "=======",
+            "all-apps.camera = \"off\"",
+            "all-apps.folder.\"~/x\" = \"closed\"",
+            "app = 1",
+            "\u{1}",
+            "app.krita = { camera = \"yes\" }",
+        ];
+        let mut number = 7u64;
+        let mut throw = |sides: usize| {
+            number = number
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (number >> 33) as usize % sides
+        };
+        for round in 0..30_000 {
+            let lines = (0..throw(9)).map(|_| parts[throw(parts.len())]);
+            let text = lines.map(|line| format!("{line}\n")).collect::<String>();
+            let read = Answers::read(&text);
+            // As the profile service has it: it knows better about some apps, and nothing about others.
+            let mut all = Answers::default();
+            for id in ["", "blender", "krita", "org.gimp.GIMP"] {
+                let line = match (id, throw(4)) {
+                    ("", 0) => ("camera", "off"),
+                    (_, 0) => ("internet", "no"),
+                    ("", 1) => ("folder ~/x", "closed"),
+                    (_, 1) => ("folder ~/Secret", "read"),
+                    (_, 2) if read.unsure.contains(id) => {
+                        all.unsure.insert(id.into());
+                        continue;
+                    }
+                    _ => continue,
+                };
+                let lines = Lines::from([(line.0.into(), line.1.into())]);
+                all.apps.insert(id.into(), lines);
+            }
+            let written = all.write(&text);
+            assert_eq!(
+                all.write(&written),
+                written,
+                "{round}: it changes for ever\n{text}"
+            );
+            let again = Answers::read(&written);
+            for (id, lines) in &all.apps {
+                let there = again.apps.get(id).cloned().unwrap_or_default();
+                let is_fine = lines
+                    .iter()
+                    .all(|(name, value)| there.get(name) == Some(value));
+                assert!(is_fine, "{round}: {id}\n{text}\n---\n{written}");
+            }
+            for id in again.apps.keys() {
+                let is_known = all.apps.contains_key(id) || again.is_unsure(id);
+                assert!(is_known, "{round}: {id}\n{text}\n---\n{written}");
+            }
+            if all.unsure.is_empty() && !text.contains("location") {
+                assert_eq!(again, all, "{round}\n{text}\n---\n{written}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_huge_file_is_read_quickly_and_allows_nothing() {
+        let line = |at: usize| format!("app.a.folder.\"~/{at}\" = \"read\"\n");
+        let text: String = (0..MOST + 1).map(line).collect();
+        assert_eq!(ids(&Answers::read(&text)), [""; 0]);
+        assert!(Answers::read(&text).apps["a"].is_empty());
+        let deep = format!(
+            "{} = 1\na = {}\n",
+            vec!["a"; 100_000].join("."),
+            "[".repeat(100_000)
+        );
+        assert_eq!(ids(&Answers::read(&deep)), [""; 0]);
     }
 
     #[test]
@@ -536,6 +603,27 @@ app.\"org.gimp.GIMP\".folder.\"~/Secret\" = \"no\"
         assert!(
             message.starts_with("What ") && message.ends_with(" may do"),
             "{message}"
+        );
+        // Whatever allows the most can't hide behind what is harmless.
+        let harmless = [
+            "address a",
+            "address b",
+            "camera",
+            "microphone",
+            "folder ~/a/b",
+        ];
+        let harmless = harmless.map(|name| (name.to_owned(), "no".to_owned()));
+        let mut lines = Lines::from(harmless);
+        lines.extend([
+            ("folder ~".into(), "read-and-change".into()),
+            ("program sh".into(), "yes".into()),
+        ]);
+        let said = super::said("blender", &Lines::new(), &lines);
+        assert!(
+            said.text
+                .starts_with("What Blender may do: ~ Read and change, sh Yes, "),
+            "{}",
+            said.text
         );
     }
 }

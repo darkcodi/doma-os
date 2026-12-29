@@ -20,10 +20,10 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-/// The file in the profile as this service has left it. Whoever has changed it since has done that while the service ran: the owner,
+/// The file in the profile as this service has left it, and its path. Whoever has changed it since has done that while the service ran: the owner,
 /// by hand or in one of Doma's windows.
 #[derive(Default)]
-pub struct Seen(Mutex<Option<String>>);
+pub struct Seen(Mutex<Option<(PathBuf, String)>>);
 
 /// The answers in the profile. `None`: this computer has no place there.
 fn place(service: &Service, loaded: &Loaded) -> Option<PathBuf> {
@@ -85,10 +85,9 @@ fn write_json(path: &Path, what: &impl Serialize) -> Result<()> {
 
 /// What both sides know about one app.
 struct Sides<'a> {
-    /// When both last agreed. `None`: they never have.
+    /// When both last agreed. `None`: nobody knows, or not all of the profile can be read.
     before: Option<&'a Lines>,
-    /// In the profile. `None`: it can't be read.
-    profile: Option<&'a Lines>,
+    profile: &'a Lines,
     /// Whoever changed the profile has seen what it means.
     agreed: bool,
     /// Nobody has ever answered here, and the profile was here first.
@@ -99,26 +98,59 @@ impl Sides<'_> {
     /// What counts from now on, on both sides.
     fn decide<T: Kept>(&self, here: &T) -> Lines {
         let ours = here.kept();
-        let Some(profile) = self.profile.filter(|profile| **profile != ours) else {
-            return ours;
-        };
-        match self.before {
-            _ if self.is_new_here => here.take(&ours, profile, true).kept(),
-            Some(before) if before == profile => ours,
-            Some(before) => here.take(before, profile, self.agreed).kept(),
+        let taken = match self.before {
+            _ if self.is_new_here => here.take(&ours, self.profile, true),
+            Some(before) => here.take(before, self.profile, self.agreed),
             None => {
                 // What the profile doesn't mention may only be new here.
                 let mut was = ours;
-                was.retain(|name, _| profile.contains_key(name));
-                here.take(&was, profile, false).kept()
+                was.retain(|name, _| self.profile.contains_key(name));
+                here.take(&was, self.profile, false)
             }
-        }
+        };
+        taken.kept()
     }
+}
+
+/// What has to change here until `then` counts. The permission service may take what is on its way (`coming`) before it reads this. So a
+/// line that is right now and wouldn't be after that leads back from there.
+fn arrival(now: &Lines, coming: &Lines, then: &Lines) -> Option<Arrival> {
+    let names: BTreeSet<&String> = [now, coming, then]
+        .iter()
+        .flat_map(|lines| lines.keys())
+        .collect();
+    let mut was = Lines::new();
+    for name in names {
+        let from = if now.get(name) == then.get(name) {
+            coming
+        } else {
+            now
+        };
+        was.extend(from.get(name).map(|value| (name.clone(), value.clone())));
+    }
+    let then = then.clone();
+    (was != then).then_some(Arrival { was, then })
 }
 
 /// Makes both say the same. Returns whether the profile has changed.
 pub fn settle(writer: &Writer) -> Result<bool> {
+    compare(writer, false)
+}
+
+/// The same after Doma itself has changed the profile for the owner. Only then does a file that is gone say that there are no answers.
+pub fn settle_after_a_click(writer: &Writer) -> Result<bool> {
+    compare(writer, true)
+}
+
+fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
     let service = writer.service;
+    let mut seen = service
+        .answers
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    // It is only known again once everything here has worked. What changes until then, nobody has agreed to.
+    let last = seen.take();
     // An older Doma has put a version there with the answers of that day.
     if service.visiting()?.is_some() {
         return Ok(false);
@@ -130,59 +162,58 @@ pub fn settle(writer: &Writer) -> Result<bool> {
         return Ok(false);
     };
     let folder = service.places.state.join("permissions");
-    let here = Here::read(&folder).map_err(Failure::io(&folder))?;
-    let on_disk = Here::without_arriving(&folder).map_err(Failure::io(&folder))?;
-    let old_text = text(&path)?;
-    let mut seen = service
-        .answers
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let now_text = old_text.clone().unwrap_or_default();
-    let agreed = seen.as_ref().is_some_and(|seen| *seen != now_text);
-    let profile = Answers::read(&now_text);
+    // Once, or an answer in between would look like one that has to go.
+    let now = Here::without_arriving(&folder).map_err(Failure::io(&folder))?;
+    let mut here = now.clone();
+    here.arrive(&folder);
+    let old_text = text(&path)?.filter(|text| by_doma || !text.trim().is_empty());
+    let is_missing = old_text.is_none();
+    let now_text = old_text.unwrap_or_default();
+    let agreed = last.is_some_and(|(place, text)| place == path && text != now_text);
+    let mut profile = Answers::read(&now_text);
+    profile.is_torn |= is_missing;
 
     let known = folder.join(IN_PROFILE);
     let before: Option<BTreeMap<String, Lines>> = read(&known);
     let never = before.is_none() && !known.exists();
     let none = Lines::new();
 
-    let ids = here
-        .apps
-        .keys()
-        .chain(profile.apps.keys())
-        .chain(&profile.unsure);
+    let ids = here.apps.keys().chain(profile.apps.keys());
     let mut ids: BTreeSet<&str> = ids.map(String::as_str).collect();
     ids.extend(before.iter().flatten().map(|(id, _)| id.as_str()));
     ids.insert(ALL_APPS);
     let mut counts = Answers::default();
     let mut arriving = Arriving::default();
     for id in ids {
-        let is_unsure = old_text.is_none() || profile.unsure.contains(id);
-        let sides = |is_new_here: bool| Sides {
-            before: before
-                .as_ref()
-                .map(|before| before.get(id).unwrap_or(&none)),
-            profile: (!is_unsure).then(|| profile.apps.get(id).unwrap_or(&none)),
-            agreed,
-            is_new_here,
+        let is_unsure = profile.is_unsure(id);
+        let sides = |is_new_here: bool, is_gone: bool| {
+            let before = before.as_ref().filter(|_| !is_unsure);
+            let before = before.map(|all| all.get(id).unwrap_or(&none));
+            let profile = profile.apps.get(id).unwrap_or(&none);
+            Sides {
+                // Somebody has deleted the file here. Then nothing is known here, and the profile still has what both have agreed on.
+                before: before.map(|before| if is_gone { &none } else { before }),
+                profile,
+                agreed: agreed || is_gone && before == Some(profile),
+                is_new_here: is_new_here && !is_unsure,
+            }
         };
-        let (was, then) = if id == ALL_APPS {
+        let (now, coming, then) = if id == ALL_APPS {
             // Until the permission service has made a new one of it, nobody knows what it said.
             if here.everywhere.is_none() && folder.join(EVERYWHERE).exists() {
                 keep(&mut counts, &profile, id);
                 continue;
             }
-            let all = here.everywhere.clone().unwrap_or_default();
-            let is_new = never && all == Everywhere::default();
-            let then = match is_new && profile.unsure.contains(id) {
+            let coming = here.everywhere.clone().unwrap_or_default();
+            let is_new = never && coming == Everywhere::default();
+            let mut all = coming.clone();
+            if is_new && is_unsure && !now_text.is_empty() {
                 // It may have said so, and turning them on again is a click.
-                true => ["camera", "microphone"]
-                    .map(|what| (what.into(), "off".into()))
-                    .into(),
-                false => sides(is_new).decide(&all),
-            };
-            (on_disk.everywhere.clone().unwrap_or_default().kept(), then)
+                (all.camera_off, all.microphone_off) = (true, true);
+            }
+            let then = sides(is_new, here.everywhere.is_none()).decide(&all);
+            let now = now.everywhere.clone().unwrap_or_default();
+            (now.kept(), coming.kept(), then)
         } else {
             let app = match here.apps.get(id) {
                 Some(None) => {
@@ -192,21 +223,16 @@ pub fn settle(writer: &Writer) -> Result<bool> {
                 app => app.cloned().flatten().unwrap_or_else(|| App::new(id)),
             };
             let is_new = never && !app.decided && app.kept().is_empty();
-            if is_new && is_unsure {
-                keep(&mut counts, &profile, id);
-                continue;
-            }
-            let was = on_disk.apps.get(id).cloned().flatten();
-            (
-                was.map(|app| app.kept()).unwrap_or_default(),
-                sides(is_new).decide(&app),
-            )
+            let now = now.apps.get(id).cloned().flatten();
+            let now = now.map(|app| app.kept()).unwrap_or_default();
+            let is_gone = !here.apps.contains_key(id);
+            (now, app.kept(), sides(is_new, is_gone).decide(&app))
         };
-        if !then.is_empty() {
-            counts.apps.insert(id.into(), then.clone());
+        if let Some(arrival) = arrival(&now, &coming, &then) {
+            arriving.0.insert(id.into(), arrival);
         }
-        if was != then {
-            arriving.0.insert(id.into(), Arrival { was, then });
+        if !then.is_empty() {
+            counts.apps.insert(id.into(), then);
         }
     }
 
@@ -246,15 +272,15 @@ pub fn settle(writer: &Writer) -> Result<bool> {
     if has_changed || agreed {
         service.tell(News::Status);
     }
-    *seen = Some(text);
+    *seen = Some((path, text));
     Ok(has_changed)
 }
 
 /// Leaves what the profile says about an app as it is.
 fn keep(counts: &mut Answers, profile: &Answers, id: &str) {
     match profile.apps.get(id) {
-        Some(lines) => _ = counts.apps.insert(id.into(), lines.clone()),
-        None => _ = counts.unsure.insert(id.into()),
+        Some(lines) if !profile.is_unsure(id) => _ = counts.apps.insert(id.into(), lines.clone()),
+        _ => _ = counts.unsure.insert(id.into()),
     }
 }
 
@@ -344,6 +370,30 @@ mod tests {
             };
             std::fs::create_dir_all(studio.state("")).unwrap();
             studio
+        }
+
+        /// With everything at the root, as older profiles have it.
+        fn older() -> Studio {
+            let folder = tempfile::tempdir().unwrap();
+            for (file, text) in [
+                (
+                    "profile/doma.toml",
+                    "schema = 1\nname = \"Studio\"\nbuild = \"1.0\"\n",
+                ),
+                ("state/local.toml", "computer = \"laptop\"\n"),
+                ("state/permissions/.begun.json", "{}"),
+            ] {
+                let file = folder.path().join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
+            }
+            let (service, news) = Service::new(places(folder.path()));
+            service.reload().unwrap();
+            Studio {
+                folder,
+                service,
+                news,
+            }
         }
 
         /// The service crashes, or an update replaces it.
@@ -606,7 +656,10 @@ mod tests {
                 .unwrap()
                 .camera_off
         );
-        assert_eq!(studio.profile(), broken, "it stays for whoever repairs it");
+        assert!(
+            studio.profile().contains("all-apps.camera = \"off\"")
+                && !studio.profile().contains("gimp")
+        );
         // A link leads nowhere, and what is known here takes its place.
         std::fs::remove_file(studio.file()).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", studio.file()).unwrap();
@@ -629,6 +682,208 @@ mod tests {
             (studio.counts("blender"), studio.counts("gimp")),
             (Lines::new(), lines(YES))
         );
+    }
+
+    #[test]
+    fn a_right_that_was_taken_back_before_it_arrived_stays_away() {
+        let studio = Studio::new();
+        studio.answers("blender", NO);
+        studio.settle().unwrap();
+        let no = studio.profile();
+        std::fs::write(studio.file(), no.replace("\"no\"", "\"read\"")).unwrap();
+        studio.settle().unwrap();
+        // No app in a room runs, so nobody has taken it when the owner thinks again.
+        std::fs::write(studio.file(), &no).unwrap();
+        studio.settle().unwrap();
+        assert_eq!(studio.counts("blender"), lines(NO));
+        studio.settle().unwrap();
+        studio.takes();
+        assert_eq!(
+            (studio.counts("blender"), studio.profile()),
+            (lines(NO), no)
+        );
+    }
+
+    #[test]
+    fn a_no_after_a_disk_that_was_full_for_a_moment_stays() {
+        let studio = Studio::new();
+        studio.answers("blender", NO);
+        studio.settle().unwrap();
+        studio.answers("blender", YES);
+        let may_write = |mode| {
+            std::fs::set_permissions(studio.state(""), std::fs::Permissions::from_mode(mode))
+                .unwrap();
+        };
+        // The profile has it, and the note about that can't be written.
+        may_write(0o555);
+        let failed = studio.settle();
+        may_write(0o755);
+        assert!(failed.is_err() && studio.profile().contains("\"read\""));
+        studio.answers("blender", NO);
+        studio.settle().unwrap();
+        assert_eq!(studio.counts("blender"), lines(NO));
+        assert!(studio.profile().contains("\"no\""));
+    }
+
+    #[test]
+    fn an_answer_in_the_middle_of_a_look_survives() {
+        let studio = Studio::new();
+        // So many that reading them takes a moment.
+        for app in 0..100 {
+            studio.answers(&format!("app{app}"), NO);
+        }
+        studio.answers("blender", YES);
+        studio.settle().unwrap();
+        let is_over = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            // The owner goes back and forth. Nobody has changed the profile, so there is never anything to bring here.
+            scope.spawn(|| {
+                let path = studio.state(&file_name("blender"));
+                while !is_over.load(std::sync::atomic::Ordering::Relaxed) {
+                    for all in [NO, YES] {
+                        let app = App::new("blender").with_lines(&lines(all)).unwrap();
+                        write_json(&path, &app).unwrap();
+                    }
+                }
+            });
+            for _ in 0..60 {
+                studio.settle().unwrap();
+                let arrives = studio.state(ARRIVING).exists();
+                if arrives {
+                    is_over.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                assert!(!arrives, "an answer from before is on its way back");
+            }
+            is_over.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
+
+    #[test]
+    fn whoever_deletes_a_copy_brings_no_right_back() {
+        let mut studio = Studio::new();
+        let everywhere = r#"{"camera-off":true,"closed-folders":["~/Secret"]}"#;
+        studio.answers("blender", NO);
+        std::fs::write(studio.state(EVERYWHERE), everywhere).unwrap();
+        studio.settle().unwrap();
+        let all = studio.profile();
+        let is_whole = |studio: &Studio, what: &str| {
+            assert_eq!(studio.counts("blender"), lines(NO), "{what}");
+            let here = Here::read(&studio.state("")).unwrap().everywhere;
+            let here = here.unwrap_or_default();
+            assert!(here.camera_off && here.closes("~/Secret"), "{what}");
+            assert_eq!(studio.profile(), all, "{what}");
+        };
+        std::fs::remove_file(studio.file()).unwrap();
+        studio.settle().unwrap();
+        is_whole(&studio, "the file in the profile, while the service runs");
+        std::fs::remove_file(studio.file()).unwrap();
+        studio.restarts();
+        studio.settle().unwrap();
+        is_whole(&studio, "the file in the profile, before it starts");
+        for file in ["blender.json", EVERYWHERE, IN_PROFILE] {
+            std::fs::remove_file(studio.state(file)).unwrap();
+            studio.settle().unwrap();
+            is_whole(&studio, file);
+            studio.takes();
+        }
+    }
+
+    #[test]
+    fn discarding_the_only_answers_takes_them_away() {
+        let studio = Studio::new();
+        studio.answers("blender", YES);
+        studio.settle().unwrap();
+        let repository = studio.service.repository().unwrap();
+        let id = repository.uncommitted().unwrap().remove(0).id;
+        changes::take_back(&studio.service, &id, &own::Agreed::ToAll).unwrap();
+        assert!(studio.counts("blender").is_empty());
+        assert!(studio.uncommitted().is_empty(), "{}", studio.profile());
+    }
+
+    #[test]
+    fn nothing_that_is_broken_gives_an_app_more_or_takes_a_refusal_away() {
+        let mut studio = Studio::new();
+        std::fs::write(studio.state(EVERYWHERE), r#"{"camera-off":true}"#).unwrap();
+        for id in ["blender", "gimp"] {
+            studio.answers(id, NO);
+        }
+        studio.settle().unwrap();
+        let fine = studio.profile();
+        for restarts in [false, true] {
+            for (from, to) in [
+                // An editor that has only written a part of it, a full disk, and letters that are gone or too many.
+                (&*fine, ""),
+                ("app.gimp.internet = \"ask\"\n", "app.gimp.inter"),
+                ("all-apps.camera", "ll-apps.camera"),
+                ("all-apps.camera", "\"all-apps.camera"),
+                (
+                    "app.blender.folder.\"~/Secret\" = \"no\"",
+                    "app.blender.folder.\"~/Secret\" = \"read",
+                ),
+                (
+                    "app.gimp.folder",
+                    "app.gimp.internet = \"yes\"\n>>>>>>> theirs\napp.gimp.folder",
+                ),
+                (
+                    "app.gimp.folder.\"~/Secret\" = \"no\"",
+                    "app.gimp.everything = \"yes\"\napp.gimp.everything = \"yes\"",
+                ),
+            ] {
+                let text = fine.replace(from, to);
+                assert_ne!(text, fine);
+                std::fs::write(studio.file(), &text).unwrap();
+                if restarts {
+                    studio.restarts();
+                }
+                studio.settle().unwrap();
+                assert_eq!(studio.profile(), fine, "{text}");
+                assert!(!studio.state(ARRIVING).exists(), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn answers_stay_when_their_place_is_another_one() {
+        // A file for this computer alone comes into the profile. Then its answers are beside that.
+        for others in ["", "app.blender.folder.\"~/Secret\" = \"read\"\n"] {
+            let studio = Studio::older();
+            studio.answers("blender", NO);
+            studio.settle().unwrap();
+            let old = studio.file();
+            std::fs::create_dir_all(old.with_file_name("hosts/laptop")).unwrap();
+            assert_ne!(studio.file(), old);
+            if !others.is_empty() {
+                std::fs::write(studio.file(), others).unwrap();
+            }
+            studio.settle().unwrap();
+            assert_eq!(
+                studio.counts("blender")["folder ~/Secret"],
+                "no",
+                "{others}"
+            );
+            assert!(studio.profile().contains("\"no\""));
+        }
+    }
+
+    #[test]
+    fn what_counts_until_an_app_is_closed_makes_no_old_right_last() {
+        let mut studio = Studio::new();
+        studio.answers("blender", &[("internet", "yes")]);
+        studio.settle().unwrap();
+        let old = studio.profile();
+        studio.answers("blender", &[("internet", "ask")]);
+        studio.settle().unwrap();
+        // The owner allows it until Blender is closed. Then the power goes, and an older Doma has gone back in History.
+        let mut app: App = read(&studio.state("blender.json")).unwrap();
+        app.for_now.insert(
+            doma_permissions::Kind::Internet,
+            doma_permissions::Level::Yes,
+        );
+        write_json(&studio.state("blender.json"), &app).unwrap();
+        std::fs::write(studio.file(), old).unwrap();
+        studio.restarts();
+        studio.settle().unwrap();
+        assert_eq!(studio.counts("blender")["internet"], "ask");
     }
 
     #[tokio::test]

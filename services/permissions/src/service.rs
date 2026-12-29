@@ -124,8 +124,8 @@ impl Service {
     /// Now this is the one service, and may write.
     pub fn begin(self: &Arc<Self>) {
         let mut state = self.state();
-        state.store.write();
         state.store.arrive();
+        state.store.write();
         for (id, run) in &state.runs {
             if let Ok(sender) = OwnedUniqueName::try_from(run.sender.clone()) {
                 self.watch_run(id.clone(), sender);
