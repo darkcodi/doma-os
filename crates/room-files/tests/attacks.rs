@@ -288,3 +288,20 @@ fn a_full_disk_leaves_the_old_version() {
         assert_eq!(w.gate.asked(), NONE);
     });
 }
+
+/// A second name for a link is the same link somewhere else, and there it can lead out.
+#[test]
+fn a_link_gets_no_second_name_that_leads_out() {
+    world("a_link_gets_no_second_name_that_leads_out", |w| {
+        w.gate.allow("~/Documents/deep", May::ReadAndChange);
+        let deep = w.home.join("Documents/deep");
+        std::os::unix::fs::symlink("../b.txt", deep.join("er/link")).unwrap();
+        let second = fs::hard_link(deep.join("er/link"), deep.join("link"));
+        assert_eq!(errno(second), libc::EPERM);
+        assert!(fs::symlink_metadata(w.owner.join("Documents/deep/link")).is_err());
+        // In the same folder it leads where it did, and other files have second names as before.
+        fs::hard_link(deep.join("er/link"), deep.join("er/same")).unwrap();
+        fs::hard_link(deep.join("er/c.txt"), deep.join("c.txt")).unwrap();
+        assert_eq!(w.gate.asked(), NONE);
+    });
+}
