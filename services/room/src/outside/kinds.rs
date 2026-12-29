@@ -46,10 +46,10 @@ pub fn data() -> Vec<PathBuf> {
 
 impl Apps for Installed {
     fn find(&self, kind: &str) -> Option<String> {
-        let found = handler::find(kind);
-        // Doma's own for texts and pictures, unless somebody has chosen another one. `find` can't say whether anybody has.
-        let usual = handler::usual(kind).filter(|usual| self.about(usual).is_some());
-        found.or_else(|| usual.map(str::to_owned))
+        match kind.starts_with("x-scheme-handler/") {
+            true => handler::find(kind),
+            false => handler::find_for_file(kind),
+        }
     }
 
     fn about(&self, id: &str) -> Option<About> {
