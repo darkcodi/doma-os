@@ -252,8 +252,14 @@ pub trait Decor {
     fn controls(&self, dress: &Dress) -> Vec<Node>;
 
     /// The menu of a window, as large as its words need. `None` if this module draws no menus.
-    fn menu(&mut self, dress: &Dress, minimized: bool, pinned: Option<bool>) -> Option<Menu> {
-        let _ = (dress, minimized, pinned);
+    fn menu(
+        &mut self,
+        dress: &Dress,
+        minimized: bool,
+        pinned: Option<bool>,
+        properties: bool,
+    ) -> Option<Menu> {
+        let _ = (dress, minimized, pinned, properties);
         None
     }
 

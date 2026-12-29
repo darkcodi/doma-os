@@ -393,6 +393,11 @@ impl State {
         );
     }
 
+    pub(crate) fn tell_app_properties(&mut self, window: WindowId) {
+        let line = ToProgram::AppProperties { id: window.0 };
+        self.desktop.lines.tell(Topic::Windows, &line);
+    }
+
     pub(crate) fn stop_sharing(&mut self, id: ProgramId) {
         self.desktop.lines.send(id, &ToProgram::StopSharing);
     }
@@ -490,10 +495,14 @@ impl State {
                 self.runs(own, window, pid);
             }
             ToCompositor::AskForAnswer { id } => self.ask_for_answer(WindowId(id)),
-            ToCompositor::WindowMenu { id, pinned } => {
+            ToCompositor::WindowMenu {
+                id,
+                pinned,
+                properties,
+            } => {
                 self.leave_taskbar();
                 let at = self.seat.pointer_location();
-                self.window_menu_at(WindowId(id), at, pinned);
+                self.window_menu_at(WindowId(id), at, pinned, properties);
             }
             ToCompositor::ToggleDesktop => {
                 self.focused_layer = None;

@@ -220,7 +220,7 @@ impl Hands {
         match order {
             // See `desktop::line`: the window has the connection to the compositor.
             Order::Window(..)
-            | Order::WindowMenu(..)
+            | Order::WindowMenu { .. }
             | Order::Layout(_)
             | Order::ToggleDesktop
             | Order::Project(..)
