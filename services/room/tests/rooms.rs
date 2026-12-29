@@ -249,13 +249,14 @@ async fn cancel_starts_nothing_and_everything_needs_no_room() {
     let (said, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
     assert_eq!((said.len(), code), (0, 0));
 
-    let mut said = computer.said.lock().unwrap();
-    said.cancel = false;
-    said.app = App {
-        everything: true,
-        ..App::default()
-    };
-    drop(said);
+    {
+        let mut said = computer.said.lock().unwrap();
+        said.cancel = false;
+        said.app = App {
+            everything: true,
+            ..App::default()
+        };
+    }
     let secret = computer.home().join(".ssh/id");
     let read = ["read", secret.to_str().unwrap()];
     let (said, _) = computer
