@@ -105,6 +105,9 @@ pub struct FilesRequest {
     /// Questions that the app adds, such as the encoding of a text.
     #[serde(default)]
     pub choices: Vec<Choice>,
+    /// The app is in a room, so what the owner chooses is also a right for it.
+    #[serde(default)]
+    pub room: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,6 +131,16 @@ pub enum Purpose {
         #[serde(with = "uri::names")]
         names: Vec<OsString>,
     },
+}
+
+impl Purpose {
+    /// Whether a whole folder is chosen, and no single file.
+    pub fn is_about_folders(&self) -> bool {
+        matches!(
+            self,
+            Purpose::Open { folders: true, .. } | Purpose::SaveAll { .. }
+        )
+    }
 }
 
 /// A question that an app adds to a dialog. Without options it is a tick box, and its value is `true` or `false`.

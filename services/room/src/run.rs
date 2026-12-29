@@ -502,6 +502,7 @@ impl Opening {
             let more = std::mem::take(&mut extras.store);
             paths.extend(tokio::task::spawn_blocking(move || store::closure_of(&more)).await??);
         }
+        etc::make_places(&room.folder.join("etc"), &extras)?;
         let limit = more_files();
         let store_at = room.folder.join("store");
         let files_at = room.folder.join("files");

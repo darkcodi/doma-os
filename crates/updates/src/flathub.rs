@@ -14,12 +14,16 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
+use tokio::time::timeout;
 
 /// Flathub signs everything with this. 6E5C 05D9 79C7 6DAF 93C0 8135 4184 DD4D 907A 7CAE, until 14 June 2027.
 const KEY: &[u8] = include_bytes!("../data/flathub.gpg");
 const ADDRESS: &str = "https://dl.flathub.org/repo/";
 /// More than any list of apps has.
 const LONGEST: u64 = 1 << 30;
+
+/// How long `flatpak` may say nothing. Its large downloads have a line for each percent.
+const SILENCE: std::time::Duration = std::time::Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -36,6 +40,10 @@ pub enum Error {
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         match e.kind() {
+            std::io::ErrorKind::TimedOut => Error::Other(
+                "Flatpak has said nothing for ten minutes, so it was stopped. The drive or the network may be stuck."
+                    .into(),
+            ),
             std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => {
                 Error::Full(e.to_string())
             }
@@ -208,7 +216,7 @@ impl Flathub {
         let listen = async {
             let (mut said, mut block) = (Vec::new(), [0; 4096]);
             loop {
-                let read = out.read(&mut block).await?;
+                let read = timeout(SILENCE, out.read(&mut block)).await??;
                 if read == 0 {
                     return Ok::<_, std::io::Error>(said);
                 }
@@ -229,7 +237,9 @@ impl Flathub {
             Ok::<_, std::io::Error>(said)
         };
         let (said, complaint) = tokio::join!(listen, complain);
-        let status = child.wait().await?;
+        let status = timeout(SILENCE, child.wait())
+            .await
+            .map_err(std::io::Error::from)??;
         if status.success() {
             return Ok(String::from_utf8_lossy(&said?).into_owned());
         }

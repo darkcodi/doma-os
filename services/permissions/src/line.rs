@@ -1,7 +1,7 @@
 //! The questions, one after the other. An app waits in here until the owner has decided.
 
 use crate::runs::{Run, now};
-use crate::service::{Service, State, Whose, shown_name};
+use crate::service::{Service, State, Whose};
 use crate::sight::Eyes;
 use doma_bus::AskProxy;
 use doma_permissions::{Answer, Question, Request, Verdict};
@@ -144,27 +144,44 @@ impl Service {
     fn next(&self, eyes: &mut Eyes) -> Next {
         let mut state = self.state();
         let State {
-            store, runs, line, ..
+            store,
+            runs,
+            line,
+            patience,
+            ..
         } = &mut *state;
         // Whoever has waited too long gets a no that nobody remembers.
-        line.retain(|open| open.until > Instant::now());
-        let Some(first) = line.iter().map(|open| open.until).min() else {
+        let now = Instant::now();
+        line.retain(|open| open.until > now);
+        // When something changes by itself: one gives up, or an app may ask again.
+        let pause = |open: &Open| {
+            patience
+                .pauses(&open.app, now.into_std())
+                .map(Instant::from_std)
+        };
+        let news = line.iter().flat_map(|open| [Some(open.until), pause(open)]);
+        let Some(first) = news.flatten().min() else {
             return Next::Rest;
         };
         eyes.look();
         let young = self.pace.young.as_secs() as i64;
-        let seen = line.iter().find(|open| {
-            let runs: Vec<&Run> = runs.values().filter(|run| run.app == open.app).collect();
-            eyes.see(&open.app, &runs, open.asked, young)
-        });
-        let Some(open) = seen else {
+        let seen: Vec<&Open> = line
+            .iter()
+            .filter(|open| pause(open).is_none())
+            .filter(|open| {
+                let runs: Vec<&Run> = runs.values().filter(|run| run.app == open.app).collect();
+                eyes.see(&open.app, &runs, open.asked, young)
+            })
+            .collect();
+        let turn = patience.next(seen.iter().map(|open| open.app.as_str()));
+        let Some(open) = turn.map(|turn| seen[turn]) else {
             return Next::Wait(first);
         };
         let app = store.app(&open.app);
         Next::Show(Box::new(Shown {
             question: Question {
                 app: open.app.clone(),
-                name: shown_name(&app),
+                name: self.called(store, &app),
                 icon: app.icon,
                 request: open.request.clone(),
             },
@@ -225,6 +242,10 @@ impl Service {
         let mut verdict = app.verdict(state.store.everywhere(), &question.request);
         if verdict == Verdict::Ask {
             verdict = app.answered(&question.request, answer);
+            let is_yes = verdict != Verdict::No;
+            state
+                .patience
+                .answered(&question.app, is_yes, std::time::Instant::now());
             app.date_noes(now());
             if verdict != Verdict::No {
                 app.used(&question.request, now());

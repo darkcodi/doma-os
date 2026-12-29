@@ -199,3 +199,18 @@ fn a_stop_leaves_nothing() {
     assert_eq!(stopped, Err(Error::Stopped));
     assert_eq!(home.left(), [""; 0]);
 }
+
+/// Such as if the drive doesn't answer.
+#[test]
+fn a_helper_that_never_says_anything_can_be_stopped() {
+    let home = Home::new();
+    let file = home.save("a", &appimage(portable(), Compressor::Gzip));
+    let helper = home.save("helper", b"#!/bin/sh\nexec tail -f /dev/null\n");
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    let since = std::time::Instant::now();
+    let is_stopped = || since.elapsed().as_millis() > 500;
+    let stopped = home.downloads.add(&file, &helper, &mut |_| {}, &is_stopped);
+    assert_eq!(stopped, Err(Error::Stopped));
+    assert!(since.elapsed().as_secs() < 20);
+    assert_eq!(home.left(), [""; 0]);
+}

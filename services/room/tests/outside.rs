@@ -373,6 +373,45 @@ async fn a_file_opens_only_if_the_app_may_read_it() {
     questions.none();
 }
 
+/// Whoever opens a file with an app gives it the right to change it, and for good. An app that does that itself gets nothing: not for
+/// what it may only read, not for a folder, and not for the owner's file with the name of one of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_that_opens_files_with_itself_gets_no_right() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("~/Pictures", Verdict::Ask)]);
+    let (mut app, opened) = app(&gate);
+    let at = |name: &str| app.folder.path().join(name);
+    std::fs::write(at("home/Pictures/a b.png"), "x").unwrap();
+    std::fs::write(at("own/.bashrc"), "its own").unwrap();
+    std::fs::write(at("home/.bashrc"), "the owner's").unwrap();
+    let (own, home) = (at("own/.bashrc"), at("home"));
+    app.binds.push((own, home.join(".bashrc")));
+    let script = format!(
+        "cd {0}; for x in 'Pictures/a b.png' .bashrc Pictures; do gtk-launch film.desktop $PWD/\"$x\"; echo $?; done; \
+         gtk-launch notepad.desktop $PWD/Pictures; echo $?",
+        home.display()
+    );
+    let ask = async {
+        for _ in 0..2 {
+            let question = questions.next().await;
+            let wanted = Request::File {
+                path: "~/Pictures".into(),
+                is_folder: true,
+                change: false,
+            };
+            assert_eq!(question.request, wanted);
+            question.answer(Verdict::No);
+        }
+    };
+    let (output, ()) = tokio::join!(app.sh(&script), ask);
+    assert_eq!(text(&output.stdout), "0\n0\n4\n4", "{output:?}");
+    let address = |name: &str| format!("file://{}/{name}", home.display());
+    let own = |name: &str| ("film".to_owned(), vec![address(name)], String::new());
+    assert_eq!(
+        *opened.lock().unwrap(),
+        [own("Pictures/a%20b.png"), own(".bashrc")]
+    );
+}
+
 /// `cargo test --release -p doma-room --test outside -- --ignored --nocapture measure`
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "prints numbers"]

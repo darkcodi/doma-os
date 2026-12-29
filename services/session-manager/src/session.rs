@@ -2986,8 +2986,10 @@ impl Session {
         let mut first = None;
         let doma_room = self.machine.plan().build.join("bin/doma-room");
         for launch in launches {
-            // An app that needs a room must never start without one, or it would run with all of the owner's rights.
-            let launch = in_room(launch, &doma_room, app)?;
+            // If the room fails, it says so itself, and the app doesn't start.
+            let launch = launch
+                .in_room(&doma_room)
+                .map_err(|why| format!("\"{app}\" can't be opened. {why}"))?;
             // By this, the portal knows whose the process is.
             let id = launch.id.unwrap_or_else(|| app.to_owned());
             let folder = launch.folder.as_deref().unwrap_or(self.folder());
@@ -3332,56 +3334,9 @@ async fn tell_taskbar(bus: &Connection, what: &str) -> Result<(), String> {
     }
 }
 
-/// Puts a launch into its room, or refuses it. An app that needs a room must not start without one: that would run it with all of the
-/// owner's rights. A build that has no `doma-room` can make no rooms, so such an app stays shut instead of running free.
-fn in_room(mut launch: Launch, doma_room: &Path, app: &str) -> Result<Launch, String> {
-    if let Some(room) = launch.room.take() {
-        if !doma_room.is_file() {
-            return Err(format!(
-                "\"{app}\" needs a room of its own, and this build has no way to make one."
-            ));
-        }
-        (launch.program, launch.arguments) =
-            room.through(doma_room.to_owned(), launch.program, launch.arguments);
-    }
-    Ok(launch)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A build without `doma-room` must not fall back to running an isolated app unconfined.
-    #[test]
-    fn an_app_that_needs_a_room_does_not_start_without_one() {
-        let needs_room = Launch {
-            program: "/the-app".into(),
-            arguments: vec!["--open".into()],
-            folder: None,
-            id: Some("org.gimp.GIMP".into()),
-            room: Some(apps::InRoom {
-                id: "org.gimp.GIMP".into(),
-                ..Default::default()
-            }),
-        };
-        // No `doma-room` here: the app is refused, not run with the owner's rights.
-        let missing = Path::new("/nowhere/doma-room");
-        assert!(in_room(needs_room.clone(), missing, "gimp").is_err());
-        // An app that needs no room starts as before, even without `doma-room`.
-        let free = Launch {
-            room: None,
-            ..needs_room.clone()
-        };
-        assert_eq!(in_room(free.clone(), missing, "gimp").unwrap(), free);
-        // With a real `doma-room`, the launch is wrapped: it becomes `doma-room run …`.
-        let real = std::env::current_exe().unwrap();
-        let wrapped = in_room(needs_room, &real, "gimp").unwrap();
-        assert_eq!(wrapped.program, real);
-        assert_eq!(
-            wrapped.arguments.first().map(OsString::as_os_str),
-            Some(OsStr::new("run"))
-        );
-    }
 
     #[test]
     fn unusual_folders_are_escaped() {

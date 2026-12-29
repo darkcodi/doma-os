@@ -353,7 +353,18 @@ impl Request {
 }
 
 impl Request {
-    /// Whether one answer counts for both. The port and the whole command are only for people to read.
+    /// The words of an app that the question shows, and that no rule knows.
+    fn exactly(&self) -> Option<&str> {
+        match self {
+            Request::Program { command, .. } => Some(command),
+            Request::Open { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+
+    /// Whether one question is enough for both, because it shows all that matters about the other one. The port is only for people to read.
+    /// A command, an address or a file that is opened isn't: **Open** and **Allow** without **Don't ask again** count for what the owner has
+    /// seen, and for nothing that an app has slipped in beside it.
     pub fn is_same_question(&self, other: &Request) -> bool {
         let changes = |request: &Request| matches!(request, Request::File { change: true, .. });
         match (self.tidy(), other.tidy()) {
@@ -362,6 +373,7 @@ impl Request {
                     && one.thing() == two.thing()
                     && changes(&one) == changes(&two)
                     && one.whole(false).0 == two.whole(false).0
+                    && one.exactly() == two.exactly()
             }
             _ => self == other,
         }
