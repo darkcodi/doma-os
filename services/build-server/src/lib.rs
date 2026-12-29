@@ -1,0 +1,12 @@
+//! Transport and local history for Rust builds between two Doma computers.
+//!
+//! The client keeps the source of truth. The server sees one frozen snapshot, out
+//! of reach of the owner's home directory. Compiler and test jobs run separately
+//! in doma-build-engine. The desktop reads history here without opening a network
+//! connection. Network and service management methods block and belong on a worker.
+
+mod auth;
+mod state;
+mod wire;
+
+pub use state::{PORT, Server, State};
