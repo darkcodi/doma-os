@@ -172,10 +172,15 @@ fn the_laptop_queue_only_steps_aside_for_the_pcs_rust_commands() -> Result<()> {
     ] {
         symlink(binary, root.join(name))?;
     }
-    let mut paths = vec![root.to_owned()];
+    // Some tools put their own Cargo first. If the queue mistakenly starts
+    // it, this test binary will never generate the launcher's error.
+    let plain = root.join("plain");
+    fs::create_dir(&plain)?;
+    symlink(std::env::current_exe()?, plain.join("cargo"))?;
+    let mut paths = vec![plain, root.to_owned()];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let path = std::env::join_paths(paths)?;
-    let queued = || {
+    let queued = |name: &str| {
         let mut command = Command::new("bash");
         command
             .env_clear()
@@ -187,17 +192,17 @@ fn the_laptop_queue_only_steps_aside_for_the_pcs_rust_commands() -> Result<()> {
             .env("DOMA_QUEUE_DIR", &line)
             .current_dir(&project)
             .arg(&queue)
-            .arg("cargo");
+            .arg(name);
         command
     };
     drop(pair.listener);
-    let offline = queued()
+    let offline = queued("cargo")
         .args(["+stable", "--color=never", "nextest", "run"])
         .output()?;
     assert_eq!(offline.status.code(), Some(101), "{offline:?}");
     assert!(String::from_utf8_lossy(&offline.stderr).contains("Cannot reach the build server"));
     assert!(!line.exists(), "a remote command used a local slot");
-    for (i, mut local) in [queued(), queued()].into_iter().enumerate() {
+    for (i, mut local) in [queued("cargo"), queued("cargo")].into_iter().enumerate() {
         if i == 0 {
             local.args(["fmt", "--list"]);
         } else {
@@ -208,6 +213,20 @@ fn the_laptop_queue_only_steps_aside_for_the_pcs_rust_commands() -> Result<()> {
         assert!(line.exists(), "a local command didn't queue");
         fs::remove_dir_all(&line)?;
     }
+    let nested = queued("cargo-nextest")
+        .env("DOMA_QUEUE_PLACE", "1")
+        .args(["nextest", "run", "--locked"])
+        .output()?;
+    assert_eq!(nested.status.code(), Some(101), "{nested:?}");
+    assert!(String::from_utf8_lossy(&nested.stderr).contains("Cannot reach the build server"));
+    fs::write(root.join("laptop/state/remote.json"), "broken settings")?;
+    let invalid = queued("cargo").arg("check").output()?;
+    assert_eq!(invalid.status.code(), Some(101), "{invalid:?}");
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("settings could not be read"));
+    assert!(
+        !line.exists(),
+        "a broken server setting caused a local build"
+    );
     Ok(())
 }
 

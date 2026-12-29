@@ -105,10 +105,18 @@ fn main() -> Result<()> {
             }
         }
         Action::Active { args } => {
-            if !doma_build_server::active(&state)?
-                || (!args.is_empty() && !doma_build_server::builds_remotely(&args))
-            {
+            if !args.is_empty() && !doma_build_server::builds_remotely(&args) {
                 std::process::exit(1)
+            }
+            // The queue must distinguish an inactive client from damaged
+            // settings. Only the first case may start a local build.
+            match doma_build_server::active(&state) {
+                Ok(true) => (),
+                Ok(false) => std::process::exit(1),
+                Err(error) => {
+                    eprintln!("error: {error:#}");
+                    std::process::exit(101)
+                }
             }
         }
         Action::History => println!("{}", serde_json::to_string_pretty(&state.history()?)?),
