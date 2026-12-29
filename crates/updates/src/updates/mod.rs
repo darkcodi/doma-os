@@ -28,7 +28,7 @@ pub mod world;
 
 pub use builds::builds_at;
 pub use fixes::{Fix, Fixes};
-pub use found::{Found, Proposal};
+pub use found::{Found, Proposal, write_changes};
 pub use lock::{Input, Lock};
 pub use parts::Inside;
 pub use world::{Internet, World};

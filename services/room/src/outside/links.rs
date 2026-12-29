@@ -143,7 +143,7 @@ struct Shown {
 
 impl Links {
     /// Opens it if the owner agrees. The error is one sentence for people. `with` is the ID of an app, or empty for the usual one.
-    /// `root` is what the app sees as `/`.
+    /// `root` is what the caller sees as `/`, and `room` what the room itself does. An app can make a view of its own.
     pub async fn open(
         self: Arc<Self>,
         with: &str,
@@ -151,6 +151,7 @@ impl Links {
         target: &str,
         token: &str,
         root: Option<Arc<OwnedFd>>,
+        room: Option<Arc<OwnedFd>>,
     ) -> Result<(), String> {
         let target = Target::read(target, folder)?;
         let mut file = None;
@@ -168,7 +169,8 @@ impl Links {
                 let root = root.ok_or("The files of this app can't be seen from outside.")?;
                 let links = self.clone();
                 // Reading there can be a question of its own, which waits.
-                let shown = tokio::task::spawn_blocking(move || links.show(&path, &root));
+                let shown =
+                    tokio::task::spawn_blocking(move || links.show(&path, &root, room.as_deref()));
                 let shown = shown.await.map_err(|e| e.to_string())??;
                 let path = written(&shown.real)?;
                 let found = (path, shown.kinds.clone(), shown.is_program);
@@ -262,7 +264,7 @@ impl Links {
     }
 
     /// Looks at a file with the rights of the app, and finds it outside of the room.
-    fn show(&self, path: &Path, root: &OwnedFd) -> Result<Shown, String> {
+    fn show(&self, path: &Path, root: &OwnedFd, room: Option<&OwnedFd>) -> Result<Shown, String> {
         let missing = |e: io::Error| match e.kind() {
             io::ErrorKind::NotFound => format!("{} isn't there.", path.display()),
             _ => format!("{} may not read {}.", self.name, path.display()),
@@ -282,7 +284,10 @@ impl Links {
         let real = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
         let real = real.map_err(missing)?;
         let kinds = kinds::of(self.apps.as_ref(), &real, &mut file);
-        let outside = self.outside(&real);
+        // In a view of its own, the caller can have something else at this place. Then only it has that.
+        let outside = self
+            .outside(&real)
+            .filter(|_| room.is_none_or(|room| is_at(room, &real, &about)));
         if outside.is_none() && about.is_dir() {
             return Err("This folder is only there for the app itself.".into());
         }
@@ -377,6 +382,19 @@ impl Links {
         io::copy(&mut file.take(size), &mut to)?;
         Ok(copy)
     }
+}
+
+/// Whether this very file is at this place in there.
+fn is_at(root: &OwnedFd, path: &Path, about: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let flags = OFlags::PATH | OFlags::CLOEXEC;
+    let resolve = ResolveFlags::IN_ROOT | ResolveFlags::NO_SYMLINKS;
+    let there = rustix::fs::openat2(root, path, flags, Mode::empty(), resolve);
+    let there = there
+        .map(File::from)
+        .ok()
+        .and_then(|file| file.metadata().ok());
+    there.is_some_and(|there| (there.dev(), there.ino()) == (about.dev(), about.ino()))
 }
 
 fn address(path: &Path) -> String {

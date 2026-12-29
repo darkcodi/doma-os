@@ -1,0 +1,20 @@
+
+Clocks - Keep track of time
+
+            ID: org.gnome.clocks
+           Ref: app/org.gnome.clocks/x86_64/stable
+          Arch: x86_64
+        Branch: stable
+       Version: 50.0
+       License: GPL-2.0-or-later
+        Origin: flathub
+    Collection: org.flathub.Stable
+  Installation: user
+Installed Size: 7.7 MB
+       Runtime: org.gnome.Platform/x86_64/50
+           Sdk: org.gnome.Sdk/x86_64/50
+
+        Commit: 3acf5d86824f9fca00a06546a62bdc2968a6d133603bfbfab12420df868b0809
+        Parent: 9c74d82314ec8671fa7e8fa4538d95de7c63b40688d518846de582cb574d7c03
+       Subject: Merge pull request #62 from A6GibKm/50.beta (4757a3b73ad6)
+          Date: 2026-03-18 18:49:59 +0000

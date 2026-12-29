@@ -306,6 +306,8 @@ pub struct Updates {
     pub restart: Option<String>,
     /// What is new in Doma. Stays there once the new version is the present one.
     pub news: Option<News>,
+    /// What else there is to say about the list, one sentence each: that Flathub didn't answer, or that an app from there stays as it is.
+    pub notes: Vec<String>,
 }
 
 /// What is new in a version of Doma, in the words of whoever made it. Nothing in it is hidden, and no line is long.
@@ -326,7 +328,7 @@ pub struct News {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Update {
-    /// The name in nixpkgs, such as `openssl`. Also names the icon.
+    /// The name in nixpkgs, such as `openssl`. Also names the icon. Or `flathub.` and the ID there.
     pub name: String,
     /// What people call it: "Firefox", or "Secure connections" for `openssl`.
     pub title: String,
