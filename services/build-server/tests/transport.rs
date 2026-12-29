@@ -344,3 +344,84 @@ fn build_and_test_the_current_doma_checkout() -> Result<()> {
     assert_eq!(tests.report.unwrap().tests.len(), 1);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a built doma-build-worker and Bubblewrap"]
+fn either_monitor_can_stop_the_remote_test_and_release_the_worktree() -> Result<()> {
+    use rustix::process::{Pid, PidfdFlags, pidfd_open};
+    use std::io::Read;
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+    struct Running(Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("cancel")?;
+    fs::write(
+        project.join("src/main.rs"),
+        r#"
+fn main() {}
+#[test] fn wait_for_cancellation() {
+    println!("waiting-for-cancel");
+    loop { std::thread::park(); }
+}
+"#,
+    )?;
+    for monitor in [&pair.laptop, &pair.pc] {
+        pair.served(|| {
+            let mut child = Running(
+                pair.command(&project)
+                    .args(["test", "--offline", "--", "--nocapture"])
+                    .stdout(Stdio::piped())
+                    .spawn()?,
+            );
+            let pipe = child.0.stdout.as_mut().unwrap();
+            let mut out = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let wait = Timespec::try_from(left)?;
+                let mut fds = [PollFd::new(pipe, PollFlags::IN)];
+                ensure!(poll(&mut fds, Some(&wait))? > 0, "The test didn't start.");
+                let mut buffer = [0; 1024];
+                let count = pipe.read(&mut buffer)?;
+                ensure!(count > 0, "No signal from the test.");
+                out.extend_from_slice(&buffer[..count]);
+                if String::from_utf8_lossy(&out).contains("waiting-for-cancel") {
+                    break;
+                }
+            }
+            let active = monitor
+                .history()?
+                .into_iter()
+                .find(|job| job.status.is_none())
+                .context("no active job")?;
+            monitor.cancel(&active.id)?;
+            let pid = pidfd_open(
+                Pid::from_raw(child.0.id() as i32).unwrap(),
+                PidfdFlags::empty(),
+            )?;
+            let mut fds = [PollFd::new(&pid, PollFlags::IN)];
+            ensure!(
+                poll(
+                    &mut fds,
+                    Some(&Timespec {
+                        tv_sec: 10,
+                        tv_nsec: 0
+                    })
+                )? > 0,
+                "The remote test was not cancelled."
+            );
+            assert_eq!(child.0.wait()?.code(), Some(130));
+            Ok(())
+        })?;
+        assert_eq!(pair.pc.history()?[0].status, Some(130));
+        assert_eq!(pair.laptop.history()?[0].status, Some(130));
+    }
+    pair.cargo(&project, &["check", "--offline"], 0)?;
+    Ok(())
+}

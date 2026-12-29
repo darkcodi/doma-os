@@ -4,7 +4,7 @@
 use crate::auth;
 use crate::cargo::{self, Call};
 use crate::files::{self, Index, Item, Manifest};
-use crate::history::{Record, Recorder, Watch};
+use crate::history::{Record, Recorder, Side, Watch};
 use crate::protocol::{Changes, Message, Request, remember};
 use crate::source::Source;
 use crate::state::{Server, State, computer, private};
@@ -36,7 +36,8 @@ pub(crate) fn build(state: &State, server: &Server, mut call: Call) -> Result<i3
             ..Record::default()
         },
     )?;
-    let result = send(state, server, &mut call, &cwd, &mut recorder);
+    let stop = Cancellation::default();
+    let result = send(state, server, &mut call, &cwd, &mut recorder, &stop);
     match result {
         Ok((status, target, bins)) => {
             recorder.finish(status)?;
@@ -46,6 +47,10 @@ pub(crate) fn build(state: &State, server: &Server, mut call: Call) -> Result<i3
                 return cargo::execute(&target, &bins, &arguments);
             }
             Ok(status)
+        }
+        Err(_) if stop.cancelled() => {
+            recorder.finish(130)?;
+            Ok(130)
         }
         Err(error) => {
             let _ = recorder.log(format!("{error:#}\n").as_bytes());
@@ -61,6 +66,7 @@ fn send(
     call: &mut Call,
     cwd: &Path,
     record: &mut Recorder,
+    stop: &Cancellation,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
     let mut wire = auth::connect(state, server).context(
         "The remote build could not start. Set DOMA_BUILD_LOCAL=1 to build on this computer.",
@@ -68,8 +74,13 @@ fn send(
     wire.socket.set_read_timeout(None)?;
     wire.socket
         .set_write_timeout(Some(Duration::from_secs(60)))?;
-    let stop = Cancellation::default();
-    let _watch = Watch::start(state, &record.record.id, &wire.socket, stop.clone())?;
+    let _watch = Watch::start(
+        state,
+        &record.record.id,
+        &wire.socket,
+        stop.clone(),
+        Side::Laptop,
+    )?;
     record.stage("Finding changes")?;
     let start = Instant::now();
     let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
@@ -153,6 +164,10 @@ fn send(
                 record.record.transfer = transfer;
                 record.record.report = Some(*report);
                 return Ok((status, source.target, bins));
+            }
+            Message::Cancelled(report) => {
+                record.record.report = report.map(|report| *report);
+                return Ok((130, source.target, Vec::new()));
             }
             Message::Error(description) => bail!("{description}"),
             _ => bail!("Unexpected reply from the build server."),

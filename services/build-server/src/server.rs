@@ -3,7 +3,7 @@
 
 use crate::auth;
 use crate::files::{self, Index, Manifest};
-use crate::history::{Record, Recorder, Watch};
+use crate::history::{Record, Recorder, Side, Watch};
 use crate::protocol::{Message, Request};
 use crate::state::{State, computer, private};
 use crate::store::Store;
@@ -98,14 +98,26 @@ impl Service {
             },
         )?;
         let stop = Cancellation::default();
-        let _watch = Watch::start(&self.state, &record.record.id, &wire.socket, stop.clone())?;
+        let _watch = Watch::start(
+            &self.state,
+            &record.record.id,
+            &wire.socket,
+            stop.clone(),
+            Side::Server,
+        )?;
         match self.build(&mut wire, &peer, request, &mut record, &stop) {
             Ok(status) => record.finish(status),
+            Err(_) if stop.cancelled() => {
+                let _ = wire.send(&Message::Cancelled(
+                    record.record.report.clone().map(Box::new),
+                ));
+                record.finish(130)
+            }
             Err(error) => {
                 let message = format!("{error:#}");
                 let _ = wire.send(&Message::Error(message.clone()));
                 let _ = record.log(format!("{message}\n").as_bytes());
-                record.finish(if stop.cancelled() { 130 } else { 101 })?;
+                record.finish(101)?;
                 Err(error)
             }
         }
@@ -176,6 +188,10 @@ impl Service {
             span.start_ms += worktree_ms;
         }
         record.record.report = Some(outcome.report.clone());
+        if stop.cancelled() {
+            let _ = wire.send(&Message::Cancelled(Some(Box::new(outcome.report))));
+            return Ok(130);
+        }
         record.stage("Returning files")?;
         let code = outcome.report.status;
         self.send_outputs(wire, &store, outcome, record)?;

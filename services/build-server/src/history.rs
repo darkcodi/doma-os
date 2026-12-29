@@ -167,12 +167,19 @@ pub(crate) struct Watch {
     thread: Option<JoinHandle<()>>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Side {
+    Laptop,
+    Server,
+}
+
 impl Watch {
     pub(crate) fn start(
         state: &State,
         id: &str,
         socket: &TcpStream,
         stop: Cancellation,
+        side: Side,
     ) -> Result<Self> {
         let listener = UnixListener::bind_addr(&channel(&state.history_dir(), id)?)?;
         let (finish, done) = UnixStream::pair()?;
@@ -191,7 +198,9 @@ impl Watch {
                         Err(_) => break,
                         Ok(_) if !fds[0].revents().is_empty() => return,
                         Ok(_) if !fds[2].revents().is_empty() => {
-                            stop.cancel();
+                            if matches!(side, Side::Server) {
+                                stop.cancel();
+                            }
                             return;
                         }
                         Ok(_) => {
@@ -207,7 +216,12 @@ impl Watch {
                     }
                 }
                 stop.cancel();
-                let _ = peer.shutdown(Shutdown::Both);
+                // A monitor on the PC can still tell the laptop that the
+                // operation was cancelled. A laptop only needs to hang up.
+                let _ = peer.shutdown(match side {
+                    Side::Laptop => Shutdown::Both,
+                    Side::Server => Shutdown::Read,
+                });
             })?;
         Ok(Self {
             finish,
@@ -354,7 +368,13 @@ mod tests {
         client.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
         let peer = listener.accept()?.0;
         let stop = Cancellation::default();
-        let watch = Watch::start(&state, &running.record.id, &peer, stop.clone())?;
+        let watch = Watch::start(
+            &state,
+            &running.record.id,
+            &peer,
+            stop.clone(),
+            Side::Laptop,
+        )?;
         running.stage("Compiling")?;
         running.log(b"building")?;
         let active = state.history()?.pop().unwrap();
