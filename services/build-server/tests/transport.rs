@@ -9,11 +9,57 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::fs;
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::thread;
 use tempfile::TempDir;
+
+struct Running(std::process::Child);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn the_pc_reports_ready_only_after_it_can_accept_a_build_connection() -> Result<()> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let home = tempfile::tempdir()?;
+    let socket = home.path().join("notify");
+    let notifications = UnixDatagram::bind(&socket)?;
+    let mut server = Command::new(env!("CARGO_BIN_EXE_doma-build-server"));
+    server
+        .env_clear()
+        .env("HOME", home.path())
+        .env("NOTIFY_SOCKET", &socket)
+        .args(["serve", "--listen"]);
+    let taken = TcpListener::bind("127.0.0.1:0")?;
+    let failed = server.arg(taken.local_addr()?.to_string()).output()?;
+    assert!(!failed.status.success());
+    let mut fds = [PollFd::new(&notifications, PollFlags::IN)];
+    assert_eq!(poll(&mut fds, Some(&Timespec::default()))?, 0);
+    drop(taken);
+    let mut running = Running(server.stdout(Stdio::piped()).spawn()?);
+    notifications.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut message = [0; 64];
+    let count = notifications.recv(&mut message)?;
+    assert_eq!(&message[..count], b"READY=1");
+    let mut address = String::new();
+    BufReader::new(running.0.stdout.take().unwrap()).read_line(&mut address)?;
+    let laptop = State::new(home.path().join("laptop"), home.path().join("cache"));
+    let pc = State::new(
+        home.path().join(".local/state/doma/builds"),
+        home.path().join("pc-cache"),
+    );
+    laptop.connect(&address, Some(&pc.pairing_code()?))?;
+    Ok(())
+}
 
 struct Pair {
     root: TempDir,
@@ -429,15 +475,8 @@ fn build_and_test_the_current_doma_checkout() -> Result<()> {
 fn either_monitor_can_stop_the_remote_test_and_release_the_worktree() -> Result<()> {
     use rustix::process::{Pid, PidfdFlags, pidfd_open};
     use std::io::Read;
-    use std::process::{Child, Stdio};
+    use std::process::Stdio;
     use std::time::{Duration, Instant};
-    struct Running(Child);
-    impl Drop for Running {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     let pair = Pair::new(Some(worker()?))?;
     let project = pair.project("cancel")?;
     fs::write(
