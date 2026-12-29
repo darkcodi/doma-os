@@ -108,19 +108,23 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         .take(100)
         .collect();
 
-    // mail-parser prefers a plain-text alternative and converts HTML-only
-    // messages to text in memory. No browser, cookies or tracking requests.
     let mut body = String::new();
-    for index in 0..mail.text_body.len() {
-        if let Some(part) = mail.body_text(index) {
-            if !body.is_empty() {
-                body.push('\n');
-            }
-            body.extend(
-                part.chars()
-                    .filter(|&c| c == '\t' || c == '\n' || printable(c)),
-            );
+    for index in &mail.text_body {
+        let Some(part) = mail.part(*index) else {
+            continue;
+        };
+        let text = match &part.body {
+            mail_parser::PartType::Text(text) => std::borrow::Cow::Borrowed(text.as_ref()),
+            mail_parser::PartType::Html(html) => std::borrow::Cow::Owned(crate::html::text(html)),
+            _ => continue,
+        };
+        if !body.is_empty() {
+            body.push('\n');
         }
+        body.extend(
+            text.chars()
+                .filter(|&c| c == '\t' || c == '\n' || printable(c)),
+        );
     }
     Ok(Message {
         header,

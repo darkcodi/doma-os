@@ -5,6 +5,7 @@
 mod draft;
 mod gmail;
 mod google;
+mod html;
 mod mail;
 pub use mail::Mail;
 mod message;
