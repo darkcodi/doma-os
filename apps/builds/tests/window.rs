@@ -445,3 +445,76 @@ fn directory_events_update_one_job_and_preserve_the_selection() {
     app.click("builds.page.timeline");
     assert!(app.has("builds.no-report"));
 }
+
+fn catalog(state: &State, project: &doma_build_server::ToolProject) {
+    let dir = state
+        .settings_path()
+        .parent()
+        .unwrap()
+        .join("tool-projects");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}.json", project.key));
+    let temp = file.with_extension("tmp");
+    fs::write(&temp, serde_json::to_vec(project).unwrap()).unwrap();
+    fs::rename(temp, file).unwrap();
+}
+
+#[test]
+fn limit_changes_are_applied_together_and_permissions_stay_with_one_project() {
+    let (_dir, state) = private();
+    let mut app = open(&state, &["--settings"]);
+    app.click("builds.properties.1");
+    app.click("limits.parallel");
+    app.press("Up");
+    app.click("limits.cpu");
+    app.press("Down");
+    app.click("limits.memory");
+    app.press("Down");
+    app.click("limits.cache");
+    app.press("Up");
+    app.click("limits.history");
+    app.press("Up");
+    assert_eq!(state.settings().unwrap().limits.parallel, 0);
+    screenshot(&mut app, "limits");
+    app.click("limits.apply");
+    app.wait();
+    let limits = state.settings().unwrap().limits;
+    assert_eq!(limits.parallel, 1);
+    assert_eq!((limits.cpu_percent, limits.memory_percent), (89, 54));
+    assert_eq!((limits.cache_gib, limits.history), (17, 301));
+    assert!(app.node("limits.apply").disabled);
+    app.click("builds.properties.2");
+    assert!(app.has("limits.empty"));
+    for key in ["a", "b"] {
+        catalog(
+            &state,
+            &doma_build_server::ToolProject {
+                key: key.repeat(64),
+                name: "demo".into(),
+                ..Default::default()
+            },
+        );
+    }
+    app.wait_until("the new projects", |a| a.has("limits.project"));
+    assert!(app.node("limits.network").disabled);
+    app.click("limits.project");
+    app.click("limits.project.0");
+    app.click("limits.network");
+    app.wait();
+    app.click("limits.fuse");
+    app.wait();
+    screenshot(&mut app, "permissions");
+    let saved = state.settings().unwrap();
+    let first = saved.projects[&"a".repeat(64)];
+    assert!(first.network && first.fuse && !first.kvm);
+    assert_eq!(saved.projects.len(), 1);
+    app.click("limits.project");
+    app.click("limits.project.1");
+    app.click("limits.kvm");
+    app.wait();
+    let second = state.settings().unwrap().projects[&"b".repeat(64)];
+    assert!(second.kvm && !second.network && !second.fuse);
+    app.click("limits.kvm");
+    app.wait();
+    assert_eq!(state.settings().unwrap().projects, saved.projects);
+}

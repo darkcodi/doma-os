@@ -5,7 +5,7 @@
 
 use crate::{Message, News};
 use anyhow::{Context, Result};
-use doma_build_server::{Record, Server, Settings, State};
+use doma_build_server::{Record, Server, Settings, State, ToolProject};
 use doma_toolkit::{Cx, Sender, Words};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
@@ -16,13 +16,14 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct Changes {
     pub all: bool,
     pub settings: bool,
+    pub catalog: bool,
     pub jobs: BTreeSet<String>,
     pub logs: BTreeSet<String>,
 }
 
 impl Changes {
     pub fn empty(&self) -> bool {
-        !self.all && !self.settings && self.jobs.is_empty() && self.logs.is_empty()
+        !self.all && !self.settings && !self.catalog && self.jobs.is_empty() && self.logs.is_empty()
     }
 }
 
@@ -38,6 +39,10 @@ impl Pending {
         self.0.lock().unwrap().all = true;
     }
 
+    pub fn catalog(&self) {
+        self.0.lock().unwrap().catalog = true;
+    }
+
     pub fn log(&self, id: &str) {
         self.0.lock().unwrap().logs.insert(id.to_string());
     }
@@ -48,7 +53,14 @@ impl Pending {
             .mode(0o700)
             .recursive(true)
             .create(&history)?;
+        let directory = history.parent().context("No settings folder")?;
+        let catalog = directory.join("tool-projects");
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(&catalog)?;
         let pending = self.clone();
+        let projects = catalog.clone();
         let handler = move |event: notify::Result<notify::Event>| {
             let mut changes = pending.0.lock().unwrap();
             let send = changes.empty();
@@ -56,6 +68,12 @@ impl Pending {
                 Ok(event) if event.kind.is_access() => return,
                 Ok(event) if !event.need_rescan() => {
                     for file in event.paths {
+                        if file.parent() == Some(&projects) {
+                            if file.extension().is_some_and(|ext| ext == "json") {
+                                changes.catalog = true;
+                            }
+                            continue;
+                        }
                         if matches!(
                             file.file_name().and_then(|n| n.to_str()),
                             Some("settings.json" | "remote.json")
@@ -88,11 +106,9 @@ impl Pending {
         };
         let config = notify::Config::default().with_follow_symlinks(false);
         let mut watcher = RecommendedWatcher::new(handler, config)?;
-        watcher.watch(
-            history.parent().context("No settings folder")?,
-            RecursiveMode::NonRecursive,
-        )?;
+        watcher.watch(directory, RecursiveMode::NonRecursive)?;
         watcher.watch(&history, RecursiveMode::NonRecursive)?;
+        watcher.watch(&catalog, RecursiveMode::NonRecursive)?;
         Ok(watcher)
     }
 }
@@ -101,6 +117,7 @@ impl Pending {
 pub(crate) struct Updates {
     pub all: bool,
     pub settings: Option<(Settings, Result<Option<Server>, String>)>,
+    pub catalog: Option<Vec<ToolProject>>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
 }
@@ -111,6 +128,9 @@ impl Updates {
             all: changes.all,
             ..Self::default()
         };
+        if changes.catalog {
+            updates.catalog = Some(state.tool_projects()?);
+        }
         if changes.settings || changes.all {
             updates.settings = Some((state.settings()?, state.remote().map_err(|e| e.to_string())));
         }
@@ -179,15 +199,17 @@ impl Reader {
         }
     }
 
-    pub fn read(&mut self, output: Option<&str>, cx: &mut Cx<Message>) {
+    pub fn read(&mut self, output: Option<&str>, need_catalog: bool, cx: &mut Cx<Message>) {
         if self.reading {
             return;
         }
-        let changes = self.pending.take();
+        let mut changes = self.pending.take();
+        changes.catalog = need_catalog && (changes.catalog || changes.all);
         if changes.empty() {
             return;
         }
         if !changes.all
+            && !changes.catalog
             && !changes.settings
             && changes.jobs.is_empty()
             && !output.is_some_and(|id| changes.logs.contains(id))
