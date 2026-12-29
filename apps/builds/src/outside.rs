@@ -5,7 +5,7 @@
 
 use crate::{Message, News};
 use anyhow::{Context, Result};
-use doma_build_server::{Record, Server, State};
+use doma_build_server::{Record, Server, Settings, State};
 use doma_toolkit::{Cx, Sender, Words};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
@@ -58,7 +58,7 @@ impl Pending {
                     for file in event.paths {
                         if matches!(
                             file.file_name().and_then(|n| n.to_str()),
-                            Some("enabled" | "remote.json")
+                            Some("settings.json" | "remote.json")
                         ) {
                             changes.settings = true;
                             continue;
@@ -100,7 +100,7 @@ impl Pending {
 #[derive(Default)]
 pub(crate) struct Updates {
     pub all: bool,
-    pub settings: Option<(bool, Result<Option<Server>, String>)>,
+    pub settings: Option<(Settings, Result<Option<Server>, String>)>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
 }
@@ -112,7 +112,7 @@ impl Updates {
             ..Self::default()
         };
         if changes.settings || changes.all {
-            updates.settings = Some((state.enabled(), state.remote().map_err(|e| e.to_string())));
+            updates.settings = Some((state.settings()?, state.remote().map_err(|e| e.to_string())));
         }
         if changes.all {
             updates.jobs = state
@@ -208,7 +208,7 @@ impl Reader {
 }
 
 pub(crate) enum Action {
-    Enable(bool),
+    Apply(Settings),
     Connect(String, String),
     Disconnect,
     Code,
@@ -216,7 +216,7 @@ pub(crate) enum Action {
 }
 
 pub(crate) enum Done {
-    Enabled(bool),
+    Applied(Settings),
     Connected(Server),
     Disconnected,
     Code(String),
@@ -224,11 +224,11 @@ pub(crate) enum Done {
 }
 
 impl Action {
-    pub fn execute(self, state: &State, set: fn(&State, bool) -> Result<()>) -> Result<Done> {
+    pub fn execute(self, state: &State, set: fn(&State, &Settings) -> Result<()>) -> Result<Done> {
         match self {
-            Self::Enable(on) => {
-                set(state, on)?;
-                Ok(Done::Enabled(on))
+            Self::Apply(settings) => {
+                set(state, &settings)?;
+                Ok(Done::Applied(settings))
             }
             Self::Connect(ip, code) => state.connect(&ip, Some(&code)).map(Done::Connected),
             Self::Disconnect => {

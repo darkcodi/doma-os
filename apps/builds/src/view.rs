@@ -145,18 +145,7 @@ fn footer(app: &Monitor, cx: &ViewCx) -> View {
                 format!("{total} builds")
             }
         });
-    let destination = app
-        .options
-        .remote
-        .as_ref()
-        .map(|r| format!("Remote builds on {}", r.name))
-        .unwrap_or_else(|| {
-            if app.options.enabled {
-                "Build server on".into()
-            } else {
-                "Local builds".into()
-            }
-        });
+    let destination = app.options.destination();
     status_bar([
         label("builds.count", &pending).tooltip(&pending).cut_end(),
         label("builds.running", format!("{active} running")).width(s.machine),
@@ -173,18 +162,18 @@ pub(crate) fn main(app: &Monitor, cx: &ViewCx) -> View {
     if app.records.is_empty() {
         let blank = if !app.ready {
             empty("builds.empty", "Opening build history…", "")
-        } else if app.options.enabled || app.options.remote.is_some() {
+        } else if app.options.host.enabled {
             empty(
                 "builds.empty",
                 "No builds yet",
-                "Run cargo build or cargo test on a connected computer. The results appear here.",
+                "Run cargo build or cargo test through this server. The results appear here.",
             )
         } else {
             let parts = vec![
                 spacer().grow(),
                 icon("builds",32.0),
-                text("Build Rust projects on another computer").strong(),
-                paragraph("Turn on Build server on the faster computer, then add its IP address on the computer you work from.").text_center().max_width(s.server[0]),
+                text("Build Rust projects").strong(),
+                paragraph("Enable Build server to follow builds and tests on this computer or on a remote server.").text_center().max_width(s.server[0]),
                 button("builds.setup","Build server…").first_focus(),
                 spacer().grow(),
             ];
@@ -402,9 +391,30 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
             1 => "1 processor".to_owned(),
             n => format!("{n} processors"),
         };
+        let tool = |name: &str, source: &str, version: &str| {
+            [name, source, version]
+                .into_iter()
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        facts.push(fact("Rust", r.toolchain.clone()));
+        if !r.backend.is_empty() {
+            let llvm = if r.backend == "LLVM" {
+                &*r.llvm_version
+            } else {
+                ""
+            };
+            facts.push(fact(
+                "Compiler backend",
+                tool(&r.backend, &r.backend_source, llvm),
+            ));
+        }
         facts.extend([
-            fact("Rust", r.toolchain.clone()),
-            fact("Linker", r.linker.clone()),
+            fact(
+                "Linker",
+                tool(&r.linker, &r.linker_source, &r.linker_version),
+            ),
             fact("CPU time", format!("{cpu} · {processors}")),
             fact(
                 "Peak memory",
@@ -442,6 +452,13 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
             ));
         }
         content.push(label("builds.outcome", note).wrapped());
+        if !r.package_backends.is_empty() {
+            let choices = r.package_backends.iter().map(|(id, backend)| {
+                let name = id.rsplit('#').next().unwrap_or(id);
+                fact(&backend.to_string(), name.to_string())
+            });
+            content.push(group("builds.overrides", "Package overrides", choices).gap(s.gap));
+        }
         if let Some(span) = report::longest(r, "rustc") {
             let link = report::longest(r, "link")
                 .map(|s| format!("{} ({})", s.name, duration(s.elapsed_ms)))
