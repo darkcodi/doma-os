@@ -247,6 +247,7 @@ fn apps_can_call_themselves_what_they_want() {
 fn a_headset_without_a_cable_is_only_heard_if_somebody_asks() {
     let (mut screen, sound) = open(FakeSound::pretend(), SOUND);
     screen.choose("settings.sound.input", "settings.sound.input.1");
+    nobody_listens(&mut screen, &sound, "before trying the headset microphone");
     assert_eq!(sound.listeners(), 0);
     assert!(!screen.app.has("settings.sound.level"));
     screen.pictures("sound-headset");
