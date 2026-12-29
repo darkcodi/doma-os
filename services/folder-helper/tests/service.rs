@@ -317,7 +317,8 @@ fn a_caller_that_goes_away_leaves_the_rest_to_the_next_boot() {
             let bus = Bus::start(w);
             let uid = w.person.uid;
             serving(w, &bus, || {
-                as_user(w, &bus, uid, async |connection| {
+                let pid = shell.id();
+                as_user(w, &bus, uid, async move |connection| {
                     let folders = FoldersProxy::new(&connection).await.unwrap();
                     let mut progress = folders.receive_moving().await.unwrap();
                     let keep = folders.keep("~/Sample");
@@ -328,7 +329,7 @@ fn a_caller_that_goes_away_leaves_the_rest_to_the_next_boot() {
                             Some(signal) = progress.next() => {
                                 let signal = signal.args().unwrap();
                                 if signal.phase == "waiting" {
-                                    assert_eq!(signal.detail, "bash");
+                                    assert_eq!(signal.detail, format!("bash ({pid})"));
                                     break;
                                 }
                             }

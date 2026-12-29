@@ -389,6 +389,8 @@ fn asks_to_close_a_program_and_goes_on_when_it_does() {
         let (sender, signals) = channel();
         let listener = Listener(Mutex::new(sender));
         std::thread::scope(|scope| {
+            // On a failed assertion the shell must see EOF before the scope joins the move.
+            let mut input = program.stdin.take().unwrap();
             let moving = scope.spawn(|| {
                 let cancel = Arc::new(Cancel::new().unwrap());
                 w.helper()
@@ -397,14 +399,15 @@ fn asks_to_close_a_program_and_goes_on_when_it_does() {
             loop {
                 let (phase, detail) = signals.recv_timeout(PATIENCE).unwrap();
                 if phase == Phase::Waiting {
-                    assert_eq!(detail, "bash");
+                    assert_eq!(detail, format!("bash ({})", program.id()));
                     break;
                 }
                 assert_ne!(phase, Phase::Switching, "too early");
             }
             assert!(w.list().is_empty(), "the rule comes last");
-            writeln!(program.stdin.as_mut().unwrap()).unwrap();
+            writeln!(input).unwrap();
             moving.join().unwrap().unwrap();
+            program.stdin = Some(input);
         });
         // What it wrote while it was asked to close is there, and it never had to end.
         assert_eq!(w.read("~/Sample/log"), "one\ntwo\n");
@@ -601,12 +604,12 @@ fn a_folder_in_use_holds_up_only_itself() {
         for p in ["~/Music/song", "~/Videos/film", "~/Pictures/photo"] {
             w.put(p, "x");
         }
-        let mut shell = Some(Shell::in_folder(w, "~/Music"));
+        let shell = Shell::in_folder(w, "~/Music");
         let list = ["~/Music", "~/Videos", "~/Pictures"];
         list_while_waiting(w, &list, |programs, _| {
-            assert_eq!(programs, "bash");
+            assert_eq!(programs, format!("bash ({})", shell.0.id()));
             assert_eq!(w.list(), ["~/Videos", "~/Pictures"]);
-            drop(shell.take());
+            drop(shell);
         })
         .unwrap();
         assert_eq!(w.list(), list);
@@ -771,6 +774,7 @@ fn a_container_with_the_folder_is_a_program_that_uses_it() {
                 let (sender, signals) = channel();
                 let listener = Listener(Mutex::new(sender));
                 std::thread::scope(|scope| {
+                    let mut input = container.stdin.take().unwrap();
                     let moving = scope.spawn(|| {
                         let cancel = Arc::new(Cancel::new().unwrap());
                         w.helper()
@@ -780,11 +784,11 @@ fn a_container_with_the_folder_is_a_program_that_uses_it() {
                         let (phase, detail) = signals.recv_timeout(PATIENCE).unwrap();
                         assert_ne!(phase, Phase::Switching, "{shown}: too early");
                         if phase == Phase::Waiting {
-                            assert_eq!(detail, "bash", "{shown}");
+                            assert_eq!(detail, format!("bash ({})", container.id()), "{shown}");
                             break;
                         }
                     }
-                    writeln!(container.stdin.as_mut().unwrap()).unwrap();
+                    writeln!(input).unwrap();
                     container.wait().unwrap();
                     moving.join().unwrap().unwrap();
                 });
