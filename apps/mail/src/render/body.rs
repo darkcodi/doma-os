@@ -2,7 +2,7 @@
 //! slots. No selector engine, URL expansion, CSS functions or active elements.
 
 use super::images::{attribute, declarations, dimension, source, visible, void};
-use doma_toolkit::{Paint, Span, TextAlign, TextSpec, Type};
+use doma_toolkit::{Look, Paint, Span, TextAlign, TextSpec, Type};
 use html5gum::{HtmlString, StartTag, Token};
 
 #[derive(Clone, Copy, Default)]
@@ -16,6 +16,18 @@ struct Style {
 }
 
 impl Style {
+    fn size(value: &str) -> Option<Type> {
+        let look = Look::built_in();
+        let pixels = match value {
+            "large" | "larger" => return Some(Type::Title),
+            "x-large" | "xx-large" => return Some(Type::Heading),
+            _ => value.strip_suffix("px")?.parse::<u16>().ok()? as f32,
+        };
+        [Type::Heading, Type::Title]
+            .into_iter()
+            .find(|t| pixels >= look.text(*t).size)
+    }
+
     fn apply(&mut self, tag: &StartTag<()>) {
         if let Some(value) = attribute(tag, b"align") {
             self.align(value);
@@ -27,14 +39,12 @@ impl Style {
                 "font-weight"
                     if matches!(value, "bolder" | "bold" | "600" | "700" | "800" | "900") =>
                 {
-                    self.face = Some(Type::Strong)
+                    self.face.get_or_insert(Type::Strong);
                 }
                 "font-family" if value.split(',').any(|s| s.trim() == "monospace") => {
                     self.face = Some(Type::Mono)
                 }
-                "font-size" if matches!(value, "large" | "larger" | "x-large" | "xx-large") => {
-                    self.face = Some(Type::Title)
-                }
+                "font-size" => self.face = Self::size(value).or(self.face),
                 "text-decoration" | "text-decoration-line" if value == "underline" => {
                     self.underline = true
                 }
@@ -143,6 +153,10 @@ impl Body {
         text.truncate(text.trim_end_matches('\n').len());
         let mut spec = TextSpec::new(text, Type::Body);
         spec.spans = std::mem::take(&mut self.spans);
+        spec.spans.retain_mut(|span| {
+            span.range.end = span.range.end.min(spec.text.len());
+            !span.range.is_empty()
+        });
         spec.align = self.style.align;
         if !spec.text.is_empty() {
             self.blocks.push(Block::Words(spec));
