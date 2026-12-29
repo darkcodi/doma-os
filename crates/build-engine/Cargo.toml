@@ -12,7 +12,8 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
-rustix = { workspace = true, features = ["event", "pipe"] }
+rustix = { workspace = true, features = ["event", "time"] }
+libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

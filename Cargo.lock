@@ -1130,6 +1130,7 @@ name = "doma-build-engine"
 version = "0.2.5"
 dependencies = [
  "anyhow",
+ "libc",
  "rustix 1.1.7",
  "serde",
  "serde_json",

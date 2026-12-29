@@ -2,12 +2,21 @@
 //! inputs and holds a private lease on the workspace and target until delivery is complete.
 //! Paths sent back to the client refer to /workspace and /target inside the sandbox.
 
-use anyhow::{Result, bail};
+mod process;
+mod schedule;
+pub use schedule::Cancellation;
+
+mod cache;
+mod output;
+mod request;
+mod sandbox;
+mod tools;
+mod worker;
+
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Choices of the machine doing the work. Clients cannot replace the server's programs.
 #[derive(Clone, Debug, Default)]
@@ -78,6 +87,7 @@ pub struct Report {
     pub units: Vec<Unit>,
     pub spans: Vec<Span>,
     pub tests: Vec<Test>,
+    pub suites: Vec<Suite>,
     pub cache_hits: u64,
     pub cache_misses: u64,
     pub cache_bypasses: u64,
@@ -118,38 +128,145 @@ pub struct Test {
     pub elapsed_ms: Option<u64>,
 }
 
-#[derive(Clone, Default)]
-pub struct Cancellation(Arc<AtomicBool>);
-
-impl Cancellation {
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-
-    pub fn cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
-    }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Suite {
+    pub name: String,
+    pub passed: u64,
+    pub failed: u64,
+    pub ignored: u64,
+    pub measured: u64,
+    pub filtered: u64,
+    pub elapsed_ms: Option<u64>,
 }
 
 /// Share one engine between all accepted connections.
-pub struct Engine;
+pub struct Engine {
+    state: PathBuf,
+    config: Config,
+    queue: schedule::Queue,
+}
 
 impl Engine {
-    pub fn new(_state_dir: PathBuf, _config: Config) -> Result<Self> {
-        Ok(Self)
+    pub fn new(state_dir: PathBuf, config: Config) -> Result<Self> {
+        std::fs::create_dir_all(&state_dir)?;
+        let state = state_dir.canonicalize()?;
+        cache::prepare(&state)?;
+        let queue = schedule::Queue::new(&config, &state.join("slots"))?;
+        Ok(Self {
+            state,
+            config,
+            queue,
+        })
     }
 
     pub fn run(
         &self,
-        _job: &Job,
-        _stop: &Cancellation,
-        _emit: impl FnMut(Event) -> Result<()>,
+        job: &Job,
+        stop: &Cancellation,
+        mut emit: impl FnMut(Event) -> Result<()>,
     ) -> Result<Outcome> {
-        bail!("No build worker available")
+        let zero = process::clock_ms();
+        let start = std::time::Instant::now();
+        let request = request::Request::parse(job)?;
+        emit(Event::Stage("Waiting for the build server".into()))?;
+        let permit = self.queue.enter(job.interactive, stop)?;
+        let mut output = output::Output::default();
+        output.report.queued_ms = process::elapsed_ms(start);
+        let Some(permit) = permit else {
+            output.report.cancelled = true;
+            output.report.status = 130;
+            output.report.elapsed_ms = output.report.queued_ms;
+            return Ok(Outcome {
+                report: output.report,
+                artifacts: vec![],
+                locks: vec![],
+            });
+        };
+        output.report.processors = permit.threads;
+        std::fs::create_dir_all(&job.target)?;
+        let target = job.target.canonicalize()?;
+        let source = job.workspace.canonicalize()?;
+        ensure!(
+            target == job.target
+                && source == job.workspace
+                && !target.starts_with(&source)
+                && !source.starts_with(&target),
+            "Build folders must be distinct and free of links."
+        );
+        let tools = tools::Tools::resolve(request.channel.as_deref())?;
+        output.report.toolchain = tools.version.clone();
+        let sandbox = sandbox::Sandbox::new(&self.state, &self.config, job, &request, &tools)?;
+        output.report.linker = if sandbox.mold {
+            "mold"
+        } else if request.custom_linker {
+            "Project linker"
+        } else {
+            "Rust default"
+        }
+        .into();
+        let span = |kind: &str, name: &str| Span {
+            kind: kind.into(),
+            name: name.into(),
+            start_ms: process::elapsed_ms(start),
+            ..Span::default()
+        };
+        if !request.custom_sources {
+            emit(Event::Stage("Getting dependencies".into()))?;
+            let got = process::run(
+                &mut sandbox.fetch()?,
+                stop,
+                span("fetch", "cargo fetch"),
+                |err, line| output.line(&request, err, line, &mut emit),
+            )?;
+            output.report.fetch_ms = got.elapsed_ms;
+            output.account(got);
+        }
+        let mut locks = request.locks(&sandbox.scratch.path().join("changed"));
+        if output.report.status == 0 && !stop.cancelled() {
+            emit(Event::Stage(
+                if request.tests {
+                    "Building and running tests"
+                } else {
+                    "Building"
+                }
+                .into(),
+            ))?;
+            let mut command = sandbox.build(self.queue.processors, permit.threads, zero)?;
+            let built = process::run(&mut command, stop, span("cargo", "Cargo"), |err, line| {
+                output.line(&request, err, line, &mut emit)
+            })?;
+            output.report.build_ms = built.elapsed_ms;
+            output.account(built);
+            output.telemetry(&sandbox.scratch.path().join("measure"));
+            if request.custom_sources {
+                locks = request.locks(&sandbox.scratch.path().join("changed"));
+            }
+            if sandbox.cache && output.report.status == 0 {
+                cache::publish(
+                    &sandbox.scratch.path().join("entries"),
+                    &self.state.join("cache"),
+                );
+            }
+        }
+        let artifacts = if stop.cancelled() {
+            output.report.cancelled = true;
+            output.report.status = 130;
+            locks.clear();
+            Vec::new()
+        } else {
+            output.artifacts(&target, request.timings)
+        };
+        output.report.elapsed_ms = process::elapsed_ms(start);
+        Ok(Outcome {
+            report: output.report,
+            artifacts,
+            locks,
+        })
     }
 }
 
 /// Entry point of doma-build-worker.
 pub fn worker() -> Result<()> {
-    bail!("No compiler invocation")
+    worker::run()
 }
