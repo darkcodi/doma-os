@@ -78,6 +78,8 @@ pub(crate) struct Source {
     pub(crate) manifest: PathBuf,
     pub(crate) target: PathBuf,
     pub(crate) key: String,
+    pub(crate) workspace_key: String,
+    pub(crate) tools_key: String,
     pub(crate) project: String,
     pub(crate) branch: String,
     pub(crate) commit: String,
@@ -210,6 +212,60 @@ fn git_text(root: &Path, args: &[&str]) -> Option<String> {
         .status
         .success()
         .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+// A tool or permission choice follows registered worktrees of one repository,
+// but not an unrelated repository with the same name, or another workspace
+// inside the same repository. The worktree lease continues to use its own key.
+fn workspace_key(root: &Path, workspace: &Path) -> Result<String> {
+    let common = git_text(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .and_then(|path| PathBuf::from(path).canonicalize().ok())
+    .filter(|_| {
+        git(root, &["worktree", "list", "--porcelain", "-z"]).is_ok_and(|output| {
+            output.status.success()
+                && output.stdout.split(|&b| b == 0).any(|field| {
+                    field.strip_prefix(b"worktree ") == Some(root.as_os_str().as_encoded_bytes())
+                })
+        })
+    });
+    let identity = match common {
+        Some(path) => path.join(workspace.strip_prefix(root)?),
+        None => workspace.to_owned(),
+    };
+    files::digest(identity.as_os_str().as_encoded_bytes())
+}
+
+// Compiler choices may follow a fresh clone, but permissions must never
+// follow an origin that a repository can claim for itself. Only transmit
+// a digest, never a URL (which may contain credentials).
+fn repository_tools(root: &Path, workspace: &Path) -> Option<String> {
+    let url = git_text(root, &["config", "--local", "--get", "remote.origin.url"])?;
+    let url = url.split(['?', '#']).next()?.trim_end_matches('/');
+    let (host, path) = if let Some((scheme, rest)) = url.split_once("://") {
+        if !matches!(scheme, "https" | "http" | "ssh" | "git") {
+            return None;
+        }
+        rest.split_once('/')?
+    } else {
+        url.split_once(':')?
+    };
+    let host = host.rsplit('@').next()?.to_ascii_lowercase();
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    if host.is_empty() || host.contains('/') || path.is_empty() {
+        return None;
+    }
+    let mut id = format!("workspace/{host}/{path}\0").into_bytes();
+    id.extend_from_slice(
+        workspace
+            .strip_prefix(root)
+            .ok()?
+            .as_os_str()
+            .as_encoded_bytes(),
+    );
+    files::digest(id.as_slice()).ok()
 }
 
 fn skip(name: &OsStr) -> bool {
@@ -529,6 +585,8 @@ impl Source {
         let commit = git_text(root, &["rev-parse", "--verify", "HEAD"]).unwrap_or_default();
         Ok(Self {
             base,
+            workspace_key: workspace_key(root, &workspace)?,
+            tools_key: repository_tools(root, &workspace).unwrap_or_default(),
             working,
             manifest,
             target,
@@ -588,6 +646,65 @@ mod tests {
         fs::write(&fixture, EXAMPLE)?;
         fs::write(root.join("CACHEDIR.TAG"), CACHE_TAG)?;
         assert!(check_frozen(&root).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn compiler_choices_survive_a_new_clone_but_sandbox_exceptions_do_not() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let one = temp.path().join("first");
+        let two = temp.path().join("different");
+        for (root, remote) in [
+            (&one, "https://user:password@git.example.org/team/app.git"),
+            (&two, "git@git.example.org:team/app"),
+        ] {
+            fs::create_dir(root)?;
+            ensure!(git(root, &["init", "-q"])?.status.success());
+            ensure!(
+                git(root, &["remote", "add", "origin", remote])?
+                    .status
+                    .success()
+            );
+        }
+        let key = repository_tools(&one, &one).unwrap();
+        assert_eq!(key, repository_tools(&two, &two).unwrap());
+        assert_ne!(key, repository_tools(&one, &one.join("nested")).unwrap());
+        assert_ne!(workspace_key(&one, &one)?, workspace_key(&two, &two)?);
+        assert!(key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()));
+        Ok(())
+    }
+
+    #[test]
+    fn project_choices_follow_linked_worktrees_only() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("one");
+        let second = temp.path().join("two");
+        fs::create_dir(&root)?;
+        for args in [
+            vec!["init", "-q"],
+            vec![
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "user.name=Test",
+                "commit",
+                "-qm",
+                "first",
+                "--allow-empty",
+            ],
+            vec!["worktree", "add", "--detach", second.to_str().unwrap()],
+        ] {
+            let output = git(&root, &args)?;
+            ensure!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let first = workspace_key(&root, &root)?;
+        assert_eq!(first, workspace_key(&second, &second)?);
+        assert_ne!(first, workspace_key(&root, &root.join("other"))?);
+        assert_ne!(first, workspace_key(temp.path(), temp.path())?);
         Ok(())
     }
 

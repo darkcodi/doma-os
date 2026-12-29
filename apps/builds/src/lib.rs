@@ -2,13 +2,16 @@
 //! a time. `outside` is the only part that talks to the computer. `view` and
 //! `settings` make windows, `report` and `table` interpret measured work.
 
+mod layout;
 mod outside;
 mod report;
+mod resources;
 mod settings;
 mod table;
+mod tools;
 mod view;
 
-use doma_build_server::{Record, Server, State};
+use doma_build_server::{BuildMode, Record, Server, Settings as Host, State, ToolProject};
 use doma_toolkit::*;
 use notify::RecommendedWatcher;
 use outside::{Action, Done, Reader, Updates};
@@ -34,12 +37,22 @@ enum News {
     ),
     Action(Result<Done, String>),
     Expire(u64),
+    Opened(Result<(), String>),
+    Layout(doma_profile::BuildMonitorSettings),
+    ProfileUnavailable(String),
+    SaveLayout,
+    LayoutSaved(Result<(), String>),
 }
 
 #[derive(Default)]
 struct Settings {
-    enabled: bool,
+    host: Host,
+    page: usize,
+    projects: Vec<ToolProject>,
+    resources: resources::Resources,
+    tools: tools::Tools,
     remote: Option<Server>,
+    preferred_remote: Option<std::net::SocketAddr>,
     connect: bool,
     address: String,
     code: String,
@@ -49,8 +62,9 @@ struct Settings {
 }
 
 pub struct Monitor {
+    preferences: layout::Preferences,
     reader: Option<Reader>,
-    set_enabled: fn(&State, bool) -> anyhow::Result<()>,
+    set_settings: fn(&State, &Host) -> anyhow::Result<()>,
     ready: bool,
     warning: Option<String>,
     main: bool,
@@ -77,7 +91,9 @@ fn settings_requested(args: &[String]) -> bool {
 
 impl Monitor {
     pub fn new(start: Start, cx: &mut Cx<Message>) -> Self {
-        Self::with(start, cx, State::discover(), State::set_enabled)
+        let mut app = Self::with(start, cx, State::discover(), State::set_settings);
+        app.follow_profile(cx);
+        app
     }
 
     /// Supply independent state and an isolated service manager in a harness.
@@ -85,7 +101,7 @@ impl Monitor {
         start: Start,
         cx: &mut Cx<Message>,
         state: anyhow::Result<State>,
-        set_enabled: fn(&State, bool) -> anyhow::Result<()>,
+        set_settings: fn(&State, &Host) -> anyhow::Result<()>,
     ) -> Self {
         let settings = settings_requested(&start.args);
         let saved = start.saved.unwrap_or_default();
@@ -96,12 +112,13 @@ impl Monitor {
             .filter(|v| v.is_finite() && *v >= sizes.history[1])
             .unwrap_or(sizes.history[0]);
         let mut app = Self {
+            preferences: layout::Preferences::default(),
             ready: false,
             main: !settings,
             settings,
             warning: None,
             reader: None,
-            set_enabled,
+            set_settings,
             options: Settings::default(),
             busy: None,
             error: None,
@@ -134,7 +151,7 @@ impl Monitor {
             } else {
                 None
             };
-            reader.read(output, cx);
+            reader.read(output, self.settings, cx);
         }
     }
 
@@ -222,9 +239,13 @@ impl Monitor {
     }
 
     fn apply(&mut self, updates: Updates, cx: &mut Cx<Message>) {
-        if let Some((enabled, remote)) = updates.settings {
-            self.options.enabled = enabled;
-            if !enabled {
+        if let Some((projects, saved)) = updates.catalog {
+            self.options.update_catalog(projects, saved);
+        }
+        if let Some((host, remote)) = updates.settings {
+            self.options.preferred_remote = updates.preferred_remote;
+            self.options.host = host;
+            if !self.options.host.enabled || !self.options.host.incoming {
                 self.options.invitation = None;
             }
             match remote {
@@ -232,7 +253,10 @@ impl Monitor {
                     self.options.remote = server;
                     self.options.warning = None;
                 }
-                Err(e) => self.options.warning = Some(e),
+                Err(e) => {
+                    self.options.remote = None;
+                    self.options.warning = Some(e);
+                }
             }
         }
         let mut changed = updates.all;
@@ -306,14 +330,13 @@ impl Monitor {
         }
         self.busy = Some(match &action {
             Action::Connect(_, _) => "Connecting…",
-            Action::Enable(true) => "Starting the build server…",
-            Action::Enable(false) => "Stopping the build server…",
+            Action::Apply(_) | Action::Tools(_) => "Applying settings…",
             Action::Disconnect => "Removing the remote build server…",
             Action::Code => "Creating a code…",
             Action::Cancel(_) => "Cancelling the build…",
         });
         let state = reader.state.clone();
-        let set = self.set_enabled;
+        let set = self.set_settings;
         cx.work(move || {
             Message(News::Action(
                 action.execute(&state, set).map_err(|e| format!("{e:#}")),
@@ -324,16 +347,29 @@ impl Monitor {
     fn done(&mut self, done: Result<Done, String>, cx: &mut Cx<Message>) {
         self.busy = None;
         match done {
-            Ok(Done::Enabled(enabled)) => {
-                self.options.enabled = enabled;
-                self.options.invitation = None;
+            Ok(Done::Tools(saved)) => self.options.tools_saved(saved, cx),
+            Ok(Done::Applied(host)) => {
+                self.options.resources.saved(host.limits);
+                if !host.enabled || !host.incoming {
+                    self.options.invitation = None;
+                }
+                self.options.host = host;
             }
             Ok(Done::Connected(server)) => {
+                self.options.preferred_remote = Some(server.address);
                 self.options.remote = Some(server);
+                self.options.host.mode = BuildMode::Remote;
+                self.options.host.enabled = true;
                 self.options.warning = None;
                 self.close_add();
             }
-            Ok(Done::Disconnected) => self.options.remote = None,
+            Ok(Done::Disconnected) => {
+                self.options.preferred_remote = None;
+                self.options.remote = None;
+                if self.options.host.mode == BuildMode::Remote {
+                    self.options.host.mode = BuildMode::Normal;
+                }
+            }
             Ok(Done::Code(code)) => {
                 self.options.invitation = Some(code);
                 self.options.version += 1;
@@ -358,6 +394,10 @@ impl Monitor {
             cx.raise(SETTINGS);
         } else {
             self.settings = true;
+            if let Some(reader) = &self.reader {
+                reader.pending.catalog();
+                self.read(cx);
+            }
         }
     }
 
@@ -369,7 +409,7 @@ impl Monitor {
             ("builds.ip", What::Change(Value::Text(text))) => self.options.address = text,
             ("builds.code", What::Change(Value::Text(text))) => self.options.code = text,
             ("builds.connect", What::Activate) | ("builds.ip" | "builds.code", What::Submit) => {
-                if !self.options.address.trim().is_empty() {
+                if self.options.can_connect() {
                     self.act(
                         Action::Connect(self.options.address.clone(), self.options.code.clone()),
                         cx,
@@ -384,10 +424,39 @@ impl Monitor {
     fn settings_event(&mut self, event: Event, cx: &mut Cx<Message>) {
         let options = &mut self.options;
         match (event.id.as_str(), event.what) {
-            ("builds.enable", What::Change(Value::Bool(on))) => self.act(Action::Enable(on), cx),
+            ("builds.properties", What::Change(Value::Choice(page))) => options.page = page,
+            (id, what) if id.starts_with("limits.") => self.resource_event(id, what, cx),
+            (id, what) if id.starts_with("tools.") => self.tools_event(id, what, cx),
+            ("builds.master", What::Change(Value::Bool(on))) => {
+                let mut host = options.host.clone();
+                host.enabled = on;
+                self.act(Action::Apply(host), cx);
+            }
+            ("builds.enable", What::Change(Value::Bool(on))) => {
+                let mut host = options.host.clone();
+                host.incoming = on;
+                self.act(Action::Apply(host), cx);
+            }
+            (
+                id @ ("builds.direct" | "builds.local" | "builds.remote"),
+                What::Change(Value::Bool(true)),
+            ) => {
+                let mut host = options.host.clone();
+                host.mode = match id {
+                    "builds.local" => BuildMode::Local,
+                    "builds.remote" => BuildMode::Remote,
+                    _ => BuildMode::Normal,
+                };
+                self.act(Action::Apply(host), cx);
+            }
             ("builds.invite", What::Activate) => self.act(Action::Code, cx),
             ("builds.remove", What::Activate) => self.act(Action::Disconnect, cx),
             ("builds.add-server", What::Activate) => {
+                if options.remote.is_none()
+                    && let Some(address) = options.preferred_remote
+                {
+                    options.address = settings::address_text(address);
+                }
                 options.connect = true;
             }
             ("builds.monitor", What::Activate) => {
@@ -411,7 +480,7 @@ impl Monitor {
 
     fn monitor_event(&mut self, event: Event, cx: &mut Cx<Message>) {
         match (event.id.as_str(), event.what) {
-            ("builds.exit", What::Activate) | ("", What::Close) => cx.quit(),
+            ("builds.exit", What::Activate) | ("", What::Close) => self.close_monitor(cx),
             ("builds.configure" | "builds.setup", What::Activate) => self.show_settings(cx),
             ("builds.refresh", What::Activate) => self.refresh(cx),
             ("builds.compare", What::Activate) => self.switch(Page::Compare, cx),
@@ -431,7 +500,10 @@ impl Monitor {
                     self.act(Action::Cancel(item.id.clone()), cx);
                 }
             }
-            ("builds.split", What::Change(Value::Number(size))) => self.split = size as f32,
+            ("builds.split", What::Change(Value::Number(size))) => {
+                self.split = size as f32;
+                self.layout_changed(cx);
+            }
             (LIST, What::Select(selection)) => {
                 if let Some(n) = selection.lead {
                     self.select(n, cx);
@@ -442,8 +514,17 @@ impl Monitor {
                 self.switch(Page::Output, cx);
             }
             (LIST, What::Columns(columns)) => {
-                self.columns = columns;
+                // Sorting returns the widths fitted to the current window.
+                // Keep the owner's chosen widths when only the order changes.
+                if self.columns.sort() != columns.sort() {
+                    let mut choices = columns.saved();
+                    choices["widths"] = self.columns.saved()["widths"].take();
+                    self.columns = view::columns().restored(&choices);
+                } else {
+                    self.columns = columns;
+                }
                 self.sort();
+                self.layout_changed(cx);
                 if let Some(n) = self
                     .records
                     .iter()
@@ -465,7 +546,10 @@ impl Monitor {
                 self.suites = on;
                 self.read_details(false, cx);
             }
-            ("builds.wrap", What::Change(Value::Bool(on))) => self.wrap = on,
+            ("builds.wrap", What::Change(Value::Bool(on))) => {
+                self.wrap = on;
+                self.layout_changed(cx);
+            }
             ("builds.other", What::Change(Value::Choice(at))) => {
                 self.previous = self.others().get(at).map(|r| r.id.clone());
                 self.read_details(false, cx);
@@ -507,6 +591,18 @@ impl App for Monitor {
             windows.push(spec);
             parent = SETTINGS;
         }
+        if self.options.tools.picking() {
+            windows.push(
+                WindowSpec::dialog(
+                    "tools.picker",
+                    "Add dependency override",
+                    parent,
+                    size.connect,
+                )
+                .icon(APP.id),
+            );
+            parent = "tools.picker";
+        }
         if self.options.connect {
             windows.push(
                 WindowSpec::dialog(ADD, "Add remote build server", parent, size.connect)
@@ -523,6 +619,7 @@ impl App for Monitor {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         match window {
             SETTINGS => settings::server(self, cx),
+            "tools.picker" => self.options.picker(cx).disabled(self.busy.is_some()),
             ADD => settings::add(self),
             PROBLEM => alert(
                 "builds.error",
@@ -538,6 +635,7 @@ impl App for Monitor {
     fn event(&mut self, event: Event, cx: &mut Cx<Message>) {
         match event.window.as_str() {
             SETTINGS => self.settings_event(event, cx),
+            "tools.picker" => self.tools_event(&event.id, event.what, cx),
             ADD => self.address_event(event, cx),
             PROBLEM => {
                 if matches!(event.what, What::Close | What::Cancel | What::Activate) {
@@ -550,6 +648,12 @@ impl App for Monitor {
 
     fn message(&mut self, msg: Message, cx: &mut Cx<Message>) {
         match msg.0 {
+            News::Layout(layout) => self.restore_layout(layout, cx),
+            News::ProfileUnavailable(message) => {
+                self.warning = Some(format!("Unable to follow the profile. {message}"));
+            }
+            News::SaveLayout => self.flush_layout(cx),
+            News::LayoutSaved(result) => self.layout_saved(result, cx),
             News::Changed => self.read(cx),
             News::Read(watch, update) => {
                 self.ready = true;
@@ -571,6 +675,11 @@ impl App for Monitor {
                 self.read(cx);
             }
             News::Action(done) => self.done(done, cx),
+            News::Opened(result) => {
+                if let Err(message) = result {
+                    self.error = Some(message);
+                }
+            }
             News::Expire(version) if version == self.options.version => {
                 self.options.invitation = None
             }
@@ -583,7 +692,7 @@ impl App for Monitor {
             self.show_settings(cx);
         } else {
             self.main = true;
-            if !self.options.connect {
+            if !self.options.connect && !self.options.tools.picking() {
                 self.settings = false;
             }
             cx.raise(MAIN);
@@ -609,6 +718,9 @@ impl App for Monitor {
     }
 
     fn save(&self) -> serde_json::Value {
+        if self.uses_profile() {
+            return serde_json::Value::Null;
+        }
         serde_json::json!({"columns":self.columns.saved(),"split":self.split,"wrap":self.wrap})
     }
 }

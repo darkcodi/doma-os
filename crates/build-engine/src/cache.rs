@@ -8,10 +8,13 @@ use std::fs::{self, File};
 use std::path::Path;
 use walkdir::WalkDir;
 
-const BUDGET: u64 = 16 * 1024 * 1024 * 1024;
 const MAX_ENTRY: u64 = 512 * 1024 * 1024;
 
-pub(crate) fn prepare(root: &Path) -> Result<()> {
+fn bytes(gib: u32) -> u64 {
+    u64::from(gib) << 30
+}
+
+pub(crate) fn prepare(root: &Path, gib: u32) -> Result<()> {
     for name in ["cache", "registry", "git", "scratch"] {
         fs::create_dir_all(root.join(name))?;
     }
@@ -21,10 +24,12 @@ pub(crate) fn prepare(root: &Path) -> Result<()> {
             .append(true)
             .open(root.join(name))?;
     }
+    trim(&root.join("cache"), bytes(gib));
     Ok(())
 }
 
-pub(crate) fn publish(from: &Path, into: &Path) {
+pub(crate) fn publish(from: &Path, into: &Path, gib: u32) {
+    let budget = bytes(gib);
     let mut added = 0;
     for entry in WalkDir::new(from).max_depth(5).into_iter().flatten() {
         if !entry.file_type().is_file() {
@@ -51,17 +56,17 @@ pub(crate) fn publish(from: &Path, into: &Path) {
             && fs::hard_link(entry.path(), &path).is_ok()
         {
             added += data.len();
-            if added >= BUDGET {
+            if added >= budget {
                 break;
             }
         }
     }
     if added > 0 {
-        trim(into);
+        trim(into, budget);
     }
 }
 
-fn trim(root: &Path) {
+fn trim(root: &Path, budget: u64) {
     let mut files = Vec::new();
     let mut total = 0;
     for entry in WalkDir::new(root).max_depth(5).into_iter().flatten() {
@@ -72,15 +77,34 @@ fn trim(root: &Path) {
             files.push((meta.modified().ok(), meta.len(), entry.into_path()));
         }
     }
-    if total > BUDGET {
+    if total > budget {
         files.sort_unstable();
         for (_, len, path) in files {
             if fs::remove_file(&path).is_ok() {
                 total -= len;
             }
-            if total < BUDGET * 9 / 10 {
+            if total <= budget * 9 / 10 {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lowering_the_shared_cache_budget_leaves_project_outputs_alone() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        prepare(temp.path(), 1)?;
+        let shared = temp.path().join("cache/entry");
+        let private = temp.path().join("target");
+        fs::write(&shared, "shared")?;
+        fs::write(&private, "private")?;
+        prepare(temp.path(), 0)?;
+        assert!(!shared.exists());
+        assert!(private.exists());
+        Ok(())
     }
 }

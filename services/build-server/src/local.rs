@@ -1,0 +1,234 @@
+//! A private socket for this user's launcher. Only this endpoint accepts
+//! host paths. No network listener or pairing is involved, and the launcher
+//! owns the only history entry. The engine and admission queue are shared.
+
+use crate::cargo::Call;
+use crate::client::{describe, emit, local_paths};
+use crate::files::{self, Manifest};
+use crate::history::{Recorder, Side, Watch};
+use crate::protocol::Request;
+use crate::state::{State, private, remove};
+use crate::store::Store;
+use crate::wire::{receive, send};
+use crate::{BuildMode, Service};
+use anyhow::{Context, Result, bail, ensure};
+use doma_build_engine::{Cancellation, Event, Report};
+use rustix::net::sockopt::socket_peercred;
+use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Serialize, Deserialize)]
+enum Reply {
+    Stage(String),
+    Output {
+        error: bool,
+        bytes: Vec<u8>,
+    },
+    Done {
+        report: Box<Report>,
+        programs: Vec<PathBuf>,
+        prepare_ms: u64,
+    },
+    Error(String),
+}
+
+impl State {
+    fn local_path(&self) -> PathBuf {
+        self.root.join("local.sock")
+    }
+
+    pub fn local_listener(&self) -> Result<UnixListener> {
+        private(&self.root)?;
+        let path = self.local_path();
+        // The manager may have stopped the previous process without giving it
+        // a chance to unlink the socket. Never displace a live server.
+        if path.try_exists()? {
+            match UnixStream::connect(&path) {
+                Ok(_) => bail!("The local build server is already running."),
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => remove(&path)?,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(UnixListener::bind(path)?)
+    }
+}
+
+fn owner(socket: &UnixStream) -> Result<()> {
+    ensure!(
+        socket_peercred(socket)?.uid == rustix::process::getuid(),
+        "The build server belongs to another user."
+    );
+    Ok(())
+}
+
+pub(crate) fn build(
+    state: &State,
+    call: &mut Call,
+    cwd: &Path,
+    record: &mut Recorder,
+    stop: &Cancellation,
+) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
+    let mut socket = UnixStream::connect(state.local_path())
+        .context("Cannot reach the local build server. Check Build server in Control Panel.")?;
+    owner(&socket)?;
+    let _watch = Watch::start(
+        state,
+        &record.record.id,
+        &socket,
+        stop.clone(),
+        Side::Laptop,
+    )?;
+    let (source, request, _) = describe(state, call, cwd, record, true)?;
+    send(
+        &mut socket,
+        &(request, &source.base, &source.target, &source.files),
+    )?;
+    loop {
+        match receive(&mut socket)? {
+            Reply::Stage(stage) => record.stage(&stage)?,
+            Reply::Output { error, bytes } => match String::from_utf8(bytes) {
+                Ok(text) => emit(
+                    record,
+                    error,
+                    local_paths(text, &source.base, &source.target, error).as_bytes(),
+                )?,
+                Err(binary) => emit(record, error, binary.as_bytes())?,
+            },
+            Reply::Done {
+                report,
+                programs,
+                prepare_ms,
+            } => {
+                let status = report.status;
+                record.record.transfer.prepare_ms = prepare_ms;
+                record.record.report = Some(*report);
+                return Ok((status, source.target, programs));
+            }
+            Reply::Error(error) => bail!("{error}"),
+        }
+    }
+}
+
+impl Service {
+    pub(crate) fn handle_local(&self, mut socket: UnixStream) -> Result<()> {
+        owner(&socket)?;
+        socket.set_read_timeout(Some(Duration::from_secs(300)))?;
+        socket.set_write_timeout(Some(Duration::from_secs(60)))?;
+        let (request, base, target, names): (Request, PathBuf, PathBuf, Manifest) =
+            receive(&mut socket)?;
+        socket.set_read_timeout(None)?;
+        let stop = Cancellation::default();
+        let mut watch = socket.try_clone()?;
+        thread::scope(|scope| {
+            // There are no more client messages. EOF means the launcher
+            // exited or Build Monitor asked it to cancel this particular job.
+            let cancel = stop.clone();
+            scope.spawn(move || {
+                let _ = watch.read(&mut [0]);
+                cancel.cancel();
+            });
+            let result = self.run_local(&mut socket, request, base, target, names, &stop);
+            if let Err(error) = &result {
+                let _ = send(&mut socket, &Reply::Error(format!("{error:#}")));
+            }
+            let _ = socket.shutdown(Shutdown::Read);
+            result
+        })
+    }
+
+    fn run_local(
+        &self,
+        socket: &mut UnixStream,
+        request: Request,
+        base: PathBuf,
+        target: PathBuf,
+        names: Manifest,
+        stop: &Cancellation,
+    ) -> Result<()> {
+        ensure!(
+            self.state.mode()? == BuildMode::Local,
+            "Local builds are disabled."
+        );
+        request.validate()?;
+        files::validate(&names, true)?;
+        ensure!(
+            base.is_absolute() && target.is_absolute() && !base.starts_with(&target),
+            "Invalid local build directories."
+        );
+        let wait = Instant::now();
+        send(socket, &Reply::Stage("Waiting for the worktree".to_owned()))?;
+        let store = Store::acquire(
+            &self.state,
+            &files::digest(&b"local"[..])?,
+            &request.key,
+            socket,
+        )?;
+        let worktree_ms = wait.elapsed().as_millis() as u64;
+        let start = Instant::now();
+        send(socket, &Reply::Stage("Preparing the worktree".to_owned()))?;
+        let root = File::open(&base)?;
+        store.prepare_view(&names, Some(&root))?;
+        let prepare_ms = start.elapsed().as_millis() as u64;
+        let job = self.job(
+            "local",
+            request,
+            store.source.clone(),
+            store.target.clone(),
+            Some(base),
+        )?;
+        let mut outcome = self.engine.run(&job, stop, |event| {
+            let reply = match event {
+                Event::Stage(name) => Reply::Stage(name),
+                Event::Stdout(bytes) => Reply::Output {
+                    error: false,
+                    bytes,
+                },
+                Event::Stderr(bytes) => Reply::Output { error: true, bytes },
+            };
+            send(socket, &reply)
+        })?;
+        outcome.report.queued_ms += worktree_ms;
+        outcome.report.elapsed_ms += worktree_ms;
+        for span in &mut outcome.report.spans {
+            span.start_ms += worktree_ms;
+        }
+        let mut programs = Vec::new();
+        if !stop.cancelled() {
+            for lock in outcome.locks {
+                files::install_lock(&root, &names, &lock.relative, &lock.contents)?;
+            }
+            if !outcome.artifacts.is_empty() {
+                send(socket, &Reply::Stage("Saving the results".to_owned()))?;
+                let new = !target.try_exists()?;
+                private(&target)?;
+                if new && let Ok(mut file) = File::create_new(target.join("CACHEDIR.TAG")) {
+                    file.write_all(crate::source::CACHE_TAG)?;
+                }
+                let destination = File::open(&target)?;
+                let built = File::open(&store.target)?;
+                for artifact in outcome.artifacts {
+                    let path = artifact.relative;
+                    let source = artifact.source.as_ref().unwrap_or(&path);
+                    files::install_local(&destination, &path, files::open(&built, source)?)?;
+                    if artifact.executable {
+                        programs.push(path);
+                    }
+                }
+            }
+        }
+        send(
+            socket,
+            &Reply::Done {
+                report: Box::new(outcome.report),
+                programs,
+                prepare_ms,
+            },
+        )
+    }
+}

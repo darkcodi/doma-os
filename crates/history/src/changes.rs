@@ -1,6 +1,7 @@
 //! What isn't committed: the differences between two states of the profile, one for every click, and putting some of
 //! them into a version.
 
+use crate::answers::{self, Both};
 use crate::error::{Error, Result};
 use crate::layers::{self, KEYS, LOCK, Layer, Layers, beside, home_path};
 use crate::merge::label;
@@ -21,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Piece {
     Setting(Layer, Address),
+    /// What one app may do, in this file.
+    Answers(Name, String),
     /// A file as a whole, contents and all.
     File(Name),
 }
@@ -60,6 +63,7 @@ pub(crate) struct Changes<'t> {
     before: Layers,
     after: Layers,
     changes: Vec<Change>,
+    answers: BTreeMap<Name, Both>,
 }
 
 /// What every profile needs.
@@ -102,7 +106,14 @@ impl<'t> Changes<'t> {
             before: Layers::of(store, old)?,
             after: Layers::of(store, new)?,
             changes: Vec::new(),
+            answers: BTreeMap::new(),
         };
+        for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_answers(name)) {
+            let both = Both::of(store, name, old, new).filter(|both| !both.is_unsure());
+            changes
+                .answers
+                .extend(both.map(|both| (name.clone(), both)));
+        }
         changes.find(setups);
         Ok(changes)
     }
@@ -200,6 +211,7 @@ impl<'t> Changes<'t> {
                 pieces: names.into_iter().map(Piece::File).collect(),
             });
         }
+        found.extend(self.what_apps_may(&mut files, setups));
         found.extend(self.others(files, setups));
         self.changes = found;
     }
@@ -417,6 +429,36 @@ impl<'t> Changes<'t> {
         }
     }
 
+    /// One change for each app that may do something else than before.
+    fn what_apps_may(
+        &self,
+        files: &mut BTreeSet<&Name>,
+        setups: Option<(&Setups, &Setups)>,
+    ) -> Vec<Change> {
+        let several = setups.is_some_and(|(_, new)| new.computers.len() > 1);
+        let mut found = Vec::new();
+        for (name, both) in &self.answers {
+            // A computer that is new or gone is one change already.
+            if !files.contains(name) {
+                continue;
+            }
+            let computers: Vec<String> = layers::computer_of(name).into_iter().collect();
+            for (app, mut difference) in both.differences() {
+                if let Some(computer) = computers.first().filter(|_| several) {
+                    difference.text = format!("{} (on {computer})", difference.text);
+                }
+                difference.computers.clone_from(&computers);
+                files.remove(name);
+                found.push(Change {
+                    id: id(&["answers", &name.escaped(), &app]),
+                    pieces: [Piece::Answers(name.clone(), app)].into(),
+                    difference,
+                });
+            }
+        }
+        found
+    }
+
     /// Changes in files that aren't settings.
     fn others(&self, files: BTreeSet<&Name>, setups: Option<(&Setups, &Setups)>) -> Vec<Change> {
         let mut found = Vec::new();
@@ -526,7 +568,7 @@ impl<'t> Changes<'t> {
         let mut files = BTreeSet::new();
         for piece in &change.pieces {
             match piece {
-                Piece::File(name) => {
+                Piece::File(name) | Piece::Answers(name, _) => {
                     files.insert(name.to_string());
                 }
                 Piece::Setting(layer, address) => {
@@ -580,6 +622,13 @@ impl<'t> Changes<'t> {
                         }
                     }
                 }
+                Piece::Answers(name, app) => {
+                    // Another app can get an answer in the same file meanwhile.
+                    hash.update(name.bytes());
+                    let both = self.answers.get(name).map(|both| [&both.old, &both.new]);
+                    let lines = both.map(|both| both.map(|answers| answers.apps.get(app)));
+                    hash.update(format!("{app:?}{lines:?}"));
+                }
                 Piece::File(name) => {
                     files.insert(name.to_string());
                     hash.update(name.bytes());
@@ -607,6 +656,32 @@ impl<'t> Changes<'t> {
             if let Piece::File(name) = piece {
                 put(&mut tree, name, self.new.get(name));
             }
+        }
+        for (name, both) in &self.answers {
+            let apps = picked.iter().filter_map(|piece| match piece {
+                Piece::Answers(file, app) if file == name => Some(app.as_str()),
+                _ => None,
+            });
+            let apps: BTreeSet<&str> = apps.collect();
+            if apps.is_empty() {
+                continue;
+            }
+            // If nothing in it waits, it goes along to the last byte.
+            if take_whole && apps.len() == both.differences().len() {
+                put(&mut tree, name, self.new.get(name));
+                continue;
+            }
+            let text = both.with(&apps);
+            let kind = self
+                .new
+                .get(name)
+                .or(self.old.get(name))
+                .map(|entry| entry.kind);
+            let entry = Entry {
+                kind: kind.unwrap_or(Kind::File),
+                id: store.write(text.as_bytes())?,
+            };
+            put(&mut tree, name, (!text.is_empty()).then_some(&entry));
         }
         for layer in self.layers() {
             let (before, after) = (self.before.parts(&layer), self.after.parts(&layer));
@@ -1001,7 +1076,7 @@ impl Repository {
 fn suggested(changes: &[Difference]) -> String {
     match changes {
         [] => "Changes".into(),
-        [one] => one.text.clone(),
-        [one, more @ ..] => format!("{} and {} more", one.text, more.len()),
+        [one] => answers::for_a_message(one).to_owned(),
+        [one, more @ ..] => format!("{} and {} more", answers::for_a_message(one), more.len()),
     }
 }

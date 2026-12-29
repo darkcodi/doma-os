@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use doma_build_engine::Config;
-use doma_build_server::{PORT, Service, State};
+use doma_build_server::{BuildMode, Limits, PORT, Service, State};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, bind, listen, socket_with, sockopt};
 use std::io::Write;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener};
@@ -9,7 +9,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixDatagram};
 
 #[derive(Parser)]
-#[command(about = "Build Rust projects on another Doma computer")]
+#[command(about = "Build Rust projects on this or another Doma computer")]
 struct Cli {
     #[command(subcommand)]
     action: Action,
@@ -30,14 +30,18 @@ enum Action {
         mold: bool,
     },
     /// Start the server and keep it enabled across sign-ins.
-    Enable,
+    Enable {
+        /// Also accept jobs from paired computers on the network.
+        #[arg(long)]
+        incoming: bool,
+    },
     /// Stop the server and leave it off.
     Disable,
-    /// Pair by Tailscale IP, or by IP and one-time code on another network.
+    /// Pair by IP address and one-time code, including on Tailscale.
     Connect {
         address: String,
         #[arg(long)]
-        code: Option<String>,
+        code: String,
     },
     /// Make a single-use pairing code valid for ten minutes.
     Code,
@@ -45,7 +49,7 @@ enum Action {
     Disconnect,
     /// Say which computer handles builds.
     Status,
-    /// Exit successfully only if commands should go to another computer.
+    /// Exit successfully only if the build server should handle this command.
     Active {
         /// If supplied after --, check that Cargo invocation too.
         #[arg(last = true)]
@@ -90,6 +94,49 @@ fn ready() -> std::io::Result<()> {
     Ok(())
 }
 
+// systemd expresses CPUQuota as a percentage of one processor. Count the
+// machine's processors independently of the previous service quota so raising
+// the limit after a restart actually works.
+fn quotas(limits: Limits, processors: usize) -> [String; 3] {
+    let memory = limits.memory_percent;
+    [
+        format!("CPUQuota={}%", processors * usize::from(limits.cpu_percent)),
+        format!("MemoryHigh={}%", (usize::from(memory) * 9 / 10).max(1)),
+        format!("MemoryMax={memory}%"),
+    ]
+}
+
+fn configure_limits(limits: Limits) -> Result<usize> {
+    let processors = std::fs::read_to_string("/proc/stat")?
+        .lines()
+        .filter(|line| {
+            line.strip_prefix("cpu")
+                .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .count()
+        .max(1);
+    // Only the installed user unit sets this variable. Standalone servers
+    // and isolated tests do not change the desktop's systemd units.
+    if let Some(systemctl) = std::env::var_os("DOMA_BUILD_SYSTEMCTL") {
+        let result = std::process::Command::new(systemctl)
+            .args([
+                "--user",
+                "set-property",
+                "--runtime",
+                "doma-build-server.service",
+            ])
+            .args(quotas(limits, processors))
+            .output()
+            .context("Cannot apply the processor and memory limits.")?;
+        anyhow::ensure!(
+            result.status.success(),
+            "Could not apply build limits. {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        );
+    }
+    Ok((processors * usize::from(limits.cpu_percent) / 100).max(1))
+}
+
 fn main() -> Result<()> {
     let args = Cli::parse();
     let state = State::discover()?;
@@ -100,29 +147,65 @@ fn main() -> Result<()> {
             processors,
             mold,
         } => {
+            let settings = state.settings()?;
+            anyhow::ensure!(
+                listen.is_some() || settings.serving(),
+                "Build server is disabled."
+            );
+            let local = if listen.is_none() {
+                Some(state.local_listener()?)
+            } else {
+                None
+            };
+            let processors = if listen.is_none() {
+                let available = configure_limits(settings.limits)?;
+                if processors == 0 {
+                    available
+                } else {
+                    processors.min(available)
+                }
+            } else {
+                processors
+            };
             let service = Service::new(
                 state,
                 Config {
-                    parallel,
+                    parallel: if parallel == 0 {
+                        settings.limits.parallel
+                    } else {
+                        parallel
+                    },
                     processors,
                     mold,
+                    memory_percent: settings.limits.memory_percent,
+                    cache_gib: settings.limits.cache_gib,
                     ..Config::default()
                 },
             )?;
             let listener = match listen {
-                Some(address) => TcpListener::bind(address)?,
-                None => both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
-                    .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
+                Some(address) => Some(TcpListener::bind(address)?),
+                None if settings.incoming => Some(
+                    both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
+                        .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
+                ),
+                None => None,
             };
-            println!("{}", listener.local_addr()?);
+            if let Some(listener) = &listener {
+                println!("{}", listener.local_addr()?);
+            }
             std::io::stdout().flush()?;
             ready().context("Cannot tell the service manager the build server is ready")?;
-            service.serve(listener)?;
+            service.serve_on(listener, local)?;
         }
-        Action::Enable => state.set_enabled(true)?,
+        Action::Enable { incoming } => {
+            let mut settings = state.settings()?;
+            settings.enabled = true;
+            settings.incoming |= incoming;
+            state.set_settings(&settings)?;
+        }
         Action::Disable => state.set_enabled(false)?,
         Action::Connect { address, code } => {
-            let server = state.connect(&address, code.as_deref())?;
+            let server = state.connect(&address, Some(&code))?;
             println!("{} ({})", server.name, server.address);
         }
         Action::Code => println!("{}", state.pairing_code()?),
@@ -132,9 +215,21 @@ fn main() -> Result<()> {
                 "Build server is {}.",
                 if state.enabled() { "enabled" } else { "off" }
             );
-            match state.remote()? {
-                Some(server) => println!("Remote builds on {} ({}).", server.name, server.address),
-                None => println!("Builds run on this computer."),
+            let settings = state.settings()?;
+            match settings.mode {
+                BuildMode::Remote if settings.enabled => {
+                    let server = state
+                        .remote()?
+                        .context("Add a remote build server first.")?;
+                    println!("Remote builds on {} ({}).", server.name, server.address);
+                }
+                BuildMode::Local if settings.enabled => {
+                    println!("Builds use the local build server.")
+                }
+                _ => println!("Cargo runs normally on this computer."),
+            }
+            if settings.enabled && settings.incoming {
+                println!("Paired computers can send builds here.");
             }
         }
         Action::Active { args } => {
@@ -171,6 +266,19 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use std::net::{Ipv4Addr, TcpStream};
+
+    #[test]
+    fn quotas_apply_to_all_workers_and_use_the_entire_machine_as_the_base() {
+        let limits = Limits {
+            cpu_percent: 25,
+            memory_percent: 40,
+            ..Limits::default()
+        };
+        assert_eq!(
+            quotas(limits, 8),
+            ["CPUQuota=200%", "MemoryHigh=36%", "MemoryMax=40%"]
+        );
+    }
 
     #[test]
     fn the_ipv6_listener_also_accepts_ipv4_addresses() -> Result<()> {

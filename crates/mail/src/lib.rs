@@ -1,14 +1,19 @@
 //! A separate Gmail inbox for each address. All network work belongs on the
-//! Mail worker, away from the window's event loop. Messages are always text.
+//! Mail worker, away from the window's event loop. Messages open as text.
 //! Fetching one, or beginning a reply, never sets its read flag.
 
+mod attachment;
+pub use attachment::Attachment;
 mod draft;
 mod gmail;
 mod google;
 mod html;
+pub use html::destination;
 mod mail;
 pub use mail::Mail;
 mod message;
+mod recipients;
+pub use recipients::Recipients;
 mod storage;
 pub use google::{Cancel, Google};
 
@@ -45,8 +50,15 @@ pub struct Inbox {
 pub struct Message {
     pub header: Header,
     pub body: String,
+    /// The optional alternative goes only to the isolated renderer. Never
+    /// put active markup in saved drafts or in the window's text controls.
+    #[serde(skip)]
+    pub html: Option<std::sync::Arc<str>>,
     /// One address. No reply if empty.
     pub reply_to: String,
+    /// The original's visible To and Cc, for Reply all.
+    #[serde(default)]
+    pub addresses: Recipients,
     pub message_id: String,
     pub references: Vec<String>,
     /// Names for display only, never paths.
@@ -56,8 +68,10 @@ pub struct Message {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
     pub text: String,
+    pub recipients: Option<Recipients>,
     /// Gmail's version, when both changed while the computer was offline.
     pub conflict: Option<String>,
+    pub other_recipients: Option<Recipients>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,7 +118,11 @@ pub enum Error {
     Message,
     #[error("This message is too large to open here. You can still read it in Gmail.")]
     TooLarge,
-    #[error("This message has no address to reply to.")]
+    #[error("Mail can't open this attachment. You can still open it in Gmail.")]
+    UnsupportedAttachment,
+    #[error("Mail couldn't render this message safely. Showing plain text.")]
+    Render,
+    #[error("Check To and Cc. Use each email address once, separated by commas.")]
     Recipient,
     #[error("Write a reply before you send it.")]
     Empty,

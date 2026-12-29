@@ -2,7 +2,9 @@
 //! While waiting for Gmail it keeps only the latest preview and the latest edit.
 
 use doma_bus::{SessionProxy, handler};
-use doma_mail_core::{Cancel, Draft, Error, Google, Id, Inbox, Mail, Message, Result, Sent};
+use doma_mail_core::{
+    Cancel, Draft, Error, Google, Id, Inbox, Mail, Message, Recipients, Result, Sent,
+};
 use doma_toolkit::{Prepared, Sender, Words};
 use std::{
     collections::VecDeque,
@@ -18,6 +20,7 @@ pub enum Action {
     Read,
     Spam,
     Trash,
+    Undo,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -34,6 +37,7 @@ pub enum Write {
 /// never include app passwords, sign-in URLs or the text of a reply by accident.
 pub enum Request {
     Open,
+    Profile(Vec<String>),
     Add(String, Option<Zeroizing<String>>),
     PasswordPage,
     Remove(String),
@@ -44,12 +48,15 @@ pub enum Request {
         cached: bool,
     },
     Preview(Id),
+    Attachment(Id, usize),
+    Render(Id, Arc<str>, u32),
     Change(Id, Action),
     Draft(Arc<Message>),
     Choose(Arc<Message>, bool),
     Write {
         revision: u64,
         letter: Arc<Message>,
+        people: Recipients,
         text: Words,
         how: Write,
     },
@@ -90,6 +97,8 @@ pub enum News {
     Removed(Result<()>),
     Inbox(u64, Result<Inbox>),
     Preview(Id, Result<Letter>),
+    Attachment(Id, Result<doma_mail_core::Attachment>),
+    Rendered(Id, Result<doma_toolkit::Picture>),
     Change(Id, Action, Result<()>),
     Draft(Result<Editing>),
     Written(u64, Write, Result<Receipt>),
@@ -97,9 +106,15 @@ pub enum News {
 
 pub enum Msg {
     Done(News),
+    Profile(doma_profile::MailSettings),
+    ProfileUnavailable,
+    Stored(bool),
     /// Progress, without completing the current request.
     Cached(u64, Inbox),
     Browser(Cancel),
+    /// An IMAP IDLE notification from one account, independent of requests.
+    Changed(String),
+    Check,
     /// A one-shot alarm for saving the draft to Gmail.
     Pause(u64),
 }
@@ -167,8 +182,16 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
         .spawn(move || {
             let mut mail = None;
             for request in receive {
-                let news = if matches!(request, Request::Open) {
-                    News::Open(Mail::open().map(|new| {
+                let news = if matches!(request, Request::Open | Request::Profile(_)) {
+                    // Drop every connection to the previous profile before
+                    // opening the new one. Its keyring and drafts stay intact.
+                    mail = None;
+                    let opened = if let Request::Profile(accounts) = request {
+                        Mail::in_profile(accounts)
+                    } else {
+                        Mail::open()
+                    };
+                    News::Open(opened.map(|new| {
                         let accounts = new.accounts().to_vec();
                         mail = Some(new);
                         (accounts, Google::configured())
@@ -186,7 +209,7 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
 
 fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
     match request {
-        Request::Open => unreachable!(),
+        Request::Open | Request::Profile(_) => unreachable!(),
         Request::PasswordPage => News::PasswordPage(browse(PASSWORDS)),
         Request::Add(address, Some(password)) => {
             News::Added(mail.add(&address, &password).map_err(|e| e.to_string()))
@@ -200,6 +223,9 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
             cached,
         } => {
             let mut limit = limit;
+            if cached {
+                mail.stop_listening();
+            }
             if cached
                 && let Ok(inbox) = mail.cached_inbox(&address)
                 && !inbox.messages.is_empty()
@@ -208,17 +234,44 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
                 limit = limit.max(inbox.messages.len());
                 tell.send(Msg::Cached(ticket, inbox));
             }
-            News::Inbox(ticket, mail.inbox(&address, limit))
+            let result = mail.inbox(&address, limit);
+            if let Ok(inbox) = &result {
+                let tell = tell.clone();
+                let account = address.clone();
+                mail.listen(&address, inbox.total, move || {
+                    tell.send(Msg::Changed(account.clone()));
+                });
+            }
+            News::Inbox(ticket, result)
         }
         Request::Preview(id) => {
             let result = mail.read(&id).map(Letter::new);
             News::Preview(id, result)
+        }
+        Request::Render(id, html, width) => {
+            let picture =
+                crate::render::render_at(std::path::Path::new("/proc/self/exe"), &html, width)
+                    .map_err(|_| Error::Render);
+            News::Rendered(id, picture)
+        }
+        Request::Attachment(id, index) => {
+            let result = mail.attachment(&id, index).and_then(|file| {
+                let app = handler::find_for_file(file.kind).ok_or(Error::UnsupportedAttachment)?;
+                let path = file.path().to_str().ok_or(Error::Storage)?;
+                if open(&app, path) {
+                    Ok(file)
+                } else {
+                    Err(Error::UnsupportedAttachment)
+                }
+            });
+            News::Attachment(id, result)
         }
         Request::Change(id, action) => {
             let result = match action {
                 Action::Read => mail.mark_read(&id),
                 Action::Spam => mail.spam(&id),
                 Action::Trash => mail.trash(&id),
+                Action::Undo => mail.undo(&id),
             };
             News::Change(id, action, result)
         }
@@ -230,9 +283,10 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
         Request::Write {
             revision,
             letter,
+            people,
             text,
             how,
-        } => News::Written(revision, how, write(mail, &letter, &text, how)),
+        } => News::Written(revision, how, write(mail, &letter, &text, &people, how)),
     }
 }
 
@@ -255,6 +309,10 @@ fn browse(url: &str) -> bool {
     let Some(browser) = handler::find(handler::WEB) else {
         return false;
     };
+    open(&browser, url)
+}
+
+fn open(app: &str, target: &str) -> bool {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -266,7 +324,7 @@ fn browse(url: &str) -> bool {
             let bus = zbus::Connection::session().await?;
             SessionProxy::new(&bus)
                 .await?
-                .open(&browser, &[url], "")
+                .open(app, &[target], "")
                 .await
         };
         matches!(
@@ -277,10 +335,7 @@ fn browse(url: &str) -> bool {
 }
 
 fn local(mail: &Mail, letter: &Message, offline: bool) -> Result<Editing> {
-    let draft = Draft {
-        text: mail.local_draft(letter)?,
-        conflict: None,
-    };
+    let draft = mail.local_reply(letter)?;
     Ok(Editing { draft, offline })
 }
 
@@ -295,11 +350,17 @@ fn draft(mail: &mut Mail, letter: &Message) -> Result<Editing> {
     }
 }
 
-fn write(mail: &mut Mail, letter: &Message, text: &str, how: Write) -> Result<Receipt> {
+fn write(
+    mail: &mut Mail,
+    letter: &Message,
+    text: &str,
+    people: &Recipients,
+    how: Write,
+) -> Result<Receipt> {
     if how == Write::Send {
-        return mail.send(letter, text).map(Receipt::Sent);
+        return mail.send_reply(letter, text, people).map(Receipt::Sent);
     }
-    mail.remember(letter, text)?;
+    mail.remember_reply(letter, text, people)?;
     if how == Write::Here {
         return Ok(Receipt::Here);
     }

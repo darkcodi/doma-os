@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub(crate) enum Route {
+    Local,
     Direct(Server),
     Task(PathBuf),
 }
@@ -32,6 +33,7 @@ pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32>
         Record {
             client: computer(),
             server: match route {
+                Route::Local => computer(),
                 Route::Direct(server) => server.name.clone(),
                 Route::Task(_) => "Build server".to_owned(),
             },
@@ -50,6 +52,17 @@ pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32>
     match result {
         Ok((status, target, bins)) => {
             recorder.finish(status)?;
+            if !call.args.iter().any(|arg| arg == "--doma-tools")
+                && recorder.record.report.as_ref().is_some_and(|r| {
+                    r.backend.starts_with("Cranelift")
+                        || r.package_backends
+                            .values()
+                            .any(|backend| *backend == crate::Backend::Cranelift)
+                })
+                && let Some(retry) = call.retry()
+            {
+                eprintln!("To retry with LLVM, run {retry}");
+            }
             if status == 0
                 && let Some(arguments) = call.run
             {
@@ -78,6 +91,7 @@ fn send(
     stop: &Cancellation,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
     let server = match route {
+        Route::Local => return crate::local::build(state, call, cwd, record, stop),
         Route::Task(path) => return exchange(state, call, cwd, record, || Guest::connect(path)),
         Route::Direct(server) => server,
     };
@@ -97,6 +111,58 @@ fn send(
     exchange(state, call, cwd, record, || Ok(wire))
 }
 
+pub(crate) fn describe(
+    state: &State,
+    call: &mut Call,
+    cwd: &Path,
+    record: &mut Recorder,
+    local: bool,
+) -> Result<(Source, Request, PathBuf)> {
+    record.stage("Finding changes")?;
+    let start = Instant::now();
+    let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
+    call.prepare(&source)?;
+    record.record.project = source.project.clone();
+    record.record.project_key = source.workspace_key.clone();
+    record.record.branch = source.branch.clone();
+    record.record.commit = source.commit.clone();
+    let previous = state.cache.join("sent").join(&source.key);
+    let changes = if local {
+        Changes::default()
+    } else {
+        private(previous.parent().unwrap())?;
+        Changes::new(&previous, &source.files)?
+    };
+    let scan_ms = start.elapsed().as_millis() as u64;
+    record.record.transfer.scan_ms = scan_ms;
+    record.record.transfer.files = source.files.len() as u64;
+    record.record.transfer.source_bytes = source.bytes;
+    record.stage(if local {
+        "Preparing the worktree"
+    } else {
+        "Sending changes"
+    })?;
+    let request = Request {
+        project: source.project.clone(),
+        client: computer(),
+        branch: source.branch.clone(),
+        commit: source.commit.clone(),
+        key: source.key.clone(),
+        workspace_key: source.workspace_key.clone(),
+        tools_key: source.tools_key.clone(),
+        cwd: source.working.clone(),
+        scan_ms,
+        args: call.args.clone(),
+        display: record.record.args.clone(),
+        env: cargo::environment(),
+        toolchain: call.toolchain.clone().or_else(|| source.toolchain.clone()),
+        explicit_toolchain: call.explicit_toolchain,
+        interactive: stderr().is_terminal(),
+        changes,
+    };
+    Ok((source, request, previous))
+}
+
 fn exchange<L: Link>(
     state: &State,
     call: &mut Call,
@@ -104,37 +170,7 @@ fn exchange<L: Link>(
     record: &mut Recorder,
     connection: impl FnOnce() -> Result<L>,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
-    record.stage("Finding changes")?;
-    let start = Instant::now();
-    let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
-    call.prepare(&source)?;
-    record.record.project = source.project.clone();
-    record.record.branch = source.branch.clone();
-    record.record.commit = source.commit.clone();
-    let previous = state.cache.join("sent");
-    private(&previous)?;
-    let previous = previous.join(&source.key);
-    let changes = Changes::new(&previous, &source.files)?;
-    let scan_ms = start.elapsed().as_millis() as u64;
-    record.record.transfer.scan_ms = scan_ms;
-    record.record.transfer.files = source.files.len() as u64;
-    record.record.transfer.source_bytes = source.bytes;
-    record.stage("Sending changes")?;
-    let request = Request {
-        project: source.project.clone(),
-        client: computer(),
-        branch: source.branch.clone(),
-        commit: source.commit.clone(),
-        key: source.key.clone(),
-        cwd: source.working.clone(),
-        scan_ms,
-        args: call.args.clone(),
-        display: record.record.args.clone(),
-        env: cargo::environment(),
-        toolchain: call.toolchain.clone().or_else(|| source.toolchain.clone()),
-        interactive: stderr().is_terminal(),
-        changes,
-    };
+    let (source, request, previous) = describe(state, call, cwd, record, false)?;
     // No task-channel slot or handshake timeout while scanning a large tree.
     let mut wire = connection()?;
     wire.begin(&request)?;
@@ -224,7 +260,7 @@ fn outputs(state: &State, source: &Source, wire: &mut impl Link, files: &Manifes
     index.save()
 }
 
-fn emit(record: &mut Recorder, err: bool, bytes: &[u8]) -> Result<()> {
+pub(crate) fn emit(record: &mut Recorder, err: bool, bytes: &[u8]) -> Result<()> {
     record.log(bytes)?;
     if err {
         stderr().lock().write_all(bytes)?;
@@ -236,7 +272,7 @@ fn emit(record: &mut Recorder, err: bool, bytes: &[u8]) -> Result<()> {
 
 /// Replace paths in the JSON values rather than in the serialized text, so
 /// quotes and backslashes in a local file name cannot break Cargo's protocol.
-fn local_paths(text: String, source: &Path, target: &Path, err: bool) -> String {
+pub(crate) fn local_paths(text: String, source: &Path, target: &Path, err: bool) -> String {
     let source = source.to_string_lossy();
     let target = target.to_string_lossy();
     fn rewrite(s: &str, source: &str, target: &str) -> String {

@@ -7,7 +7,7 @@ use crate::{
     view,
     worker::{Action, Editing, Msg, Receipt, Request, Write},
 };
-use doma_mail_core::{Error, Message, Result};
+use doma_mail_core::{Error, Message, Recipients, Result};
 use doma_toolkit::{Cx, Event, Value, What, Words};
 use std::{sync::Arc, time::Duration};
 
@@ -26,7 +26,9 @@ pub enum Phase {
 pub struct Reply {
     pub letter: Arc<Message>,
     pub text: Words,
+    pub people: Recipients,
     pub other: Option<String>,
+    pub other_people: Option<Recipients>,
     pub phase: Phase,
     pub status: &'static str,
     pub error: Option<String>,
@@ -42,6 +44,7 @@ impl Reply {
         Request::Write {
             revision: self.revision,
             letter: self.letter.clone(),
+            people: self.people.clone(),
             text: self.text.clone(),
             how,
         }
@@ -55,7 +58,14 @@ impl Reply {
     }
 
     pub fn can_send(&self) -> bool {
-        self.phase == Phase::Ready && !self.unconfirmed && !self.text.trim().is_empty()
+        self.phase == Phase::Ready
+            && !self.unconfirmed
+            && !self.text.trim().is_empty()
+            && self.people.checked().is_ok()
+    }
+
+    pub fn empty(&self) -> bool {
+        self.text.is_empty() && self.people == self.letter.recipients(false)
     }
 
     pub fn busy(&self) -> bool {
@@ -67,14 +77,16 @@ impl Reply {
 }
 
 impl Window {
-    pub fn begin_reply(&mut self) {
+    pub fn begin_reply(&mut self, all: bool) {
         let Some(preview) = &self.preview else { return };
         self.serial += 1;
         let letter = preview.message.clone();
         self.dialog = Some(Dialog::Reply(Reply {
             letter: letter.clone(),
             text: Words::default(),
+            people: letter.recipients(all),
             other: None,
+            other_people: None,
             phase: Phase::Checking,
             status: "Looking for a draft in Gmail...",
             error: None,
@@ -95,14 +107,16 @@ impl Window {
             return;
         }
         let request = match (event.id.as_str(), event.what) {
-            ("mail.edit", What::Change(Value::Text(text))) if reply.phase == Phase::Ready => {
-                if text == reply.text.as_ref() {
-                    return;
-                }
+            (field, What::Change(Value::Text(text))) if reply.phase == Phase::Ready => {
+                match field {
+                    "mail.edit" if text != reply.text.as_ref() => reply.text = text.into(),
+                    "mail.recipient" if text != reply.people.to => reply.people.to = text,
+                    "mail.cc" if text != reply.people.cc => reply.people.cc = text,
+                    _ => return,
+                };
                 self.serial += 1;
                 reply.revision = self.serial;
                 reply.edited = true;
-                reply.text = text.into();
                 if !reply.unconfirmed {
                     reply.error = None;
                 }
@@ -145,7 +159,7 @@ impl Window {
         }
         if reply.phase != Phase::Ready || (!reply.edited && reply.text.is_empty()) {
             if reply.quit {
-                cx.quit();
+                self.quit(cx);
             }
             self.dialog = None;
             return;
@@ -167,6 +181,10 @@ impl Window {
         match result {
             Ok(Editing { draft, offline }) => {
                 reply.text = draft.text.into();
+                if let Some(people) = draft.recipients {
+                    reply.people = people;
+                }
+                reply.other_people = draft.other_recipients;
                 reply.other = draft.conflict;
                 if reply.other.is_some() {
                     reply.phase = Phase::Conflict;
@@ -248,7 +266,7 @@ impl Window {
             Ok(Receipt::Here) => reply.status = "Draft saved on this computer",
             Ok(Receipt::Synced) if how == Write::Close => {
                 self.note = Some(
-                    if reply.text.is_empty() {
+                    if reply.empty() {
                         "Draft removed"
                     } else {
                         "Draft saved in Gmail"
@@ -258,7 +276,7 @@ impl Window {
                 self.dialog = None;
             }
             Ok(Receipt::Synced) => {
-                reply.status = if reply.text.is_empty() {
+                reply.status = if reply.empty() {
                     "Draft removed"
                 } else {
                     "Draft saved in Gmail"
@@ -291,7 +309,7 @@ impl Window {
             }
         }
         if quit && self.dialog.is_none() {
-            cx.quit();
+            self.quit(cx);
         }
     }
 }

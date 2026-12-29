@@ -1,7 +1,7 @@
 //! Message data is untrusted. Decode text only and construct fresh, typed
-//! headers for a single recipient rather than copying any headers verbatim.
+//! headers from the visible recipients in the reply window.
 
-use crate::{Error, Header, Id, Message, Result};
+use crate::{Error, Header, Id, Message, Recipients, Result};
 use lettre::message::{Mailbox, header};
 use mail_parser::{HeaderName, MessageParser, MimeHeaders};
 
@@ -41,7 +41,16 @@ fn identifier(s: &str) -> bool {
 
 fn sender(mail: &mail_parser::Message<'_>, id: Id, unread: bool, date: i64) -> Header {
     let name = mail.from().and_then(|v| v.first());
-    let from = line(name.and_then(|v| v.address()).unwrap_or_default());
+    // A display name, Reply-To, a second From field or an address repaired by
+    // stripping control characters must never qualify for automatic rendering.
+    let mut fields = mail.header_values(HeaderName::From);
+    let only = fields.next().and_then(|value| value.as_address());
+    let from = only
+        .filter(|list| list.iter().count() == 1 && fields.next().is_none())
+        .and_then(|list| list.first()?.address())
+        .filter(|s| s.chars().all(printable))
+        .map(line)
+        .unwrap_or_default();
     let sender = name
         .and_then(|v| v.name())
         .map(line)
@@ -76,6 +85,15 @@ pub(crate) fn header(raw: &[u8], id: Id, unread: bool, date: i64) -> Header {
     }
 }
 
+pub(crate) fn attachments<'a>(
+    mail: &'a mail_parser::Message<'_>,
+) -> impl Iterator<Item = (String, &'a mail_parser::MessagePart<'a>)> {
+    mail.attachments()
+        .filter_map(|part| Some((line(part.attachment_name()?), part)))
+        .filter(|(name, _)| !name.is_empty())
+        .take(100)
+}
+
 pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Message> {
     let mail = MessageParser::default().parse(raw).ok_or(Error::Message)?;
     let header = sender(&mail, id, unread, date);
@@ -101,12 +119,7 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         .take(64)
         .map(ToString::to_string)
         .collect();
-    let attachments = mail
-        .attachments()
-        .filter_map(|part| part.attachment_name().map(line))
-        .filter(|s| !s.is_empty())
-        .take(100)
-        .collect();
+    let attachments = attachments(&mail).map(|(name, _)| name).collect();
 
     let mut body = String::new();
     for index in &mail.text_body {
@@ -126,10 +139,16 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
                 .filter(|&c| c == '\t' || c == '\n' || printable(c)),
         );
     }
+    let html = mail.html_bodies().find_map(|part| match &part.body {
+        mail_parser::PartType::Html(html) if !html.trim().is_empty() => Some(html.as_ref().into()),
+        _ => None,
+    });
     Ok(Message {
         header,
         body,
+        html,
         reply_to,
+        addresses: Recipients::parse(&mail).unwrap_or_default(),
         message_id,
         references,
         attachments,
@@ -137,6 +156,13 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
 }
 
 impl Message {
+    /// Match a single complete From address. Do not fold dots, remove plus
+    /// tags, match domains or follow the address used for replies.
+    pub fn render_sender(&self) -> Option<String> {
+        self.html.as_ref()?;
+        account(&self.header.from).ok()
+    }
+
     pub(crate) fn belongs(&self, bytes: &[u8]) -> bool {
         let Some(draft) = MessageParser::default().parse_headers(bytes) else {
             return false;
@@ -148,12 +174,17 @@ impl Message {
             && draft.in_reply_to().as_text() == Some(self.message_id.as_str())
     }
 
+    #[cfg(test)]
     pub(crate) fn draft_text(&self, bytes: &[u8]) -> Result<String> {
+        self.draft_parts(bytes).map(|(text, _)| text)
+    }
+
+    pub(crate) fn draft_parts(&self, bytes: &[u8]) -> Result<(String, Recipients)> {
         let draft = MessageParser::default()
             .parse(bytes)
             .ok_or(Error::Message)?;
-        // A reply has fixed From and To fields. Never silently change the
-        // identity chosen in Gmail or drop part of an existing draft.
+        // Never change the sending identity or drop hidden recipients,
+        // attachments or other unsupported parts of an existing draft.
         let only = |field, expected: &str| {
             let mut fields = draft.header_values(field);
             let Some(list) = fields.next().and_then(|value| value.as_address()) else {
@@ -168,10 +199,8 @@ impl Message {
                 && fields.next().is_none()
         };
         if !self.belongs(bytes)
-            || !only(HeaderName::To, &self.reply_to)
             || (draft.header(HeaderName::From).is_some()
                 && !only(HeaderName::From, &self.header.id.account))
-            || draft.header(HeaderName::Cc).is_some()
             || draft.header(HeaderName::Bcc).is_some()
             || draft.subject().is_some_and(|s| s != self.reply_subject())
             || draft.attachment_count() != 0
@@ -179,10 +208,14 @@ impl Message {
         {
             return Err(Error::Complex);
         }
-        Ok(draft
+        let recipients = Recipients::parse(&draft)?
+            .checked()
+            .map_err(|_| Error::Complex)?;
+        let text = draft
             .body_text(0)
             .ok_or(Error::Complex)?
-            .replace("\r\n", "\n"))
+            .replace("\r\n", "\n");
+        Ok((text, recipients))
     }
 
     /// What to show above the editor and send as the subject, even when
@@ -202,6 +235,18 @@ impl Message {
     }
 
     pub(crate) fn reply(&self, text: &str, draft: bool) -> Result<lettre::Message> {
+        if self.reply_to.parse::<lettre::Address>().is_err() {
+            return Err(Error::Recipient);
+        }
+        self.reply_to_people(text, draft, &self.recipients(false))
+    }
+
+    pub(crate) fn reply_to_people(
+        &self,
+        text: &str,
+        draft: bool,
+        people: &Recipients,
+    ) -> Result<lettre::Message> {
         if text.len() > MAX_REPLY {
             return Err(Error::TooLarge);
         }
@@ -209,14 +254,25 @@ impl Message {
             return Err(Error::Empty);
         }
         let from = self.header.id.account.parse().map_err(|_| Error::Address)?;
-        let to = self.reply_to.parse().map_err(|_| Error::Recipient)?;
+        let people = people.checked()?;
         let mut reply = lettre::Message::builder()
             .from(Mailbox::new(None, from))
-            .to(Mailbox::new(None, to))
             .message_id(None)
             .subject(self.reply_subject())
             .header(header::ContentType::TEXT_PLAIN)
             .header(header::ContentTransferEncoding::Base64);
+        for email in people.to.split(", ") {
+            reply = reply.to(Mailbox::new(
+                None,
+                email.parse().map_err(|_| Error::Recipient)?,
+            ));
+        }
+        for email in people.cc.split(", ").filter(|v| !v.is_empty()) {
+            reply = reply.cc(Mailbox::new(
+                None,
+                email.parse().map_err(|_| Error::Recipient)?,
+            ));
+        }
         if identifier(&self.message_id) {
             let parent = format!("<{}>", self.message_id);
             let mut refs = parent.clone();
@@ -304,6 +360,12 @@ mod tests {
         assert_eq!(view.header.date, 105);
         assert_eq!(view.header, header(mail.as_bytes(), id(), true, 105));
         assert_eq!(view.body.trim(), "Café");
+        assert_eq!(view.html.as_deref().unwrap().trim(), "<p>other</p>");
+        assert!(
+            !serde_json::to_string(&view)
+                .unwrap()
+                .contains("<p>other</p>")
+        );
         let reply = view.reply("Tea instead?\nThank you!", false).unwrap();
         assert_eq!(reply.envelope().from().unwrap().to_string(), id().account);
         assert_eq!(reply.envelope().to().len(), 1);

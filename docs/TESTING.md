@@ -117,7 +117,7 @@ How controls describe themselves is part of [building the toolkit](DECISIONS.md#
 
 ## Mail
 
-`tests/queue.sh cargo test -p doma-mail-core -p doma-mail` checks Gmail replies on private connections, a keyring of the test's own, local drafts after a restart, and the windows at each scale. The case `mail.start-menu` opens the first account dialog in a fresh home. None of these needs an account or sends mail to Google.
+`tests/queue.sh cargo test -p doma-mail-core -p doma-mail` checks Gmail replies on private connections, IDLE notices, the five-minute check on a test clock, Undo across folders, a keyring of the test's own, recipient edits and drafts after a restart, and the windows at each scale. It also checks temporary attachment permissions and runs the real renderer with hostile HTML. The isolation test checks that the process loses inherited handles, files, sockets and the ability to start programs. The case `mail.start-menu` opens the first account dialog in a fresh home. None of these needs an account or sends mail to Google.
 
 ## Remote Rust builds
 
@@ -130,6 +130,7 @@ In the development shell, check the engine, launcher and windows on a computer w
     tests/queue.sh cargo build -p doma-build-worker -p doma-build-server
     export DOMA_BUILD_WORKER="${CARGO_TARGET_DIR:-$PWD/target}/debug/doma-build-worker"
     tests/queue.sh cargo test -p doma-build-engine -p doma-build-worker --lib --test build
+    tests/queue.sh cargo test -p doma-build-worker --test build -- --ignored ordinary_tests_measure_each_case
     tests/queue.sh cargo test -p doma-builds -p doma-build-server
     tests/queue.sh cargo test -p doma-build-server --test transport -- --ignored
     tests/queue.sh cargo test -p doma-builds --test window -- --ignored
@@ -137,9 +138,9 @@ In the development shell, check the engine, launcher and windows on a computer w
 )
 ```
 
-The last three try a real build, concurrent worktrees, cancellation from the monitor and a sandboxed task. The Doma checkout case needs downloaded public dependencies. The task and individual test times need `cargo-nextest`.
+The last three try a real build, concurrent worktrees, cancellation from the monitor and a sandboxed task. The private server case runs a local build, run and test through one Unix socket, checks for one report per invocation and counts zero bytes of network transfer. The worker tests check that network and device permissions stay with the selected job. The Doma checkout case needs downloaded public dependencies. The task and individual test times need `cargo-nextest`.
 
-The cases `builds.settings` and `taskbar.folders` check the address field and the way in through Programs. The check `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` exercises the installed launcher and the PC's tools. A loopback run can't check a Tailscale connection between two real computers.
+The cases `builds.settings` and `taskbar.folders` check the initial off state and the way in through Programs. The window harness checks address entry and required pairing codes. The check `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` exercises the installed launcher and the PC's tools. A loopback run can't check a Tailscale connection between two real computers.
 
 ## What a check runs
 

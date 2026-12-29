@@ -147,7 +147,14 @@ pub async fn follow(service: Arc<Service>) -> Result<()> {
     };
     loop {
         if seen.any {
-            let changed = service.apart(|service| service.reload()).await?;
+            let look = |service: &Arc<Service>| {
+                let changed = service.reload()?;
+                if let Err(failure) = crate::answers::look(service) {
+                    tracing::warn!("What apps may do isn't in the profile yet: {failure}");
+                }
+                Ok(changed)
+            };
+            let changed = service.apart(look).await?;
             if seen.other && !changed {
                 service.tell(News::Status);
             }

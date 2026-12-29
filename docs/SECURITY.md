@@ -50,6 +50,8 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
 
+**What you allow an app is in there, too:** the names of folders and files, internet addresses and devices at home that you have answered about, also those with a no. If you take an answer away, earlier versions still have it. The names of the versions have only the names of the apps.
+
 ### What anybody can read
 
 A computer has to start before anybody can type the passphrase. So one small partition of the disk isn't encrypted: `/boot`, with the kernel and with what the [menu before the start](DESIGN.md#before-the-start) shows. Whoever has the computer in their hands can read it, without the passphrase and without you.
@@ -75,6 +77,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
+- Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 
@@ -205,20 +208,28 @@ The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can re
 
 [Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes in the keyring that opens at sign-in. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
 
-**Browser sign-in** needs a [Google OAuth desktop client](https://developers.google.com/identity/protocols/oauth2/native-app). Doma ships no Google client ID. For a project allowed to use Gmail with your account, download the **Desktop app** client settings. Create `~/.local/state/doma/mail` (or `$XDG_STATE_HOME/doma/mail` if set) if it doesn't exist yet. Save the file there as `google.json`, keep it private and reopen Mail. The browser returns to a temporary address on this computer. Google requires [full mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) for IMAP and SMTP. Only grant it to a client you know.
+**Browser sign-in** is optional. An app password works without it. For browser sign-in Mail needs a [Google OAuth client ID for a desktop app](https://developers.google.com/identity/protocols/oauth2/native-app). This is a registration and a settings file. There is no separate program to run. Doma ships no Google client ID. For a project allowed to use Gmail with your account, download the **Desktop app** client settings. Create `~/.local/state/doma/mail` (or `$XDG_STATE_HOME/doma/mail` if set) if it doesn't exist yet. Save the file there as `google.json`, keep it private and reopen Mail. The browser returns to a temporary address on this computer. Google requires [full mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) for IMAP and SMTP. Only grant it to a client you know.
 
-The same folder holds account addresses, the last inbox lists and unfinished replies with enough of the original message to resume offline. These are private local files, outside your profile repository. The keyring protects the credentials. The text of those files is readable by programs running as you. Mail keeps a few recently opened messages in memory. It shows formatted mail as text, names attachments and loads no remote pictures.
+The [profile repository](PROFILES.md#mail-and-rust-builds) records the ordered account addresses, the selected address, the divider position and which senders to render automatically in each account. Anyone who can read the repository can see these addresses. Loading another profile leaves credentials and unfinished work on this computer. On a new computer, choose **Sign in again** for an account whose password isn't in the keyring.
+
+The private Mail folder holds the last inbox lists and unfinished replies with enough of the original message to resume offline. These files stay outside the profile repository. Programs running as you can read them. Mail keeps a few recently opened messages in memory. It loads no remote pictures.
+
+**Open** asks the viewer for a picture, PDF or plain text file to open a private temporary copy. Mail chooses the extension from the content, uses a fresh name and never runs the attachment. It keeps the four most recent copies until you close Mail. The sender's filename is only a label.
+
+**Render** starts a separate process for one message. Mail passes only the HTML and the available width, with an empty environment. Before reading the HTML the process closes inherited descriptors, limits memory, output and CPU time, and installs a seccomp filter. It cannot open files, reach the network, start programs or contact the session. Its fonts are built in. It recognizes a small set of formatting tags and never runs scripts, loads remote pictures or interprets style sheets. The window checks the size and opacity of every returned picture. An error or timeout leaves the plain text in place.
+
+**Always render from** checks a single complete From address for the receiving account. A display name, a Reply-To address and a whole domain cannot match. A From address can be forged. Remembering it only requests the same isolated drawing automatically when you view a message. It gives the message no extra access.
 
 ## The build server
 
-Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. Enabling **Build server** starts a service in your session on TCP port 42173. It leaves the firewall and [Tailscale](#the-private-network) settings alone.
+Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. The local build server uses a private socket. Only allowing builds from other computers opens TCP port 42173 in your session. This leaves the firewall and [Tailscale](#the-private-network) settings alone.
 
-- With a Tailscale address and no code, each computer checks the connection against its own Tailscale service. The two devices must belong to the same user. An IP address alone is no proof.
-- For a local connection, a one-time code links the two computers. The connection is encrypted in either case. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
+- Each new pairing needs a one-time code from the PC, even over Tailscale. It expires after ten minutes or one successful pairing. Generating another code invalidates the previous one. The connection is encrypted. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
 - The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. A program can print a secret into its output.
-- The PC fetches dependencies separately. Bubblewrap gives build scripts, compiler plug-ins and tests their own home folder, processes and temporary files, with no network or desktop. A [Doma task](#agents-and-tests) can submit builds through its coordinator without receiving the PC's keys or a general network connection.
+- The PC fetches dependencies separately. Bubblewrap gives build scripts, compiler plug-ins and tests their own home folder, processes and temporary files. By default they cannot reach the network, desktop or the computer's devices. A [Doma task](#agents-and-tests) can submit builds through its coordinator without receiving the PC's keys or a general network connection.
+- On the computer that builds a project, you can allow the network, KVM or FUSE for that project. Network access includes local services. KVM exposes only `/dev/kvm` and FUSE only `/dev/fuse`. These choices apply to the next build, including its dependencies, scripts and tests. They follow the workspace across Git worktrees of the same computer. Another client with the same project name gets its own settings. Only the owner can make these choices in Build server. A project manifest cannot grant access.
 
-The keys, connection settings and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
+The [profile](PROFILES.md#mail-and-rust-builds) keeps the destination and build settings. A restored address cannot authorize a connection. The pairing keys, a copy of the current choices and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
 
 ## Printing
 
@@ -292,7 +303,7 @@ Test runs stay private by default. Logs, code and screenshots are reviewed befor
 - **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
 - **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful. **[Open in VM](APP_ISOLATION.md#in-a-vm) has two walls:** a kernel of its own, and around the program that runs the machine a sandbox with nothing of yours in it.
 - **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
-- **An app without a room can read and change everything of yours,** also the answers for other apps.
+- **An app without a room can read and change everything of yours,** also the answers for other apps. An app in a room can't get at your profile, whatever you allow it.
 
 ### What an app could try
 

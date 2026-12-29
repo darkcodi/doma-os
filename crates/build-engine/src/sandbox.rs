@@ -4,7 +4,7 @@
 
 use crate::request::Request;
 use crate::tools::{Tools, find};
-use crate::{Config, Job};
+use crate::{Config, Job, Linker, Report, selection::Selection};
 use anyhow::{Context, Result};
 use std::env;
 use std::ffi::OsStr;
@@ -53,8 +53,10 @@ pub(crate) struct Sandbox<'a> {
     request: &'a Request,
     tools: &'a Tools,
     worker: PathBuf,
-    pub mold: bool,
+    selection: &'a Selection,
+    build_dir: String,
     pub cache: bool,
+    cache_gib: u32,
 }
 
 fn variable(command: &mut Command, key: &str, value: impl AsRef<OsStr>) {
@@ -68,6 +70,8 @@ impl<'a> Sandbox<'a> {
         job: &'a Job,
         request: &'a Request,
         tools: &'a Tools,
+        selection: &'a Selection,
+        report: &Report,
     ) -> Result<Self> {
         let scratch = tempfile::Builder::new()
             .prefix("job-")
@@ -82,12 +86,19 @@ impl<'a> Sandbox<'a> {
             format!("build:x:{uid}:{gid}:Build:/home/build:/bin/sh\n"),
         )?;
         fs::write(scratch.path().join("group"), format!("build:x:{gid}:\n"))?;
-        let mold = config.mold
-            && tools.mold.is_some()
-            && !request.release
-            && !request.custom_linker
-            && request.targets.is_empty();
-        let cache = tools.cache.is_some() && !request.check && crate::broker::available();
+        if selection.cranelift() {
+            fs::write(
+                scratch.path().join("profile.toml"),
+                format!(
+                    "[unstable]\ncodegen-backend = true\n{}",
+                    selection.cargo_config()?
+                ),
+            )?;
+        }
+        let cache = config.cache_gib > 0
+            && tools.cache.is_some()
+            && !request.check
+            && crate::broker::available();
         Ok(Self {
             scratch,
             state,
@@ -95,8 +106,10 @@ impl<'a> Sandbox<'a> {
             request,
             tools,
             worker: crate::tools::worker(&config.worker)?,
-            mold,
+            selection,
+            build_dir: selection.build_dir(report)?,
             cache,
+            cache_gib: config.cache_gib,
         })
     }
 
@@ -111,7 +124,12 @@ impl<'a> Sandbox<'a> {
             "doma-build",
             "--clearenv",
         ]);
-        if fetching && !self.request.offline {
+        let network = if fetching {
+            !self.request.offline
+        } else {
+            self.job.permissions.network
+        };
+        if network {
             sandbox.arg("--share-net");
         }
         for name in [
@@ -138,7 +156,7 @@ impl<'a> Sandbox<'a> {
                 sandbox.args(["--ro-bind", name, name]);
             }
         }
-        if fetching {
+        if network {
             for name in ["/etc/hosts", "/etc/resolv.conf"] {
                 sandbox.args(["--ro-bind-try", name, name]);
             }
@@ -183,6 +201,16 @@ impl<'a> Sandbox<'a> {
             .arg(temp.join("changed"))
             .arg(temp.join(if fetching { "fetch" } else { "build" }))
             .arg("/workspace");
+        if !fetching {
+            for (allowed, name) in [
+                (self.job.permissions.kvm, "/dev/kvm"),
+                (self.job.permissions.fuse, "/dev/fuse"),
+            ] {
+                if allowed {
+                    sandbox.args(["--dev-bind", name, name]);
+                }
+            }
+        }
         if let Some(root) = &self.tools.root {
             sandbox.arg("--ro-bind").arg(root).arg("/toolchain");
             // The Nix rustup linker wrapper also embeds the original toolchain path.
@@ -253,7 +281,13 @@ impl<'a> Sandbox<'a> {
             .arg("--bind")
             .arg(&self.job.target)
             .arg("/target");
-        for name in ["cc", "rustdoc", "test", "cargo-in-sandbox"] {
+        for name in [
+            "cc",
+            "rustdoc",
+            "test",
+            "cargo-in-sandbox",
+            "automatic-tests",
+        ] {
             command
                 .args(["--symlink", "/tools/worker"])
                 .arg(format!("/tools/{name}"));
@@ -264,6 +298,10 @@ impl<'a> Sandbox<'a> {
         variable(&mut command, "DOMA_BUILD_ZERO", zero.to_string());
         variable(&mut command, "DOMA_BUILD_SLOTS", processors.to_string());
         variable(&mut command, "CARGO_BUILD_JOBS", threads.to_string());
+        // Ask Cargo itself for the numerator and denominator. The output reader
+        // removes just its temporary terminal line, keeping diagnostics intact.
+        variable(&mut command, "CARGO_TERM_PROGRESS_WHEN", "always");
+        variable(&mut command, "CARGO_TERM_PROGRESS_WIDTH", "100");
         variable(&mut command, "RUST_TEST_THREADS", threads.to_string());
         variable(&mut command, "RUSTC_WRAPPER", "/tools/worker");
         variable(&mut command, "DOMA_REAL_CC", &self.tools.cc);
@@ -283,8 +321,23 @@ impl<'a> Sandbox<'a> {
                 "/tools/test",
             );
         }
-        if self.mold {
-            variable(&mut command, "DOMA_USE_MOLD", "1");
+        // Keep final executables in Cargo's usual location. Its intermediate
+        // files and fingerprints belong to this exact combination of tools.
+        variable(&mut command, "CARGO_BUILD_BUILD_DIR", &self.build_dir);
+        if self.selection.cranelift() {
+            command
+                .arg("--ro-bind")
+                .arg(temp.join("profile.toml"))
+                .arg("/cargo/config.toml");
+        }
+        match self.selection.linker {
+            Linker::Mold => variable(&mut command, "DOMA_USE_MOLD", "1"),
+            Linker::Wild => {
+                let wild = self.tools.wild.as_ref().context("Wild is unavailable.")?;
+                command.arg("--symlink").arg(wild).arg("/tools/wild/ld");
+                variable(&mut command, "DOMA_USE_WILD", "1");
+            }
+            Linker::Project => {}
         }
         if self.cache {
             command
@@ -300,7 +353,11 @@ impl<'a> Sandbox<'a> {
                 self.tools.cache.as_ref().unwrap(),
             );
             variable(&mut command, "SCCACHE_DIR", "/cache");
-            variable(&mut command, "SCCACHE_CACHE_SIZE", "20G");
+            variable(
+                &mut command,
+                "SCCACHE_CACHE_SIZE",
+                format!("{}G", self.cache_gib),
+            );
             variable(&mut command, "SCCACHE_ALLOW_INCREMENTAL", "1");
             command.args(["--perms", "0700", "--dir", "/cache-control"]);
             variable(&mut command, "SCCACHE_SERVER_UDS", "/cache-control/sccache");
@@ -314,9 +371,11 @@ impl<'a> Sandbox<'a> {
             .arg("--chdir")
             .arg(Path::new("/workspace").join(&self.job.cwd))
             .arg("--")
-            .arg("/tools/cargo-in-sandbox")
-            .arg(&self.tools.cargo)
-            .args(&self.request.args);
+            .arg("/tools/cargo-in-sandbox");
+        if self.request.automatic {
+            command.arg("/tools/automatic-tests");
+        }
+        command.arg(&self.tools.cargo).args(&self.request.args);
         Ok(command)
     }
 }

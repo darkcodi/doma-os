@@ -1282,6 +1282,8 @@ dependencies = [
  "anyhow",
  "clap",
  "doma-build-engine",
+ "doma-bus",
+ "doma-profile",
  "flate2",
  "hex",
  "libc",
@@ -1291,6 +1293,7 @@ dependencies = [
  "sha2",
  "snow",
  "tempfile",
+ "tokio",
  "toml 1.2.3+spec-1.1.0",
  "walkdir",
 ]
@@ -1312,12 +1315,15 @@ dependencies = [
  "anyhow",
  "doma-build-engine",
  "doma-build-server",
+ "doma-bus",
+ "doma-profile",
  "doma-toolkit",
  "jiff",
  "notify",
  "rustix 1.1.7",
  "serde_json",
  "tempfile",
+ "zbus",
 ]
 
 [[package]]
@@ -1325,6 +1331,7 @@ name = "doma-bus"
 version = "0.2.5"
 dependencies = [
  "doma-profile",
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",
@@ -1690,6 +1697,7 @@ name = "doma-history"
 version = "0.2.5"
 dependencies = [
  "doma-bus",
+ "doma-permissions",
  "doma-profile",
  "rustix 1.1.7",
  "serde",
@@ -1828,6 +1836,7 @@ name = "doma-look"
 version = "0.2.5"
 dependencies = [
  "doma-beside",
+ "harfrust",
  "image",
  "memmap2",
  "resvg",
@@ -1859,9 +1868,15 @@ name = "doma-mail"
 version = "0.2.5"
 dependencies = [
  "doma-bus",
+ "doma-look",
  "doma-mail-core",
+ "doma-profile",
  "doma-toolkit",
+ "html5gum",
  "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "seccompiler",
  "serde_json",
  "tokio",
  "zbus",
@@ -2040,6 +2055,7 @@ dependencies = [
  "psl",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -2231,11 +2247,14 @@ dependencies = [
  "clap",
  "doma-activation-helper",
  "doma-beside",
+ "doma-build-server",
  "doma-bus",
  "doma-downloads",
  "doma-explorer",
  "doma-history",
  "doma-log",
+ "doma-permission-service",
+ "doma-permissions",
  "doma-picture-reader",
  "doma-pictures",
  "doma-profile",
@@ -2594,7 +2613,9 @@ dependencies = [
 name = "doma-taskbar"
 version = "0.2.5"
 dependencies = [
+ "anyhow",
  "doma-beside",
+ "doma-build-server",
  "doma-bus",
  "doma-desktop",
  "doma-layouts",
@@ -2608,6 +2629,7 @@ dependencies = [
  "image",
  "jiff",
  "kurbo",
+ "notify",
  "resvg",
  "rustix 1.1.7",
  "serde",

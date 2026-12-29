@@ -6,12 +6,16 @@ mod process;
 mod schedule;
 pub use schedule::Cancellation;
 
+mod automatic;
 mod broker;
 mod cache;
 mod downloads;
 mod output;
+mod policy;
+pub use policy::{Backend, Linker, ToolChoice, ToolPackage, ToolPreferences, ToolProject};
 mod request;
 mod sandbox;
+mod selection;
 mod tools;
 mod worker;
 
@@ -31,6 +35,10 @@ pub struct Config {
     pub worker: Option<PathBuf>,
     /// Use an installed mold for development builds without a specified linker.
     pub mold: bool,
+    /// Upper bound for shared compiler entries, zero turns reuse off.
+    pub cache_gib: u32,
+    /// The installed service enforces this on the entire build cgroup.
+    pub memory_percent: u8,
 }
 
 impl Default for Config {
@@ -40,19 +48,33 @@ impl Default for Config {
             processors: 0,
             worker: None,
             mold: true,
+            cache_gib: 16,
+            memory_percent: 55,
         }
     }
 }
 
+/// Server-owned exceptions. These are never parsed from a job on the wire.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Permissions {
+    pub network: bool,
+    pub kvm: bool,
+    pub fuse: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Job {
+    pub tools: ToolPreferences,
     pub workspace: PathBuf,
     pub target: PathBuf,
     pub cwd: PathBuf,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
     pub toolchain: Option<String>,
+    pub explicit_toolchain: bool,
     pub interactive: bool,
+    pub permissions: Permissions,
 }
 
 #[derive(Clone, Debug)]
@@ -72,6 +94,9 @@ pub struct Outcome {
 #[derive(Debug)]
 pub struct Artifact {
     pub relative: PathBuf,
+    /// When a Cargo version only produced a private, hashed library, use it
+    /// as the source for the public name requested by the client.
+    pub source: Option<PathBuf>,
     pub executable: bool,
 }
 
@@ -86,6 +111,12 @@ pub struct Lockfile {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Report {
+    pub backend: String,
+    pub llvm_version: String,
+    pub backend_source: String,
+    pub linker_source: String,
+    pub linker_version: String,
+    pub package_backends: BTreeMap<String, Backend>,
     pub status: i32,
     pub elapsed_ms: u64,
     pub queued_ms: u64,
@@ -175,7 +206,7 @@ impl Engine {
     pub fn new(state_dir: PathBuf, config: Config) -> Result<Self> {
         std::fs::create_dir_all(&state_dir)?;
         let state = state_dir.canonicalize()?;
-        cache::prepare(&state)?;
+        cache::prepare(&state, config.cache_gib)?;
         let queue = schedule::Queue::new(&config, &state.join("slots"))?;
         Ok(Self {
             state,
@@ -219,17 +250,33 @@ impl Engine {
                 && !source.starts_with(&target),
             "Build folders must be distinct and free of links."
         );
-        let tools = tools::Tools::resolve(request.channel.as_deref())?;
-        output.report.toolchain = tools.version.clone();
-        let sandbox = sandbox::Sandbox::new(&self.state, &self.config, job, &request, &tools)?;
-        output.report.linker = if sandbox.mold {
-            "mold"
-        } else if request.custom_linker {
-            "Project linker"
+        let inspected;
+        let project = if let Some(project) = &job.tools.catalog {
+            project
         } else {
-            "Rust default"
+            inspected = ToolProject::inspect(job, "", "", false)?;
+            &inspected
+        };
+        let mut selection = selection::Selection::new(job, &request, project, self.config.mold)?;
+        let tools = selection.resolve(&request, &mut output.report, &mut emit)?;
+        emit(selection.describe(&request, &output.report, &tools)?)?;
+        if request.overrides.query {
+            output.report.elapsed_ms = process::elapsed_ms(start);
+            return Ok(Outcome {
+                report: output.report,
+                artifacts: Vec::new(),
+                locks: Vec::new(),
+            });
         }
-        .into();
+        let sandbox = sandbox::Sandbox::new(
+            &self.state,
+            &self.config,
+            job,
+            &request,
+            &tools,
+            &selection,
+            &output.report,
+        )?;
         let span = |kind: &str, name: &str| Span {
             kind: kind.into(),
             name: name.into(),
@@ -292,6 +339,7 @@ impl Engine {
                 cache::publish(
                     &sandbox.scratch.path().join("entries"),
                     &self.state.join("cache"),
+                    self.config.cache_gib,
                 );
             }
         }

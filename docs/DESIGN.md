@@ -204,6 +204,7 @@ Drag a shortcut to move it. A line shows where it will go. Its right-click menu 
 | Sign | A click opens |
 | --- | --- |
 | A page with a pencil and a number | [Your changes](#your-changes). The number is how many aren't committed |
+| Steel hammer | Current and queued Rust builds, while **Build server** is on. **Open Build Monitor** leads to the [reports](#build-monitor) |
 | Network | A menu with the [networks](#networks), to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
 | Bluetooth | A menu with the devices, to change over to another one |
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
@@ -838,16 +839,22 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Build Monitor
 
-Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of up to 300 jobs. Drag the divider to see more runs or more of the report.
+Click the steel hammer in the tray to see what is running and what is waiting. Each job shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
+
+![The build server list with two jobs running and one queued](images/builds/tray.png)
+
+Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of 300 jobs by default. Drag the divider to see more runs or more of the report. The profile remembers the divider position, column widths, sort order and whether to wrap output lines. Build records and their logs stay on the computer.
+
+Under **Build server**, choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
 
 ![Build Monitor with a sample test run selected and the time spent at each step](images/builds/overview.png)
 
 Choose a build or a test run. **Overview** shows the command, result, computers, branch and time spent at each step. To find out why a build took longer, choose **Compare** and pick the earlier run under **Compare with**. Check the commands and toolchains before comparing the times. **CPU time** can exceed elapsed time when several processors are busy. **Peak memory** is the largest amount one process used.
 
-- **Transfers** shows how many files and bytes went each way. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
+- **Transfers** shows the exact bytes, file count and elapsed seconds to the millisecond for **Uploaded** and **Downloaded** separately, including zero transfers. The byte count covers compressed, encrypted file data. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
 - **Crates** distinguishes what Cargo found up to date from what it built. The compiler cache can still save work on a crate Cargo asks it to build.
 - **Timeline** shows which processes ran together. A link fits inside a compilation, and both fit inside the Cargo command. Adding those times would count the same work more than once.
-- **Tests** shows results and times. Choose **Suites** for the totals. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run. For [individual times on stable Rust](DEVELOPMENT.md#building-rust-on-another-computer), use `cargo nextest run`.
+- **Tests** shows results and times. Choose **Suites** for the totals. Ordinary [Cargo test runs](DEVELOPMENT.md#building-rust-on-another-computer) use nextest for individual times, including parallel runs. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run.
 - **Output** has the compiler messages and test log, up to 16 MiB per run. **View output** on a failed run leads there.
 
 ![The timeline for the same example, with compilers running together before the link and the test](images/builds/timeline.png)
@@ -930,21 +937,25 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**: a gre
 
 ### Mail
 
-Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each Gmail address has its own inbox. Choose the address above the list. The newest messages come first, 50 at a time. **Show older messages** extends the list. **Refresh** (`F5`) checks Gmail again.
+Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each Gmail address has its own inbox. Choose the address above the list. The newest messages come first, 50 at a time. **Show older messages** extends the list. Mail checks for new messages when it opens, when you switch accounts and every five minutes. It also listens for changes from Gmail. **Refresh** (`F5`) checks again. New mail leaves the message you're reading open.
 
 ![Mail with a sample inbox on the left and the selected message still unread on the right](images/mail/inbox.png)
 
+**Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
+
+**Render** appears in the strip above a message that has an HTML version. Click the button to see headings, emphasis, lists, quotes and web addresses. The strip goes away when the formatted message appears. The arrow beside **Render** offers **Always render from** for this exact sender in this account. In **Message**, clear that choice to stop, or choose **Show plain text** for just this message. Remote pictures stay blocked. Rendering leaves the message unread.
+
 **Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
 
-- If you see **Sign in with Google**, sign in to the same account in your browser. This option needs a [Google desktop client on this computer](SECURITY.md#mail).
-- Otherwise turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.
+- Turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.
+- If you've already set up [browser sign-in](SECURITY.md#mail), **Use Google in the browser** lets you use that instead.
 - If you changed your Google password, make a fresh app password and choose **File > Sign in again…**. Some work and school accounts and some security settings [don't allow app passwords](https://support.google.com/accounts/answer/185833?hl=en).
 
-**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. Open Gmail to get it back, open an attachment or start a new message.
+**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. **Undo Spam** or **Undo Trash** (`Ctrl+Z`) in the status bar brings back the last message moved before you switch accounts or close Mail.
 
-**Reply** (`Ctrl+R`) uses the account that received the message. Check the **To** line, especially on a mailing list. **Send** (`Ctrl+Enter`) marks the original as read once Gmail accepts the reply. If the connection broke during sending and Mail couldn't tell you whether it went through, check **Sent** in Gmail before trying again.
+**Reply** (`Ctrl+R`) uses the account that received the message. The arrow beside it offers **Reply all** (`Ctrl+Shift+R`), which includes the other visible recipients. Check **To** and **Cc**, especially on a mailing list. You can change either line. Separate addresses with commas. **Send** (`Ctrl+Enter`) marks the original as read once Gmail accepts the reply. If the connection broke during sending and Mail couldn't tell you whether it went through, check **Sent** in Gmail before trying again.
 
-**Finish later.** Close the reply. Mail saves your changes here and in Gmail Drafts. On the other computer, choose the same account, open the message and choose **Reply**. If you edited both copies, Mail shows them side by side so you can choose which one to keep.
+**Finish later.** Close the reply. Mail saves your changes here and in Gmail Drafts. On the other computer, choose the same account, open the message and choose **Reply**. The saved addresses and text come back together. If you edited both copies, Mail shows them side by side so you can choose which one to keep. An incomplete address stays on this computer until you finish it.
 
 If you're offline, you can keep writing. Open the reply again when you're connected. Before you choose **File > Remove account…**, make sure any drafts you want have reached Gmail. Removing the account leaves Gmail alone and discards any drafts saved only here.
 
@@ -1137,7 +1148,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Your files stay as they are.* It was *Only the system changes. Your files stay as they are.* | The menu before the start |
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
-| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps* or *to install and remove apps* | The confirmation prompt |
+| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps*, *to install and remove apps*, *to take back what you have answered about an app*, *to let apps do more than now* | The confirmation prompt |
 
 **These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
 
@@ -1151,6 +1162,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *OBS Studio wants to use the camera.* *Audacity wants to use the microphone.* *KeePassXC wants to read the clipboard. What you copy in other apps is in there.* **Allow**, **Don't allow** | The other questions |
 | **Always allow OBS Studio to record the screen** | The window that chooses what an app sees |
 | **No app may use the camera**, **No app may use the microphone**, *Not isolated* | **App Permissions**. The last one also in the properties of a folder |
+| *What Blender may do: ~/Pictures Read*, *What no app may do: Camera Off* | A change of answers in **Your changes** and **History**. The name of a version ends before the colon |
 | *The next time it opens, Doma asks what it may do.* *Firefox isn't isolated, so it may do everything. To isolate it, choose Don't allow everything.* *Steam is a part of the system, so it can't be isolated and may do everything.* | The tab **General** |
 | *The next time it opens, Doma asks what it may do. Firefox then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose Allow everything.* | The same, before **Don't allow everything** counts |
 | *Zoom can still use the camera.* *It was opened before you turned the camera off. Close it to end that.* | The balloon after **No app may use the camera** |

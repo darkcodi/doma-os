@@ -8,6 +8,28 @@ pub use doma_platform::keyboard_light::Light;
 use doma_profile::PowerMode;
 use std::sync::Arc;
 
+/// A live build, with no log or untrusted program arguments in the taskbar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build {
+    pub id: String,
+    pub project: String,
+    pub command: String,
+    pub stage: String,
+    pub progress: Option<(u64, u64)>,
+    pub queued: bool,
+}
+
+pub fn build_count(jobs: &[Build]) -> String {
+    let queued = jobs.iter().filter(|job| job.queued).count();
+    let running = jobs.len() - queued;
+    match (running, queued) {
+        (0, 0) => "Idle".into(),
+        (0, _) => format!("{queued} queued"),
+        (_, 0) => format!("{running} running"),
+        _ => format!("{running} running, {queued} queued"),
+    }
+}
+
 /// The state of the computer, as far as it is known. `None` is something this computer doesn't have, or a service that isn't
 /// running. It then has no place in the tray.
 #[derive(Debug, Clone, PartialEq, Default)]

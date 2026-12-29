@@ -37,7 +37,7 @@ flowchart TB
 | Session manager | You | Starts the parts of your session, restarts one that stops, and owns the sockets that apps connect to |
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
 | Room (`doma-room`) | You | Runs an app from outside Doma [in a room of its own](#third-party-apps), and holds what the app wants until you have answered. There is one for each such app |
-| Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers, and runs only while an app in a room does |
+| Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers that count, and runs only while an app in a room does. The profile service [brings the lasting ones into the profile](APP_ISOLATION_DESIGN.md#the-answers-and-the-questions) |
 | Small VM (`doma-vm`) | You | Runs a downloaded app [in a virtual machine](APP_ISOLATION_DESIGN.md#the-vm) and ends with it. Only after **Open in VM** |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
@@ -45,7 +45,7 @@ flowchart TB
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command. It also gets [your apps](#the-app-layer) |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
 | Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Lets apps that you can see [go before the others](#who-goes-first). Sleeps until the kernel or the compositor has something to say |
-| [Build server](#rust-builds) | You | Accepts Rust builds from paired computers while you're signed in, if you turned it on |
+| [Build server](#rust-builds) | You | Runs local Rust builds and, if you allow incoming connections, builds from paired computers |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
@@ -241,9 +241,15 @@ The session manager, and nobody else. It is there all the time anyway, knows mos
 
 ## Mail
 
-[Mail](DESIGN.md#mail) asks Gmail for one inbox at a time. A worker owns its IMAP connections and answers the window with the account, mailbox version and message number. A late answer for another message can't take the place of the one you're reading. Changing accounts and **Refresh** check for new mail. There is no timer that keeps asking.
+[Mail](DESIGN.md#mail) asks Gmail for one inbox at a time. A worker owns its IMAP connections and answers the window with the account, mailbox version and message number. A late answer for another message can't take the place of the one you're reading.
+
+The profile service imports the previous local account list and divider once. Mail waits for the selected profile before opening an inbox. It follows profile changes and restores the selected account by address, even after the list is reordered. Restoring another profile never deletes local drafts or keys. A reply in progress finishes in its original account before a switch.
+
+Mail checks the selected inbox on opening, on switching accounts, on **Refresh** and every five minutes while open. A separate IMAP connection waits in IDLE for the selected inbox, so opening Drafts on the worker connection doesn't interrupt delivery notices. Account changes close the old listener. A lost connection reconnects with a delay and checks for missed changes. A burst of notices during a fetch causes one follow-up check.
 
 The first request reads only headers and flags. Selecting a message reads it with `BODY.PEEK`, which leaves the read flag alone. Replies carry the original message ID in `In-Reply-To`. The worker submits a reply once over SMTP. If Gmail accepts it but marking the message or removing the draft fails, Mail reports that separately.
+
+For **Render**, the worker starts its own executable again as `doma-mail --render-message`, before the toolkit opens a session. The [isolated process](SECURITY.md#mail) reads sealed input from an anonymous file and writes only pixels to a second one. The window discards a late answer if another message has replaced the original. The ordinary reading pane keeps its plain text throughout.
 
 A reply is saved locally while you type. After a pause or on closing, Mail compares the draft in Gmail with the one it last saw. It adds a replacement before retiring the old copy. If both drafts changed, it keeps both until you choose. [Security](SECURITY.md#mail) describes what stays here.
 
@@ -264,13 +270,21 @@ With printing off, there is none of this in the system (`nix/modules/printing.ni
 
 ## Rust builds
 
+**Three destinations.** The launcher either starts ordinary Cargo, asks the local build server, or sends work to the selected remote server. Turning Build server off always returns to ordinary Cargo. A selected server that cannot be reached fails the command. The launcher never retries a program or a test on its own.
+
+**The local route uses a private Unix socket.** Both ends check the user. The launcher writes the single report and handles cancellation. The service uses the same queue, worker and private build environment as a remote job. It needs no TCP port or pairing code. It gives the worker a filtered view of the project, with copy-on-write clones of changed files where supported. On other filesystems it copies those changed files. The worker never receives an entire home folder, the live checkout or a writable mount of the user's target folder. Only the requested outputs and checked lockfile changes leave the worker.
+
 **The laptop owns the files.** The [Cargo launcher](DEVELOPMENT.md#building-rust-on-another-computer), `doma-cargo`, sends one job to the PC. It describes each file by its path, kind, mode and content hash. The PC asks for missing content. A second worktree can therefore use the same files without another upload. The PC applies additions, changes and deletions to a private copy. Unchanged files keep their times so Cargo can tell what still needs compiling.
 
 **The PC owns the queue.** The server holds the worktree until its results have gone back. Other worktrees have their own copies and target folders. They can build at the same time. The server divides the available processors among jobs and gives interactive jobs a turn ahead of background work. On the laptop, `tests/queue.sh` leaves those jobs to the PC.
 
 Cargo reuses the worktree's incremental build. Across projects the server keeps downloaded dependencies and shares eligible finished compiler outputs through `sccache` on kernels with Landlock version 3 or later. Reuse depends on the toolchain, target, features and compiler inputs. For ordinary development links the PC prefers `mold` when available. It respects an explicit linker.
 
+**Limits belong to the build computer.** The scheduler divides processor slots among simultaneous jobs. The installed service sets processor and memory limits on the whole systemd unit, including all workers. The shared compiler cache defaults to 16 GiB. A limit of zero disables it. The worktree targets and downloaded dependencies use separate space. History keeps 300 reports by default. Trimming history leaves running jobs alone.
+
 **The result comes back to the right worktree.** The client translates paths in diagnostics and Cargo's machine-readable messages. It brings back requested files and checks that the local `Cargo.lock` hasn't changed before applying an update. The PC keeps intermediate files. Both computers write a report and a separate log. [Build Monitor](DESIGN.md#build-monitor) follows changes to those files without polling. [Security](SECURITY.md#the-build-server) describes the connection and the sandbox.
+
+**The tray follows live reports.** The worker reads Cargo's progress line and test suite counts and sends them with the stage updates. Each active report has a marker in `history/running` for the lifetime of its recorder. The taskbar watches for settings changes, report replacements and closing markers. It checks the recorder's process and start time before showing a job, and leaves past reports and logs alone.
 
 ## Where a setting can be
 
@@ -529,7 +543,7 @@ When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md
 4. If a folder isn't kept there any more, go on keeping it here. Otherwise its files would be cleared away.
 5. Apply the settings that need no build, get the new apps, and build the rest. What was built then waits in **Your changes** like any other change.
 
-With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, or when a restart is needed.
+With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, when an app would be [allowed more](PROFILES.md#what-each-app-may-do) than now, or when a restart is needed.
 
 A push that finds newer versions in the repository offers to get them first. It never overwrites them.
 
@@ -603,7 +617,7 @@ Doma starts every boot with a clean root filesystem.
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
 
-**What belongs to an app in a room is kept, too.** Its home folder is in `~/.local/share/doma/rooms`, and what it may do in `~/.local/state/doma/permissions`. Both are in kept folders, and neither is in your repository. So a no still holds after a restart. The app's cache survives as well, unlike `~/.cache`.
+**What belongs to an app in a room is kept, too.** Its home folder is in `~/.local/share/doma/rooms`, and what it may do in `~/.local/state/doma/permissions`. Both are in kept folders, so a no still holds after a restart. The home folder isn't in your repository. The answers are [in your profile, too](PROFILES.md#what-each-app-may-do). The app's cache survives as well, unlike `~/.cache`.
 
 Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Control Panel.
 
@@ -680,7 +694,8 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |
-| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
+| An answer can't be written into the profile | It counts all the same. Doma tries again with the next answer, at the next look at **Your changes** and at the next sign-in |
+| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. What you had refused it stays refused. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
 | The program that holds a room is cut off, or is missing in a build | The app ends with it, or doesn't start. Nothing of it runs without its room |
 | The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
 | The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |

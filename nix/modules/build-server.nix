@@ -26,21 +26,22 @@ in
   environment.sessionVariables.PATH = lib.mkBefore [ "/run/current-system/doma/cargo/bin" ];
 
   systemd.user.services.doma-build-server = {
-    description = "Builds Rust projects for other computers";
+    description = "Builds Rust projects on this computer";
     wantedBy = [ "doma-session.target" ];
     partOf = [ "doma-session.target" ];
     after = [ "doma-session.target" ];
     unitConfig = {
       ConditionUser = owner;
-      ConditionPathExists = "${state}/enabled";
+      ConditionPathExists = "${state}/serving";
     };
     environment = {
       DOMA_BUILD_WORKER = "${package}/bin/doma-build-worker";
+      DOMA_BUILD_SYSTEMCTL = "${pkgs.systemd}/bin/systemctl";
       # Doma always keeps its own state. The ordinary cache is temporary.
       DOMA_BUILD_CACHE = "${state}/cache";
     };
     serviceConfig = {
-      # Control Panel waits until the server has opened its port.
+      # Control Panel waits for the private socket and any requested TCP port.
       Type = "notify";
       NotifyAccess = "main";
       # Keep the tools through restarts and garbage collection. A change to

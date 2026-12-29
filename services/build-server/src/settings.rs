@@ -1,0 +1,313 @@
+//! Only the owner changes these settings. A checkout or a remote request
+//! cannot enable a listener, raise a resource limit or grant permissions.
+
+use crate::state::{State, atomic, private, remove};
+use anyhow::{Context, Result, ensure};
+pub use doma_build_engine::Permissions;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::process::Command;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuildMode {
+    Normal,
+    #[default]
+    Local,
+    Remote,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Limits {
+    /// Zero lets the scheduler choose based on memory and available processors.
+    pub parallel: usize,
+    pub cpu_percent: u8,
+    pub memory_percent: u8,
+    pub history: usize,
+    pub cache_gib: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            parallel: 0,
+            cpu_percent: 90,
+            memory_percent: 55,
+            history: 300,
+            cache_gib: 16,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub enabled: bool,
+    pub mode: BuildMode,
+    pub incoming: bool,
+    pub limits: Limits,
+    /// Keyed by the authenticated computer and workspace, never a display name.
+    pub projects: BTreeMap<String, Permissions>,
+}
+
+impl Settings {
+    pub fn serving(&self) -> bool {
+        self.enabled && (self.mode == BuildMode::Local || self.incoming)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.limits.parallel <= 1024,
+            "Choose up to 1024 simultaneous builds."
+        );
+        ensure!(
+            (1..=100).contains(&self.limits.cpu_percent),
+            "Choose a processor limit from 1 to 100 percent."
+        );
+        ensure!(
+            (1..=100).contains(&self.limits.memory_percent),
+            "Choose a memory limit from 1 to 100 percent."
+        );
+        ensure!(
+            (1..=100_000).contains(&self.limits.history),
+            "Keep between 1 and 100,000 build reports."
+        );
+        ensure!(
+            self.limits.cache_gib <= 65536,
+            "Choose up to 65,536 GiB for the compiler cache."
+        );
+        ensure!(
+            self.projects
+                .keys()
+                .all(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Invalid project identifier."
+        );
+        Ok(())
+    }
+
+    fn action(&self, next: &Self) -> Option<&'static str> {
+        match (self.serving(), next.serving()) {
+            (false, true) => Some("start"),
+            (true, false) => Some("stop"),
+            (true, true)
+                if self.incoming != next.incoming
+                    || self.limits.parallel != next.limits.parallel
+                    || self.limits.memory_percent != next.limits.memory_percent
+                    || self.limits.cpu_percent != next.limits.cpu_percent
+                    || self.limits.cache_gib != next.limits.cache_gib =>
+            {
+                Some("restart")
+            }
+            _ => None,
+        }
+    }
+}
+
+impl State {
+    pub fn settings_path(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+
+    pub fn settings(&self) -> Result<Settings> {
+        match File::open(self.settings_path()) {
+            Ok(file) => {
+                let settings: Settings = serde_json::from_reader(file)
+                    .context("The build server settings could not be read.")?;
+                settings.validate()?;
+                Ok(settings)
+            }
+            // A previous version's listener marker and saved remote are not
+            // consent to turn on the new service or redirect local commands.
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.settings().is_ok_and(|s| s.enabled)
+    }
+
+    pub fn set_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_settings(&Settings {
+            enabled,
+            ..self.settings()?
+        })
+    }
+
+    pub fn set_settings(&self, settings: &Settings) -> Result<()> {
+        self.set_destination(settings, self.preferred_remote()?)
+    }
+
+    pub(crate) fn apply_runtime(&self, settings: &Settings, startup: bool) -> Result<()> {
+        self.apply(settings, |action| {
+            let mut command = Command::new("systemctl");
+            if startup {
+                command.arg("--no-block");
+            }
+            let out = command
+                .args(["--user", action, "doma-build-server.service"])
+                .output()
+                .context("Cannot reach the service manager")?;
+            ensure!(
+                out.status.success(),
+                "Could not {action} Build server. {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            Ok(())
+        })
+    }
+
+    fn persist(&self, settings: &Settings) -> Result<()> {
+        atomic(&self.settings_path(), &serde_json::to_vec(settings)?)?;
+        let marker = self.root.join("serving");
+        if settings.serving() {
+            atomic(&marker, b"")
+        } else {
+            remove(&marker)
+        }
+    }
+
+    fn apply(
+        &self,
+        settings: &Settings,
+        mut service: impl FnMut(&str) -> Result<()>,
+    ) -> Result<()> {
+        settings.validate()?;
+        // A restored destination may still need pairing. Without even a saved
+        // address, there is no valid remote route to enable.
+        if settings.enabled && settings.mode == BuildMode::Remote {
+            ensure!(
+                self.preferred_remote()?.is_some(),
+                "Add a remote build server first."
+            );
+        }
+        private(&self.root)?;
+        let lock = File::options()
+            .append(true)
+            .create(true)
+            .open(self.root.join("settings.lock"))?;
+        lock.lock()?;
+        let old = self.settings()?;
+        let action = old.action(settings);
+        if let Err(err) = self.persist(settings).and_then(|()| match action {
+            Some(name) => service(name),
+            None => Ok(()),
+        }) {
+            self.persist(&old)?;
+            if old.serving() {
+                let _ = service("start");
+            }
+            return Err(err);
+        }
+        if !settings.enabled || !settings.incoming {
+            remove(&self.root.join("invitation"))?;
+        }
+        if old.limits.history != settings.limits.history {
+            let _ = self.trim_history();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn mode(&self) -> Result<BuildMode> {
+        let settings = self.settings()?;
+        Ok(if settings.enabled {
+            settings.mode
+        } else {
+            BuildMode::Normal
+        })
+    }
+
+    pub(crate) fn selected_remote(&self) -> Result<Option<crate::Server>> {
+        if self.mode()? == BuildMode::Remote {
+            Ok(Some(
+                self.remote()?.context("Add a remote build server first.")?,
+            ))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::{Record, Recorder};
+    use std::fs;
+
+    #[test]
+    fn only_an_explicit_choice_starts_the_service_and_incoming_is_separate() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        assert_eq!(state.mode()?, BuildMode::Normal);
+        assert!(!state.root.exists());
+        private(&state.root)?;
+        fs::write(state.root.join("enabled"), b"")?;
+        fs::write(state.root.join("remote.json"), b"legacy")?;
+        assert!(!state.enabled());
+        assert!(state.selected_remote()?.is_none());
+        let mut settings = state.settings()?;
+        assert!(!settings.incoming);
+        settings.enabled = true;
+        let mut actions = Vec::new();
+        let mut run = |action: &str| {
+            actions.push(action.to_owned());
+            Ok(())
+        };
+        state.apply(&settings, &mut run)?;
+        assert_eq!(state.mode()?, BuildMode::Local);
+        assert!(state.root.join("serving").exists());
+        settings.incoming = true;
+        state.apply(&settings, &mut run)?;
+        settings.mode = BuildMode::Normal;
+        state.apply(&settings, &mut run)?;
+        assert!(state.root.join("serving").exists());
+        settings.enabled = false;
+        state.apply(&settings, &mut run)?;
+        assert!(!state.root.join("serving").exists());
+        assert_eq!(actions, ["start", "restart", "stop"]);
+        assert!(state.settings()?.incoming);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_settings_and_a_failed_start_do_not_enable_builds() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let mut settings = Settings {
+            enabled: true,
+            ..Settings::default()
+        };
+        settings.limits.memory_percent = 0;
+        assert!(state.apply(&settings, |_| panic!()).is_err());
+        settings.limits.memory_percent = 65;
+        assert!(
+            state
+                .apply(&settings, |_| anyhow::bail!("start failed"))
+                .is_err()
+        );
+        assert!(!state.enabled());
+        assert!(!state.root.join("serving").exists());
+        settings.mode = BuildMode::Remote;
+        assert!(state.apply(&settings, |_| panic!()).is_err());
+        assert_eq!(state.mode()?, BuildMode::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn lowering_the_history_limit_retains_live_jobs() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let mut active = Recorder::start(&state, Record::default())?;
+        let mut old = Recorder::start(&state, Record::default())?;
+        old.finish(0)?;
+        let mut settings = state.settings()?;
+        settings.limits.history = 1;
+        state.set_settings(&settings)?;
+        active.stage("Testing")?;
+        assert!(state.record(&active.record.id)?.is_some());
+        Ok(())
+    }
+}

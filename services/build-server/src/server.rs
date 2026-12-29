@@ -10,8 +10,10 @@ use crate::store::Store;
 use crate::wire::Wire;
 use anyhow::{Context, Result, ensure};
 use doma_build_engine::{Cancellation, Config, Engine, Event, Job, Outcome};
+use rustix::event::{PollFd, PollFlags, poll};
 use std::fs::File;
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,8 +21,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub struct Service {
-    state: State,
-    engine: Engine,
+    pub(crate) state: State,
+    pub(crate) engine: Engine,
 }
 
 impl Service {
@@ -33,10 +35,39 @@ impl Service {
     }
 
     pub fn serve(self, listener: TcpListener) -> Result<()> {
+        self.serve_on(Some(listener), None)
+    }
+
+    pub fn serve_on(self, network: Option<TcpListener>, local: Option<UnixListener>) -> Result<()> {
+        enum Client {
+            Remote(TcpStream),
+            Local(UnixStream),
+        }
+        let mut sockets = Vec::new();
+        if let Some(listener) = &local {
+            sockets.push(PollFd::new(listener, PollFlags::IN));
+        }
+        if let Some(listener) = &network {
+            sockets.push(PollFd::new(listener, PollFlags::IN));
+        }
+        ensure!(!sockets.is_empty(), "The build server has no listeners.");
         let server = Arc::new(self);
         let active = Arc::new(AtomicUsize::new(0));
-        for peer in listener.incoming() {
-            let peer = peer?;
+        loop {
+            rustix::io::retry_on_intr(|| poll(&mut sockets, None))?;
+            let peer = if let Some(listener) = &local
+                && sockets[0].revents().contains(PollFlags::IN)
+            {
+                Client::Local(listener.accept()?.0)
+            } else {
+                Client::Remote(
+                    network
+                        .as_ref()
+                        .context("The local listener stopped.")?
+                        .accept()?
+                        .0,
+                )
+            };
             if active.fetch_add(1, Ordering::AcqRel) >= 64 {
                 active.fetch_sub(1, Ordering::AcqRel);
                 continue;
@@ -47,7 +78,11 @@ impl Service {
                 thread::Builder::new()
                     .name("build-request".into())
                     .spawn(move || {
-                        if let Err(error) = service.handle(peer) {
+                        let result = match peer {
+                            Client::Remote(peer) => service.handle(peer),
+                            Client::Local(peer) => service.handle_local(peer),
+                        };
+                        if let Err(error) = result {
                             eprintln!("Build Server: {error:#}");
                         }
                         count.fetch_sub(1, Ordering::AcqRel);
@@ -57,7 +92,6 @@ impl Service {
                 eprintln!("Build Server: {error}");
             }
         }
-        Ok(())
     }
 
     /// Handles one connection. The owner can also run a service with a bounded
@@ -76,6 +110,7 @@ impl Service {
             &self.state,
             Record {
                 project: request.project.clone(),
+                project_key: request.project_key(&peer)?,
                 branch: request.branch.clone(),
                 commit: request.commit.clone(),
                 client: request.client.clone(),
@@ -111,11 +146,45 @@ impl Service {
         }
     }
 
+    pub(crate) fn job(
+        &self,
+        peer: &str,
+        request: Request,
+        source: PathBuf,
+        target: PathBuf,
+        local_root: Option<PathBuf>,
+    ) -> Result<Job> {
+        let project_key = request.project_key(peer)?;
+        let tools_key = request.tool_project_key(peer)?;
+        let mut job = Job {
+            permissions: self
+                .state
+                .settings()?
+                .projects
+                .get(&project_key)
+                .copied()
+                .unwrap_or_default(),
+            tools: Default::default(),
+            workspace: source,
+            target,
+            cwd: request.cwd,
+            args: request.args,
+            env: request.env,
+            toolchain: request.toolchain,
+            explicit_toolchain: request.explicit_toolchain,
+            interactive: request.interactive,
+        };
+        job.tools =
+            self.state
+                .job_tools(&job, &tools_key, &request.project, local_root.as_deref())?;
+        Ok(job)
+    }
+
     fn build(
         &self,
         wire: &mut Wire,
         peer: &str,
-        request: Request,
+        mut request: Request,
         record: &mut Recorder,
         stop: &Cancellation,
     ) -> Result<i32> {
@@ -125,7 +194,7 @@ impl Service {
         ensure!(!stop.cancelled(), "The build was cancelled.");
         record.stage("Receiving source files")?;
         let start = Instant::now();
-        let names = request.changes.apply(store.previous(), || {
+        let names = std::mem::take(&mut request.changes).apply(store.previous(), || {
             wire.send(&Message::Full)?;
             wire.receive()
         })?;
@@ -148,15 +217,13 @@ impl Service {
         store.prepare(&names)?;
         record.record.transfer.prepare_ms = start.elapsed().as_millis() as u64;
         wire.send(&Message::Ready(record.record.transfer.clone()))?;
-        let job = Job {
-            workspace: store.source.clone(),
-            target: store.target.clone(),
-            cwd: request.cwd,
-            args: request.args,
-            env: request.env,
-            toolchain: request.toolchain,
-            interactive: request.interactive,
-        };
+        let job = self.job(
+            peer,
+            request,
+            store.source.clone(),
+            store.target.clone(),
+            None,
+        )?;
         let mut outcome = self.engine.run(&job, stop, |event| {
             let message = match event {
                 Event::Stage(name) => {
@@ -200,6 +267,9 @@ impl Service {
         let mut bins = Vec::new();
         for artifact in outcome.artifacts {
             let path = artifact.relative;
+            if let Some(source) = artifact.source {
+                files::install_local(&root, &path, files::open(&root, &source)?)?;
+            }
             let item = index.file(&root, &path)?;
             if artifact.executable {
                 bins.push(path.clone());

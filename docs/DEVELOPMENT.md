@@ -24,15 +24,17 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 ## Building Rust on another computer
 
-With Doma on both computers, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects. You can keep using your terminal, editor or coding agent.
+**On one computer**, open **Control Panel > System and maintenance > Build server**. Turn on **Enable build server**. The first time, **Use the local build server on this computer** is selected. This gives Cargo commands from your terminal, editor or coding agent the same queue, cache and Build Monitor reports as remote jobs. It opens no network port. Choose **Run Cargo normally on this computer** to bypass the server for your own builds.
 
-1. On the PC, open **Control Panel > System and maintenance > Build server**. Tick **Build server**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
+**With Doma on two computers**, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects.
+
+1. On the PC enable **Build server** and **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the laptop open **Build server** in Control Panel and choose **Add remote build server…**. Type the PC's Tailscale address, leave **One-time code** empty and choose **Connect**. Use your own PC's address in place of the example.
+3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
 
 ![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
 
-On a local network without Tailscale, let the laptop reach TCP port 42173 on the PC. Choose **Get a code** on the PC. Enter the PC's local IP address and that code together on the laptop. The code works once, for ten minutes. [What each computer can see](SECURITY.md#the-build-server).
+On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. Use the PC's local IP address and the code. On every network the code works once, for ten minutes. [What each computer can see](SECURITY.md#the-build-server).
 
 **Try it.** In a Rust project on the laptop, run `cargo build`. Open [Build Monitor](DESIGN.md#build-monitor) on either computer and select the run. Change one source file and build again. Look under **Transfers** to see what the PC already had.
 
@@ -40,21 +42,46 @@ On a local network without Tailscale, let the laptop reach TCP port 42173 on the
 | --- | --- |
 | `cargo build`, also with `--release` | The PC builds. The requested outputs come back to the usual target folder, including one you name with `--target-dir` |
 | `cargo check`, `cargo clippy` | The PC checks the project. The messages point to files on the laptop |
-| `cargo test` | The PC builds and runs the tests. Ordinary parallel runs on stable Rust give the times of whole suites. With `--no-run` the test programs come back instead |
+| `cargo test` | The server uses nextest for individual timings, including parallel tests, and Cargo for enabled documentation tests. Both appear in one report. With `--no-run` the test programs come back instead |
 | `cargo nextest run` | The PC runs the tests and reports individual times, also for tests that run together |
 | `cargo run` | The PC builds the program. It runs on the laptop with the arguments you gave it |
+
+**Test compatibility.** The build log identifies nextest when used automatically. Each case runs in its own process. Doma preserves package, feature, target and name selection and never retries a failed case. Explicit `cargo nextest run` keeps your nextest configuration. Ordinary `cargo test` uses Cargo directly for custom harnesses, explicit target triples, JSON diagnostics, `--doc`, `--nocapture`, `--test-threads` and other options the adapter cannot translate. If nextest is missing, the server tells you and uses Cargo. Stable Cargo may give a time for the suite only.
 
 **Worktrees and agents.** There is no need to commit or push. Each worktree sends its current files, including staged and unstaged edits and new files that Git doesn't ignore. For example, give Codex and Claude separate worktrees. The PC builds [several worktrees at once](ARCHITECTURE.md#rust-builds). For `doma dev check`, the [selected tree](#commit-what-was-tested) still decides which edits count. Keep a working development environment on the laptop for `cargo metadata`, `cargo fmt` and the dependencies that `doma dev` fetches locally. Nix builds of the system stay separate.
 
 **If it doesn't work**
 
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
-- To use the laptop once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To return to local builds, choose **Remove** under **Remote build server**. To stop accepting jobs, clear **Build server** on the PC.
+- To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose a local mode. **Remove** forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
 - If an agent builds locally, check `command -v cargo` in its shell. Doma puts its launcher first in the session and its own `nix develop` shell. Calling another Cargo by absolute path or replacing `PATH` can bypass it. `doma-build-server status` shows the chosen computer.
 - Use matching Linux targets. The PC needs a compatible Rust toolchain and the project's native libraries. The laptop needs the libraries the returned program uses. The server rejects `target-cpu=native` in compiler flags because the laptop may lack the PC's instructions.
 - Builds that read Git history, ignored files or private dependencies may need local mode. The same goes for tests that need the network or the laptop's devices. See [what the build can reach](SECURITY.md#the-build-server).
 
-On the command line use `doma-build-server enable` on the PC and `doma-build-server connect 100.101.102.103` on the laptop, substituting the PC's Tailscale address. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
+On the command line, run `doma-build-server enable --incoming` and `doma-build-server code` on the PC and `doma-build-server connect 100.101.102.103 --code CODE` on the laptop, substituting the address and code. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
+
+### Choosing build tools
+
+On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Linked worktrees share the project settings. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
+
+Open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
+
+To use a different backend for an external dependency, select the project, choose **Add dependency override…** and search for the dependency. Check its version, source and which packages use it. Choose a backend and select **Add**. Under **Dependency overrides** you can change the backend or choose **Remove override** to restore the inherited choice. These settings leave the project's manifest and lockfile untouched.
+
+![Choosing a dependency and a compiler backend in Build tools](images/builds/dependency.png)
+
+In a project, `cargo --doma-tools --json` asks the build computer which tools it has and which choices apply. For help without a connection, use `cargo --doma-help`. One command can override either tool. Put the flags before the Cargo command and after any `+toolchain`.
+
+```sh
+cargo --doma-backend=llvm --doma-linker=mold run -p my-app
+cargo --doma-backend=cranelift-workspace build
+cargo --doma-package-backend=doma-compositor=llvm build -p doma-compositor
+cargo --doma-linker=wild test
+```
+
+A backend override applies to the whole run, replacing saved exceptions. A package flag is more specific and can be repeated for different packages. Use `--doma-linker=project` for the usual Cargo linker. Each command leaves the saved settings alone. Doma never repeats a command on its own.
+
+The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for two dependencies. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
 
 ## From a failing case to a commit
 

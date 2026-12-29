@@ -97,6 +97,13 @@ impl Peer {
         );
     }
 
+    fn number(&mut self, uid: u32, number: u64) {
+        self.answer(
+            &format!("UID FETCH {uid} (UID X-GM-MSGID)"),
+            &format!("* 3 FETCH (UID {uid} X-GM-MSGID {number})\r\n"),
+        );
+    }
+
     fn folders(&mut self) {
         self.answer(
             "LIST \"\" \"*\"",
@@ -180,6 +187,49 @@ fn local(path: &std::path::Path, key: &oo7::Secret) -> Mail {
     .unwrap()
 }
 
+#[test]
+fn a_profile_uses_its_own_accounts_and_leaves_older_lists_alone() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("mail");
+    let store = Storage(folder.clone());
+    store.save_accounts(&["old@example.com".into()]).unwrap();
+    let open = |accounts| {
+        Mail::with_accounts(
+            Storage(folder.clone()),
+            Passwords {
+                file: Some((temp.path().join("keyring"), oo7::Secret::random().unwrap())),
+            },
+            Some(accounts),
+        )
+    };
+    let mut mail = open(vec![USER.into()]).unwrap();
+    assert_eq!(mail.accounts(), [USER]);
+    assert_eq!(mail.known("old@example.com"), Err(Error::Account));
+    assert!(open(Vec::new()).unwrap().accounts().is_empty());
+    assert!(open(vec!["invalid".into()]).is_err());
+    mail.remove(USER).unwrap();
+    assert_eq!(store.accounts().unwrap(), ["old@example.com"]);
+}
+
+#[test]
+fn only_a_single_from_address_can_qualify_for_rendering() {
+    let sender = |from: &str| {
+        let bytes = format!(
+            "From: {from}\r\nReply-To: other@example.org\r\nContent-Type: text/html\r\n\r\n<b>news</b>"
+        );
+        crate::message::parse(bytes.as_bytes(), Id::default(), true, 0)
+            .unwrap()
+            .render_sender()
+    };
+    assert_eq!(
+        sender("\"Boss@example.org\" <News+today@Example.org>").as_deref(),
+        Some("news+today@example.org")
+    );
+    assert_eq!(sender("news@example.org, other@example.org"), None);
+    assert_eq!(sender("news@example.org\r\nFrom: other@example.org"), None);
+    assert_eq!(sender("Unspecified"), None);
+}
+
 fn with_mail(
     server: impl FnOnce(&mut Peer) + Send,
     client: impl FnOnce(&mut Mail),
@@ -234,7 +284,9 @@ fn peek_leaves_flags_alone_and_both_special_folders_follow_the_accounts_language
                 "* 3 FETCH (UID 103 FLAGS (\\Seen))\r\n",
             );
             peer.folders();
+            peer.number(103, 1742);
             peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 3 EXPUNGE\r\n");
+            peer.number(101, 1530);
             peer.answer("UID MOVE 101 \"[Gmail]/Corbeille\"", "* 2 EXPUNGE\r\n");
         },
         |mail| {
@@ -446,6 +498,7 @@ fn moving_the_original_waits_until_an_offline_reply_is_safe_in_gmail() {
             );
             peer.delete_draft(10);
             peer.inbox(1);
+            peer.number(103, 1742);
             peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 1 EXPUNGE\r\n");
         },
         |mail| {
@@ -630,13 +683,16 @@ fn sending_an_unchanged_draft_cannot_discard_a_newer_edit_on_the_other_computer(
 }
 
 #[test]
-fn a_reply_sent_to_a_group_uses_the_list_address_and_never_touches_a_multi_recipient_draft() {
+fn a_reply_to_a_list_starts_with_one_address_and_preserves_visible_draft_recipients() {
     let msg = message::parse(b"From: Adam <adam@example.com>\r\nTo: me@gmail.com, other@gmail.com\r\nReply-To: List <group@example.com>\r\nMessage-ID: <news@example.com>\r\n\r\nHello", id(), true, 0).unwrap();
     let reply = msg.reply("Agreed", false).unwrap();
     assert_eq!(reply.envelope().to().len(), 1);
     assert_eq!(reply.envelope().to()[0].to_string(), "group@example.com");
     let their_draft = b"In-Reply-To: <news@example.com>\r\nTo: group@example.com\r\nCc: others@example.com\r\n\r\nDifferent reply";
-    assert_eq!(msg.draft_text(their_draft), Err(Error::Complex));
+    let (body, people) = msg.draft_parts(their_draft).unwrap();
+    assert_eq!(body, "Different reply");
+    assert_eq!(people.to, "group@example.com");
+    assert_eq!(people.cc, "others@example.com");
 }
 
 #[test]
@@ -662,4 +718,168 @@ fn gmail_acceptance_is_final_even_if_the_read_flag_could_not_be_saved() {
             Some(host.local_addr().unwrap().port()),
         );
     });
+}
+
+#[test]
+fn idle_listens_for_inbox_changes_and_stops_on_an_account_switch() {
+    let host = listener();
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut peer = Peer::accept(&host);
+            peer.login(USER);
+            peer.inbox(2);
+            peer.command("IDLE");
+            peer.say("+ idling\r\n* OK Still here\r\n* 3 EXISTS\r\n* 1 FETCH (FLAGS (\\Seen))\r\n* 1 EXPUNGE\r\n");
+            let mut line = String::new();
+            assert_eq!(peer.0.read_line(&mut line).unwrap(), 0);
+        });
+        with_mail(
+            |_| {},
+            |mail| {
+                let watch = crate::gmail::Watch::fake(
+                    mail.session(USER).unwrap(),
+                    host.local_addr().unwrap(),
+                    move || send.send(()).unwrap(),
+                )
+                .unwrap();
+                // One delivery raced the initial SELECT, then three IDLE notifications.
+                for _ in 0..4 {
+                    receive.recv_timeout(WAIT).unwrap();
+                }
+                drop(watch);
+                assert!(receive.recv_timeout(WAIT).is_err());
+            },
+            None,
+        );
+    });
+}
+
+#[test]
+fn undo_finds_the_exact_message_in_the_localized_folder_even_when_its_uid_changed() {
+    for (spam, folder) in [(true, "Indesirables"), (false, "Corbeille")] {
+        with_mail(
+            |peer| {
+                peer.inbox(2);
+                peer.folders();
+                peer.number(103, 1602833493345026291);
+                let name = format!("\"[Gmail]/{folder}\"");
+                peer.answer(&format!("UID MOVE 103 {name}"), "* 1 EXPUNGE\r\n");
+                peer.answer(
+                    &format!("SELECT {name}"),
+                    "* 12 EXISTS\r\n* OK [UIDVALIDITY 21] current\r\n",
+                );
+                peer.answer(
+                    "UID SEARCH X-GM-MSGID 1602833493345026291",
+                    "* SEARCH 800\r\n",
+                );
+                peer.answer("UID MOVE 800 \"INBOX\"", "* 12 EXPUNGE\r\n");
+                peer.inbox(0);
+            },
+            |mail| {
+                if spam {
+                    mail.spam(&id()).unwrap();
+                } else {
+                    mail.trash(&id()).unwrap();
+                }
+                assert_eq!(mail.undo(&Id { uid: 101, ..id() }), Err(Error::Changed));
+                mail.undo(&id()).unwrap();
+                assert_eq!(mail.undo(&id()), Err(Error::Changed));
+                mail.inbox(USER, 50).unwrap();
+            },
+            None,
+        );
+    }
+}
+
+#[test]
+fn undo_refuses_to_guess_if_the_message_is_no_longer_there() {
+    with_mail(
+        |peer| {
+            peer.inbox(2);
+            peer.folders();
+            peer.number(103, 9711);
+            peer.answer("UID MOVE 103 \"[Gmail]/Corbeille\"", "* 1 EXPUNGE\r\n");
+            peer.answer(
+                "SELECT \"[Gmail]/Corbeille\"",
+                "* 10 EXISTS\r\n* OK [UIDVALIDITY 42] current\r\n",
+            );
+            peer.answer("UID SEARCH X-GM-MSGID 9711", "* SEARCH\r\n");
+        },
+        |mail| {
+            mail.trash(&id()).unwrap();
+            assert_eq!(mail.undo(&id()), Err(Error::Changed));
+        },
+        None,
+    );
+}
+
+#[test]
+fn reply_all_only_uses_visible_people_and_edits_survive_the_round_trip() {
+    let text = b"From: Adam <adam@example.com>\r\nTo: Me <me@gmail.com>, Anne <anne@example.com>\r\nCc: anne@example.com, me@gmail.com, Copy <copy@example.com>\r\nBcc: hidden@example.com\r\nReply-To: List <group@example.com>\r\nMessage-ID: <news@example.com>\r\n\r\nHello";
+    let msg = message::parse(text, id(), true, 0).unwrap();
+    let mut people = msg.recipients(true);
+    assert_eq!(people.to, "group@example.com, anne@example.com");
+    assert_eq!(people.cc, "copy@example.com");
+    people.to.push_str("; new@example.com");
+    let draft = msg.reply_to_people("Agreed", true, &people).unwrap();
+    assert_eq!(draft.envelope().to().len(), 4);
+    let (body, back) = msg.draft_parts(&draft.formatted()).unwrap();
+    assert_eq!(body, "Agreed");
+    assert_eq!(back, people.checked().unwrap());
+    for bad in [
+        "a@b.org\r\nBcc: injected@b.org",
+        "bad",
+        "Anne@example.com",
+        ", ",
+    ] {
+        people.cc = bad.into();
+        assert_eq!(
+            msg.reply_to_people("Hi", false, &people).unwrap_err(),
+            Error::Recipient
+        );
+    }
+}
+
+#[test]
+fn an_address_only_change_survives_a_restart_and_conflicts_with_another_change() {
+    let root = tempfile::tempdir().unwrap();
+    let key = oo7::Secret::random().unwrap();
+    let mut mail = local(root.path(), &key);
+    let msg = original();
+    let mut local_people = msg.recipients(false);
+    local_people.cc = "colleague@example.com".into();
+    connected(
+        &mut mail,
+        |_| {},
+        |mail| {
+            mail.remember_reply(&msg, "Yes", &local_people).unwrap();
+        },
+        None,
+    );
+    let mut reopened = local(root.path(), &key);
+    assert_eq!(
+        reopened.local_reply(&msg).unwrap().recipients,
+        Some(local_people.clone())
+    );
+    connected(
+        &mut reopened,
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(1, &msg.reply("Yes", true).unwrap().formatted());
+        },
+        |mail| {
+            let draft = mail.draft(&msg).unwrap();
+            assert_eq!(draft.conflict.as_deref(), Some("Yes"));
+            assert_eq!(draft.recipients, Some(local_people.clone()));
+            assert_eq!(draft.other_recipients, Some(msg.recipients(false)));
+            mail.choose_draft(&msg, false).unwrap();
+            assert_eq!(
+                mail.local_reply(&msg).unwrap().recipients,
+                Some(local_people.clone())
+            );
+        },
+        None,
+    );
 }

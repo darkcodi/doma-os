@@ -1066,16 +1066,18 @@ let
           unit.partOf
           unit.environment.DOMA_BUILD_CACHE
           (unit.environment.DOMA_BUILD_WORKER == "${plain.doma.package}/bin/doma-build-worker")
+          (lib.hasSuffix "/bin/systemctl" unit.environment.DOMA_BUILD_SYSTEMCTL)
           (lib.hasSuffix "--out-link %S/doma/builds/tools" unit.serviceConfig.ExecStartPre)
           (lib.hasSuffix "/bin/doma-build-server serve" unit.serviceConfig.ExecStart)
           (lib.elem 42173 plain.networking.firewall.allowedTCPPorts)
         ];
       expected = [
         "amber"
-        "%S/doma/builds/enabled"
+        "%S/doma/builds/serving"
         [ "doma-session.target" ]
         [ "doma-session.target" ]
         "%S/doma/builds/cache"
+        true
         true
         true
         true

@@ -52,6 +52,8 @@ pub(crate) struct Tools {
     pub cc: PathBuf,
     pub cache: Option<PathBuf>,
     pub mold: Option<PathBuf>,
+    pub wild: Option<PathBuf>,
+    pub llvm: String,
 }
 
 fn installed(name: &str, override_name: &str) -> Result<PathBuf> {
@@ -64,7 +66,8 @@ fn installed(name: &str, override_name: &str) -> Result<PathBuf> {
 }
 
 fn rustup(channel: Option<&str>) -> Result<PathBuf> {
-    let mut command = Command::new("rustup");
+    let rustup_program = env::var_os("DOMA_BUILD_RUSTUP").unwrap_or_else(|| "rustup".into());
+    let mut command = Command::new(&rustup_program);
     command
         .current_dir("/")
         .env("RUSTUP_AUTO_INSTALL", "0")
@@ -78,7 +81,7 @@ fn rustup(channel: Option<&str>) -> Result<PathBuf> {
     }
     // A machine used for just one project can have no default at all.
     if channel.is_none() {
-        let output = Command::new("rustup")
+        let output = Command::new(&rustup_program)
             .current_dir("/")
             .args(["toolchain", "list"])
             .output()?;
@@ -102,7 +105,10 @@ impl Tools {
         let mut rustc = installed("rustc", "DOMA_BUILD_RUSTC")?;
         let mut cargo = installed("cargo", "DOMA_BUILD_REAL_CARGO")?;
         // Prefer an explicit server toolchain, or use rustup when either command is a proxy.
-        let proxy = rustc.ends_with("rustup") || cargo.ends_with("rustup");
+        let proxy = rustc.ends_with("rustup")
+            || cargo.ends_with("rustup")
+            || channel.is_some_and(|c| c.starts_with("nightly"))
+                && env::var_os("DOMA_BUILD_RUSTUP").is_some();
         let (root, rustdoc) = if proxy {
             rustc = rustup(channel)?;
             let bin = rustc.parent().context("No toolchain folder")?;
@@ -195,6 +201,65 @@ impl Tools {
             cc,
             cache: usable("sccache"),
             mold: usable("ld.mold"),
+            wild: env::var_os("DOMA_BUILD_WILD")
+                .map(PathBuf::from)
+                .and_then(|p| p.canonicalize().ok())
+                .filter(|p| system(p))
+                .or_else(|| usable("ld.wild"))
+                .or_else(|| usable("wild")),
+            llvm: field("LLVM version: ").to_owned(),
         })
+    }
+}
+
+impl Tools {
+    pub(crate) fn cranelift(channel: Option<&str>) -> Result<Self> {
+        let nightly = channel
+            .filter(|c| c.starts_with("nightly"))
+            .unwrap_or("nightly");
+        let compiler = Self::resolve(Some(nightly)).context("Install the matching nightly toolchain and rustc-codegen-cranelift-preview on the build computer, or retry with --doma-backend=llvm.")?;
+        let root = compiler.root.clone().unwrap_or_else(|| {
+            compiler
+                .rustc
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .to_owned()
+        });
+        let folder = root
+            .join("lib/rustlib")
+            .join(&compiler.host)
+            .join("codegen-backends");
+        ensure!(
+            compiler.version.contains("nightly")
+                && fs::read_dir(folder).is_ok_and(|mut files| files.any(|entry| entry.is_ok_and(
+                    |e| e
+                        .file_name()
+                        .as_encoded_bytes()
+                        .starts_with(b"librustc_codegen_cranelift-")
+                ))),
+            "The server needs rustc-codegen-cranelift-preview for {nightly}. Retry with --doma-backend=llvm."
+        );
+        Ok(compiler)
+    }
+
+    pub(crate) fn version_of(program: &Option<PathBuf>) -> Option<String> {
+        let output = Command::new(program.as_ref()?)
+            .current_dir("/")
+            .arg("--version")
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .next()?
+                .chars()
+                .take(200)
+                .collect(),
+        )
     }
 }

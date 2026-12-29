@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::Shutdown;
+use std::os::fd::AsFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -38,6 +39,8 @@ pub struct Transfer {
 pub struct Record {
     pub id: String,
     pub project: String,
+    /// Workspace identity on the computer that owns this report.
+    pub project_key: String,
     pub branch: String,
     pub commit: String,
     pub client: String,
@@ -55,7 +58,6 @@ pub struct Record {
     pub owner_start: Option<u64>,
 }
 
-const KEEP: usize = 300;
 const MAX_LOG: u64 = 16 * 1024 * 1024;
 const LOG_END: &[u8] = b"\nThis log reached 16 MB.\n";
 
@@ -101,6 +103,27 @@ fn channel(folder: &Path, id: &str) -> Result<SocketAddr> {
 impl State {
     pub fn history_dir(&self) -> PathBuf {
         self.root.join("history")
+    }
+
+    /// Only look at live jobs. The tray needn't load hundreds of old reports
+    /// (or any compiler logs) just to find out whether somebody is building.
+    pub fn running(&self) -> Result<Vec<Record>> {
+        let jobs = match fs::read_dir(self.history_dir().join("running")) {
+            Ok(jobs) => jobs,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut records = Vec::new();
+        for job in jobs {
+            if let Some(id) = job?.file_name().to_str()
+                && let Ok(Some(record)) = self.record(id)
+                && record.status.is_none()
+            {
+                records.push(record);
+            }
+        }
+        records.sort_by_key(|r| (r.started_ms, r.id.clone()));
+        Ok(records)
     }
 
     pub fn history(&self) -> Result<Vec<Record>> {
@@ -163,8 +186,12 @@ impl State {
         Ok(())
     }
 
-    fn trim_history(&self) -> Result<()> {
+    pub(crate) fn trim_history(&self) -> Result<()> {
+        let keep = self.settings()?.limits.history;
         let history = self.history_dir();
+        if !history.try_exists()? {
+            return Ok(());
+        }
         // Most runs don't reach the limit. Avoid opening every report on the
         // build path, even when each one describes thousands of tests.
         let mut entries = Vec::new();
@@ -175,11 +202,14 @@ impl State {
                 entries.push((item.metadata()?.modified()?, path));
             }
         }
-        if entries.len() > KEEP {
+        if entries.len() > keep {
             entries.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
-            for (_, path) in entries.into_iter().skip(KEEP) {
+            for (_, path) in entries.into_iter().skip(keep) {
                 let record: Record = serde_json::from_reader(File::open(&path)?)?;
                 if record.status.is_some() || record.owner_start != start_time(record.owner_pid) {
+                    if let Some(id) = path.file_stem() {
+                        remove(&history.join("running").join(id))?;
+                    }
                     remove(&path.with_extension("log"))?;
                     remove(&path)?;
                 }
@@ -206,13 +236,13 @@ impl Watch {
     pub(crate) fn start(
         state: &State,
         id: &str,
-        socket: &TcpStream,
+        socket: &impl AsFd,
         stop: Cancellation,
         side: Side,
     ) -> Result<Self> {
         let listener = UnixListener::bind_addr(&channel(&state.history_dir(), id)?)?;
         let (finish, done) = UnixStream::pair()?;
-        let peer = socket.try_clone()?;
+        let peer = socket.as_fd().try_clone_to_owned()?;
         let thread = thread::Builder::new()
             .name("cancel-build".into())
             .spawn(move || {
@@ -247,10 +277,13 @@ impl Watch {
                 stop.cancel();
                 // A monitor on the PC can still tell the laptop that the
                 // operation was cancelled. A laptop only needs to hang up.
-                let _ = peer.shutdown(match side {
-                    Side::Laptop => Shutdown::Both,
-                    Side::Server => Shutdown::Read,
-                });
+                let _ = rustix::net::shutdown(
+                    &peer,
+                    match side {
+                        Side::Laptop => rustix::net::Shutdown::Both,
+                        Side::Server => rustix::net::Shutdown::Read,
+                    },
+                );
             })?;
         Ok(Self {
             finish,
@@ -271,6 +304,9 @@ impl Drop for Watch {
 pub(crate) struct Recorder {
     pub(crate) record: Record,
     file: PathBuf,
+    running: PathBuf,
+    // A close event lets the tray recheck the owner even on an abrupt exit.
+    _marker: File,
     log: File,
     written: u64,
     start: Instant,
@@ -321,10 +357,15 @@ impl Recorder {
         record.owner_start = start_time(record.owner_pid);
         safe_args(&mut record.args);
         let file = history.join(format!("{}.json", record.id));
+        let directory = history.join("running");
+        private(&directory)?;
+        let running = directory.join(&record.id);
         let log = File::create_new(file.with_extension("log"))?;
         let mut running = Self {
             record,
             file,
+            _marker: File::create_new(&running)?,
+            running,
             log,
             written: 0,
             start: Instant::now(),
@@ -358,6 +399,7 @@ impl Recorder {
 
     pub(crate) fn finish(&mut self, status: i32) -> Result<()> {
         self.record.status = Some(status);
+        let _ = remove(&self.running);
         self.stage(match status {
             0 => "Finished",
             130 => "Cancelled",
@@ -377,7 +419,7 @@ impl Drop for Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
 
     #[test]
     fn the_monitor_only_opens_bounded_regular_log_files() -> Result<()> {
@@ -409,11 +451,15 @@ mod tests {
         let id = first.record.id.clone();
         second.stage("Checking")?;
         first.stage("Building")?;
+        assert_eq!(state.running()?.len(), 2);
         thread::scope(|scope| -> Result<()> {
             let writer = scope.spawn(|| second.finish(0));
             assert_eq!(state.record(&id)?.unwrap().stage, "Building");
             writer.join().unwrap()
         })?;
+        let active = state.running()?;
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].stage, "Building");
         assert!(state.record("../job").is_err());
         let other = "a".repeat(32);
         let path = state.history_dir().join(format!("{other}.json"));
@@ -424,6 +470,7 @@ mod tests {
         assert!(state.record(&other).is_err());
         assert_eq!(state.history()?.len(), 2);
         first.finish(0)?;
+        assert!(state.running()?.is_empty());
         assert_eq!(state.record(&id)?.unwrap().status, Some(0));
         fs::remove_file(&first.file)?;
         assert!(state.record(&id)?.is_none());

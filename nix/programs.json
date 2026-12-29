@@ -1,304 +1,304 @@
 {
   "x86_64-linux": {
-    "/nix/store/0dgrqv46c6mkymh1yvk5iccxlsmhfgnq-doma-welcome-0.2.5": {
-      "fileSize": 5784028,
-      "narHash": "sha256-9OGckPs7dINCHD3MukvamQUGDi2SZKfPjavPusudnSM=",
-      "narSize": 21528336
-    },
-    "/nix/store/1kfhf688di30fcpfypbhz9q3q59s0fwp-doma-compositor-0.2.5": {
-      "fileSize": 7188984,
-      "narHash": "sha256-MUJHdgr70/wxNxib4Cka7r99UzoUUDlEWa1sX6dAAYg=",
-      "narSize": 28205128
-    },
-    "/nix/store/2qvxjaf5gsjp9mnxl7i3zgs4jx49rjqf-doma-minesweeper-0.2.5": {
-      "fileSize": 5764013,
-      "narHash": "sha256-ywvGNj7t8RC4lCh8LDzFg1i5isTqCBPkkfx5YhdKIgE=",
-      "narSize": 21413312
-    },
-    "/nix/store/4xyr2x9rajpzjhhxrkbihcm2qwad8pr3-doma-settings-0.2.5": {
-      "fileSize": 9329793,
-      "narHash": "sha256-pt2c6Xeqe8iI15ppgMpoXPmZYoDzuYBFNi/UFsCrAKY=",
-      "narSize": 35848176
-    },
-    "/nix/store/54flhhw7pc7yqsml52bvdlxgmrm1zvxd-doma-room-0.2.5": {
-      "fileSize": 2187054,
-      "narHash": "sha256-hRXpuGBPsrPCwBeLkeZmE68hr7l3wWbjEcwrlaXfmVo=",
-      "narSize": 9147128
-    },
-    "/nix/store/6m03y8smlb17vz4fvvv43x14pxm9rz50-doma-services-0.2.5": {
-      "fileSize": 6268939,
-      "narHash": "sha256-1D/489akQg2asw0x4GAG7AtCAn1oHZjpmTvMxsePkTI=",
-      "narSize": 23321728
-    },
-    "/nix/store/7zi9s56qlc7xacfrdlxk86cw7xz85gyn-doma-terminal-0.2.5": {
-      "fileSize": 6213315,
-      "narHash": "sha256-nT/eq4cHC/OAJ8CiaFisMD5cxRWcwuJ2AWAALD2ZoNg=",
-      "narSize": 23221456
-    },
-    "/nix/store/85vm4daxjg39mhhmx524qklsqx5hf6xh-doma-0.2.5": {
-      "fileSize": 8271,
-      "narHash": "sha256-TcWJUHhWD8/z6vJXBvzyXrPrLQXk+g7sgY5H4Q2vSd8=",
-      "narSize": 75488
-    },
-    "/nix/store/8ynrljnmj2585ymfczjqsys1f980fi16-doma-viewer-0.2.5": {
-      "fileSize": 5963273,
-      "narHash": "sha256-mdhTSqRGeEzCZ8cP+m36Sp9L74+ff/CR172ASCXQP0Y=",
-      "narSize": 22038168
-    },
-    "/nix/store/9qkxclac04g2fi2lpb7pai22ph36ijwg-doma-permission-service-0.2.5": {
-      "fileSize": 2110052,
-      "narHash": "sha256-j7ebQX1tcVmyuUJ6N2XpAVK2e/K1f8px5ZvICYmGGaU=",
-      "narSize": 7896352
-    },
-    "/nix/store/al3cm3z74a9hkb4d1j3j558n9sydgdr7-doma-search-0.2.5": {
-      "fileSize": 6409837,
-      "narHash": "sha256-6s1xAVOb4T0ynFC9HUt7oGflsB0hpkq4IJM2pY3sCo0=",
-      "narSize": 23909536
-    },
-    "/nix/store/b31s2s564k50155j4b0rc9r55i8b65qv-doma-installer-app-0.2.5": {
-      "fileSize": 10077744,
-      "narHash": "sha256-GyHDvSLNixGSGColWlUzF9t0QopJEBzFcr8CsBk0P44=",
-      "narSize": 37486488
-    },
-    "/nix/store/bp93n7s7wwk8gx3y1wdbjcgvrpn6q3pp-doma-downloads-app-0.2.5": {
+    "/nix/store/0pk10w3gm44m8970i04p4r7kghrdj1zv-doma-downloads-app-0.2.5": {
       "fileSize": 1429834,
       "narHash": "sha256-UwbmXvuOrEU+bj8YJxupXOMwCIcUP7Do9oa9tpkP/n4=",
       "narSize": 5134032
     },
-    "/nix/store/cgzdaykm88l10cjl0swq3kff2xi16p2w-doma-radio-keeper-0.2.5": {
-      "fileSize": 1079503,
-      "narHash": "sha256-iICTNLX+jZczUfFef9U2mKoReUOG/oRDxmdlidcjYUA=",
-      "narSize": 3909544
+    "/nix/store/18zh7hz8r7a8jf4ng95mk75j4w1ds49y-doma-printers-0.2.5": {
+      "fileSize": 6258522,
+      "narHash": "sha256-/sQOEMVRt495kU0h2SOrkRN/Nh4HdUdKBYGHahAHykc=",
+      "narSize": 23341240
     },
-    "/nix/store/cm786aw3ra33cygfpm8a28v3akay76f8-doma-snipping-0.2.5": {
-      "fileSize": 6418581,
-      "narHash": "sha256-jv5qngoxZTaGRaHnA6CesCP3Ha2BX/0N0OrCjNFpGKA=",
-      "narSize": 23805648
-    },
-    "/nix/store/d0mn5hfda31mcpyam7qwr6dmanv3g1pn-doma-build-worker-0.2.5": {
-      "fileSize": 242624,
-      "narHash": "sha256-jo+h7lwk3t5tJT5HUhYccFs+cmCGloPvSi+D8FLTp5A=",
-      "narSize": 734192
-    },
-    "/nix/store/d5s1vv22b4yyw1vv4xsj0csyxlvhl6ic-doma-start-words-0.2.5": {
+    "/nix/store/1l3iwjjq844a4fq87a5xqinsj8sqcy3v-doma-start-words-0.2.5": {
       "fileSize": 373583,
       "narHash": "sha256-8+ajyIGWcgEWFFdNO+FIP5S1k0iB9eQMUiFuojo99Qg=",
       "narSize": 1111056
     },
-    "/nix/store/dqy5ipffd3jzg35s3srpa0mpy6blqgrc-doma-portal-0.2.5": {
-      "fileSize": 6768707,
-      "narHash": "sha256-80wbxX0EgCG36PgHyIJQO+bwNQcs0mrHI+4b+EIZsyo=",
-      "narSize": 25423000
+    "/nix/store/1ydyi8qfa417vzb7zink4xgxf3ppim8z-doma-lock-0.2.5": {
+      "fileSize": 6313026,
+      "narHash": "sha256-2FIym0Z9KqA/d+s1zgIkcoAIB20PUbwqX562uhWCv44=",
+      "narSize": 23313232
     },
-    "/nix/store/fpiz2ni9v0chpcpgk46yzvqy3w4hic4y-doma-tasks-0.2.5": {
-      "fileSize": 6514488,
-      "narHash": "sha256-hMFQjC3zVovG0xx9RKIq1pMlt6Kr+ZScp1Y+wu4+y60=",
-      "narSize": 24459736
+    "/nix/store/29rzkg6fiv72wfbs513msd1lii6z48fk-doma-portal-0.2.5": {
+      "fileSize": 6767416,
+      "narHash": "sha256-Tal4sQPWRls6BUfwZWBBY5yHkwYWZWhct1cLsJfFYfI=",
+      "narSize": 25416648
     },
-    "/nix/store/ghy6zqf6qq7qm5czs9ss5cyc1znni84a-doma-picture-reader-0.2.5": {
-      "fileSize": 3590503,
-      "narHash": "sha256-InIuDMLbVrkJenXC6LA4VGJ/W+htDm91lSvjihCLFQo=",
-      "narSize": 11658576
+    "/nix/store/346zldg9fpi12wa6kvzk4if5887ac1iz-doma-history-app-0.2.5": {
+      "fileSize": 6056686,
+      "narHash": "sha256-FtIw6DkSVFCojUwlSGM4WqjLszZTEYut2cp1/COey/8=",
+      "narSize": 22483304
+    },
+    "/nix/store/458i5nndrizas7b09yfjjhdhxc6qs04p-doma-viewer-0.2.5": {
+      "fileSize": 5962454,
+      "narHash": "sha256-J9sBDpLvompod3Onb6C6rHWZq04BRO9PktjpfJ9qleU=",
+      "narSize": 22030048
+    },
+    "/nix/store/46ki0y4wh9w0yx3rllsn3kl4zdlkfs36-doma-splash": {
+      "fileSize": 648479,
+      "narHash": "sha256-U34TNpgrK4/n4PLTGy0sFbSpkmQ/ToKft6lzaMS3igU=",
+      "narSize": 836112
+    },
+    "/nix/store/4qg8mi4r63bblg3x2swmn8n2r9vzqlnz-doma-explorer-0.2.5": {
+      "fileSize": 8554479,
+      "narHash": "sha256-gGeE5DTh5fV11EH0OWk3GYzj7st2lrrHgHkC4E8u4ek=",
+      "narSize": 32095728
+    },
+    "/nix/store/5p8wmirfc0zdc0yi4y37ji49wzgla8ds-doma-builds-0.2.5": {
+      "fileSize": 6195510,
+      "narHash": "sha256-+LFEBtRSQgy9qhmqPtoMGmiBQSP/JF7x0YQ/dA5KpzE=",
+      "narSize": 22697400
+    },
+    "/nix/store/687kf77bny2jh94jw8aq6bgjkqc30dh3-doma-search-0.2.5": {
+      "fileSize": 6405066,
+      "narHash": "sha256-7CsrGcgjWxypgucC6dv/D+KE+sBIBa8NntuV4fVfMJQ=",
+      "narSize": 23907360
+    },
+    "/nix/store/6is1ahmq50sws2x0l12l0xk6xvk80zvl-doma-paint-0.2.5": {
+      "fileSize": 6388303,
+      "narHash": "sha256-cM+uBuXDrdNRJF71BwLUfdWgOC5KX7vBzYoSPty3vS0=",
+      "narSize": 23942368
+    },
+    "/nix/store/739y2hva6j9ygy8jaj3vnd65l6s2ivf3-doma-folder-helper-0.2.5": {
+      "fileSize": 1612477,
+      "narHash": "sha256-/kaznF61R3QyaC2toa9iXH3h47hWMYtHNYTgJyES10k=",
+      "narSize": 5835016
+    },
+    "/nix/store/7w5j1h1dvgb1197rm6waqz097xd2n6kr-doma-0.2.5": {
+      "fileSize": 8274,
+      "narHash": "sha256-bb44vBkqWGcrKYLAgSpmUpdEdvYWdOnDO+B74q6yqgQ=",
+      "narSize": 75488
+    },
+    "/nix/store/967mg28pa3qskymyy9jjjixy6s1mkqbc-doma-ask-0.2.5": {
+      "fileSize": 6371125,
+      "narHash": "sha256-dWeut7zfuZwOQJCI/9Csglh3G1gnz00RX4H4nVRZr30=",
+      "narSize": 23809200
+    },
+    "/nix/store/9jv9x7qhcgfac4rr0qmna43y0pw3f7j6-doma-settings-0.2.5": {
+      "fileSize": 9311258,
+      "narHash": "sha256-o4ZiKLvtUyJIc1okSdOh9hEGjJBaJEvCpXs04GoI2Vg=",
+      "narSize": 35848352
+    },
+    "/nix/store/9kmhqah04v4aq629rqhz70lb5vn7lazs-doma-activation-helper-0.2.5": {
+      "fileSize": 2127336,
+      "narHash": "sha256-9jvmB0TVgxpzZvN7BFBH35rZwmEamDctKQXS1kdut4I=",
+      "narSize": 7615184
+    },
+    "/nix/store/bk3c17nqx0kwq5hslrgyw5q7x8q5qriq-doma-devices-0.2.5": {
+      "fileSize": 6031921,
+      "narHash": "sha256-lCCjYuuDg2k6YzHBg0rwJZvFAaO1zcq1wVcPtlS1+EY=",
+      "narSize": 22258848
+    },
+    "/nix/store/bl2ax9a7f7wsmag93y3mwarwcq5y9a5m-doma-watcher-0.2.5": {
+      "fileSize": 1298988,
+      "narHash": "sha256-OUJzdA3Bo9Ic53yrPP3t5vME4T+11SplUOm+87hyqbc=",
+      "narSize": 4772496
+    },
+    "/nix/store/by91kax0qx09vn7v5qb3a2iibiggqfd9-doma-firefox-look-0.2.5": {
+      "fileSize": 427900,
+      "narHash": "sha256-AtvnJt8OzyofTAVfU7M/pT0eL3SfyMviAdiG36Ys3zs=",
+      "narSize": 1307200
+    },
+    "/nix/store/canrxm46k1p8dccpn4ilz50ia1pzdd4a-doma-confirm-0.2.5": {
+      "fileSize": 5683580,
+      "narHash": "sha256-DLej58Xfu+kWXUdt+VCQFmPAyES75tzana7+1MFo3v0=",
+      "narSize": 20982952
+    },
+    "/nix/store/cmr5fyl0mdah19mpgqh6s96dl23iv66h-doma-vm-app-0.2.5": {
+      "fileSize": 1786260,
+      "narHash": "sha256-fguNNUCfty9XN3FlzsbqObUSs0hWOa1tPlx/r7rf9Wg=",
+      "narSize": 6848096
+    },
+    "/nix/store/cmvmj3lzl8909kp6x9lcwf85v7ia1bq2-doma-build-server-0.2.5": {
+      "fileSize": 1293879,
+      "narHash": "sha256-CsfH/6gOQqFsvUoV4l/eRJhtvGysvuVRAXVTeG8sXGo=",
+      "narSize": 5635696
+    },
+    "/nix/store/f6ffcm7myv28kfx28bbx9xcvrw7la59y-doma-installer-app-0.2.5": {
+      "fileSize": 10082230,
+      "narHash": "sha256-zo+APnAR1qIPUgcW/Dft1u3d330HIRBlR2RB0oqiAQw=",
+      "narSize": 37484032
+    },
+    "/nix/store/g635c7991zwjqx765zylj509085phgsr-doma-solitaire-0.2.5": {
+      "fileSize": 5812104,
+      "narHash": "sha256-haPFdntTubW5hHBsNZOE36+s13GUaPtho0dXTIy8ptI=",
+      "narSize": 21618280
     },
     "/nix/store/glz3bbmddx67g7m051bq77cc204qqplk-doma-sounds": {
       "fileSize": 1806170,
       "narHash": "sha256-DKv+uJr+tSqLpLKz56Sq9saPpArtZhWSX0Nd7keHxZw=",
       "narSize": 2427936
     },
-    "/nix/store/h6zsxynxf31ln7z9halmbfl713q5ynss-doma-calculator-0.2.5": {
-      "fileSize": 5753613,
-      "narHash": "sha256-WBKyS8ZDKJTjONwZqWwNVq185yOaY4552939njfapY0=",
-      "narSize": 21315688
+    "/nix/store/h3jp22cddva8wxdjbaiqxbxlpjrz81qi-doma-notepad-0.2.5": {
+      "fileSize": 6147330,
+      "narHash": "sha256-ZwTTZU4FB4bIVCB6g9/FmhdsHGuuCWtwnrqIfzVD7VY=",
+      "narSize": 22397320
     },
-    "/nix/store/hmmnvlaf714bcmw9d3jzqb06x0s8v2s5-doma-lock-0.2.5": {
-      "fileSize": 6311629,
-      "narHash": "sha256-N7lFWuX68xovB10fyCdY/oS0TKQFD3sUx70LunMOCQQ=",
-      "narSize": 23315632
+    "/nix/store/h66z21s7mb668y1kb8b7ydcnp89p0dh5-doma-room-0.2.5": {
+      "fileSize": 2187054,
+      "narHash": "sha256-hRXpuGBPsrPCwBeLkeZmE68hr7l3wWbjEcwrlaXfmVo=",
+      "narSize": 9147128
     },
-    "/nix/store/ivri2fb8xmljn40cmmfyx2ca7br8cxx0-doma-paint-0.2.5": {
-      "fileSize": 6389027,
-      "narHash": "sha256-DtHy5nh6lp51nY3Ifz9M12Uum2zRlGgO11S7abwWksg=",
-      "narSize": 23942224
+    "/nix/store/h6xp2klczm1jywjjw42gcwjip1l9ghw3-doma-minesweeper-0.2.5": {
+      "fileSize": 5759582,
+      "narHash": "sha256-h7zVYQ3aNIgiF9ReaRGfN2TdxNtv85JQFYB90R4Mq5k=",
+      "narSize": 21409360
     },
-    "/nix/store/ivy9mrzasrw4qqhi1pixj7kfb9amb948-doma-catalog.bin": {
-      "fileSize": 3709272,
-      "narHash": "sha256-WW2NsUgrvomKBW4FWLkxCdVuTDpVGqXu+m6+uzkScTQ=",
-      "narSize": 20319608
-    },
-    "/nix/store/kdalfyy45xjxy21mfni6y5bb1nzn7rq0-doma-software-0.2.5": {
-      "fileSize": 6471261,
-      "narHash": "sha256-GmKwC7ywg39Sm3bMHgGS/VA4GpP9uid2GXyt0aVLUXE=",
-      "narSize": 24171568
-    },
-    "/nix/store/kvry1xdzbwqwrymnn07riswr37r4yqwx-doma-greeter-0.2.5": {
-      "fileSize": 5940313,
-      "narHash": "sha256-p5Wr6Br1SIOiBSQlxaePv6KA2VPyG3+hy+nirL1oLAo=",
-      "narSize": 22065712
-    },
-    "/nix/store/l8006qv22z599if8klssbw3bgqr4zp49-doma-solitaire-0.2.5": {
-      "fileSize": 5815334,
-      "narHash": "sha256-szBv26tsZYlMdtV0luWymjEIfn3R2OagDb/zdqZIg90=",
-      "narSize": 21618144
-    },
-    "/nix/store/ld8f1d0vglvywmqn470wyv1qgbyyfdxb-doma-firefox-look-0.2.5": {
-      "fileSize": 427900,
-      "narHash": "sha256-AtvnJt8OzyofTAVfU7M/pT0eL3SfyMviAdiG36Ys3zs=",
-      "narSize": 1307200
-    },
-    "/nix/store/ldjnns1xbbiachhj8i16zc9n73s0lwl6-doma-cli-0.2.5": {
+    "/nix/store/ifd0vjac556cbrma4k3wqd9pa3n1wlbk-doma-cli-0.2.5": {
       "fileSize": 9678615,
       "narHash": "sha256-WJGXTOynvIpUsasyCAIEh5Q+BYmMKJvJpVMxgaqMaVM=",
       "narSize": 38359928
     },
-    "/nix/store/lsha4qm4d4431j08hr0jny7gcyny02hs-doma-explorer-0.2.5": {
-      "fileSize": 8552889,
-      "narHash": "sha256-houcep4ePm/wERcdO+/iKvdKUClfj2qt5xbjQma+/bA=",
-      "narSize": 32097888
+    "/nix/store/isaarn616rmk1mxp60hbia9203bhka8q-doma-about-0.2.5": {
+      "fileSize": 6240837,
+      "narHash": "sha256-lR9x5E9pQEjjXZP/MhVs0f/3t2RQaA7pIfhsnmlStbU=",
+      "narSize": 22957432
     },
-    "/nix/store/mn83dywv58qr4brh2q79ky6aqph1w1xw-doma-confirm-0.2.5": {
-      "fileSize": 5684609,
-      "narHash": "sha256-t2M588aMHK4aT1Vv3idKyrt05cn/w7EhuNNjbYkyZtg=",
-      "narSize": 20981160
+    "/nix/store/iypjb9spsgyg11176wqll48y2yap6jq4-doma-profile-service-0.2.5": {
+      "fileSize": 7988815,
+      "narHash": "sha256-11D+snwB4bBxXyYpug8ji2mFBQbxsBww6GREdgvhcCk=",
+      "narSize": 31983376
     },
-    "/nix/store/mrr8x11n2gvdk1gkik7fkqbq9a39i3jk-doma-updates-app-0.2.5": {
-      "fileSize": 6089689,
-      "narHash": "sha256-j+HzSi6ECcec9bFXv3lF/dPKzM4dwqE3m3HFbNqvsTY=",
-      "narSize": 22576632
+    "/nix/store/kcv5z24vdg286qkjj61kyx8jw9xlbg2k-doma-notifications-0.2.5": {
+      "fileSize": 6262217,
+      "narHash": "sha256-vxdlCIyDyLo6L9P4+RZ1SqG0X//LmHbj2vrWgfo/3u4=",
+      "narSize": 23531816
     },
-    "/nix/store/n41igkaqp97ymhij39694ydjfs72i8g0-doma-about-0.2.5": {
-      "fileSize": 6237916,
-      "narHash": "sha256-yuXecXRiocX1n1PFP84W7ZC0Q5J0O6WFjDwmiclo24c=",
-      "narSize": 22955704
+    "/nix/store/kg3ayqdibn8n0l9g67db4h67496ih09p-doma-session-manager-0.2.5": {
+      "fileSize": 2756870,
+      "narHash": "sha256-c/PXpW/11QkgYCWTPI4MiNPqqVKRUTKKvU2VWd/ci6g=",
+      "narSize": 11350968
+    },
+    "/nix/store/kwwlly7nc2cpcc6sxgw1rvxd3d6ks5h5-doma-events-0.2.5": {
+      "fileSize": 6087638,
+      "narHash": "sha256-dSJo3sN/t+ZIeRjCyDxebenrNLQoU0aB808qVuGtVxM=",
+      "narSize": 22452160
+    },
+    "/nix/store/m9afky5p3k135rymn2b2cv689a4pjm67-doma-services-0.2.5": {
+      "fileSize": 6267449,
+      "narHash": "sha256-aw+USW2viCbkXI1vMTjMaQfA4xoHxZEUZ+gW1d6VHcA=",
+      "narSize": 23321784
+    },
+    "/nix/store/md7v911phfcrzb4snkilsx0341rz2ng9-doma-boot-menu-0.2.5": {
+      "fileSize": 234739,
+      "narHash": "sha256-8kEh+WkORoPjINgaIiQZNk22zRDK0vZ+6/c150QTR4k=",
+      "narSize": 334120
+    },
+    "/nix/store/mqs85l9nk50nx4008vpx1wbvsd3dbfk0-doma-share": {
+      "fileSize": 918669,
+      "narHash": "sha256-pLK9x070xs26f82IblTT7tw8TPSrF67vIq1gQeIAZ30=",
+      "narSize": 4045136
+    },
+    "/nix/store/n407lb87h0n35x8jiy0f111wzl1v76k3-doma-catalog.bin": {
+      "fileSize": 3709272,
+      "narHash": "sha256-WW2NsUgrvomKBW4FWLkxCdVuTDpVGqXu+m6+uzkScTQ=",
+      "narSize": 20319608
+    },
+    "/nix/store/n5gz7b5a05zy6hk0dxjhw5i3428pfnmf-doma-changes-0.2.5": {
+      "fileSize": 6117048,
+      "narHash": "sha256-rgwS4qT4tGy19ESB5ayvPze9Y7GoVZGi432VARXB8dA=",
+      "narSize": 22669896
     },
     "/nix/store/n6sxrhspj8p2jwc0ra92pbzavicbnyc5-doma-app-pictures": {
       "fileSize": 4388527,
       "narHash": "sha256-Z4PQ1Rx3kTlMPbjpMB5dBq8Kdppv/tvPsznyVUbL+uQ=",
       "narSize": 4897456
     },
-    "/nix/store/nasbqwcdvsz6pr5isxy8wlc53bp8x1kc-doma-changes-0.2.5": {
-      "fileSize": 6118718,
-      "narHash": "sha256-1A72eoC6Ye50wo5Yrks5kdPcuM2y5KuvxC5sHEzLPug=",
-      "narSize": 22673832
+    "/nix/store/nsfzjs1mlg6yzrggi924y2i10x61n7ap-doma-snipping-0.2.5": {
+      "fileSize": 6417706,
+      "narHash": "sha256-tDmmYmFp3+8PaL7fqyg6zL8baWJmdH9dwaCSfJPv9JY=",
+      "narSize": 23801528
     },
-    "/nix/store/nhyy5zhgv1dpw3lg3yi37flmqdxjcrmm-doma-vm-app-0.2.5": {
-      "fileSize": 1786260,
-      "narHash": "sha256-fguNNUCfty9XN3FlzsbqObUSs0hWOa1tPlx/r7rf9Wg=",
-      "narSize": 6848096
+    "/nix/store/nwdbk2k2ripkdv2g090q5lqcg1fgzqmz-doma-greeter-0.2.5": {
+      "fileSize": 5943673,
+      "narHash": "sha256-Aj+no5/Obuw6oGSLyK5zrhcMRdy6IADbrgQsRQmL7Ck=",
+      "narSize": 22067496
     },
-    "/nix/store/p5fvpl2za76pc4jamz16azcfav28prvz-doma-profile-service-0.2.5": {
-      "fileSize": 7988815,
-      "narHash": "sha256-11D+snwB4bBxXyYpug8ji2mFBQbxsBww6GREdgvhcCk=",
-      "narSize": 31983376
+    "/nix/store/p88zqljqvdbjq1yzrl10kd19fc7m9fqf-doma-picture-reader-0.2.5": {
+      "fileSize": 3590503,
+      "narHash": "sha256-InIuDMLbVrkJenXC6LA4VGJ/W+htDm91lSvjihCLFQo=",
+      "narSize": 11658576
     },
-    "/nix/store/p5v38k3w7dcrmg3iya726pmfgvl2mdhc-doma-share": {
-      "fileSize": 918196,
-      "narHash": "sha256-9N5C7YhjRVMS8MltDe8TouEfMUVCqmSO3ccuhf8KtJI=",
-      "narSize": 4043624
+    "/nix/store/q9q144aln3fvrrhyinymjbhvwxfj0pbf-doma-print-0.2.5": {
+      "fileSize": 5953631,
+      "narHash": "sha256-ANLMMu5mg57o2HAjboKqg78r+GdyJDWAGCBF7K9gUjs=",
+      "narSize": 21936608
     },
-    "/nix/store/pa0c3xjd9ivab0slygqkgy7x4cqh0y0m-doma-boot-menu-0.2.5": {
-      "fileSize": 234739,
-      "narHash": "sha256-8kEh+WkORoPjINgaIiQZNk22zRDK0vZ+6/c150QTR4k=",
-      "narSize": 334120
-    },
-    "/nix/store/pgdcz09i5zp08g87cl3ashzi4x3bcjcl-doma-taskbar-0.2.5": {
-      "fileSize": 7551963,
-      "narHash": "sha256-EiCVADnHk4q3Paii4rBFog/0g2YhYMKrJQhD8sIb/zA=",
-      "narSize": 28862112
-    },
-    "/nix/store/pp6c2ywc2pdfyx561ms647rzj5y24rd7-doma-build-server-0.2.5": {
-      "fileSize": 1293879,
-      "narHash": "sha256-CsfH/6gOQqFsvUoV4l/eRJhtvGysvuVRAXVTeG8sXGo=",
-      "narSize": 5635696
-    },
-    "/nix/store/q6j0icljdhwsl97a9ryy7568hcxlrwfi-doma-history-app-0.2.5": {
-      "fileSize": 6060427,
-      "narHash": "sha256-kzDWSfUOZIuqbhbTtcDp/+PyYcvgbBTH8vyG3n3y9yE=",
-      "narSize": 22487240
-    },
-    "/nix/store/q9dg29vy35g2abyab69623cph4gybawy-doma-printers-0.2.5": {
-      "fileSize": 6256876,
-      "narHash": "sha256-/a1fAFMLJYDTlIDBmi5Uz4zB9FYfnplYMc6MxqboTyc=",
-      "narSize": 23345272
-    },
-    "/nix/store/qi6sx9f37yh101ayaka6qc9120nig97p-doma-activation-helper-0.2.5": {
-      "fileSize": 2127336,
-      "narHash": "sha256-9jvmB0TVgxpzZvN7BFBH35rZwmEamDctKQXS1kdut4I=",
-      "narSize": 7615184
-    },
-    "/nix/store/qwvmr1dl9ardb2j7yrvnc843kc60mkm1-doma-app-proxy-0.2.5": {
+    "/nix/store/qi2pwzypffv1q306drzy84d0dngwix2i-doma-app-proxy-0.2.5": {
       "fileSize": 684682,
       "narHash": "sha256-G4UNRp8yWXc/XWiX4A5Q6QQ/rWsYmChRrxX+Czf1pKY=",
       "narSize": 2351008
     },
-    "/nix/store/qz5q3q13nv4jjpzdf6b56i2bml9x5axl-doma-session-manager-0.2.5": {
-      "fileSize": 2756870,
-      "narHash": "sha256-c/PXpW/11QkgYCWTPI4MiNPqqVKRUTKKvU2VWd/ci6g=",
-      "narSize": 11350968
+    "/nix/store/r06q0vks2mb9j8fm9mgz3r64klf6kpk8-doma-taskbar-0.2.5": {
+      "fileSize": 7556893,
+      "narHash": "sha256-y9KTeVw4+0LaBUw4dsb0TNT4nApHWaxSghtBJDs43cg=",
+      "narSize": 28859704
     },
-    "/nix/store/rc8kgdi8vsm1l82yq5l2klcqzy7wi2rd-doma-folder-helper-0.2.5": {
-      "fileSize": 1612477,
-      "narHash": "sha256-/kaznF61R3QyaC2toa9iXH3h47hWMYtHNYTgJyES10k=",
-      "narSize": 5835016
+    "/nix/store/rbv6qi0cl0c8riq73la35rzjd82gdbnz-doma-welcome-0.2.5": {
+      "fileSize": 5782117,
+      "narHash": "sha256-xhaGmpGBdiEi2nUbmI5eyTL7a4vz+GYIXKh1Iqmw+B4=",
+      "narSize": 21532672
     },
-    "/nix/store/rhqd48cs6par82kk5yk0fw99ldar7ab2-doma-mail-0.2.5": {
-      "fileSize": 8767472,
-      "narHash": "sha256-+c+e15XLcwsxa1xOrBEi5VzPl7Pw9073pWB+o6GJZ9k=",
-      "narSize": 32755376
+    "/nix/store/s111rf3s7l6dqbb0xsjk7bnsv626qj5w-doma-permission-service-0.2.5": {
+      "fileSize": 2110052,
+      "narHash": "sha256-j7ebQX1tcVmyuUJ6N2XpAVK2e/K1f8px5ZvICYmGGaU=",
+      "narSize": 7896352
     },
-    "/nix/store/rrnm9qd8xqkjczc1g6gw8hkxq8cb5rhr-doma-ask-0.2.5": {
-      "fileSize": 6369877,
-      "narHash": "sha256-N3UL9NMJn1tSkA5FiL69W08XYxjCHlGCiQTEZt2XklU=",
-      "narSize": 23811592
+    "/nix/store/s552j4rj3y329xcqji0gigjirzc1jm8c-doma-compositor-0.2.5": {
+      "fileSize": 7198166,
+      "narHash": "sha256-GS8HYFnpwskdRCjebs9TtoP5WZfqlTWfZ6v6DEbdCvE=",
+      "narSize": 28205128
     },
-    "/nix/store/ryvl50j1844x9r31wvviy0ia8kzi0iwq-doma-builds-0.2.5": {
-      "fileSize": 6200127,
-      "narHash": "sha256-rjjKpPWX+YA+5nY3Luh4AoesEqQjCN965s7BLl5sDT4=",
-      "narSize": 22702040
+    "/nix/store/s7qcrwrw8baw62y8qqvzcgi4f87i0xd5-doma-dress": {
+      "fileSize": 350433,
+      "narHash": "sha256-isnBQJI2zvKcizMFidLQkY6/YwxmcU/Nbnmvh17tOU4=",
+      "narSize": 2933184
     },
-    "/nix/store/sc096zd7z6irnbrg1ni1mwmrli4pwnkb-doma-dress": {
-      "fileSize": 350502,
-      "narHash": "sha256-aiuwSaGHQBqCtIUUSPpsT3bCmIfR8RgiblJN3bKjNiw=",
-      "narSize": 2933288
+    "/nix/store/slfajbzd2h1r2ns79j3bx2485xqhxy0n-doma-calculator-0.2.5": {
+      "fileSize": 5752167,
+      "narHash": "sha256-FEAg8wqw1qSUDZ8ydakA0SJLHKjeow1TwDnziNisfJU=",
+      "narSize": 21311720
     },
-    "/nix/store/syb310fc3dg4f765hhwr76nwk84kkgda-doma-watcher-0.2.5": {
-      "fileSize": 1298988,
-      "narHash": "sha256-OUJzdA3Bo9Ic53yrPP3t5vME4T+11SplUOm+87hyqbc=",
-      "narSize": 4772496
+    "/nix/store/sp41ndwpnaym9qlly8ah10svpr0rvqqs-doma-mail-0.2.5": {
+      "fileSize": 8764258,
+      "narHash": "sha256-4C6xtWohJ7+aqlOtLdLQT4eYfVlznFgg6CjtMbr8CPE=",
+      "narSize": 32759640
     },
-    "/nix/store/wr9aq8xg8z5lswknmp49xi9cnqb1k0rp-doma-events-0.2.5": {
-      "fileSize": 6090047,
-      "narHash": "sha256-U8q6uForMuPprgUWgXKVdHdVxr+seJB0PuJTNaeCztg=",
-      "narSize": 22456192
+    "/nix/store/vnhbhn73a87rds09q5i4g8mawk8k6zzj-doma-software-0.2.5": {
+      "fileSize": 6471254,
+      "narHash": "sha256-pg7dXH9cHvt9ukW8ezFi+0So/WVVGtQsh/r9OlTgiQ0=",
+      "narSize": 24167408
     },
-    "/nix/store/xykp3kfn4ck0yw7kp34622p7s9q6h8pw-doma-notepad-0.2.5": {
-      "fileSize": 6148555,
-      "narHash": "sha256-BlFXqS7Ulwno9GsPTEOLkBq8HRNFt2iRtbog7EcaOC8=",
-      "narSize": 22401040
+    "/nix/store/w1x8i9dm2bzy4160svhhyprwxv9jyy81-doma-radio-keeper-0.2.5": {
+      "fileSize": 1079503,
+      "narHash": "sha256-iICTNLX+jZczUfFef9U2mKoReUOG/oRDxmdlidcjYUA=",
+      "narSize": 3909544
     },
-    "/nix/store/ysprdbz0fi7zqvs485x6cs0ndhp6p1xj-doma-splash": {
-      "fileSize": 648420,
-      "narHash": "sha256-13fL/DYzfGVIh/dEZV1o3HJtJSj90zEu786qq3/lxgo=",
-      "narSize": 836072
+    "/nix/store/w5dqlx8apwbml3hhgwskcpycfadcyqgf-doma-tasks-0.2.5": {
+      "fileSize": 6511998,
+      "narHash": "sha256-ExmW3RZhwiDcYpFx6lBIDHzd4H3x9jZI+W6loDP8dhk=",
+      "narSize": 24455800
     },
-    "/nix/store/zbjam90cvlyksdsay1pwpxad1djd4vq4-doma-print-0.2.5": {
-      "fileSize": 5952148,
-      "narHash": "sha256-NBADERvWAB5wXDAaLDg1e+OV+QaoHxMYQeh/KUJD/hc=",
-      "narSize": 21938992
+    "/nix/store/wqisds40ganfmxhi4zjhwknlad5gq85z-doma-build-worker-0.2.5": {
+      "fileSize": 242624,
+      "narHash": "sha256-jo+h7lwk3t5tJT5HUhYccFs+cmCGloPvSi+D8FLTp5A=",
+      "narSize": 734192
+    },
+    "/nix/store/x1dan7n4x9ji9b4hhh8q56z8ry4q3rb8-doma-terminal-0.2.5": {
+      "fileSize": 6210519,
+      "narHash": "sha256-Haz+a6q/wPv9HWZSrprIAF6YbRqKD9UjP+SmnKKh1NA=",
+      "narSize": 23218464
+    },
+    "/nix/store/z8f1sh14ykd3z9qxm4avckdpzrvn73hn-doma-updates-app-0.2.5": {
+      "fileSize": 6090421,
+      "narHash": "sha256-q2UBhU7hRP7lpsFfVdjKKY8eenBpwl51cyp5enmkap4=",
+      "narSize": 22572552
     },
     "/nix/store/zdhhw8sx027a6rksy8j3qwr6ri26f5dc-doma-splash-0.2.5": {
       "fileSize": 1388676,
       "narHash": "sha256-yT7wkqvEFWKj2qssdgc9pqA71/NavnBDyXdoehmOZbE=",
       "narSize": 3914096
-    },
-    "/nix/store/zf7nfjp3yxqzlfrpl76bsz73cb53hskd-doma-devices-0.2.5": {
-      "fileSize": 6027585,
-      "narHash": "sha256-X4k/1Um9HlnM0bMYcbH5fkvv92vmxifAvD2673Ya3JE=",
-      "narSize": 22258696
-    },
-    "/nix/store/zmbdr1xkymqdwg1bnpbyw9bkpja3q9pj-doma-notifications-0.2.5": {
-      "fileSize": 6262182,
-      "narHash": "sha256-8Hsp+cTy1B5uFHr0hrXswPf1uetQAMhejvvneRLkbYY=",
-      "narSize": 23530120
     }
   }
 }

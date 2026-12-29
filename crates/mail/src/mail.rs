@@ -1,5 +1,5 @@
 //! One worker owns the accounts, their connections, and a few recent
-//! messages. No timer wakes it up. An operation reopens an expired session.
+//! messages. An operation reopens an expired session.
 
 use crate::{
     Error, Google, Id, Inbox, Message, Result,
@@ -16,7 +16,12 @@ pub struct Mail {
     pub(crate) storage: Storage,
     passwords: Passwords,
     accounts: Vec<String>,
+    /// Standalone use only. A profile supplies its own list and never reads
+    /// or updates the account list left by an older version of Mail.
+    local_accounts: bool,
     sessions: HashMap<String, Gmail>,
+    watch: Option<(String, gmail::Watch)>,
+    moved: HashMap<String, gmail::Moved>,
     recent: VecDeque<Message>,
     pub(crate) conflicts: HashMap<Id, gmail::Copy>,
 }
@@ -27,11 +32,43 @@ impl Mail {
     }
 
     pub(crate) fn at(storage: Storage, passwords: Passwords) -> Result<Self> {
+        Self::with_accounts(storage, passwords, None)
+    }
+
+    /// Restoring a profile is not an instruction to erase local credentials
+    /// or drafts for accounts missing from it.
+    pub fn in_profile(accounts: Vec<String>) -> Result<Self> {
+        Self::with_accounts(
+            Storage(storage::home()?),
+            Passwords::default(),
+            Some(accounts),
+        )
+    }
+
+    pub(crate) fn with_accounts(
+        storage: Storage,
+        passwords: Passwords,
+        profile: Option<Vec<String>>,
+    ) -> Result<Self> {
+        let local_accounts = profile.is_none();
+        let accounts = if let Some(accounts) = profile {
+            for address in &accounts {
+                if account(address)? != *address {
+                    return Err(Error::Address);
+                }
+            }
+            accounts
+        } else {
+            storage.accounts()?
+        };
         Ok(Self {
-            accounts: storage.accounts()?,
+            accounts,
+            local_accounts,
             storage,
             passwords,
             sessions: HashMap::new(),
+            watch: None,
+            moved: HashMap::new(),
             recent: VecDeque::new(),
             conflicts: HashMap::new(),
         })
@@ -78,7 +115,9 @@ impl Mail {
         self.passwords.save(&address, &credential)?;
         if !self.accounts.contains(&address) {
             self.accounts.push(address.clone());
-            if let Err(e) = self.storage.save_accounts(&self.accounts) {
+            if self.local_accounts
+                && let Err(e) = self.storage.save_accounts(&self.accounts)
+            {
                 self.accounts.pop();
                 let _ = self.passwords.forget(&address);
                 return Err(e);
@@ -100,13 +139,19 @@ impl Mail {
     pub fn remove(&mut self, address: &str) -> Result<()> {
         self.known(address)?;
         self.passwords.forget(address)?;
+        if self.watch.as_ref().is_some_and(|(a, _)| a == address) {
+            self.stop_listening();
+        }
         self.sessions.remove(address);
+        self.moved.remove(address);
         self.recent.retain(|m| m.header.id.account != address);
         self.conflicts.retain(|id, _| id.account != address);
         self.storage.erase(address)?;
         let mut next = self.accounts.clone();
         next.retain(|a| a != address);
-        self.storage.save_accounts(&next)?;
+        if self.local_accounts {
+            self.storage.save_accounts(&next)?;
+        }
         self.accounts = next;
         Ok(())
     }
@@ -153,6 +198,28 @@ impl Mail {
         self.storage.inbox(address)
     }
 
+    /// Start after a successful inbox fetch. IDLE is optional; the regular
+    /// refresh still works if a server refuses a second connection.
+    pub fn listen(&mut self, address: &str, total: usize, changed: impl Fn() + Send + 'static) {
+        let Some(session) = self.sessions.get(address) else {
+            return;
+        };
+        if self
+            .watch
+            .as_ref()
+            .is_some_and(|(a, w)| a == address && w.current(session))
+        {
+            return;
+        }
+        self.watch = gmail::Watch::start(session, total, changed)
+            .ok()
+            .map(|w| (address.to_owned(), w));
+    }
+
+    pub fn stop_listening(&mut self) {
+        self.watch = None;
+    }
+
     /// Retrieve the latest 'limit' messages as one sorted list. Headers
     /// only. A caller can request more without downloading anyone's body.
     pub fn inbox(&mut self, address: &str, limit: usize) -> Result<Inbox> {
@@ -185,7 +252,7 @@ impl Mail {
             Err(Error::Offline) => return self.original(id)?.ok_or(Error::Offline),
             Err(e) => return Err(e),
         };
-        if msg.body.len() <= 512 * 1024 {
+        if msg.body.len() + msg.html.as_ref().map_or(0, |html| html.len()) <= 512 * 1024 {
             if self.recent.len() == 16 {
                 self.recent.pop_front();
             }
@@ -204,6 +271,19 @@ impl Mail {
 
     pub fn trash(&mut self, id: &Id) -> Result<()> {
         self.change(id, Change::Trash)
+    }
+
+    /// Recheck the last move in this account before touching the mailbox.
+    pub fn undo(&mut self, id: &Id) -> Result<()> {
+        let moved = self
+            .moved
+            .get(&id.account)
+            .filter(|m| m.original == *id)
+            .cloned()
+            .ok_or(Error::Changed)?;
+        self.update(&id.account, |session| session.undo(&moved))?;
+        self.moved.remove(&id.account);
+        Ok(())
     }
 
     /// An interrupted write may have succeeded. Drop the connection so
@@ -227,7 +307,9 @@ impl Mail {
             // original here until the reply is safe in Gmail Drafts.
             self.sync_draft(&original)?;
         }
-        self.update(&id.account, |s| s.change(id, action))?;
+        if let Some(moved) = self.update(&id.account, |s| s.change(id, action))? {
+            self.moved.insert(id.account.clone(), moved);
+        }
         self.recent.retain_mut(|msg| {
             if msg.header.id == *id {
                 msg.header.unread = false;

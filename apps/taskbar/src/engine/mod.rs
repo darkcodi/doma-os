@@ -3,6 +3,7 @@
 //! Each program on the other side has a task of its own, so one that is late or gone holds up nothing else. Every order gets
 //! exactly one answer, at the latest when its deadline has passed. Between two events, nothing here wakes up.
 
+pub mod builds;
 mod clock;
 pub mod desktop;
 pub mod printing;

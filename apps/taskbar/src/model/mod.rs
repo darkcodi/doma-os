@@ -90,6 +90,8 @@ pub enum News {
     Bluetooth(Option<Bluetooth>),
     Tailscale(Option<Tailscale>),
     Printing(Option<Printing>),
+    /// None while Build server is off. An empty list means it is idle.
+    Builds(Option<Vec<tray::Build>>),
     Sound(Option<Sound>),
     Battery(Option<Battery>),
     /// UPower knows when mains power returns even on a desktop without a battery sign.
@@ -469,6 +471,7 @@ pub struct Taskbar {
     next: Vec<Wish>,
     items: Vec<Item>,
     missed: Vec<Missed>,
+    pub(crate) builds: Option<Vec<tray::Build>>,
     shared: Vec<Shared>,
     recent: Vec<Recent>,
     version: String,
@@ -521,6 +524,7 @@ impl Taskbar {
             next: Vec::new(),
             items: Vec::new(),
             missed: Vec::new(),
+            builds: None,
             shared: Vec::new(),
             recent: Vec::new(),
             version: String::new(),
@@ -569,6 +573,17 @@ impl Taskbar {
         // What comes and goes is at the left, where it moves nothing else.
         let mut signs = Vec::from_iter(self.changes_sign());
         signs.extend(tray::printer_sign(&system));
+        if let Some(jobs) = &self.builds {
+            signs.push(Sign {
+                opens: Opens::Panel,
+                ..Sign::new(
+                    "tray.builds",
+                    "tray-build-hammer",
+                    "Build server",
+                    tray::build_count(jobs),
+                )
+            });
+        }
         signs.extend(system.layouts.sign());
         signs.push(self.awake_sign());
         signs.extend(tray::signs(&system));
@@ -968,6 +983,7 @@ impl Taskbar {
             News::Bluetooth(bluetooth) => self.system.bluetooth = bluetooth,
             News::Tailscale(tailscale) => self.system.tailscale = tailscale,
             News::Printing(printing) => self.system.printing = printing,
+            News::Builds(builds) => self.builds = builds,
             News::Sound(sound) => self.system.sound = sound,
             News::Battery(battery) => {
                 self.system.battery = battery;
@@ -1714,6 +1730,7 @@ impl Taskbar {
             "tray.bluetooth" => Menu::Bluetooth,
             "tray.tailscale" => Menu::Tailscale,
             "tray.printer" => Menu::Printer,
+            "tray.builds" => Menu::Builds,
             "tray.volume" => Menu::Volume,
             "tray.night-light" => Menu::Night,
             "tray.layout" => Menu::Layout,

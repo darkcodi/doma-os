@@ -21,7 +21,7 @@ pub(crate) use bars::DropButton;
 pub use bars::{
     Tool, address_bar, field_box, menu_bar_with_logo, status_bar, tool, tool_bar, tool_line,
 };
-pub use button::{Button, button, icon_button};
+pub use button::{Button, button, icon_button, split_button};
 pub use full::fullness;
 pub use graph::{gauge, graph};
 pub(crate) use image::whole_in;

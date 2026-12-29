@@ -4,8 +4,9 @@
 use crate::address::shown;
 use std::path::{Component, Path};
 
-/// Answers and the homes of other apps. No room has them, whatever its app is allowed.
-const NEVER: [&str; 2] = [
+/// Answers, the profile that they are in, too, and the homes of other apps. No room has them, whatever its app is allowed.
+const NEVER: [&str; 3] = [
+    "~/.config/doma",
     "~/.local/state/doma/permissions",
     "~/.local/share/doma/rooms",
 ];

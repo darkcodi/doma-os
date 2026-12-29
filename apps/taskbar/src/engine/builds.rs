@@ -1,0 +1,219 @@
+//! The service and launcher both write records locally. The tray reads only
+//! those still running, never the log or any saved result. The profile service
+//! also replaces settings.json when a different profile takes effect.
+
+use super::Tell;
+use crate::model::{News, plain, tray::Build};
+use anyhow::{Context, Result};
+use doma_build_server::{Record, State};
+use notify::event::{AccessKind, AccessMode};
+use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::os::unix::fs::DirBuilderExt;
+use std::sync::Arc;
+use tokio::sync::Notify;
+
+/// Read just Cargo's command name. Arguments following the name (especially
+/// after --) can contain private paths and credentials.
+fn command(args: &[String]) -> &'static str {
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "build" | "b" => return "cargo build",
+            "run" | "r" => return "cargo run",
+            "check" | "c" => return "cargo check",
+            "clippy" => return "cargo clippy",
+            "test" | "t" => return "cargo test",
+            "nextest" => return "cargo nextest",
+            "--" => break,
+            "--config" | "--color" | "-Z" => {
+                words.next();
+            }
+            _ => {}
+        }
+    }
+    "Cargo"
+}
+
+fn count(stage: &str) -> Option<(u64, u64)> {
+    let (phase, count) = stage.split_once(" · ")?;
+    let (done, rest) = count.split_once(" of ")?;
+    let (total, unit) = rest.split_once(' ')?;
+    if !matches!(
+        (phase, unit),
+        ("Building", "crate" | "crates") | ("Testing", "test" | "tests")
+    ) {
+        return None;
+    }
+    let (done, total) = (done.parse().ok()?, total.parse().ok()?);
+    (total != 0 && done <= total).then_some((done, total))
+}
+
+fn shown(record: Record) -> Build {
+    let queued = matches!(
+        record.stage.as_str(),
+        "Waiting for the build server" | "Waiting for the worktree"
+    );
+    let stage = match record.stage.as_str() {
+        "" => "Starting".into(),
+        _ if queued => "Queued".into(),
+        text => plain(text, 80),
+    };
+    let mut project = plain(&record.project, 50);
+    if !record.branch.is_empty() {
+        project.push_str(" · ");
+        project.push_str(&plain(&record.branch, 44));
+    }
+    Build {
+        id: record.id,
+        project,
+        command: command(&record.args).into(),
+        progress: count(&stage),
+        stage,
+        queued,
+    }
+}
+
+fn read(state: &State) -> Result<Option<Vec<Build>>> {
+    if !state.enabled() {
+        return Ok(None);
+    }
+    let mut jobs: Vec<_> = state.running()?.into_iter().map(shown).collect();
+    jobs.sort_by_key(|job| job.queued);
+    Ok(Some(jobs))
+}
+
+pub async fn follow(state: State, tell: Tell) -> Result<()> {
+    let settings = state.settings_path();
+    let directory = settings
+        .parent()
+        .context("Missing build server folder")?
+        .to_path_buf();
+    let history = state.history_dir();
+    let live = history.join("running");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(&live)?;
+    let changed = Arc::new(Notify::new());
+    let (wake, reports, markers) = (changed.clone(), history.clone(), live.clone());
+    let handler = move |event: notify::Result<notify::Event>| {
+        let Ok(event) = event else {
+            return wake.notify_one();
+        };
+        let close = matches!(
+            event.kind,
+            EventKind::Access(AccessKind::Close(AccessMode::Write))
+        );
+        if event.need_rescan()
+            || event.paths.iter().any(|path| {
+                (close && path.parent() == Some(&markers))
+                    || (!event.kind.is_access()
+                        && (path == &settings
+                            || (path.parent() == Some(&reports)
+                                && path.extension().is_some_and(|ext| ext == "json"))))
+            })
+        {
+            wake.notify_one();
+        }
+    };
+    let config = notify::Config::default().with_follow_symlinks(false);
+    let mut watcher = RecommendedWatcher::new(handler, config)?;
+    for path in [&directory, &history, &live] {
+        watcher.watch(path, RecursiveMode::NonRecursive)?;
+    }
+    // Subscribe before the first read. Several writes while it runs need only
+    // one more read, and all tasks are asleep when nothing changes.
+    let mut previous = None;
+    loop {
+        let current = state.clone();
+        let jobs = tokio::task::spawn_blocking(move || read(&current)).await??;
+        if previous.as_ref() != Some(&jobs) {
+            tell(News::Builds(jobs.clone()));
+            previous = Some(jobs);
+        }
+        changed.notified().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn the_hammer_follows_settings_and_only_active_reports() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("builds"), dir.path().join("cache"));
+        let (send, mut next) = mpsc::unbounded_channel();
+        let task = tokio::spawn(follow(
+            state.clone(),
+            Arc::new(move |news| {
+                let _ = send.send(news);
+            }),
+        ));
+        let event = async || -> Result<_> {
+            let Some(News::Builds(jobs)) =
+                tokio::time::timeout(Duration::from_secs(5), next.recv()).await?
+            else {
+                anyhow::bail!("Build server watcher stopped")
+            };
+            Ok(jobs)
+        };
+        let mut event = event;
+        assert_eq!(event().await?, None);
+        let settings = state.settings_path();
+        let save = |enabled| -> Result<()> {
+            let temp = dir.path().join("temp");
+            fs::write(&temp, format!("{{\"enabled\":{enabled}}}"))?;
+            fs::rename(temp, &settings)?;
+            Ok(())
+        };
+        save(true)?;
+        assert_eq!(event().await?, Some(Vec::new()));
+        let id = "a".repeat(32);
+        let marker = state.history_dir().join("running").join(&id);
+        let _file = fs::File::create_new(&marker)?;
+        let start = fs::read_to_string("/proc/self/stat")?;
+        let mut current = Record {
+            id: id.clone(),
+            project: "Program\n\u{202e}name".into(),
+            args: ["test", "--", "password"].map(str::to_owned).to_vec(),
+            owner_pid: std::process::id(),
+            owner_start: start
+                .rsplit_once(") ")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .nth(19)
+                .unwrap()
+                .parse()
+                .ok(),
+            stage: "Waiting for the build server".into(),
+            ..Record::default()
+        };
+        let write = |item: &Record| -> Result<()> {
+            let path = dir.path().join("report");
+            fs::write(&path, serde_json::to_vec(item)?)?;
+            fs::rename(path, state.history_dir().join(format!("{id}.json")))?;
+            Ok(())
+        };
+        write(&current)?;
+        let jobs = event().await?.unwrap();
+        assert!(jobs[0].queued);
+        assert_eq!(jobs[0].command, "cargo test");
+        assert_eq!(jobs[0].project, "Program name");
+        current.stage = "Testing · 7 of 20 tests".into();
+        write(&current)?;
+        assert_eq!(event().await?.unwrap()[0].progress, Some((7, 20)));
+        current.status = Some(0);
+        write(&current)?;
+        assert_eq!(event().await?, Some(Vec::new()));
+        save(false)?;
+        assert_eq!(event().await?, None);
+        task.abort();
+        let _ = task.await;
+        Ok(())
+    }
+}

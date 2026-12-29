@@ -21,6 +21,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+harfrust = "0.16"
 sha2.workspace = true
 skrifa = "0.50"
 tempfile.workspace = true
@@ -28,4 +29,9 @@ tempfile.workspace = true
 # Makes the 9 in `assets/fonts/tahoma.ttf`. Its tests look at that file.
 [[example]]
 name = "repair_nine"
+test = true
+
+# The same for the joined letters in `assets/fonts/tahomabd.ttf`.
+[[example]]
+name = "repair_joined"
 test = true

@@ -56,12 +56,23 @@ pub fn show(app: &Window, window: &str, cx: &ViewCx) -> View {
     }
 }
 
-pub fn actions(app: &Window) -> Vec<MenuItem> {
-    vec![
+pub fn replies(app: &Window) -> [MenuItem; 2] {
+    [
         MenuItem::new("mail.reply", "Reply...")
             .keys("Ctrl+R")
             .icon("mail-reply")
             .enabled(app.can_reply()),
+        MenuItem::new("mail.reply-all", "Reply all...")
+            .keys("Ctrl+Shift+R")
+            .enabled(app.can_reply()),
+    ]
+}
+
+pub fn actions(app: &Window) -> Vec<MenuItem> {
+    let [reply, all] = replies(app);
+    vec![
+        reply,
+        all,
         MenuItem::new("mail.mark", "Mark as read")
             .keys("Ctrl+Q")
             .icon("mail-read")
@@ -77,8 +88,35 @@ pub fn actions(app: &Window) -> Vec<MenuItem> {
     ]
 }
 
+pub fn rendering(app: &Window) -> Vec<MenuItem> {
+    let Some(preview) = app.preview.as_ref().filter(|p| p.message.html.is_some()) else {
+        return Vec::new();
+    };
+    let once = if preview.rendered.is_some() {
+        "Show plain text"
+    } else {
+        "Render this message"
+    };
+    let mut options = vec![MenuItem::new("mail.once", once).disabled(preview.rendering)];
+    if let Some(sender) = preview.message.render_sender() {
+        options.push(MenuItem::line());
+        options.push(
+            MenuItem::new("mail.always", format!("Always render from {sender}"))
+                .checked(app.always())
+                .enabled(app.prefs.current.is_some() && !preview.rendering),
+        );
+    }
+    options
+}
+
 fn menus(app: &Window) -> View {
     let current = app.address().is_some() && app.changing.is_none();
+    let mut message = actions(app);
+    let render = rendering(app);
+    if !render.is_empty() {
+        message.push(MenuItem::line());
+        message.extend(render);
+    }
     menu_bar([
         Menu::new(
             "mail.file",
@@ -92,7 +130,7 @@ fn menus(app: &Window) -> View {
                 MenuItem::new("mail.close", "Close").keys("Alt+W"),
             ],
         ),
-        Menu::new("mail.message", "Message", actions(app)),
+        Menu::new("mail.message", "Message", message),
         Menu::new(
             "mail.view",
             "View",
@@ -124,6 +162,9 @@ fn main(app: &Window, cx: &ViewCx) -> View {
         };
         parts.push(waiting.surface(Part::Sunk));
     } else if app.accounts.is_empty() {
+        if let Some(warning) = &app.warning {
+            parts.push(paragraph(warning).id("mail.warning").surface(Part::Tip));
+        }
         parts.push(
             column([
                 spacer().share(2.0),
@@ -207,6 +248,7 @@ fn tools(app: &Window, compact: bool) -> View {
         tool_line(),
         tool("mail.reply", "mail-reply")
             .words("Reply")
+            .with_drop()
             .tooltip("Reply (Ctrl+R)")
             .enabled(app.can_reply()),
         tool("mail.mark", "mail-read")
@@ -230,6 +272,7 @@ fn status(app: &Window, cx: &ViewCx) -> View {
         Some(Action::Read) => "Marking as read...".into(),
         Some(Action::Spam) => "Moving to Spam...".into(),
         Some(Action::Trash) => "Moving to Trash...".into(),
+        Some(Action::Undo) => "Moving back to Inbox...".into(),
         None if app.fetching => "Getting messages...".into(),
         None if app.note.is_some() => app.note.clone().unwrap_or_default(),
         None if app.accounts.is_empty() => String::new(),
@@ -247,8 +290,27 @@ fn status(app: &Window, cx: &ViewCx) -> View {
     } else {
         format!("{unread} unread")
     };
+    let status = label("mail.status", words);
+    let status = if let Some((_, action)) = &app.moved {
+        let title = if *action == Action::Spam {
+            "Undo Spam"
+        } else {
+            "Undo Trash"
+        };
+        row([
+            status.grow(),
+            link("mail.undo", title)
+                .shortcut("Ctrl+Z")
+                .disabled(app.changing.is_some())
+                .rigid(),
+        ])
+        .gap(cx.look().size.unit * 2.0)
+        .align(Align::Center)
+    } else {
+        status
+    };
     status_bar([
-        label("mail.status", words),
+        status,
         label("mail.unread", count).width(cx.look().size.mail.status),
     ])
 }
@@ -383,27 +445,78 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
         // hide a different sender behind the ellipsis on small screens.
         format!("{} ({who})", header.from)
     };
-    let inset = size.unit * 3.0;
+    let inset = size.unit * 2.0;
+    let from = label("mail.from", &from).tooltip(from).cut_end();
     let mut details = vec![
-        label("mail.subject", subject)
-            .text(Type::Title)
-            .tooltip(subject)
-            .cut_end(),
-        label("mail.from", format!("From: {from}"))
-            .tooltip(from)
-            .cut_end(),
-        label("mail.date", when(header, cx, true)).soft(),
+        [text("From:"), from],
+        [
+            text("Received:"),
+            label("mail.date", when(header, cx, true)).cut_end(),
+        ],
     ];
+    let mut extra = Vec::new();
     let body = if let Some(preview) = &app.preview {
+        for (id, caption, value) in [
+            ("mail.to", "To:", &preview.message.addresses.to),
+            ("mail.copy", "Cc:", &preview.message.addresses.cc),
+        ] {
+            if !value.is_empty() {
+                details.push([text(caption), label(id, value).tooltip(value).cut_end()]);
+            }
+        }
         if !preview.message.attachments.is_empty() {
-            let names = preview.message.attachments.join(", ");
-            details.push(
-                label("mail.attachments", format!("Attachments: {names}"))
-                    .tooltip(names)
-                    .cut_end(),
+            let names = &preview.message.attachments;
+            extra.push(
+                row([
+                    drop_down(
+                        "mail.attachments",
+                        Some(preview.attachment),
+                        names.iter().map(Choice::new),
+                    )
+                    .name("Attachments")
+                    .tooltip(&names[preview.attachment])
+                    .disabled(preview.opening)
+                    .grow(),
+                    button("mail.open-attachment", "Open")
+                        .disabled(preview.opening)
+                        .tooltip("Open attachment"),
+                ])
+                .gap(size.unit)
+                .align(Align::Center),
             );
         }
-        if preview.message.body.is_empty() {
+        if preview.message.html.is_some() && preview.rendered.is_none() {
+            let caption = if preview.rendering {
+                "Rendering..."
+            } else {
+                "Render"
+            };
+            let from = preview.message.render_sender().map_or_else(
+                || "Formatted message".to_owned(),
+                |address| format!("Mail from {address}"),
+            );
+            extra.push(
+                row([
+                    text(&from).tooltip(from).cut_end().grow(),
+                    split_button("mail.render", caption)
+                        .disabled(preview.rendering)
+                        .rigid(),
+                ])
+                .align(Align::Center)
+                .gap(size.unit * 2.0)
+                .padding(size.unit)
+                .surface(Part::Tip),
+            );
+        }
+        if let Some(picture) = &preview.rendered {
+            scroll(
+                "mail.formatted",
+                image(picture.clone(), Fit::Whole)
+                    .id("mail.pixels")
+                    .name("Formatted message"),
+            )
+            .bar_when_needed()
+        } else if preview.message.body.is_empty() {
             empty("mail.no-text", "This message has no text", "")
         } else {
             paper("mail.body", &preview.body, Letters::default(), true, cx)
@@ -425,14 +538,23 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
     } else {
         empty("mail.loading", "Opening message...", "")
     };
-    let heading = column(details)
+    details.push([
+        text("Subject:"),
+        label("mail.subject", subject)
+            .strong()
+            .tooltip(subject)
+            .cut_end(),
+    ]);
+    let fields = form(details).label_width(Track::Fit).line_gap(0.0);
+    let heading = column(std::iter::once(fields).chain(extra))
         .gap(size.unit)
-        .paddings(0.0, size.field.padding, 0.0, size.field.padding)
+        .paddings(size.unit, inset, size.unit, inset)
+        .surface(Part::Panel)
         .rigid();
-    column([heading, separator(), body])
-        .surface(Part::Sunk)
-        .padding(inset)
-        .gap(size.unit * 2.0)
+    column([
+        heading,
+        column([body]).padding(inset).surface(Part::Sunk).grow(),
+    ])
 }
 
 fn setup(login: &Login, google: bool, cx: &ViewCx) -> View {
@@ -532,25 +654,38 @@ fn compose(reply: &Reply, cx: &ViewCx) -> View {
     let size = &cx.look().size;
     let unit = size.unit;
     let address = reply.letter.header.id.account.as_str();
-    let recipient = reply.letter.reply_to.as_str();
     let title = reply.letter.reply_subject();
-    let heads = [
-        ("mail.sender", "From", address),
-        ("mail.recipient", "To", recipient),
-        ("mail.original", "Subject", title.as_str()),
-    ];
-    let mut parts = vec![form(heads.map(|(id, key, value)| {
-        [
-            text(format!("{key}:")),
-            label(id, value).tooltip(value).cut_end(),
-        ]
-    }))];
+    let field = |id, caption, value: &str| {
+        text_field(id, value)
+            .name(caption)
+            .tooltip("Separate email addresses with commas")
+            .disabled(reply.phase != Phase::Ready)
+    };
+    let mut headers = vec![[
+        text("From:"),
+        label("mail.sender", address).tooltip(address).cut_end(),
+    ]];
+    if reply.other.is_none() {
+        headers.extend([
+            [text("To:"), field("mail.recipient", "To", &reply.people.to)],
+            [text("Cc:"), field("mail.cc", "Cc", &reply.people.cc)],
+        ]);
+    }
+    headers.push([
+        text("Subject:"),
+        label("mail.original", &title).tooltip(&title).cut_end(),
+    ]);
+    let mut parts = vec![form(headers)];
     if let Some(google) = &reply.other {
-        let copy = |id, name, value: &str| {
+        let copy = |id, name, value: &str, people: Option<&doma_mail_core::Recipients>| {
             let value = if value.is_empty() {
                 "(Empty draft)"
             } else {
                 value
+            };
+            let value = match people {
+                Some(people) => format!("To: {}\nCc: {}\n\n{value}", people.to, people.cc),
+                None => value.to_owned(),
             };
             long_text(id, value)
                 .name(name)
@@ -568,13 +703,23 @@ fn compose(reply: &Reply, cx: &ViewCx) -> View {
             row([
                 column([
                     text("On this computer"),
-                    copy("mail.mine", "Draft on this computer", &reply.text),
+                    copy(
+                        "mail.mine",
+                        "Draft on this computer",
+                        &reply.text,
+                        Some(&reply.people),
+                    ),
                 ])
                 .gap(unit)
                 .share(1.0),
                 column([
                     text("In Gmail"),
-                    copy("mail.theirs", "Draft in Gmail", google),
+                    copy(
+                        "mail.theirs",
+                        "Draft in Gmail",
+                        google,
+                        reply.other_people.as_ref(),
+                    ),
                 ])
                 .gap(unit)
                 .share(1.0),
@@ -608,7 +753,15 @@ fn compose(reply: &Reply, cx: &ViewCx) -> View {
         }
         parts.push(
             row([
-                label("mail.draft", reply.status).grow(),
+                label(
+                    "mail.draft",
+                    if reply.phase == Phase::Ready && reply.people.checked().is_err() {
+                        "Check the addresses in To and Cc."
+                    } else {
+                        reply.status
+                    },
+                )
+                .grow(),
                 buttons([
                     button("mail.close-reply", "Close")
                         .on_escape()

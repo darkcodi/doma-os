@@ -22,6 +22,7 @@ fn measure_a_doma_program() -> Result<()> {
             processors: 2,
             parallel: 1,
             mold: linker == "mold",
+            ..Config::default()
         },
     )?;
     let mut job = Job {

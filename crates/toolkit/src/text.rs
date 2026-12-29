@@ -464,7 +464,8 @@ impl TextEngine {
         ];
         let mut features = Vec::new();
         if style.family == Family::Ui {
-            // No letters are joined, at any scale: in the bold font, the joined "fi" is as thin as in the other one.
+            // No letters are joined. Doma's Tahoma does that only for whoever asks, but other fonts do it by themselves: those
+            // for other writings, and any that look.toml may name.
             features.push(FontFeature::new(Tag::new(b"liga"), 0));
         }
         if style.even_digits {

@@ -13,11 +13,14 @@
 //! | What comes of a change in a window? | [`App::apply`], and [`App::needs_restart`] |
 //! | Is this address at home? | [`place`] |
 //! | How is a path written? | [`written`] |
+//! | Which copy of the answers counts? | [`files`] |
 
 mod address;
 mod answers;
 mod changes;
+pub mod files;
 mod gate;
+mod kept;
 mod path;
 mod patience;
 mod questions;
@@ -27,7 +30,9 @@ mod site;
 mod types;
 
 pub use address::{Pattern, Place, at_home_by_name, canonical, place};
+pub use files::{escaped, is_app};
 pub use gate::{Asking, Gate};
+pub use kept::{Kept, Lines, is_known, plain};
 pub use path::{folder_around, written};
 pub use patience::Patience;
 pub use questions::{Answer, FirstStart, Question, Request, Start, Started, Verdict};

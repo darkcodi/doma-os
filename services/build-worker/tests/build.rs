@@ -67,6 +67,40 @@ impl Fixture {
 }
 
 #[test]
+fn live_counts_reach_the_monitor_without_printing_a_terminal_progress_bar() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "counts",
+        "fn main() {}\n#[test] fn one() {}\n#[test] fn two() {}",
+    )?;
+    job.args[0] = "test".into();
+    let mut stages = Vec::new();
+    let mut errors = Vec::new();
+    let outcome = fixture
+        .engine
+        .run(&job, &Cancellation::default(), |event| {
+            match event {
+                Event::Stage(name) => stages.push(name),
+                Event::Stderr(bytes) => errors.extend(bytes),
+                Event::Stdout(_) => {}
+            }
+            Ok(())
+        })?;
+    let errors = String::from_utf8_lossy(&errors);
+    assert_eq!(outcome.report.status, 0, "{errors}");
+    assert!(!errors.contains("Building ["), "{errors}");
+    assert!(
+        stages.iter().any(|s| s.starts_with("Building · ")),
+        "{stages:?}"
+    );
+    assert!(
+        stages.iter().any(|s| s == "Testing · 2 of 2 tests"),
+        "{stages:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn real_build_returns_the_binary_and_lock_file_and_reuses_a_warm_target() -> Result<()> {
     let fixture = Fixture::new()?;
     let mut job = fixture.project("first", "fn main() { println!(\"hello\"); }")?;
@@ -154,7 +188,10 @@ fn test_runs_on_the_server_and_reports_results_with_suite_resources() -> Result<
     )?;
     job.args[0] = "test".into();
     let (run, out, err) = fixture.run(&job, 101)?;
-    assert!(out.contains("from the server"), "{err}\n{out}");
+    assert!(
+        out.contains("from the server") || err.contains("from the server"),
+        "{err}\n{out}"
+    );
     assert_eq!(run.report.tests.len(), 3, "{:?}", run.report);
     let suite = &run.report.suites[0];
     assert_eq!((suite.passed, suite.failed, suite.ignored), (1, 1, 1));
@@ -478,5 +515,288 @@ fn cargo_usage_covers_its_compiler_linker_and_test_without_counting_them_twice()
     assert_eq!(report.peak_kib, fetch.peak_kib.max(cargo.peak_kib));
     assert_eq!(report.fetch_ms, fetch.elapsed_ms);
     assert_eq!(report.build_ms, cargo.elapsed_ms);
+    Ok(())
+}
+
+#[test]
+fn tool_discovery_and_an_llvm_retry_do_not_change_the_checkout() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("retry", "fn main() {}")?;
+    job.args = vec!["--doma-tools".into(), "--json".into()];
+    let (discovery, out, _) = fixture.run(&job, 0)?;
+    assert!(
+        discovery.report.spans.is_empty()
+            && discovery.artifacts.is_empty()
+            && discovery.locks.is_empty()
+    );
+    let json: serde_json::Value = serde_json::from_str(&out)?;
+    assert_eq!(json["backend"], "LLVM");
+    assert!(!json["available"]["llvm"].as_str().unwrap().is_empty());
+    assert!(
+        json["flags"]
+            .as_str()
+            .unwrap()
+            .contains("--doma-package-backend")
+    );
+    job.tools.project.backend = Some(doma_build_engine::Backend::Cranelift);
+    job.args = [
+        "--doma-backend=llvm",
+        "--doma-linker=project",
+        "build",
+        "--offline",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (done, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(done.report.backend_source, "command");
+    assert_eq!(done.report.backend, "LLVM");
+    assert_eq!(done.report.linker, "Rust default");
+    assert!(err.contains("cargo --doma-help"));
+    assert_eq!(
+        job.tools.project.backend,
+        Some(doma_build_engine::Backend::Cranelift)
+    );
+    assert!(!job.workspace.join("Cargo.lock").exists());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a nightly toolchain with rustc-codegen-cranelift-preview and both mold and Wild"]
+fn a_mixed_development_build_switches_linkers_and_reuses_only_matching_outputs() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("mixed", "fn main() { helper::answer(); }")?;
+    fs::create_dir_all(job.workspace.join("helper/src"))?;
+    fs::write(
+        job.workspace.join("helper/Cargo.toml"),
+        "[package]\nname='helper'\nversion='0.1.0'\nedition='2024'\n",
+    )?;
+    fs::write(
+        job.workspace.join("helper/src/lib.rs"),
+        "pub fn answer() {}",
+    )?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='mixed'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nhelper={path='helper'}\n[workspace.metadata.doma]\nbackend='cranelift'\n[workspace.metadata.doma.packages]\nhelper='llvm'\n",
+    )?;
+    job.args = ["--doma-linker=mold", "build", "--offline", "-vv"]
+        .map(String::from)
+        .to_vec();
+    let (first, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(first.report.backend, "Cranelift", "{err}");
+    assert_eq!(
+        first.report.package_backends["helper"],
+        doma_build_engine::Backend::Llvm
+    );
+    assert_eq!(first.report.linker, "mold");
+    assert!(
+        err.lines().any(|line| line.contains("--crate-name mixed")
+            && line.contains("codegen-backend=cranelift")),
+        "{err}"
+    );
+    assert!(
+        err.lines()
+            .any(|line| line.contains("--crate-name helper")
+                && line.contains("codegen-backend=llvm")),
+        "{err}"
+    );
+    let mold = fs::read(job.target.join("debug/mixed"))?;
+    fs::write(job.workspace.join("Cargo.lock"), &first.locks[0].contents)?;
+    job.args[0] = "--doma-linker=wild".into();
+    let (second, _, _) = fixture.run(&job, 0)?;
+    assert_eq!(second.report.linker, "Wild");
+    assert!(
+        second
+            .report
+            .units
+            .iter()
+            .any(|u| u.name == "mixed" && !u.fresh)
+    );
+    let wild = fs::read(job.target.join("debug/mixed"))?;
+    assert_ne!(mold.len(), wild.len());
+    job.args[0] = "--doma-linker=mold".into();
+    let (again, _, _) = fixture.run(&job, 0)?;
+    assert!(
+        again
+            .report
+            .units
+            .iter()
+            .any(|u| u.name == "mixed" && u.fresh)
+    );
+    assert!(fs::read(job.target.join("debug/mixed"))? == mold);
+    Ok(())
+}
+
+#[test]
+fn only_explicit_project_permissions_expose_network_or_named_devices() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let host_network = fs::read_link("/proc/self/ns/net")?;
+    for (name, grant) in [("limited", false), ("chosen", true), ("other", false)] {
+        let mut job = fixture.project(name, "fn main() {}")?;
+        job.permissions.network = grant;
+        job.permissions.fuse = grant && Path::new("/dev/fuse").exists();
+        fs::write(
+            job.workspace.join("build.rs"),
+            format!(
+                r#"
+            fn main() {{
+                use std::path::Path;
+                assert_eq!(std::fs::read_link("/proc/self/ns/net").unwrap() == Path::new({host_network:?}), {grant});
+                assert_eq!(Path::new("/dev/fuse").exists(), {fuse});
+                assert!(!Path::new("/dev/kvm").exists());
+                assert!(!Path::new("/dev/input").exists());
+                assert!(std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none());
+            }}
+        "#,
+                fuse = job.permissions.fuse
+            ),
+        )?;
+        fixture.run(&job, 0)?;
+    }
+    Ok(())
+}
+#[test]
+fn a_compiled_library_is_returned_at_its_public_path() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("library", "fn main() {}")?;
+    fs::rename(
+        job.workspace.join("src/main.rs"),
+        job.workspace.join("src/lib.rs"),
+    )?;
+    job.args.push("--message-format=json".into());
+    let (out, stdout, stderr) = fixture.run(&job, 0)?;
+    assert!(
+        out.artifacts
+            .iter()
+            .any(|item| item.relative == Path::new("debug/liblibrary.rlib")),
+        "{out:?}\n{stdout}\n{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires cargo-nextest"]
+fn ordinary_tests_measure_each_case_and_run_docs_once_with_the_same_filters() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("ordinary", "fn main(){}")?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='ordinary'\nversion='1.0.0'\nedition='2024'\n[features]\nextra=[]\n",
+    )?;
+    fs::write(
+        job.workspace.join("src/lib.rs"),
+        r#"
+        /// ```
+        /// assert!(ordinary::sample());
+        /// std::fs::File::create_new("/target/doc-once").unwrap();
+        /// ```
+        pub fn sample() -> bool { cfg!(feature = "extra") }
+        #[test] fn unit() { assert!(sample()); std::fs::File::create_new("/target/unit-once").unwrap(); }
+    "#,
+    )?;
+    fs::create_dir(job.workspace.join("tests"))?;
+    fs::write(
+        job.workspace.join("tests/check.rs"),
+        r#"
+        #[test] fn integration() {
+            assert!(ordinary::sample());
+            std::fs::File::create_new("/target/integration-once").unwrap();
+        }
+    "#,
+    )?;
+    job.args = [
+        "test",
+        "--offline",
+        "-p",
+        "ordinary",
+        "-Fextra",
+        "--jobs=1",
+        "--message-format=short",
+    ]
+    .map(String::from)
+    .into();
+    let (first, out, err) = fixture.run(&job, 0)?;
+    assert!(err.contains("nextest measures individual tests"), "{err}");
+    assert_eq!(
+        first.report.tests.len(),
+        3,
+        "{out}\n{err}\n{:?}",
+        first.report.tests
+    );
+    for case in ["unit", "integration"] {
+        let test = first.report.tests.iter().find(|t| t.name == case).unwrap();
+        assert!(test.elapsed_ms.is_some() && !test.observed && test.result == "passed");
+        assert!(job.target.join(format!("{case}-once")).is_file());
+    }
+    assert!(job.target.join("doc-once").is_file());
+    assert!(first.report.spans.iter().any(|s| s.kind == "doctest"));
+    fs::remove_file(job.target.join("unit-once"))?;
+    job.args
+        .extend(["unit".into(), "--".into(), "--exact".into()]);
+    let (filtered, _, _) = fixture.run(&job, 0)?;
+    assert_eq!(
+        filtered.report.tests.len(),
+        1,
+        "{:?}",
+        filtered.report.tests
+    );
+    assert_eq!(filtered.report.tests[0].name, "unit");
+    assert!(filtered.report.tests[0].elapsed_ms.is_some());
+
+    // Explicit target selection excludes doctests and a zero-match filter succeeds.
+    job.args = ["t", "--offline", "--test", "check", "nothing_matches"]
+        .map(String::from)
+        .into();
+    let (empty, _, err) = fixture.run(&job, 0)?;
+    assert!(
+        empty.report.tests.is_empty() && !err.contains("Doc-tests"),
+        "{err}"
+    );
+
+    // A failing doctest fails the original command even if the preceding cases pass.
+    fs::write(
+        job.workspace.join("src/lib.rs"),
+        "/// ```\n/// panic!(\"doctest ran\");\n/// ```\npub fn sample() -> bool { true }\n",
+    )?;
+    fs::remove_file(job.target.join("integration-once"))?;
+    job.args = ["test", "--offline"].map(String::from).into();
+    let (docs, stdout, _) = fixture.run(&job, 101)?;
+    assert!(stdout.contains("doctest ran"), "{stdout}");
+    assert!(docs.report.tests.iter().any(|case| case.result == "failed"));
+    // Explicitly disabled doctests must stay disabled. cargo test --doc would force them.
+    fs::remove_file(job.target.join("integration-once"))?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='ordinary'\nversion='1.0.0'\nedition='2024'\n[lib]\ndoctest=false\n",
+    )?;
+    let (disabled, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(disabled.report.tests.len(), 1, "{err}");
+    assert!(!err.contains("Doc-tests"), "{err}");
+    Ok(())
+}
+
+#[test]
+fn custom_harness_is_never_run_for_discovery() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("custom", "fn main(){}")?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='custom'\nversion='1.0.0'\nedition='2024'\n[[test]]\nname='own'\nharness=false\n",
+    )?;
+    fs::create_dir(job.workspace.join("tests"))?;
+    fs::write(
+        job.workspace.join("tests/own.rs"),
+        r#"
+        fn main() {
+            assert_eq!(std::env::args().count(), 1);
+            std::fs::File::create_new("/target/one-call").unwrap();
+        }
+    "#,
+    )?;
+    job.args[0] = "test".into();
+    let (_, _, err) = fixture.run(&job, 0)?;
+    assert!(
+        job.target.join("one-call").is_file() && !err.contains("nextest measures"),
+        "{err}"
+    );
     Ok(())
 }

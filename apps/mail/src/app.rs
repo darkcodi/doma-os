@@ -2,6 +2,7 @@
 //! selection, a late answer, or even a momentary view of the old message.
 
 use crate::{
+    preferences::{self, Preferences},
     reply::Reply,
     view,
     worker::{self, Action, Msg, News, Outbox, Request},
@@ -15,6 +16,7 @@ use std::{
 use zeroize::Zeroizing;
 
 const PAGE: usize = 50;
+const CHECK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 pub struct Login {
@@ -45,9 +47,14 @@ pub enum Dialog {
 pub struct Preview {
     pub message: Arc<Message>,
     pub body: Rc<Paper>,
+    pub attachment: usize,
+    pub opening: bool,
+    pub rendering: bool,
+    pub rendered: Option<Arc<Picture>>,
 }
 
 pub struct Window {
+    pub prefs: Preferences,
     pub outbox: Outbox,
     pub ready: bool,
     pub accounts: Vec<String>,
@@ -56,14 +63,18 @@ pub struct Window {
     pub inbox: Inbox,
     pub selected: Option<usize>,
     pub preview: Option<Preview>,
+    // Let a viewer finish opening the temporary file after D-Bus replies.
+    opened: std::collections::VecDeque<doma_mail_core::Attachment>,
     pub preview_error: Option<Error>,
     pub fetching: bool,
     pub fetch_error: Option<Error>,
     pub changing: Option<Action>,
+    pub moved: Option<(Id, Action)>,
     pub note: Option<String>,
     pub warning: Option<String>,
     pub dialog: Option<Dialog>,
     pub width: f32,
+    window_width: f32,
     /// Distinguish repeated requests for the same account or draft.
     pub serial: u64,
     ticket: u64,
@@ -71,16 +82,33 @@ pub struct Window {
     /// A refreshed copy of a cached list opens the newest message unless
     /// somebody has already picked another one.
     picked: bool,
+    check_scheduled: bool,
+    check_pending: bool,
 }
 
 impl Window {
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> Self {
-        Self::with(start, worker::connect(cx.sender()))
+        let mut window = Self::start(start, worker::connect(cx.sender()));
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
+            window.prefs.following = true;
+            preferences::follow(cx);
+        } else {
+            window.open();
+        }
+        window
     }
 
+    #[cfg(test)]
     pub fn with(start: Start, send: mpsc::Sender<Request>) -> Self {
+        let mut window = Self::start(start, send);
+        window.open();
+        window
+    }
+
+    pub fn start(start: Start, send: mpsc::Sender<Request>) -> Self {
         let saved = start.saved.unwrap_or_default();
-        let mut window = Self {
+        Self {
+            prefs: Preferences::default(),
             outbox: Outbox::new(send),
             ready: false,
             accounts: Vec::new(),
@@ -89,10 +117,12 @@ impl Window {
             inbox: Inbox::default(),
             selected: None,
             preview: None,
+            opened: Default::default(),
             preview_error: None,
             fetching: false,
             fetch_error: None,
             changing: None,
+            moved: None,
             note: None,
             warning: None,
             dialog: None,
@@ -100,13 +130,22 @@ impl Window {
                 .as_f64()
                 .map(|n| n as f32)
                 .unwrap_or(Look::built_in().size.mail.inbox),
+            window_width: Look::built_in().size.mail.window[0],
             serial: 0,
             ticket: 0,
             limit: PAGE,
             picked: false,
-        };
-        window.ask(Request::Open);
-        window
+            check_scheduled: false,
+            check_pending: false,
+        }
+    }
+
+    pub fn open(&mut self) {
+        self.prefs.opening = true;
+        self.ask(match &self.prefs.current {
+            Some(settings) => Request::Profile(settings.accounts.clone()),
+            None => Request::Open,
+        });
     }
 
     pub fn ask(&mut self, request: Request) {
@@ -144,7 +183,8 @@ impl Window {
                 .is_some_and(|h| action != Action::Read || h.unread)
     }
 
-    fn switch(&mut self, index: usize, cx: &mut Cx<Msg>) {
+    pub fn switch(&mut self, index: usize, cx: &mut Cx<Msg>) {
+        self.moved = None;
         self.account = if index < self.accounts.len() {
             index
         } else {
@@ -153,6 +193,7 @@ impl Window {
         self.inbox = Inbox::default();
         self.selected = None;
         self.picked = false;
+        self.check_pending = false;
         self.preview = None;
         self.preview_error = None;
         self.note = None;
@@ -160,7 +201,13 @@ impl Window {
         self.limit = PAGE;
         self.fetching = false;
         self.fetch_error = None;
+        self.serial += 1;
+        self.ticket = self.serial;
         if self.address().is_some() {
+            if !self.check_scheduled {
+                self.check_scheduled = true;
+                cx.after(CHECK, Msg::Check);
+            }
             self.refresh(true);
             cx.focus(view::MAIN, view::LIST);
         }
@@ -173,8 +220,11 @@ impl Window {
         let Some(address) = self.address().map(str::to_string) else {
             return;
         };
-        self.warning = None;
-        self.note = None;
+        if !self.check_pending || self.fetch_error.is_some() {
+            self.warning = None;
+            self.note = None;
+        }
+        self.check_pending = false;
         self.fetching = true;
         self.fetch_error = None;
         self.serial += 1;
@@ -209,7 +259,7 @@ impl Window {
             if changed || old_index != index {
                 cx.reveal(view::MAIN, view::LIST, at);
             }
-            if changed {
+            if changed && self.dialog.is_none() {
                 cx.focus(view::MAIN, view::LIST);
             }
         }
@@ -237,6 +287,15 @@ impl Window {
     }
 
     pub fn changed(&mut self, id: &Id, action: Action, cx: &mut Cx<Msg>) {
+        if action == Action::Undo {
+            self.moved = None;
+            self.note = Some("Moved back to Inbox".into());
+            self.check_pending = true;
+            return;
+        }
+        if matches!(action, Action::Spam | Action::Trash) {
+            self.moved = Some((id.clone(), action));
+        }
         let Some(index) = self.inbox.messages.iter().position(|h| &h.id == id) else {
             return;
         };
@@ -282,7 +341,6 @@ impl Window {
             if replacing {
                 login.address = self.address().unwrap_or_default().to_string();
             }
-            login.google = self.google;
             self.dialog = Some(Dialog::Login(login));
         }
     }
@@ -355,9 +413,28 @@ impl Window {
         }
     }
 
+    pub fn render(&mut self) {
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        if preview.rendered.take().is_some() || preview.rendering {
+            return;
+        }
+        let Some(html) = preview.message.html.clone() else {
+            return;
+        };
+        let size = &Look::built_in().size;
+        let pane = (self.window_width - self.width - size.pane.divider).max(size.mail.reading);
+        let width = (pane - size.scroll.width - size.unit * 5.0).clamp(128., 4096.) as u32;
+        preview.rendering = true;
+        let id = preview.message.header.id.clone();
+        self.warning = None;
+        self.ask(Request::Render(id, html, width));
+    }
+
     fn command(&mut self, id: &str, cx: &mut Cx<Msg>) {
         match id {
-            "mail.close" => cx.quit(),
+            "mail.close" => self.quit(cx),
             "mail.add" | "mail.start" => self.login(false),
             "mail.again" | "mail.sign-in-again" | "mail.reconnect" if self.address().is_some() => {
                 self.login(true)
@@ -371,9 +448,27 @@ impl Window {
             "mail.refresh" | "mail.refresh-inbox" => self.refresh(false),
             "mail.retry-open" => {
                 self.warning = None;
-                self.ask(Request::Open);
+                if self.prefs.following && self.prefs.current.is_none() {
+                    preferences::follow(cx);
+                } else {
+                    self.open();
+                }
             }
             "mail.retry-read" => self.select(self.selected),
+            "mail.render" | "mail.once" => self.render(),
+            "mail.always" => self.toggle_sender(cx),
+            "mail.open-attachment" => {
+                if let Some(preview) = self.preview.as_mut()
+                    && !preview.opening
+                    && preview.attachment < preview.message.attachments.len()
+                {
+                    preview.opening = true;
+                    self.warning = None;
+                    let request =
+                        Request::Attachment(preview.message.header.id.clone(), preview.attachment);
+                    self.ask(request);
+                }
+            }
             "mail.older" if !self.fetching && self.changing.is_none() => {
                 self.limit = self
                     .limit
@@ -385,12 +480,24 @@ impl Window {
             "mail.mark" => self.change(Action::Read),
             "mail.spam" => self.change(Action::Spam),
             "mail.trash" => self.change(Action::Trash),
-            "mail.reply" if self.can_reply() => self.begin_reply(),
+            "mail.undo" if self.changing.is_none() => {
+                if let Some((id, _)) = self.moved.clone() {
+                    self.changing = Some(Action::Undo);
+                    self.warning = None;
+                    self.ask(Request::Change(id, Action::Undo));
+                }
+            }
+            "mail.reply" | "mail.reply-all" if self.can_reply() => {
+                self.begin_reply(id == "mail.reply-all")
+            }
             _ => {}
         }
     }
 
     fn received(&mut self, news: News, cx: &mut Cx<Msg>) {
+        if matches!(news, News::Open(_)) {
+            self.prefs.opening = false;
+        }
         match news {
             News::Open(Ok((accounts, google))) => {
                 self.ready = true;
@@ -414,6 +521,7 @@ impl Window {
                             self.accounts.len() - 1
                         });
                     self.switch(at, cx);
+                    self.save_choices(cx);
                 }
                 Err(_) if matches!(&self.dialog, Some(Dialog::Login(login)) if login.cancelling) => {
                     self.dialog = None;
@@ -447,6 +555,7 @@ impl Window {
                     self.accounts.remove(self.account);
                     self.dialog = None;
                     self.switch(self.account, cx);
+                    self.save_choices(cx);
                 }
                 Err(e) => {
                     self.dialog = Some(Dialog::Remove {
@@ -458,7 +567,12 @@ impl Window {
             News::Inbox(ticket, result) if ticket == self.ticket => {
                 self.fetching = false;
                 match result {
-                    Ok(inbox) => self.show(inbox, cx),
+                    Ok(inbox) => {
+                        self.show(inbox, cx);
+                        // An incoming message must not replace the one open
+                        // in the reading pane, even on the first row.
+                        self.picked = true;
+                    }
                     Err(e) => {
                         self.warning = Some(e.to_string());
                         self.fetch_error = Some(e);
@@ -475,20 +589,111 @@ impl Window {
                         self.preview = Some(Preview {
                             message: letter.message,
                             body,
+                            attachment: 0,
+                            opening: false,
+                            rendering: false,
+                            rendered: None,
                         });
+                        if self.always() {
+                            self.render();
+                        }
                     }
                     Err(e) => self.preview_error = Some(e),
+                }
+            }
+            News::Rendered(id, result) => {
+                if let Some(preview) = self
+                    .preview
+                    .as_mut()
+                    .filter(|p| p.message.header.id == id && p.rendering)
+                {
+                    preview.rendering = false;
+                    match result {
+                        Ok(picture) => preview.rendered = Some(Arc::new(picture)),
+                        Err(error) => self.warning = Some(error.to_string()),
+                    }
+                }
+            }
+            News::Attachment(id, result) => {
+                let current = self.preview.as_mut().filter(|p| p.message.header.id == id);
+                if let Some(preview) = current {
+                    preview.opening = false;
+                    if let Err(error) = &result {
+                        self.warning = Some(error.to_string());
+                    }
+                }
+                if let Ok(file) = result {
+                    if self.opened.len() == 4 {
+                        self.opened.pop_front();
+                    }
+                    self.opened.push_back(file);
                 }
             }
             News::Change(id, action, result) => {
                 self.changing = None;
                 match result {
                     Ok(()) => self.changed(&id, action, cx),
+                    Err(Error::Changed) if action == Action::Undo => {
+                        self.moved = None;
+                        self.warning = Some("The message is no longer there. Check Gmail.".into());
+                    }
                     Err(e) => self.warning = Some(e.to_string()),
                 }
             }
             News::Draft(result) => self.draft_ready(result, cx),
             News::Written(revision, how, result) => self.written(revision, how, result, cx),
+            _ => {}
+        }
+    }
+}
+
+impl Window {
+    fn handle_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        match event.window.as_str() {
+            view::LOGIN => return self.sign_in(event, cx),
+            view::REMOVE => return self.remove(event),
+            view::REPLY => return self.reply_event(event, cx),
+            view::MAIN
+                if matches!(event.what, What::Close)
+                    && matches!(self.dialog, Some(Dialog::Reply(_))) =>
+            {
+                return self.close_reply(true, cx);
+            }
+            _ if self.dialog.is_some() => return,
+            _ => {}
+        }
+        match (event.id.as_str(), event.what) {
+            (_, What::Close) => self.quit(cx),
+            (_, What::Resized { width, .. }) => self.window_width = width,
+            (view::LIST, What::Select(rows)) => {
+                let at = rows.single();
+                if at != self.selected {
+                    self.picked = true;
+                    self.note = None;
+                    self.select(at);
+                }
+            }
+            (view::LIST, What::Open(_)) if self.preview.is_some() => {
+                cx.focus(view::MAIN, "mail.body")
+            }
+            ("mail.account", What::Change(Value::Choice(at))) if self.changing.is_none() => {
+                if at != self.account {
+                    self.switch(at, cx);
+                    self.save_choices(cx);
+                }
+            }
+            ("mail.split", What::Change(Value::Number(n))) => {
+                self.width = n as f32;
+                self.save_choices(cx);
+            }
+            ("mail.attachments", What::Change(Value::Choice(at))) => {
+                if let Some(preview) = self.preview.as_mut()
+                    && at < preview.message.attachments.len()
+                {
+                    preview.attachment = at;
+                }
+            }
+            (id, What::Activate) => self.command(id, cx),
             _ => {}
         }
     }
@@ -506,45 +711,19 @@ impl App for Window {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
-        match event.window.as_str() {
-            view::LOGIN => return self.sign_in(event, cx),
-            view::REMOVE => return self.remove(event),
-            view::REPLY => return self.reply_event(event, cx),
-            view::MAIN
-                if matches!(event.what, What::Close)
-                    && matches!(self.dialog, Some(Dialog::Reply(_))) =>
-            {
-                return self.close_reply(true, cx);
-            }
-            _ if self.dialog.is_some() => return,
-            _ => {}
-        }
-        match (event.id.as_str(), event.what) {
-            (_, What::Close) => cx.quit(),
-            (view::LIST, What::Select(rows)) => {
-                let at = rows.single();
-                if at != self.selected {
-                    self.picked = true;
-                    self.note = None;
-                    self.select(at);
-                }
-            }
-            (view::LIST, What::Open(_)) if self.preview.is_some() => {
-                cx.focus(view::MAIN, "mail.body")
-            }
-            ("mail.account", What::Change(Value::Choice(at))) if self.changing.is_none() => {
-                if at != self.account {
-                    self.switch(at, cx);
-                }
-            }
-            ("mail.split", What::Change(Value::Number(n))) => self.width = n as f32,
-            (id, What::Activate) => self.command(id, cx),
-            _ => {}
-        }
+        self.handle_event(event, cx);
+        self.apply_profile(cx);
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
+            Msg::Profile(settings) => self.prefs.receive(settings),
+            Msg::ProfileUnavailable => {
+                // A temporary failure is never a reason to display accounts
+                // from an earlier profile on this computer.
+                self.warning = Some("Mail couldn't read your profile.".into());
+            }
+            Msg::Stored(ok) => self.stored(ok, cx),
             Msg::Done(news) => {
                 self.received(news, cx);
                 if !self.outbox.done() {
@@ -556,6 +735,16 @@ impl App for Window {
                 self.show(inbox, cx);
             }
             Msg::Cached(..) => {}
+            Msg::Check => {
+                self.check_scheduled = self.address().is_some();
+                if self.check_scheduled {
+                    cx.after(CHECK, Msg::Check);
+                    self.check_pending = true;
+                }
+            }
+            Msg::Changed(account) => {
+                self.check_pending |= self.address() == Some(&account);
+            }
             Msg::Browser(cancel) => {
                 if let Some(Dialog::Login(login)) = self.dialog.as_mut() {
                     login.cancel = Some(cancel);
@@ -565,18 +754,32 @@ impl App for Window {
             }
             Msg::Pause(revision) => self.pause(revision, cx),
         }
+        self.apply_profile(cx);
+        if self.check_pending {
+            self.refresh(false);
+        }
     }
 
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
         (list == view::LIST).then(|| self.inbox.messages.iter().position(|h| h.subject == name))?
     }
 
-    fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
-        view::actions(self)
+    fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
+        if id == "mail.reply" {
+            view::replies(self).into()
+        } else if id == "mail.render" {
+            view::rendering(self)
+        } else {
+            view::actions(self)
+        }
     }
 
     fn save(&self) -> serde_json::Value {
         // Never save passwords, the reply or even message subjects in session state.
-        serde_json::json!({ "account": self.account, "width": self.width })
+        if self.prefs.following || self.prefs.current.is_some() {
+            serde_json::Value::Null
+        } else {
+            serde_json::json!({ "account": self.account, "width": self.width })
+        }
     }
 }

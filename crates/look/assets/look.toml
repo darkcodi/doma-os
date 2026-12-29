@@ -846,6 +846,11 @@ badge-padding = 3         # on either side of the number
 badge-bottom = 4
 switcher = 32             # icons of Alt+Tab
 level = [220, 40]         # the slider of a key: its width, and how far above the bar
+panel-width = 352         # Notification Center and the list of builds
+panel-padding = 6
+panel-overhead = 90       # space for the heading and footer
+panel-min = 100
+panel-max = 420
 
 [size.desk]               # the icons on the desktop
 cell = [75, 75]
@@ -1078,7 +1083,7 @@ label-beside = 70         # the words, if there is a picture at their left
 [size.builds]               # Build Monitor
 window = [912, 576]
 least = [546, 360]
-server = [440, 344]
+server = [552, 456]
 connect = 388
 history = [170, 78]         # starting and minimum height of the build list
 report = 270                # room to keep below the list, including both bars

@@ -18,6 +18,7 @@ pub(crate) struct Call {
     pub(crate) args: Vec<String>,
     pub(crate) display: Vec<String>,
     pub(crate) toolchain: Option<String>,
+    pub(crate) explicit_toolchain: bool,
     pub(crate) manifest: Option<PathBuf>,
     pub(crate) target: Option<PathBuf>,
     pub(crate) run: Option<Vec<OsString>>,
@@ -30,6 +31,7 @@ fn command(args: &[OsString]) -> Option<usize> {
     );
     while let Some(arg) = args.get(index) {
         match arg.to_str()? {
+            "--doma-tools" => return Some(index),
             "--color" | "--config" | "-Z" => index += 2,
             value if value.starts_with('-') => index += 1,
             "build" | "b" | "test" | "t" | "check" | "c" | "clippy" | "run" | "r" => {
@@ -73,6 +75,49 @@ fn option(args: &[String], name: &str) -> Option<String> {
 }
 
 impl Call {
+    /// Only the requesting terminal sees program arguments. Never send them
+    /// to the server or save them with the build report.
+    pub(crate) fn retry(&self) -> Option<String> {
+        fn quote(s: &str) -> Option<String> {
+            if s.chars().any(char::is_control) {
+                return None;
+            }
+            Some(
+                if !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._/@+=:-".contains(&b))
+                {
+                    s.into()
+                } else {
+                    format!("'{}'", s.replace('\'', "'\\''"))
+                },
+            )
+        }
+        let mut words = vec!["cargo".to_string()];
+        if self.explicit_toolchain {
+            words.push(quote(&format!("+{}", self.toolchain.as_ref()?))?);
+        }
+        words.push("--doma-backend=llvm".to_string());
+        let args: Vec<_> = self.display.iter().map(OsString::from).collect();
+        let index = command(&args)?;
+        for (i, arg) in self.display.iter().enumerate() {
+            if i < index
+                && (arg.starts_with("--doma-backend=")
+                    || arg.starts_with("--doma-package-backend="))
+            {
+                continue;
+            }
+            words.push(quote(arg)?);
+        }
+        if let Some(args) = self.run.as_ref().filter(|v| !v.is_empty()) {
+            words.push("--".into());
+            for arg in args {
+                words.push(quote(arg.to_str()?)?);
+            }
+        }
+        Some(words.join(" "))
+    }
+
     fn parse(mut original: Vec<OsString>, mut index: usize) -> Result<Self> {
         let mut toolchain = None;
         if original[0].as_encoded_bytes().starts_with(b"+") {
@@ -146,6 +191,7 @@ impl Call {
         Ok(Self {
             args,
             display,
+            explicit_toolchain: toolchain.is_some(),
             toolchain,
             manifest,
             target,
@@ -239,6 +285,15 @@ pub(crate) fn environment() -> BTreeMap<String, String> {
 }
 
 fn local(args: &[OsString]) -> Result<i32> {
+    let prefix = command(args).map_or(args.len(), |i| i + 1);
+    ensure!(
+        !args
+            .iter()
+            .take(prefix)
+            .take_while(|arg| *arg != "--")
+            .any(|arg| arg.as_encoded_bytes().starts_with(b"--doma-")),
+        "Doma's tool choices require a build server. Enable it in Control Panel or run ordinary Cargo without --doma-* flags."
+    );
     let me = fs::metadata(env::current_exe()?)?;
     let explicit = env::var_os("DOMA_LOCAL_CARGO").map(PathBuf::from);
     let path = env::var_os("PATH").unwrap_or_default();
@@ -308,18 +363,35 @@ pub fn builds_remotely(args: &[OsString]) -> bool {
         .any(|s| s == "--help" || s == "-h")
 }
 
-/// True for a remote build. Used by the local queue so the PC can allocate its
+/// True for a managed build. Used by the local queue so the service can allocate its
 /// own CPU and memory budget. A malformed configuration must not enable a local
 /// build by accident.
 pub fn active(state: &State) -> Result<bool> {
     Ok(!on("DOMA_BUILD_LOCAL")
         && (on("DOMA_BUILD_REMOTE")
             || env::var_os(crate::TASK_CHANNEL).is_some()
-            || state.remote()?.is_some()))
+            || state.mode()? == crate::BuildMode::Local
+            || state.selected_remote()?.is_some()))
 }
 
 /// Front door installed under the name cargo. Arguments exclude argv[0].
 pub fn launch(args: Vec<OsString>) -> Result<i32> {
+    let first = usize::from(
+        args.first()
+            .is_some_and(|arg| arg.as_encoded_bytes().starts_with(b"+")),
+    );
+    if args.get(first).is_some_and(|arg| arg == "--doma-help") {
+        println!(
+            "Choose tools for one build on the Doma build server.\n\
+            cargo [+toolchain] [choices] build|check|clippy|test|run …\n\
+            cargo --doma-tools [--json]   Show this project's tools and versions\n\
+            --doma-backend=llvm|cranelift|cranelift-workspace|project\n\
+            --doma-linker=mold|wild|project\n\
+            --doma-package-backend=PACKAGE=llvm|cranelift   Repeat for other packages\n\
+            Example: cargo --doma-backend=llvm --doma-linker=mold run -p my-app"
+        );
+        return Ok(0);
+    }
     let Some(index) = command(&args) else {
         return local(&args);
     };
@@ -329,7 +401,9 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     let state = State::discover()?;
     let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
         crate::client::Route::Task(path.into())
-    } else if let Some(server) = state.remote()? {
+    } else if state.mode()? == crate::BuildMode::Local {
+        crate::client::Route::Local
+    } else if let Some(server) = state.selected_remote()? {
         crate::client::Route::Direct(server)
     } else {
         ensure!(!on("DOMA_BUILD_REMOTE"), "Add a remote build server first.");
@@ -356,6 +430,27 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_replaces_only_the_backend_and_quotes_program_arguments() -> Result<()> {
+        let args = [
+            "+nightly",
+            "--doma-backend=cranelift",
+            "--doma-linker=wild",
+            "run",
+            "--",
+            "a b",
+            "--doma-backend=x",
+            "a'b",
+        ]
+        .map(OsString::from);
+        let call = Call::parse(args.to_vec(), command(&args).unwrap())?;
+        assert_eq!(
+            call.retry().unwrap(),
+            "cargo +nightly --doma-backend=llvm --doma-linker=wild run -- 'a b' --doma-backend=x 'a'\\''b'"
+        );
+        Ok(())
+    }
 
     #[test]
     fn asking_the_program_for_help_still_uses_the_configured_pc() -> Result<()> {

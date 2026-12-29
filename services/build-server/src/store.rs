@@ -10,7 +10,7 @@ use rustix::io::retry_on_intr;
 use std::collections::BTreeSet;
 use std::fs::{self, File, Permissions, TryLockError};
 use std::io::{BufRead, ErrorKind};
-use std::net::TcpStream;
+use std::os::fd::AsFd;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
@@ -34,7 +34,7 @@ impl Store {
         state: &State,
         client: &str,
         worktree: &str,
-        socket: &TcpStream,
+        socket: &impl AsFd,
     ) -> Result<Self> {
         ensure!(key(client) && key(worktree), "Invalid build directory.");
         let owner = state.cache.join("clients").join(client);
@@ -63,7 +63,7 @@ impl Store {
 
     // A monitor on the PC interrupts the read half of this connection. A
     // laptop can also go away while a different job still owns the tree.
-    fn wait_for_turn(&self, path: &Path, socket: &TcpStream) -> Result<()> {
+    fn wait_for_turn(&self, path: &Path, socket: &impl AsFd) -> Result<()> {
         let mut changes = None;
         loop {
             match self.lease.try_lock() {
@@ -130,6 +130,13 @@ impl Store {
     /// Preserve unchanged mtimes for Cargo. A changed file, including a revert
     /// to bytes already in the store, is installed with a new server timestamp.
     pub(crate) fn prepare(&self, files: &Manifest) -> Result<()> {
+        self.prepare_view(files, None)
+    }
+
+    // Never mount an entire home folder or a checkout containing .git or
+    // ignored secrets. Reflink only changed inputs into the sandbox view.
+    // On filesystems with no cloning, copy just the changed files instead.
+    pub(crate) fn prepare_view(&self, files: &Manifest, local: Option<&File>) -> Result<()> {
         files::validate(files, true)?;
         let previous = self.previous();
         if previous.as_ref() == Some(files) {
@@ -175,8 +182,22 @@ impl Store {
                     execute,
                     size,
                 } => {
-                    let count = fs::copy(self.blobs.join(hash), &path)
-                        .with_context(|| format!("Cannot restore {}", name.display()))?;
+                    let count = if let Some(root) = local {
+                        let mut input = files::open(root, name)?;
+                        let mut output = File::create_new(&path)?;
+                        if rustix::fs::ioctl_ficlone(&output, &input).is_err() {
+                            checked_copy(&mut input, &mut output, hash)?;
+                        } else {
+                            ensure!(
+                                files::digest(File::open(&path)?)? == *hash,
+                                "A file changed while preparing the build. Try again."
+                            );
+                        }
+                        output.metadata()?.len()
+                    } else {
+                        fs::copy(self.blobs.join(hash), &path)
+                            .with_context(|| format!("Cannot restore {}", name.display()))?
+                    };
                     ensure!(count == *size, "A file in the build cache was truncated.");
                     fs::set_permissions(
                         &path,
@@ -220,7 +241,7 @@ pub(crate) fn wanted_outputs(
 mod tests {
     use super::*;
     use crate::files::Index;
-    use std::net::{Shutdown, TcpListener};
+    use std::net::{Shutdown, TcpListener, TcpStream};
     use std::os::unix::fs::MetadataExt;
     use std::sync::mpsc;
     use std::thread;

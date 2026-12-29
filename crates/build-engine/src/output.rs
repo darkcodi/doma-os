@@ -9,6 +9,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod nextest;
+mod progress;
+
 const MAX_UNITS: usize = 32_768;
 const MAX_TESTS: usize = 100_000;
 
@@ -16,12 +19,59 @@ const MAX_TESTS: usize = 100_000;
 pub(crate) struct Output {
     pub report: Report,
     files: BTreeMap<PathBuf, bool>,
+    libraries: BTreeMap<PathBuf, PathBuf>,
     finished: bool,
     suite: String,
+    progress: progress::Progress,
+    nextest_suites: BTreeMap<(String, String, String), usize>,
+    active_suite: Option<usize>,
 }
 
 fn string(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
+}
+
+// Some nightly Cargo builds only report the hash-suffixed .rlib under
+// build/<package>/<hash>/out. Restore the usual name for a requested local
+// library, never for all of its transitive dependencies.
+fn requested_library(request: &Request, message: &Value) -> bool {
+    let Some(path) = message["manifest_path"]
+        .as_str()
+        .and_then(|s| Path::new(s).strip_prefix("/workspace").ok())
+    else {
+        return false;
+    };
+    let package = message["package_id"].as_str().unwrap_or_default();
+    let Some(id) = package
+        .strip_prefix("path+file:///workspace")
+        .and_then(|s| s.rsplit_once('#').map(|(_, id)| id))
+    else {
+        return false;
+    };
+    let mut args = request
+        .args
+        .iter()
+        .map(String::as_str)
+        .take_while(|s| *s != "--");
+    let mut named = false;
+    while let Some(arg) = args.next() {
+        if matches!(arg, "--workspace" | "--all") {
+            return true;
+        }
+        let wanted = match arg {
+            "-p" | "--package" => args.next(),
+            _ => arg
+                .strip_prefix("--package=")
+                .or_else(|| arg.strip_prefix("-p")),
+        };
+        if let Some(name) = wanted {
+            named = true;
+            if name == id || Some(name) == id.split('@').next() {
+                return true;
+            }
+        }
+    }
+    !named && request.manifest == path
 }
 
 fn plain(bytes: &[u8]) -> String {
@@ -56,6 +106,12 @@ impl Output {
         if err {
             if bytes.len() <= 8192 {
                 let text = plain(&bytes);
+                if !self.finished
+                    && bytes.ends_with(b"\r")
+                    && let Some((done, total)) = progress::building(&text)
+                {
+                    return self.progress.units(done, total, emit);
+                }
                 if let Some(name) = text.strip_prefix("Downloaded ")
                     && self.report.downloads.len() < MAX_UNITS
                 {
@@ -71,12 +127,17 @@ impl Output {
             }
             return emit(Event::Stderr(bytes));
         }
-        if request.nextest
+        if (request.nextest || request.automatic)
             && bytes.first() == Some(&b'{')
             && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
             && matches!(value["type"].as_str(), Some("suite" | "test"))
         {
-            self.nextest(&value);
+            let before = self.report.tests.len();
+            if self.nextest(&value) {
+                self.progress.start(value["test_count"].as_u64(), emit)?;
+            } else if self.report.tests.len() > before {
+                self.progress.test(emit)?;
+            }
             if !request.test_json {
                 return Ok(());
             }
@@ -97,7 +158,19 @@ impl Output {
                 return Ok(());
             }
         } else if request.tests && bytes.len() <= 8192 {
-            self.test(&plain(&bytes), measured);
+            let text = plain(&bytes);
+            let before = self.report.tests.len();
+            self.test(&text, measured);
+            if let Some(count) = text
+                .strip_prefix("running ")
+                .and_then(|rest| rest.split_once(' '))
+                .filter(|(_, word)| matches!(*word, "test" | "tests"))
+                .and_then(|(number, _)| number.parse().ok())
+            {
+                self.progress.start(Some(count), emit)?;
+            } else if self.report.tests.len() > before {
+                self.progress.test(emit)?;
+            }
         }
         emit(Event::Stdout(bytes))
     }
@@ -155,44 +228,20 @@ impl Output {
                 || (library && (public || name.extension().is_some_and(|s| s == "so")))
             {
                 self.files.insert(name.to_path_buf(), binary);
+            } else if !public
+                && !request.tests
+                && !request.release
+                && request.targets.is_empty()
+                && name.extension().is_some_and(|ext| ext == "rlib")
+                && name.parent().is_some_and(|folder| folder.ends_with("out"))
+                && requested_library(request, message)
+                && let Some(lib) = target["name"].as_str()
+                && !lib.is_empty()
+                && lib.chars().all(|c| c.is_alphanumeric() || c == '_')
+            {
+                let destination = PathBuf::from(format!("debug/lib{lib}.rlib"));
+                self.libraries.insert(destination, name.into());
             }
-        }
-    }
-
-    fn nextest(&mut self, message: &Value) {
-        let event = message["event"].as_str().unwrap_or_default();
-        let elapsed_ms = message["exec_time"]
-            .as_f64()
-            .map(|seconds| (seconds * 1000.0).round() as u64);
-        if message["type"] == "suite" {
-            if event == "started" {
-                self.suite = string(&message["nextest"]["test_binary"]);
-            } else if self.report.suites.len() < MAX_UNITS {
-                self.report.suites.push(Suite {
-                    name: self.suite.clone(),
-                    passed: message["passed"].as_u64().unwrap_or(0),
-                    failed: message["failed"].as_u64().unwrap_or(0),
-                    ignored: message["ignored"].as_u64().unwrap_or(0),
-                    filtered: message["filtered_out"].as_u64().unwrap_or(0),
-                    elapsed_ms,
-                    ..Suite::default()
-                });
-            }
-        } else if matches!(event, "ok" | "failed" | "ignored")
-            && self.report.tests.len() < MAX_TESTS
-        {
-            let raw = message["name"].as_str().unwrap_or_default();
-            let (suite, name) = raw.split_once('$').unwrap_or((&self.suite, raw));
-            if self.suite.is_empty() {
-                self.suite = suite.to_string();
-            }
-            self.report.tests.push(Test {
-                name: name.to_string(),
-                suite: self.suite.clone(),
-                result: if event == "ok" { "passed" } else { event }.into(),
-                observed: false,
-                elapsed_ms,
-            });
         }
     }
 
@@ -300,16 +349,27 @@ impl Output {
             self.files
                 .insert(PathBuf::from("cargo-timings/cargo-timing.html"), false);
         }
-        std::mem::take(&mut self.files)
-            .into_iter()
-            .filter_map(|(relative, executable)| {
+        let mut artifacts = Vec::new();
+        for (relative, source) in std::mem::take(&mut self.libraries) {
+            if !self.files.contains_key(&relative) && regular(target, &source).is_some() {
+                artifacts.push(Artifact {
+                    relative,
+                    source: Some(source),
+                    executable: false,
+                });
+            }
+        }
+        artifacts.extend(std::mem::take(&mut self.files).into_iter().filter_map(
+            |(relative, executable)| {
                 regular(target, &relative)?;
                 Some(Artifact {
                     relative,
+                    source: None,
                     executable,
                 })
-            })
-            .collect()
+            },
+        ));
+        artifacts
     }
 
     pub fn account(&mut self, mut span: Span, dir: &Path) {

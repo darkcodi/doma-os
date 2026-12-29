@@ -38,6 +38,7 @@ struct Token {
     expires_in: u64,
 }
 
+#[derive(Clone)]
 pub(crate) struct Access {
     pub(crate) value: Zeroizing<String>,
     pub(crate) oauth: bool,

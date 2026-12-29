@@ -15,6 +15,11 @@ use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+mod idle;
+pub(crate) use idle::Watch;
+mod undo;
+pub(crate) use undo::Moved;
+
 const WAIT: Duration = Duration::from_secs(25);
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const MAX_DRAFT: usize = 4 * 1024 * 1024;
@@ -62,8 +67,22 @@ fn connection() -> Result<Wire> {
     Ok(Wire::new(rustls::StreamOwned::new(tls, socket)))
 }
 
-trait Stream: Read + Write + Send {}
-impl<T: Read + Write + Send> Stream for T {}
+trait Stream: Read + Write + Send {
+    fn socket(&self) -> &TcpStream;
+}
+
+impl Stream for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
+    fn socket(&self) -> &TcpStream {
+        self.get_ref()
+    }
+}
+
+#[cfg(test)]
+impl Stream for TcpStream {
+    fn socket(&self) -> &TcpStream {
+        self
+    }
+}
 
 /// Bound each server response independently, including unsolicited replies.
 struct Wire {
@@ -151,6 +170,8 @@ pub(crate) struct Stamp {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Copy {
     pub(crate) text: String,
+    #[serde(default)]
+    pub(crate) recipients: Option<crate::Recipients>,
     pub(crate) stamp: Option<Stamp>,
 }
 
@@ -293,6 +314,16 @@ impl Gmail {
     }
 
     pub(crate) fn read(&mut self, id: &Id) -> Result<Message> {
+        self.fetch(id, |raw, unread, date| {
+            message::parse(raw, id.clone(), unread, date)
+        })
+    }
+
+    pub(crate) fn fetch<T>(
+        &mut self,
+        id: &Id,
+        decode: impl FnOnce(&[u8], bool, i64) -> Result<T>,
+    ) -> Result<T> {
         self.check(id)?;
         let fetches = self.session.uid_fetch(
             id.uid.to_string(),
@@ -305,15 +336,14 @@ impl Gmail {
         if mail.size.is_some_and(|size| size as usize > MAX_MESSAGE) {
             return Err(Error::TooLarge);
         }
-        message::parse(
+        decode(
             mail.body().ok_or(Error::Message)?,
-            id.clone(),
             !mail.flags().contains(&Flag::Seen),
             mail.internal_date().map_or(0, |d| d.timestamp()),
         )
     }
 
-    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<()> {
+    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<Option<Moved>> {
         self.check(id)?;
         let uid = id.uid.to_string();
         match action {
@@ -332,17 +362,10 @@ impl Gmail {
                 }
             }
             Change::Spam | Change::Trash => {
-                let folders = self.folders()?;
-                let target = if matches!(action, Change::Spam) {
-                    &folders.junk
-                } else {
-                    &folders.trash
-                };
-                let name = target.clone().ok_or(Error::Rejected)?;
-                self.session.uid_mv(uid, name)?;
+                return self.move_out(id, action).map(Some);
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn draft(&mut self, original: &Message) -> Result<Copy> {
@@ -377,9 +400,11 @@ impl Gmail {
                 if mail.size.is_some_and(|size| size as usize > MAX_DRAFT) {
                     return Err(Error::TooLarge);
                 }
-                let text = original.draft_text(mail.body().ok_or(Error::Message)?)?;
+                let (text, recipients) =
+                    original.draft_parts(mail.body().ok_or(Error::Message)?)?;
                 return Ok(Copy {
                     text,
+                    recipients: Some(recipients),
                     stamp: Some(Stamp { uid, validity }),
                 });
             }

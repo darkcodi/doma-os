@@ -331,7 +331,10 @@ fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
         0,
         "do not send an earlier target folder"
     );
-    assert!(String::from_utf8_lossy(&test.stdout).contains("failure inside the server"));
+    assert!(
+        String::from_utf8_lossy(&test.stdout).contains("failure inside the server")
+            || String::from_utf8_lossy(&test.stderr).contains("failure inside the server")
+    );
     let report = pair.laptop.history()?.remove(0).report.unwrap();
     assert_eq!(report.tests.len(), 2);
     assert_eq!(report.suites[0].passed, 1);
@@ -520,7 +523,8 @@ fn build_and_test_the_current_doma_checkout() -> Result<()> {
         0,
     )?;
     assert!(
-        String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        String::from_utf8_lossy(&out.stdout).contains("1 passed")
+            || String::from_utf8_lossy(&out.stderr).contains("1 passed"),
         "{out:?}"
     );
     let tests = pair.laptop.history()?.remove(0);
@@ -625,6 +629,34 @@ fn main() {}
             .iter()
             .all(|test| test.result == "passed" && test.elapsed_ms.is_some())
     );
+    fs::write(
+        project.join("src/lib.rs"),
+        "/// ```\n/// assert_eq!(speed::value(), 7);\n/// ```\npub fn value() -> u8 { 7 }",
+    )?;
+    let out = pair.cargo(&project, &["test", "--offline"], 0)?;
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nextest measures"));
+    for monitor in [&pair.pc, &pair.laptop] {
+        let mut history = monitor.history()?;
+        assert_eq!(history.len(), 2);
+        let latest = history.remove(0);
+        assert_eq!(latest.args[0], "test");
+        let report = latest.report.unwrap();
+        assert_eq!(report.tests.len(), 3, "{:?}", report.tests);
+        assert!(report.tests.iter().all(|test| test.result == "passed"));
+        assert_eq!(
+            report
+                .tests
+                .iter()
+                .filter(|test| {
+                    matches!(test.name.as_str(), "one" | "two")
+                        && test.elapsed_ms.is_some()
+                        && !test.observed
+                })
+                .count(),
+            2
+        );
+        assert!(report.spans.iter().any(|span| span.kind == "doctest"));
+    }
     Ok(())
 }
 
@@ -767,5 +799,115 @@ fn main() {
     let history = pair.pc.history()?;
     assert_eq!(history.len(), 3);
     assert!(history.iter().all(|job| job.status == Some(0)));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a built doma-build-worker and Bubblewrap"]
+fn the_private_server_builds_in_place_once_and_never_uploads_files() -> Result<()> {
+    use doma_build_server::Settings;
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir()?;
+    let home = temp.path();
+    let state = State::new(home.join("state"), home.join("cache"));
+    fs::create_dir(home.join("state"))?;
+    fs::write(
+        state.settings_path(),
+        serde_json::to_vec(&Settings {
+            enabled: true,
+            ..Settings::default()
+        })?,
+    )?;
+    let notify = home.join("notify");
+    let ready = UnixDatagram::bind(&notify)?;
+    ready.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let server = Running(
+        Command::new(env!("CARGO_BIN_EXE_doma-build-server"))
+            .current_dir(home)
+            .env("HOME", home)
+            .env("DOMA_BUILD_STATE", home.join("state"))
+            .env("DOMA_BUILD_CACHE", home.join("cache"))
+            .env("DOMA_BUILD_WORKER", worker()?)
+            .env("NOTIFY_SOCKET", &notify)
+            .args(["serve", "--processors", "2"])
+            .spawn()?,
+    );
+    let mut message = [0; 32];
+    let size = ready.recv(&mut message)?;
+    assert_eq!(&message[..size], b"READY=1");
+    let project = home.join("app");
+    fs::create_dir_all(project.join("src"))?;
+    fs::write(
+        project.join("Cargo.toml"),
+        "[package]\nname='myapp'\nversion='1.0.0'\nedition='2024'",
+    )?;
+    fs::write(project.join(".env"), "private")?;
+    fs::write(
+        project.join("src/main.rs"),
+        r#"
+        fn main() { println!("Hello from myapp"); }
+        #[test]
+        fn private_files_stay_out() {
+            assert!(!std::path::Path::new("/workspace/.env").exists());
+            assert_eq!(std::env::var("HOME").unwrap(), "/home/build");
+        }
+    "#,
+    )?;
+    let run = |args: &[&str]| -> Result<Output> {
+        Ok(Command::new(env!("CARGO_BIN_EXE_doma-cargo"))
+            .current_dir(&project)
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("DOMA_BUILD_STATE", home.join("state"))
+            .env("DOMA_BUILD_CACHE", home.join("cache"))
+            .args(args)
+            .output()?)
+    };
+    for args in [
+        ["build", "--offline"],
+        ["run", "--offline"],
+        ["test", "--offline"],
+    ] {
+        let output = run(&args)?;
+        ensure!(output.status.success(), "{args:?} {output:?}");
+        if args[0] == "run" {
+            assert_eq!(output.stdout, b"Hello from myapp\n");
+            assert!(
+                state.history()?[0]
+                    .report
+                    .as_ref()
+                    .unwrap()
+                    .units
+                    .iter()
+                    .any(|unit| unit.fresh)
+            );
+        }
+    }
+    assert!(project.join("Cargo.lock").is_file());
+    assert!(project.join("target/debug/myapp").is_file());
+    assert!(!home.join("state/identity").exists());
+    let jobs = state.history()?;
+    assert_eq!(jobs.len(), 3);
+    for job in jobs {
+        assert_eq!(job.status, Some(0));
+        assert!(job.report.is_some());
+        assert_eq!(
+            job.transfer.uploaded_bytes + job.transfer.downloaded_bytes,
+            0
+        );
+        assert_eq!(
+            job.transfer.uploaded_files + job.transfer.downloaded_files,
+            0
+        );
+        assert_eq!(job.project_key.len(), 64);
+    }
+    drop(server);
+    let offline = run(&["build"])?;
+    assert_eq!(offline.status.code(), Some(101));
+    assert!(
+        String::from_utf8_lossy(&offline.stderr).contains("Cannot reach the local build server")
+    );
     Ok(())
 }
