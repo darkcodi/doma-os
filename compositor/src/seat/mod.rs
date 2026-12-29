@@ -22,7 +22,10 @@ pub mod shortcuts;
 mod switch;
 mod touch;
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::input::{InputTime, Keycode},
@@ -33,13 +36,16 @@ use smithay::{
         touch::TouchHandle,
     },
     reexports::calloop::RegistrationToken,
-    reexports::wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::{
+        Client, DisplayHandle, Resource, Weak, protocol::wl_surface::WlSurface,
+    },
     utils::{Logical, Point},
 };
 
 use doma_profile::NextLayout;
 
 use crate::{
+    clients,
     decor::Spot,
     desktop::Touch,
     frame::{menu::Menu, switch::SwitchBox},
@@ -195,6 +201,8 @@ pub struct Seat {
     typed: bool,
     /// An app has got a key. Whether it is one that means pasting.
     typed_for_app: Option<bool>,
+    /// The last key that a surface has got, unless something was clicked since then.
+    last_key: Option<(Instant, Weak<WlSurface>)>,
     /// Keys whose press didn't go to an app. Their release doesn't either.
     swallowed: HashSet<Keycode>,
     /// The key whose shortcut goes on while it is held. The last one that was pressed.
@@ -253,6 +261,7 @@ impl Seat {
             may: May::Anything,
             typed: false,
             typed_for_app: None,
+            last_key: None,
             swallowed: HashSet::new(),
             going_on: None,
             leds: None,
@@ -388,6 +397,9 @@ fn config(keyboard: &Keyboard) -> XkbConfig<'_> {
     }
 }
 
+/// Whoever has pressed a key so long ago may still be typing.
+const TYPING: Duration = Duration::from_secs(1);
+
 /// What was pressed or let go, for [`crate::protocols::paste`].
 #[derive(Debug, Clone, Copy)]
 enum Click {
@@ -465,7 +477,12 @@ impl State {
     /// What a person does in an app in a room decides what it may read, see [`crate::protocols::paste`].
     fn note_for_the_clipboard(&mut self, click: Option<Click>) {
         if let Some(pastes) = self.seat.typed_for_app.take() {
+            let to = self.seat.keyboard.current_focus();
+            self.seat.last_key = to.map(|to| (Instant::now(), to.downgrade()));
             self.typed_in_app(pastes);
+        }
+        if click.is_some() {
+            self.seat.last_key = None;
         }
         let below = match click {
             None => return,
@@ -474,6 +491,25 @@ impl State {
             Some(Click::Pen) => self.seat.keyboard.current_focus(),
         };
         self.clicked_in_app(below, matches!(click, Some(Click::Button(MIDDLE))));
+    }
+
+    /// Whether somebody is typing in a window that this app in a room has nothing to do with. If its new window came to the front now, it
+    /// would get the rest: of a password, or `Ctrl+V` and with that the clipboard.
+    pub(crate) fn somebody_types_elsewhere(&self, client: &Client) -> bool {
+        let Some(room) = clients::room(client) else {
+            return false;
+        };
+        let Some((when, surface)) = &self.seat.last_key else {
+            return false;
+        };
+        let Ok(surface) = surface.upgrade() else {
+            return false;
+        };
+        let into = surface.client();
+        let is_own = into.is_some_and(|into| clients::room(&into).as_ref() == Some(&room));
+        // Whoever has typed the name of an app in Search wants to see it.
+        let is_window = self.active_surface() == Some(surface);
+        is_window && !is_own && when.elapsed() < TYPING
     }
 
     /// Ends whatever a person is in the middle of: a menu, a drag, a tap on `Super`. Used before the session is covered and

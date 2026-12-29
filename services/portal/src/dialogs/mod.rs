@@ -105,7 +105,8 @@ pub struct FilesRequest {
     /// Questions that the app adds, such as the encoding of a text.
     #[serde(default)]
     pub choices: Vec<Choice>,
-    /// The app is in a room, so what the owner chooses is also a right for it.
+    /// The app is in a room, so what the owner picks here is a right that it doesn't have yet. It could hope that somebody types or clicks
+    /// on when the window comes up, or call the button **Cancel**.
     #[serde(default)]
     pub room: bool,
 }

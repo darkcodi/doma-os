@@ -1,6 +1,6 @@
 # Apps that ask, on a computer that had an older Doma until a moment ago (`crates/machines/src/tests/rooms.rs`).
 #
-# `machine` starts with a Doma that knows no rooms, and with one app. The next version has this source, and two more apps. `web`
+# `machine` starts with a Doma that knows no rooms, and with one app. The next version has this source, and more apps. `web`
 # is the router at home, which gives out addresses and knows names, and behind it is a small internet: one address with a page.
 {
   pkgs,
@@ -47,6 +47,7 @@ in
         setup = lib.mkForce (with-apps [
           "hello"
           "veteran"
+          "xterm"
         ]);
       };
       system.switch.enable = true;

@@ -485,6 +485,8 @@ fn links_lead_nobody_out() {
             "deep/../../.ssh",
             "..",
             "pictures/sea.png",
+            "sea",
+            "pictures",
             &format!("{home}/.ssh/id"),
             &format!("{home}/Documents/../.ssh/id"),
         ] {

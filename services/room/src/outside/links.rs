@@ -202,8 +202,19 @@ impl Links {
                 return Err(format!("{} may not read {what}.", self.name));
             }
         }
-        // The app itself, in a new window or tab: that is nothing new for it.
-        if app != self.app {
+        if app == self.app {
+            // In a new window or tab. That is nothing new for it, except that whoever opens a file with an app lets it change that file.
+            // An app that may only read one would allow itself more this way.
+            let real = file.as_ref().and_then(|shown| shown.outside.as_deref());
+            if let Some(real) = real.filter(|real| !self.may_change(real)) {
+                let name = real.file_name().unwrap_or(real.as_os_str());
+                return Err(format!(
+                    "{} may not change {}, so it can't open it by itself.",
+                    self.name,
+                    name.display()
+                ));
+            }
+        } else {
             let could_start = about.is_terminal || is_program;
             let request = Request::Open {
                 // The answer for one command or script says nothing about the next one.
@@ -233,6 +244,20 @@ impl Links {
         };
         let files = Vec::from_iter(Some(what).filter(|what| !what.is_empty()));
         (self.open)(app, files, token.to_owned()).await
+    }
+
+    /// Whether the app has every right already that it gets with a file of the owner that is opened with it. What is in the store belongs
+    /// to nobody.
+    fn may_change(&self, file: &Path) -> bool {
+        let Some(path) = doma_permissions::written(file, &self.home) else {
+            return false;
+        };
+        let request = Request::File {
+            path,
+            is_folder: false,
+            change: true,
+        };
+        file.starts_with("/nix/store") || self.gate.peek(&request) == Verdict::Yes
     }
 
     /// Looks at a file with the rights of the app, and finds it outside of the room.

@@ -15,7 +15,7 @@ use std::{
 };
 
 use common::{
-    app::{App, Notes, Seen},
+    app::{App, Notes, Place, Seen},
     *,
 };
 use doma_compositor::{
@@ -123,6 +123,9 @@ fn copied(session: &Session, text: &str) -> App {
     let serial = from.notes.key;
     from.copy(text, serial);
     from.select(text, serial);
+    // Nobody types any more, so the next window comes to the front.
+    session.click(510.0, 110.0);
+    from.roundtrip();
     from.take();
     from
 }
@@ -289,6 +292,7 @@ fn an_app_in_a_room_can_read_what_it_has_copied_and_others_can_too() {
     assert_eq!(second.paste(&mut app), "its own", "the same app");
 
     app.take();
+    session.inputs([press(LEFT), release(LEFT)]);
     let mut stranger = App::connect(&room(&session, "gimp"));
     stranger.window("Three", (200, 200), BLUE);
     stranger.until("the clipboard", |app| {
@@ -495,7 +499,115 @@ fn a_window_from_a_machine_says_so_and_no_app_can_hide_it() {
     let mut machine = App::connect(&room(&session, "vm.free-converter"));
     machine.window("Converter", (200, 200), GREEN);
     session.window("Converter (VM)");
+    let long = format!("Free Converter{}", " and more".repeat(200));
+    machine.toplevel("Converter").set_title(long);
+    machine.roundtrip();
+    session.window("Free Converter and more and more… (VM)");
+    machine
+        .toplevel("Converter")
+        .set_title("Paint\u{202e}\u{2066}\n".into());
+    machine.roundtrip();
+    session.window("Paint (VM)");
     let mut app = App::connect(&room(&session, "blender"));
     app.window("Blender", (200, 200), RED);
     session.window("Blender");
+}
+
+/// What is picked in a dialog of the portal is for the app that asks. Such an app could lay a game over it, or a menu, and let the clicks
+/// on **Play** fall through onto **Choose**.
+#[test]
+fn a_click_through_an_app_in_a_room_never_lands_in_a_dialog_of_the_portal() {
+    let session = start();
+    let mut dialog = session.app();
+    dialog.window("Choose a folder", (300, 200), WHITE);
+    dialog
+        .toplevel("Choose a folder")
+        .set_app_id("portal".into());
+    dialog.roundtrip();
+    session.put("Choose a folder", 100, 100);
+    let mut game = App::connect(&room(&session, "game"));
+    let clicks = |app: &mut App| {
+        app.roundtrip();
+        app.count(|seen| matches!(seen, Seen::Button(..)))
+    };
+    session.click(200.0, 150.0);
+    assert_eq!(clicks(&mut dialog), 2, "nothing is in the way");
+    game.window("Game", (300, 200), RED);
+    game.takes_input("Game", (0, 0, 1, 1));
+    session.put("Game", 100, 100);
+    session.click(200.0, 150.0);
+    assert_eq!(clicks(&mut game), 2, "it shows there");
+    assert_eq!(clicks(&mut dialog), 2);
+
+    // The same with a menu, and beside both, the dialog works.
+    session.put("Game", 500, 300);
+    let below = Place {
+        anchor: (-400, -200, 1, 1),
+        size: (50, 50),
+        reactive: false,
+    };
+    game.popup("Menu", "Game", below, BLUE, None);
+    game.takes_input("Menu", (0, 0, 1, 1));
+    session.rest();
+    let at = (110.0, 110.0);
+    assert_eq!(session.picture("HEADLESS-1").pixel(110, 110), Some(BLUE));
+    session.click(at.0, at.1);
+    assert_eq!(clicks(&mut dialog), 2);
+    session.click(300.0, 250.0);
+    assert_eq!(clicks(&mut dialog), 4);
+
+    // Other windows are nobody's way to a right, so an app may still have holes.
+    let mut other = session.app();
+    other.window("Other", (300, 200), WHITE);
+    session.put("Other", 100, 100);
+    game.close("Menu");
+    game.window("Glass", (300, 200), RED);
+    game.takes_input("Glass", (0, 0, 1, 1));
+    session.put("Glass", 100, 100);
+    session.click(200.0, 150.0);
+    assert_eq!(clicks(&mut other), 2);
+}
+
+#[test]
+fn an_app_in_a_room_cant_say_that_it_is_another_one() {
+    let session = start();
+    let mut app = App::connect(&room(&session, "download.game.0123"));
+    app.window("Firefox", (200, 200), GREEN);
+    app.toplevel("Firefox").set_app_id("firefox".into());
+    app.roundtrip();
+    let mut outside = session.app();
+    outside.window("firefox", (200, 200), RED);
+    for (title, own) in [("Firefox", "download.game.0123"), ("firefox", "firefox")] {
+        let id = session.window(title);
+        let app = session.call(move |state| state.windows.info(id).unwrap().app.to_string());
+        assert_eq!(app, own);
+    }
+}
+
+#[test]
+fn an_app_in_a_room_cant_open_a_window_below_somebodys_fingers() {
+    let session = start();
+    let mut bank = session.app();
+    bank.window("Bank", (200, 200), WHITE);
+    session.tap(keys::A);
+    let path = room(&session, "game");
+    let mut game = App::connect(&path);
+    game.window("Sign in", (200, 200), RED);
+    session.tap(keys::A);
+    session.input(key_down(keys::CTRL));
+    session.tap(V);
+    session.input(key_up(keys::CTRL));
+    bank.roundtrip();
+    game.roundtrip();
+    let typed = |app: &App| app.count(|seen| matches!(seen, Seen::Key(_, true)));
+    assert_eq!((typed(&bank), typed(&game)), (4, 0));
+    let id = session.window("Sign in");
+    let waits = session.call(move |state| state.windows.info(id).unwrap().attention);
+    assert!(waits, "the taskbar shows it");
+
+    // After a click, somebody may well want it.
+    session.inputs([press(LEFT), release(LEFT)]);
+    game.window("Another", (200, 200), RED);
+    session.tap(keys::A);
+    game.until("the key", |app| app.saw(&Seen::Key(keys::A, true)));
 }

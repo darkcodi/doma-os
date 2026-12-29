@@ -167,8 +167,11 @@ impl State {
         self.menu_is_ready();
     }
 
-    /// Only a program that is being used may take the keyboard and the pointer.
+    /// Only a program that is being used may take the keyboard and the pointer, and nobody while the owner is asked what an app may do.
     fn may_grab(&self, root: &WlSurface) -> bool {
+        if self.is_asking() {
+            return false;
+        }
         [
             self.seat.keyboard().current_focus(),
             self.seat.pointer().current_focus(),

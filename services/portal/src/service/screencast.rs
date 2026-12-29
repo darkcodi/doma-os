@@ -351,7 +351,11 @@ impl ScreenCast {
             remember: wish.persist > 0 && level.is_none(),
             always: level == Some(Level::Ask),
         };
-        match self.portal.ask(Request::Share(request)).await {
+        match self
+            .portal
+            .ask_about_screen(room, Request::Share(request))
+            .await
+        {
             Some(Answer::Shared {
                 mut sources,
                 remember,

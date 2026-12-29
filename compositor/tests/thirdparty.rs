@@ -691,6 +691,42 @@ fn a_game_holds_the_pointer_while_it_is_used() {
     );
 }
 
+/// A game that holds the pointer could otherwise keep it from the question, or put it where the button is.
+#[test]
+fn a_question_what_an_app_may_do_sets_the_pointer_free() {
+    let session = Session::start("800x600");
+    let mut game = session.app();
+    game.window("Game", (800, 560), BLUE);
+    session.put("Game", 0, 30);
+    session.click(20.0, 100.0);
+    let relative: ZwpRelativePointerManagerV1 = game.bind();
+    relative.get_relative_pointer(game.pointer(), game.handle(), ());
+    let constraints: ZwpPointerConstraintsV1 = game.bind();
+    let lock = constraints.lock_pointer(
+        game.surface("Game"),
+        game.pointer(),
+        None,
+        Lifetime::Persistent,
+        game.handle(),
+        (),
+    );
+    waits_for(&mut game, "held");
+    let mut doma = Part::connect(&session.shell_socket());
+    let ask = Spot::new(Layer::Overlay, (300, 200)).with_all_keys();
+    doma.layer("ask", ask, WHITE);
+    game.roundtrip();
+    game.take();
+    session.input(move_by(30.0, 0.0));
+    assert_eq!(pointer_at(&session), (50.0, 100.0));
+    lock.set_cursor_position_hint(400.0, 270.0);
+    game.surface("Game").commit();
+    lock.destroy();
+    game.roundtrip();
+    assert_eq!(pointer_at(&session), (50.0, 100.0), "the app moves nothing");
+    let sees = game.count(|seen| matches!(seen, Seen::Other(words) if words.starts_with("by ")));
+    assert_eq!(sees, 0, "and doesn't see where it goes");
+}
+
 #[test]
 fn a_pointer_that_is_confined_slides_along_the_edge() {
     let session = Session::start("400x300");

@@ -42,7 +42,7 @@ impl Lines {
     }
 
     /// The next complete line. One that nobody understands is an error, and is gone then.
-    pub fn next<T: DeserializeOwned>(&mut self) -> Option<io::Result<T>> {
+    pub fn take<T: DeserializeOwned>(&mut self) -> Option<io::Result<T>> {
         let end = self.0.iter().position(|byte| *byte == b'\n')?;
         let line: Vec<u8> = self.0.drain(..=end).collect();
         Some(serde_json::from_slice(&line).map_err(io::Error::from))
@@ -51,7 +51,7 @@ impl Lines {
     /// Waits for the next line. `None`: the other side is gone.
     pub fn wait<T: DeserializeOwned>(&mut self, mut from: impl Read) -> io::Result<Option<T>> {
         loop {
-            if let Some(line) = self.next() {
+            if let Some(line) = self.take() {
                 return line.map(Some);
             }
             if !self.read(&mut from)? {

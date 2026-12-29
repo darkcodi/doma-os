@@ -47,7 +47,7 @@ Each step sends your whole conversation again, so a long conversation and many s
 
 `nix develop` has all of them in the right versions, and with direnv, entering the folder is enough.
 
-Without Nix you need the toolchain in `rust-toolchain.toml`, which rustup gets by itself, and the development files of pixman, xkbcommon, libinput, libudev, libseat, libdisplay-info, gbm and PipeWire. Tests also start `git`, `ssh-keygen`, `sshd`, `dbus-daemon`, `dbus-run-session`, `bwrap` (bubblewrap) and `jq`.
+Without Nix you need the toolchain in `rust-toolchain.toml`, which rustup gets by itself, and the development files of pixman, xkbcommon, libinput, libudev, libseat, libdisplay-info, gbm and PipeWire. Tests also start `git`, `ssh-keygen`, `sshd`, `dbus-daemon`, `dbus-run-session`, `bwrap` (bubblewrap) and `jq`, and those of rooms `unshare`, `xdg-dbus-proxy` and `xwayland-satellite`.
 
 For everything that does need Nix, `tests/nix.sh` takes its place: the same commands, in a container that podman runs without root.
 
@@ -86,6 +86,11 @@ cargo fmt -p doma-explorer
 | `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and reads and writes bundles | Hostile sources and archives, with real Git repositories |
 | `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. `devices` is the whole list, with drivers and problems. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too. `cargo run -p doma-hardware --example devices` prints those of this computer |
 | `crates/archives` | `doma-archives` | Unpacks archives from strangers and packs ZIP files. Explorer runs it in a process of its own | Hostile archives of every kind, and every byte of small ones changed |
+| `crates/permissions` | `doma-permissions` | [What an app may do](docs/APP_ISOLATION.md): the rules, and the types that travel between the programs. `Gate` is all that a part of a room knows of the owner. **Only add fields, with a default,** because older files and programs read them | Every rule, without a program |
+| `crates/permission-windows` | `doma-permission-windows` | What the windows with the answers share: the way to the permission service, changes that aren't applied yet, and the words | A made-up service on a bus of its own. The feature `fake` lends it to Control Panel and Explorer |
+| `crates/room-files` | `doma-room-files` | The owner's folders [as an isolated app sees them](docs/APP_ISOLATION_DESIGN.md#files): FUSE, without a library and without root. `src/fs.rs` decides, `src/calls.rs` answers the kernel | A real mount in a user namespace. `tests/attacks.rs` is what an app tries that has read the source, and **a mistake that somebody finds goes there**. `examples/try.rs` runs a command in it |
+| `crates/room-net` | `doma-room-net` | The internet [as an isolated app sees it](docs/APP_ISOLATION_DESIGN.md#internet): a name server, TCP and UDP behind a TUN device. Also the network of the small VM | A real network namespace with a made-up internet, nonsense in packets, and no wakeup at rest. `cargo run -p doma-room-net --example room -- curl https://example.org` asks in the terminal |
+| `crates/vm` | `doma-vm` | What the machine of **Open in VM** gets, and the command that starts it. **Nothing of the owner may ever be added there** | Its own. `services/vm` tries the machine |
 | `crates/downloads` | `doma-downloads` | Apps that came as an AppImage, a `.deb` or a `.rpm`: unpacks them without running anything of them, and puts them into the Start menu. `src/lib.rs` says where everything is. `services/downloads` is the program for a double click. `nix/rooms/fhs.nix` is the usual Linux that they run in | Made-up files of each kind, hostile and damaged ones, too |
 | `crates/processes` | `doma-processes` | What runs and what it uses, read from `/proc`, and how a program is ended. Nothing in it waits or repeats | A made-up `/proc`. The feature `fake` lends it to others |
 | `crates/printing` | `doma-printing` | What Doma asks the print service, CUPS: printers, what waits, and what is wrong. `src/window.rs` is how an app opens the print window. IPP over its socket, without its libraries. `src/words.rs` has the sentences, `src/drivers.rs` which printer needs which driver, and `data/models.tsv` the [list](docs/DEVELOPMENT.md#the-list-of-printers) for that | Against a made-up CUPS that is also late, wrong or gone. The feature `fake` lends it to others. `cargo run -p doma-printing --example ask -- SOCKET look` asks a real one |
@@ -127,7 +132,7 @@ cargo fmt -p doma-explorer
 | `services/build-server` | `doma-build-server` | The server, its commands and the Cargo launcher `doma-cargo`. Sends missing files, brings results back and keeps the reports | [Two computers on loopback](docs/TESTING.md#remote-rust-builds), with separate homes, worktrees and target folders. `crates/dev/tests/remote.rs` tries a sandboxed task |
 | `services/build-worker` | `doma-build-worker` | Runs the tools inside a build's sandbox. The code is in `crates/build-engine` | Real Cargo builds, caching, cancellation, tests and measurements |
 | `services/profile-service` | `doma-profile-service` | The only program that writes a profile. It also gets [the apps](docs/ARCHITECTURE.md#the-app-layer): `src/sets.rs` is what is on the disk, `src/apps.rs` the jobs. `src/notes.rs` says which system and which apps each version had. `src/start.rs` runs before anybody signs in, as `doma-profile-service arrive`. **A mistake there is a computer with the wrong apps or settings** | The real program on a bus of its own, with a stand-in for Nix in `tests/common/bin/nix`. `real_sets` takes the real one, and is ignored without it |
-| `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor. `src/power.rs` decides what the lid, the keys for power and an empty battery lead to | The real program with made-up parts, and a made-up logind, UPower and power-profiles-daemon |
+| `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor. `src/power.rs` decides what the lid, the keys for power and an empty battery lead to, and `src/apps.rs` which app runs in a room | The real program with made-up parts, and a made-up logind, UPower and power-profiles-daemon |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
 | `services/radio-keeper` | `doma-radio-keeper` | Root. Remembers which radios are off, and turns them off again at the next start. Takes no requests | A made-up kernel, NetworkManager and BlueZ. `vm-radios` tries the real ones |
@@ -135,12 +140,15 @@ cargo fmt -p doma-explorer
 | `services/firefox-look` | `doma-firefox-look` | Links Doma's two style sheets into every profile of Firefox, and ends. What somebody has put there stays | The real program on made-up home folders. `vm-firefox` looks at a real Firefox |
 | `services/watcher` | `doma-watcher` | Notices apps that are stuck, lowers their priority and says so. Lets the apps that somebody sees go first (`src/first.rs`). `src/judge.rs` is what counts as stuck | Made-up numbers for `judge`. `tests/groups.rs` runs the real program with the real systemd in the small machine |
 | `services/start-words` | `doma-start-words` | Root. Says what the start of the computer waits for, if that takes long and `nix/splash/steps.toml` has no words for it | Made-up units. `vm-start` has a slow one |
-| `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
-| `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window | The real portal on a bus of its own, with the compositor in memory |
+| `services/room` | `doma-room` | [Runs an app in a room of its own](docs/APP_ISOLATION_DESIGN.md) and holds what it wants. `src/lib.rs` says which process does what. `src/programs/` holds programs, `src/outside/` brings others and opens links, `src/sound/` has the microphone and the camera, and `src/etc.rs` and `src/bus.rs` are the short lists of what gets in | Real rooms. They need user namespaces, `/dev/net/tun`, `/dev/fuse` and Nix, and **skip themselves with one line where those are missing**. `nobody_gets_out` in `tests/rooms.rs` tries to get out, and whatever you let into a room belongs in there |
+| `services/permissions` | `doma-permission-service` | Keeps the answers, has the owner asked, and shows the balloon about an old no. `src/lib.rs` says what each file does. `src/before.rs` is which apps were there before isolation, and **it runs only once on each computer** | The real program on a bus of its own, with callers that lie, vanish and come together |
+| `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced. With `--room`, it is the way of one isolated app to the compositor | A scripted compositor and app. `compositor/tests/rooms.rs` has the rest |
+| `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window. `src/rooms.rs` finds out which isolated app asks, and what it may | The real portal on a bus of its own, with the compositor in memory |
+| `services/vm` | `doma-vm-app` | `doma-vm` starts the small machine for one downloaded app, and `doma-vm-init` is the first program in it | `tests/machine.rs` starts the real one. It needs `/dev/kvm` and what `nix/vm-guest` makes, and says how to get that |
 | `services/downloads` | `doma-downloads-app` | The program `doma-downloads`: `open FILE` asks whether to open it in a VM, and opens it | None of its own. `crates/downloads` and `services/profile-service/tests/downloads.rs` test what it does |
 | `services/login-service` | | Empty, because greetd does its job. Not in the package | |
 
-The helpers that run as root treat every request as hostile. A change there needs a test with a caller that lies.
+The helpers that run as root treat every request as hostile. A change there needs a test with a caller that lies. **The same goes for everything that an app in a room can send:** files, packets, commands, windows and messages.
 
 ## Compositor and command line
 
@@ -179,12 +187,13 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/tasks` | `doma-tasks` | Task Manager. `src/app.rs` says when it looks, `crates/processes` reads the numbers. As root, with `--end`, the program ends what belongs to root |
 | `apps/taskbar`, `apps/search`, `apps/notifications` | `doma-taskbar`, `doma-search`, `doma-notifications` | Parts of the desktop that are always there: the bar with the Start menu and the tray, Search, and the balloons |
 | `apps/confirm` | `doma-confirm` | Asks when a program from outside Doma wants a change |
+| `apps/ask` | `doma-ask` | [The window of an app's first start, and every question](docs/DESIGN.md#a-question-about-an-app) what an app may do. `src/lib.rs` says what each file does. `src/words.rs` makes names, addresses and commands of strangers safe to read, and `src/sheet.rs` says what each button answers |
 | `apps/greeter`, `apps/lock` | `doma-greeter`, `doma-lock` | Signing in and unlocking. They share the card with the password. `apps/lock/src/scene` draws what shows while nobody is there, and `cargo run --release -p doma-lock --example scenes -- FOLDER` saves the pictures and says how long each took |
 | `apps/welcome` | `doma-welcome` | The first sign-in |
 | `apps/installer` | `doma-installer-app` | The window around `crates/installer` |
 | `apps/try` | `doma-try` | Try Doma: starts Doma out of another Linux, and isn't in Doma itself. `src/lib.rs` says what each file does. **Never run its last step, or anything of `src/power.rs`, on a computer that somebody works on:** it ends all programs. Tests have stand-ins, and on a virtual screen it only pretends. `doma-try secure-boot` shows one of its made-up computers there |
 
-Three packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-history` and `doma-installer`.
+Five packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-history`, `doma-installer`, `doma-downloads` and `doma-vm`.
 
 ## See it run
 
@@ -217,6 +226,8 @@ Test the package you changed, then the packages that use it: `cargo tree --works
 | --- | --- |
 | A setting in `crates/profile/src/schema.rs` | `DOMA_WRITE_SCHEMA=1 cargo test -p doma-profile schema`, and the module in `nix/modules` that uses it |
 | A method in `crates/bus` | Add, never rename or remove: an older program may be running. The same for the lines in `crates/desktop` and `crates/screens/src/protocol.rs` |
+| What gets into a room, `services/room` or `nix/modules/rooms.nix` | `cargo test -p doma-room --test rooms`, and see that it wasn't skipped. Then `vm-rooms` |
+| Who gets the clipboard, the screen or the keys, or the layer `ask` in the compositor | `cargo test -p doma-compositor --test rooms --test desktop` |
 | A new program | It is in the package by itself. `services/session-manager/session.toml` says when it starts. For a name on the bus, add it to `onDemand` in `nix/package.nix` and to `tests/stage.sh` |
 | A new crate | Put it into one of the folders above and add it here |
 | nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |

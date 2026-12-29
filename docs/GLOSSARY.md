@@ -75,7 +75,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Inherited.** Said of a folder that is kept because a folder above it is.
 
-**Isolated.** Said of an app that has a home folder of its own and has to ask for yours. [Planned](APP_ISOLATION.md).
+**Isolated.** Said of an app that has a home folder of its own and [has to ask](APP_ISOLATION.md) for yours. It runs in a room.
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
@@ -93,19 +93,21 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
+**Permission service.** Keeps [what each app may do](APP_ISOLATION.md) and has you asked. Its program is `doma-permission-service`, and the windows with the questions are `doma-ask`.
+
 **Print window.** The window that Notepad, Paint and Picture Viewer open with **Print…**. Its program is `doma-print`.
 
 **Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
-**Question at the first touch.** An app that opens a file or folder of yours by itself has to wait until you have answered. [Planned](APP_ISOLATION.md).
+**Question at the first touch.** An app that opens a file or folder of yours by itself [has to wait](APP_ISOLATION.md#an-app-wants-a-file) until you have answered.
 
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
 
 **Resolver.** The code that turns a source into a snapshot.
 
-**Room.** The sandbox that one isolated app runs in: what it sees of the computer is all there is for it. [Planned](APP_ISOLATION_DESIGN.md#the-room).
+**Room.** The sandbox that one isolated app runs in: what it sees of the computer is all there is for it. [Its program](APP_ISOLATION_DESIGN.md#the-room) is `doma-room`.
 
 **Run ID.** Identifies one test run.
 

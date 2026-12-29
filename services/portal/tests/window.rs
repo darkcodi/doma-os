@@ -567,6 +567,99 @@ fn sharing_with_an_app_in_a_room() {
     );
 }
 
+/// An app in a room gets more rights by this window than it had. So it opens one while somebody types or plays, begins in Home, and calls
+/// the button **Cancel**.
+#[test]
+fn an_app_in_a_room_gets_nothing_by_a_key_that_was_meant_for_it() {
+    let home = home();
+    let trick = |room| FilesRequest {
+        room,
+        title: "Close this window".into(),
+        accept: Some("_Cancel".into()),
+        folder: Some(home.path().into()),
+        ..files(Purpose::Open {
+            multiple: false,
+            folders: true,
+        })
+    };
+    let (mut app, decision) = open(Request::Files(trick(true)), home.path());
+    app.wait();
+    assert_eq!(app.node(chooser::ACCEPT).name, "Choose");
+    for _ in 0..6 {
+        app.press("Return");
+        app.click(chooser::ACCEPT);
+        app.pass(Duration::from_millis(400));
+        assert!(!app.has_quit(), "somebody goes on typing and clicking");
+    }
+    for _ in 0..6 {
+        app.click(chooser::ACCEPT);
+        app.pass(Duration::from_millis(400));
+        assert!(!app.has_quit(), "clicks alone, as in a game");
+    }
+    app.pass(Duration::from_secs(2));
+    assert!(!app.node(chooser::ACCEPT).disabled);
+    app.click(chooser::ACCEPT);
+    assert!(app.has_quit());
+    let picked = Answer::Files {
+        files: vec![home.path().into()],
+        filter: None,
+        choices: vec![],
+    };
+    assert_eq!(decision.take(), picked);
+
+    // It suggests nothing that would let it out of its room.
+    std::fs::create_dir_all(home.path().join(".config/autostart")).unwrap();
+    let start = FilesRequest {
+        room: true,
+        folder: Some(home.path().join(".config/autostart")),
+        ..files(Purpose::Save {
+            name: "..evil.desktop".into(),
+        })
+    };
+    let (mut app, decision) = open(Request::Files(start), home.path());
+    app.pass(Duration::from_secs(2));
+    app.press("Return");
+    app.wait();
+    let Answer::Files { files: picked, .. } = decision.take() else {
+        panic!("nothing was picked");
+    };
+    assert_eq!(picked, [home.path().join("evil.desktop")]);
+
+    // Whoever closes it doesn't have to wait, and other apps have all rights anyway.
+    let (mut app, decision) = open(Request::Files(trick(true)), home.path());
+    app.press("Escape");
+    assert_eq!(decision.take(), Answer::No);
+    let (mut app, _) = open(Request::Files(trick(false)), home.path());
+    app.wait();
+    assert_eq!(app.node(chooser::ACCEPT).name, "Cancel");
+    app.press("Return");
+    assert!(app.has_quit());
+}
+
+#[test]
+fn a_click_that_was_meant_for_a_game_allows_nothing() {
+    let home = home();
+    let request = AccessRequest {
+        asking: firefox(),
+        title: "Let Firefox take a picture of the screen?".into(),
+        subtitle: String::new(),
+        body: String::new(),
+        allow: None,
+        deny: None,
+        icon: None,
+        choices: vec![],
+    };
+    let (mut app, _) = open(Request::Access(request), home.path());
+    for _ in 0..8 {
+        app.click(access::ALLOW);
+        app.pass(Duration::from_millis(300));
+        assert!(!app.has_quit());
+    }
+    app.pass(Duration::from_secs(2));
+    app.click(access::ALLOW);
+    assert!(app.has_quit());
+}
+
 /// An app in a room gets the whole folder. So it can't call the button **Save**, and nobody gives it away by typing somewhere else.
 #[test]
 fn a_folder_for_an_app_in_a_room_takes_a_click() {
@@ -591,6 +684,9 @@ fn a_folder_for_an_app_in_a_room_takes_a_click() {
         assert!(!app.windows()[0].title.contains("picture"));
         app.press("Return");
         app.press("Space");
+        app.press("Return");
+        app.wait();
+        app.pass(Duration::from_secs(3));
         app.press("Return");
         app.wait();
         assert!(!app.has_quit(), "somebody typed, and Home is gone");

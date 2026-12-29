@@ -36,6 +36,8 @@ flowchart TB
 | Compositor | You | Windows and their frames, input and displays. On Wayland, this is also the window manager. The same program runs on hardware, headless, or in a window of another desktop during development |
 | Session manager | You | Starts the parts of your session, restarts one that stops, and owns the sockets that apps connect to |
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
+| Room (`doma-room`) | You | Runs an app from outside Doma [in a room of its own](#third-party-apps), and holds what the app wants until you have answered. There is one for each such app |
+| Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers, and runs only while an app in a room does |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
@@ -57,7 +59,7 @@ Underneath, Doma puts an interface on services NixOS already has: NetworkManager
 
 ### Groups of apps
 
-The session manager puts each app that isn't Doma's own into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it.
+The session manager puts each app that isn't Doma's own into a group of its own, with everything that it starts: a scope of systemd's user manager, `app-doma-firefox-4123.scope`. So running out of memory ends that app and not the session, the portals know which app is asking, and the watcher can lower all of an app at once. The group is made right after the app has started, and takes in what the app has started until then. A program that makes a group for itself, as browsers do, keeps it. For an app in a [room](APP_ISOLATION_DESIGN.md#the-room), the group holds the whole room, with the small programs of Doma that belong to it.
 
 **What runs in a tab of Terminal has a group of its own, too,** `doma-tab-4711.scope` with the number of its shell. Terminal asks the session manager for it. Nothing ends with that group: closing a tab ends what it always did, and `tmux` or a program with `nohup` goes on. It also goes on after you have signed out. systemd's user manager would end then, and every group of its own with it. So the session manager leaves a small program behind that stays in the session and sleeps until the last of them has ended.
 
@@ -109,16 +111,18 @@ Everything that shows a picture from a file asks [`crates/pictures`](../crates/p
 
 ## Third-party apps
 
+**Each third-party app runs in a room of its own.** It has its own home folder, sees only what it needs of the system, and asks for your files, the internet and other programs. [App isolation](APP_ISOLATION.md) says what you see of that and [which apps have no room](APP_ISOLATION.md#which-apps-are-isolated), and [App isolation inside](APP_ISOLATION_DESIGN.md) how it works.
+
 Third-party apps run through Wayland and XWayland. Browsers, editors and chat apps expect a few things from any desktop, and Doma provides them. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 | An app expects | Doma provides |
 | --- | --- |
 | File dialogs, screen sharing | A backend for [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/). It also tells apps that the desktop is light, which font it has, and which pointers and how large they are. Older apps read the same from the settings of GTK and fontconfig. The insides of web pages keep their fonts |
-| An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor |
+| An X server, for older apps | [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite), which needs only basic Wayland support from the compositor. Apps without a room share one, and each app in a room has its own |
 | Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
 | A way to keep the computer awake | Four of them, see [When nobody is there](#when-nobody-is-there) |
 | A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
-| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
+| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate). An app in a room can't reach it, because it has the passwords of all apps |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
 **1Password copies through a second Wayland connection.** Doma recognizes the executable beside the system package’s launcher and checks that the connection and the window with the keyboard belong to the same running process. For an app behind the proxy, only a proxy started by the session manager from an installed system can vouch for that process. An older proxy can still vouch for windows it kept open across an update. An X11 window or a helper in another process does not qualify.
@@ -529,7 +533,7 @@ An update to Doma's desktop doesn't end your session. The compositor is replaced
 
 - **The session manager owns the sockets** that apps connect to. It hands them to each new compositor, so apps never see them disappear.
 - **Doma's own apps** save their state, start again in the new version and reconnect.
-- **Third-party apps** connect through the app proxy. It keeps their connection open, remembers their windows and rebuilds them on the new compositor.
+- **Third-party apps** connect through the app proxy. It keeps their connection open, remembers their windows and rebuilds them on the new compositor. An app in a room has a proxy of its own, which does the same.
 
 Three rules come with it ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 
@@ -586,6 +590,8 @@ Doma starts every boot with a clean root filesystem.
 | `/boot` | Yes | Kernels, boot entries and the menu. [Not encrypted](SECURITY.md#what-anybody-can-read) |
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
+
+**What belongs to an app in a room is kept, too.** Its home folder is in `~/.local/share/doma/rooms`, and what it may do in `~/.local/state/doma/permissions`. Both are in kept folders, and neither is in your repository. So a no still holds after a restart. The app's cache survives as well, unlike `~/.cache`.
 
 Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Control Panel.
 
@@ -661,6 +667,9 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
+| The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |
+| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
+| The program that holds a room is cut off | The app ends with it. Nothing of it runs on without its room |
 | The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
 | The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
 

@@ -422,3 +422,80 @@ async fn measure() {
         t git --version; t git --version; t jq --version; t jq --version";
     println!("{}", text(&app.sh(script).await.stdout));
 }
+
+/// The answers of the owner, as the service keeps them.
+struct Answers(doma_permissions::App);
+
+impl Gate for Answers {
+    fn look(&self, request: &Request) -> Verdict {
+        self.0.verdict(&Default::default(), request)
+    }
+    fn ask(&self, request: Request) -> doma_permissions::Asking {
+        panic!("nobody has to be asked: {request:?}")
+    }
+}
+
+/// A file that is opened with an app is one that it may change from then on. So an app that opens one with itself would turn **Read** into
+/// **Read and change**, and undo a no.
+#[tokio::test]
+async fn an_app_cant_allow_itself_more_by_opening_a_file_with_itself() {
+    use doma_permissions::{App, FileRule, May};
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().canonicalize().unwrap().join("home");
+    std::fs::create_dir_all(home.join("Pictures/2026")).unwrap();
+    for file in ["Pictures/sea.png", "Pictures/2026/own.png"] {
+        std::fs::write(home.join(file), "x").unwrap();
+    }
+    let line = |path: &str, may| FileRule {
+        path: path.into(),
+        may,
+        is_folder: true,
+        last_used: None,
+        until_closed: false,
+    };
+    let answers = App {
+        files: vec![
+            line("~/Pictures", May::Read),
+            line("~/Pictures/2026", May::ReadAndChange),
+        ],
+        ..App::default()
+    };
+    let opened = Opened::default();
+    let links = Arc::new(Links {
+        app: "film".into(),
+        name: "Film".into(),
+        gate: Arc::new(Answers(answers)),
+        apps: Arc::new(TestApps),
+        open: Arc::new({
+            let opened = opened.clone();
+            move |app, files, token| {
+                opened.lock().unwrap().push((app, files, token));
+                Box::pin(std::future::ready(Ok(())))
+            }
+        }),
+        places: Vec::new(),
+        home: home.clone(),
+        own_home: folder.path().join("own"),
+        copies: folder.path().join("copies"),
+        copied: Default::default(),
+    });
+    let open = |target: String| {
+        let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY;
+        let root = rustix::fs::open("/", flags, rustix::fs::Mode::empty()).unwrap();
+        let links = links.clone();
+        async move {
+            links
+                .open("film", "/", &target, "", Some(Arc::new(root)))
+                .await
+        }
+    };
+    let at = |path: &str| home.join(path).display().to_string();
+    for target in ["Pictures/sea.png", "Pictures"] {
+        let said = open(at(target)).await;
+        assert!(said.is_err(), "{target}: {:?}", opened.lock().unwrap());
+    }
+    assert!(opened.lock().unwrap().is_empty());
+    open(at("Pictures/2026/own.png")).await.unwrap();
+    open("self:x".into()).await.unwrap();
+    assert_eq!(opened.lock().unwrap().len(), 2);
+}
