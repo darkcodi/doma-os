@@ -73,7 +73,7 @@ pub struct Open {
 pub enum What {
     Question {
         question: Question,
-        sheet: Sheet,
+        sheet: Box<Sheet>,
         picks: Picks,
     },
     FirstStart(FirstStart),
@@ -83,7 +83,7 @@ impl Open {
     fn new(ticket: Ticket, asked: Asked, home: Option<&str>) -> Open {
         let what = match asked {
             Asked::Question(question) => {
-                let sheet = Sheet::new(&question, home);
+                let sheet = Box::new(Sheet::new(&question, home));
                 let picks = sheet.picks();
                 What::Question {
                     question,
