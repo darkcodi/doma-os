@@ -57,6 +57,21 @@ pub struct Record {
 
 const KEEP: usize = 300;
 const MAX_LOG: u64 = 16 * 1024 * 1024;
+const LOG_END: &[u8] = b"\nThis log reached 16 MB.\n";
+
+// The monitor can see a job while another process is changing this folder.
+// Inspect the open file, never a path that could be replaced before open.
+fn open_history(path: &Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("Invalid build history file"));
+    }
+    Ok(file)
+}
 
 fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
@@ -110,19 +125,13 @@ impl State {
     /// Read just the build that changed. A finished job can leave history between
     /// the monitor receiving a file event and opening the report.
     pub fn record(&self, id: &str) -> Result<Option<Record>> {
-        use std::os::unix::fs::OpenOptionsExt;
         ensure!(valid_id(id), "Invalid build number");
         let path = self.history_dir().join(format!("{id}.json"));
-        let file = match File::options()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-        {
+        let file = match open_history(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        ensure!(file.metadata()?.is_file(), "Invalid build report");
         let mut record: Record = serde_json::from_reader(std::io::BufReader::new(file))?;
         ensure!(record.id == id, "The build number doesn't match the report");
         if record.status.is_none() {
@@ -138,8 +147,14 @@ impl State {
 
     pub fn log(&self, id: &str) -> Result<String> {
         ensure!(valid_id(id), "Invalid build number");
-        let bytes = fs::read(self.history_dir().join(format!("{id}.log")))?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        let file = open_history(&self.history_dir().join(format!("{id}.log")))?;
+        let limit = MAX_LOG + LOG_END.len() as u64;
+        ensure!(file.metadata()?.len() <= limit, "Build log is too large");
+        let mut bytes = Vec::new();
+        file.take(limit + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() as u64 <= limit, "Build log is too large");
+        Ok(String::from_utf8(bytes)
+            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
     }
 
     pub fn cancel(&self, id: &str) -> Result<()> {
@@ -325,7 +340,7 @@ impl Recorder {
             self.log.write_all(&bytes[..count])?;
             self.written += count as u64;
             if self.written == MAX_LOG {
-                self.log.write_all(b"\nThis log reached 16 MB.\n")?;
+                self.log.write_all(LOG_END)?;
             }
         }
         Ok(())
@@ -363,6 +378,27 @@ impl Drop for Recorder {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn the_monitor_only_opens_bounded_regular_log_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let mut running = Recorder::start(&state, Record::default())?;
+        running.log(b"before\xffafter")?;
+        assert_eq!(state.log(&running.record.id)?, "before\u{fffd}after");
+        assert!(state.log("../other").is_err());
+        let other = "b".repeat(32);
+        let path = state.history_dir().join(format!("{other}.log"));
+        std::os::unix::fs::symlink(running.file.with_extension("log"), &path)?;
+        assert!(state.log(&other).is_err());
+        fs::remove_file(&path)?;
+        fs::create_dir(&path)?;
+        assert!(state.log(&other).is_err());
+        fs::remove_dir(&path)?;
+        File::create_new(&path)?.set_len(MAX_LOG + LOG_END.len() as u64 + 1)?;
+        assert!(state.log(&other).is_err());
+        Ok(())
+    }
 
     #[test]
     fn the_monitor_can_follow_one_of_two_jobs_while_reports_change() -> Result<()> {

@@ -1,6 +1,8 @@
 //! A private server and real history files, with a stand-in only for the user
 //! service manager. DOMA_PICTURES=folder saves the actual toolkit windows.
 
+mod real;
+
 use doma_build_engine::{Config, Report, Span, Suite, Test, Unit};
 use doma_build_server::{Record, Service, State, Transfer};
 use doma_builds::{APP, Monitor};
