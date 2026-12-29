@@ -293,6 +293,7 @@ mod tests {
     use super::*;
     use crate::places::Places;
     use crate::{changes, own};
+    use doma_bus::types::JobState;
     use doma_permissions::files::{BEGUN, file_name};
     use std::sync::Arc;
     use std::time::Duration;
@@ -301,6 +302,7 @@ mod tests {
     struct Studio {
         folder: tempfile::TempDir,
         service: Arc<Service>,
+        news: tokio::sync::mpsc::UnboundedReceiver<News>,
     }
 
     fn places(root: &Path) -> Places {
@@ -328,21 +330,25 @@ mod tests {
     impl Studio {
         fn new() -> Studio {
             let folder = tempfile::tempdir().unwrap();
-            let (service, _) = Service::new(places(folder.path()));
+            let (service, news) = Service::new(places(folder.path()));
             own::create(&service, "Studio", "laptop").unwrap();
             let author = doma_bus::types::GitAuthor {
                 name: "Mira".into(),
                 email: "mira@example.org".into(),
             };
             service.repository().unwrap().set_author(&author).unwrap();
-            let studio = Studio { folder, service };
+            let studio = Studio {
+                folder,
+                service,
+                news,
+            };
             std::fs::create_dir_all(studio.state("")).unwrap();
             studio
         }
 
         /// The service crashes, or an update replaces it.
         fn restarts(&mut self) {
-            self.service = Service::new(places(self.folder.path())).0;
+            (self.service, self.news) = Service::new(places(self.folder.path()));
             self.service.reload().unwrap();
         }
 
@@ -627,12 +633,10 @@ mod tests {
 
     #[tokio::test]
     async fn an_answer_is_committed_and_never_pushed_where_strangers_may_read() {
-        let studio = Studio::new();
+        let mut studio = Studio::new();
         let remote = studio.folder.path().join("remote.git");
         let mut made = std::process::Command::new("git");
-        let made = made
-            .args(["init", "-q", "--bare"])
-            .arg(&remote);
+        let made = made.args(["init", "-q", "--bare"]).arg(&remote);
         assert!(made.status().unwrap().success());
         let change = doma_profile::Change::Set {
             key: "git.private".into(),
@@ -660,18 +664,21 @@ mod tests {
         assert_eq!(queued.versions, [version.id]);
         let job = changes::push_automatically(&studio.service, queued).unwrap();
         let end = async {
-            loop {
-                let job = studio.service.jobs.get(&job).unwrap();
-                if job.state != doma_bus::types::JobState::Running {
-                    return job;
+            while let Some(news) = studio.news.recv().await {
+                match news {
+                    News::Job(now) if now.id == job && now.state != JobState::Running => {
+                        return now;
+                    }
+                    News::JobLater(id, _) => studio.service.jobs.later(&id),
+                    _ => {}
                 }
-                tokio::time::sleep(Duration::from_millis(20)).await;
             }
+            unreachable!("the service is still there")
         };
         let end = tokio::time::timeout(Duration::from_secs(20), end)
             .await
             .unwrap();
-        assert_eq!(end.state, doma_bus::types::JobState::Failed);
+        assert_eq!(end.state, JobState::Failed);
         assert!(format!("{end:?}").contains("private"), "{end:?}");
         assert!(!remote.join("refs/heads/main").exists());
     }

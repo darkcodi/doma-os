@@ -320,7 +320,6 @@ impl App {
                     may,
                     last_used,
                     is_folder: file.is_folder || was_folder,
-                    ..file.clone()
                 },
             );
         }

@@ -681,7 +681,7 @@ impl<'t> Changes<'t> {
                 kind: kind.unwrap_or(Kind::File),
                 id: store.write(text.as_bytes())?,
             };
-            put(&mut tree, name, Some(&entry).filter(|_| !text.is_empty()));
+            put(&mut tree, name, (!text.is_empty()).then_some(&entry));
         }
         for layer in self.layers() {
             let (before, after) = (self.before.parts(&layer), self.after.parts(&layer));

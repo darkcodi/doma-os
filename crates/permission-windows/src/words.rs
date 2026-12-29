@@ -1,8 +1,8 @@
 //! The words of the approved windows. Names of apps, files and addresses come from strangers, so nothing here lets a control
 //! character or an endless line through.
 
-use doma_permissions::{App, Everywhere, Kind, Level, May, Source};
 pub use doma_permissions::plain;
+use doma_permissions::{App, Everywhere, Kind, Level, May, Source};
 use jiff::{Timestamp, ZonedDateTime};
 
 /// If nobody can say what apps may do.
@@ -259,7 +259,7 @@ mod tests {
     fn names_from_strangers_stay_on_one_line() {
         assert_eq!(plain("a\nb\u{202e}c\0"), "a\u{fffd}bc\u{fffd}");
         assert_eq!(plain("a\u{61c}\u{3164}b\u{ad}"), "ab");
-        assert_eq!(plain(&"x".repeat(5000)).chars().count(), MOST + 1);
+        assert_eq!(plain(&"x".repeat(5000)).chars().count(), 200 + 1);
         let nameless = App {
             app: "download.x.0123".into(),
             name: " ".into(),

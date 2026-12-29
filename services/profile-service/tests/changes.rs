@@ -972,3 +972,63 @@ async fn git_author_is_local_and_only_changes_new_commits() {
     );
     assert!(computer.status().await.uncommitted.is_empty());
 }
+
+/// Waits until the profile has this answer.
+async fn says(listener: &mut common::Listener, file: &std::path::Path, what: &str) {
+    while !std::fs::read_to_string(file).is_ok_and(|text| text.contains(what)) {
+        listener.next().await;
+    }
+}
+
+#[tokio::test]
+async fn answers_travel_over_the_bus_and_only_the_owner_takes_one_back() {
+    use doma_permissions::files::{ARRIVING, Here};
+    use doma_permissions::{App, Kept, Lines};
+    let computer = committed(PROFILE).await;
+    let (prompt, _prompt_bus) = Prompt::on(&computer, "no").await;
+    let profile = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    let folder = computer.home(".local/state/doma/permissions");
+    std::fs::create_dir_all(&folder).unwrap();
+    // As the permission service does it.
+    let answer = |level: &str| {
+        let lines = Lines::from([("internet".into(), level.into())]);
+        let app = App::new("blender").with_lines(&lines).unwrap();
+        std::fs::write(
+            folder.join("blender.json"),
+            serde_json::to_vec(&app).unwrap(),
+        )
+        .unwrap();
+    };
+    let counts = || {
+        let here = Here::read(&folder).unwrap();
+        here.apps["blender"].as_ref().unwrap().kept()["internet"].clone()
+    };
+    let file = computer.home(".config/doma/permissions.toml");
+    answer("yes");
+    profile.answers_changed().await.unwrap();
+    says(&mut listener, &file, "app.blender.internet = \"yes\"").await;
+    profile.commit("", &[]).await.unwrap();
+    answer("no");
+    profile.answers_changed().await.unwrap();
+    says(&mut listener, &file, "app.blender.internet = \"no\"").await;
+    let change = computer.status().await.uncommitted.remove(0).difference;
+    assert_eq!(change.text, "What Blender may do: Internet No");
+
+    // A program from outside can't get the right back by itself.
+    let undone = profile.undo("permissions.blender").await;
+    assert_eq!(error(undone).0, "Denied");
+    let wants = "take back what you have answered about an app";
+    assert_eq!(prompt.asked()[0].wants, wants);
+    assert!(counts() == "no" && !folder.join(ARRIVING).exists());
+    *prompt.answer.lock().unwrap() = "yes";
+    profile.undo("permissions.blender").await.unwrap();
+    says(&mut listener, &file, "\"yes\"").await;
+    assert_eq!(counts(), "yes");
+
+    // An edit by hand counts, too.
+    std::fs::write(&file, "app.blender.internet = \"ask\"\n").unwrap();
+    while counts() != "ask" {
+        listener.next().await;
+    }
+}

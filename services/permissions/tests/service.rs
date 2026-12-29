@@ -816,3 +816,33 @@ async fn the_portal_can_allow_recording_for_good_and_nothing_else() {
     assert_eq!(answer.unwrap_err(), DENIED);
     assert_eq!(computer.app("obs").await.level(Kind::Screen), Level::No);
 }
+
+#[tokio::test]
+async fn answers_from_the_profile_are_taken_before_anybody_asks() {
+    use doma_permissions::files::{ARRIVING, Arrival, Arriving, TAKING};
+    let mut computer = Computer::new().await;
+    fs::create_dir_all(computer.answers("")).unwrap();
+    let blender = |computer: &Computer| computer.answers("blender.json");
+    let lines = |level: &str| Lines::from([("internet".into(), level.into())]);
+    let arrives = |computer: &Computer, name: &str, was: Lines, then: Lines| {
+        let all = Arriving([("blender".into(), Arrival { was, then })].into());
+        fs::write(computer.answers(name), serde_json::to_vec(&all).unwrap()).unwrap();
+    };
+    let here = App::new("blender").with_lines(&lines("yes")).unwrap();
+    fs::write(blender(&computer), serde_json::to_vec(&here).unwrap()).unwrap();
+    // The service before this one crashed while it took an answer, and since then there was another one.
+    arrives(&computer, TAKING, lines("yes"), lines("ask"));
+    arrives(&computer, ARRIVING, lines("ask"), lines("no"));
+    computer.start(&[]).await;
+    assert_eq!(computer.app("blender").await.kept(), lines("no"));
+    assert!(!computer.answers(TAKING).exists() && !computer.answers(ARRIVING).exists());
+    let saved: App = serde_json::from_slice(&fs::read(blender(&computer)).unwrap()).unwrap();
+    assert_eq!(saved.kept(), lines("no"));
+    // While it runs, it hears about it. The owner has said something else here since, so a yes from elsewhere doesn't count.
+    arrives(&computer, ARRIVING, lines("ask"), lines("yes"));
+    computer.proxy().await.arrived().await.unwrap();
+    assert_eq!(computer.app("blender").await.kept(), lines("no"));
+    arrives(&computer, ARRIVING, lines("no"), lines("ask"));
+    computer.proxy().await.arrived().await.unwrap();
+    assert_eq!(computer.app("blender").await.kept(), lines("ask"));
+}
