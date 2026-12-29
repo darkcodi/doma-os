@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-build-server = { path = "../../services/build-server" }
 globset = { version = "0.4", default-features = false }
 hex.workspace = true
 jiff.workspace = true

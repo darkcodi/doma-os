@@ -151,7 +151,23 @@ impl Engine {
         let (git, tree) = (subject.git, subject.frozen.tree.as_str());
         subject.desk.lay_out(git, &self.programs.bwrap, tree)?;
         let source = subject.desk.source();
-        let surroundings = Surroundings::find(&self.programs, &source, cancel)?;
+        let mut surroundings = Surroundings::find(&self.programs, &source, cancel)?;
+        if let Some(remote) = &mut surroundings.remote {
+            let project = git
+                .common
+                .parent()
+                .and_then(Path::file_name)
+                .unwrap_or_default();
+            let branch = subject
+                .task
+                .map(|task| format!("task/{task}"))
+                .unwrap_or_default();
+            remote.frozen(
+                project.to_string_lossy().into_owned(),
+                branch,
+                subject.base.clone(),
+            );
+        }
 
         let map = match git.file(tree, MAP)? {
             Some(text) => Map::read(&String::from_utf8_lossy(&text))?,

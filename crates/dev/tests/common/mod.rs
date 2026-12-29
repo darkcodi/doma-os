@@ -208,6 +208,7 @@ pub fn engine(state: &Path) -> Engine {
         bwrap: "bwrap".into(),
         nextest: "cargo-nextest".into(),
         nix: "/nowhere/nix".into(),
+        cargo_launcher: None,
         slot: env!("CARGO_BIN_EXE_doma-slot").into(),
         doma: None,
     };
