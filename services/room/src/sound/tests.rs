@@ -468,3 +468,51 @@ async fn an_app_plays_without_a_question_and_sees_no_other_app() {
     let _ = other.wait();
     let _ = plays.join();
 }
+
+/// The rules in `data/wireplumber.conf` also count for the sound server of the whole session.
+#[tokio::test(flavor = "multi_thread")]
+async fn apps_in_no_room_hear_the_microphone_and_know_nothing_of_the_silence() {
+    let Some(mut computer) = Computer::start() else {
+        return;
+    };
+    let room = computer.room(Level::Ask);
+    let socket = room.socket.clone();
+    let in_room = on_the_side(move || {
+        let mut call = Call::connect(&socket);
+        assert_eq!(call.sources(), 2, "the silence is there");
+        call
+    })
+    .await;
+
+    let folder = computer.path("session");
+    std::fs::create_dir_all(&folder).unwrap();
+    let needs = Needs {
+        app: String::new(),
+        run: String::new(),
+        gate: Arc::new(Gated(room.owner.clone())),
+        now: room.owner.now.clone(),
+        folder: folder.clone(),
+        socket: folder.join("native"),
+        pipewire: None,
+        server: "pipewire-pulse".into(),
+    };
+    let settings = folder.join("pulse.conf");
+    std::fs::write(&settings, settings_of_server(&needs, false)).unwrap();
+    let mut server = computer.command(Path::new("pipewire-pulse"));
+    server.arg("-c").arg(settings);
+    computer.children.push(server.spawn().unwrap());
+    computer.wait_for(&needs.socket);
+    on_the_side(move || {
+        let mut call = Call::connect(&needs.socket);
+        // A moment after it has connected, it is told that the silence isn't there.
+        let deadline = Instant::now() + PATIENCE;
+        while call.sources() != 2 {
+            assert!(Instant::now() < deadline, "it sees the silence");
+            std::thread::park_timeout(Duration::from_millis(5));
+        }
+        call.record(None);
+        call.hears(true);
+        drop(in_room);
+    })
+    .await;
+}
