@@ -2985,12 +2985,11 @@ impl Session {
         }
         let mut first = None;
         let doma_room = self.machine.plan().build.join("bin/doma-room");
-        for mut launch in launches {
-            // Without the program, this build has no rooms at all. If it fails, it says so itself, and the app doesn't start.
-            if let Some(room) = launch.room.take().filter(|_| doma_room.is_file()) {
-                (launch.program, launch.arguments) =
-                    room.through(doma_room.clone(), launch.program, launch.arguments);
-            }
+        for launch in launches {
+            // If the room fails, it says so itself, and the app doesn't start.
+            let launch = launch
+                .in_room(&doma_room)
+                .map_err(|why| format!("\"{app}\" can't be opened. {why}"))?;
             // By this, the portal knows whose the process is.
             let id = launch.id.unwrap_or_else(|| app.to_owned());
             let folder = launch.folder.as_deref().unwrap_or(self.folder());
