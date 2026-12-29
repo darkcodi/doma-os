@@ -7,6 +7,7 @@ mod schedule;
 pub use schedule::Cancellation;
 
 mod cache;
+mod downloads;
 mod output;
 mod request;
 mod sandbox;
@@ -88,6 +89,8 @@ pub struct Report {
     pub elapsed_ms: u64,
     pub queued_ms: u64,
     pub fetch_ms: u64,
+    pub fetch_reused: bool,
+    pub seeded_bytes: u64,
     pub build_ms: u64,
     pub cpu_ms: u64,
     pub peak_kib: u64,
@@ -156,6 +159,7 @@ pub struct Engine {
     state: PathBuf,
     config: Config,
     queue: schedule::Queue,
+    downloads: downloads::Downloads,
 }
 
 impl Engine {
@@ -168,6 +172,7 @@ impl Engine {
             state,
             config,
             queue,
+            downloads: downloads::Downloads::default(),
         })
     }
 
@@ -222,7 +227,13 @@ impl Engine {
             start_ms: process::elapsed_ms(start),
             ..Span::default()
         };
-        if !request.custom_sources {
+        let plan = (!request.custom_sources)
+            .then(|| self.downloads.plan(&self.state, &source, &request, &tools));
+        if let Some(plan) = &plan {
+            output.report.fetch_reused = plan.ready;
+            output.report.seeded_bytes = plan.copied;
+        }
+        if plan.as_ref().is_some_and(|plan| !plan.ready) {
             emit(Event::Stage("Getting dependencies".into()))?;
             let got = process::run(
                 &mut sandbox.fetch()?,
@@ -268,6 +279,10 @@ impl Engine {
         } else {
             output.artifacts(&target, request.timings)
         };
+        if let Some(plan) = plan {
+            self.downloads
+                .completed(plan, output.report.status == 0 && locks.is_empty());
+        }
         output.report.elapsed_ms = process::elapsed_ms(start);
         Ok(Outcome {
             report: output.report,
