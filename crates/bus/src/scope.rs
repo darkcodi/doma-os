@@ -57,7 +57,12 @@ mod tests {
             "app-doma-a\\x2db-7.scope",
             "as systemd-escape writes it"
         );
-        for other in ["app-doma-firefox.scope", "app-gnome-x-1.scope", "app-doma-a\\xzz-1.scope", "session-2.scope"] {
+        for other in [
+            "app-doma-firefox.scope",
+            "app-gnome-x-1.scope",
+            "app-doma-a\\xzz-1.scope",
+            "session-2.scope",
+        ] {
             assert_eq!(app_of(other), None, "{other}");
         }
         let group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-doma-firefox-41.scope/inner\n";

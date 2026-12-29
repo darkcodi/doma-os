@@ -77,7 +77,9 @@ fn of_one(root: &Path, cache: Option<&Path>) -> Result<Vec<PathBuf>> {
     if let Some(list) = kept.as_ref().and_then(|file| fs::read_to_string(file).ok()) {
         let list = parse(&list);
         // After a power cut, the file can be empty. And somebody may have cleared the store.
-        if list.iter().any(|path| path == root) && list.iter().all(|path| path.exists() || path.is_symlink()) {
+        if list.iter().any(|path| path == root)
+            && list.iter().all(|path| path.exists() || path.is_symlink())
+        {
             return Ok(list);
         }
     }
@@ -90,7 +92,11 @@ fn of_one(root: &Path, cache: Option<&Path>) -> Result<Vec<PathBuf>> {
         .context("Nix can't be asked what the app needs.")?;
     if !asked.status.success() {
         let why = String::from_utf8_lossy(&asked.stderr);
-        bail!("Nix doesn't know what {} needs: {}", root.display(), why.trim());
+        bail!(
+            "Nix doesn't know what {} needs: {}",
+            root.display(),
+            why.trim()
+        );
     }
     let text = String::from_utf8_lossy(&asked.stdout);
     let list = parse(&text);
@@ -108,7 +114,10 @@ fn of_one(root: &Path, cache: Option<&Path>) -> Result<Vec<PathBuf>> {
 
 fn parse(list: &str) -> Vec<PathBuf> {
     let paths = list.lines().map(Path::new);
-    paths.filter(|path| item(path).as_deref() == Some(path)).map(PathBuf::from).collect()
+    paths
+        .filter(|path| item(path).as_deref() == Some(path))
+        .map(PathBuf::from)
+        .collect()
 }
 
 fn keep(file: &Path, text: &str) -> std::io::Result<()> {
@@ -142,14 +151,18 @@ pub fn program_in_package(program: &Path) -> Option<PathBuf> {
 fn is_set(item: &Path) -> bool {
     let name = item.file_name().unwrap_or_default().to_string_lossy();
     let name = name.split_once('-').map_or("", |(_, name)| name);
-    matches!(name, "system-path" | "etc" | "doma-apps" | "home-manager-path" | "user-environment" | "profile")
-        || item.join("doma/parts.json").exists()
+    matches!(
+        name,
+        "system-path" | "etc" | "doma-apps" | "home-manager-path" | "user-environment" | "profile"
+    ) || item.join("doma/parts.json").exists()
 }
 
 /// What the programs of Doma itself need in the store. The kernel knows which libraries this one has.
 pub fn needs_of_doma() -> Vec<PathBuf> {
     let maps = fs::read_to_string("/proc/self/maps").unwrap_or_default();
-    let files = maps.lines().filter_map(|line| line.find('/').map(|at| Path::new(&line[at..])));
+    let files = maps
+        .lines()
+        .filter_map(|line| line.find('/').map(|at| Path::new(&line[at..])));
     let items: BTreeSet<PathBuf> = files.filter_map(item).collect();
     items.into_iter().filter(|item| item.exists()).collect()
 }
@@ -157,10 +170,18 @@ pub fn needs_of_doma() -> Vec<PathBuf> {
 /// Puts the paths together in an empty folder. For [`crate::stage`]: it needs a mount namespace of its own.
 pub fn lay_out(paths: &BTreeSet<&Path>, at: &Path) -> Result<()> {
     use rustix::mount::{MountFlags, mount};
-    mount("tmpfs", at, "tmpfs", MountFlags::NOSUID | MountFlags::NODEV, Some(c"mode=0755"))
-        .with_context(|| format!("The store can't be put together in {}.", at.display()))?;
+    mount(
+        "tmpfs",
+        at,
+        "tmpfs",
+        MountFlags::NOSUID | MountFlags::NODEV,
+        Some(c"mode=0755"),
+    )
+    .with_context(|| format!("The store can't be put together in {}.", at.display()))?;
     for path in paths {
-        let Some(name) = path.file_name() else { continue };
+        let Some(name) = path.file_name() else {
+            continue;
+        };
         let to = at.join(name);
         let kind = fs::symlink_metadata(path);
         let kind = kind.with_context(|| format!("{} isn't there any more.", path.display()))?;
@@ -229,6 +250,9 @@ mod tests {
             assert_eq!(item(Path::new(path)), is.map(PathBuf::from), "{path}");
         }
         let list = "/nix/store/a-b\nnonsense\n/nix/store/a-b/c\n/nix/store/d-e\n";
-        assert_eq!(parse(list), ["/nix/store/a-b", "/nix/store/d-e"].map(PathBuf::from));
+        assert_eq!(
+            parse(list),
+            ["/nix/store/a-b", "/nix/store/d-e"].map(PathBuf::from)
+        );
     }
 }

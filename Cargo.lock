@@ -1709,10 +1709,18 @@ dependencies = [
 name = "doma-permission-service"
 version = "0.2.5"
 dependencies = [
+ "clap",
+ "doma-beside",
  "doma-bus",
+ "doma-desktop",
  "doma-log",
  "doma-permissions",
+ "futures-util",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "zbus",
@@ -1806,6 +1814,8 @@ dependencies = [
  "doma-explorer",
  "doma-log",
  "doma-look",
+ "doma-permissions",
+ "doma-processes",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",

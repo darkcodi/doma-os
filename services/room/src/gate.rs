@@ -4,7 +4,7 @@ use doma_bus::PermissionsProxy;
 use doma_permissions::{App, Asking, Everywhere, Gate, Request, Verdict};
 use futures_util::StreamExt;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -23,6 +23,8 @@ pub struct RoomGate {
     open: Mutex<HashMap<Request, Shared<BoxFuture<'static, Verdict>>>>,
     /// Since the service was told last. Nobody waits for it, so it goes with the next question, or at the end.
     used: Mutex<Vec<Request>>,
+    /// What the service has heard of already. It tells the owner about an old no, and once is enough.
+    refused: Mutex<HashSet<Request>>,
     /// Questions are asked in here, whoever waits for them.
     runtime: Handle,
 }
@@ -45,6 +47,7 @@ impl RoomGate {
             changes: watch::Sender::new(0),
             open: Mutex::default(),
             used: Mutex::default(),
+            refused: Mutex::default(),
             runtime: Handle::current(),
         });
         let weak = Arc::downgrade(&gate);
@@ -62,16 +65,20 @@ impl RoomGate {
     }
 
     async fn read_again(&self, id: &str) {
-        let (app, everywhere) = futures_util::join!(self.service.app(id), self.service.everywhere());
+        let (app, everywhere) =
+            futures_util::join!(self.service.app(id), self.service.everywhere());
         let app = app.map(|text| serde_json::from_str::<App>(&text));
         let everywhere = everywhere.map(|text| serde_json::from_str::<Everywhere>(&text));
         match (app, everywhere) {
             (Ok(Ok(app)), Ok(Ok(everywhere))) => {
                 *self.answers.write().unwrap() = (app, everywhere);
+                self.refused.lock().unwrap().clear();
                 self.changes.send_modify(|changes| *changes += 1);
             }
             // The old answers count on. Somebody who takes a right away is told to start the app again.
-            (app, everywhere) => tracing::warn!("the new answers can't be read: {app:?}, {everywhere:?}"),
+            (app, everywhere) => {
+                tracing::warn!("the new answers can't be read: {app:?}, {everywhere:?}")
+            }
         }
     }
 
@@ -100,6 +107,17 @@ impl RoomGate {
         }
     }
 
+    fn note_refused(self: &Arc<Self>, request: &Request) {
+        let mut refused = self.refused.lock().unwrap();
+        // An app that tries names all day long doesn't get all of our memory.
+        if refused.len() >= MANY || !refused.insert(request.clone()) {
+            return;
+        }
+        self.used.lock().unwrap().push(request.clone());
+        let gate = self.clone();
+        self.runtime.spawn(async move { gate.tell_used().await });
+    }
+
     fn note(self: &Arc<Self>, request: &Request) {
         let mut used = self.used.lock().unwrap();
         // The service only writes down when something was used last.
@@ -123,8 +141,10 @@ impl Gate for Held {
             let answers = self.0.answers.read().unwrap();
             answers.0.verdict(&answers.1, request)
         };
-        if verdict == Verdict::Yes {
-            self.0.note(request);
+        match verdict {
+            Verdict::Yes | Verdict::EmptyFolder => self.0.note(request),
+            Verdict::No => self.0.note_refused(request),
+            Verdict::Ask => {}
         }
         verdict
     }
@@ -151,7 +171,9 @@ impl Gate for Held {
                 }
             }
         });
-        let asked = async move { task.await.unwrap_or(Verdict::No) }.boxed().shared();
+        let asked = async move { task.await.unwrap_or(Verdict::No) }
+            .boxed()
+            .shared();
         open.insert(request, asked.clone());
         Box::pin(asked)
     }
