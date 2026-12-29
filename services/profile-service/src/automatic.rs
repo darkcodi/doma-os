@@ -376,7 +376,7 @@ impl State {
 
 /// Do no Git work until a deadline or a close. A slow install is woken by
 /// its next status change, never by a periodic check.
-fn commit_ready(service: &Arc<Service>) -> Result<()> {
+pub(crate) fn commit_ready(service: &Arc<Service>) -> Result<()> {
     let writer = service.write()?;
     let auto = &service.automatic;
     if service.visiting()?.is_some() || !service.loaded()?.setup.changes.auto_commit {

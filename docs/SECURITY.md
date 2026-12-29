@@ -50,6 +50,8 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
 
+**What you allow an app is in there, too:** the names of folders and files, internet addresses and devices at home that you have answered about, also those with a no. If you take an answer away, earlier versions still have it. The names of the versions have only the names of the apps.
+
 ### What anybody can read
 
 A computer has to start before anybody can type the passphrase. So one small partition of the disk isn't encrypted: `/boot`, with the kernel and with what the [menu before the start](DESIGN.md#before-the-start) shows. Whoever has the computer in their hands can read it, without the passphrase and without you.
@@ -75,6 +77,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
+- Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 
@@ -300,7 +303,7 @@ Test runs stay private by default. Logs, code and screenshots are reviewed befor
 - **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
 - **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful. **[Open in VM](APP_ISOLATION.md#in-a-vm) has two walls:** a kernel of its own, and around the program that runs the machine a sandbox with nothing of yours in it.
 - **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
-- **An app without a room can read and change everything of yours,** also the answers for other apps.
+- **An app without a room can read and change everything of yours,** also the answers for other apps. An app in a room can't get at your profile, whatever you allow it.
 
 ### What an app could try
 

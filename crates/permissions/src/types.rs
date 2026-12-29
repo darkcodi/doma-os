@@ -177,6 +177,11 @@ pub struct App {
     pub said_no: BTreeMap<String, i64>,
     /// When it was opened last. Seconds since 1970.
     pub last_opened: Option<i64>,
+    /// It may do everything because it was there before there was isolation. Nobody has answered that. `None`: nobody knows.
+    pub from_before: Option<bool>,
+    /// Files in `files` that were chosen in a dialog, by path, with what the owner had answered about them before. Choosing a file is
+    /// using the app, so the profile doesn't hear about it. A list from before this field has them as answers.
+    pub from_dialogs: BTreeMap<String, Option<May>>,
 }
 
 impl App {

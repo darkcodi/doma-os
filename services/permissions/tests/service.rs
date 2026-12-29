@@ -816,3 +816,106 @@ async fn the_portal_can_allow_recording_for_good_and_nothing_else() {
     assert_eq!(answer.unwrap_err(), DENIED);
     assert_eq!(computer.app("obs").await.level(Kind::Screen), Level::No);
 }
+
+#[tokio::test]
+async fn answers_from_the_profile_are_taken_before_anybody_asks() {
+    use doma_permissions::files::{ARRIVING, Arrival, Arriving, TAKING};
+    let mut computer = Computer::new().await;
+    fs::create_dir_all(computer.answers("")).unwrap();
+    let blender = |computer: &Computer| computer.answers("blender.json");
+    let lines = |level: &str| Lines::from([("internet".into(), level.into())]);
+    let arrives = |computer: &Computer, name: &str, was: Lines, then: Lines| {
+        let all = Arriving([("blender".into(), Arrival { was, then })].into());
+        fs::write(computer.answers(name), serde_json::to_vec(&all).unwrap()).unwrap();
+    };
+    let here = App::new("blender").with_lines(&lines("yes")).unwrap();
+    fs::write(blender(&computer), serde_json::to_vec(&here).unwrap()).unwrap();
+    // The service before this one crashed while it took an answer, and since then there was another one.
+    arrives(&computer, TAKING, lines("yes"), lines("ask"));
+    arrives(&computer, ARRIVING, lines("ask"), lines("no"));
+    computer.start(&[]).await;
+    assert_eq!(computer.app("blender").await.kept(), lines("no"));
+    assert!(!computer.answers(TAKING).exists() && !computer.answers(ARRIVING).exists());
+    let saved: App = serde_json::from_slice(&fs::read(blender(&computer)).unwrap()).unwrap();
+    assert_eq!(saved.kept(), lines("no"));
+    // While it runs, it hears about it. The owner has said something else here since, so a yes from elsewhere doesn't count.
+    arrives(&computer, ARRIVING, lines("ask"), lines("yes"));
+    computer.proxy().await.arrived().await.unwrap();
+    assert_eq!(computer.app("blender").await.kept(), lines("no"));
+    arrives(&computer, ARRIVING, lines("no"), lines("ask"));
+    computer.proxy().await.arrived().await.unwrap();
+    assert_eq!(computer.app("blender").await.kept(), lines("ask"));
+}
+
+#[tokio::test]
+async fn an_answer_after_a_full_disk_stays_and_so_does_a_no_in_a_broken_file() {
+    use doma_permissions::files::{ARRIVING, Arrival, Arriving, EVERYWHERE, IN_PROFILE, TAKING};
+    let mut computer = Computer::new().await;
+    fs::create_dir_all(computer.answers("")).unwrap();
+    let file = computer.answers("blender.json");
+    let lines = |level: &str| Lines::from([("internet".into(), level.into())]);
+    let no = App::new("blender").with_lines(&lines("no")).unwrap();
+    fs::write(&file, serde_json::to_vec(&no).unwrap()).unwrap();
+    let more = Arrival {
+        was: lines("no"),
+        then: lines("yes"),
+    };
+    let more = serde_json::to_vec(&Arriving([("blender".into(), more)].into())).unwrap();
+    computer.start(&[]).await;
+    // Nothing can take the place of a folder, as if the disk were full.
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    fs::write(computer.answers(ARRIVING), &more).unwrap();
+    computer.proxy().await.arrived().await.unwrap();
+    assert_eq!(computer.app("blender").await.kept(), lines("yes"));
+    assert!(computer.answers(TAKING).exists());
+    fs::remove_dir(&file).unwrap();
+    let level = Change::Level {
+        kind: Kind::Internet,
+        level: Level::No,
+    };
+    computer.change("blender", &[level]).await.unwrap();
+    computer.kill();
+    assert!(!computer.answers(TAKING).exists());
+    // The power was gone before that could be removed.
+    fs::write(computer.answers(TAKING), &more).unwrap();
+    computer.start(&[]).await;
+    assert_eq!(computer.app("blender").await.kept(), lines("no"));
+    computer.kill();
+
+    let all = [
+        (
+            "blender",
+            [
+                ("first-start", "answered"),
+                ("internet", "yes"),
+                ("folder ~/Secret", "no"),
+            ]
+            .as_slice(),
+        ),
+        ("", &[("folder ~/Diary", "closed")]),
+    ];
+    let all = all.map(|(app, lines)| {
+        let lines = lines
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()));
+        (app.to_owned(), lines.collect::<Lines>())
+    });
+    let all = std::collections::BTreeMap::from(all);
+    fs::write(
+        computer.answers(IN_PROFILE),
+        serde_json::to_vec(&all).unwrap(),
+    )
+    .unwrap();
+    fs::write(&file, "{").unwrap();
+    fs::write(computer.answers(EVERYWHERE), "{").unwrap();
+    computer.start(&[]).await;
+    let blender = computer.app("blender").await;
+    assert_eq!(
+        blender.kept(),
+        Lines::from([("folder ~/Secret".into(), "no".into())])
+    );
+    let everywhere = computer.proxy().await.everywhere().await.unwrap();
+    let everywhere: Everywhere = serde_json::from_str(&everywhere).unwrap();
+    assert!(everywhere.camera_off && everywhere.closes("~/Diary"));
+}

@@ -54,7 +54,7 @@ On 28 December 2026:
 On 29 December 2026, after it was built:
 
 - **Apps from before stay as they are,** and every app that is installed from now on is isolated, also from nixpkgs.
-- **The answers belong into the profile,** so that a new computer knows them and History shows each change. This is being built.
+- **The answers belong into the profile,** so that a new computer knows them and History shows each change.
 - **The question about an address** asks how far a yes goes, **everything behind a question goes dark,** and **Allow** is the default for the camera and the microphone.
 
 What the agent decided while it was built is marked as such in [Decisions](DECISIONS.md#app-isolation).
@@ -229,7 +229,9 @@ It comes when you open a downloaded app.
 - **What an app starts has the rights of that app.** If Kdenlive starts your `ffmpeg`, it sees what Kdenlive may see.
 - **A link opens in the other app with the rights of that one.** So that is a way out of the room, and the question says what the address can carry. Without **Don't ask again**, it is asked each time. For Terminal, scripts and other files that could start something, an answer counts only for that one link or file.
 - **Files with a dot in front, such as `~/.ssh`, are never a question.** For the app they aren't there. Only a line that you add in its properties gives one away.
-- **The answers stay on this computer.** They survive restarts, and [History](DESIGN.md#history) doesn't touch them. They aren't in your profile, so after a new installation the apps ask again.
+- **The answers are in your profile,** in a [file of their own](PROFILES.md#what-each-app-may-do), and so in your private repository. A new installation knows them, and [History](DESIGN.md#history) shows each change. Going back there leaves them as they are, so no app gets an old right again.
+- **They count at once,** also if the profile can't be written right then.
+- **Some things stay on this computer:** when something was used last, answers for one time or until the app is closed, and files that you chose in a dialog. So using an app never changes your profile.
 
 ## What an app can still learn without a yes
 

@@ -7,19 +7,23 @@
 //! ```
 //!
 //! Each is written whole. One that can't be read is kept as `krita.json.unreadable`, and then the app is one that nobody has decided
-//! about: what is broken never allows anything.
+//! about: what is broken never allows anything. What it has refused is taken from [`IN_PROFILE`], so that stays refused.
 
 use crate::before::Begun;
 use crate::places::{Places, write_whole};
-use doma_permissions::{App, Everywhere, Source};
+use doma_permissions::{App, Everywhere, Kept, Lines};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-const EVERYWHERE: &str = ".everywhere.json";
-const BEGUN: &str = ".begun.json";
+/// Which copy counts, here or in the profile, is in there, too.
+use doma_permissions::files::{
+    ALL_APPS, ARRIVING, Arrival, Arriving, BEGUN, EVERYWHERE, IN_PROFILE, TAKING, file_name,
+    from_file_name, read as read_there,
+};
+pub use doma_permissions::files::{escaped, is_app};
 
 pub struct Store {
     folder: PathBuf,
@@ -64,6 +68,14 @@ impl Store {
     /// Reads everything, and writes nothing yet: only the service that has the name on the bus may do that.
     pub fn load(places: &Places) -> Store {
         let folder = places.answers();
+        let agreed: BTreeMap<String, Lines> =
+            read_there(&folder.join(IN_PROFILE)).unwrap_or_default();
+        let known = |id: &str| {
+            let mut lines = agreed.get(id).cloned().unwrap_or_default();
+            // Its next start asks as the first one did.
+            lines.remove("first-start");
+            lines
+        };
         let mut due = BTreeSet::new();
         let mut apps = BTreeMap::new();
         for file in folder.read_dir().into_iter().flatten().flatten() {
@@ -72,14 +84,10 @@ impl Store {
                 continue;
             };
             let app = match read::<App>(&file.path()) {
-                Read::Fine(app) => App {
-                    app: id.clone(),
-                    source: Source::of(&id),
-                    ..app
-                },
+                Read::Fine(app) => app,
                 _ => {
                     due.insert(id.clone());
-                    new_app(&id)
+                    App::new(&id).take(&Lines::new(), &known(&id), false)
                 }
             };
             apps.insert(id, app);
@@ -90,11 +98,12 @@ impl Store {
             // It may have said so, and turning them on again is a click.
             Read::Broken => {
                 due.insert(EVERYWHERE.into());
-                Everywhere {
+                let off = Everywhere {
                     camera_off: true,
                     microphone_off: true,
                     ..Everywhere::default()
-                }
+                };
+                off.take(&Lines::new(), &known(ALL_APPS), false)
             }
         };
         let begun = match read(&folder.join(BEGUN)) {
@@ -109,6 +118,10 @@ impl Store {
                 Begun::default()
             }
         };
+        for (id, app) in &mut apps {
+            let was_before = begun.apps_from_before.contains(id);
+            *app = std::mem::take(app).known_as(id, was_before);
+        }
         Store {
             folder,
             apps,
@@ -131,7 +144,7 @@ impl Store {
         match self.apps.get(id) {
             Some(app) => app.clone(),
             None if self.begun.apps_from_before.contains(id) => from_before(id),
-            None => new_app(id),
+            None => App::new(id),
         }
     }
 
@@ -154,6 +167,37 @@ impl Store {
         self.due.insert(EVERYWHERE.into());
     }
 
+    /// Takes the answers that the profile has and this computer doesn't, see [`doma_permissions::files`]. Only the service that has the
+    /// name may do that. Returns the apps that have other answers now.
+    pub fn arrive(&mut self) -> Vec<String> {
+        let (taking, arriving) = (self.folder.join(TAKING), self.folder.join(ARRIVING));
+        let mut news = Vec::new();
+        // What the service before this one hasn't finished comes first. The owner can have answered since, so it allows nothing any more.
+        for is_new in [false, true] {
+            if is_new && std::fs::rename(&arriving, &taking).is_err() {
+                break;
+            }
+            let all: Arriving = read_there(&taking).unwrap_or_default();
+            for (id, Arrival { was, then }) in all.0 {
+                if id == ALL_APPS {
+                    let everywhere = self.everywhere.take(&was, &then, is_new);
+                    if everywhere != self.everywhere {
+                        self.put_everywhere(everywhere);
+                        news.push(id);
+                    }
+                } else if is_app(&id) && self.put(self.app(&id).take(&was, &then, is_new)) {
+                    news.push(id);
+                }
+            }
+            self.write();
+            if !self.due.is_empty() {
+                // The disk is full. They count, and the next one tries it again.
+                break;
+            }
+        }
+        news
+    }
+
     /// Writes what isn't on the disk yet. What can't be written counts all the same, and is tried again with the next change.
     pub fn write(&mut self) {
         for name in std::mem::take(&mut self.due) {
@@ -167,6 +211,9 @@ impl Store {
                 self.due.insert(name);
             }
         }
+        if self.due.is_empty() {
+            let _ = std::fs::remove_file(self.folder.join(TAKING));
+        }
     }
 
     fn write_one(&self, name: &str, what: &impl Serialize) -> io::Result<()> {
@@ -175,93 +222,11 @@ impl Store {
     }
 }
 
-fn new_app(id: &str) -> App {
-    App {
-        app: id.into(),
-        source: Source::of(id),
-        ..App::default()
-    }
-}
-
 fn from_before(id: &str) -> App {
     App {
         decided: true,
+        from_before: Some(true),
         everything: true,
-        ..new_app(id)
-    }
-}
-
-/// Whether this can be the ID of an app: something to read, and short enough for the name of a file.
-pub fn is_app(id: &str) -> bool {
-    let is_fine = |c: char| !c.is_control() && c != '/';
-    !id.is_empty() && id.chars().all(is_fine) && escaped(id).len() <= 200
-}
-
-/// An ID with nothing but letters, digits, `.`, `-` and `_`. The rest is `%2B`.
-pub fn escaped(id: &str) -> String {
-    let mut name = String::new();
-    for byte in id.bytes() {
-        match byte {
-            b'.' | b'-' | b'_' => name.push(byte.into()),
-            _ if byte.is_ascii_alphanumeric() => name.push(byte.into()),
-            _ => name.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    name
-}
-
-fn file_name(id: &str) -> String {
-    let name = escaped(id);
-    match name.strip_prefix('.') {
-        Some(rest) => format!("%2E{rest}.json"),
-        None => format!("{name}.json"),
-    }
-}
-
-/// `None` for every file that isn't about an app.
-fn from_file_name(name: &str) -> Option<String> {
-    let name = name.strip_suffix(".json").filter(|n| !n.starts_with('.'))?;
-    let mut bytes = Vec::new();
-    let mut rest = name.bytes();
-    while let Some(byte) = rest.next() {
-        if byte != b'%' {
-            bytes.push(byte);
-            continue;
-        }
-        let digits = [rest.next()?, rest.next()?];
-        let digits = std::str::from_utf8(&digits).ok()?;
-        bytes.push(u8::from_str_radix(digits, 16).ok()?);
-    }
-    let id = String::from_utf8(bytes).ok()?;
-    // Two files can't be about the same app.
-    (is_app(&id) && file_name(&id) == format!("{name}.json")).then_some(id)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_app_has_a_file_of_its_own() {
-        for (id, name) in [
-            ("org.gimp.GIMP", "org.gimp.GIMP.json"),
-            ("a b+c", "a%20b%2Bc.json"),
-            (".hidden", "%2Ehidden.json"),
-            ("%41", "%2541.json"),
-            ("grün", "gr%C3%BCn.json"),
-        ] {
-            assert_eq!(file_name(id), name);
-            assert_eq!(from_file_name(name).as_deref(), Some(id));
-        }
-        for name in [
-            ".everywhere.json",
-            "krita",
-            "%4.json",
-            "%41.json",
-            "krita.json.unreadable",
-        ] {
-            assert_eq!(from_file_name(name), None, "{name}");
-        }
-        assert!(!is_app("../krita") && !is_app("") && !is_app(&"ü".repeat(60)));
+        ..App::new(id)
     }
 }

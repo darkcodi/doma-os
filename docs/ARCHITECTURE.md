@@ -37,7 +37,7 @@ flowchart TB
 | Session manager | You | Starts the parts of your session, restarts one that stops, and owns the sockets that apps connect to |
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
 | Room (`doma-room`) | You | Runs an app from outside Doma [in a room of its own](#third-party-apps), and holds what the app wants until you have answered. There is one for each such app |
-| Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers, and runs only while an app in a room does |
+| Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers that count, and runs only while an app in a room does. The profile service [brings the lasting ones into the profile](APP_ISOLATION_DESIGN.md#the-answers-and-the-questions) |
 | Small VM (`doma-vm`) | You | Runs a downloaded app [in a virtual machine](APP_ISOLATION_DESIGN.md#the-vm) and ends with it. Only after **Open in VM** |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
@@ -543,7 +543,7 @@ When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md
 4. If a folder isn't kept there any more, go on keeping it here. Otherwise its files would be cleared away.
 5. Apply the settings that need no build, get the new apps, and build the rest. What was built then waits in **Your changes** like any other change.
 
-With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, or when a restart is needed.
+With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, when an app would be [allowed more](PROFILES.md#what-each-app-may-do) than now, or when a restart is needed.
 
 A push that finds newer versions in the repository offers to get them first. It never overwrites them.
 
@@ -617,7 +617,7 @@ Doma starts every boot with a clean root filesystem.
 
 [Impermanence](https://github.com/nix-community/impermanence) connects the system state in `/persistent` to its usual place, and the folder helper does the same for the folders in your profile. The profile repository is always kept. [Profiles](PROFILES.md#what-is-kept-without-an-entry) lists what else is kept, and which files right in Home the folder helper brings over.
 
-**What belongs to an app in a room is kept, too.** Its home folder is in `~/.local/share/doma/rooms`, and what it may do in `~/.local/state/doma/permissions`. Both are in kept folders, and neither is in your repository. So a no still holds after a restart. The app's cache survives as well, unlike `~/.cache`.
+**What belongs to an app in a room is kept, too.** Its home folder is in `~/.local/share/doma/rooms`, and what it may do in `~/.local/state/doma/permissions`. Both are in kept folders, so a no still holds after a restart. The home folder isn't in your repository. The answers are [in your profile, too](PROFILES.md#what-each-app-may-do). The app's cache survives as well, unlike `~/.cache`.
 
 Every boot starts with an [empty Btrfs subvolume](DECISIONS.md#how-the-root-is-reset) as its root. The previous roots stay for 7 days, unless you change that in Control Panel.
 
@@ -694,7 +694,8 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |
-| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
+| An answer can't be written into the profile | It counts all the same. Doma tries again with the next answer, at the next look at **Your changes** and at the next sign-in |
+| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. What you had refused it stays refused. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
 | The program that holds a room is cut off, or is missing in a build | The app ends with it, or doesn't start. Nothing of it runs without its room |
 | The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
 | The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
