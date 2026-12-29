@@ -7,6 +7,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use doma_room_net::inside::{ADDRESS4, ADDRESS6, GATEWAY4, GATEWAY6, PREFIX4, PREFIX6};
@@ -45,6 +46,9 @@ pub struct Wish {
 
 /// Nobody has done much in an app until then.
 const QUICKLY: Duration = Duration::from_secs(5);
+
+/// The app has started long before this, also on a computer that is very busy.
+const LATEST: Duration = Duration::from_secs(20);
 
 /// How an app has ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +152,16 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     drop(command);
     let _internet = frames.map(cable::connect).transpose()?;
 
+    let (tell, heard) = mpsc::channel();
+    let machine = running.id();
+    std::thread::spawn(move || {
+        if heard.recv_timeout(LATEST) == Err(RecvTimeoutError::Timeout) {
+            tracing::error!("The machine has done nothing for {LATEST:?}, so it is ended");
+            // Nobody has waited for its end before this channel is closed, so the number is still its own.
+            // SAFETY: only sends a signal.
+            unsafe { libc::kill(machine as libc::pid_t, libc::SIGKILL) };
+        }
+    });
     let mut started = None;
     let mut ended = None;
     let everything = wish.loud || wish.kernel_talks;
@@ -162,11 +176,13 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
         tracing::info!("In the machine: {said}");
         if said.starts_with(doma_vm::STARTS) {
             started = Some(Instant::now());
+            let _ = tell.send(());
         }
         if let Some(code) = said.strip_prefix(doma_vm::ENDED) {
             ended = started.map(|started| (code.trim() == "0", started.elapsed()));
         }
     })?;
+    drop(tell);
     let status = running.wait()?;
     match (started, ended) {
         // Some apps end at once and leave a program behind that goes on.
