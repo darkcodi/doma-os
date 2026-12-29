@@ -20,7 +20,7 @@ This page says what you see and what was decided. [How it works inside](APP_ISOL
 
 On 28 December 2026:
 
-- **It comes with version 0.3.0,** together with the [app layer](FAST_CHANGES.md). There is no version 0.2.4.
+- **App isolation comes with version 0.3.0.** Versions 0.2.4 and 0.2.5 come first, with the [app layer](FAST_CHANGES.md).
 - **A new app may do nothing, but it can ask.** The window with all rights comes at the first start of the app, not at installation.
 - **Ask means each one.** Each internet address, each file or folder and each program is a question of its own. You can give an app a single file, and only for reading.
 - **Other programs count too,** and not only links that open in another app: `ffmpeg`, `bash` and `grep`, console programs included. What came together with the app may start from the beginning, because it can reach only what the app can. All of it is listed, and each helper can be changed to **Ask me** or **Don't allow**.

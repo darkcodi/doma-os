@@ -157,7 +157,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Decision | More |
 | --- | --- |
 | Doma is built on the current stable NixOS release, 26.11 today, with inputs pinned in `flake.lock` | [Architecture](ARCHITECTURE.md#what-nixos-does) |
-| **Version 0.3.0 brings apps without a build and apps that ask,** M11 and M13 together. The owner decided it on 28 December 2026 | [Roadmap](ROADMAP.md#m13-apps-that-ask) |
+| **The original plan for 0.3.0 paired M11 and M13.** The app layer shipped earlier, in 0.2.4. App isolation remains planned for 0.3.0 | [Roadmap](ROADMAP.md#m13-apps-that-ask) |
 | **Changes leave the build step by step:** first apps, then services, then the settings that are built into the system. NixOS stays meanwhile, and only after that Doma decides whether it still needs it. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md) |
 | **Packages come from nixpkgs, also if Doma leaves NixOS one day.** Doma never builds and patches all of them itself. The owner said so on 27 December 2026 | [Fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos) |
 | Doma gets an app layer of its own and doesn't use Nami or NamiOS. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md#what-else-was-considered) |
@@ -218,7 +218,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 
 | Decision | More |
 | --- | --- |
-| **There is no version 0.2.4.** The next release is 0.3.0, with the app layer and app isolation. Before that, the owner's laptop gets Doma itself, and isolation is built on a computer that runs Doma. The owner decided it on 28 December 2026 | [Where to begin](APP_ISOLATION_DESIGN.md#where-to-begin) |
+| **Versions 0.2.4 and 0.2.5 come before app isolation.** The app layer is in 0.2.4. App isolation is planned for 0.3.0, on a computer that runs Doma | [Where to begin](APP_ISOLATION_DESIGN.md#where-to-begin) |
 | The owner's desktop PC comes first, then a Lenovo ThinkPad T460s | [Below](#the-first-computers) |
 | The brightness of a built-in screen shares one sign in the tray with the night light. The owner chose the same colored sun or moon on every computer on 28 December 2026. The moon means the night light is on. Only a screen with a backlight that Doma controls gets a brightness slider | [Design](DESIGN.md#the-taskbar) |
 | The signs in the tray show how much there is: Wi-Fi is a dot with up to three waves, the speaker has up to three waves, and the sun has more rays the brighter the screen is. The owner asked for that on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |

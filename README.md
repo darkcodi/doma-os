@@ -12,7 +12,7 @@ Install an app, arrange your displays or choose which folders survive a restart.
 
 ![The Doma desktop. In Explorer, the Scratch folder is now kept after a restart. In front of it, Your changes lists Blender, its shortcut and the folder, ready to be committed as "Set up my animation studio"](docs/images/desktop.png)
 
-*Doma OS is being built. [Version 0.2.4](https://github.com/darkcodi/doma-os/releases/tag/v0.2.4) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) shows more pictures.*
+*Doma OS is being built. [Version 0.2.5](https://github.com/darkcodi/doma-os/releases/tag/v0.2.5) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) shows more pictures.*
 
 ## A desktop you can get back
 
@@ -22,7 +22,7 @@ Your laptop dies. You install Doma on the next one, enter the address of the rep
 
 An afternoon of trying things out has left a mess? You pick the version from this morning, and the desktop changes while you watch.
 
-Doma is for one person and their own computer. It backs up, restores and keeps versions, and nothing of it is for others to see.
+Doma is for one person. Your laptop and desktop can share a private repository, each with its own apps, settings and history.
 
 ## Your clicks become a commit
 
@@ -32,7 +32,7 @@ Doma is for one person and their own computer. It backs up, restores and keeps v
 | Assign `Super + B` | The shortcut and the app it launches |
 | Change the wallpaper | The image and how it fits the screen |
 
-Review them in **Your changes**, commit them as *Set up my animation studio* and push. That commit now describes a working animation studio, and Doma rebuilds it from there whenever you need it.
+Doma commits your choices automatically and pushes them to your private repository. To group them into one commit yourself, turn off automatic commits in **Control Panel > Git > Automatic changes**. Then open **Your changes** and commit them as *Set up my animation studio*.
 
 ## What you get
 
