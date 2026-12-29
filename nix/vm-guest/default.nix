@@ -4,10 +4,6 @@
 {
   pkgs,
   lib ? pkgs.lib,
-  # What programs from elsewhere expect in `/usr` and `/lib64`: `nix/rooms/fhs.nix`.
-  tree,
-  # More programs that the machine can read, for tests.
-  more ? [ ],
 }:
 let
   inherit (pkgs.linuxPackages) kernel;
@@ -51,18 +47,24 @@ let
     };
     LANG = "C.UTF-8";
   };
-  # Where the libraries of nixpkgs look for what draws.
-  links."/run/opengl-driver" = "${pkgs.mesa}";
+  # Where the libraries of nixpkgs look for what draws, and everybody for the certificates of websites.
+  links = {
+    "/run/opengl-driver" = "${pkgs.mesa}";
+    "/etc/ssl/certs/ca-certificates.crt" = certificates;
+    "/etc/ssl/certs/ca-bundle.crt" = certificates;
+    "/etc/pki/tls/certs/ca-bundle.crt" = certificates;
+  };
+  certificates = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
 
   # Everything that the machine reads. What runs outside of it (crosvm, bubblewrap) isn't in there.
   inside = pkgs.writeText "vm-inside" (
     builtins.toJSON {
-      inherit env links tree;
+      inherit env links;
       proxy = lib.getExe pkgs.wayland-proxy-virtwl;
       xwayland = lib.getExe pkgs.xwayland;
     }
   );
-  closure = pkgs.closureInfo { rootPaths = [ inside ] ++ more; };
+  closure = pkgs.closureInfo { rootPaths = [ inside ]; };
   outside = pkgs.closureInfo { rootPaths = [ pkgs.crosvm ]; };
   # Unpacked, it starts a tenth of a second earlier than when it unpacks itself.
   vmlinux = pkgs.runCommand "vm-kernel" { nativeBuildInputs = [ pkgs.zstd ]; } ''

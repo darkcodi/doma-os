@@ -18,8 +18,6 @@ pub struct Guest {
     /// Shows the windows outside of the machine.
     pub proxy: PathBuf,
     pub xwayland: PathBuf,
-    /// The folder with `usr`, `lib64` and the like that apps from elsewhere expect.
-    pub tree: PathBuf,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Links that the machine has, by where they are.
@@ -41,4 +39,17 @@ impl Guest {
         let list = std::fs::read_to_string(file)?;
         Ok(list.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect())
     }
+}
+
+/// These paths of the Nix store and everything that they need, as Nix knows it.
+pub fn closure_of(paths: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asked = std::process::Command::new("nix-store").args(["--query", "--requisites"]).args(paths).output()?;
+    if !asked.status.success() {
+        let why = String::from_utf8_lossy(&asked.stderr).trim().to_owned();
+        return Err(std::io::Error::other(format!("nix-store: {why}")));
+    }
+    Ok(String::from_utf8_lossy(&asked.stdout).lines().map(PathBuf::from).collect())
 }
