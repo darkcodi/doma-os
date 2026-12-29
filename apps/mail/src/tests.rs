@@ -157,6 +157,7 @@ impl Desk {
             draft: Draft {
                 text: text.to_string(),
                 conflict: conflict.map(str::to_string),
+                ..Draft::default()
             },
             offline: false,
         })));
@@ -218,8 +219,8 @@ fn preview_keeps_messages_unread_and_replies_use_the_same_account() {
     desk.picture("reply");
     assert_eq!(desk.app.node("mail.sender").name, HOME);
     assert_eq!(
-        desk.app.node("mail.recipient").name,
-        "vera.morozova@example.org"
+        desk.app.node("mail.recipient").value.as_deref(),
+        Some("vera.morozova@example.org")
     );
 }
 
@@ -666,6 +667,7 @@ fn a_real_reply_saves_the_latest_edit_and_only_sends_once() {
         text,
         letter,
         how: Write::Send,
+        ..
     } = desk.next()
     else {
         panic!()
@@ -706,6 +708,7 @@ fn both_drafts_can_be_compared_and_neither_goes_without_send() {
         draft: Draft {
             text: "I'll take a later train.".into(),
             conflict: None,
+            ..Draft::default()
         },
         offline: false,
     })));
@@ -728,6 +731,7 @@ fn both_drafts_can_be_compared_and_neither_goes_without_send() {
         draft: Draft {
             text: "I'll take a later train.".into(),
             conflict: Some("Still coming?".into()),
+            ..Draft::default()
         },
         offline: false,
     })));
@@ -957,4 +961,65 @@ fn undo_is_available_only_after_a_confirmed_move_and_refreshes_the_original_acco
     assert_eq!(address, HOME);
     desk.done(News::Inbox(ticket, Ok(letters(HOME))));
     assert!(desk.app.has(FIRST));
+}
+
+#[test]
+fn reply_all_displays_the_people_and_sends_the_edited_list() {
+    let mut desk = Desk::open(&[HOME], false);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    let mut letter = example(&id);
+    let message = std::sync::Arc::make_mut(&mut letter.message);
+    message.addresses.to = format!("{HOME}, guest@example.org");
+    message.addresses.cc = "other@example.org".into();
+    desk.done(News::Preview(id, Ok(letter)));
+    desk.app.press("Ctrl+Shift+R");
+    assert!(matches!(desk.next(), Request::Draft(_)));
+    desk.done(News::Draft(Ok(Editing {
+        draft: Draft::default(),
+        offline: false,
+    })));
+    assert_eq!(
+        desk.app.node("mail.recipient").value.as_deref(),
+        Some("vera.morozova@example.org, guest@example.org")
+    );
+    assert_eq!(
+        desk.app.node("mail.cc").value.as_deref(),
+        Some("other@example.org")
+    );
+    desk.app.type_text("Agreed");
+    desk.app.click("mail.cc");
+    desk.app.press("Ctrl+A");
+    desk.app.type_text("invalid");
+    assert!(desk.app.node("mail.send").disabled);
+    desk.app.press("Ctrl+A");
+    desk.app.type_text("added@example.org");
+    desk.picture("reply-all");
+    desk.app.click("mail.send");
+    let Request::Write {
+        revision,
+        how: Write::Here,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(revision, Write::Here, Ok(Receipt::Here)));
+    let Request::Write {
+        people,
+        how: Write::Send,
+        text,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(people.cc, "added@example.org");
+    assert_eq!(people.to, "vera.morozova@example.org, guest@example.org");
+    assert_eq!(text.as_ref(), "Agreed");
 }

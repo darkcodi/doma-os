@@ -2,7 +2,9 @@
 //! While waiting for Gmail it keeps only the latest preview and the latest edit.
 
 use doma_bus::{SessionProxy, handler};
-use doma_mail_core::{Cancel, Draft, Error, Google, Id, Inbox, Mail, Message, Result, Sent};
+use doma_mail_core::{
+    Cancel, Draft, Error, Google, Id, Inbox, Mail, Message, Recipients, Result, Sent,
+};
 use doma_toolkit::{Prepared, Sender, Words};
 use std::{
     collections::VecDeque,
@@ -51,6 +53,7 @@ pub enum Request {
     Write {
         revision: u64,
         letter: Arc<Message>,
+        people: Recipients,
         text: Words,
         how: Write,
     },
@@ -246,9 +249,10 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
         Request::Write {
             revision,
             letter,
+            people,
             text,
             how,
-        } => News::Written(revision, how, write(mail, &letter, &text, how)),
+        } => News::Written(revision, how, write(mail, &letter, &text, &people, how)),
     }
 }
 
@@ -293,10 +297,7 @@ fn browse(url: &str) -> bool {
 }
 
 fn local(mail: &Mail, letter: &Message, offline: bool) -> Result<Editing> {
-    let draft = Draft {
-        text: mail.local_draft(letter)?,
-        conflict: None,
-    };
+    let draft = mail.local_reply(letter)?;
     Ok(Editing { draft, offline })
 }
 
@@ -311,11 +312,17 @@ fn draft(mail: &mut Mail, letter: &Message) -> Result<Editing> {
     }
 }
 
-fn write(mail: &mut Mail, letter: &Message, text: &str, how: Write) -> Result<Receipt> {
+fn write(
+    mail: &mut Mail,
+    letter: &Message,
+    text: &str,
+    people: &Recipients,
+    how: Write,
+) -> Result<Receipt> {
     if how == Write::Send {
-        return mail.send(letter, text).map(Receipt::Sent);
+        return mail.send_reply(letter, text, people).map(Receipt::Sent);
     }
-    mail.remember(letter, text)?;
+    mail.remember_reply(letter, text, people)?;
     if how == Write::Here {
         return Ok(Receipt::Here);
     }

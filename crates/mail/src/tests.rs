@@ -640,13 +640,16 @@ fn sending_an_unchanged_draft_cannot_discard_a_newer_edit_on_the_other_computer(
 }
 
 #[test]
-fn a_reply_sent_to_a_group_uses_the_list_address_and_never_touches_a_multi_recipient_draft() {
+fn a_reply_to_a_list_starts_with_one_address_and_preserves_visible_draft_recipients() {
     let msg = message::parse(b"From: Adam <adam@example.com>\r\nTo: me@gmail.com, other@gmail.com\r\nReply-To: List <group@example.com>\r\nMessage-ID: <news@example.com>\r\n\r\nHello", id(), true, 0).unwrap();
     let reply = msg.reply("Agreed", false).unwrap();
     assert_eq!(reply.envelope().to().len(), 1);
     assert_eq!(reply.envelope().to()[0].to_string(), "group@example.com");
     let their_draft = b"In-Reply-To: <news@example.com>\r\nTo: group@example.com\r\nCc: others@example.com\r\n\r\nDifferent reply";
-    assert_eq!(msg.draft_text(their_draft), Err(Error::Complex));
+    let (body, people) = msg.draft_parts(their_draft).unwrap();
+    assert_eq!(body, "Different reply");
+    assert_eq!(people.to, "group@example.com");
+    assert_eq!(people.cc, "others@example.com");
 }
 
 #[test]
@@ -763,6 +766,76 @@ fn undo_refuses_to_guess_if_the_message_is_no_longer_there() {
         |mail| {
             mail.trash(&id()).unwrap();
             assert_eq!(mail.undo(&id()), Err(Error::Changed));
+        },
+        None,
+    );
+}
+
+#[test]
+fn reply_all_only_uses_visible_people_and_edits_survive_the_round_trip() {
+    let text = b"From: Adam <adam@example.com>\r\nTo: Me <me@gmail.com>, Anne <anne@example.com>\r\nCc: anne@example.com, me@gmail.com, Copy <copy@example.com>\r\nBcc: hidden@example.com\r\nReply-To: List <group@example.com>\r\nMessage-ID: <news@example.com>\r\n\r\nHello";
+    let msg = message::parse(text, id(), true, 0).unwrap();
+    let mut people = msg.recipients(true);
+    assert_eq!(people.to, "group@example.com, anne@example.com");
+    assert_eq!(people.cc, "copy@example.com");
+    people.to.push_str("; new@example.com");
+    let draft = msg.reply_to_people("Agreed", true, &people).unwrap();
+    assert_eq!(draft.envelope().to().len(), 4);
+    let (body, back) = msg.draft_parts(&draft.formatted()).unwrap();
+    assert_eq!(body, "Agreed");
+    assert_eq!(back, people.checked().unwrap());
+    for bad in [
+        "a@b.org\r\nBcc: injected@b.org",
+        "bad",
+        "Anne@example.com",
+        ", ",
+    ] {
+        people.cc = bad.into();
+        assert_eq!(
+            msg.reply_to_people("Hi", false, &people).unwrap_err(),
+            Error::Recipient
+        );
+    }
+}
+
+#[test]
+fn an_address_only_change_survives_a_restart_and_conflicts_with_another_change() {
+    let root = tempfile::tempdir().unwrap();
+    let key = oo7::Secret::random().unwrap();
+    let mut mail = local(root.path(), &key);
+    let msg = original();
+    let mut local_people = msg.recipients(false);
+    local_people.cc = "colleague@example.com".into();
+    connected(
+        &mut mail,
+        |_| {},
+        |mail| {
+            mail.remember_reply(&msg, "Yes", &local_people).unwrap();
+        },
+        None,
+    );
+    let mut reopened = local(root.path(), &key);
+    assert_eq!(
+        reopened.local_reply(&msg).unwrap().recipients,
+        Some(local_people.clone())
+    );
+    connected(
+        &mut reopened,
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(1, &msg.reply("Yes", true).unwrap().formatted());
+        },
+        |mail| {
+            let draft = mail.draft(&msg).unwrap();
+            assert_eq!(draft.conflict.as_deref(), Some("Yes"));
+            assert_eq!(draft.recipients, Some(local_people.clone()));
+            assert_eq!(draft.other_recipients, Some(msg.recipients(false)));
+            mail.choose_draft(&msg, false).unwrap();
+            assert_eq!(
+                mail.local_reply(&msg).unwrap().recipients,
+                Some(local_people.clone())
+            );
         },
         None,
     );

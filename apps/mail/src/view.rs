@@ -56,12 +56,23 @@ pub fn show(app: &Window, window: &str, cx: &ViewCx) -> View {
     }
 }
 
-pub fn actions(app: &Window) -> Vec<MenuItem> {
-    vec![
+pub fn replies(app: &Window) -> [MenuItem; 2] {
+    [
         MenuItem::new("mail.reply", "Reply...")
             .keys("Ctrl+R")
             .icon("mail-reply")
             .enabled(app.can_reply()),
+        MenuItem::new("mail.reply-all", "Reply all...")
+            .keys("Ctrl+Shift+R")
+            .enabled(app.can_reply()),
+    ]
+}
+
+pub fn actions(app: &Window) -> Vec<MenuItem> {
+    let [reply, all] = replies(app);
+    vec![
+        reply,
+        all,
         MenuItem::new("mail.mark", "Mark as read")
             .keys("Ctrl+Q")
             .icon("mail-read")
@@ -207,6 +218,7 @@ fn tools(app: &Window, compact: bool) -> View {
         tool_line(),
         tool("mail.reply", "mail-reply")
             .words("Reply")
+            .with_drop()
             .tooltip("Reply (Ctrl+R)")
             .enabled(app.can_reply()),
         tool("mail.mark", "mail-read")
@@ -552,25 +564,38 @@ fn compose(reply: &Reply, cx: &ViewCx) -> View {
     let size = &cx.look().size;
     let unit = size.unit;
     let address = reply.letter.header.id.account.as_str();
-    let recipient = reply.letter.reply_to.as_str();
     let title = reply.letter.reply_subject();
-    let heads = [
-        ("mail.sender", "From", address),
-        ("mail.recipient", "To", recipient),
-        ("mail.original", "Subject", title.as_str()),
-    ];
-    let mut parts = vec![form(heads.map(|(id, key, value)| {
-        [
-            text(format!("{key}:")),
-            label(id, value).tooltip(value).cut_end(),
-        ]
-    }))];
+    let field = |id, caption, value: &str| {
+        text_field(id, value)
+            .name(caption)
+            .tooltip("Separate email addresses with commas")
+            .disabled(reply.phase != Phase::Ready)
+    };
+    let mut headers = vec![[
+        text("From:"),
+        label("mail.sender", address).tooltip(address).cut_end(),
+    ]];
+    if reply.other.is_none() {
+        headers.extend([
+            [text("To:"), field("mail.recipient", "To", &reply.people.to)],
+            [text("Cc:"), field("mail.cc", "Cc", &reply.people.cc)],
+        ]);
+    }
+    headers.push([
+        text("Subject:"),
+        label("mail.original", &title).tooltip(&title).cut_end(),
+    ]);
+    let mut parts = vec![form(headers)];
     if let Some(google) = &reply.other {
-        let copy = |id, name, value: &str| {
+        let copy = |id, name, value: &str, people: Option<&doma_mail_core::Recipients>| {
             let value = if value.is_empty() {
                 "(Empty draft)"
             } else {
                 value
+            };
+            let value = match people {
+                Some(people) => format!("To: {}\nCc: {}\n\n{value}", people.to, people.cc),
+                None => value.to_owned(),
             };
             long_text(id, value)
                 .name(name)
@@ -588,13 +613,23 @@ fn compose(reply: &Reply, cx: &ViewCx) -> View {
             row([
                 column([
                     text("On this computer"),
-                    copy("mail.mine", "Draft on this computer", &reply.text),
+                    copy(
+                        "mail.mine",
+                        "Draft on this computer",
+                        &reply.text,
+                        Some(&reply.people),
+                    ),
                 ])
                 .gap(unit)
                 .share(1.0),
                 column([
                     text("In Gmail"),
-                    copy("mail.theirs", "Draft in Gmail", google),
+                    copy(
+                        "mail.theirs",
+                        "Draft in Gmail",
+                        google,
+                        reply.other_people.as_ref(),
+                    ),
                 ])
                 .gap(unit)
                 .share(1.0),
@@ -628,7 +663,15 @@ fn compose(reply: &Reply, cx: &ViewCx) -> View {
         }
         parts.push(
             row([
-                label("mail.draft", reply.status).grow(),
+                label(
+                    "mail.draft",
+                    if reply.phase == Phase::Ready && reply.people.checked().is_err() {
+                        "Check the addresses in To and Cc."
+                    } else {
+                        reply.status
+                    },
+                )
+                .grow(),
                 buttons([
                     button("mail.close-reply", "Close")
                         .on_escape()

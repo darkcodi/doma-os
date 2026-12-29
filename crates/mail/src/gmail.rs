@@ -170,6 +170,8 @@ pub(crate) struct Stamp {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Copy {
     pub(crate) text: String,
+    #[serde(default)]
+    pub(crate) recipients: Option<crate::Recipients>,
     pub(crate) stamp: Option<Stamp>,
 }
 
@@ -389,9 +391,11 @@ impl Gmail {
                 if mail.size.is_some_and(|size| size as usize > MAX_DRAFT) {
                     return Err(Error::TooLarge);
                 }
-                let text = original.draft_text(mail.body().ok_or(Error::Message)?)?;
+                let (text, recipients) =
+                    original.draft_parts(mail.body().ok_or(Error::Message)?)?;
                 return Ok(Copy {
                     text,
+                    recipients: Some(recipients),
                     stamp: Some(Stamp { uid, validity }),
                 });
             }

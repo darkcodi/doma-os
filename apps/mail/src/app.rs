@@ -416,7 +416,9 @@ impl Window {
                     self.ask(Request::Change(id, Action::Undo));
                 }
             }
-            "mail.reply" if self.can_reply() => self.begin_reply(),
+            "mail.reply" | "mail.reply-all" if self.can_reply() => {
+                self.begin_reply(id == "mail.reply-all")
+            }
             _ => {}
         }
     }
@@ -624,8 +626,12 @@ impl App for Window {
         (list == view::LIST).then(|| self.inbox.messages.iter().position(|h| h.subject == name))?
     }
 
-    fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
-        view::actions(self)
+    fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
+        if id == "mail.reply" {
+            view::replies(self).into()
+        } else {
+            view::actions(self)
+        }
     }
 
     fn save(&self) -> serde_json::Value {
