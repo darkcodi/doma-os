@@ -199,6 +199,9 @@ pub enum ToCompositor {
     Stay,
     /// Local indicator for a single portal session. Closing this connection removes it. Grants no access.
     Sharing { app: String, sources: Vec<String> },
+    /// This connection answers when the app in a room with this ID wants to read what others have copied, without a key for
+    /// pasting: [`ToProgram::WantsClipboard`]. Without anybody who answers, the app gets nothing. For the room of that app.
+    GuardClipboard { app: String },
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -242,6 +245,7 @@ impl ToCompositor {
             | ToCompositor::LockPicture { .. }
             | ToCompositor::Stay
             | ToCompositor::Sharing { .. }
+            | ToCompositor::GuardClipboard { .. }
             | ToCompositor::Unknown => None,
         }
     }
@@ -440,6 +444,14 @@ pub enum ToProgram {
 
     /// Stop the portal session that owns this connection.
     StopSharing,
+    /// The app that this connection guards wants to read what somebody else has copied. `done` lets it, and whatever else is the
+    /// answer doesn't. The app waits meanwhile. See [`ToCompositor::GuardClipboard`].
+    WantsClipboard {
+        request: u64,
+        /// Somebody has clicked or typed in a window of the app a moment ago, so it is worth a question. Without that, only an
+        /// answer that is there already counts.
+        by_hand: bool,
+    },
     /// A line from a newer compositor.
     #[serde(other, skip_serializing)]
     Unknown,
@@ -456,7 +468,8 @@ impl ToProgram {
             | ToProgram::Repaint { request, .. }
             | ToProgram::Counts { request }
             | ToProgram::Save { request }
-            | ToProgram::ReloadLook { request } => Some(*request),
+            | ToProgram::ReloadLook { request }
+            | ToProgram::WantsClipboard { request, .. } => Some(*request),
             ToProgram::Welcome { .. }
             | ToProgram::Describe { .. }
             | ToProgram::Done(_)
