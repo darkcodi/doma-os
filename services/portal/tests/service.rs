@@ -509,6 +509,85 @@ impl ScreenSaver {
     }
 }
 
+struct Lock(bool);
+
+#[zbus::interface(name = "os.doma.Session1")]
+impl Lock {
+    #[zbus(property)]
+    fn locked(&self) -> bool {
+        self.0
+    }
+}
+
+#[tokio::test]
+async fn a_session_monitor_follows_the_lock_until_closed_or_the_frontend_leaves() {
+    let desk = Desk::new(&["800x600"]).await;
+    let other = connect(&desk.address).await;
+    let manager = doma_bus::SESSION;
+    let server = other.object_server();
+    server.at(manager.path, Lock(false)).await.unwrap();
+    other.request_name(manager.bus).await.unwrap();
+    let lock = server.interface::<_, Lock>(manager.path).await.unwrap();
+
+    let inhibit = Some("org.freedesktop.impl.portal.Inhibit");
+    let session = Some("org.freedesktop.impl.portal.Session");
+    let handle = path("session/one");
+    let body = (path("request/one"), &handle, "org.example.Film", "");
+    let create = async |who: &Connection| {
+        in_time(who.call_method(Some(NAME), PATH, inhibit, "CreateMonitor", &body)).await
+    };
+    let close = async |who: &Connection| {
+        in_time(who.call_method(Some(NAME), &handle, session, "Close", &())).await
+    };
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.impl.portal.Inhibit")
+        .member("StateChanged")
+        .build()
+        .unwrap();
+    let mut signals = zbus::MessageStream::for_match_rule(rule, &desk.frontend, None)
+        .await
+        .unwrap();
+    assert!(create(&other).await.is_err());
+    for end in [false, true] {
+        let result = create(&desk.frontend).await.unwrap();
+        assert_eq!(result.body().deserialize::<u32>().unwrap(), 0);
+        let twice = create(&desk.frontend).await.unwrap();
+        assert_eq!(twice.body().deserialize::<u32>().unwrap(), 2);
+        assert!(close(&other).await.is_err());
+        for expected in [end, !end] {
+            if expected != end {
+                let mut view = lock.get_mut().await;
+                view.0 = expected;
+                view.locked_changed(lock.signal_emitter()).await.unwrap();
+            }
+            let signal = in_time(signals.next()).await.unwrap().unwrap();
+            let (at, state): (zbus::OwnedObjectPath, HashMap<String, OwnedVariant>) =
+                signal.body().deserialize().unwrap();
+            assert_eq!(at.as_str(), handle.as_str());
+            assert_eq!(
+                bool::try_from(&state["screensaver-active"]).unwrap(),
+                expected
+            );
+            assert_eq!(u32::try_from(&state["session-state"]).unwrap(), 1);
+        }
+        desk.frontend
+            .call_method(Some(NAME), PATH, inhibit, "QueryEndResponse", &(&handle,))
+            .await
+            .unwrap();
+        if end {
+            desk.frontend.clone().close().await.unwrap();
+        } else {
+            close(&desk.frontend).await.unwrap();
+        }
+        in_time(desk.portal.rest(Duration::ZERO)).await;
+        let missing = close(&other).await.unwrap_err();
+        assert!(
+            matches!(missing, zbus::Error::FDO(error) if matches!(*error, zbus::fdo::Error::UnknownObject(_)))
+        );
+    }
+}
+
 struct PowerManagement(Held);
 
 #[zbus::interface(name = "org.freedesktop.PowerManagement.Inhibit")]
