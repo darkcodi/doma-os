@@ -1,5 +1,5 @@
 //! With the real PipeWire, its real session manager and its real PulseAudio server, on sockets of their own. The microphone has a tone.
-//! Without these programs, nothing is tested here.
+//! Without these programs, nothing is tested here, and each test says so.
 
 use super::*;
 use doma_permissions::Verdict;
@@ -20,7 +20,11 @@ const PATIENCE: Duration = Duration::from_secs(30);
 fn program(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let found = std::env::split_paths(&path).map(|folder| folder.join(name));
-    found.into_iter().find(|path| path.is_file())
+    let found = found.into_iter().find(|path| path.is_file());
+    if found.is_none() {
+        eprintln!("skipped: {name} isn't in the PATH");
+    }
+    found
 }
 
 /// A computer with a loudspeaker and a microphone.

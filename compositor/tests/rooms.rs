@@ -467,6 +467,7 @@ async fn each_room_has_an_x_server_of_its_own_that_starts_when_it_is_needed() {
         found.into_iter().find(|path| path.is_file())
     };
     let Some((bubblewrap, satellite)) = find("bwrap").zip(find("xwayland-satellite")) else {
+        eprintln!("skipped: bwrap or xwayland-satellite isn't in the PATH");
         return;
     };
     let session = start();
