@@ -8,10 +8,13 @@
 mod auth;
 mod files;
 mod history;
+mod protocol;
+mod server;
 mod source;
 mod state;
 mod store;
 mod wire;
 
 pub use history::{Record, Transfer};
+pub use server::Service;
 pub use state::{PORT, Server, State};

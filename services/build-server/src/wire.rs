@@ -2,6 +2,7 @@
 //! messages and file bytes. The record length is bounded before allocation.
 
 use anyhow::{Result, ensure};
+use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 use serde::{Serialize, de::DeserializeOwned};
 use snow::TransportState;
 use std::io::{self, BufRead, Read, Write};
@@ -47,7 +48,7 @@ impl Wire {
         Self {
             socket,
             cipher,
-            block: vec![0; PACKET],
+            block: vec![0; PACKET + 2],
             plain: vec![0; PACKET],
             start: 0,
             end: 0,
@@ -61,7 +62,17 @@ impl Wire {
         serde_json::to_writer(&mut bytes, message)?;
         let n = bytes.len() - 4;
         ensure!(n <= CONTROL, "The build description is too large.");
-        bytes[..4].copy_from_slice(&(n as u32).to_be_bytes());
+        let mut length = n as u32;
+        if n > 4096 {
+            let mut encoder = ZlibEncoder::new(Vec::from([0; 4]), Compression::fast());
+            encoder.write_all(&bytes[4..])?;
+            let compressed = encoder.finish()?;
+            if compressed.len() < bytes.len() {
+                bytes = compressed;
+                length = (bytes.len() - 4) as u32 | (1 << 31);
+            }
+        }
+        bytes[..4].copy_from_slice(&length.to_be_bytes());
         self.write_all(&bytes)?;
         Ok(())
     }
@@ -69,10 +80,23 @@ impl Wire {
     pub(crate) fn receive<T: DeserializeOwned>(&mut self) -> Result<T> {
         let mut header = [0; 4];
         self.read_exact(&mut header)?;
-        let size = u32::from_be_bytes(header) as usize;
+        let size = u32::from_be_bytes(header);
+        let compressed = size & (1 << 31) != 0;
+        let size = (size & 0x7fff_ffff) as usize;
         ensure!(size <= CONTROL, "The other computer sent too much data.");
         let mut bytes = vec![0; size];
         self.read_exact(&mut bytes)?;
+        if compressed {
+            let mut decoded = Vec::new();
+            ZlibDecoder::new(bytes.as_slice())
+                .take(CONTROL as u64 + 1)
+                .read_to_end(&mut decoded)?;
+            ensure!(
+                decoded.len() <= CONTROL,
+                "The build description is too large."
+            );
+            bytes = decoded;
+        }
         Ok(serde_json::from_slice(&bytes)?)
     }
 }
@@ -121,9 +145,10 @@ impl Write for Wire {
         if n != 0 {
             let written = self
                 .cipher
-                .write_message(&buf[..n], &mut self.block)
+                .write_message(&buf[..n], &mut self.block[2..])
                 .map_err(io::Error::other)?;
-            put_frame(&mut self.socket, &self.block[..written])?;
+            self.block[..2].copy_from_slice(&(written as u16).to_be_bytes());
+            self.socket.write_all(&self.block[..written + 2])?;
             self.sent += (written + 2) as u64;
         }
         Ok(n)

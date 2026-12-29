@@ -82,14 +82,18 @@ impl Store {
         })
     }
 
+    pub(crate) fn previous(&self) -> Option<Manifest> {
+        fs::read(&self.manifest)
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Manifest>(&data).ok())
+            .filter(|old| self.source.is_dir() && files::validate(old, true).is_ok())
+    }
+
     /// Preserve unchanged mtimes for Cargo. A changed file, including a revert
     /// to bytes already in the store, is installed with a new server timestamp.
     pub(crate) fn prepare(&self, files: &Manifest) -> Result<()> {
         files::validate(files, true)?;
-        let previous = fs::read(&self.manifest)
-            .ok()
-            .and_then(|data| serde_json::from_slice::<Manifest>(&data).ok())
-            .filter(|old| self.source.is_dir() && files::validate(old, true).is_ok());
+        let previous = self.previous();
         if previous.as_ref() == Some(files) {
             return Ok(());
         }
