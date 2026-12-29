@@ -123,12 +123,15 @@ impl XdgActivationHandler for State {
         data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
+        let counts = data.user_data.get::<Earned>().is_some() && data.timestamp.elapsed() < FRESH;
         // A window without a picture isn't there yet. It becomes active when it opens.
         let Some(window) = self.windows.of_surface(&surface) else {
+            if counts {
+                self.window_was_called(&surface);
+            }
             return;
         };
-        let earned = data.user_data.get::<Earned>().is_some();
-        if earned && data.timestamp.elapsed() < FRESH {
+        if counts {
             self.thirdparty.activation.state.remove_token(&token);
             self.activate_window(window);
         } else {
