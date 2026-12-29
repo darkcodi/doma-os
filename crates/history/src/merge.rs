@@ -482,6 +482,8 @@ pub(crate) fn label(address: &Address) -> String {
         "storage.cleared-days" => "How long cleared files stay",
         "git.private" => "Private repository",
         "changes.automatic" => "Get changes without a click",
+        "changes.auto-commit" => "Commit changes automatically",
+        "changes.auto-push" => "Push commits automatically",
         "away.picture" => "When the screen saver comes",
         "away-on-battery.picture" => "When the screen saver comes on battery",
         "away.password" => "When the password is needed",

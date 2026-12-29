@@ -33,6 +33,26 @@ struct Change {
     difference: Difference,
 }
 
+/// A click still waiting for the quiet period. Its ID alone would also match
+/// a later edit by hand to the same setting.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Edit {
+    pub id: String,
+    pub key: String,
+    files: BTreeSet<String>,
+    contents: [u8; 32],
+}
+
+impl Edit {
+    /// A file changed by hand can become part of a setting when that setting
+    /// starts naming it. Its change then has a different ID.
+    pub fn takes_file_from(&self, before: &[Edit]) -> bool {
+        before
+            .iter()
+            .any(|other| other.id != self.id && !self.files.is_disjoint(&other.files))
+    }
+}
+
 /// All differences between two states.
 pub(crate) struct Changes<'t> {
     old: &'t Tree,
@@ -534,10 +554,44 @@ impl<'t> Changes<'t> {
         }
         let picked = self.changes.iter().filter(|c| ids.contains(&c.id));
         let picked: BTreeSet<&Piece> = picked.flat_map(|c| &c.pieces).collect();
-        self.compose(store, &picked)
+        self.compose(store, &picked, true)
     }
 
-    fn compose(&self, store: &Store, picked: &BTreeSet<&Piece>) -> Result<Tree> {
+    fn edit(&self, change: &Change) -> Edit {
+        let mut hash = Sha256::new();
+        let mut files = BTreeSet::new();
+        for piece in &change.pieces {
+            match piece {
+                Piece::Setting(layer, address) => {
+                    for (parts, tree) in [(&self.before, self.old), (&self.after, self.new)] {
+                        let all = parts.parts(layer);
+                        hash.update(format!("{:?}", all.get(address)));
+                        if let Some((name, _)) = all.get(address) {
+                            // take() moves the decoration of a value too. Fingerprint
+                            // what it copies, including any comments and the file mode.
+                            let text = parts.text(name);
+                            let raw = take("", text, [address]);
+                            hash.update(raw.as_deref().unwrap_or(text));
+                            hash.update(format!("{:?}", tree.get(*name).map(|entry| entry.kind)));
+                        }
+                    }
+                }
+                Piece::File(name) => {
+                    files.insert(name.to_string());
+                    hash.update(name.bytes());
+                    hash.update(format!("{:?}{:?}", self.old.get(name), self.new.get(name)));
+                }
+            }
+        }
+        Edit {
+            id: change.id.clone(),
+            key: change.difference.key.clone(),
+            files,
+            contents: hash.finalize().into(),
+        }
+    }
+
+    fn compose(&self, store: &Store, picked: &BTreeSet<&Piece>, take_whole: bool) -> Result<Tree> {
         let mut tree = self.old.clone();
         let put = |tree: &mut Tree, name: &Name, entry: Option<&Entry>| {
             match entry {
@@ -590,7 +644,7 @@ impl<'t> Changes<'t> {
             let mut texts: BTreeMap<Name, String> = BTreeMap::new();
             for ((here, from), addresses) in moves {
                 let whole = from.as_ref() == Some(&here) && !waits.contains(&here);
-                if whole && self.after.is_settings(&here) {
+                if take_whole && whole && self.after.is_settings(&here) {
                     // Nothing in this file waits, so it goes along to the last byte.
                     texts.insert(here.clone(), self.after.text(&here).into());
                     continue;
@@ -604,7 +658,13 @@ impl<'t> Changes<'t> {
                 texts.insert(here, text);
             }
             for (name, text) in texts {
-                let kind = self.new.get(&name).or(self.old.get(&name)).map(|e| e.kind);
+                let kind = if take_whole {
+                    self.new.get(&name)
+                } else {
+                    None
+                }
+                .or(self.old.get(&name))
+                .map(|e| e.kind);
                 if self.new.get(&name).is_none() && text.trim().is_empty() {
                     tree.remove(&name);
                     continue;
@@ -728,6 +788,15 @@ impl Repository {
     /// On a visit, these are the changes since it began. If the profile can't be read at the moment, for example because
     /// somebody is in the middle of editing it, the changes are still listed, by the names of their settings.
     pub fn uncommitted(&self) -> Result<Vec<Uncommitted>> {
+        self.outstanding(|all| all.listed())
+    }
+
+    /// The two sides of each edit, including attached pictures.
+    pub fn edits(&self) -> Result<Vec<Edit>> {
+        self.outstanding(|all| all.changes.iter().map(|c| all.edit(c)).collect())
+    }
+
+    fn outstanding<T>(&self, list: impl FnOnce(&Changes<'_>) -> Vec<T>) -> Result<Vec<T>> {
         let turn = self.turn()?;
         let store = turn.passing()?;
         let old = turn.base(&store)?;
@@ -744,7 +813,7 @@ impl Repository {
         if old == new {
             return Ok(Vec::new());
         }
-        Ok(turn.between(&store, &old, &new)?.listed())
+        Ok(list(&turn.between(&store, &old, &new)?))
     }
 
     /// These changes, or all of them, as a unified diff. Secrets are named, but their contents aren't shown: they are
@@ -784,6 +853,21 @@ impl Repository {
     /// Two changes in the same file can go into different versions. Without a message, the version is named after its
     /// changes. Files that change while this runs count as they were at the beginning.
     pub fn commit(&self, message: &str, changes: &[String]) -> Result<String> {
+        self.make_commit(message, changes, None)
+    }
+
+    /// Recheck each value against the very snapshot that is committed. A staged
+    /// file belongs to whoever staged it, even if only one setting overlaps.
+    pub fn commit_edits(&self, edits: &[Edit]) -> Result<String> {
+        self.make_commit("", &[], Some(edits))
+    }
+
+    fn make_commit(
+        &self,
+        message: &str,
+        changes: &[String],
+        edits: Option<&[Edit]>,
+    ) -> Result<String> {
         let turn = self.turn()?;
         turn.not_visiting()?;
         turn.nothing_under_way()?;
@@ -803,7 +887,29 @@ impl Repository {
         // A broken version would be broken on every computer.
         turn.load(&store, &disk.tree)?.map_err(Error::broken)?;
         let all = turn.between(&store, &old, &disk.tree)?;
-        let mut new = all.with(&store, changes)?;
+        let selected;
+        let (changes, mut new) = if let Some(edits) = edits {
+            let staged = crate::step::staged(turn.git())?;
+            let mut pieces = BTreeSet::new();
+            let mut ids = Vec::new();
+            for change in &all.changes {
+                if edits.contains(&all.edit(change))
+                    && all.files_of(change).iter().all(|path| {
+                        Name::new(path.as_bytes()).is_some_and(|n| staged.get(&n) == old.get(&n))
+                    })
+                {
+                    pieces.extend(&change.pieces);
+                    ids.push(change.id.clone());
+                }
+            }
+            if ids.is_empty() {
+                return Err(Error::NothingToCommit);
+            }
+            selected = ids;
+            (selected.as_slice(), all.compose(&store, &pieces, false)?)
+        } else {
+            (changes, all.with(&store, changes)?)
+        };
         if new != disk.tree {
             turn.keep_named(&store, &mut new, &[&old])?;
             if let Err(problems) = turn.load(&store, &new)? {

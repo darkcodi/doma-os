@@ -276,6 +276,10 @@ A system can be built from changes you haven't committed. Every generation recor
 
 Two changes are written last, once they have worked: a display layout, after you confirm it, and a folder to keep, after its files are safe.
 
+For [automatic commits](PROFILES.md#automatic-changes), the service remembers which setting each window changed and what its value was before and after. Closing that window or leaving it alone for 30 seconds makes its changes due. What still needs installation or activation waits for news of it. The service checks the contents again as it makes the version. Hand edits, files staged in Git and changes to included files stay for review. Without a Git author, the changes wait for a name and email.
+
+The service remembers which versions it may push to which repository. A push sends the whole line of earlier versions, so an earlier commit outside that list leaves the push to the owner. Doma checks that strangers cannot read the repository and never forces a push. A new commit during the two minutes after an automatic push starts gets one more push at the end of that time. Manual pushes and the last attempt at sign-out skip that wait. Offline, the versions stay here for the next connection, wake or sign-in. There is no repeating check.
+
 | Activation | Examples | What Doma does |
 | --- | --- | --- |
 | Immediate | Volume, brightness | Applies it directly |

@@ -127,6 +127,11 @@ pub trait Profile {
     /// Apps that are only links in the set of apps need no `build` and no `activate` after that. If a program from outside Doma
     /// installs or removes one, the owner is asked first.
     fn apply(&self, changes: &str) -> zbus::Result<String>;
+    /// For a process with several property sheets. Each one closes separately.
+    fn apply_in(&self, page: &str, changes: &str) -> zbus::Result<String>;
+    fn closed_page(&self, page: &str) -> zbus::Result<()>;
+    /// A last chance to send waiting versions. The session never waits for the network.
+    fn signing_out(&self) -> zbus::Result<()>;
     /// Returns [`types::Folder`] for a path that starts with `~/`.
     fn folder(&self, path: &str) -> zbus::Result<String>;
     /// Starts to keep a file or folder. The rule takes effect once the helper has recorded it. Returns a job ID.

@@ -79,6 +79,7 @@ fn serve(line: Line) -> Result<()> {
             let writer = service.write()?;
             included::sweep(&writer);
             writer.reload();
+            service.automatic.restore(service);
             Ok(())
         };
         service.apart(first).await?;
@@ -94,6 +95,9 @@ fn serve(line: Line) -> Result<()> {
             .build()
             .await?;
         service.is_on(&bus);
+        tokio::spawn(doma_profile_service::automatic::follow(Arc::clone(
+            &service,
+        )));
         let emitter = zbus::object_server::SignalEmitter::new(&bus, name.path)?.into_owned();
         tokio::spawn(speak(Arc::clone(&service), emitter, news));
         tokio::spawn(folders::follow(Arc::clone(&service)));

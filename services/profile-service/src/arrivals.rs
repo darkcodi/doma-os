@@ -365,6 +365,7 @@ pub async fn follow(service: Arc<Service>) {
                 if message.body().deserialize::<bool>().is_ok_and(|begins| !begins) {
                     missed = look_quietly(&service).await;
                     apps::network_changed(&service).await;
+                    service.automatic.retry();
                 }
             }
             Some(Ok(message)) = networks.next() => {
@@ -374,6 +375,7 @@ pub async fn follow(service: Arc<Service>) {
                         missed = look_quietly(&service).await;
                     }
                     apps::network_changed(&service).await;
+                    service.automatic.retry();
                 }
             }
             else => return,

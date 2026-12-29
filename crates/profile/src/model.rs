@@ -700,11 +700,23 @@ pub struct Wifi {
     pub password: Option<String>,
 }
 
-/// Whether this computer gets changes from the others without a click.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Incoming changes and the two independent choices for outgoing changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
 pub struct Changes {
     pub automatic: bool,
+    pub auto_commit: bool,
+    pub auto_push: bool,
+}
+
+impl Default for Changes {
+    fn default() -> Self {
+        Self {
+            automatic: false,
+            auto_commit: true,
+            auto_push: true,
+        }
+    }
 }
 
 /// `hosts/<name>/hardware.toml`. Never shared.

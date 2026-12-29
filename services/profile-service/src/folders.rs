@@ -127,7 +127,13 @@ pub(crate) fn is_file(service: &Service, path: &str) -> Result<bool> {
 }
 
 /// Starts to keep a folder or records the path of a regular file. Returns the job.
-pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
+pub async fn keep(
+    service: &Arc<Service>,
+    path: &str,
+    source: Option<crate::automatic::Window>,
+) -> Result<String> {
+    let agreed = source.map_or(Agreed::ToAll, Agreed::Window);
+    let file = agreed.clone();
     let path = check_folder(path)?;
     let folder = path.clone();
     let state = service
@@ -150,7 +156,7 @@ pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
                             keep: true,
                             computers: Computers::All,
                         }],
-                        &Agreed::ToAll,
+                        &file,
                     )?;
                     return Ok(FolderState::Persistent);
                 }
@@ -173,11 +179,18 @@ pub async fn keep(service: &Arc<Service>, path: &str) -> Result<String> {
     let service = Arc::clone(service);
     let jobs = Arc::clone(&service.jobs);
     Ok(jobs.start(order, move |job| async move {
-        move_and_keep(&service, &path, &job).await.map(|()| result)
+        move_and_keep(&service, &path, &job, agreed)
+            .await
+            .map(|()| result)
     }))
 }
 
-async fn move_and_keep(service: &Arc<Service>, path: &str, job: &Handle) -> Result<()> {
+async fn move_and_keep(
+    service: &Arc<Service>,
+    path: &str,
+    job: &Handle,
+    agreed: Agreed,
+) -> Result<()> {
     let moved = match service.helper(doma_bus::FOLDERS).await? {
         Some(bus) => {
             let helper = FoldersProxy::new(&bus).await?;
@@ -213,7 +226,7 @@ async fn move_and_keep(service: &Arc<Service>, path: &str, job: &Handle) -> Resu
                 folder: folder.clone(),
                 computers: Computers::All,
             };
-            change(service, &[rule], &Agreed::ToAll)?;
+            change(service, &[rule], &agreed)?;
             remember(service, |notes| {
                 notes.moving.remove(&folder);
                 notes.stopped.remove(&folder);
@@ -301,7 +314,12 @@ fn tell(job: &Handle, path: &str, phase: &str, done: u64, total: u64, detail: &s
 }
 
 /// Takes the rule away. The folder stays until the next restart.
-pub async fn stop_keeping(service: &Arc<Service>, path: &str) -> Result<()> {
+pub async fn stop_keeping(
+    service: &Arc<Service>,
+    path: &str,
+    source: Option<crate::automatic::Window>,
+) -> Result<()> {
+    let agreed = source.map_or(Agreed::ToAll, Agreed::Window);
     let path = check_folder(path)?;
     if service.setup()?.keep.files.contains(&path) {
         service
@@ -313,7 +331,7 @@ pub async fn stop_keeping(service: &Arc<Service>, path: &str) -> Result<()> {
                         keep: false,
                         computers: Computers::All,
                     }],
-                    &Agreed::ToAll,
+                    &agreed,
                 )?;
                 Ok(())
             })
@@ -327,7 +345,7 @@ pub async fn stop_keeping(service: &Arc<Service>, path: &str) -> Result<()> {
                 folder: folder.clone(),
                 computers: Computers::All,
             };
-            let done = change(service, &[rule], &Agreed::ToAll)?;
+            let done = change(service, &[rule], &agreed)?;
             let changed = matches!(done, crate::own::Outcome::Done(done) if done.changed);
             if changed {
                 remember(service, |notes| {

@@ -390,6 +390,18 @@ fn saved(desk: &Desk) -> Option<&str> {
 }
 
 impl Page for Git {
+    fn tabs(&self, _: &Desk) -> &'static [&'static str] {
+        &["General", "Automatic changes"]
+    }
+
+    fn view_of(&self, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
+        if tab == 0 {
+            self.view(desk, cx)
+        } else {
+            view::git::automatic(desk)
+        }
+    }
+
     type Msg = Msg;
 
     fn key(&self) -> &'static str {

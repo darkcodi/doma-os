@@ -490,7 +490,7 @@ async fn test(
 /// Gets the new versions, because the owner wants them: downloads them, tries them out, and takes them into the profile, as
 /// a change like any other. Returns the ID of the job. Until its last moment nothing has changed, and it can be stopped.
 pub async fn take(service: &Arc<Service>) -> Result<String> {
-    get(service, None).await
+    get(service, None, None).await
 }
 
 /// The same, and activates them. `known` are the keys of the changes that the owner knows to take effect with them.
@@ -509,10 +509,19 @@ pub async fn install(
     caller
         .confirm(&service.places, "install new versions", differences)
         .await?;
-    get(service, Some(known)).await
+    get(
+        service,
+        Some(known),
+        caller.origin(&service.places, "").await,
+    )
+    .await
 }
 
-async fn get(service: &Arc<Service>, known: Option<Vec<String>>) -> Result<String> {
+async fn get(
+    service: &Arc<Service>,
+    known: Option<Vec<String>>,
+    source: Option<crate::automatic::Window>,
+) -> Result<String> {
     service.loaded()?;
     let order = Order::new("update", "Getting the new versions").about("update");
     let service = Arc::clone(service);
@@ -579,7 +588,7 @@ async fn get(service: &Arc<Service>, known: Option<Vec<String>>) -> Result<Strin
             None => None,
         };
         handle.keeps_going("Doma is writing the new versions into your profile.")?;
-        let writing = service.apart(move |service| write(service, &found, ready));
+        let writing = service.apart(move |service| write(service, &found, ready, source));
         let files = writing.await?;
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
         service.tell(News::Status);
@@ -694,13 +703,22 @@ async fn make_ready(
 }
 
 /// Writes the tested versions into the profile. Returns the files that have changed.
-fn write(service: &Arc<Service>, found: &Found, ready: Option<Ready>) -> Result<Vec<String>> {
+fn write(
+    service: &Arc<Service>,
+    found: &Found,
+    ready: Option<Ready>,
+    source: Option<crate::automatic::Window>,
+) -> Result<Vec<String>> {
     let writer = service.write()?;
     writer.loaded()?;
     let present = Present::of(service)?;
     let proposal = found.proposal(present.build(), present.lock.as_deref())?;
+    let click = crate::automatic::begin(service, source);
     let files = proposal.write(&service.places.profile)?;
     writer.reload();
+    if let (Some(click), Ok(loaded)) = (click, writer.loaded()) {
+        click.finish(service, &loaded, vec!["build".into(), "lock".into()]);
+    }
     settle(&service.places);
     drop(writer);
     if let Some(ready) = ready {

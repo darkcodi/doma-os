@@ -1579,6 +1579,24 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let said = Said::new("git.private", rank::OWNER, "Private repository");
         out.push(said.then(": ", value));
     }
+    for (key, title, before, now) in [
+        (
+            "changes.auto-commit",
+            "Commit changes automatically",
+            old.changes.auto_commit,
+            new.changes.auto_commit,
+        ),
+        (
+            "changes.auto-push",
+            "Push commits automatically",
+            old.changes.auto_push,
+            new.changes.auto_push,
+        ),
+    ] {
+        if before != now {
+            out.push(Said::new(key, rank::OWNER, title).then(": ", on_or_off(now)));
+        }
+    }
     if old.changes.automatic != new.changes.automatic {
         let said = Said::new(
             "changes.automatic",

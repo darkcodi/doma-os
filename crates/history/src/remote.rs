@@ -262,15 +262,52 @@ impl Repository {
     /// Pushes every version to the owner's repository. Uncommitted changes and versions that belong to this computer
     /// alone stay here. Never overwrites anything there.
     pub fn push(&self, address: &str, cancel: &Cancel) -> Result<Pushed> {
+        self.push_versions(address, cancel, None)
+    }
+
+    /// Every version up to the exact tip we send must have been made for this
+    /// destination with automatic pushes on. Git always sends the ancestors too.
+    pub fn push_known(
+        &self,
+        address: &str,
+        cancel: &Cancel,
+        versions: &[String],
+    ) -> Result<Pushed> {
+        self.push_versions(address, cancel, Some(versions))
+    }
+
+    fn push_versions(
+        &self,
+        address: &str,
+        cancel: &Cancel,
+        known: Option<&[String]>,
+    ) -> Result<Pushed> {
         const DOING: &str = "push your versions";
         let address = parse(address)?;
-        let versions = u32::try_from(self.unpushed()?.len()).unwrap_or(u32::MAX);
-        let (head, branch) = {
+        let (head, branch, versions) = {
             let turn = self.turn()?;
-            match turn.head()? {
-                Some(head) => (head, turn.branch()?),
-                None => return Ok(Pushed::Done { versions: 0 }),
+            let Some(head) = turn.head()? else {
+                return Ok(Pushed::Done { versions: 0 });
+            };
+            let there = turn.there()?.map(|id| format!("^{id}"));
+            let mut range = vec![head.as_str()];
+            range.extend(there.as_deref());
+            let outgoing = turn.log(&range, &[])?;
+            if let Some(known) = known {
+                if outgoing.is_empty() {
+                    return Ok(Pushed::Done { versions: 0 });
+                }
+                if outgoing.iter().any(|c| !known.contains(&c.id.to_string())) {
+                    return Err(Error::PushRefused(
+                        "Earlier versions need a manual push in Your changes.".into(),
+                    ));
+                }
             }
+            (
+                head,
+                turn.branch()?,
+                u32::try_from(outgoing.len()).unwrap_or(u32::MAX),
+            )
         };
         let _network = self.network()?;
         let output = self

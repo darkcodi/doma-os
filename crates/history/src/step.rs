@@ -283,7 +283,7 @@ impl Turn<'_> {
 }
 
 /// What is in the owner's index.
-fn staged(git: &Git) -> Result<Tree> {
+pub(crate) fn staged(git: &Git) -> Result<Tree> {
     let listed = git
         .call("read Git's index")
         .args(["ls-files", "-s", "-z"])

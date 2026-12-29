@@ -669,6 +669,10 @@ Some things stay as they are, whichever version you visit:
 
 ### Your changes
 
+**Control Panel > Git > Automatic changes** has two boxes, both ticked at first. **Commit my changes automatically** waits until you close the window or leave it alone for 30 seconds. Try several wallpapers in that time and only the last one goes into History. A folder has to be safe first, an app installed and an update activated. You still commit files you edit by hand.
+
+**Push my commits automatically** sends new versions to your private repository after a commit. If another one follows within two minutes of the start of that push, it waits for the rest of those two minutes. **Push** in this window always works right away. Doma also tries once more at sign-out, without holding you up. If it couldn't send something, it stays here.
+
 The sign in the tray opens this window. It answers four questions, and keeps them apart because each has a different answer:
 
 - **What is new in my repository?** Commits that this computer doesn't have yet. **Get changes** shows what they would change here, and puts them together with your own. If you changed the same setting or file here and there, Doma asks which one to keep.

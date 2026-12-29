@@ -204,7 +204,7 @@ impl Frame {
             match wish {
                 Wish::Apply(changes, tell) => {
                     applied = true;
-                    cx.within(Msg::Desk, |cx| self.desk.apply(changes, tell, cx));
+                    cx.within(Msg::Desk, |cx| self.desk.apply_in(own, changes, tell, cx));
                 }
                 Wish::Open { app, files } => {
                     let answer = self.desk.service().open(app, files);
@@ -340,6 +340,7 @@ impl Frame {
 
     /// The window of a page closes. Nothing goes on out of sight.
     fn hide(&mut self, at: usize) {
+        self.desk.service().closed_page(self.pages[at].key());
         self.closing.retain(|closing| closing.page != at);
         self.shown.retain(|shown| *shown != at);
         self.pages[at].hide();

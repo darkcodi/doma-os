@@ -244,12 +244,37 @@ impl Service for Bus {
     }
 
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied> {
+        self.apply_in("", changes)
+    }
+
+    fn closed_page(&self, page: &'static str) {
+        let bus = self.clone();
+        tokio::spawn(async move {
+            let _ = bus
+                .ask(
+                    move |profile| async move { profile.closed_page(page).await },
+                    done,
+                )
+                .await;
+        });
+    }
+
+    fn apply_in(&self, page: &'static str, changes: Vec<Change>) -> Answer<Applied> {
         let changes = serde_json::json!(changes).to_string();
         let bus = self.clone();
         Box::pin(async move {
             let _changing = bus.0.changing.read().await;
             bus.ask(
-                move |profile| async move { profile.apply(&changes).await },
+                move |profile| async move {
+                    if !page.is_empty() {
+                        match profile.apply_in(page, &changes).await {
+                            Err(zbus::Error::MethodError(name, _, _))
+                                if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" => {}
+                            result => return result,
+                        }
+                    }
+                    profile.apply(&changes).await
+                },
                 json,
             )
             .await

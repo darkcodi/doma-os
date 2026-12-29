@@ -24,6 +24,7 @@ pub type Tell = Option<Sender<Result<(), Fault>>>;
 
 /// A change that was clicked and isn't in [`Desk::confirmed`] yet.
 struct Click {
+    page: &'static str,
     id: u64,
     changes: Vec<Change>,
     /// Wants to know how it went, and shows a refusal itself.
@@ -44,6 +45,7 @@ enum Step {
 
 /// Someone looks at an earlier version and wants to change something.
 pub struct KeepFirst {
+    page: &'static str,
     /// The message of the version.
     pub version: String,
     changes: Vec<Change>,
@@ -211,9 +213,20 @@ impl Desk {
 
     /// Changes the profile. Pages do this through [`Cx::apply`].
     pub fn apply(&mut self, changes: Vec<Change>, tell: Tell, cx: &mut Cx<Msg>) {
+        self.apply_in("", changes, tell, cx);
+    }
+
+    pub fn apply_in(
+        &mut self,
+        page: &'static str,
+        changes: Vec<Change>,
+        tell: Tell,
+        cx: &mut Cx<Msg>,
+    ) {
         self.refused = None;
         if let Some(visiting) = &self.status.visiting {
             self.keep_first = Some(KeepFirst {
+                page,
                 version: visiting.message.clone(),
                 changes,
                 tell,
@@ -223,6 +236,7 @@ impl Desk {
         }
         self.clicked += 1;
         self.clicks.push(Click {
+            page,
             id: self.clicked,
             changes,
             tell,
@@ -241,7 +255,10 @@ impl Desk {
         let next = |click: &&mut Click| click.step == Step::Waiting;
         if let Some(click) = self.clicks.iter_mut().find(next) {
             click.step = Step::Sent;
-            let (id, answer) = (click.id, self.service.apply(click.changes.clone()));
+            let (id, answer) = (
+                click.id,
+                self.service.apply_in(click.page, click.changes.clone()),
+            );
             cx.ask(async move { Msg::Applied(id, answer.await) });
         }
     }
@@ -329,7 +346,7 @@ impl Desk {
                 match answer {
                     Ok(()) => {
                         self.status.visiting = None;
-                        self.apply(first.changes, first.tell, cx);
+                        self.apply_in(first.page, first.changes, first.tell, cx);
                         self.read_status(cx);
                     }
                     Err(fault) => self.refuse(first.tell, fault),

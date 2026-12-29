@@ -1128,6 +1128,20 @@ fn a_device_of_tailscale_with_the_keyboard_and_with_a_right_click() {
 }
 
 #[test]
+fn automatic_changes_are_independent_and_start_on() {
+    let mut screen = Screen::at(Fake::new(), "doma:settings/git");
+    screen.click("settings.sheet.1");
+    screen.pictures("automatic-changes");
+    screen.click("changes.auto-commit");
+    let setup = || screen.fake.world().profile.setup(None).unwrap().changes;
+    assert!(!setup().auto_commit && setup().auto_push && !setup().automatic);
+    screen.click("changes.auto-push");
+    screen.click("changes.auto-commit");
+    let choices = screen.fake.world().profile.setup(None).unwrap().changes;
+    assert!(choices.auto_commit && !choices.auto_push && !choices.automatic);
+}
+
+#[test]
 fn git_author_changes_together_and_leaves_the_ssh_key_alone() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/git");
     let key = screen.name("settings.git.key");

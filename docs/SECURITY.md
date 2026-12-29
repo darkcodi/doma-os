@@ -41,7 +41,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | An app keeps the session from locking, by asking for that as a video does | Only until the owner locks it, and only while the app runs. `systemd-inhibit` and music don't count for that | |
 | Letters of a password reach an app, because the lock screen isn't there yet, or because no password was needed yet | The compositor locks in the moment when the shortcut is pressed, and keeps what is typed after it for the lock screen. If a key ends the picture before a password is needed, no app gets what is typed in one go after it | |
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
-| Strangers can read your private repository | Doma checks before the first push, and warns you. Secrets in it are encrypted | 30 |
+| Strangers can read your private repository | Doma checks before the first manual push and warns you. An automatic push waits if Doma cannot verify that the repository is private. Secrets in it are encrypted | 30 |
 | Somebody else with access to your repository wants your secrets | Only the recovery key opens them for a new installation, and it isn't in the repository | 20, 30 |
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.

@@ -79,7 +79,37 @@ impl Interface {
         changes: String,
     ) -> Result<String, Error> {
         let caller = Caller::new(bus, &header);
-        json(own::apply(&self.service, &caller, &changes).await?)
+        json(own::apply(&self.service, &caller, "", &changes).await?)
+    }
+
+    async fn apply_in(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        page: String,
+        changes: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        json(own::apply(&self.service, &caller, &page, &changes).await?)
+    }
+
+    async fn closed_page(&self, #[zbus(header)] header: Header<'_>, page: String) {
+        if let Some(sender) = header.sender() {
+            self.service.automatic.closed(sender.as_str(), Some(&page));
+        }
+    }
+
+    async fn signing_out(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) {
+        if Caller::new(bus, &header)
+            .is_trusted(&self.service.places)
+            .await
+        {
+            self.service.automatic.signing_out();
+        }
     }
 
     async fn folder(&self, path: String) -> Result<String, Error> {
@@ -89,12 +119,34 @@ impl Interface {
         )
     }
 
-    async fn keep(&self, path: String) -> Result<String, Error> {
-        Ok(folders::keep(&self.service, &path).await?)
+    async fn keep(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        path: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(folders::keep(
+            &self.service,
+            &path,
+            caller.origin(&self.service.places, "").await,
+        )
+        .await?)
     }
 
-    async fn stop_keeping(&self, path: String) -> Result<(), Error> {
-        Ok(folders::stop_keeping(&self.service, &path).await?)
+    async fn stop_keeping(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        path: String,
+    ) -> Result<(), Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(folders::stop_keeping(
+            &self.service,
+            &path,
+            caller.origin(&self.service.places, "").await,
+        )
+        .await?)
     }
 
     async fn at_risk(&self) -> Result<Vec<String>, Error> {
@@ -123,8 +175,18 @@ impl Interface {
             .await
     }
 
-    async fn commit(&self, message: String, changes: Vec<String>) -> Result<String, Error> {
-        self.apart(move |service| changes::commit(service, &message, &changes))
+    async fn commit(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        message: String,
+        changes: Vec<String>,
+    ) -> Result<String, Error> {
+        let from_window = Caller::new(bus, &header)
+            .origin(&self.service.places, "")
+            .await
+            .is_some();
+        self.apart(move |service| changes::commit(service, &message, &changes, from_window))
             .await
     }
 
@@ -279,13 +341,14 @@ impl Interface {
         )
     }
 
-    async fn set_git_author(&self, name: String, email: String) -> Result<(), Error> {
+    pub(crate) async fn set_git_author(&self, name: String, email: String) -> Result<(), Error> {
         self.apart(move |service| {
             let _writer = service.write()?;
             service.loaded()?;
             service
                 .repository()?
                 .set_author(&doma_bus::types::GitAuthor { name, email })?;
+            service.automatic.changed.notify_one();
             Ok(())
         })
         .await

@@ -26,6 +26,7 @@
 
 pub mod apps;
 pub mod arrivals;
+pub mod automatic;
 pub mod builds;
 pub mod bus;
 pub mod caller;

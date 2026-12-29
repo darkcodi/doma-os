@@ -311,7 +311,12 @@ pub fn diff(service: &Service, changes: &[String]) -> Result<String> {
 }
 
 /// Makes a version of these changes, or of all of them. Returns its ID.
-pub fn commit(service: &Service, message: &str, changes: &[String]) -> Result<String> {
+pub fn commit(
+    service: &Service,
+    message: &str,
+    changes: &[String],
+    from_window: bool,
+) -> Result<String> {
     let writer = service.write()?;
     let loaded = writer.loaded()?;
     let found = gather(&writer, &loaded)?;
@@ -341,6 +346,10 @@ pub fn commit(service: &Service, message: &str, changes: &[String]) -> Result<St
         }
     }
     let version = repository.commit(message, changes)?;
+    service.automatic.committed_by_hand(service, changes);
+    if from_window {
+        service.automatic.committed(service, &loaded, &version);
+    }
     service.names_matter.notify_one();
     service.tell(News::Status);
     Ok(version)
@@ -396,16 +405,58 @@ pub async fn on_the_network<T: Send + 'static>(
 
 /// Starts a push. Returns the job.
 pub fn push(service: &Arc<Service>) -> Result<String> {
+    start_push(service, None)
+}
+
+pub(crate) fn push_automatically(
+    service: &Arc<Service>,
+    outgoing: crate::automatic::Outgoing,
+) -> Result<String> {
+    start_push(service, Some(outgoing))
+}
+
+fn start_push(
+    service: &Arc<Service>,
+    automatic: Option<crate::automatic::Outgoing>,
+) -> Result<String> {
     service.loaded()?;
     let service = Arc::clone(service);
-    let order = Order::new("push", "Pushing your versions").about("push");
+    let order = Order::new("push", "Pushing your versions");
+    let order = if automatic.is_some() {
+        let again = Arc::clone(&service);
+        order
+            .about("automatic")
+            .then(move || again.automatic.push_ended())
+    } else {
+        order.about("push")
+    };
     Ok(Arc::clone(&service.jobs).start(order, |job| async move {
-        let done = on_the_network(&service, &job, |service, cancel| {
+        let done = on_the_network(&service, &job, move |service, cancel| {
             let repository = service.repository()?;
             let address = address(&*service.loaded()?)?;
+            let queued = automatic.as_ref().cloned().unwrap_or_else(|| service.automatic.queued());
             let newest = repository.unpushed()?.into_iter().next();
-            match repository.push(&address, cancel)? {
+            let outcome = if automatic.is_some() {
+                if !queued.for_address(&address) || !service.loaded()?.setup.changes.auto_push || service.visiting()?.is_some() {
+                    return Ok(json!({"versions": 0}));
+                }
+                if repository.strangers_can_read(&address, cancel)? != Some(false) {
+                    return Err(Failure::refused("Doma couldn't verify that your repository is private. Check it in Your changes before pushing."));
+                }
+                // The saved remote ref can be from a different address or the
+                // server may have been reset. Check what would actually leave.
+                repository.look(&address, cancel)?;
+                let loaded = service.loaded()?;
+                if !loaded.setup.changes.auto_push || loaded.setup.git.private.as_ref() != Some(&address) {
+                    return Ok(json!({"versions": 0}));
+                }
+                repository.push_known(&address, cancel, &queued.versions)?
+            } else {
+                repository.push(&address, cancel)?
+            };
+            match outcome {
                 Pushed::Done { versions } => {
+                    service.automatic.pushed(service, &address, &queued.versions);
                     let message = match newest {
                         Some(message) => Some(message),
                         None => repository

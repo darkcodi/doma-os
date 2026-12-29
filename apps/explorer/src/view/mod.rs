@@ -69,7 +69,8 @@ pub trait World: 'static {
     /// Something to do on a thread of its own, or the ask back if it isn't about the disk.
     fn work(&self, ask: Ask) -> Result<Work, Ask>;
     /// Asks another program, beside the interface.
-    fn send(&self, ask: Ask, cx: &mut Cx<Msg>);
+    fn send(&mut self, ask: Ask, window: Option<&str>, cx: &mut Cx<Msg>);
+    fn keep_windows(&mut self, _windows: &[Window]) {}
     /// Hears what happens in the world, from the start.
     fn listen(&mut self, cx: &mut Cx<Msg>);
     /// Drives are mounted here.
@@ -86,6 +87,9 @@ pub struct RealWorld {
     hands: Option<Hands>,
     services: Arc<Services>,
     writes: ProfileWrites,
+    /// Each window that actually writes gets its own bus name. Dropping it
+    /// tells the profile service which window closed, even while a move runs.
+    writers: HashMap<String, Arc<Services>>,
 }
 
 /// Reserve a turn before spawning. A fast Undo must never overtake the Trash rule removal.
@@ -129,6 +133,7 @@ impl RealWorld {
             data: own.unwrap_or_else(|| home.path().join(".local/share")),
             hands: None,
             writes: ProfileWrites::default(),
+            writers: HashMap::new(),
             services: Arc::new(Services::new(home.clone(), apps.clone())),
             apps,
             home,
@@ -144,8 +149,20 @@ impl World for RealWorld {
         }
     }
 
-    fn send(&self, ask: Ask, cx: &mut Cx<Msg>) {
-        let services = self.services.clone();
+    fn keep_windows(&mut self, windows: &[Window]) {
+        self.writers
+            .retain(|key, _| windows.iter().any(|w| w.key == *key));
+    }
+
+    fn send(&mut self, ask: Ask, window: Option<&str>, cx: &mut Cx<Msg>) {
+        let services = match (window, &ask) {
+            (Some(key), Ask::Apply { .. } | Ask::Keep(_) | Ask::StopKeeping(_)) => self
+                .writers
+                .entry(key.into())
+                .or_insert_with(|| Arc::new(Services::new(self.home.clone(), self.apps.clone())))
+                .clone(),
+            _ => self.services.clone(),
+        };
         if ask == Ask::Setup {
             let sender = cx.sender();
             let late = move |news| sender.send(Msg::News(news));
@@ -326,7 +343,7 @@ impl<W: World> ExplorerApp<W> {
                 app.files.open_named(name);
             }
         }
-        app.carry_out(cx);
+        app.carry_out(None, cx);
         app
     }
 
@@ -335,7 +352,7 @@ impl<W: World> ExplorerApp<W> {
     }
 
     /// Passes on what the model wants from the world.
-    fn carry_out(&mut self, cx: &mut Cx<Msg>) {
+    fn carry_out(&mut self, window: Option<&str>, cx: &mut Cx<Msg>) {
         let places = self
             .files
             .drives()
@@ -353,11 +370,12 @@ impl<W: World> ExplorerApp<W> {
                     sender.send(Msg::Ended(None));
                 }),
                 Err(ask) => {
-                    self.world.send(ask, cx);
+                    self.world.send(ask, window, cx);
                 }
             }
             self.missing += 1;
         }
+        self.world.keep_windows(self.files.windows());
         if let Some(window) = self.files.take_raise() {
             cx.raise(window);
         }
@@ -1071,7 +1089,7 @@ impl<W: World> App for ExplorerApp<W> {
             What::Key(press) => self.key(&event.window, &press, cx),
             _ => return,
         }
-        self.carry_out(cx);
+        self.carry_out(Some(window), cx);
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
@@ -1105,7 +1123,7 @@ impl<W: World> App for ExplorerApp<W> {
             Msg::Typed(typing) if typing == self.typing => self.typed.clear(),
             Msg::Typed(_) => {}
         }
-        self.carry_out(cx);
+        self.carry_out(None, cx);
     }
 
     fn clipboard(&mut self, holds: Holds, _: &mut Cx<Msg>) {
@@ -1176,4 +1194,24 @@ fn high(spec: WindowSpec) -> WindowSpec {
         size => size,
     };
     WindowSpec { size, ..spec }
+}
+
+#[test]
+fn closing_an_explorer_window_releases_only_its_writer() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = Home::new(temp.path());
+    let mut world = RealWorld::new(home.clone());
+    for key in ["first", "second"] {
+        world.writers.insert(
+            key.into(),
+            Arc::new(Services::new(home.clone(), Apps::default())),
+        );
+    }
+    world.keep_windows(&[Window {
+        key: "second".into(),
+        parent: None,
+        what: Show::Computer(Default::default()),
+    }]);
+    assert_eq!(world.writers.len(), 1);
+    assert!(world.writers.contains_key("second"));
 }

@@ -51,6 +51,7 @@ mod versions;
 mod visit;
 
 pub use cancel::Cancel;
+pub use changes::Edit;
 pub use error::{Error, Result};
 pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};

@@ -704,3 +704,105 @@ fn git_author_recovers_stale_config_locks_but_respects_a_running_git() {
     assert!(!computer.has(nested));
     assert!(!computer.has(lock));
 }
+
+#[test]
+fn automatic_commit_checks_contents_and_leaves_staged_and_unrelated_work() {
+    let computer = studio();
+    let edits = computer.repository.edits().unwrap();
+    let wallpaper = edits.iter().find(|e| e.key.contains("wallpaper")).unwrap();
+    computer.write("assets/harbor.jpg", "replaced by hand");
+    assert!(matches!(
+        computer
+            .repository
+            .commit_edits(std::slice::from_ref(wallpaper)),
+        Err(Error::NothingToCommit)
+    ));
+    let app = edits
+        .iter()
+        .find(|e| e.key == "software.apps.blender")
+        .unwrap();
+    computer.write("notes.txt", "a draft");
+    computer.git(&["add", "notes.txt"]);
+    computer
+        .repository
+        .commit_edits(std::slice::from_ref(app))
+        .unwrap();
+    assert_eq!(
+        computer.git(&["diff", "--cached", "--name-only"]),
+        "notes.txt"
+    );
+    assert!(!computer.git(&["show", "HEAD:doma.toml"]).contains("harbor"));
+    computer.git(&["add", "doma.toml"]);
+    let changes = computer.repository.edits().unwrap();
+    let picture: Vec<_> = changes
+        .into_iter()
+        .filter(|e| e.key.contains("wallpaper"))
+        .collect();
+    assert!(matches!(
+        computer.repository.commit_edits(&picture),
+        Err(Error::NothingToCommit)
+    ));
+    assert!(matches!(
+        computer.repository.commit_edits(&[]),
+        Err(Error::NothingToCommit)
+    ));
+}
+
+#[test]
+fn automatic_push_never_sends_unapproved_ancestors_or_a_newer_tip() {
+    use common::Shared;
+    use doma_history::Cancel;
+    let remote = Shared::new();
+    let computer = Computer::with_profile("desktop");
+    let start = computer.head();
+    computer.write("notes.txt", "a draft");
+    let manual = computer.commit("Manual");
+    computer.write("doma.toml", STUDIO);
+    computer.write("assets/harbor.jpg", "harbor");
+    let automatic = computer.commit("Click");
+    let push = |ids: &[String]| {
+        computer
+            .repository
+            .push_known(&remote.address(), &Cancel::new(), ids)
+    };
+    assert!(matches!(
+        push(std::slice::from_ref(&automatic)),
+        Err(Error::PushRefused(_))
+    ));
+    assert!(matches!(
+        push(&[start.clone(), manual.clone()]),
+        Err(Error::PushRefused(_))
+    ));
+    push(&[start, manual, automatic.clone()]).unwrap();
+    assert_eq!(remote.git(&["rev-parse", "refs/heads/main"]), automatic);
+}
+
+#[test]
+fn automatic_edits_refuse_new_comments_modes_and_previously_dirty_wallpaper() {
+    let computer = Computer::with_profile("desktop");
+    computer.write("assets/harbor.jpg", "private draft");
+    let before = computer.repository.edits().unwrap();
+    computer.write("doma.toml", STUDIO);
+    let edits = computer.repository.edits().unwrap();
+    let wallpaper = edits.iter().find(|e| e.key.contains("wallpaper")).unwrap();
+    assert!(wallpaper.takes_file_from(&before));
+    let pick = || {
+        computer
+            .repository
+            .commit_edits(std::slice::from_ref(wallpaper))
+    };
+    computer.edit(
+        "doma.toml",
+        "fit = \"fill\" }",
+        "fit = \"fill\" } # private note",
+    );
+    assert!(matches!(pick(), Err(Error::NothingToCommit)));
+    computer.write("doma.toml", STUDIO);
+    std::fs::set_permissions(
+        computer.folder().join("doma.toml"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert!(matches!(pick(), Err(Error::NothingToCommit)));
+    assert_eq!(computer.versions().len(), 1);
+}

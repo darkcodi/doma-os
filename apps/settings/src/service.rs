@@ -78,6 +78,10 @@ pub trait Service: Send + Sync + 'static {
     fn setup(&self) -> Answer<Setup>;
     fn status(&self) -> Answer<Status>;
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied>;
+    fn apply_in(&self, _page: &'static str, changes: Vec<Change>) -> Answer<Applied> {
+        self.apply(changes)
+    }
+    fn closed_page(&self, _page: &'static str) {}
     /// Builds what needs a build. It then waits in Your changes.
     fn build(&self) -> Answer<()>;
     /// Ends a visit by making the visited version the current one.

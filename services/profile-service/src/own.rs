@@ -143,6 +143,7 @@ pub enum Outcome {
 /// Who has agreed to what.
 #[derive(Debug, Clone)]
 pub enum Agreed {
+    Window(crate::automatic::Window),
     /// The owner clicked, or the change comes from Doma itself.
     ToAll,
     /// Only to changes with these sensitive settings and apps.
@@ -150,10 +151,15 @@ pub enum Agreed {
 }
 
 /// Changes the profile for a program on the bus. `changes` is a list of [`Change`].
-pub async fn apply(service: &Arc<Service>, caller: &Caller, changes: &str) -> Result<Applied> {
+pub async fn apply(
+    service: &Arc<Service>,
+    caller: &Caller,
+    page: &str,
+    changes: &str,
+) -> Result<Applied> {
     let changes: Arc<Vec<Change>> = Arc::new(serde_json::from_str(changes)?);
     let mut agreed = match caller.is_trusted(&service.places).await {
-        true => Agreed::ToAll,
+        true => caller.window(page).map_or(Agreed::ToAll, Agreed::Window),
         false => Agreed::To(Vec::new()),
     };
     // Asked twice at most: if the profile changes while the prompt is open, the question may be another one.
@@ -192,6 +198,12 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         changed: false,
         activation: Activation::Immediate,
         files: Vec::new(),
+    };
+    // Before bringing a new wallpaper into assets, so it can be told apart
+    // from a file that somebody had already edited there.
+    let automatic = match agreed {
+        Agreed::Window(window) => crate::automatic::begin(service, Some(window.clone())),
+        _ => None,
     };
     let mut copies = Copies::default();
     let mut photos = Photos::default();
@@ -310,6 +322,13 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     }
     let after = Loaded::of(places, profile)?;
     others::profile_changed(&writer, &before, &after, changes);
+    if let Some(click) = automatic {
+        click.finish(
+            service,
+            &after,
+            crate::service::keys_between(&before, &after),
+        );
+    }
     writer.take(Some(Ok(after)));
     Ok(Outcome::Done(applied))
 }

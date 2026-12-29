@@ -1578,6 +1578,13 @@ impl Session {
             }
             Effect::Notice { title, text } => self.notify(title, text),
             Effect::Ending { asked } => {
+                if let Some(bus) = self.bus.clone() {
+                    tokio::spawn(async move {
+                        if let Ok(profile) = doma_bus::ProfileProxy::new(&bus).await {
+                            let _ = profile.signing_out().await;
+                        }
+                    });
+                }
                 if asked {
                     self.happened(SoundEvent::Leave);
                 }

@@ -31,7 +31,7 @@ impl World for Fake {
         self.hands.as_ref().unwrap().work(ask)
     }
 
-    fn send(&self, ask: Ask, cx: &mut Cx<Msg>) {
+    fn send(&mut self, ask: Ask, _: Option<&str>, cx: &mut Cx<Msg>) {
         let news = self.service.lock().unwrap().answer(ask);
         let sender = cx.sender();
         for one in news {

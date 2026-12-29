@@ -107,6 +107,13 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         return;
     }
     match (event.id.as_str(), &event.what) {
+        (key @ ("changes.auto-commit" | "changes.auto-push"), What::Change(Value::Bool(on))) => {
+            cx.apply(vec![doma_profile::Change::Set {
+                key: key.into(),
+                value: (*on).into(),
+                computers: desk.this_computer(),
+            }]);
+        }
         (ADDRESS, What::Change(Value::Text(text))) => page.edit(text.as_str(), desk),
         (ADDRESS, What::Submit | What::Leave) => page.commit(desk, cx),
         (ADDRESS, What::Cancel) => page.undo(),
@@ -118,6 +125,26 @@ pub fn event(page: &mut Git, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         ("settings.git.choose-key", What::Activate) => page.open_chooser(cx),
         _ => {}
     }
+}
+
+pub fn automatic(desk: &Desk) -> View {
+    let setup = desk.setup();
+    let switch = |key: &str, title: &str, on| {
+        doma_toolkit::check_box(key, title, on)
+            .profile_key(key)
+            .enabled(setup.is_some())
+    };
+    column([
+        parts::words("auto.scope", "Doma can commit changes you make in its windows, such as installing an app or choosing a wallpaper. You still commit files you edit by hand."),
+        group("auto.local", "On this computer", [
+            switch("changes.auto-commit", "Commit my changes automatically", setup.is_some_and(|s| s.changes.auto_commit)),
+            parts::words("auto.commit.info","Doma waits until you close the window or make no more changes for 30 seconds.").margins(4.,0.,0.,20.),
+        ]),
+        group("auto.remote", "In your repository", [
+            switch("changes.auto-push", "Push my commits automatically", setup.is_some_and(|s| s.changes.auto_push)),
+            parts::words("auto.push.info","Doma pushes after a commit and when you sign out. Automatic pushes are at least 2 minutes apart. You can always push now in Your changes.").margins(4.,0.,0.,20.),
+        ]),
+    ])
 }
 
 pub fn windows(page: &Git) -> Vec<WindowSpec> {

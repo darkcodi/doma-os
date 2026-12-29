@@ -25,6 +25,23 @@ struct Program {
 }
 
 impl Caller {
+    pub(crate) async fn origin(
+        &self,
+        places: &Places,
+        page: &str,
+    ) -> Option<crate::automatic::Window> {
+        self.is_trusted(places)
+            .await
+            .then(|| self.window(page))
+            .flatten()
+    }
+    pub(crate) fn window(&self, page: &str) -> Option<crate::automatic::Window> {
+        Some(crate::automatic::Window {
+            sender: self.name.as_ref()?.to_string(),
+            page: page.into(),
+        })
+    }
+
     pub fn new(bus: &zbus::Connection, header: &zbus::message::Header<'_>) -> Caller {
         Caller {
             bus: bus.clone(),

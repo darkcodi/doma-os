@@ -97,6 +97,7 @@ pub struct Service {
     pub known_systems: crate::visits::Known,
     /// The last answer about what isn't committed, pushed or active.
     pub keeper: Keeper,
+    pub automatic: crate::automatic::Automatic,
     tell: Teller,
     /// Set once the service is on the bus.
     session: OnceLock<zbus::Connection>,
@@ -255,6 +256,7 @@ impl Service {
             start: crate::start::State::default(),
             known_systems: crate::visits::Known::default(),
             keeper: Keeper::default(),
+            automatic: crate::automatic::Automatic::default(),
             tell,
             session: OnceLock::new(),
             system: OnceCell::new(),
@@ -421,6 +423,7 @@ impl Service {
 
     pub fn tell(&self, news: News) {
         if matches!(news, News::Status) {
+            self.automatic.changed.notify_one();
             self.keeper.is_stale();
             self.system_matters.notify_one();
             self.notes.matter.notify_one();
