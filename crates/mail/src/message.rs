@@ -5,7 +5,7 @@ use crate::{Error, Header, Id, Message, Result};
 use lettre::message::{Mailbox, header};
 use mail_parser::{MessageParser, MimeHeaders};
 
-const MAX_REPLY: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_REPLY: usize = 2 * 1024 * 1024;
 
 pub(crate) fn account(address: &str) -> Result<String> {
     let address = address.trim().to_ascii_lowercase();
@@ -133,6 +133,37 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
 }
 
 impl Message {
+    pub(crate) fn belongs(&self, bytes: &[u8]) -> bool {
+        let Some(draft) = MessageParser::default().parse_headers(bytes) else {
+            return false;
+        };
+        if let Some(marker) = draft.header("X-Doma-Parent").and_then(|v| v.as_text()) {
+            return marker == self.parent();
+        }
+        !self.message_id.is_empty()
+            && draft.in_reply_to().as_text() == Some(self.message_id.as_str())
+    }
+
+    pub(crate) fn draft_text(&self, bytes: &[u8]) -> Result<String> {
+        let draft = MessageParser::default()
+            .parse(bytes)
+            .ok_or(Error::Message)?;
+        let recipient = draft.to().and_then(|list| {
+            let mut all = list.iter();
+            let address = all.next()?.address()?;
+            all.next().is_none().then_some(address)
+        });
+        if !self.belongs(bytes)
+            || !recipient.is_some_and(|v| v.eq_ignore_ascii_case(&self.reply_to))
+            || draft.cc().is_some()
+            || draft.bcc().is_some()
+            || draft.attachment_count() != 0
+        {
+            return Err(Error::Complex);
+        }
+        Ok(draft.body_text(0).unwrap_or_default().replace("\r\n", "\n"))
+    }
+
     pub(crate) fn reply(&self, text: &str, draft: bool) -> Result<lettre::Message> {
         if text.len() > MAX_REPLY {
             return Err(Error::TooLarge);
