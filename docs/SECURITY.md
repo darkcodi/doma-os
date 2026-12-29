@@ -35,7 +35,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Somebody changes your repository, and the profile opens a back door | The review puts [sensitive settings](#sensitive-settings) first | 19 |
 | An agent reads or disturbs your session | Each agent has a separate compositor, home, clipboard and bus | 1 |
 | An app reads your files, or sends something away | It runs in [a room of its own](#what-an-app-sees) and has to ask. What you allow, it can do. An app with **Allow everything** and one from before isolation have no room | |
-| An app fakes a question of Doma, or clicks in it | Only parts of the desktop can make that layer. The compositor draws it above everything, and gives it every key and click. The buttons wait until nobody types any more | |
+| An app answers a question of Doma itself, covers it, or draws one | Only parts of the desktop can make that layer. The compositor draws it above everything, and gives it every key and click. The buttons wait until nobody types or clicks any more. An answer in a picture of a question allows nothing | |
 | An app gets out through another one, with a link, a file or a program | Each pair of apps is a question, and what could start something is asked every time. A program from outside runs in the room of the app that started it | |
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
@@ -294,7 +294,31 @@ Test runs stay private by default. Logs, code and screenshots are reviewed befor
 - **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
 - **An app without a room can read and change everything of yours,** also the answers for other apps.
 
-**The screen.** An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
+### What an app could try
+
+Three agents attacked app isolation on 29 December 2026, before anybody used it. They read the source and wrote apps that try to get more than they were given. None of them proved a way out of a room, which is no proof that there is none. This is what they tried, and what stops it now:
+
+| An app tries to | What stops it |
+| --- | --- |
+| Have you give away all of Home with one `Return`, by calling the button of the file dialog *Cancel* or its title *Save your picture* | Doma names the buttons and the folder itself, and takes no answer before you have had time to look |
+| Get more by opening a file, or `~`, with itself | That gives no right that the app doesn't have |
+| Have another app open a file that it can't read, also with a view of the disk that it has made | Doma finds the very file that the app sees, and asks before another app gets one of yours |
+| Slip in a second link or command while the first one is asked about | Each is a question of its own |
+| Use a key or click that was meant for something else | A question waits until you have stopped. A new window doesn't come to the front while you type elsewhere. Clicks don't fall through an app's window onto a dialog |
+| Ask until you give in | After three noes in a row, it has to wait, longer each time |
+| Borrow a name, such as Firefox or Doma, also with letters that look alike | A stranger says where it is from |
+| Pass for another download, to get its answers and its home | The ID has 32 digits of the file's hash |
+| Wait at a temporary file, such as `b.txt.tmp`, for another program to save there | It may make such files only beside one that it may change, and only while they stay in their place |
+| Get into a closed folder over a link, a second mount of the same disk, or another spelling of its name | Doma goes by where a folder really is, and by its name as the disk has it |
+| Carry something out in a name that it looks up, also through the portal | A name is asked about before it goes out, and the portal looks up none for a room |
+| Take over the sound or X server that belongs to its room | Both run in sandboxes of their own, as strict as the room, with nothing of yours |
+| Start without its room, because something is missing | It doesn't start |
+
+[What it can't do](APP_ISOLATION.md#what-it-cant-do) says what stays open.
+
+### What an app sees of the screen
+
+An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
 
 Each portal session keeps a separate connection to the compositor for its indicators. The compositor checks the socket peer’s running executable against the installed portal. The portal names the selected windows by their IDs and the displays by their output names. This grants no access. The compositor draws the line and the strip only locally, outside the picture given to the portal. Stop ends every stream in that session. Other sessions continue, including one that can see the same window as part of a display.
 
