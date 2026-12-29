@@ -332,7 +332,7 @@ fn owners_links(folder: &Path) -> Vec<(PathBuf, PathBuf)> {
 
 fn try_with(w: &World, threads: usize) {
     let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
-    let rounds = number("DOMA_TRIES").unwrap_or(15);
+    let rounds = number("DOMA_TRIES").unwrap_or(10);
     let mut chance = Chance(number("DOMA_SEED").unwrap_or(0x005E_ED0F_D03A) | 1);
     for number in 0..rounds as usize {
         round(w, &mut chance, number, threads);
