@@ -21,6 +21,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 image.workspace = true
+harfrust = "0.16"
 sha2.workspace = true
 skrifa = "0.50"
 tempfile.workspace = true

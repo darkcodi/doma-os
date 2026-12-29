@@ -6,7 +6,8 @@
 //! cargo run -p doma-look --example repair_joined -- wine/fonts/tahomabd.ttf crates/look/assets/fonts/tahomabd.ttf
 //! ```
 //!
-//! The pixel letters for small sizes stay as they are.
+//! The pixel letters for small sizes stay as they are. The bold weight has none of these two for 12 pixels and more, and smooth
+//! ones would stand out. So both are joined only for whoever asks.
 
 mod wine;
 
@@ -14,7 +15,7 @@ use skrifa::{
     GlyphId,
     raw::{FontRef, TableProvider},
 };
-use wine::{Result, glyph, replaced};
+use wine::{ALWAYS, Result, WHEN_ASKED, glyph, renamed, replaced};
 
 /// The file of Wine that this was written for.
 const WINE: &str = "287d63199b931de89a76ea80551df50f74dba9a9a800034f4eb584887684d272";
@@ -38,7 +39,7 @@ fn repaired(file: &[u8]) -> Result<Vec<u8>> {
         let (drawing, left) = beside(&font, first, second, right)?;
         file = replaced(&file, joined, &drawing, left);
     }
-    Ok(file)
+    Ok(renamed(&file, ALWAYS, WHEN_ASKED))
 }
 
 /// How far a letter reaches: left, bottom, right, top.
@@ -78,7 +79,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::wine::{from_hex, sha256};
+    use crate::wine::{from_hex, joins_latin_letters_only_when_asked, sha256};
 
     const OURS: &[u8] = include_bytes!("../assets/fonts/tahomabd.ttf");
 
@@ -133,15 +134,25 @@ mod tests {
         }
     }
 
-    /// With its old letters the file is that of Wine again, byte by byte. So nothing else in it is different.
-    #[test]
-    fn only_two_letters_are_different_from_the_file_of_wine() {
-        let mut wine = OURS.to_vec();
+    /// Our file with the two old letters and the old name of the rule for them.
+    fn wine() -> Vec<u8> {
+        let font = FontRef::new(OURS).unwrap();
+        let mut file = renamed(OURS, WHEN_ASKED, ALWAYS);
         for ((joined, _), old) in JOINED.into_iter().zip(OLD.0) {
-            let joined = glyph(&FontRef::new(OURS).unwrap(), joined);
-            wine = replaced(&wine, joined, &from_hex(old), OLD.1);
+            file = replaced(&file, glyph(&font, joined), &from_hex(old), OLD.1);
         }
-        assert_eq!(sha256(&wine), WINE);
-        assert!(repaired(&wine).unwrap() == OURS, "it can be made again");
+        file
+    }
+
+    /// Byte by byte, this is the file of Wine again. So nothing else in it is different.
+    #[test]
+    fn only_two_letters_and_one_rule_are_different_from_the_file_of_wine() {
+        assert_eq!(sha256(&wine()), WINE);
+        assert!(repaired(&wine()).unwrap() == OURS, "it can be made again");
+    }
+
+    #[test]
+    fn latin_letters_are_joined_only_when_asked_and_arabic_ones_as_before() {
+        joins_latin_letters_only_when_asked(OURS, &wine());
     }
 }

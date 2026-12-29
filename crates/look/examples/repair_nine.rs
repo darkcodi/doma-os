@@ -5,7 +5,8 @@
 //! cargo run -p doma-look --example repair_nine -- wine/fonts/tahoma.ttf crates/look/assets/fonts/tahoma.ttf
 //! ```
 //!
-//! The pixel letters for small sizes are well drawn and stay. `repair_joined` is for the bold weight.
+//! The pixel letters for small sizes are well drawn and stay. Like `repair_joined`, which is for the bold weight, it also has
+//! "fi" and "fl" joined only for whoever asks.
 
 mod wine;
 
@@ -15,7 +16,7 @@ use skrifa::{
     GlyphId,
     raw::{FontRef, TableProvider, tables::glyf::Glyph},
 };
-use wine::{glyph, replaced};
+use wine::{ALWAYS, WHEN_ASKED, glyph, renamed, replaced};
 
 /// The file of Wine that this was written for.
 const WINE: &str = "f1e0bfc7e7102145f2416fdc19e375fe61d0038910dcf4e8c07750aaaeb8e801";
@@ -33,7 +34,8 @@ fn repaired(file: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
         return Err("the 6 and the 9 aren't equally wide".into());
     }
     let shape = turned(&shape(&font, six)?, width);
-    Ok(replaced(file, nine, &written(&shape), shape.edges[0]))
+    let file = replaced(file, nine, &written(&shape), shape.edges[0]);
+    Ok(renamed(&file, ALWAYS, WHEN_ASKED))
 }
 
 #[derive(Debug, PartialEq)]
@@ -120,7 +122,7 @@ fn written(shape: &Shape) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wine::{from_hex, sha256};
+    use crate::wine::{from_hex, joins_latin_letters_only_when_asked, sha256};
 
     const OURS: &[u8] = include_bytes!("../assets/fonts/tahoma.ttf");
 
@@ -150,12 +152,22 @@ mod tests {
         assert_eq!(widths.side_bearing(nine), Some(65));
     }
 
-    /// With its old 9 the file is that of Wine again, byte by byte. So nothing else in it is different.
-    #[test]
-    fn only_the_nine_is_different_from_the_file_of_wine() {
+    /// Our file with the old 9 and the old name of the rule for "fi" and "fl".
+    fn wine() -> Vec<u8> {
         let nine = glyph(&FontRef::new(OURS).unwrap(), '9');
-        let wine = replaced(OURS, nine, &from_hex(OLD.0), OLD.1);
-        assert_eq!(sha256(&wine), WINE);
-        assert!(repaired(&wine).unwrap() == OURS, "it can be made again");
+        let file = replaced(OURS, nine, &from_hex(OLD.0), OLD.1);
+        renamed(&file, WHEN_ASKED, ALWAYS)
+    }
+
+    /// Byte by byte, this is the file of Wine again. So nothing else in it is different.
+    #[test]
+    fn only_the_nine_and_one_rule_are_different_from_the_file_of_wine() {
+        assert_eq!(sha256(&wine()), WINE);
+        assert!(repaired(&wine()).unwrap() == OURS, "it can be made again");
+    }
+
+    #[test]
+    fn latin_letters_are_joined_only_when_asked_and_arabic_ones_as_before() {
+        joins_latin_letters_only_when_asked(OURS, &wine());
     }
 }
