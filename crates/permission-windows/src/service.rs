@@ -53,12 +53,21 @@ pub trait Permissions: Send + Sync + 'static {
 /// The real service. On a virtual screen with `DOMA_PERMISSIONS=made-up`, answers that exist only in memory.
 #[cfg(feature = "fake")]
 pub fn here() -> Arc<dyn Permissions> {
+    made_up().unwrap_or_else(|| Arc::new(Bus::default()))
+}
+
+/// The same over a connection that is there already.
+#[cfg(feature = "fake")]
+pub fn over(connection: Connection) -> Arc<dyn Permissions> {
+    made_up().unwrap_or_else(|| Arc::new(Bus::over(connection)))
+}
+
+#[cfg(feature = "fake")]
+fn made_up() -> Option<Arc<dyn Permissions>> {
     let on_a_screen = std::env::var_os("DOMA_SCREEN").is_some();
     let made_up = std::env::var_os("DOMA_PERMISSIONS").is_some_and(|what| what == "made-up");
-    match on_a_screen && made_up {
-        true => Arc::new(crate::fake::Fake::as_in_the_pictures()),
-        false => Arc::new(Bus::default()),
-    }
+    let fake = || Arc::new(crate::fake::Fake::as_in_the_pictures()) as Arc<dyn Permissions>;
+    (on_a_screen && made_up).then(fake)
 }
 
 /// Whoever says nothing for this long won't.

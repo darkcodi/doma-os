@@ -210,6 +210,7 @@ sizes! {
         wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
         shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], power: [f32; 2], users: [f32; 2],
         git: [f32; 2], sound: [f32; 2], volume: [f32; 2], mouse: [f32; 2], keyboard: [f32; 2], region: [f32; 2],
+        permissions: [f32; 2], app: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {

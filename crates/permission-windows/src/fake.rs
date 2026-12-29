@@ -1,6 +1,5 @@
 //! A permission service that exists only in memory, with the names and answers of the approved pictures.
 
-use crate::draft::apply;
 use crate::service::{Answer, Permissions, Problem, Tell};
 use doma_permissions::{
     Address, App, Change, Everywhere, FileRule, From, Kind, Level, May, Program, Source,
@@ -102,8 +101,9 @@ impl Permissions for Fake {
                 source: Source::of(&app),
                 ..App::default()
             });
-            changes.iter().for_each(|change| apply(own, change));
-            let runs = world.running.contains(&app);
+            let before = own.clone();
+            own.apply(&changes).map_err(Problem)?;
+            let runs = world.running.contains(&app) && before.needs_restart(own);
             world.changed.push((app, changes));
             Ok(runs)
         });
@@ -121,7 +121,7 @@ impl Permissions for Fake {
     fn set_everywhere(&self, everywhere: Everywhere) -> Answer<()> {
         let told = self.clone();
         let answer = self.answer(move |world| {
-            world.everywhere = everywhere;
+            world.everywhere = everywhere.checked().map_err(Problem)?;
             Ok(())
         });
         Box::pin(async move {

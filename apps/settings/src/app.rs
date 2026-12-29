@@ -83,10 +83,11 @@ impl ControlPanel {
                 Wish::After(time, message) => cx.after(time, message),
                 Wish::Copy(text) => cx.copy(text),
                 Wish::Focus { window, id } => cx.focus(window, id),
+                Wish::Raise(window) => cx.raise(window),
                 Wish::Menu { window, id } => cx.open_menu(window, id),
                 Wish::Reveal { window, list, row } => cx.reveal(window, list, row),
                 // The frame does these itself.
-                Wish::Apply(..) | Wish::Open { .. } | Wish::Report(_) => {}
+                Wish::Apply(..) | Wish::Open { .. } | Wish::Go(_) | Wish::Report(_) => {}
             }
         }
     }
@@ -162,7 +163,14 @@ impl ControlPanel {
             }
         });
         self.turned(page, cx);
-        cx.raise(page);
+        // The others bring one of their windows to the front.
+        if self
+            .frame
+            .page_named(page)
+            .is_some_and(|page| page.has_window())
+        {
+            cx.raise(page);
+        }
     }
 
     fn follow(&mut self, opens: Opens, cx: &mut Cx<Msg>) {
@@ -431,7 +439,15 @@ impl App for ControlPanel {
                 .min_size(least_width, least_height)
                 .icon("settings")
         });
-        let sheets = self.frame.shown().map(|page| self.sheet(page));
+        let has_one = |page: &&str| {
+            let page = self.frame.page_named(page);
+            page.is_some_and(|page| page.has_window())
+        };
+        let sheets = self
+            .frame
+            .shown()
+            .filter(has_one)
+            .map(|page| self.sheet(page));
         let mut windows: Vec<WindowSpec> = main.into_iter().chain(sheets).collect();
         let question = self.frame.desk().keep_first().map(|_| {
             // It belongs to the window with the click.
