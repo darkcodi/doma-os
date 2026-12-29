@@ -461,6 +461,11 @@ impl Permissions {
         self.told.send((app.into(), changes.into())).unwrap();
         false
     }
+    #[zbus(signal)]
+    async fn permissions_changed(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        app: &str,
+    ) -> zbus::Result<()>;
 }
 
 /// The permission service, and what it hears.
@@ -1306,6 +1311,23 @@ async fn an_app_in_a_room_records_the_screen_as_the_owner_has_decided() {
         "the whole screen"
     );
     assert!(desk.owner.questions().is_empty());
+
+    // The owner changes the answer while the app records.
+    let name = session("yes");
+    let ends = zbus::Proxy::new(
+        &desk.frontend,
+        NAME,
+        path(&name),
+        "org.freedesktop.impl.portal.Session",
+    )
+    .await
+    .unwrap();
+    let mut ends = ends.receive_signal("Closed").await.unwrap();
+    decide(Level::No).await;
+    Permissions::permissions_changed(service.signal_emitter(), "org.example.Room")
+        .await
+        .unwrap();
+    in_time(ends.next()).await.expect("the recording ends");
 
     // Pictures go the same way, whatever xdg-desktop-portal remembers.
     decide(Level::No).await;
