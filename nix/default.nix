@@ -218,6 +218,10 @@ in
       default = build.doma;
       deps-release = build.releaseDeps;
       deps-dev = build.devDeps;
+      build-server-tools = import ./build-tools.nix {
+        inherit system;
+        inherit (own) nixpkgs crane;
+      };
 
       # A list of everything that a computer with Doma needs and that takes a compiler, for `nix/programs.sh`. If only one of
       # them is missing there, every computer downloads a compiler for it. So none of them depends on the packages of a
