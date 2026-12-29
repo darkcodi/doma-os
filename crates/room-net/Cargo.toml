@@ -12,5 +12,7 @@ workspace = true
 
 [dependencies]
 doma-permissions.workspace = true
+rustix.workspace = true
+socket2 = "0.6"
 tokio.workspace = true
 tracing.workspace = true

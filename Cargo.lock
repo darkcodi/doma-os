@@ -1984,6 +1984,8 @@ name = "doma-room-net"
 version = "0.2.5"
 dependencies = [
  "doma-permissions",
+ "rustix 1.1.7",
+ "socket2",
  "tokio",
  "tracing",
 ]
