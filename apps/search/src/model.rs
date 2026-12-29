@@ -719,6 +719,14 @@ impl Model {
             ) else {
                 continue;
             };
+            // “Monitor” on its own names the display. It also finds Build Monitor.
+            let fit = if (place.page, place.place) == ("display", "settings")
+                && self.query.fit("monitor", "") == Some(Fit::Exact)
+            {
+                Fit::Exact
+            } else {
+                fit
+            };
             rows.push(Row {
                 kind: Kind::Setting,
                 picture: Picture::look(place.page),
