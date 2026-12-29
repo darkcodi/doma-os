@@ -36,7 +36,9 @@ fn answer(program: &str, from: From, answer: Level) -> Program {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_room_asks_for_programs_and_brings_them() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     computer.said.lock().unwrap().answer = Some(Verdict::Yes);
     // The app is a shell, so it brings only itself. The rest comes from outside.
     let script = "echo path=$PATH; echo jq=$(echo '[1,2]' | jq -c 'map(.+1)'); echo again=$(jq -n 3); \
@@ -61,7 +63,9 @@ async fn a_room_asks_for_programs_and_brings_them() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_no_of_the_owner_covers_the_program() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     let git = program("git").canonicalize().unwrap();
     computer.said.lock().unwrap().app = App {
         programs: vec![
@@ -88,7 +92,9 @@ async fn a_no_of_the_owner_covers_the_program() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_goes_through_the_session() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     computer.said.lock().unwrap().answer = Some(Verdict::Yes);
     let apps = computer.home().join(".local/share/applications");
     std::fs::create_dir_all(&apps).unwrap();

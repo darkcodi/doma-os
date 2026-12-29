@@ -2281,8 +2281,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "wayland-client",
- "wayland-protocols",
  "zbus",
 ]
 

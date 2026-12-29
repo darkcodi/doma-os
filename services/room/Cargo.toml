@@ -35,10 +35,7 @@ sha2.workspace = true
 hex.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
-wayland-client.workspace = true
-wayland-protocols.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-
