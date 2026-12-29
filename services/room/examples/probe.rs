@@ -1,5 +1,6 @@
 //! An app that tries to get out of its room, for `tests/rooms.rs`. It says what it finds, one line each.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::linux::net::SocketAddrExt;
@@ -37,8 +38,59 @@ fn main() {
             let child = child.args(&words[1..]).spawn().unwrap();
             say("left", child.id());
         }
-        // Waits for its name on the bus, then for nothing.
+        "choose" => choose(),
         other => panic!("{other}"),
+    }
+}
+
+/// **File › Open**, as every toolkit does it: asks the portal, waits for its signal, and opens what the owner has chosen.
+fn choose() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let chosen = runtime.block_on(async {
+        const PORTAL: &str = "org.freedesktop.portal.Desktop";
+        let bus = zbus::Connection::session().await?;
+        let us = bus
+            .unique_name()
+            .unwrap()
+            .trim_start_matches(':')
+            .replace('.', "_");
+        let request = format!("/org/freedesktop/portal/desktop/request/{us}/probe");
+        let request =
+            zbus::Proxy::new(&bus, PORTAL, request, "org.freedesktop.portal.Request").await?;
+        let mut answers = request.receive_signal("Response").await?;
+        let options: HashMap<&str, zbus::Variant> =
+            HashMap::from([("handle_token", "probe".into())]);
+        let portal = zbus::Proxy::new(
+            &bus,
+            PORTAL,
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.FileChooser",
+        );
+        portal
+            .await?
+            .call_method("OpenFile", &("", "Open", options))
+            .await?;
+        let answer = futures_util::StreamExt::next(&mut answers).await.unwrap();
+        let (code, results): (u32, HashMap<String, zbus::OwnedVariant>) =
+            answer.body().deserialize()?;
+        let files = results.get("uris").cloned().map(Vec::<String>::try_from);
+        zbus::Result::Ok((code, files.transpose()?.unwrap_or_default()))
+    });
+    let (code, files) = match chosen {
+        Ok(chosen) => chosen,
+        Err(why) => return say("failed", why),
+    };
+    say("answer", code);
+    for file in files {
+        let path = file.strip_prefix("file://").unwrap();
+        say("chosen", path);
+        say(
+            "text",
+            fs::read_to_string(path).unwrap_or_else(|e| e.to_string()),
+        );
     }
 }
 
@@ -101,11 +153,23 @@ fn escape(words: &[String]) {
     say("processes", processes.collect::<Vec<_>>().join(","));
     say("top", names("/").join(","));
     say("run", names("/run").join(","));
-    say("dev", names("/dev").join(","));
+    let cards = names("/dev/dri")
+        .into_iter()
+        .map(|name| format!("dri/{name}"));
+    say(
+        "dev",
+        names("/dev")
+            .into_iter()
+            .chain(cards)
+            .collect::<Vec<_>>()
+            .join(","),
+    );
     say(
         "runtime",
         names(&env::var("XDG_RUNTIME_DIR").unwrap()).join(","),
     );
+    let doma = format!("{}/doma", env::var("XDG_RUNTIME_DIR").unwrap());
+    say("runtime-doma", names(&doma).join(","));
     say("etc", fs::read_to_string("/etc/passwd").unwrap());
     for (name, path) in [
         ("root", "/x"),
