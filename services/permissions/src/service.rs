@@ -4,11 +4,11 @@ use crate::line::Open;
 use crate::places::Places;
 use crate::runs::{self, Run, Runs, new_id, now};
 use crate::store::{Store, is_app};
-use crate::{balloon, bus};
+use crate::{balloon, before, bus};
 use doma_bus::{AskProxy, Error, PERMISSIONS};
 use doma_permissions::{
-    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Request, Source, Start, Started,
-    Verdict, written,
+    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Patience, Request, Source, Start,
+    Started, Verdict, written,
 };
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -45,6 +45,7 @@ pub(crate) struct State {
     pub store: Store,
     pub runs: Runs,
     pub line: Vec<Open>,
+    pub patience: Patience,
     firsts: HashMap<String, First>,
     /// Calls that are being answered.
     calls: usize,
@@ -110,6 +111,7 @@ impl Service {
                 store,
                 runs,
                 line: Vec::new(),
+                patience: Patience::default(),
                 firsts: HashMap::new(),
                 calls: 0,
             }),
@@ -212,6 +214,7 @@ impl Service {
         let runs = state.runs.values().any(|run| run.app == app);
         let restarts = runs && before.needs_restart(&new);
         let decided = new.decided;
+        state.patience.forgive(app);
         if state.store.put(new) {
             state.store.write();
             self.tell(app);
@@ -326,6 +329,10 @@ impl Service {
         let id = new_id().map_err(|error| Error::Failed(format!("No run can begin: {error}.")))?;
         let mut state = self.state();
         let mut app = state.store.app(&start.app);
+        // The portal may have asked for it after it was closed, and then nobody has ended what was allowed until that.
+        if !state.runs.values().any(|run| run.app == start.app) {
+            app.close();
+        }
         app.last_opened = Some(now());
         if !app.everything {
             self.takes_files(&mut app, state.store.everywhere(), &start.files);
@@ -403,7 +410,7 @@ impl Service {
                     });
                     let window = FirstStart {
                         app: start.app.clone(),
-                        name: shown_name(&app),
+                        name: self.called(&state.store, &app),
                         icon: app.icon,
                         source: Source::of(&start.app),
                         levels: levels.into(),
@@ -552,6 +559,36 @@ impl Service {
         ))
     }
 
+    /// What people read. The maker of an app has chosen its name, so a stranger that is called like Doma or like another app says where
+    /// it is from. Nobody should allow something because they take it for Firefox.
+    pub(crate) fn called(&self, store: &Store, app: &App) -> String {
+        let name = shown_name(app);
+        let from = match app.source {
+            Source::Nixpkgs => return name,
+            Source::Flathub => "from Flathub",
+            Source::Download => "downloaded",
+        };
+        let bare = |name: &str| -> String {
+            let letters = name.chars().filter(|c| c.is_alphanumeric());
+            letters.flat_map(char::to_lowercase).collect()
+        };
+        let own = bare(&name);
+        let known = store
+            .apps()
+            .into_iter()
+            .filter(|other| other.app != app.app);
+        let is_taken = own.is_empty()
+            || own.starts_with("doma")
+            || known
+                .map(|other| shown_name(&other))
+                .any(|other| bare(&other) == own)
+            || before::names(&self.places, &app.app).any(|other| bare(&other) == own);
+        match is_taken {
+            true => format!("{} ({from})", name.chars().take(60).collect::<String>()),
+            false => name,
+        }
+    }
+
     // ---- What an app does ----
 
     pub fn chosen(&self, whose: &Whose, files: &[FileRule]) -> Result<(), Error> {
@@ -604,9 +641,10 @@ impl Service {
             return;
         }
         let app = store.app(&whose.app);
+        let name = self.called(store, &app);
         let (bus, kind) = (self.bus.clone(), request.kind());
         tokio::spawn(async move {
-            balloon::show(&bus, &app.app, &shown_name(&app), kind, &refusal).await;
+            balloon::show(&bus, &app.app, &name, kind, &refusal).await;
         });
     }
 }
@@ -622,7 +660,7 @@ fn remove_first(state: &mut State, app: &str, first: &First) {
 }
 
 /// An app that has never said its name is called by its ID.
-pub(crate) fn shown_name(app: &App) -> String {
+fn shown_name(app: &App) -> String {
     let name = if app.name.is_empty() {
         &app.app
     } else {

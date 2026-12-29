@@ -148,6 +148,31 @@ pub fn write(at: &Path, person: &Person, machine: &str, system: &System) -> Resu
     Ok(())
 }
 
+/// Something to put each file and folder over that a part of the room adds to `/etc`. Bubblewrap can't make it, because the app may only
+/// read there.
+pub fn make_places(at: &Path, extras: &crate::Extras) -> Result<()> {
+    for bind in &extras.binds {
+        let Ok(name) = bind.to.strip_prefix("/etc") else {
+            continue;
+        };
+        let place = at.join(name);
+        // A link would lead out of here.
+        if place.is_symlink() {
+            fs::remove_file(&place)?;
+        }
+        if place.exists() {
+            continue;
+        }
+        let made = match bind.from.is_dir() {
+            true => fs::create_dir_all(&place),
+            false => fs::create_dir_all(place.parent().unwrap_or(at))
+                .and_then(|()| fs::write(&place, "")),
+        };
+        made.with_context(|| format!("{} can't be made.", place.display()))?;
+    }
+    Ok(())
+}
+
 /// What the tree of a download has in its `etc` beside that. The room's own files stay.
 pub fn add_tree(at: &Path, root: &Path) -> Result<()> {
     for entry in fs::read_dir(root.join("etc"))
@@ -290,6 +315,30 @@ mod tests {
                 .map(|(name, value)| (name.into(), value.into())),
         );
         assert_eq!(taken.keys().collect::<Vec<_>>(), ["LANG", "LC_TIME"]);
+    }
+
+    #[test]
+    fn there_is_a_place_for_everything_that_is_added() {
+        let folder = tempfile::tempdir().unwrap();
+        let etc = folder.path().join("etc");
+        fs::create_dir(&etc).unwrap();
+        symlink("/nowhere", etc.join("led")).unwrap();
+        let file = folder.path().join("file");
+        fs::write(&file, "text").unwrap();
+        let mut extras = crate::Extras::default();
+        extras.read(&file, "/etc/asound.conf");
+        extras.read(&file, "/etc/led");
+        extras.read(folder.path(), "/etc/some/folder");
+        extras.read(&file, "/run/elsewhere");
+        make_places(&etc, &extras).unwrap();
+        for name in ["asound.conf", "led"] {
+            assert!(
+                fs::symlink_metadata(etc.join(name)).unwrap().is_file(),
+                "{name}"
+            );
+        }
+        assert!(etc.join("some/folder").is_dir());
+        assert_eq!(fs::read_dir(&etc).unwrap().count(), 3);
     }
 
     #[test]
