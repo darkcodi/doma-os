@@ -141,7 +141,21 @@ An app from outside Doma runs [in a room](APP_ISOLATION_DESIGN.md), and what it 
 
 - **Only your folders cost that.** The app's own settings and caches are ordinary files for it.
 - **At rest, nothing wakes up.** A question that waits for you is one timer. The permission service ends 10 seconds after the last app in a room.
+- **The window of GIMP came 0.2 to 0.4 seconds later** than without a room. That was only two runs on a very busy computer.
 - **Nobody has measured** how much memory a room takes, how all of this is on the laptop, and how a large project feels in a code editor.
+
+## What the VM costs
+
+**Open in VM** starts [a small machine](APP_ISOLATION_DESIGN.md#the-vm). These are the best times on the owner's PC, on 29 December 2026, while others compiled on it. The processor draws, because the machine has no graphics card.
+
+| What | Time | Memory |
+| --- | --- | --- |
+| Until the app starts | 0.57 s, and 1.1 s when the computer was very busy | |
+| Until the window of a terminal | 1.5 s | 272 MB |
+| Until the window of galculator, a small app | 2.4 s | |
+| Until the window of Vial, a large AppImage | 12 s | 581 MB |
+
+The internet is as fast in there as outside. Nothing of the machine runs while no app is open in it, and it takes about 92 MB on the disk.
 
 ## How it is measured
 

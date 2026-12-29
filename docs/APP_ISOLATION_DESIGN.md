@@ -39,7 +39,7 @@ flowchart LR
 4. **With *everything*, `doma-room` becomes the app,** and it is as if there had never been a room. Otherwise it makes the room and stays until the last program in there has ended.
 5. **A second start of the same app** goes into the room that is there.
 
-If the permission service can't be reached, the app doesn't start. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
+If the permission service can't be reached, or if the build has no `doma-room`, the app doesn't start. It never runs free because something is missing. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
 
 IDs say where an app is from, so that a download can't take over the answers of another app: `firefox` for nixpkgs, which is the name of the desktop file, `flathub.<id>`, and `download.<name>.<12 digits of its SHA-256>`.
 
@@ -80,34 +80,50 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 ## Other programs
 
 - **What came with the app** is held by a seccomp filter for `execve` (`services/room/src/programs/`). The list in the properties comes from there. **That is for the owner to see, and no wall:** another thread can change the path after Doma has read it. The wall is the room, in which every program can do only what the app can. What has a no isn't in the room from the next start on.
-- **Programs from outside** aren't in the room. In its `PATH`, a link to `doma-outside` has the name of each. After a yes, the program and what it needs are mounted into the running room, and `doma-outside` becomes it. So pipes, signals and the exit status are as usual. `sudo` and the like have no link.
+- **Programs from outside** aren't in the room. In its `PATH`, a link to `doma-outside` has the name of each. After a yes, the program and what it needs are mounted into the running room, and `doma-outside` becomes it. So pipes, signals and the exit status are as usual. What can't work in a room has no link, such as `sudo`, `systemctl`, `nix` and `flatpak` (`outside/folder.rs`). Many apps look whether one of these is there, and take another way if it isn't.
 - **Links and files for other apps** (`outside/links.rs`) go through `xdg-open`, `gio` and `gtk-launch`, which are Doma's in there. A yes counts for a pair of apps. If the other app is a terminal, or the file could start something, it counts only for this link or file. The session manager then opens the other app outside, in a room of its own if it has one.
 - **The portal offers no `OpenURI`,** and nobody should add `AppChooser` to Doma's backend: xdg-desktop-portal would then open links in the browser without a question.
 
 ## Screen, clipboard, sound and X11
 
 - **Windows** come through a `doma-app-proxy` for each room, which also survives a [new desktop](ARCHITECTURE.md#replacing-the-desktop-in-place). It connects with `wp_security_context_v1`, so the compositor knows which app it is and offers it only the protocols on a list.
-- **The clipboard** is held back by the compositor (`compositor/src/protocols/paste.rs`). An app gets it right after a key for pasting. If somebody has just clicked in the app, as in a menu with **Paste**, it is a question. In every other case the app gets nothing.
+- **The clipboard** is held back by the compositor (`compositor/src/protocols/paste.rs`). An app gets it right after a key for pasting. If somebody has just clicked in the app, as in a menu with **Paste**, it is a question. In every other case the app gets nothing. What is dragged over a window can be looked at after half a second.
+- **A new window of a room doesn't take the keyboard** from somebody who is typing in another app. Otherwise it would get the rest of a password.
+- **The file dialog** gives the app what the owner picks, to read and to change, and that answer stays. For an app in a room it takes no answer for a moment, and it can't lead to a name with a dot in front.
 - **The screen** goes through the portal's window for sharing, with a box that allows it for good. If the right goes, a recording ends.
 - **Sound** has a `pipewire-pulse` for each room. PipeWire shows such a client nothing until `doma-room` says what (`sound/guard.rs`): the loudspeakers and what is its own. Without a yes, the microphone hears silence. With **Ask**, the first recording is the question, and the app needn't start again.
-- **The camera** goes through the portal and PipeWire, and a running app loses it at once.
+- **The camera** goes through the portal and PipeWire, and a running app loses it at once. xdg-desktop-portal knows an app by its desktop file, and without one the portal refuses the camera.
 - **X11 apps** get a server of their own, `xwayland-satellite`, in a sandbox. It starts with the first connection.
 
 ## The answers and the questions
 
 **The answers are in `~/.local/state/doma/permissions/`,** one JSON file for each app and `.everywhere.json` for what counts for all. They aren't in the profile, so they aren't in the repository, and History leaves them alone. Older and newer versions of Doma read the same files: only add fields, with a default.
 
-- **Only Doma's own windows may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
+- **Only Control Panel and Explorer may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
 - **Exactness decides:** the longest path, and the address that names it most exactly. Of two equal ones, the no.
 - **The service runs only while an isolated app does,** and ends 10 seconds after the last one. If it crashes, the next one goes on with the apps that run.
 - **Apps from before** (`before.rs`): Nix keeps the systems of a computer. If one of them has Doma without this service, the computer was used before. Every app that is installed then gets *everything*, once, and `.begun.json` says that it has happened. The session manager calls the service at the first sign-in for that.
+- **One question counts only for what it shows.** Two links, or two commands of one program, are two questions. How often an app may ask is in `patience.rs`, which the portal goes by, too.
 - **The question is a layer of the desktop** called `ask`, which no app can make. The compositor draws it above everything, gives it all keys and clicks, and [darkens the rest](DESIGN.md#a-question-about-an-app).
+
+## Flathub and downloaded files
+
+Both get [a room](#the-room) whatever they are allowed, because their programs expect a system that NixOS isn't. [Architecture](ARCHITECTURE.md#apps-from-flathub-and-from-files) says how they get onto the disk.
+
+- **Flathub:** `flatpak run` starts the app inside of the room, with everything open that Flatpak could deny (`services/profile-service/src/flathub.rs`). So two sandboxes lie inside each other, and only ours decides.
+- **A file:** `crates/downloads` reads it in a process of its own, runs nothing of it and writes an entry for the Start menu. `doma-room` puts `nix/rooms/fhs.nix` around the app, a tree with `/usr` and `/lib64`, and the app's own files over that. An AppImage isn't mounted but unpacked.
+- **The entry decides nothing.** Its words come from a stranger, so they are cut and cleaned (`entry.rs`). Only entries in Doma's own two folders can have an ID that begins with `flathub.` or `download.`.
 
 ## The VM
 
-- **Decided:** crosvm runs it, it starts in less than a second, and it is gone afterwards. The button is **Open in VM**.
-- The windows of its apps stand among yours, through virtio-gpu and Wayland. ChromeOS does that.
-- A small kernel of its own, no folder of yours, and no network unless **With internet** is on.
+The owner decided that [crosvm](https://crosvm.dev/) runs it, that it starts in less than a second and that it is gone afterwards.
+
+- **`doma-vm open FILE`** (`services/vm`) unpacks the app into a folder that goes with it, starts the machine and ends when the app has. `crates/vm` puts the command together, and `nix/vm-guest` has what the machine is made of: the kernel of nixpkgs, crosvm, and the program that shows the windows. It comes with the system, takes about 92 MB and runs only while an app is open in it.
+- **Two walls.** Whoever gets out of the machine is in crosvm, and that runs without root in bubblewrap, with nothing of the owner, no network and a sandbox of its own for each device. **Nothing of the owner may ever be added to `crates/vm/src/machine.rs`.**
+- **What the machine sees** is the unpacked app and its own part of the Nix store, both only for reading. Everything else in there is memory. `doma-vm-init` is its first program, and turns it off when the app has ended.
+- **Windows** come through a `doma-app-proxy --room` like those of a room. The compositor writes *(VM)* behind their titles.
+- **Internet:** a cable leads into a network namespace that leads nowhere, and `crates/room-net` reads what comes out of it. It lets everything on the internet through, and nothing at home or on this computer.
+- **At most 4 GB of memory and 4 processors.** The computer gives only what the machine uses. One that hasn't started its app after 20 seconds is ended.
 
 ## What the prototype had to answer
 
@@ -122,9 +138,9 @@ These questions were open on 28 December 2026. They were answered while the part
 | Do Firefox and an Electron app run in the room, with their own sandbox? | Yes, both whole. Firefox 162 has its content sandbox at level 6. VSCodium 1.143 and GIMP 3.2 open and work, too | On a virtual screen, with the programs of nixpkgs |
 | Can a program be held before it starts? | Yes, with a seccomp listener and without root. 1,000 starts take 0.85 instead of 0.72 seconds | `services/room/tests/programs.rs`, also with programs that lie |
 | How is a program from outside asked for? | With a stand-in for each name, which becomes the program after a yes | `services/room/tests/outside.rs` and `whole.rs` |
+| Does a game run? | SuperTux does, through an X server of its own | On a virtual screen |
+| How quickly does crosvm open a real app? | The app starts after 0.57 seconds at best, and its window comes [after 1.5 to 12](PERFORMANCE.md#what-the-vm-costs) | Two AppImages and a `.deb` on a virtual screen, and `services/vm/tests/machine.rs` |
 | Where are the answers kept? | In Doma's own state, not in the profile | |
-
-A game wasn't tried, although the plan had one.
 
 ## What was left out
 
@@ -132,9 +148,14 @@ A game wasn't tried, although the plan had one.
 - **Connections from outside into a room.**
 - **Keys that work everywhere** (`GlobalShortcuts`). Doma's portal has none for any app.
 - **A question for an app that opens `/dev/video0` itself.** It needs **Camera** on **Yes** from the start.
+- **Programs for 32 bits, `ptrace` and gamepads.**
+- **Signs in the tray of apps that want a name such as `org.kde.StatusNotifierItem-2-1`** on the bus, as those made with Qt do.
+- **Sound and the graphics card in the VM,** and files that go in or out.
 - **Notices about changes** (inotify) that other programs make in the owner's folders.
 - **A sign in the tray** while an app uses the camera or the microphone.
-- **Clearing up:** the home folder of an app stays when the app is removed, and so do its answers. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
+- **What Flathub says about an app** isn't used for the window of its first start.
+- **Newer versions of downloaded files.** Another file is another app, because its ID has the hash of the file.
+- **Clearing up:** the home folder of an app stays when the app is removed, but for one that came as a file. The answers stay in both cases. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
 - **The tab History** in the properties. It belongs to [a later plan](FILE_HISTORY.md).
 
 ## If you change something
@@ -143,4 +164,5 @@ A game wasn't tried, although the plan had one.
 - **Ask before anything leaves,** and never say with an error that the owner refused the internet.
 - **No timer while nobody asks.** A room at rest wakes nothing up.
 - **To try one part by hand,** without a room around it: `cargo run -p doma-room-net --example room -- curl https://example.org` asks in the terminal, and `crates/room-files/examples/try.rs` runs a command with a made-up Home.
+- **The machine alone** starts with `DOMA_VM_GUEST=$(nix build --no-link --print-out-paths .#vm-guest) cargo test -p doma-vm-app --test machine`.
 - **`vm-rooms` is the test on a whole system,** before and after the update that brings isolation. [AGENTS.md](../AGENTS.md) says which tests each folder has.

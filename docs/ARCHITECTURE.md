@@ -38,6 +38,7 @@ flowchart TB
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
 | Room (`doma-room`) | You | Runs an app from outside Doma [in a room of its own](#third-party-apps), and holds what the app wants until you have answered. There is one for each such app |
 | Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers, and runs only while an app in a room does |
+| Small VM (`doma-vm`) | You | Runs a downloaded app [in a virtual machine](APP_ISOLATION_DESIGN.md#the-vm) and ends with it. Only after **Open in VM** |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
@@ -404,6 +405,15 @@ Some apps bring files that only count in the system's own folder, `/run/current-
 
 About 300 names are in [`needs-system.txt`](../crates/profile/src/needs-system.txt), such as Steam, 1Password and Bitwarden. [A script](DEVELOPMENT.md#when-nixpkgs-moves) makes that list from what is in the packages. Two versions of Doma can have different lists, so each system brings the one that it was made with.
 
+### Apps from Flathub and from files
+
+These apps aren't in the set, because Nix doesn't make them. They are in folders of their own in `~/.local/share/doma`, always run in [a room](APP_ISOLATION_DESIGN.md#flathub-and-downloaded-files), and need neither a build nor root. [App isolation](APP_ISOLATION.md#where-apps-come-from) says what you see of them.
+
+- **An app from Flathub is in the profile,** with its version. The profile service compares that with what is there, as with every other app, and the program `flatpak` gets or removes what differs, one after the other. So **Discard**, **Get changes** and History work for them, too.
+- **An app from a file isn't.** The program `doma-downloads` has it unpacked, with a job of the profile service.
+- **Each needs a part that nobody has before:** `flatpak`, or the usual Linux around downloaded apps (`nix/rooms/fhs.nix`). It comes with the first of these apps, from the nixpkgs of the running system, and a link keeps it from being cleared away.
+- **What hangs is stopped:** `flatpak` after 10 minutes without a word, and unpacking after 2. Both can also be cancelled.
+
 ### Which version an app has
 
 **Installing an app never changes another one, and never begins an update.** A set for now is always made by the maker of the running system. So while an update waits for **Activate** or for a restart:
@@ -434,6 +444,7 @@ A second link keeps each set from being cleared away. It is made once all of the
 | The maker, and how a system brings it along | `nix/app-set`, `nix/modules/apps.nix` |
 | The sets on the disk, and the link | `services/profile-service/src/sets.rs` |
 | What is wanted and what is there, and the jobs between them | `services/profile-service/src/apps.rs` |
+| Apps from Flathub, and from files | `crates/updates/src/flathub.rs`, `crates/downloads`, and `flathub.rs` and `downloads.rs` in `services/profile-service/src` |
 | Which system and which set each version had | `services/profile-service/src/notes.rs` |
 | The way to a version before the sign-in | `services/profile-service/src/start.rs`, `nix/modules/arrival.nix` |
 | The list for the menu before the start | `services/activation-helper/src/names.rs` |
@@ -669,7 +680,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |
 | The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
-| The program that holds a room is cut off | The app ends with it. Nothing of it runs on without its room |
+| The program that holds a room is cut off, or is missing in a build | The app ends with it, or doesn't start. Nothing of it runs without its room |
 | The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
 | The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
 
