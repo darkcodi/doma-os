@@ -155,7 +155,7 @@ fn in_store(path: &Path) -> Option<PathBuf> {
 /// What the machine is made of.
 fn guest() -> io::Result<Guest> {
     let named = std::env::var_os("DOMA_VM_GUEST").map(PathBuf::from);
-    let package = named.unwrap_or_else(|| "/etc/doma/vm".into());
+    let package = named.unwrap_or_else(|| "/run/current-system/doma/vm".into());
     Guest::read(&package)
         .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", package.display())))
 }
