@@ -3,8 +3,10 @@
 //! Only what the owner has answered for good is one. When something was used, what counts until an app is closed, how often an app has
 //! asked, and files that were chosen in a dialog stay on this computer. So using an app changes no line.
 
+use crate::address::Pattern;
+use crate::changes::checked_program;
 use crate::path;
-use crate::questions::Verdict;
+use crate::questions::{Request, Verdict};
 use crate::types::{Address, App, Change, Everywhere, FileRule, From, Kind, Level, May, Program};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -94,18 +96,32 @@ pub trait Kept: Clone {
     fn take(&self, was: &Lines, then: &Lines, agreed: bool) -> Self {
         let mut now = self.clone();
         let names: BTreeSet<&String> = was.keys().chain(then.keys()).collect();
-        for name in names {
-            let (before, after) = (was.get(name), then.get(name));
-            let mut lines = now.kept();
-            if before == after || lines.get(name) == after {
-                continue;
+        let news = |name: &&&String| was.get(**name) != then.get(**name);
+        let names: Vec<&String> = names.iter().filter(news).copied().collect();
+        let with = |mut lines: Lines, names: &[&String]| {
+            for name in names {
+                match then.get(*name) {
+                    Some(value) => _ = lines.insert(name.to_string(), value.clone()),
+                    None => _ = lines.remove(*name),
+                }
             }
-            let is_unchanged = lines.get(name) == before;
-            match after {
-                Some(value) => _ = lines.insert(name.clone(), value.clone()),
-                None => _ = lines.remove(name),
-            }
-            if let Ok(tried) = now.with_lines(&lines)
+            lines
+        };
+        // All of them together, if nobody has to look at each one.
+        let ours = self.kept();
+        if agreed
+            && names.iter().all(|name| ours.get(*name) == was.get(*name))
+            && let Ok(all) = self.with_lines(&with(ours, &names))
+        {
+            return all;
+        }
+        // Twice, because a file can only take the place of a folder with the same name once that is gone.
+        for name in names.iter().chain(&names) {
+            let lines = now.kept();
+            let (ours, before, after) = (lines.get(*name), was.get(*name), then.get(*name));
+            let is_unchanged = ours == before;
+            if ours != after
+                && let Ok(tried) = now.with_lines(&with(lines, &[name]))
                 && (agreed && is_unchanged || !tried.allows_more_than(&now))
             {
                 now = tried;
@@ -147,7 +163,11 @@ impl Kept for App {
                 put(what, &line.address, if line.allow { "yes" } else { "no" });
             }
         }
-        for line in self.files.iter().filter(|line| !line.until_closed) {
+        // An app chooses the names that it asks about. One that nobody could read again would take the other lines along, so it stays here.
+        let stays = |line: &FileRule| {
+            !line.until_closed && path::checked(&line.path).as_ref() == Ok(&line.path)
+        };
+        for line in self.files.iter().filter(|line| stays(line)) {
             let answer = match self.from_dialogs.get(&line.path) {
                 Some(before) => *before,
                 None => Some(line.may),
@@ -157,7 +177,7 @@ impl Kept for App {
                 put(what, &line.path, may_name(answer));
             }
         }
-        for line in self.only_read.iter().filter(|line| !line.until_closed) {
+        for line in self.only_read.iter().filter(|line| stays(line)) {
             let what = if line.is_folder {
                 "change-folder"
             } else {
@@ -165,7 +185,14 @@ impl Kept for App {
             };
             put(what, &line.path, "no");
         }
-        for line in self.programs.iter().filter(|line| !line.until_closed) {
+        let can_be_read =
+            |line: &&Program| checked_program(&line.program).as_ref() == Ok(&line.program);
+        for line in self
+            .programs
+            .iter()
+            .filter(can_be_read)
+            .filter(|line| !line.until_closed)
+        {
             if let Some(answer) = line.answer {
                 let what = match line.from {
                     From::App => "own-program",
@@ -221,18 +248,59 @@ impl Kept for App {
     }
 
     fn allows_more_than(&self, old: &App) -> bool {
+        let (new, old) = (self.lasting(), old.lasting());
+        if new.everything || old.everything {
+            return !old.everything;
+        }
         let rank = |app: &App, request: &_| match app.verdict(&Everywhere::default(), request) {
             Verdict::No | Verdict::EmptyFolder => 0,
             Verdict::Ask => 1,
             Verdict::Yes => 2,
         };
-        let mut samples = old.samples().chain(self.samples());
-        self.everything && !old.everything
-            || !old.everything && samples.any(|request| rank(self, &request) > rank(old, &request))
+        let (ours, theirs) = (new.kept(), old.kept());
+        let names: BTreeSet<&String> = ours.keys().chain(theirs.keys()).collect();
+        let news = |name: &&&String| ours.get(**name) != theirs.get(**name);
+        let news: Vec<&String> = names.iter().filter(news).copied().collect();
+        let mut samples = old.samples().chain(new.samples());
+        samples.any(|request| {
+            news.iter().any(|line| can_decide(line, &request))
+                && rank(&new, &request) > rank(&old, &request)
+        })
+    }
+}
+
+/// Whether a line with this name can make a difference for this request.
+fn can_decide(line: &str, request: &Request) -> bool {
+    let (_, thing) = parts(line);
+    match request {
+        _ if thing.is_empty() => true,
+        Request::File { path, .. } => path::covers(thing, path),
+        Request::Internet { name, ip, .. } | Request::Home { name, ip, .. } => {
+            let read = Pattern::read(thing);
+            read.is_ok_and(|read| read.fits(name.as_deref(), *ip).is_some())
+        }
+        Request::Program { program, .. } => program == thing,
+        _ => false,
     }
 }
 
 impl App {
+    /// Without what ends with the app or came from a dialog, which would hide that a lasting answer is another one.
+    fn lasting(&self) -> App {
+        let mut app = self.clone();
+        app.close();
+        for (path, answered) in std::mem::take(&mut app.from_dialogs) {
+            match answered {
+                Some(may) => {
+                    let of_dialog = app.files.iter_mut().filter(|line| line.path == path);
+                    of_dialog.for_each(|line| line.may = may);
+                }
+                None => app.files.retain(|line| line.path != path),
+            }
+        }
+        app
+    }
+
     fn drop_line(&mut self, name: &str) {
         let (what, thing) = parts(name);
         match what {

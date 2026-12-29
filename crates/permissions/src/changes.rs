@@ -256,7 +256,7 @@ fn all_yes(levels: &std::collections::BTreeMap<Kind, Level>) -> bool {
         .all(|kind| levels.get(kind) == Some(&Level::Yes))
 }
 
-fn checked_program(name: &str) -> Result<String, String> {
+pub(crate) fn checked_program(name: &str) -> Result<String, String> {
     let name = name.trim();
     let is_fine = !name.is_empty()
         && name.len() <= 255
