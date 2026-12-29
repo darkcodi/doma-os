@@ -32,6 +32,7 @@ doma-installer = { path = "crates/installer" }
 doma-platform = { path = "crates/platform" }
 doma-numbers = { path = "crates/numbers" }
 doma-picture-reader = { path = "services/picture-reader" }
+doma-permission-windows = { path = "crates/permission-windows" }
 doma-permissions = { path = "crates/permissions" }
 doma-room-files = { path = "crates/room-files" }
 doma-room-net = { path = "crates/room-net" }
