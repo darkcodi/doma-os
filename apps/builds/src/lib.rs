@@ -2,6 +2,7 @@
 //! a time. `outside` is the only part that talks to the computer. `view` and
 //! `settings` make windows, `report` and `table` interpret measured work.
 
+mod layout;
 mod outside;
 mod report;
 mod resources;
@@ -37,6 +38,10 @@ enum News {
     Action(Result<Done, String>),
     Expire(u64),
     Opened(Result<(), String>),
+    Layout(doma_profile::BuildMonitorSettings),
+    ProfileUnavailable(String),
+    SaveLayout,
+    LayoutSaved(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -56,6 +61,7 @@ struct Settings {
 }
 
 pub struct Monitor {
+    preferences: layout::Preferences,
     reader: Option<Reader>,
     set_settings: fn(&State, &Host) -> anyhow::Result<()>,
     ready: bool,
@@ -84,7 +90,9 @@ fn settings_requested(args: &[String]) -> bool {
 
 impl Monitor {
     pub fn new(start: Start, cx: &mut Cx<Message>) -> Self {
-        Self::with(start, cx, State::discover(), State::set_settings)
+        let mut app = Self::with(start, cx, State::discover(), State::set_settings);
+        app.follow_profile(cx);
+        app
     }
 
     /// Supply independent state and an isolated service manager in a harness.
@@ -103,6 +111,7 @@ impl Monitor {
             .filter(|v| v.is_finite() && *v >= sizes.history[1])
             .unwrap_or(sizes.history[0]);
         let mut app = Self {
+            preferences: layout::Preferences::default(),
             ready: false,
             main: !settings,
             settings,
@@ -462,7 +471,7 @@ impl Monitor {
 
     fn monitor_event(&mut self, event: Event, cx: &mut Cx<Message>) {
         match (event.id.as_str(), event.what) {
-            ("builds.exit", What::Activate) | ("", What::Close) => cx.quit(),
+            ("builds.exit", What::Activate) | ("", What::Close) => self.close_monitor(cx),
             ("builds.configure" | "builds.setup", What::Activate) => self.show_settings(cx),
             ("builds.refresh", What::Activate) => self.refresh(cx),
             ("builds.compare", What::Activate) => self.switch(Page::Compare, cx),
@@ -482,7 +491,10 @@ impl Monitor {
                     self.act(Action::Cancel(item.id.clone()), cx);
                 }
             }
-            ("builds.split", What::Change(Value::Number(size))) => self.split = size as f32,
+            ("builds.split", What::Change(Value::Number(size))) => {
+                self.split = size as f32;
+                self.layout_changed(cx);
+            }
             (LIST, What::Select(selection)) => {
                 if let Some(n) = selection.lead {
                     self.select(n, cx);
@@ -493,8 +505,17 @@ impl Monitor {
                 self.switch(Page::Output, cx);
             }
             (LIST, What::Columns(columns)) => {
-                self.columns = columns;
+                // Sorting returns the widths fitted to the current window.
+                // Keep the owner's chosen widths when only the order changes.
+                if self.columns.sort() != columns.sort() {
+                    let mut choices = columns.saved();
+                    choices["widths"] = self.columns.saved()["widths"].take();
+                    self.columns = view::columns().restored(&choices);
+                } else {
+                    self.columns = columns;
+                }
                 self.sort();
+                self.layout_changed(cx);
                 if let Some(n) = self
                     .records
                     .iter()
@@ -516,7 +537,10 @@ impl Monitor {
                 self.suites = on;
                 self.read_details(false, cx);
             }
-            ("builds.wrap", What::Change(Value::Bool(on))) => self.wrap = on,
+            ("builds.wrap", What::Change(Value::Bool(on))) => {
+                self.wrap = on;
+                self.layout_changed(cx);
+            }
             ("builds.other", What::Change(Value::Choice(at))) => {
                 self.previous = self.others().get(at).map(|r| r.id.clone());
                 self.read_details(false, cx);
@@ -615,6 +639,12 @@ impl App for Monitor {
 
     fn message(&mut self, msg: Message, cx: &mut Cx<Message>) {
         match msg.0 {
+            News::Layout(layout) => self.restore_layout(layout, cx),
+            News::ProfileUnavailable(message) => {
+                self.warning = Some(format!("Unable to follow the profile. {message}"));
+            }
+            News::SaveLayout => self.flush_layout(cx),
+            News::LayoutSaved(result) => self.layout_saved(result, cx),
             News::Changed => self.read(cx),
             News::Read(watch, update) => {
                 self.ready = true;
@@ -679,6 +709,9 @@ impl App for Monitor {
     }
 
     fn save(&self) -> serde_json::Value {
+        if self.uses_profile() {
+            return serde_json::Value::Null;
+        }
         serde_json::json!({"columns":self.columns.saved(),"split":self.split,"wrap":self.wrap})
     }
 }
