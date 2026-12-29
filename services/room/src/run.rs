@@ -85,7 +85,11 @@ impl Wanted {
                 }
                 Some("--file") => wanted.files.push(value()?.into()),
                 Some("--package") => wanted.package = Some(value()?.into()),
-                Some("--root") => wanted.root = Some(value()?.into()),
+                Some("--root") => {
+                    let root = PathBuf::from(value()?);
+                    // It usually is a link beside the downloads, which isn't in the room.
+                    wanted.root = Some(root.canonicalize().unwrap_or(root));
+                }
                 Some("--app-dir") => wanted.app_dir = Some(value()?.into()),
                 _ => bail!("{} isn't a part of this command.", word.display()),
             }
