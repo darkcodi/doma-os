@@ -4,6 +4,7 @@
 //! It talks to nobody but those apps and the compositor.
 
 pub mod app;
+pub mod door;
 mod events;
 pub mod link;
 mod loss;
