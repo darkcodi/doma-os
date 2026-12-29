@@ -155,7 +155,7 @@ fn a_listing_is_a_question_for_the_folder() {
     world("a_listing_is_a_question_for_the_folder", |w| {
         let documents = w.home.join("Documents");
         w.gate.allow("~/Documents/b.txt", May::Read);
-        assert_eq!(names(&documents), ["b.txt"]);
+        assert_eq!(listing_error(&documents), libc::EACCES);
         assert_eq!(w.gate.asked(), ["read ~/Documents/"]);
         w.gate.says(May::Read);
         assert_eq!(names(&documents), ["a.txt", "b.txt", "deep"]);
@@ -192,10 +192,13 @@ fn a_no_never_looks_like_an_empty_folder() {
         for name in ["", "deep", "empty"] {
             assert_eq!(listing_error(&documents.join(name)), libc::EACCES, "{name}");
         }
-        // Something in it is allowed, so there is something to show.
+        // Something in it is allowed. It opens by its name, and a folder lists as always. The one around it still doesn't, not even in
+        // part: what is missing there would be deleted in a copy.
         w.gate.allow("~/Documents/b.txt", May::Read);
         w.gate.allow("~/Documents/deep", May::Read);
-        assert_eq!(names(&documents), ["b.txt", "deep"]);
+        assert_eq!(listing_error(&documents), libc::EACCES);
+        assert_eq!(text(documents.join("b.txt")), "about b");
+        assert_eq!(text(documents.join("deep/er/c.txt")), "about c");
         assert_eq!(names(&documents.join("deep")), ["er"]);
         assert_eq!(names(&documents.join("deep/er")), ["c.txt"]);
 
