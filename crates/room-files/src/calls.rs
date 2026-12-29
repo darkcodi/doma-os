@@ -481,7 +481,7 @@ impl Files {
     ) -> Result<u64, Errno> {
         let stat = self.fs.stat(&place)?;
         if beside.is_some() {
-            self.fs.made(stat.id, beside);
+            self.fs.made(&place, stat.id, beside);
         }
         let name = place.name().to_owned();
         let shown = true;
@@ -571,7 +571,7 @@ impl Files {
         })?;
         let stat = disk::stat(&file, OsStr::new(""))?;
         if beside.is_some() {
-            self.fs.made(stat.id, beside);
+            self.fs.made(&place, stat.id, beside);
         }
         let id = (place.side == Side::Owner).then_some(stat.id);
         let shown = true;
@@ -599,9 +599,7 @@ impl Files {
         };
         rustix::fs::unlinkat(self.fs.around(&found.place)?, name, flags)?;
         self.fs.nodes.lock().unwrap().leave(folder, name);
-        if found.stat.nlink <= 1 {
-            self.fs.made(found.stat.id, None);
-        }
+        self.fs.made(&found.place, found.stat.id, None);
         Ok(())
     }
 
@@ -638,7 +636,7 @@ impl Files {
         let beside = match &target {
             Some(found) => {
                 self.fs.right(a, &found.place, &found.stat, true)?;
-                self.fs.has_made(a, &found.stat.id)
+                self.fs.has_made(a, &found.place, &found.stat.id)
             }
             None => {
                 let is_folder = source.stat.is_folder();
@@ -668,8 +666,13 @@ impl Files {
         nodes.rename((from, old), (to, new), exchange);
         drop(nodes);
         // It is as good as the file whose place it has taken. The right for that one counts from now on.
-        if place.side == Side::Owner && !source.stat.is_folder() {
-            self.fs.made(source.stat.id, beside);
+        if place.side == Side::Owner {
+            let before = self.fs.has_made(a, &source.place, &source.stat.id);
+            self.fs.made(&source.place, source.stat.id, None);
+            self.fs.made(&place, source.stat.id, beside);
+            if let Some(found) = target.filter(|_| exchange) {
+                self.fs.made(&source.place, found.stat.id, before);
+            }
         }
         Ok(())
     }
@@ -699,7 +702,7 @@ impl Files {
         let mut beside = None;
         if from.side == Side::Owner {
             self.fs.right(a, &from, &stat, true)?;
-            if self.fs.has_made(a, &stat.id).is_some() {
+            if self.fs.has_made(a, &from, &stat.id).is_some() {
                 beside = self.fs.right_to_make(a, &place, folder, false)?;
             } else if !self.one_right_for_both(&from, &place, a) {
                 return Err(Errno::PERM.into());
@@ -973,7 +976,7 @@ impl Files {
         }
         if mask.contains(Access::WRITE_OK)
             && self.fs.look(a, &place, stat.is_folder(), true) == Verdict::No
-            && self.fs.has_made(a, &stat.id).is_none()
+            && self.fs.has_made(a, &place, &stat.id).is_none()
         {
             return Err(Errno::ACCESS.into());
         }
