@@ -342,3 +342,13 @@ fn short_words_from_right_to_left_show_at_the_right() {
     }
     assert!(ink("abc").iter().all(|x| *x < 60));
 }
+
+#[test]
+fn word_left_at_a_change_of_direction() {
+    let (paper, mut app) = of("א a א a א a א a עולםa");
+    app.resize("main", 85.0, 200.0);
+    app.press("Ctrl+End");
+    // At this wrap the two affinities before the final 'a' lead back to each other.
+    app.press("Ctrl+Shift+Left");
+    assert_eq!(paper.selected_text(), "עולםa");
+}

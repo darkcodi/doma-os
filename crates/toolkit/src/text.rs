@@ -217,6 +217,53 @@ impl TextLayout {
         &self.0.layout
     }
 
+    /// Moves by one word in visual order, falling back to reading order if the cursor cycles.
+    /// Parley's visual word walk can revisit a cursor at a change of direction.
+    /// Check at doubling intervals so a cycle costs no extra storage, even on a long line.
+    pub fn visual_word(&self, start: parley::Cursor, rightward: bool) -> parley::Cursor {
+        let letters = self.parley();
+        let mut cursor = start;
+        let mut checkpoint = start;
+        for step in 1usize.. {
+            let next = if rightward {
+                cursor.next_visual(letters)
+            } else {
+                cursor.previous_visual(letters)
+            };
+            if next == cursor {
+                return cursor;
+            }
+            if next == checkpoint {
+                return if rightward {
+                    start.next_logical_word(letters)
+                } else {
+                    start.previous_logical_word(letters)
+                };
+            }
+            if step.is_power_of_two() {
+                checkpoint = next;
+            }
+            cursor = next;
+            let [Some(left), Some(right)] = cursor.visual_clusters(letters) else {
+                return cursor;
+            };
+            let boundary = match (rightward, left.is_rtl()) {
+                (true, true) => left.is_word_boundary() && !left.is_space_or_nbsp(),
+                (true, false) => right.is_word_boundary() && !left.is_space_or_nbsp(),
+                (false, true) => {
+                    left.is_word_boundary()
+                        && (left.is_space_or_nbsp()
+                            || (right.is_word_boundary() && !right.is_space_or_nbsp()))
+                }
+                (false, false) => right.is_word_boundary() && !right.is_space_or_nbsp(),
+            };
+            if boundary {
+                return cursor;
+            }
+        }
+        cursor
+    }
+
     /// Whether glyphs stand on whole pixels.
     pub(crate) fn snaps(&self) -> bool {
         self.0.snap
