@@ -1,6 +1,7 @@
 //! One worker owns the connections. The window sends at most one request at a time.
 //! While waiting for Gmail it keeps only the latest preview and the latest edit.
 
+use crate::app::pictures::{Frame, Images, Update};
 use doma_bus::{SessionProxy, handler};
 use doma_mail_core::{
     Cancel, Draft, Error, Google, Id, Inbox, Mail, Message, Recipients, Result, Sent,
@@ -49,7 +50,7 @@ pub enum Request {
     },
     Preview(Id),
     Attachment(Id, usize),
-    Render(Id, Arc<str>, u32),
+    Render(u64, Arc<str>, u32, Images),
     Change(Id, Action),
     Draft(Arc<Message>),
     Choose(Arc<Message>, bool),
@@ -98,13 +99,14 @@ pub enum News {
     Inbox(u64, Result<Inbox>),
     Preview(Id, Result<Letter>),
     Attachment(Id, Result<doma_mail_core::Attachment>),
-    Rendered(Id, Result<doma_toolkit::Picture>),
+    Rendered(u64, Result<Frame>),
     Change(Id, Action, Result<()>),
     Draft(Result<Editing>),
     Written(u64, Write, Result<Receipt>),
 }
 
 pub enum Msg {
+    Picture(Update),
     Done(News),
     Profile(doma_profile::MailSettings),
     ProfileUnavailable,
@@ -137,10 +139,15 @@ impl Outbox {
     pub fn post(&mut self, request: Request) -> bool {
         match &request {
             // An account change supersedes requests for the previous inbox.
-            Request::Inbox { cached: true, .. } => self
+            Request::Inbox { cached: true, .. } => self.pending.retain(|r| {
+                !matches!(
+                    r,
+                    Request::Preview(_) | Request::Inbox { .. } | Request::Render(..)
+                )
+            }),
+            Request::Preview(_) => self
                 .pending
-                .retain(|r| !matches!(r, Request::Preview(_) | Request::Inbox { .. })),
-            Request::Preview(_) => self.pending.retain(|r| !matches!(r, Request::Preview(_))),
+                .retain(|r| !matches!(r, Request::Preview(_) | Request::Render(..))),
             // Every write includes the full text. A newer edit subsumes both
             // the local write and any queued save after an earlier pause.
             Request::Write { .. } => self.pending.retain(|r| {
@@ -248,11 +255,15 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
             let result = mail.read(&id).map(Letter::new);
             News::Preview(id, result)
         }
-        Request::Render(id, html, width) => {
-            let picture =
-                crate::render::render_at(std::path::Path::new("/proc/self/exe"), &html, width)
-                    .map_err(|_| Error::Render);
-            News::Rendered(id, picture)
+        Request::Render(ticket, html, width, images) => {
+            let picture = crate::render::render_with_pictures(
+                std::path::Path::new("/proc/self/exe"),
+                &html,
+                width,
+                &images,
+            )
+            .map_err(|_| Error::Render);
+            News::Rendered(ticket, picture)
         }
         Request::Attachment(id, index) => {
             let result = mail.attachment(&id, index).and_then(|file| {

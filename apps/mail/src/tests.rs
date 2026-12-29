@@ -12,6 +12,7 @@ const FIRST: &str = "mail.letter.42.100";
 
 struct Desk {
     app: Harness<Window>,
+    downloads: mpsc::Receiver<crate::app::pictures::Download>,
     requests: mpsc::Receiver<Request>,
     tell: Sender<Msg>,
 }
@@ -73,14 +74,18 @@ fn example(id: &Id) -> Letter {
 impl Desk {
     fn start() -> Self {
         let (send, requests) = mpsc::channel();
+        let (pictures, downloads) = mpsc::channel();
         let cell = Rc::new(RefCell::new(None));
         let share = cell.clone();
         let app = Harness::new(APP, move |start, cx| {
             *share.borrow_mut() = Some(cx.sender());
-            Window::with(start, send.clone())
+            let mut window = Window::with(start, send.clone());
+            window.downloads = Some(pictures.clone());
+            window
         });
         let desk = Self {
             app,
+            downloads,
             requests,
             tell: cell.take().unwrap(),
         };
@@ -1055,7 +1060,7 @@ fn the_message_header_shows_who_received_it_and_only_open_requests_an_attachment
 }
 
 #[test]
-fn only_render_requests_a_picture_and_an_isolation_failure_keeps_the_text() {
+fn offline_formatting_starts_on_preview_and_falls_back_to_plain_text_if_isolation_fails() {
     let mut desk = Desk::open(&[HOME], false);
     let Request::Inbox { ticket, .. } = desk.next() else {
         panic!()
@@ -1070,33 +1075,34 @@ fn only_render_requests_a_picture_and_an_isolation_failure_keeps_the_text() {
     message.html = Some("<h1>News</h1>".into());
     desk.done(News::Preview(id.clone(), Ok(letter)));
     assert!(desk.app.has("mail.body"));
-    desk.picture("render");
-    desk.idle();
-    desk.app.click("mail.render");
-    let Request::Render(ref parent, html, width) = desk.next() else {
+    assert!(!desk.app.has("pictures.get"));
+    let Request::Render(ticket, html, width, images) = desk.next() else {
         panic!()
     };
-    assert_eq!(*parent, id);
+    assert!(images.is_empty());
     assert_eq!(html.as_ref(), "<h1>News</h1>");
     assert!(width > 200);
-    desk.done(News::Rendered(id.clone(), Err(Error::Render)));
+    desk.done(News::Rendered(ticket, Err(Error::Render)));
     assert!(desk.app.has("mail.warning"));
     assert!(desk.app.has("mail.body"));
-    desk.app.click("mail.render");
-    assert!(matches!(desk.next(), Request::Render(..)));
+    desk.app.click("mail.message");
+    desk.app.click("mail.once");
+    let Request::Render(ticket, ..) = desk.next() else {
+        panic!()
+    };
     let picture = doma_toolkit::Picture {
         width,
         height: 5000,
         pixels: vec![[255; 4]; width as usize * 5000].into(),
     };
-    desk.done(News::Rendered(id, Ok(picture)));
+    desk.done(News::Rendered(ticket, Ok((picture, Vec::new()))));
     assert!(desk.app.has("mail.pixels"));
     assert!(!desk.app.has("mail.render"));
     desk.app.scroll("mail.formatted", 500.0);
     desk.app.click("mail.message");
     assert_eq!(desk.app.node("mail.once").name, "Show plain text");
     desk.app.click("mail.once");
-    assert!(desk.app.has("mail.render"));
+    assert!(!desk.app.has("pictures.get"));
     assert!(desk.app.has("mail.body"));
     assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
     desk.idle();
@@ -1104,6 +1110,7 @@ fn only_render_requests_a_picture_and_an_isolation_failure_keeps_the_text() {
 
 fn profile_desk() -> (Desk, mpsc::Receiver<doma_profile::MailSettings>) {
     let (send, requests) = mpsc::channel();
+    let (pictures, downloads) = mpsc::channel();
     let (save, stored) = mpsc::channel();
     let cell = Rc::new(RefCell::new(None));
     let share = cell.clone();
@@ -1111,12 +1118,14 @@ fn profile_desk() -> (Desk, mpsc::Receiver<doma_profile::MailSettings>) {
     let app = Harness::with(APP, 1., old_session, vec![], move |start, cx| {
         *share.borrow_mut() = Some(cx.sender());
         let mut window = Window::start(start, send.clone());
+        window.downloads = Some(pictures.clone());
         let save = save.clone();
         window.prefs.save = Box::new(move |_, settings| save.send(settings).unwrap());
         window
     });
     let desk = Desk {
         app,
+        downloads,
         requests,
         tell: cell.take().unwrap(),
     };
@@ -1150,6 +1159,10 @@ impl Desk {
     }
 
     fn html(&mut self, account: &str) -> Id {
+        self.with_links(account, &[])
+    }
+
+    fn with_links(&mut self, account: &str, links: &[&str]) -> Id {
         let Request::Inbox {
             address, ticket, ..
         } = self.next()
@@ -1164,7 +1177,30 @@ impl Desk {
         let mut letter = example(&id);
         std::sync::Arc::make_mut(&mut letter.message).html = Some("<b>Hello</b>".into());
         self.done(News::Preview(id.clone(), Ok(letter)));
+        self.frame(links, 0);
         id
+    }
+
+    fn frame(&mut self, links: &[&str], loaded: usize) {
+        let Request::Render(ticket, _, width, images) = self.next() else {
+            panic!()
+        };
+        assert_eq!(images.len(), loaded);
+        self.done(News::Rendered(
+            ticket,
+            Ok((
+                test_picture(width),
+                links.iter().map(|s| s.to_string()).collect(),
+            )),
+        ));
+    }
+}
+
+fn test_picture(width: u32) -> doma_toolkit::Picture {
+    doma_toolkit::Picture {
+        width,
+        height: 30,
+        pixels: vec![[255; 4]; width as usize * 30].into(),
     }
 }
 
@@ -1189,11 +1225,10 @@ fn a_profile_restores_the_address_and_its_own_render_list_without_echoing_change
     assert!(!serde_json::to_string(&change).unwrap().contains("Saturday"));
     desk.notify(Msg::Profile(change));
     desk.notify(Msg::Stored(true));
-    let id = desk.html(HOME);
-    assert!(matches!(desk.next(), Request::Render(ref got, ..) if got == &id));
-    desk.done(News::Rendered(id, Err(Error::Render)));
-    assert!(desk.app.has("mail.body"));
-    assert!(desk.app.has("mail.warning"));
+    desk.with_links(HOME, &["https://pictures.example.org/photo"]);
+    assert!(desk.app.has("mail.pixels"));
+    assert!(desk.app.has("pictures.get"));
+    assert!(desk.downloads.try_recv().is_err());
     desk.idle();
     desk.profile(Default::default());
     assert!(desk.app.has("mail.sign-in"));
@@ -1317,81 +1352,6 @@ fn removing_an_account_removes_its_senders_and_signing_in_never_exports_a_passwo
 }
 
 #[test]
-fn choosing_a_sender_from_the_split_button_saves_only_that_account_and_the_ribbon_goes_away() {
-    let (mut desk, stored) = profile_desk();
-    let mut settings = choices();
-    settings.render.clear();
-    desk.profile(settings.clone());
-    let id = desk.html(WORK);
-    desk.idle();
-    desk.picture("render-ribbon");
-    let top = desk.app.node("mail.body").bounds.y - desk.app.node("mail.render").bounds.height;
-    desk.app.point_at("mail.render", 0.96, 0.5);
-    desk.app.press_button(doma_toolkit::MouseButton::Left);
-    desk.app.release_button(doma_toolkit::MouseButton::Left);
-    assert!(desk.app.has("mail.once"));
-    assert_eq!(
-        desk.app.node("mail.always").name,
-        "Always render from vera.morozova@example.org"
-    );
-    desk.idle();
-    desk.app.click("mail.always");
-    let saved = stored.try_recv().unwrap();
-    assert_eq!(saved.render.len(), 1);
-    assert_eq!(saved.render[WORK], ["vera.morozova@example.org"]);
-    let Request::Render(parent, _, width) = desk.next() else {
-        panic!()
-    };
-    assert_eq!(parent, id);
-    desk.notify(Msg::Stored(true));
-    desk.done(News::Rendered(
-        id,
-        Ok(doma_toolkit::Picture {
-            width,
-            height: 1,
-            pixels: vec![[255; 4]; width as usize].into(),
-        }),
-    ));
-    assert!(!desk.app.has("mail.render"));
-    let visible = desk.app.node("mail.formatted").bounds;
-    assert!(visible.y <= top, "before {top}, after {visible:?}");
-    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
-    desk.app.click("mail.message");
-    desk.app.click("mail.always");
-    assert!(stored.try_recv().unwrap().render.is_empty());
-    desk.notify(Msg::Stored(true));
-    assert!(desk.app.has("mail.render"));
-    assert!(desk.app.has("mail.body"));
-    desk.idle();
-}
-
-#[test]
-fn a_render_preference_can_be_revoked_while_the_helper_is_busy() {
-    let (mut desk, saved) = profile_desk();
-    let mut settings = choices();
-    settings.selected = Some(HOME.into());
-    desk.profile(settings.clone());
-    let id = desk.html(HOME);
-    let Request::Render(_, _, width) = desk.next() else {
-        panic!()
-    };
-    settings.render.clear();
-    desk.notify(Msg::Profile(settings));
-    desk.done(News::Rendered(
-        id,
-        Ok(doma_toolkit::Picture {
-            width,
-            height: 1,
-            pixels: vec![[255; 4]; width as usize].into(),
-        }),
-    ));
-    assert!(desk.app.has("mail.body"));
-    assert!(!desk.app.has("mail.pixels"));
-    assert!(saved.try_recv().is_err());
-    desk.idle();
-}
-
-#[test]
 fn a_late_account_notification_cannot_undo_a_newer_confirmed_choice() {
     let (mut desk, stored) = profile_desk();
     let mut settings = choices();
@@ -1415,4 +1375,145 @@ fn a_late_account_notification_cannot_undo_a_newer_confirmed_choice() {
     desk.notify(Msg::Stored(true));
     assert_eq!(desk.app.node("mail.account").value.as_deref(), Some(WORK));
     desk.idle();
+}
+
+const LINKS: [&str; 2] = [
+    "https://images.example.org/banner?private-id=secret",
+    "https://cdn.example.org/harbor.png",
+];
+
+impl Desk {
+    fn downloaded(&mut self, ticket: u64, image: Option<&str>, last: bool) {
+        self.notify(Msg::Picture(crate::app::pictures::Update {
+            ticket,
+            image: image.map(|url| (url.to_owned(), test_picture(12))),
+            last,
+        }));
+    }
+}
+
+#[test]
+fn only_confirmed_images_load_and_a_partial_retry_requests_only_the_missing_link() {
+    let (mut desk, saved) = profile_desk();
+    desk.profile(choices());
+    desk.with_links(
+        WORK,
+        &[
+            LINKS[0],
+            LINKS[1],
+            LINKS[0],
+            "file:///opt/read",
+            "https://127.0.0.1/a",
+        ],
+    );
+    assert!(desk.app.has("mail.pixels"));
+    assert!(!desk.app.has("mail.render"));
+    let before = desk.app.node("mail.formatted").bounds.y;
+    desk.picture("pictures-before");
+    desk.app.click("pictures.get");
+    assert_eq!(desk.app.parent_of("pictures").as_deref(), Some("main"));
+    assert_eq!(desk.app.node("pictures.host.0").name, "images.example.org");
+    assert_eq!(desk.app.node("pictures.host.1").name, "cdn.example.org");
+    assert!(!desk.app.has("pictures.host.2"));
+    assert_eq!(desk.app.node("pictures.only").checked, Some(true));
+    assert_eq!(desk.app.node("pictures.remember").checked, Some(false));
+    desk.picture("pictures-confirm");
+    desk.app.click("pictures.remember");
+    desk.app.click("pictures.cancel");
+    assert!(desk.downloads.try_recv().is_err());
+    assert!(saved.try_recv().is_err());
+    desk.app.click("pictures.get");
+    assert_eq!(desk.app.node("pictures.only").checked, Some(true));
+    desk.app.click("pictures.allow");
+    assert!(saved.try_recv().is_err());
+    let batch = desk.downloads.try_recv().unwrap();
+    assert_eq!(batch.urls, LINKS);
+    assert!(desk.app.has("pictures.percent"));
+    desk.downloaded(batch.ticket, Some(LINKS[0]), false);
+    desk.frame(&LINKS, 1);
+    assert_eq!(
+        desk.app.node("pictures.percent").value.as_deref(),
+        Some("50 %")
+    );
+    desk.downloaded(batch.ticket, None, true);
+    assert!(desk.app.has("pictures.retry"));
+    desk.app.click("pictures.retry");
+    let retry = desk.downloads.try_recv().unwrap();
+    assert_eq!(retry.urls, [LINKS[1]]);
+    desk.downloaded(retry.ticket, Some(LINKS[1]), true);
+    desk.frame(&LINKS, 2);
+    assert!(!desk.app.has("pictures.get"));
+    assert!(!desk.app.has("pictures.cancel"));
+    assert!(desk.app.node("mail.formatted").bounds.y < before);
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    desk.idle();
+}
+
+#[test]
+fn remembering_pictures_is_per_account_and_revoking_it_cancels_the_current_request() {
+    let (mut desk, saved) = profile_desk();
+    desk.profile(choices());
+    desk.with_links(WORK, &LINKS);
+    desk.app.click("pictures.get");
+    desk.app.click("pictures.remember");
+    desk.app.click("pictures.allow");
+    let changed = saved.try_recv().unwrap();
+    assert_eq!(changed.pictures.len(), 1);
+    assert_eq!(changed.pictures[WORK], ["vera.morozova@example.org"]);
+    assert!(
+        !serde_json::to_string(&changed)
+            .unwrap()
+            .contains("private-id")
+    );
+    desk.notify(Msg::Stored(true));
+    let batch = desk.downloads.try_recv().unwrap();
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.0");
+    assert!(batch.stop.cancelled());
+    desk.with_links(HOME, &LINKS);
+    assert!(desk.downloads.try_recv().is_err());
+    assert!(desk.app.has("pictures.get"));
+    desk.downloaded(batch.ticket, Some(LINKS[0]), true);
+    desk.idle();
+    saved.try_recv().unwrap();
+    desk.notify(Msg::Stored(true));
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.1");
+    desk.with_links(WORK, &LINKS);
+    saved.try_recv().unwrap();
+    desk.notify(Msg::Stored(true));
+    let auto = desk.downloads.try_recv().unwrap();
+    desk.app.click("mail.message");
+    assert_eq!(
+        desk.app.node("pictures.always").name,
+        "Always get pictures from vera.morozova@example.org"
+    );
+    desk.app.click("pictures.always");
+    assert!(saved.try_recv().unwrap().pictures.is_empty());
+    assert!(auto.stop.cancelled());
+    desk.downloaded(auto.ticket, Some(LINKS[0]), true);
+    assert!(desk.app.has("pictures.get"));
+    desk.idle();
+}
+
+#[test]
+fn cancelling_pictures_ignores_late_downloads_and_a_profile_change_dismisses_the_question() {
+    let (mut desk, saved) = profile_desk();
+    desk.profile(choices());
+    desk.with_links(WORK, &LINKS);
+    desk.app.resize("main", 532., 256.);
+    desk.app.click("pictures.get");
+    desk.app.click("pictures.allow");
+    let batch = desk.downloads.try_recv().unwrap();
+    desk.app.click("pictures.cancel");
+    assert!(batch.stop.cancelled());
+    assert!(desk.app.has("pictures.get"));
+    desk.downloaded(batch.ticket, Some(LINKS[0]), true);
+    desk.idle();
+    desk.app.click("pictures.get");
+    desk.notify(Msg::Profile(Default::default()));
+    assert!(!desk.app.has("pictures.allow"));
+    assert!(matches!(desk.next(), Request::Profile(accounts) if accounts.is_empty()));
+    assert!(desk.downloads.try_recv().is_err());
+    assert!(saved.try_recv().is_err());
 }
