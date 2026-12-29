@@ -15,6 +15,14 @@ fn main() -> std::process::ExitCode {
 /// Starts everything outside the window, beside the interface.
 fn begin(items: Vec<String>, cx: &mut Cx<Msg>) -> Orders {
     let (send, orders) = mpsc::unbounded_channel();
+    if let Ok(state) = doma_build_server::State::discover() {
+        cx.listen(move |sender| async move {
+            let tell = Arc::new(move |news| sender.send(Msg::News(news)));
+            if let Err(e) = engine::builds::follow(state, tell).await {
+                tracing::warn!("the build server tray icon is unavailable: {e}");
+            }
+        });
+    }
     cx.listen(move |sender| async move {
         let get = |name: &str| std::env::var(name).ok();
         let on_a_virtual_screen = get("DOMA_SCREEN").is_some_and(|name| !name.is_empty());

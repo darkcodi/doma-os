@@ -204,6 +204,7 @@ Drag a shortcut to move it. A line shows where it will go. Its right-click menu 
 | Sign | A click opens |
 | --- | --- |
 | A page with a pencil and a number | [Your changes](#your-changes). The number is how many aren't committed |
+| Steel hammer | Current and queued Rust builds, while **Build server** is on. **Open Build Monitor** leads to the [reports](#build-monitor) |
 | Network | A menu with the [networks](#networks), to change over to another one. For Wi-Fi it is a dot, and the better the signal, the more waves are above it: none to three. All of it is grey while Wi-Fi is off, and only the waves while it connects. A red cross says that there is no connection, and a red mark that the connection doesn't lead to the internet |
 | Bluetooth | A menu with the devices, to change over to another one |
 | Nine beads in three rows, four dark and five pale | [Tailscale](#tailscale), while it is on: whether this computer is connected, the devices that are online, and the exit node. A green arrow on it says that everything goes to the internet through another device, and a red mark that something is wrong |
@@ -837,6 +838,10 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
 
 ### Build Monitor
+
+Click the steel hammer in the tray to see what is running and what is waiting. Each job shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
+
+![The build server list with two jobs running and one queued](images/builds/tray.png)
 
 Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of 300 jobs by default. Drag the divider to see more runs or more of the report.
 
