@@ -167,6 +167,12 @@ pub struct App {
     pub at_home: Vec<Address>,
     pub files: Vec<FileRule>,
     pub programs: Vec<Program>,
+    /// Answers for a whole kind that end with the app. They go before `levels`, which the windows show.
+    pub for_now: BTreeMap<Kind, Level>,
+    /// What the app may read, and the owner has said no to changing it. Nobody is asked about that again.
+    pub only_read: Vec<FileRule>,
+    /// What the owner has said no to, by what it is a part of: a folder, a site, a program. A second no there counts for all of it.
+    pub noes: BTreeMap<String, String>,
     /// When it was opened last. Seconds since 1970.
     pub last_opened: Option<i64>,
 }
@@ -176,7 +182,8 @@ impl App {
         if self.everything {
             return Level::Yes;
         }
-        self.levels.get(&kind).copied().unwrap_or(kind.at_first())
+        let known = self.for_now.get(&kind).or(self.levels.get(&kind));
+        known.copied().unwrap_or(kind.at_first())
     }
 
     pub fn own_programs(&self) -> Level {
