@@ -65,6 +65,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
+**Flathub.** Where many makers publish their apps for Linux. Software [finds those](APP_ISOLATION.md#from-flathub) that nixpkgs doesn't have. The program that gets them is `flatpak`.
+
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
@@ -134,6 +136,9 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Tray.** The right end of the taskbar, with small signs and the time.
 
 **Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
+
+**Usual Linux.** The libraries that [apps from files](APP_ISOLATION.md#from-a-file) expect around them, as Ubuntu or Fedora have them.
+
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 

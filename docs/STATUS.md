@@ -43,11 +43,15 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | The clipboard only after a paste or a yes, and an X server for each app | The tests of the compositor |
 | The microphone is silent until there is a yes | The tests of `services/room`, with a real PipeWire |
 | Firefox 162, VSCodium 1.143 and GIMP 3.2 open in rooms and work | By hand |
+| Clocks from Flathub, from the search in Software to **Remove** | By hand. The tests of the profile service have a stand-in for `flatpak` |
+| LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
 **Nobody has tried:**
 
 - a day of work with it: how many questions come, and whether they are the right ones
 - a game, and an app with many plugins
+- a real `.rpm`, and a profile with an app from Flathub on a second computer
+- sound, pasting and dragging with real apps in rooms
 - a real camera, a real microphone, a video call, and a drive that is unplugged while an app has it open
 - a printer or a television at home
 - any of it on the ThinkPad
@@ -165,6 +169,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1 (`vm-real-update`).
 - **[The speed of an app right after a start](#apps-without-a-build),** and the rest of the tests for the app layer.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
+- **A newer key of Flathub.** The one in Doma ends on 14 June 2027. A Doma from before then can't get anything from Flathub afterwards, so a release has to bring the next one in time.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
 - **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
 - **Page Setup, and Doma's print window for Firefox** and other third-party apps. They have their own.

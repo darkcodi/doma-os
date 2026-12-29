@@ -131,7 +131,7 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 - **Everything behind it goes dark,** on every display, and nothing but the question gets keys and clicks. It stands in the middle of the display that you are using. No app can darken the desktop or cover the question, so you know that it is Doma who asks.
 - **It looks like a window of the app that asks,** with its icon and its name in the title. The bold sentence says what the app wants. The address, the path or the command stands below that, word for word. A very long one scrolls.
-- **The buttons are grey for 0.7 seconds,** and for longer while you type. So a key or a click that was meant for something else is no answer.
+- **The buttons are grey for 0.7 seconds,** and for longer while you type or click. So a key or a click that was meant for something else is no answer.
 - **`Return` takes the smallest yes,** such as **Only this file**. For a link it takes **Don't open**. `Esc` and the × close the window, and the app gets a no for this one time.
 
 ([Proposed](DECISIONS.md#app-isolation), but for the three questions that the owner chose)
@@ -321,6 +321,8 @@ A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
 
 A double-click on an archive does the same as **Extract here**, unless an app is there that opens archives. The first time, Explorer asks. An archive is never shown as if it were a folder.
+
+**A downloaded app,** an AppImage, a `.deb` or a `.rpm`, opens with a double-click. Doma asks first whether it should run [in a VM](APP_ISOLATION.md#open-in-vm). A balloon says how far it is until its window comes.
 
 Archives can come from anybody. So nothing is written outside of the new folder and nothing is replaced. What would lead outside, devices and names that no file can have are left out, and a message names them. An archive that would fill the disk ends before that. [Security](SECURITY.md#archives) says more.
 
@@ -591,6 +593,8 @@ Software offers everything in nixpkgs. It opens with a list of apps in the order
 **Remove** works the same way in reverse, after a question, and also ends a download that isn't over yet.
 
 **A few apps need a part of the system,** such as Steam ([why](ARCHITECTURE.md#apps-that-need-a-part-of-the-system)). Software says so before the click: *It becomes a part of the system. That takes some minutes, and you activate it at the end.* Such an app waits in **Your changes** until you do.
+
+**Apps from Flathub** come after those of nixpkgs, with *Flathub* beside the name. There are only those that nixpkgs doesn't have. While the list is fetched for the first search, the line above says *Reading the list of Flathub*. **Installed** also has the apps that you opened [from a file](APP_ISOLATION.md#from-a-file), with *A file* beside them.
 
 **If an app can't be had,** Software and **Your changes** say why, such as *The download broke off. Nothing has changed, and what has arrived is kept.* All other apps come and stay as if nothing had happened.
 
@@ -1088,6 +1092,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Move a display | The new layout, with a countdown | The previous layout returns |
 | Install an app | That it needs a build, for [the few that do](#software) | Nothing is installed |
 | Open an app for the first time | [What it may do](APP_ISOLATION.md#the-first-start-of-an-app), filled in with careful answers | Nothing of it runs |
+| Open a downloaded app | Whether it should run [in a VM](APP_ISOLATION.md#open-in-vm) | Nothing runs |
 | Give an app a file of yours | [Which app, and which file](#a-question-about-an-app) | After 5 minutes, the app gets a no for this one time |
 | Remove an app | Which shortcuts go with it, and that your files stay | It stays |
 | Activate a new version of the system | What will change, and whether it needs a restart | It waits in Your changes |
@@ -1145,6 +1150,10 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *The next time it opens, Doma asks what it may do.* *Steam may do everything, as if it weren't isolated.* | The tab **General** |
 | *Krita has to start again before all of this counts. What you haven't saved in there is lost if you restart Krita now.* **Restart now**, **Later** | After a change that a running app doesn't feel yet |
 | *Krita couldn't read Documents.* *You said no on Monday. Click here to change that.* | The balloon about an old no |
+| *Firefox (downloaded)*, *Firefox (from Flathub)* | The name of a stranger in each question |
+| *Flathub*, *A file*. *Asking Flathub for Clocks*, *Getting the program for apps from Flathub. This happens only once* | Software |
+| *Getting what downloaded apps need. This happens only once* | The balloon after a double-click on a downloaded app |
+| *Your files stay. Its settings go with it, and so does Doma's copy of free.AppImage.* | **Remove**, for an app from a file |
 
 ## A name for every control
 

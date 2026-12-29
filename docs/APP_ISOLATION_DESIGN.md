@@ -39,7 +39,7 @@ flowchart LR
 4. **With *everything*, `doma-room` becomes the app,** and it is as if there had never been a room. Otherwise it makes the room and stays until the last program in there has ended.
 5. **A second start of the same app** goes into the room that is there.
 
-If the permission service can't be reached, the app doesn't start. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
+If the permission service can't be reached, or if the build has no `doma-room`, the app doesn't start. It never runs free because something is missing. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
 
 IDs say where an app is from, so that a download can't take over the answers of another app: `firefox` for nixpkgs, which is the name of the desktop file, `flathub.<id>`, and `download.<name>.<12 digits of its SHA-256>`.
 
@@ -80,28 +80,39 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 ## Other programs
 
 - **What came with the app** is held by a seccomp filter for `execve` (`services/room/src/programs/`). The list in the properties comes from there. **That is for the owner to see, and no wall:** another thread can change the path after Doma has read it. The wall is the room, in which every program can do only what the app can. What has a no isn't in the room from the next start on.
-- **Programs from outside** aren't in the room. In its `PATH`, a link to `doma-outside` has the name of each. After a yes, the program and what it needs are mounted into the running room, and `doma-outside` becomes it. So pipes, signals and the exit status are as usual. `sudo` and the like have no link.
+- **Programs from outside** aren't in the room. In its `PATH`, a link to `doma-outside` has the name of each. After a yes, the program and what it needs are mounted into the running room, and `doma-outside` becomes it. So pipes, signals and the exit status are as usual. What can't work in a room has no link, such as `sudo`, `systemctl`, `nix` and `flatpak` (`outside/folder.rs`). Many apps look whether one of these is there, and take another way if it isn't.
 - **Links and files for other apps** (`outside/links.rs`) go through `xdg-open`, `gio` and `gtk-launch`, which are Doma's in there. A yes counts for a pair of apps. If the other app is a terminal, or the file could start something, it counts only for this link or file. The session manager then opens the other app outside, in a room of its own if it has one.
 - **The portal offers no `OpenURI`,** and nobody should add `AppChooser` to Doma's backend: xdg-desktop-portal would then open links in the browser without a question.
 
 ## Screen, clipboard, sound and X11
 
 - **Windows** come through a `doma-app-proxy` for each room, which also survives a [new desktop](ARCHITECTURE.md#replacing-the-desktop-in-place). It connects with `wp_security_context_v1`, so the compositor knows which app it is and offers it only the protocols on a list.
-- **The clipboard** is held back by the compositor (`compositor/src/protocols/paste.rs`). An app gets it right after a key for pasting. If somebody has just clicked in the app, as in a menu with **Paste**, it is a question. In every other case the app gets nothing.
+- **The clipboard** is held back by the compositor (`compositor/src/protocols/paste.rs`). An app gets it right after a key for pasting. If somebody has just clicked in the app, as in a menu with **Paste**, it is a question. In every other case the app gets nothing. What is dragged over a window can be looked at after half a second.
+- **A new window of a room doesn't take the keyboard** from somebody who is typing in another app. Otherwise it would get the rest of a password.
+- **The file dialog** gives the app what the owner picks, to read and to change, and that answer stays. For an app in a room it takes no answer for a moment, and it can't lead to a name with a dot in front.
 - **The screen** goes through the portal's window for sharing, with a box that allows it for good. If the right goes, a recording ends.
 - **Sound** has a `pipewire-pulse` for each room. PipeWire shows such a client nothing until `doma-room` says what (`sound/guard.rs`): the loudspeakers and what is its own. Without a yes, the microphone hears silence. With **Ask**, the first recording is the question, and the app needn't start again.
-- **The camera** goes through the portal and PipeWire, and a running app loses it at once.
+- **The camera** goes through the portal and PipeWire, and a running app loses it at once. xdg-desktop-portal knows an app by its desktop file, and without one the portal refuses the camera.
 - **X11 apps** get a server of their own, `xwayland-satellite`, in a sandbox. It starts with the first connection.
 
 ## The answers and the questions
 
 **The answers are in `~/.local/state/doma/permissions/`,** one JSON file for each app and `.everywhere.json` for what counts for all. They aren't in the profile, so they aren't in the repository, and History leaves them alone. Older and newer versions of Doma read the same files: only add fields, with a default.
 
-- **Only Doma's own windows may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
+- **Only Control Panel and Explorer may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
 - **Exactness decides:** the longest path, and the address that names it most exactly. Of two equal ones, the no.
 - **The service runs only while an isolated app does,** and ends 10 seconds after the last one. If it crashes, the next one goes on with the apps that run.
 - **Apps from before** (`before.rs`): Nix keeps the systems of a computer. If one of them has Doma without this service, the computer was used before. Every app that is installed then gets *everything*, once, and `.begun.json` says that it has happened. The session manager calls the service at the first sign-in for that.
+- **One question counts only for what it shows.** Two links, or two commands of one program, are two questions. How often an app may ask is in `patience.rs`, which the portal goes by, too.
 - **The question is a layer of the desktop** called `ask`, which no app can make. The compositor draws it above everything, gives it all keys and clicks, and [darkens the rest](DESIGN.md#a-question-about-an-app).
+
+## Flathub and downloaded files
+
+Both get [a room](#the-room) whatever they are allowed, because their programs expect a system that NixOS isn't. [Architecture](ARCHITECTURE.md#apps-from-flathub-and-from-files) says how they get onto the disk.
+
+- **Flathub:** `flatpak run` starts the app inside of the room, with everything open that Flatpak could deny (`services/profile-service/src/flathub.rs`). So two sandboxes lie inside each other, and only ours decides.
+- **A file:** `crates/downloads` reads it in a process of its own, runs nothing of it and writes an entry for the Start menu. `doma-room` puts `nix/rooms/fhs.nix` around the app, a tree with `/usr` and `/lib64`, and the app's own files over that. An AppImage isn't mounted but unpacked.
+- **The entry decides nothing.** Its words come from a stranger, so they are cut and cleaned (`entry.rs`). Only entries in Doma's own two folders can have an ID that begins with `flathub.` or `download.`.
 
 ## The VM
 
@@ -134,7 +145,9 @@ A game wasn't tried, although the plan had one.
 - **A question for an app that opens `/dev/video0` itself.** It needs **Camera** on **Yes** from the start.
 - **Notices about changes** (inotify) that other programs make in the owner's folders.
 - **A sign in the tray** while an app uses the camera or the microphone.
-- **Clearing up:** the home folder of an app stays when the app is removed, and so do its answers. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
+- **What Flathub says about an app** isn't used for the window of its first start.
+- **Newer versions of downloaded files.** Another file is another app, because its ID has the hash of the file.
+- **Clearing up:** the home folder of an app stays when the app is removed, but for one that came as a file. The answers stay in both cases. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
 - **The tab History** in the properties. It belongs to [a later plan](FILE_HISTORY.md).
 
 ## If you change something
