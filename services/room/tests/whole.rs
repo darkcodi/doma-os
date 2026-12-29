@@ -45,7 +45,8 @@ async fn a_room_asks_for_programs_and_brings_them() {
     computer.said.lock().unwrap().answer = Some(Verdict::Yes);
     // The app is a shell, so it brings only itself. The rest comes from outside.
     let script = "echo path=$PATH; echo jq=$(echo '[1,2]' | jq -c 'map(.+1)'); echo again=$(jq -n 3); \
-        sudo -n true; echo sudo=$?; echo tmp=$(cd /tmp; echo 7 > x; jq . x); /run/doma-room/programs/doma-room inside; echo starter=$?";
+        sudo -n true; echo sudo=$?; echo tmp=$(cd /tmp; echo 7 > x; jq . x); /run/doma-room/programs/doma-room inside; echo starter=$?; \
+        if command -v systemd-run; then systemd-run true; else echo other=way; fi";
     let room = computer.run("film", &[], &program("bash"), &["-c", script]);
     let (said, code) = room.end().await;
     let expected = [
@@ -54,6 +55,7 @@ async fn a_room_asks_for_programs_and_brings_them() {
         ("sudo", "127"),
         ("tmp", "7"),
         ("starter", "126"),
+        ("other", "way"),
     ];
     for (name, value) in expected {
         assert_eq!(said[name], value, "{name}: {said:?}");
