@@ -33,6 +33,8 @@ pub struct Wish {
     pub env: BTreeMap<String, String>,
     /// With one, the machine has the internet.
     pub cable: Option<Cable>,
+    /// Nobody shows its windows. For tests.
+    pub no_desktop: bool,
     /// Prints what the app says.
     pub loud: bool,
     /// Prints what the kernel says, too.
@@ -76,7 +78,11 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     let guest = guest()?;
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()));
     let folder = Own::new_in(&runtime.join("doma/vm"))?;
-    let door = Door::open(&folder.path().join("wayland"), &format!("vm.{}", wish.name))?;
+    let door = folder.path().join("wayland");
+    let door = match wish.no_desktop {
+        true => Door::closed(&door)?,
+        false => Door::open(&door, &format!("vm.{}", wish.name))?,
+    };
     let parcel = folder.path().join("parcel");
     fs::write(&parcel, pack(&guest, &wish, memory)?)?;
 

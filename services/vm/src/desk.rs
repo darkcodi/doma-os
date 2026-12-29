@@ -23,7 +23,7 @@ const ENGINE: &str = "os.doma.Room";
 #[derive(Debug)]
 pub struct Door {
     pub socket: PathBuf,
-    _open: OwnedFd,
+    _open: Option<OwnedFd>,
 }
 
 impl Door {
@@ -44,7 +44,13 @@ impl Door {
         context.commit();
         context.destroy();
         queue.roundtrip(&mut Nobody).map_err(io::Error::other)?;
-        Ok(Door { socket: socket.to_owned(), _open: ours.into() })
+        Ok(Door { socket: socket.to_owned(), _open: Some(ours.into()) })
+    }
+
+    /// One that leads nowhere, for a machine whose windows nobody wants to see.
+    pub fn closed(socket: &Path) -> io::Result<Door> {
+        UnixListener::bind(socket)?;
+        Ok(Door { socket: socket.to_owned(), _open: None })
     }
 }
 

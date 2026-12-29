@@ -106,7 +106,7 @@ impl Machine<'_> {
         all.add(["--mem", &format!("size={}", self.memory)]);
         all.add(["--serial", "type=stdout,hardware=virtio-console,num=1"]);
         // Nothing changes while the machine runs, so it may remember everything it has read.
-        let shared = format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false");
+        let shared = format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false:dax=true");
         all.add(["--shared-dir", &shared]);
         all.add(["--gpu", "backend=2d,context-types=cross-domain"]);
         all.add(["--wayland-sock", DOOR]);
