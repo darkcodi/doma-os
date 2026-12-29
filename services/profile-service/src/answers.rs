@@ -12,7 +12,7 @@ use doma_history::{ANSWERS, ANSWERS_KEY, Answers, LARGEST_ANSWERS};
 use doma_permissions::files::{
     ALL_APPS, ARRIVING, Arrival, Arriving, EVERYWHERE, Here, IN_PROFILE, read,
 };
-use doma_permissions::{App, Everywhere, Kept, Lines};
+use doma_permissions::{App, Kept, Lines};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write};
@@ -162,10 +162,8 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
         return Ok(false);
     };
     let folder = service.places.state.join("permissions");
-    // Once, or an answer in between would look like one that has to go.
-    let now = Here::without_arriving(&folder).map_err(Failure::io(&folder))?;
-    let mut here = now.clone();
-    here.arrive(&folder);
+    // Both at once, or an answer in between would look like one that has to go.
+    let (now, here) = Here::read_both(&folder).map_err(Failure::io(&folder))?;
     let old_text = text(&path)?.filter(|text| by_doma || !text.trim().is_empty());
     let is_missing = old_text.is_none();
     let now_text = old_text.unwrap_or_default();
@@ -176,6 +174,8 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
     let known = folder.join(IN_PROFILE);
     let before: Option<BTreeMap<String, Lines>> = read(&known);
     let never = before.is_none() && !known.exists();
+    // Not one that has only been updated: there, nobody has seen what the profile says about other apps.
+    let is_new_here = never && here.apps.is_empty() && here.everywhere.is_none();
     let none = Lines::new();
 
     let ids = here.apps.keys().chain(profile.apps.keys());
@@ -186,7 +186,7 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
     let mut arriving = Arriving::default();
     for id in ids {
         let is_unsure = profile.is_unsure(id);
-        let sides = |is_new_here: bool, is_gone: bool| {
+        let sides = |is_gone: bool| {
             let before = before.as_ref().filter(|_| !is_unsure);
             let before = before.map(|all| all.get(id).unwrap_or(&none));
             let profile = profile.apps.get(id).unwrap_or(&none);
@@ -205,13 +205,12 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
                 continue;
             }
             let coming = here.everywhere.clone().unwrap_or_default();
-            let is_new = never && coming == Everywhere::default();
             let mut all = coming.clone();
-            if is_new && is_unsure && !now_text.is_empty() {
+            if is_new_here && is_unsure && !now_text.is_empty() {
                 // It may have said so, and turning them on again is a click.
                 (all.camera_off, all.microphone_off) = (true, true);
             }
-            let then = sides(is_new, here.everywhere.is_none()).decide(&all);
+            let then = sides(here.everywhere.is_none()).decide(&all);
             let now = now.everywhere.clone().unwrap_or_default();
             (now.kept(), coming.kept(), then)
         } else {
@@ -222,11 +221,10 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
                 }
                 app => app.cloned().flatten().unwrap_or_else(|| App::new(id)),
             };
-            let is_new = never && !app.decided && app.kept().is_empty();
             let now = now.apps.get(id).cloned().flatten();
             let now = now.map(|app| app.kept()).unwrap_or_default();
             let is_gone = !here.apps.contains_key(id);
-            (now, app.kept(), sides(is_new, is_gone).decide(&app))
+            (now, app.kept(), sides(is_gone).decide(&app))
         };
         if let Some(arrival) = arrival(&now, &coming, &then) {
             arriving.0.insert(id.into(), arrival);
@@ -320,7 +318,7 @@ mod tests {
     use crate::places::Places;
     use crate::{changes, own};
     use doma_bus::types::JobState;
-    use doma_permissions::files::{BEGUN, file_name};
+    use doma_permissions::files::{BEGUN, TAKING, file_name};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -756,6 +754,32 @@ mod tests {
             }
             is_over.store(true, std::sync::atomic::Ordering::Relaxed);
         });
+    }
+
+    #[test]
+    fn what_the_permission_service_takes_right_now_is_no_answer() {
+        let studio = Studio::new();
+        studio.answers("blender", NO);
+        studio.settle().unwrap();
+        let more = studio.profile().replace("\"no\"", "\"read\"");
+        std::fs::write(studio.file(), &more).unwrap();
+        studio.settle().unwrap();
+        std::fs::rename(studio.state(ARRIVING), studio.state(TAKING)).unwrap();
+        assert!(!studio.settle().unwrap(), "the profile isn't changed back");
+        assert_eq!(studio.profile(), more);
+        assert!(!studio.state(ARRIVING).exists());
+    }
+
+    #[test]
+    fn after_an_update_nobody_has_agreed_to_what_was_there_already() {
+        let studio = Studio::new();
+        studio.answers("blender", NO);
+        let theirs = "app.blender.folder.\"~/Secret\" = \"read\"\napp.evil.everything = \"yes\"\napp.gimp.camera = \"no\"\n";
+        std::fs::write(studio.file(), theirs).unwrap();
+        studio.settle().unwrap();
+        assert_eq!(studio.counts("blender"), lines(NO));
+        assert!(studio.counts("evil").is_empty() && !studio.profile().contains("evil"));
+        assert_eq!(studio.counts("gimp")["camera"], "no");
     }
 
     #[test]

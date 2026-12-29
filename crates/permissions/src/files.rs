@@ -70,13 +70,26 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
 impl Here {
     /// Reads the answers of this computer, with those that are arriving.
     pub fn read(folder: &Path) -> io::Result<Here> {
-        let mut here = Here::without_arriving(folder)?;
-        here.arrive(folder);
-        Ok(here)
+        Ok(Here::read_both(folder)?.1)
     }
 
-    /// Reads the files of the apps, with what the permission service has begun to take.
-    pub fn without_arriving(folder: &Path) -> io::Result<Here> {
+    /// The answers here without and with those that are arriving. What the permission service takes right now is in both.
+    pub fn read_both(folder: &Path) -> io::Result<(Here, Here)> {
+        let on_the_way = || [TAKING, ARRIVING].map(|name| std::fs::read(folder.join(name)).ok());
+        loop {
+            let known = on_the_way();
+            let mut now = Here::files(folder)?;
+            now.take(folder, TAKING);
+            let mut then = now.clone();
+            then.take(folder, ARRIVING);
+            // Else it has taken something meanwhile, and that could be missing in here.
+            if on_the_way() == known {
+                return Ok((now, then));
+            }
+        }
+    }
+
+    fn files(folder: &Path) -> io::Result<Here> {
         #[derive(Default, Deserialize)]
         #[serde(rename_all = "kebab-case", default)]
         struct Begun {
@@ -99,28 +112,22 @@ impl Here {
                 here.apps.insert(id, app);
             }
         }
-        here.take(folder, TAKING, false);
         Ok(here)
     }
 
-    /// Adds what is arriving.
-    pub fn arrive(&mut self, folder: &Path) {
-        self.take(folder, ARRIVING, true);
-    }
-
-    fn take(&mut self, folder: &Path, name: &str, agreed: bool) {
+    fn take(&mut self, folder: &Path, name: &str) {
         let arriving: Arriving = read(&folder.join(name)).unwrap_or_default();
         for (id, Arrival { was, then }) in arriving.0 {
             if id == ALL_APPS {
                 // One that can't be read allows nothing.
                 if self.everywhere.is_some() || !folder.join(EVERYWHERE).exists() {
                     let all = self.everywhere.take().unwrap_or_default();
-                    self.everywhere = Some(all.take(&was, &then, agreed));
+                    self.everywhere = Some(all.take(&was, &then, true));
                 }
             } else if is_app(&id) {
                 let app = self.apps.entry(id.clone());
                 let app = app.or_insert_with(|| Some(App::new(&id)));
-                *app = app.as_ref().map(|app| app.take(&was, &then, agreed));
+                *app = app.as_ref().map(|app| app.take(&was, &then, true));
             }
         }
     }
