@@ -167,6 +167,8 @@ if command -v bwrap >/dev/null && bwrap --unshare-all --ro-bind / / --proc /proc
     [ ! -d "$apps" ] || sandbox+=(--tmpfs "$apps")
   done
   sandbox+=(--ro-bind "$repository" "$repository" --ro-bind "$stage" "$stage" --bind "$folder" "$folder")
+  # An app in a room has a network and a home folder of its own, which take these.
+  sandbox+=(--dev-bind-try /dev/net/tun /dev/net/tun --dev-bind-try /dev/fuse /dev/fuse)
   [ -z "$network" ] || sandbox+=(--share-net)
   sandbox+=(--chdir "$folder/home")
 else

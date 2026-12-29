@@ -156,9 +156,8 @@ pub fn everything(outside: &Outside) -> Vec<OsString> {
     ]);
     all.folder("--proc", "/proc");
     all.add([&"--dev-bind", &"/dev", &"/dev"]);
-    all.add([&"--tmpfs", &INSIDE]);
     for path in [
-        "/nix", "/sys", "/etc", "/run", "/tmp", "/var", "/home", "/mnt", "/media", "/srv",
+        "/nix", "/sys", "/etc", "/tmp", "/var", "/home", "/mnt", "/media", "/srv",
     ] {
         let how = if matches!(path, "/nix" | "/sys" | "/etc") {
             "--ro-bind-try"
@@ -166,6 +165,13 @@ pub fn everything(outside: &Outside) -> Vec<OsString> {
             "--bind-try"
         };
         all.try_same(how, path);
+    }
+    // One by one, because `/run` itself belongs to root, and Doma adds a folder of its own.
+    for entry in fs::read_dir("/run").into_iter().flatten().flatten() {
+        match fs::read_link(entry.path()) {
+            Ok(to) => all.link(to, entry.path()),
+            Err(_) => all.try_same("--bind-try", entry.path()),
+        }
     }
     if !room.home.starts_with("/home") {
         all.write(&room.home, &room.home);

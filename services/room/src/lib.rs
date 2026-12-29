@@ -33,6 +33,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio::sync::watch;
 
 /// Where Doma's own things are in a room. Nothing of an app is ever there.
 pub const INSIDE: &str = "/run/doma-room";
@@ -50,6 +51,8 @@ pub struct Room {
     pub answers: App,
     pub everywhere: Everywhere,
     pub gate: Arc<dyn Gate>,
+    /// The answers as they are now, and each time that they change. Looking here notes no use of a right.
+    pub now: watch::Receiver<(App, Everywhere)>,
     /// The owner's session bus. Nothing of it gets into the room but what [`bus`] lets through.
     pub bus: zbus::Connection,
     pub uid: u32,

@@ -319,6 +319,7 @@ async fn first(
         answers: started.app,
         everywhere: started.everywhere,
         gate: Arc::new(Held(gate.clone())),
+        now: gate.answers(),
         bus,
         uid: owner.person.uid,
         home: home.clone(),
@@ -568,7 +569,7 @@ impl Opening {
             .context("The kernel takes too long to make its room.")??;
         tracing::info!("the room of {} is open", room.app);
 
-        let mut changes = gate.changes();
+        let mut changes = gate.answers();
         let mut terminate = signal(SignalKind::terminate())?;
         let mut interrupt = signal(SignalKind::interrupt())?;
         let code = loop {
@@ -581,7 +582,7 @@ impl Opening {
                         net.check_again();
                     }
                     if let Some(served) = &served {
-                        served.everywhere(gate.everywhere());
+                        served.everywhere(changes.borrow_and_update().1.clone());
                     }
                 }
                 _ = child.wait() => break watch.code(),

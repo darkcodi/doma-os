@@ -555,6 +555,9 @@ async fn session(
     if let Some(bus) = &bus {
         tokio::spawn(speak(bus.clone(), words));
         tokio::spawn(watch_profile(bus.clone(), news.clone()));
+        if real && !state.join("permissions/.begun.json").exists() {
+            tokio::spawn(begin_with_permissions(bus.clone()));
+        }
         tokio::spawn(remember_touchpad(bus.clone(), touchpad_now));
     }
 
@@ -907,6 +910,16 @@ async fn speak(bus: Connection, mut words: mpsc::UnboundedReceiver<Say>) {
         if let Err(e) = said {
             tracing::debug!("nobody heard about a change: {e}");
         }
+    }
+}
+
+/// At its first start, the permission service notes which apps are there already. Those stay as they are, and get no room. That has to
+/// be before somebody installs a new one.
+async fn begin_with_permissions(bus: Connection) {
+    let asked = async { doma_bus::PermissionsProxy::new(&bus).await?.everywhere().await };
+    if let Err(why) = asked.await {
+        // It starts again with the first app.
+        tracing::debug!("nobody notes which apps are there: {why}");
     }
 }
 

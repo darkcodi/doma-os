@@ -5,7 +5,7 @@ use doma_permissions::{App, Asking, Everywhere, Gate, Request, Verdict};
 use futures_util::StreamExt;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -17,9 +17,8 @@ const MANY: usize = 200;
 pub struct RoomGate {
     run: String,
     service: PermissionsProxy<'static>,
-    answers: RwLock<(App, Everywhere)>,
-    /// The number of changes so far, for whoever has something open that may have lost its right.
-    changes: watch::Sender<u64>,
+    /// As they are now. Whoever has something open that may have lost its right hears of every change.
+    answers: watch::Sender<(App, Everywhere)>,
     open: Mutex<HashMap<Request, Shared<BoxFuture<'static, Verdict>>>>,
     /// Since the service was told last. Nobody waits for it, so it goes with the next question, or at the end.
     used: Mutex<Vec<Request>>,
@@ -43,8 +42,7 @@ impl RoomGate {
         let gate = Arc::new(RoomGate {
             run,
             service,
-            answers: RwLock::new((app, everywhere)),
-            changes: watch::Sender::new(0),
+            answers: watch::Sender::new((app, everywhere)),
             open: Mutex::default(),
             used: Mutex::default(),
             refused: Mutex::default(),
@@ -55,7 +53,7 @@ impl RoomGate {
             while let Some(news) = news.next().await {
                 let Some(gate) = weak.upgrade() else { break };
                 let Ok(about) = news.args() else { continue };
-                let id = gate.answers.read().unwrap().0.app.clone();
+                let id = gate.answers.borrow().0.app.clone();
                 if about.app.is_empty() || about.app == id {
                     gate.read_again(&id).await;
                 }
@@ -71,9 +69,8 @@ impl RoomGate {
         let everywhere = everywhere.map(|text| serde_json::from_str::<Everywhere>(&text));
         match (app, everywhere) {
             (Ok(Ok(app)), Ok(Ok(everywhere))) => {
-                *self.answers.write().unwrap() = (app, everywhere);
                 self.refused.lock().unwrap().clear();
-                self.changes.send_modify(|changes| *changes += 1);
+                self.answers.send_replace((app, everywhere));
             }
             // The old answers count on. Somebody who takes a right away is told to start the app again.
             (app, everywhere) => {
@@ -82,13 +79,9 @@ impl RoomGate {
         }
     }
 
-    /// Changes whenever the answers do.
-    pub fn changes(&self) -> watch::Receiver<u64> {
-        self.changes.subscribe()
-    }
-
-    pub fn everywhere(&self) -> Everywhere {
-        self.answers.read().unwrap().1.clone()
+    /// The answers as they are now, and each time that they change.
+    pub fn answers(&self) -> watch::Receiver<(App, Everywhere)> {
+        self.answers.subscribe()
     }
 
     /// Tells the service what was used. The last thing before the end.
@@ -137,16 +130,23 @@ pub struct Held(pub Arc<RoomGate>);
 
 impl Gate for Held {
     fn look(&self, request: &Request) -> Verdict {
-        let verdict = {
-            let answers = self.0.answers.read().unwrap();
-            answers.0.verdict(&answers.1, request)
-        };
+        let verdict = self.peek(request);
         match verdict {
             Verdict::Yes | Verdict::EmptyFolder => self.0.note(request),
             Verdict::No => self.0.note_refused(request),
             Verdict::Ask => {}
         }
         verdict
+    }
+
+    fn peek(&self, request: &Request) -> Verdict {
+        let answers = self.0.answers.borrow();
+        answers.0.verdict(&answers.1, request)
+    }
+
+    fn closed_inside(&self, folder: &str) -> Option<bool> {
+        let answers = self.0.answers.borrow();
+        Some(answers.0.has_closed_inside(&answers.1, folder))
     }
 
     fn ask(&self, request: Request) -> Asking {

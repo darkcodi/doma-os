@@ -17,6 +17,8 @@ fn main() -> ExitCode {
                 2
             }
         },
+        // The bus wants an app that has a name there. It gets one in its room, from the session manager.
+        Some("open") => open(words.next()),
         _ => {
             eprintln!(
                 "doma-room run --app ID [--name NAME] [--icon ICON] [--source nixpkgs|flathub|download] [--file PATH]…\n              \
@@ -27,6 +29,25 @@ fn main() -> ExitCode {
     };
     // More than 255 can't be said.
     ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+fn open(app: Option<std::ffi::OsString>) -> i32 {
+    doma_log::start(doma_log::APPS);
+    let app = app.and_then(|app| app.into_string().ok()).unwrap_or_default();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let opened = runtime.map_err(zbus::Error::from).and_then(|runtime| {
+        runtime.block_on(async {
+            let bus = zbus::Connection::session().await?;
+            doma_bus::SessionProxy::new(&bus).await?.open(&app, &[], "").await
+        })
+    });
+    match opened {
+        Ok(_) => 0,
+        Err(why) => {
+            tracing::error!("{app} can't be opened for the bus: {why}");
+            1
+        }
+    }
 }
 
 fn outside(wanted: Wanted) -> i32 {
