@@ -310,6 +310,7 @@ Three agents attacked app isolation on 29 December 2026, before anybody used it.
 | Pass for another download, to get its answers and its home | The ID has 32 digits of the file's hash |
 | Wait at a temporary file, such as `b.txt.tmp`, for another program to save there | It may make such files only beside one that it may change, and only while they stay in their place |
 | Get into a closed folder over a link, a second mount of the same disk, or another spelling of its name | Doma goes by where a folder really is, and by its name as the disk has it |
+| Give a link a second name in another folder, where it leads to something else | No link gets a second name where it leads out of what the app may read, and a link that is moved is looked at again |
 | Carry something out in a name that it looks up, also through the portal | A name is asked about before it goes out, and the portal looks up none for a room |
 | Take over the sound or X server that belongs to its room | Both run in sandboxes of their own, as strict as the room, with nothing of yours |
 | Start without its room, because something is missing | It doesn't start |

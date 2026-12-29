@@ -1148,8 +1148,8 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Telegram wants to open a page in Firefox.* *The address can carry words from Telegram to doma.example.* *GIMP gets it from Telegram.* **Open**, **Don't open** | The question for a link or a file |
 | *OBS Studio wants to use the camera.* *Audacity wants to use the microphone.* *KeePassXC wants to read the clipboard. What you copy in other apps is in there.* **Allow**, **Don't allow** | The other questions |
 | **Always allow OBS Studio to record the screen** | The window that chooses what an app sees |
-| **No app may use the camera**, **No app may use the microphone** | **App Permissions** |
-| *The next time it opens, Doma asks what it may do.* *Firefox may do everything, as if it weren't isolated.* *Steam is a part of the system, so it can't be isolated and may do everything.* | The tab **General** |
+| **No app may use the camera**, **No app may use the microphone**, *Not isolated* | **App Permissions**. The last one also in the properties of a folder |
+| *The next time it opens, Doma asks what it may do.* *Firefox isn't isolated, so it may do everything. To isolate it, choose Don't allow everything.* *Steam is a part of the system, so it can't be isolated and may do everything.* | The tab **General** |
 | *The next time it opens, Doma asks what it may do. Firefox then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose Allow everything.* | The same, before **Don't allow everything** counts |
 | *Zoom can still use the camera.* *It was opened before you turned the camera off. Close it to end that.* | The balloon after **No app may use the camera** |
 | *New version from Flathub.* *Flathub didn't answer, so there may be newer versions of its apps.* *Flathub doesn't have Clocks any more, so it gets no new versions.* | Doma Update |

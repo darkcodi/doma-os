@@ -148,7 +148,7 @@ The mock windows also have a tab **History**. It belongs to the [later plan](FIL
 | --- | --- |
 | **What**, on the left | **Internet**, **Folders and files**, **Other programs**, **Devices at home**, **Screen**, **Camera**, **Microphone**, **Clipboard** |
 | **Search** | Type an app, an address or the name of a folder or file. For a file, the list also shows who can reach it through the folder around it. If there is nothing, it says under which other kind there is |
-| The list on the right | Every answer of every app for that kind. An app that may do everything is in each of them |
+| The list on the right | Every answer of every app for that kind. An app that may do everything is in each of them, as **Not isolated** |
 | **Add…**, **Change…**, **Remove** | The same answers as in the app's properties |
 | **No app may use the camera**, **No app may use the microphone** | Below the lists of these two. They count for every app in a room, whatever it was allowed |
 | **Close** | |
@@ -163,7 +163,7 @@ In Explorer, **Properties** of a folder has the tab **Apps**.
 
 | Control | What it does | At the start |
 | --- | --- | --- |
-| The list | Every app with an answer for this folder: **App**, **May**, **Last used**. If an answer is about a folder around this one, the column **Through** names it | |
+| The list | Every app with an answer for this folder, and those that aren't isolated: **App**, **May**, **Last used**. If an answer is about a folder around this one, the column **Through** names it | |
 | **Add…**, **Change…**, **Remove** | Gives, changes or forgets a right | |
 | **No app may ask for this folder** | For an app in a room, the folder isn't there at all | Off |
 

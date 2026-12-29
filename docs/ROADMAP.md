@@ -274,7 +274,7 @@ Proof outside of virtual machines and stand-ins:
 4. **Open in VM.**
 5. The owner uses it on a real computer, and decides about [what was decided without him](DECISIONS.md#app-isolation).
 
-**Done when** test 33 passes, and the owner has agreed to the windows. On a real NixOS in a virtual machine, the parts about files, the restart, an app from before and one that may do everything have worked in one run. `vm-rooms` as a whole hasn't passed yet.
+**Done when** test 33 passes, and the owner has agreed to the windows. The test has passed in a virtual machine (`vm-rooms`), by hand and [not yet with the finished package](STATUS.md#apps-that-ask).
 
 ### Small fixes in version 0.3.0
 
