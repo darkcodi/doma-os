@@ -249,6 +249,11 @@ impl Files {
             Err(error) => {
                 let handle = self.an_open_one(node).ok_or(error)?;
                 let file = handle.file.as_ref().ok_or(error)?;
+                // Nobody knows where it is now, and so not what the answers say. To change it is only for who could write into it.
+                let writes = rustix::fs::fcntl_getfl(file)? & OFlags::RWMODE != OFlags::RDONLY;
+                if change && handle.id.is_some() && !writes {
+                    return Err(Errno::ACCESS.into());
+                }
                 let file = rustix::io::fcntl_dupfd_cloexec(file, 0)?;
                 let stat = disk::stat(&file, OsStr::new(""))?;
                 Ok((path_of(&file), file, stat))

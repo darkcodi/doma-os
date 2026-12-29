@@ -95,3 +95,40 @@ fn nothing_that_starts_comes_beside_a_file() {
         }
     });
 }
+
+/// The right to read a file ends with its descriptor, and is never one to change it.
+#[test]
+fn a_file_that_has_moved_is_not_changed() {
+    world("a_file_that_has_moved_is_not_changed", |w| {
+        w.gate.allow("~/Documents/a.txt", May::Read);
+        let open = File::open(w.home.join("Documents/a.txt")).unwrap();
+        let mode = |file: &Path| fs::metadata(file).unwrap().permissions().mode() & 0o777;
+        let moved = w.owner.join("Secret/a.txt");
+        fs::rename(w.owner.join("Documents/a.txt"), &moved).unwrap();
+        fs::set_permissions(&moved, PermissionsExt::from_mode(0o600)).unwrap();
+        let changed = open.set_permissions(PermissionsExt::from_mode(0o777));
+        assert_eq!(errno(changed), libc::EACCES);
+        let old = std::time::SystemTime::UNIX_EPOCH;
+        assert_eq!(errno(open.set_modified(old)), libc::EACCES);
+        // SAFETY: the descriptor is open, and both texts end with a zero.
+        let noted = unsafe {
+            let (name, value) = (c"user.note", b"x");
+            libc::fsetxattr(open.as_raw_fd(), name.as_ptr(), value.as_ptr().cast(), 1, 0)
+        };
+        assert_eq!(noted, -1);
+        assert_eq!(mode(&moved), 0o600);
+        assert!(fs::metadata(&moved).unwrap().modified().unwrap() > old);
+
+        // Its own file without a name is its own.
+        let own = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(w.home.join("own"))
+            .unwrap();
+        fs::remove_file(w.home.join("own")).unwrap();
+        own.set_permissions(PermissionsExt::from_mode(0o700))
+            .unwrap();
+        own.set_len(5).unwrap();
+    });
+}
