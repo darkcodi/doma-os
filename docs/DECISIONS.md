@@ -161,7 +161,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **One Doma computer can build Rust projects for another.** Give the laptop the PC's IP address, including its Tailscale address. Ordinary Cargo commands from a person or a coding agent send the current files, including uncommitted edits. Worktrees can build at once, reuse finished dependencies and get their own results back. The owner chose this on 29 December 2026 | [Development](DEVELOPMENT.md#building-rust-on-another-computer) |
 | **Tests run on the build server by default.** Both computers show running and past jobs, with a detailed report for each build and test run. If the PC can't be reached, fail within a few seconds. A local build takes an explicit choice. The owner decided this on 29 December 2026 | [Build Monitor](DESIGN.md#build-monitor) |
 | Doma is built on the current stable NixOS release, 26.11 today, with inputs pinned in `flake.lock` | [Architecture](ARCHITECTURE.md#what-nixos-does) |
-| **The original plan for 0.3.0 paired M11 and M13.** The app layer shipped earlier, in 0.2.4. App isolation remains planned for 0.3.0 | [Roadmap](ROADMAP.md#m13-apps-that-ask) |
+| **The original plan for 0.3.0 paired M11 and M13.** The app layer shipped earlier, in 0.2.4. App isolation was built for 0.3.0 on 29 December 2026 | [Roadmap](ROADMAP.md#m13-apps-that-ask) |
 | **Changes leave the build step by step:** first apps, then services, then the settings that are built into the system. NixOS stays meanwhile, and only after that Doma decides whether it still needs it. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md) |
 | **Packages come from nixpkgs, also if Doma leaves NixOS one day.** Doma never builds and patches all of them itself. The owner said so on 27 December 2026 | [Fast changes](FAST_CHANGES.md#4-does-doma-still-need-nixos) |
 | Doma gets an app layer of its own and doesn't use Nami or NamiOS. The owner agreed on 27 December 2026 | [Fast changes](FAST_CHANGES.md#what-else-was-considered) |
@@ -222,7 +222,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 
 | Decision | More |
 | --- | --- |
-| **Versions 0.2.4 and 0.2.5 come before app isolation.** The app layer is in 0.2.4. App isolation is planned for 0.3.0, on a computer that runs Doma | [Where to begin](APP_ISOLATION_DESIGN.md#where-to-begin) |
+| **Versions 0.2.4 and 0.2.5 come before app isolation.** The app layer is in 0.2.4. App isolation is for 0.3.0 | [App isolation](APP_ISOLATION.md) |
 | The owner's desktop PC comes first, then a Lenovo ThinkPad T460s | [Below](#the-first-computers) |
 | The brightness of a built-in screen shares one sign in the tray with the night light. The owner chose the same colored sun or moon on every computer on 28 December 2026. The moon means the night light is on. Only a screen with a backlight that Doma controls gets a brightness slider | [Design](DESIGN.md#the-taskbar) |
 | The signs in the tray show how much there is: Wi-Fi is a dot with up to three waves, the speaker has up to three waves, and the sun has more rays the brighter the screen is. The owner asked for that on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
@@ -376,10 +376,31 @@ These details needed a first value before anyone could write code. Nobody has re
 | That uncommitted changes have one entry of their own in the boot menu, which commits have none, and that the next start leads to the chosen version, too, once somebody has signed in | [Architecture](ARCHITECTURE.md#from-the-menu-before-the-start) |
 | That an earlier Wi-Fi password or keyboard counts until then | [Architecture](ARCHITECTURE.md#from-the-menu-before-the-start) |
 | What happens if a chosen version can't be reached. The computer starts in any case | [Architecture](ARCHITECTURE.md#when-something-fails) |
-| How app isolation works: a home folder for each app, and the question at the first touch | [App isolation](APP_ISOLATION.md) |
+| How app isolation works | [Below](#app-isolation) |
 | What could take the place of each C library, in what order, and what stays C | [Pure Rust](PURE_RUST.md) |
-| Acceptance tests 14 to 32 | [Testing](TESTING.md#proposed-additions) |
+| Acceptance tests 14 to 33 | [Testing](TESTING.md#proposed-additions) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
+
+### App isolation
+
+**The agent decided all of this in the night of 29 December 2026, while the owner slept. He hasn't agreed to any of it yet.** What he decided himself is [above](#the-product), and the windows that he chose are in [App isolation](APP_ISOLATION.md#the-windows).
+
+| Proposed | Why | Where |
+| --- | --- | --- |
+| **The answers aren't in the profile.** So they aren't in the repository, History doesn't touch them, and a new computer asks again | A profile that comes from the repository could otherwise allow an app something that nobody has clicked here. The list of your apps and folders also says a lot about you | [Inside](APP_ISOLATION_DESIGN.md#the-answers-and-the-questions) |
+| **Apps that were installed before go on without a room,** with **Allow everything** | In a room they would find an empty home folder, without bookmarks and sign-ins | [Apps from before](APP_ISOLATION.md#apps-from-before) |
+| **Apps from nixpkgs are isolated together with downloads and Flathub.** The owner had agreed to do them last, once the question had proved itself | Without them, isolation would hardly count for anything in 0.3.0. Every app can be allowed everything with one click | [Which apps are isolated](APP_ISOLATION.md#which-apps-are-isolated) |
+| **Allow everything means no room at all,** and so does **Yes** in every row of the first window | It works as before, and nothing in between can break | [The first start](APP_ISOLATION.md#the-first-start-of-an-app) |
+| **A browser from nixpkgs starts with Internet on Yes** | It is there for the internet, and would ask for every address of every page | [The first start](APP_ISOLATION.md#the-first-start-of-an-app) |
+| **After a no, a folder is an error and never empty** | Programs that make two folders the same would delete what they don't see | [Files](APP_ISOLATION_DESIGN.md#files) |
+| **A second no counts for the folder, the site, all numbers or all devices at home** | No nagging. The owner didn't object to that rule, and what a second no counts for was open | [The rules](APP_ISOLATION.md#rules-for-the-questions) |
+| **A question ends after 5 minutes,** with a no that nobody remembers | An app shouldn't hang for ever because you are away | [The rules](APP_ISOLATION.md#rules-for-the-questions) |
+| **Files with a dot in front are never a question.** They aren't there for an app | An app that asks for `~/.ssh` in a hurry shouldn't get it with one click | [What an answer means](APP_ISOLATION.md#what-an-answer-means) |
+| **There is no yes for all of Home in a question,** only in the app's properties | It would give away everything in passing | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
+| **Don't open is the default for a link,** and the other questions have the smallest yes as default | A link can carry data out, and the other app has rights of its own | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
+| **The windows without an approved picture:** internet, device at home, folder, program from outside, link, screen, camera, microphone, clipboard, the tab **General** and most of **App Permissions** | Each follows the closest picture | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
+| **Everything behind a question goes dark** | Nobody else can do that, so you know that it is Doma who asks | [Design](DESIGN.md#a-question-about-an-app) |
+| **FUSE and not `fanotify`,** and nothing runs as root | `fanotify` doesn't see listing, renaming and deleting | [Files](APP_ISOLATION_DESIGN.md#files) |
 
 ## To evaluate
 
