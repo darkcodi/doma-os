@@ -9,11 +9,57 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::fs;
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::Arc;
 use std::thread;
 use tempfile::TempDir;
+
+struct Running(std::process::Child);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn the_pc_reports_ready_only_after_it_can_accept_a_build_connection() -> Result<()> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let home = tempfile::tempdir()?;
+    let socket = home.path().join("notify");
+    let notifications = UnixDatagram::bind(&socket)?;
+    let mut server = Command::new(env!("CARGO_BIN_EXE_doma-build-server"));
+    server
+        .env_clear()
+        .env("HOME", home.path())
+        .env("NOTIFY_SOCKET", &socket)
+        .args(["serve", "--listen"]);
+    let taken = TcpListener::bind("127.0.0.1:0")?;
+    let failed = server.arg(taken.local_addr()?.to_string()).output()?;
+    assert!(!failed.status.success());
+    let mut fds = [PollFd::new(&notifications, PollFlags::IN)];
+    assert_eq!(poll(&mut fds, Some(&Timespec::default()))?, 0);
+    drop(taken);
+    let mut running = Running(server.stdout(Stdio::piped()).spawn()?);
+    notifications.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let mut message = [0; 64];
+    let count = notifications.recv(&mut message)?;
+    assert_eq!(&message[..count], b"READY=1");
+    let mut address = String::new();
+    BufReader::new(running.0.stdout.take().unwrap()).read_line(&mut address)?;
+    let laptop = State::new(home.path().join("laptop"), home.path().join("cache"));
+    let pc = State::new(
+        home.path().join(".local/state/doma/builds"),
+        home.path().join("pc-cache"),
+    );
+    laptop.connect(&address, Some(&pc.pairing_code()?))?;
+    Ok(())
+}
 
 struct Pair {
     root: TempDir,
@@ -316,6 +362,64 @@ fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires a built doma-build-worker, Bubblewrap and libxkbcommon"]
+fn native_programs_use_the_laptops_environment_and_requested_output_folder() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("native")?;
+    fs::write(
+        project.join("src/main.rs"),
+        r#"
+#[link(name = "xkbcommon")]
+unsafe extern "C" { fn xkb_keysym_to_utf32(keysym: u32) -> u32; }
+fn main() {
+    let letter = unsafe { xkb_keysym_to_utf32(65) };
+    println!("{} {}", char::from_u32(letter).unwrap(), std::env::var("HOME").unwrap());
+}
+"#,
+    )?;
+    let output = project.join("local programs/debug/speed");
+    let args = [
+        "build",
+        "--offline",
+        "--config",
+        "build.target-dir='local programs'",
+    ];
+    let built = pair.cargo(&project, &args, 0)?;
+    ensure!(output.is_file(), "Missing {}. {built:?}", output.display());
+    let home = pair.root.path().join("laptop");
+    let run = Command::new(output)
+        .env_clear()
+        .env("HOME", &home)
+        .output()?;
+    ensure!(run.status.success(), "{run:?}");
+    assert_eq!(
+        String::from_utf8(run.stdout)?.trim(),
+        format!("A {}", home.display())
+    );
+    fs::create_dir(project.join(".cargo"))?;
+    fs::write(
+        project.join(".cargo/other.toml"),
+        "[build]\ntarget-dir = 'by file'\n",
+    )?;
+    let mut command = pair.command(&project);
+    command
+        .env("CARGO_BUILD_TARGET_DIR", "by environment")
+        .args(["build", "--offline", "--config=.cargo/other.toml"]);
+    let file = pair.served(|| Ok(command.output()?))?;
+    ensure!(
+        file.status.success() && project.join("by file/debug/speed").is_file(),
+        "{file:?}"
+    );
+    let special = pair.served(|| Ok(command.env("CARGO_TARGET_DIR", "preferred").output()?))?;
+    ensure!(
+        special.status.success() && project.join("preferred/debug/speed").is_file(),
+        "{special:?}"
+    );
+    assert!(!project.join("by environment").exists());
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires a built doma-build-worker and Bubblewrap"]
 fn simultaneous_git_worktrees_do_not_see_each_others_edits() -> Result<()> {
     let pair = Pair::new(Some(worker()?))?;
@@ -429,15 +533,8 @@ fn build_and_test_the_current_doma_checkout() -> Result<()> {
 fn either_monitor_can_stop_the_remote_test_and_release_the_worktree() -> Result<()> {
     use rustix::process::{Pid, PidfdFlags, pidfd_open};
     use std::io::Read;
-    use std::process::{Child, Stdio};
+    use std::process::Stdio;
     use std::time::{Duration, Instant};
-    struct Running(Child);
-    impl Drop for Running {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     let pair = Pair::new(Some(worker()?))?;
     let project = pair.project("cancel")?;
     fs::write(

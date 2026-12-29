@@ -51,22 +51,49 @@ impl Machine<'_> {
     pub fn command(&self) -> io::Result<Command> {
         let mut command = Command::new(&self.guest.bwrap);
         command.args(self.sandbox()?);
-        command.arg("--").arg(&self.guest.crosvm).args(self.crosvm());
+        command
+            .arg("--")
+            .arg(&self.guest.crosvm)
+            .args(self.crosvm());
         command.env_clear();
         Ok(command)
     }
 
     fn sandbox(&self) -> io::Result<Vec<OsString>> {
         let mut all = Arguments::default();
-        all.add(["--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try"]);
+        all.add([
+            "--unshare-user",
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--unshare-uts",
+            "--unshare-cgroup-try",
+        ]);
         // With a network, it is in a namespace already that has nothing but the cable.
         if self.network.is_none() {
             all.add(["--unshare-net"]);
         }
         all.add(["--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
-        all.add(["--hostname", "vm", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/empty"]);
+        all.add([
+            "--hostname",
+            "vm",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp",
+            "--dir",
+            "/empty",
+        ]);
         // Its sandboxes for the devices want these to be there. What is in them only matters with a graphics card.
-        all.add(["--dir", "/sys/dev/char", "--dir", "/sys/devices", "--dir", "/dev/dri"]);
+        all.add([
+            "--dir",
+            "/sys/dev/char",
+            "--dir",
+            "/sys/devices",
+            "--dir",
+            "/dev/dri",
+        ]);
         all.add(["--dev-bind", "/dev/kvm", "/dev/kvm"]);
         for path in Guest::list(&self.guest.outside)? {
             all.read(&path, &path);
@@ -75,9 +102,7 @@ impl Machine<'_> {
         for folder in [INSIDE, "/shared/nix", "/shared/nix/store"] {
             all.add(["--perms", "0755", "--dir", folder]);
         }
-        let below = |path: &Path| {
-            Path::new(INSIDE).join(path.strip_prefix("/").unwrap_or(path))
-        };
+        let below = |path: &Path| Path::new(INSIDE).join(path.strip_prefix("/").unwrap_or(path));
         let inside = Guest::list(&self.guest.closure)?;
         let inside: BTreeSet<&PathBuf> = inside.iter().chain(self.store).collect();
         for path in inside {
@@ -89,24 +114,39 @@ impl Machine<'_> {
         if let Some((usual, own)) = self.usr {
             all.add([OsStr::new("--overlay-src"), usual.as_os_str()]);
             all.add([OsStr::new("--overlay-src"), own.as_os_str()]);
-            all.add([OsStr::new("--ro-overlay"), below(Path::new("/usr")).as_os_str()]);
+            all.add([
+                OsStr::new("--ro-overlay"),
+                below(Path::new("/usr")).as_os_str(),
+            ]);
         }
         all.read(&self.guest.kernel, Path::new(KERNEL));
         all.read(self.parcel, Path::new(PARCEL));
-        all.add([OsStr::new("--bind"), self.wayland.as_os_str(), OsStr::new(DOOR)]);
+        all.add([
+            OsStr::new("--bind"),
+            self.wayland.as_os_str(),
+            OsStr::new(DOOR),
+        ]);
         all.add(["--remount-ro", "/", "--chdir", "/"]);
         Ok(all.0)
     }
 
     fn crosvm(&self) -> Vec<OsString> {
         let mut all = Arguments::default();
-        all.add(["--no-syslog", "--log-level", "warn", "run", "--pivot-root", "/empty"]);
+        all.add([
+            "--no-syslog",
+            "--log-level",
+            "warn",
+            "run",
+            "--pivot-root",
+            "/empty",
+        ]);
         all.add(["--no-usb", "--no-rtc", "--no-balloon"]);
         all.add(["--cpus", &self.processors.to_string()]);
         all.add(["--mem", &format!("size={}", self.memory)]);
         all.add(["--serial", "type=stdout,hardware=virtio-console,num=1"]);
         // Nothing changes while the machine runs, so it may remember everything it has read.
-        let shared = format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false");
+        let shared =
+            format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false:dax=true");
         all.add(["--shared-dir", &shared]);
         all.add(["--gpu", "backend=2d,context-types=cross-domain"]);
         all.add(["--wayland-sock", DOOR]);
@@ -119,7 +159,15 @@ impl Machine<'_> {
         } else {
             all.add(["--params", "quiet 8250.nr_uarts=0"]);
         }
-        all.add(["--initrd", PARCEL, "--params", QUICKLY, "--params", self.params, KERNEL]);
+        all.add([
+            "--initrd",
+            PARCEL,
+            "--params",
+            QUICKLY,
+            "--params",
+            self.params,
+            KERNEL,
+        ]);
         all.0
     }
 }
@@ -175,7 +223,10 @@ mod tests {
         let machine = Machine {
             guest: &guest(folder.path()),
             store: &["/nix/store/t-tree".into(), "/nix/store/p-proxy".into()],
-            usr: Some((Path::new("/nix/store/t-tree/usr"), Path::new("/tmp/app/usr"))),
+            usr: Some((
+                Path::new("/nix/store/t-tree/usr"),
+                Path::new("/tmp/app/usr"),
+            )),
             app: Some(Path::new("/tmp/app")),
             parcel: Path::new("/tmp/parcel"),
             wayland: Path::new("/tmp/socket"),
@@ -186,7 +237,10 @@ mod tests {
             params: "",
         };
         let command = machine.command().unwrap();
-        command.get_args().map(|word| word.to_string_lossy().into_owned()).collect()
+        command
+            .get_args()
+            .map(|word| word.to_string_lossy().into_owned())
+            .collect()
     }
 
     fn has(words: &[String], wanted: &[&str]) -> bool {
@@ -196,14 +250,23 @@ mod tests {
     #[test]
     fn the_machine_reads_only_what_it_is_made_of_and_the_app() {
         let words = words(None);
-        assert!(has(&words, &["--ro-bind", "/nix/store/t-tree", "/shared/nix/store/t-tree"]));
+        assert!(has(
+            &words,
+            &["--ro-bind", "/nix/store/t-tree", "/shared/nix/store/t-tree"]
+        ));
         assert!(has(&words, &["--ro-bind", "/tmp/app", "/shared/app"]));
-        assert!(has(&words, &["--ro-bind", "/nix/store/a-crosvm", "/nix/store/a-crosvm"]));
+        assert!(has(
+            &words,
+            &["--ro-bind", "/nix/store/a-crosvm", "/nix/store/a-crosvm"]
+        ));
         // The program that runs it isn't for the machine itself.
         assert!(!words.contains(&"/shared/nix/store/a-crosvm".to_owned()));
         let writable: Vec<_> = words.windows(3).filter(|w| w[0] == "--bind").collect();
         assert_eq!(writable, [["--bind", "/tmp/socket", "/door/wayland"]]);
-        let devices: Vec<_> = words.windows(3).filter(|w| w[0].starts_with("--dev-bind")).collect();
+        let devices: Vec<_> = words
+            .windows(3)
+            .filter(|w| w[0].starts_with("--dev-bind"))
+            .collect();
         assert_eq!(devices, [["--dev-bind", "/dev/kvm", "/dev/kvm"]]);
     }
 
@@ -211,17 +274,38 @@ mod tests {
     fn a_package_lies_above_the_usual_linux() {
         let words = words(None);
         let (usual, own) = ("/nix/store/t-tree/usr", "/tmp/app/usr");
-        let wanted = ["--overlay-src", usual, "--overlay-src", own, "--ro-overlay", "/shared/usr"];
+        let wanted = [
+            "--overlay-src",
+            usual,
+            "--overlay-src",
+            own,
+            "--ro-overlay",
+            "/shared/usr",
+        ];
         assert!(has(&words, &wanted));
-        let twice = words.iter().filter(|word| *word == "/shared/nix/store/p-proxy").count();
+        let twice = words
+            .iter()
+            .filter(|word| *word == "/shared/nix/store/p-proxy")
+            .count();
         assert_eq!(twice, 1);
     }
 
     #[test]
     fn nothing_of_the_owner_is_ever_in_it() {
         for words in [words(None), words(Some(9))] {
-            for part in ["/home", "/root", "/run/", "/persistent", "/etc", "bus", "pipewire"] {
-                assert!(!words.iter().any(|word| word.contains(part)), "{part} in {words:?}");
+            for part in [
+                "/home",
+                "/root",
+                "/run/",
+                "/persistent",
+                "/etc",
+                "bus",
+                "pipewire",
+            ] {
+                assert!(
+                    !words.iter().any(|word| word.contains(part)),
+                    "{part} in {words:?}"
+                );
             }
             for wall in ["--unshare-user", "--unshare-pid", "--unshare-ipc"] {
                 assert!(words.contains(&wall.to_owned()));

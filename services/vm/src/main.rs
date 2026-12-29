@@ -45,9 +45,12 @@ struct Run {
     /// The folder that the machine has as /app
     #[arg(long)]
     app: Option<PathBuf>,
-    /// The folder with /usr and /lib64
+    /// The folder with /usr and /lib64. Nothing is there without one
     #[arg(long)]
-    tree: PathBuf,
+    tree: Option<PathBuf>,
+    /// Shows no windows, so that it runs without a desktop
+    #[arg(long)]
+    no_desktop: bool,
     /// Prints what the kernel says, too
     #[arg(long)]
     kernel_talks: bool,
@@ -59,6 +62,13 @@ struct Run {
 }
 
 fn main() -> ExitCode {
+    let mut words = std::env::args_os().skip(1);
+    if words
+        .next()
+        .is_some_and(|first| first == doma_downloads::HELPER)
+    {
+        return doma_downloads::help(words);
+    }
     doma_log::start("info");
     tracing::debug!("started");
     let what = Arguments::parse().what;
@@ -71,12 +81,31 @@ fn main() -> ExitCode {
     });
     let done = cable.and_then(|cable| match what {
         What::Open { file, .. } => open::open(&file, cable),
-        What::Run(Run { name, app, tree, kernel_talks, params, command, .. }) => {
+        What::Run(Run {
+            name,
+            app,
+            tree,
+            no_desktop,
+            kernel_talks,
+            params,
+            command,
+            ..
+        }) => {
             let wish = run::Wish {
                 loud: true,
+                no_desktop,
                 ..Default::default()
             };
-            let wish = run::Wish { name, app, tree, kernel_talks, params, command, cable, ..wish };
+            let wish = run::Wish {
+                name,
+                app,
+                tree: tree.unwrap_or_default(),
+                kernel_talks,
+                params,
+                command,
+                cable,
+                ..wish
+            };
             run::run(wish).map(drop)
         }
     });

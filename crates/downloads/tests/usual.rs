@@ -190,7 +190,7 @@ fn a_file_can_be_unpacked_without_being_kept() {
     let into = home.folder.path().join("into");
     fs::create_dir(&into).unwrap();
     let path = home.save("x", &rpm(app("converter %U"), "gz"));
-    let program = env!("CARGO_BIN_EXE_doma-downloads").as_ref();
+    let program = env!("CARGO_BIN_EXE_unpack-for-tests").as_ref();
     let (kind, found) =
         doma_downloads::unpack_into(&path, &into, program, &mut |_| {}, &|| false).unwrap();
     assert_eq!((kind, &*found.title), (Kind::Rpm, "Free Converter"));

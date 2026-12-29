@@ -443,7 +443,7 @@ impl Explorer {
                         title: "Properties".into(),
                         icon: "restart",
                         text,
-                        more: more.into(),
+                        more,
                         buttons: vec![
                             AlertButton::main("Later", Then::Nothing),
                             AlertButton::plain("Restart now", Then::Restart(app)),

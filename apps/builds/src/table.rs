@@ -487,8 +487,8 @@ fn transfers(item: &Record) -> Grid {
             None,
         );
         phase(
-            "From the server’s Cargo cache",
-            None,
+            "Check dependencies and reuse cached files",
+            r.dependency_check_ms,
             Some(r.seeded_bytes),
             None,
         );

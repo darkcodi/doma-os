@@ -6,6 +6,9 @@
 //!
 //! If the app asked for it and the owner agreed, the choice is remembered. The next time, the same displays and windows are
 //! shared without a question. If one of them isn't there, the owner is asked again.
+//!
+//! For an app in a room, what counts is in the permission service. With **Ask**, each time is a question. After **Always allow**, the app
+//! gets the same again, or the whole screen, without one.
 
 use std::{
     collections::HashMap,
@@ -29,7 +32,9 @@ use crate::{
         Answer, Request, ShareRequest,
         share::{Kind, Source},
     },
+    rooms,
 };
+use doma_permissions::Level;
 
 /// Kinds of sources, as the portal counts them.
 const DISPLAYS: u32 = 1;
@@ -305,14 +310,35 @@ impl ScreenCast {
     /// Asks the owner, unless everything from the last time is there.
     async fn pick(
         &self,
+        bus: &zbus::Connection,
+        room: Option<&str>,
         app: &str,
         window: &str,
         wish: &Wish,
     ) -> Result<(Vec<String>, bool), Reply> {
-        if !wish.remembered.is_empty()
-            && let Some(found) = find(&wish.remembered, &self.there_is().await, wish)
-        {
-            return Ok((found, true));
+        let level = match room {
+            Some(room) => Some(rooms::level(bus, room, doma_permissions::Kind::Screen).await),
+            None => None,
+        };
+        match level {
+            Some(Level::No) => return Err(declined()),
+            // Whatever the app remembers, each recording is a question.
+            Some(Level::Ask) => {}
+            Some(Level::Yes) => {
+                let there = self.there_is().await;
+                let screen = |source: &&Source| source.kind == Kind::Screen && wish.displays;
+                let whole = || Some(vec![there.iter().find(screen)?.id.clone()]);
+                if let Some(found) = find(&wish.remembered, &there, wish).or_else(whole) {
+                    return Ok((found, true));
+                }
+            }
+            None => {
+                if !wish.remembered.is_empty()
+                    && let Some(found) = find(&wish.remembered, &self.there_is().await, wish)
+                {
+                    return Ok((found, true));
+                }
+            }
         }
         let request = ShareRequest {
             picture: false,
@@ -320,7 +346,8 @@ impl ScreenCast {
             screens: wish.displays,
             windows: wish.windows,
             multiple: wish.multiple,
-            remember: wish.persist > 0,
+            remember: wish.persist > 0 && level.is_none(),
+            always: level == Some(Level::Ask),
         };
         match self.portal.ask(Request::Share(request)).await {
             Some(Answer::Shared {
@@ -330,6 +357,11 @@ impl ScreenCast {
                 if !wish.multiple {
                     sources.truncate(1);
                 }
+                if let Some(room) = room
+                    && remember
+                {
+                    rooms::always_screen(bus, room).await;
+                }
                 Ok((sources, remember && wish.persist > 0))
             }
             Some(Answer::No) => Err(declined()),
@@ -337,7 +369,13 @@ impl ScreenCast {
         }
     }
 
-    async fn begin(&self, session: &OwnedObjectPath, app: &str, window: &str) -> Reply {
+    async fn begin(
+        &self,
+        bus: &zbus::Connection,
+        session: &OwnedObjectPath,
+        app: &str,
+        window: &str,
+    ) -> Reply {
         let Some((wish, over)) = lock(&self.sessions)
             .get(session)
             .filter(|shared| shared.casts.is_empty())
@@ -345,7 +383,13 @@ impl ScreenCast {
         else {
             return ended();
         };
-        let (sources, remembers) = match self.pick(app, window, &wish).await {
+        let room = self.portal.room(bus, session.as_str()).await;
+        let picked = self.pick(bus, room.as_deref(), app, window, &wish).await;
+        // Something was recorded, or an old no stands in the way. After a no in the window, everybody knows.
+        if let Some(room) = &room {
+            rooms::used(bus, room, doma_permissions::Request::Screen).await;
+        }
+        let (sources, remembers) = match picked {
             Ok(picked) => picked,
             Err(reply) => return reply,
         };
@@ -541,7 +585,7 @@ impl ScreenCast {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
-        let work = self.begin(&session_handle, app_id, parent_window);
+        let work = self.begin(bus, &session_handle, app_id, parent_window);
         Ok(self.portal.answer(bus, handle, work).await)
     }
 

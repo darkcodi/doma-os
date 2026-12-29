@@ -1407,6 +1407,7 @@ dependencies = [
  "doma-look",
  "doma-pointers",
  "doma-profile",
+ "doma-room",
  "doma-screens",
  "doma-session-manager",
  "doma-toolkit",
@@ -1423,6 +1424,7 @@ dependencies = [
  "smithay-drm-extras",
  "tempfile",
  "thiserror 2.0.24",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "wayland-backend",
@@ -1517,11 +1519,7 @@ version = "0.2.5"
 dependencies = [
  "backhand",
  "doma-archives",
- "doma-beside",
- "doma-bus",
- "doma-log",
  "flate2",
- "futures-util",
  "hex",
  "lzma-rust2 0.27.0",
  "rustix 1.1.7",
@@ -1532,6 +1530,19 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "doma-downloads-app"
+version = "0.2.5"
+dependencies = [
+ "doma-beside",
+ "doma-bus",
+ "doma-downloads",
+ "doma-log",
+ "futures-util",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing",
  "zbus",
@@ -2804,12 +2815,9 @@ dependencies = [
 name = "doma-vm"
 version = "0.2.5"
 dependencies = [
- "rustix 1.1.7",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.24",
- "tracing",
 ]
 
 [[package]]
@@ -2832,8 +2840,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "wayland-client",
- "wayland-protocols",
  "zbus",
 ]
 

@@ -349,11 +349,9 @@ impl<M> Message<M> {
                 }
             }
         }
-        if at == body.len() {
-            Ok(spots)
-        } else {
-            Err(Malformed)
-        }
+        // Whatever comes behind them doesn't matter, and other compositors don't look at it either. A library for OCaml sends four
+        // zeros too many behind a text.
+        Ok(spots)
     }
 }
 
@@ -1200,12 +1198,12 @@ mod tests {
         let text = |length: u32, bytes: &[u8]| [&length.to_ne_bytes()[..], bytes].concat();
         assert!(title.spots(&text(4, b"abc\0")).is_ok());
         assert!(title.spots(&text(3, b"ab\0\0")).is_ok());
+        assert!(title.spots(&text(4, b"abc\0more")).is_ok());
         for broken in [
             text(4, b"abcd"),
             text(0, b""),
             text(5, b"abc\0"),
             text(u32::MAX, b"abc\0"),
-            text(4, b"abc\0more"),
             vec![],
             vec![1, 2],
         ] {

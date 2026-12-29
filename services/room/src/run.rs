@@ -104,9 +104,17 @@ impl Wanted {
         Ok(wanted)
     }
 
+    /// The program in its package. `None`: it isn't from the store, or is only there in the room.
+    fn in_package(&self) -> Option<PathBuf> {
+        let is_outside = self.root.is_none();
+        is_outside
+            .then(|| store::program_in_package(&self.program))
+            .flatten()
+    }
+
     fn package(&self) -> Option<PathBuf> {
         let package = self.package.as_deref().and_then(store::item);
-        package.or_else(|| store::item(&store::program_in_package(&self.program)?))
+        package.or_else(|| store::item(&self.in_package()?))
     }
 
     fn tree(&self) -> Tree {
@@ -219,7 +227,7 @@ async fn lock_or_join(folder: &Path, wanted: &Wanted) -> Result<Option<Turn>> {
 /// `None`: the room ended before it could take this one.
 async fn join(mut socket: UnixStream, wanted: &Wanted) -> Result<Option<i32>> {
     let join = Join {
-        program: store::program_in_package(&wanted.program).unwrap_or(wanted.program.clone()),
+        program: wanted.in_package().unwrap_or(wanted.program.clone()),
         arguments: wanted.arguments.clone(),
         environment: etc::taken(std::env::vars_os()),
         folder: std::env::current_dir().unwrap_or_else(|_| "/".into()),
@@ -393,7 +401,7 @@ struct Found {
 }
 
 fn look(wanted: &Wanted) -> Result<Found> {
-    let program = store::program_in_package(&wanted.program);
+    let program = wanted.in_package();
     let system = System::look();
     let package = wanted.package();
     let own = match &package {
@@ -458,6 +466,9 @@ impl Opening {
             &machine,
             &found.system,
         )?;
+        if let Some(root) = &tree.root {
+            etc::add_tree(&room.folder.join("etc"), root)?;
+        }
 
         // Each part ends when its value goes, at the end of this function.
         let mut extras = Extras::default();
@@ -609,6 +620,9 @@ impl Opening {
     }
 }
 
+/// Programs that aren't from Nix don't know where the graphics drivers are.
+const DRIVERS: &str = "/run/opengl-driver/lib";
+
 /// Places of the owner outside of Home that the app sees through Doma, too.
 fn others(runtime: &Path) -> Vec<PathBuf> {
     // What one app opens in another one is here for a while, see `outside/links.rs`.
@@ -633,9 +647,15 @@ fn environment(
 ) -> BTreeMap<String, OsString> {
     if !isolated {
         let all = std::env::vars_os();
-        return all
+        let mut all: BTreeMap<String, OsString> = all
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
             .collect();
+        if tree.root.is_some() {
+            let before = all.get("LD_LIBRARY_PATH").cloned().unwrap_or_default();
+            let both = [OsStr::new(DRIVERS), &before].join(OsStr::new(":"));
+            all.insert("LD_LIBRARY_PATH".into(), both);
+        }
+        return all;
     }
     let mut all = etc::taken(std::env::vars_os());
     all.extend(etc::environment(&owner.person, &owner.runtime, system));
@@ -665,6 +685,10 @@ fn environment(
         "PATH".into(),
         std::env::join_paths(path).unwrap_or_default(),
     );
+    if tree.root.is_some() {
+        // Its programs know nothing of Nix, and so not where the graphics drivers are.
+        all.insert("LD_LIBRARY_PATH".into(), DRIVERS.into());
+    }
     if room.source == Source::Flathub {
         let user = room.home.join(bubble::FLATHUB);
         all.insert("FLATPAK_USER_DIR".into(), user.into());
@@ -947,8 +971,8 @@ impl Watch {
             }
         }
         // After an update, the new version isn't in this room. The old one takes the files.
-        let is_here =
-            store::item(&join.program).is_some_and(|item| self.room.closure.own.contains(&item));
+        let own = &self.room.closure.own;
+        let is_here = store::item(&join.program).is_none_or(|item| own.contains(&item));
         let mut environment = self.pattern.environment.clone();
         environment.extend(join.environment);
         let start = Start {

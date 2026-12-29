@@ -442,3 +442,60 @@ fn an_app_in_a_room_stays_open_when_the_desktop_is_replaced() {
     });
     assert_eq!((&*engine, &*name), ("os.doma.Room", "blender"));
 }
+
+/// Whether an X client is let in: the greeting of the protocol, and the first byte of the answer.
+fn greets_an_x_server(socket: &std::path::Path) -> bool {
+    use std::io::Write;
+    let mut client = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
+    client
+        .write_all(&[b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        .unwrap();
+    let mut answer = [0];
+    client.read_exact(&mut answer).is_ok() && answer == [1]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_room_has_an_x_server_of_its_own_that_starts_when_it_is_needed() {
+    let find = |name: &str| {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let found = std::env::split_paths(&path).map(|folder| folder.join(name));
+        found.into_iter().find(|path| path.is_file())
+    };
+    let Some((bubblewrap, satellite)) = find("bwrap").zip(find("xwayland-satellite")) else {
+        return;
+    };
+    let session = start();
+    let connected = |session: &Session| session.call(|state| state.connected_processes().len());
+    let before = connected(&session);
+    let folders =
+        ["blender", "gimp"].map(|app| (tempfile::tempdir().unwrap(), room(&session, app)));
+    let servers = folders.each_ref().map(|(folder, wayland)| {
+        let programs = doma_room::x11::Programs {
+            bubblewrap: bubblewrap.clone(),
+            satellite: satellite.clone(),
+        };
+        doma_room::x11::serve(folder.path(), wayland, programs).unwrap()
+    });
+    assert_eq!(connected(&session), before, "nobody needs one yet");
+    let socket = folders[0].0.path().join("X0");
+    let greeted = tokio::task::spawn_blocking(move || greets_an_x_server(&socket));
+    assert!(greeted.await.unwrap());
+    assert_eq!(
+        connected(&session),
+        before + 1,
+        "only that of the first room"
+    );
+    drop(servers);
+}
+
+#[test]
+fn a_window_from_a_machine_says_so_and_no_app_can_hide_it() {
+    let session = start();
+    let mut machine = App::connect(&room(&session, "vm.free-converter"));
+    machine.window("Converter", (200, 200), GREEN);
+    session.window("Converter (VM)");
+    let mut app = App::connect(&room(&session, "blender"));
+    app.window("Blender", (200, 200), RED);
+    session.window("Blender");
+}

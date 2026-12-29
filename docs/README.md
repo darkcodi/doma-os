@@ -10,6 +10,8 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | --- | --- |
 | Know why Doma exists and who it is for | [Vision](VISION.md) |
 | See how it looks and what its apps do | [Design](DESIGN.md) |
+| Read and answer Gmail from separate accounts | [Mail](DESIGN.md#mail) |
+| Build Rust projects on a faster PC and see where the time went | [Build server](DEVELOPMENT.md#building-rust-on-another-computer), [Build Monitor](DESIGN.md#build-monitor) |
 | Know what works today, and what is missing | [Status](STATUS.md) |
 | Know what gets built, and in what order | [Roadmap](ROADMAP.md) |
 | See what has been decided, and why | [Decisions](DECISIONS.md) |

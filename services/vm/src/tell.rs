@@ -20,7 +20,16 @@ impl Balloon {
         let hints: HashMap<&str, zbus::Variant> = HashMap::new();
         // Its text can have markup, and names of files must have none.
         let text = text.replace('&', "&amp;").replace('<', "&lt;");
-        let arguments = ("Doma", self.id, "software", title, text, &nothing[..], hints, 0i32);
+        let arguments = (
+            "Doma",
+            self.id,
+            "software",
+            title,
+            text,
+            &nothing[..],
+            hints,
+            0i32,
+        );
         let shown = self.call("Notify", &arguments).await;
         match shown.and_then(|answer| answer.body().deserialize()) {
             Ok(id) => self.id = id,
@@ -48,6 +57,7 @@ impl Balloon {
     {
         let bus = self.bus().await?;
         let path = "/org/freedesktop/Notifications";
-        bus.call_method(Some(NAME), path, Some(NAME), method, arguments).await
+        bus.call_method(Some(NAME), path, Some(NAME), method, arguments)
+            .await
     }
 }

@@ -133,6 +133,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Volume, brightness | `host` | `local` | `immediate` |
 | Wi-Fi passwords and other credentials you want to have after a new installation | `private` | `secret` | `rebuild` |
 | Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
+| [Mail](SECURITY.md#mail) accounts and [build server](SECURITY.md#the-build-server) connections | `private` | `local` | `immediate` |
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |
@@ -251,7 +252,7 @@ A `[[shortcut]]` has `keys` and one thing to do:
 | `run` | Runs a shell command | `run = "notify-send Tea"` |
 | `do` | Does something with the desktop itself | `do = "maximize-window"` |
 
-Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `about`, `devices`, `events`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `snipping`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
+Doma's own apps are `explorer`, `changes`, `settings`, `software`, `updates`, `history`, `search`, `about`, `devices`, `events`, `mail`, `builds`, `printers`, `services`, `tasks`, `calculator`, `minesweeper`, `solitaire`, `notepad`, `paint`, `snipping`, `terminal` and `viewer`. `about` is System Properties, `viewer` is Picture Viewer, `devices` is Device Manager, `events` is Event Viewer, `builds` is Build Monitor, `printers` is the folder Printers, and `tasks` is Task Manager. With `do`, a shortcut can `lock`, take a `screenshot`, `close-window`, `next-window`, `minimize-window`, `maximize-window` and move the window to the `other-display`. The value `nothing` turns off a shortcut that Doma has [from the start](DESIGN.md#windows).
 
 **Older profiles go on working.** Doma reads some names from before 26 December 2026 and never writes them:
 

@@ -40,7 +40,9 @@ in
       DOMA_BUILD_CACHE = "${state}/cache";
     };
     serviceConfig = {
-      Type = "exec";
+      # Control Panel waits until the server has opened its port.
+      Type = "notify";
+      NotifyAccess = "main";
       # Keep the tools through restarts and garbage collection. A change to
       # the toolchain replaces this one link when the service starts again.
       ExecStartPre = "${config.nix.package}/bin/nix build --file ${tools} --out-link ${state}/tools";

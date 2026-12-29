@@ -368,7 +368,7 @@ impl Home {
     }
 
     pub fn add(&self, name: &str, bytes: &[u8]) -> Result<Download, Error> {
-        let program = Path::new(env!("CARGO_BIN_EXE_doma-downloads"));
+        let program = Path::new(env!("CARGO_BIN_EXE_unpack-for-tests"));
         let file = self.save(name, bytes);
         self.downloads.add(&file, program, &mut |_| {}, &|| false)
     }

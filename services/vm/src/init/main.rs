@@ -34,7 +34,10 @@ fn run() -> Result<(), String> {
     let inside: Inside = serde_json::from_slice(&inside).map_err(|e| format!("what to do: {e}"))?;
     let step = |what: &str| {
         let up = rustix::time::clock_gettime(rustix::time::ClockId::Boottime);
-        say(&format!("{what} after {} ms", up.tv_sec * 1000 + up.tv_nsec / 1_000_000));
+        say(&format!(
+            "{what} after {} ms",
+            up.tv_sec * 1000 + up.tv_nsec / 1_000_000
+        ));
     };
     for module in &inside.modules {
         system::load(Path::new(module)).map_err(|e| format!("{module}: {e}"))?;

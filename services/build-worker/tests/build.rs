@@ -113,6 +113,8 @@ fn real_build_returns_the_binary_and_lock_file_and_reuses_a_warm_target() -> Res
     assert!(json.contains("/target/debug/first"), "{json}");
     let (same, _, _) = fixture.run(&job, 0)?;
     assert!(same.report.fetch_reused);
+    assert!(same.report.dependency_check_ms.is_some());
+    assert_eq!(same.report.fetch_ms, 0);
     assert!(!same.report.spans.iter().any(|s| s.kind == "fetch"));
     fs::write(
         job.workspace.join("Cargo.toml"),
