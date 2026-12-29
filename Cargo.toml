@@ -13,7 +13,7 @@ backend = "cranelift"
 "registry+https://github.com/rust-lang/crates.io-index#curve25519-dalek@5.1.0" = "llvm"
 
 [workspace.package]
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96"
