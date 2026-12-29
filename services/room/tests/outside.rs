@@ -86,7 +86,7 @@ fn app(gate: &Arc<TestGate>) -> (Bubble, Opened) {
     let listener = UnixListener::bind(at("open.sock")).unwrap();
     app.outside.serve(listener, desk);
     let stub = Path::new("/run/doma-room/programs/doma-outside");
-    let stubs = folder::links(&bubble::path(), &at("cache"), stub).unwrap();
+    let stubs = folder::links(&bubble::path(), &[], &at("cache"), stub).unwrap();
     let pictures = at("home/Pictures");
     let binds = [
         (env!("CARGO_BIN_EXE_doma-outside").into(), stub.into()),

@@ -32,7 +32,7 @@ pub trait Apps: Send + Sync + 'static {
 pub struct Installed;
 
 /// Where apps and lists of kinds are, the most important first.
-fn data() -> Vec<PathBuf> {
+pub fn data() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let own = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
     let own = own.or_else(|| home.map(|home| home.join(".local/share")));

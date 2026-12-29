@@ -78,13 +78,13 @@ async fn a_no_of_the_owner_covers_the_program() {
     // `git` starts another program of its own package as an alias, and that one shows what is in the room.
     let shell = git.with_file_name("git-shell");
     let alias = format!(
-        "alias.x=!echo size=$(wc -c < {0}); {0} -c x; echo end=$?; jq --version; echo jq=$?; :",
+        "alias.x=![ -s {0} ] && echo size=full || echo size=empty; {0} -c x; echo end=$?; jq --version; echo jq=$?; :",
         shell.display()
     );
     let room = computer.run("film", &[], &git, &["-c", &alias, "x"]);
     let (said, _) = room.end().await;
     assert_eq!(said.get("end").map(String::as_str), Some("126"), "{said:?}");
-    assert_eq!(said["jq"], "126");
+    assert_eq!([&said["size"], &said["jq"]], ["empty", "126"]);
     assert!(computer.said.lock().unwrap().asked.iter().all(|request| {
         !matches!(request, Request::Program { program, .. } if program == "git-shell" || program == "jq")
     }));
@@ -113,10 +113,17 @@ async fn a_link_goes_through_the_session() {
         .unwrap();
     std::fs::write(computer.home().join("letter.txt"), "x").unwrap();
     let script = "xdg-open https://a.example/; echo link=$?; echo hi > ~/.cache/own.txt; xdg-open ~/.cache/own.txt; echo own=$?; \
-        xdg-open ~/letter.txt; echo letter=$?; xdg-open ~/.ssh/id; echo key=$?";
+        xdg-open ~/letter.txt; echo letter=$?; xdg-open ~/.ssh/id; echo key=$?; \
+        cat /run/doma-room/share/applications/mimeapps.list | grep https";
     let room = computer.run("film", &[], &program("bash"), &["-c", script]);
     let (said, _) = room.end().await;
-    for (name, value) in [("link", "0"), ("own", "0"), ("letter", "0"), ("key", "4")] {
+    for (name, value) in [
+        ("link", "0"),
+        ("own", "0"),
+        ("letter", "0"),
+        ("key", "4"),
+        ("x-scheme-handler/https", "doma-open.desktop;"),
+    ] {
         assert_eq!(said[name], value, "{name}: {said:?}");
     }
     let own = computer.own_home("film").join(".cache/own.txt");

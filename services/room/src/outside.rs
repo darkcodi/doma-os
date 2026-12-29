@@ -102,9 +102,14 @@ impl Outside {
 
         let inside = extras.program(&stub);
         let (list, cache) = (path.clone(), room.runtime.join("doma/outside"));
-        let folder =
-            tokio::task::spawn_blocking(move || folder::links(&list, &cache, &inside)).await??;
+        let folder = tokio::task::spawn_blocking(move || {
+            folder::links(&list, &kinds::data(), &cache, &inside)
+        })
+        .await??;
         let place = Path::new(INSIDE).join("outside");
+        // `XDG_DATA_DIRS` ends there.
+        let apps = Path::new(INSIDE).join("share/applications");
+        extras.read(folder.join("share/applications"), apps);
         extras.read(folder, &place);
         extras.path.push(place.join("first"));
         extras.path_last.push(place.join("last"));
