@@ -111,7 +111,7 @@ fn start(programs: &Programs, wayland: &Path, listener: RawFd) -> std::io::Resul
         .args(["--symlink", "usr/bin", "/bin"])
         .args(["--ro-bind-try", "/run/opengl-driver", "/run/opengl-driver"])
         .args(["--ro-bind-try", "/etc/fonts", "/etc/fonts"])
-        .args(["--ro-bind", "/sys", "/sys"])
+        .args(["--ro-bind-try", "/sys", "/sys"])
         .args(["--proc", "/proc", "--dev", "/dev"])
         .args(["--dev-bind-try", "/dev/dri", "/dev/dri"])
         .args(["--tmpfs", "/tmp", "--dir", "/run/user/0"])
