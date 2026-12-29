@@ -211,8 +211,11 @@ impl Computer {
 pub fn examples() -> PathBuf {
     let room = Path::new(env!("CARGO_BIN_EXE_doma-room"));
     let folder = room.parent().unwrap().join("examples");
+    let changed = |path: PathBuf| std::fs::metadata(path).and_then(|about| about.modified()).ok();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/probe.rs");
+    // `cargo test --test rooms` makes no examples. An old one knows only some of the questions, and that looks like a hole.
     assert!(
-        folder.join("probe").is_file(),
+        changed(folder.join("probe")).is_some_and(|made| Some(made) > changed(source)),
         "first: cargo build -p doma-room --example probe"
     );
     folder
