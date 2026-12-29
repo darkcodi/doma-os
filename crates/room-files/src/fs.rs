@@ -4,7 +4,7 @@ use crate::Folders;
 use crate::disk::{self, Identity, Stat, beneath};
 use crate::links;
 use crate::nodes::{Nodes, Place, Side, Spot};
-use doma_permissions::{Everywhere, Gate, Request, Verdict, written};
+use doma_permissions::{App, Everywhere, Gate, Request, Verdict, written};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 use std::collections::{HashMap, HashSet};
@@ -68,8 +68,9 @@ pub struct Fs {
     everywhere: RwLock<Everywhere>,
     usual: HashSet<OsString>,
     pub nodes: Mutex<Nodes>,
-    /// Files that the app has made in this run beside one that it may change, and that one.
-    made: Mutex<HashMap<Identity, Place>>,
+    /// Where the app has made files in this run beside one that it may change: what is there, and that one. By their places, because
+    /// somebody else may write into such a file and give it another name. Then it is not the app's any more.
+    made: Mutex<HashMap<Place, (Identity, Place)>>,
     /// Files of the owner that are open right now, and how often.
     in_use: Mutex<HashMap<Identity, usize>>,
     /// The names in the last folder whose disk doesn't tell `a` from `A`.
@@ -97,7 +98,7 @@ impl Fs {
         };
         let home = open(&folders.home)?;
         let home_dev = disk::stat(&home, OsStr::new(""))?.id.dev;
-        Ok(Fs {
+        let fs = Fs {
             home_dev,
             own: open(&folders.own)?,
             empty: open(&empty)?,
@@ -105,7 +106,7 @@ impl Fs {
             uid: rustix::process::geteuid().as_raw(),
             gid: rustix::process::getegid().as_raw(),
             gate,
-            everywhere: RwLock::new(everywhere),
+            everywhere: RwLock::default(),
             usual: usual(&folders.home),
             nodes: Mutex::new(Nodes::new(folders.others.len())),
             made: Mutex::default(),
@@ -113,11 +114,39 @@ impl Fs {
             exact: Mutex::default(),
             moving: RwLock::default(),
             folders,
-        })
+        };
+        fs.everywhere(everywhere);
+        Ok(fs)
     }
 
     pub fn everywhere(&self, now: Everywhere) {
+        let now = self.with_real_folders(now);
         *self.everywhere.write().unwrap() = now;
+    }
+
+    /// If the way to a closed folder goes over a link, the folder that it leads to is closed, too. The app would find it there.
+    fn with_real_folders(&self, mut all: Everywhere) -> Everywhere {
+        let here = |open: &OwnedFd| {
+            let path = rustix::fs::readlink(disk::path_of(open), Vec::new()).ok()?;
+            Some(PathBuf::from(OsStr::from_bytes(path.as_bytes())))
+        };
+        let home = here(&self.home).unwrap_or_else(|| self.folders.home.clone());
+        let real = |folder: &String| {
+            let flags = OFlags::PATH | OFlags::CLOEXEC;
+            let open = match folder.strip_prefix("~/") {
+                Some(rel) => rustix::fs::openat(&self.home, rel, flags, Mode::empty()),
+                None => rustix::fs::open(folder.as_str(), flags, Mode::empty()),
+            };
+            let path = here(&open.ok()?)?;
+            let path = match path.strip_prefix(&home) {
+                Ok(rel) => self.folders.home.join(rel),
+                Err(_) => path,
+            };
+            written(&path, &self.folders.home).filter(|path| path != folder)
+        };
+        let more: Vec<String> = all.closed_folders.iter().filter_map(real).collect();
+        all.closed_folders.extend(more);
+        all
     }
 
     // Places
@@ -249,11 +278,22 @@ impl Fs {
         }
     }
 
+    /// Whether something in this folder is more closed than the folder itself. `None`: nobody knows.
+    fn closed_inside(&self, place: &Place) -> Option<bool> {
+        let folder = self.words(place, true).0;
+        // The gate doesn't know what is behind a link.
+        let ours = App::default().has_closed_inside(&self.everywhere.read().unwrap(), &folder);
+        match ours {
+            true => Some(true),
+            false => self.gate.closed_inside(&folder),
+        }
+    }
+
     /// Whether the app may read everything in this folder, whatever its name is. Saves a look for each file.
     pub fn all_open(&self, answers: &Answers, place: &Place) -> bool {
         place.side != Side::Owner
             || (self.look(answers, place, true, false) == Verdict::Yes
-                && self.gate.closed_inside(&self.words(place, true).0) == Some(false))
+                && self.closed_inside(place) == Some(false))
     }
 
     /// Whether a folder is still the owner's or still an empty one. If not, `ESTALE` lets the kernel look at the names again.
@@ -291,7 +331,7 @@ impl Fs {
             }
             // The kernel looks at the name again, and finds the empty one.
             Verdict::EmptyFolder => Err(Errno::STALE.into()),
-            _ if self.has_made(answers, &stat.id).is_some() => Ok(()),
+            _ if self.has_made(answers, place, &stat.id).is_some() => Ok(()),
             Verdict::Ask => Err(Stop::Ask(request)),
             Verdict::No => {
                 self.note(answers, &request);
@@ -345,11 +385,18 @@ impl Fs {
             (yes && !self.closed(&place)).then_some(place)
         };
         let name = place.name().to_str()?;
-        if let Some(found) = belongs_to(name)
-            .into_iter()
-            .find_map(|name| may_change(OsStr::new(name)))
-        {
-            return Some(found);
+        if starts_something(name) {
+            return None;
+        }
+        for other in belongs_to(name) {
+            if let Some(found) = may_change(OsStr::new(other)) {
+                return Some(found);
+            }
+            // It is there for another file, and whoever saves that one may write into this one. Nobody waits for that here.
+            let other = around.join(OsStr::new(other));
+            if self.closed(&other) || self.stat(&other).is_ok() {
+                return None;
+            }
         }
         if !is_for_a_while(name) {
             return None;
@@ -358,19 +405,22 @@ impl Fs {
         used.iter().take(256).find_map(|name| may_change(name))
     }
 
-    /// The file whose right counts for this one, if the app has made it beside that.
-    pub fn has_made(&self, answers: &Answers, id: &Identity) -> Option<Place> {
-        let beside = self.made.lock().unwrap().get(id).cloned()?;
+    /// The file whose right counts for this one, if the app has made it here beside that.
+    pub fn has_made(&self, answers: &Answers, place: &Place, id: &Identity) -> Option<Place> {
+        let (made, beside) = self.made.lock().unwrap().get(place).cloned()?;
+        if made != *id {
+            return None;
+        }
         let still = self.look(answers, &beside, false, true) == Verdict::Yes;
         still.then_some(beside)
     }
 
-    /// Notes or forgets that the app has made a file.
-    pub fn made(&self, id: Identity, beside: Option<Place>) {
+    /// Notes or forgets that the app has made a file here.
+    pub fn made(&self, place: &Place, id: Identity, beside: Option<Place>) {
         let mut made = self.made.lock().unwrap();
         match beside {
-            Some(beside) => made.insert(id, beside),
-            None => made.remove(&id),
+            Some(beside) => made.insert(place.clone(), (id, beside)),
+            None => made.remove(place),
         };
     }
 
@@ -392,12 +442,12 @@ impl Fs {
     pub fn shown(&self, answers: &Answers, place: &Place, stat: &Stat) -> bool {
         place.side != Side::Owner
             || self.look(answers, place, stat.is_folder(), false) == Verdict::Yes
-            || self.is_its_own(answers, &stat.id)
+            || self.is_its_own(answers, place, &stat.id)
     }
 
     /// It has this file open, or has made it.
-    fn is_its_own(&self, answers: &Answers, id: &Identity) -> bool {
-        self.in_use.lock().unwrap().contains_key(id) || self.has_made(answers, id).is_some()
+    fn is_its_own(&self, answers: &Answers, place: &Place, id: &Identity) -> bool {
+        self.in_use.lock().unwrap().contains_key(id) || self.has_made(answers, place, id).is_some()
     }
 
     // Names
@@ -471,7 +521,7 @@ impl Fs {
             Err(Errno::NOENT | Errno::NOTDIR) => return Ok(None),
             Err(error) => return Err(error),
         };
-        if place.space > 0 && !self.is_exact(open, place.name())? {
+        if !self.is_exact(open, place.name())? {
             return Ok(None);
         }
         if let Request::File { is_folder, .. } = &mut request {
@@ -489,7 +539,7 @@ impl Fs {
                 false => Ok(None),
             };
         }
-        let shown = verdict == Verdict::Yes || self.is_its_own(answers, &stat.id);
+        let shown = verdict == Verdict::Yes || self.is_its_own(answers, &place, &stat.id);
         Ok(Some(Found { place, stat, shown }))
     }
 
@@ -610,7 +660,7 @@ impl Fs {
             || (!self.made.lock().unwrap().is_empty()
                 && self
                     .stat(place)
-                    .is_ok_and(|stat| self.has_made(answers, &stat.id).is_some()))
+                    .is_ok_and(|stat| self.has_made(answers, place, &stat.id).is_some()))
     }
 
     /// Whether a folder can go to another place. Rules go by paths, so nothing in it may be more closed than the folder itself. And
@@ -619,7 +669,7 @@ impl Fs {
         /// More than this isn't looked at. Programs then copy, and each file is looked at by itself.
         const MOST: usize = 200_000;
         const MOST_WITH_RULES: usize = 20_000;
-        let known = self.gate.closed_inside(&self.words(from, true).0);
+        let known = self.closed_inside(from);
         if known == Some(true) {
             return Err(Errno::BUSY);
         }
@@ -736,6 +786,41 @@ fn belongs_to(name: &str) -> Vec<&str> {
     all.sort_by_key(|other| std::cmp::Reverse(other.len()));
     all.dedup();
     all
+}
+
+/// Whether a file with this name is something that starts when somebody opens it, in Doma or in another file manager.
+fn starts_something(name: &str) -> bool {
+    const ENDS: [&str; 27] = [
+        "desktop",
+        "directory",
+        "service",
+        "sh",
+        "bash",
+        "zsh",
+        "fish",
+        "csh",
+        "py",
+        "pl",
+        "rb",
+        "lua",
+        "run",
+        "bin",
+        "jar",
+        "appimage",
+        "deb",
+        "rpm",
+        "flatpak",
+        "flatpakref",
+        "flatpakrepo",
+        "exe",
+        "msi",
+        "bat",
+        "cmd",
+        "com",
+        "lnk",
+    ];
+    let end = name.rsplit_once('.').map(|(_, end)| end.to_lowercase());
+    end.is_some_and(|end| ENDS.contains(&end.as_str()))
 }
 
 /// Names that programs give to a file which soon gets another name.

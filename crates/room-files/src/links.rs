@@ -71,5 +71,5 @@ pub fn stays_inside(fs: &Fs, answers: &Answers, folder: &Place, target: &OsStr) 
     }
     let is_folder = stat.as_ref().is_some_and(disk::Stat::is_folder);
     fs.look(answers, &place, is_folder, false) == Verdict::Yes
-        || stat.is_some_and(|stat| fs.has_made(answers, &stat.id).is_some())
+        || stat.is_some_and(|stat| fs.has_made(answers, &place, &stat.id).is_some())
 }
