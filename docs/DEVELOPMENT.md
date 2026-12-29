@@ -28,11 +28,11 @@ With Doma on both computers, keep the files on the laptop and compile on the PC.
 
 1. On the PC, open **Control Panel > System and maintenance > Build server**. Tick **Build server**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the laptop open **Build server** in Control Panel and choose **Add remote build server…**. Type the PC's Tailscale address, leave **One-time code** empty and choose **Connect**. Use your own PC's address in place of the example.
+3. On the PC choose **Get a code**. On the laptop open **Build server** in Control Panel and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
 
 ![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
 
-On a local network without Tailscale, let the laptop reach TCP port 42173 on the PC. Choose **Get a code** on the PC. Enter the PC's local IP address and that code together on the laptop. The code works once, for ten minutes. [What each computer can see](SECURITY.md#the-build-server).
+On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. Use the PC's local IP address and the code. On every network the code works once, for ten minutes. [What each computer can see](SECURITY.md#the-build-server).
 
 **Try it.** In a Rust project on the laptop, run `cargo build`. Open [Build Monitor](DESIGN.md#build-monitor) on either computer and select the run. Change one source file and build again. Look under **Transfers** to see what the PC already had.
 
@@ -54,7 +54,7 @@ On a local network without Tailscale, let the laptop reach TCP port 42173 on the
 - Use matching Linux targets. The PC needs a compatible Rust toolchain and the project's native libraries. The laptop needs the libraries the returned program uses. The server rejects `target-cpu=native` in compiler flags because the laptop may lack the PC's instructions.
 - Builds that read Git history, ignored files or private dependencies may need local mode. The same goes for tests that need the network or the laptop's devices. See [what the build can reach](SECURITY.md#the-build-server).
 
-On the command line use `doma-build-server enable` on the PC and `doma-build-server connect 100.101.102.103` on the laptop, substituting the PC's Tailscale address. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
+On the command line, run `doma-build-server code` on the PC and `doma-build-server connect 100.101.102.103 --code CODE` on the laptop, substituting the address and code. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
 
 ## From a failing case to a commit
 

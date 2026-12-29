@@ -1,5 +1,5 @@
-//! Only computers of the same Tailscale account can pair by address alone.
-//! On another network the owner can copy a one-time code from the server.
+//! Every new computer needs a one-time code, including over Tailscale.
+//! Existing Tailscale-only pins still check their original transport.
 //! Snow handles the complete Noise handshake, including the optional pairing
 //! secret. Neither side sends a project, a name or a command before both keys
 //! are known. Only public keys are kept in the other computer's settings.
@@ -25,7 +25,7 @@ const CODE: u8 = 2;
 const KNOWN: u8 = 3;
 
 impl State {
-    /// There is at most one outstanding LAN invitation. Making a new code
+    /// There is at most one outstanding invitation. Making a new code
     /// invalidates the previous one, as does completing a single pairing.
     pub fn pairing_code(&self) -> Result<String> {
         private(&self.root)?;
@@ -165,13 +165,15 @@ fn dial(
 }
 
 pub(crate) fn pair(state: &State, address: SocketAddr, code: Option<&str>) -> Result<Server> {
-    let mode = if code.is_some() { CODE } else { TAIL };
-    let (mut wire, key) = dial(state, address, mode, code, mode == TAIL)?;
-    let name: String = wire.receive().context(if mode == TAIL {
-        "The server did not accept this computer. Check its Tailscale account."
-    } else {
-        "The server did not accept this computer. Check the pairing code."
-    })?;
+    let code = code.context("Enter the one-time code from the build server.")?;
+    ensure!(
+        code.len() == 32 && code.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Enter the 32 characters of the one-time code."
+    );
+    let (mut wire, key) = dial(state, address, CODE, Some(code), false)?;
+    let name: String = wire
+        .receive()
+        .context("The server did not accept this computer. Check the pairing code.")?;
     ensure!(
         name.len() <= 255 && !name.chars().any(char::is_control),
         "Invalid server name"
@@ -180,7 +182,7 @@ pub(crate) fn pair(state: &State, address: SocketAddr, code: Option<&str>) -> Re
         address,
         key,
         name,
-        tailscale: mode == TAIL,
+        tailscale: false,
     })
 }
 
@@ -204,10 +206,7 @@ pub(crate) fn answer(state: &State, mut socket: TcpStream) -> Result<Option<(Wir
     let mode = mode[0];
     let code = match mode {
         CODE => Some(state.invitation()?),
-        TAIL => {
-            tailscale(&socket)?;
-            None
-        }
+        TAIL => bail!("Get a one-time code from the build server before pairing."),
         KNOWN => None,
         _ => bail!("Unknown build protocol"),
     };
@@ -371,6 +370,23 @@ mod tests {
         status["Peer"]["pc"]["UserID"] = json!(7);
         status["Peer"]["pc"]["Tags"] = json!(["tag:machine"]);
         assert!(!own_device(&status, here, there));
+    }
+
+    #[test]
+    fn every_new_pairing_requires_a_code_before_clients_exchange_keys() -> Result<()> {
+        let root = tempdir()?;
+        let state = State::new(root.path().join("state"), root.path().join("cache"));
+        for address in ["100.77.0.1", "127.0.0.1", "192.168.1.1"] {
+            let error = state.connect(address, None).unwrap_err();
+            assert!(error.to_string().contains("one-time code"));
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let mut old_client = TcpStream::connect(listener.local_addr()?)?;
+        old_client.write_all(&[TAIL])?;
+        let result = answer(&state, listener.accept()?.0);
+        assert!(result.err().unwrap().to_string().contains("one-time code"));
+        assert!(!state.root.exists());
+        Ok(())
     }
 
     #[test]

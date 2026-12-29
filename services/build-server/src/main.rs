@@ -33,11 +33,11 @@ enum Action {
     Enable,
     /// Stop the server and leave it off.
     Disable,
-    /// Pair by Tailscale IP, or by IP and one-time code on another network.
+    /// Pair by IP address and one-time code, including on Tailscale.
     Connect {
         address: String,
         #[arg(long)]
-        code: Option<String>,
+        code: String,
     },
     /// Make a single-use pairing code valid for ten minutes.
     Code,
@@ -122,7 +122,7 @@ fn main() -> Result<()> {
         Action::Enable => state.set_enabled(true)?,
         Action::Disable => state.set_enabled(false)?,
         Action::Connect { address, code } => {
-            let server = state.connect(&address, code.as_deref())?;
+            let server = state.connect(&address, Some(&code))?;
             println!("{} ({})", server.name, server.address);
         }
         Action::Code => println!("{}", state.pairing_code()?),

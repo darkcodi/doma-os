@@ -213,8 +213,7 @@ The same folder holds account addresses, the last inbox lists and unfinished rep
 
 Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. Enabling **Build server** starts a service in your session on TCP port 42173. It leaves the firewall and [Tailscale](#the-private-network) settings alone.
 
-- With a Tailscale address and no code, each computer checks the connection against its own Tailscale service. The two devices must belong to the same user. An IP address alone is no proof.
-- For a local connection, a one-time code links the two computers. The connection is encrypted in either case. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
+- Each new pairing needs a one-time code from the PC, even over Tailscale. It expires after ten minutes or one successful pairing. Generating another code invalidates the previous one. The connection is encrypted. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
 - The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. A program can print a secret into its output.
 - The PC fetches dependencies separately. Bubblewrap gives build scripts, compiler plug-ins and tests their own home folder, processes and temporary files, with no network or desktop. A [Doma task](#agents-and-tests) can submit builds through its coordinator without receiving the PC's keys or a general network connection.
 
