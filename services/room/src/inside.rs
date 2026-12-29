@@ -99,7 +99,7 @@ fn go(socket: &UnixStream) -> io::Result<()> {
             if !incoming.read(socket)? {
                 return Ok(());
             }
-            while let Some(what) = incoming.next() {
+            while let Some(what) = incoming.take() {
                 match what? {
                     ToRoom::Start(wanted) => start(socket, wanted, &mut running)?,
                     ToRoom::Terminate => {
