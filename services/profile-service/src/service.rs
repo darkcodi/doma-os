@@ -81,6 +81,7 @@ pub enum Now {
 
 /// The service without the bus.
 pub struct Service {
+    pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
     pub places: Places,
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::others`].
@@ -253,6 +254,7 @@ impl Service {
     pub fn new(places: Places) -> (Arc<Service>, mpsc::UnboundedReceiver<News>) {
         let (tell, news) = Teller::new();
         let service = Service {
+            app_settings: std::sync::OnceLock::new(),
             places,
             jobs: Jobs::new(tell.clone()),
             others: Others::default(),
@@ -605,6 +607,12 @@ impl Writer<'_> {
             service.apps.matter.notify_one();
         }
         if !keys.is_empty() {
+            if keys
+                .iter()
+                .any(|key| matches!(key.as_str(), "profile" | "build-server" | "build-tools"))
+            {
+                crate::preferences::project(service, &now, false);
+            }
             service.apps.wish_changed(&keys);
             service.flathub.wish_changed(&keys);
             if keys.iter().any(|key| {
