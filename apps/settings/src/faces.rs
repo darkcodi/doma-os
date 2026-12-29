@@ -7,37 +7,51 @@ use doma_taskbar::installed::Places;
 use doma_taskbar::model::apps::{Catalog, Icon};
 use doma_taskbar::pictures::{Pictures, read_all};
 use doma_toolkit::{Fit, Picture, View, icon, image};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// The desktop files of the system. The session manager starts these apps without a room, whatever they are allowed.
+const SYSTEM: &str = "/run/current-system/sw/share/applications";
 
 /// What was found on the disk.
 pub struct Found {
     installed: Option<Catalog>,
     icons: Vec<(String, Icon)>,
     pictures: Vec<(PathBuf, Option<Picture>)>,
+    of_the_system: Vec<String>,
 }
 
 pub struct Faces {
     places: Places,
+    system: Option<PathBuf>,
     installed: Option<Catalog>,
     /// By the ID of the app.
     icons: BTreeMap<String, Icon>,
     pictures: Pictures,
+    of_the_system: BTreeSet<String>,
 }
 
 impl Faces {
     pub fn new(places: Places) -> Faces {
         Faces {
             places,
+            system: None,
             installed: None,
             icons: BTreeMap::new(),
             pictures: Pictures::default(),
+            of_the_system: BTreeSet::new(),
         }
     }
 
     /// The apps of this computer.
     pub fn from_env() -> Faces {
-        Faces::new(Places::from_environment(|name| std::env::var_os(name)))
+        Faces::new(Places::from_environment(|name| std::env::var_os(name))).with_system(SYSTEM)
+    }
+
+    /// `folder` has the desktop files of the system.
+    pub fn with_system(mut self, folder: impl Into<PathBuf>) -> Faces {
+        self.system = Some(folder.into());
+        self
     }
 
     /// Reads what isn't known about these apps, on another thread. `None` if all of it is.
@@ -64,8 +78,15 @@ impl Faces {
             self.icons.insert(app.clone(), Icon::look("app"));
         }
         let (places, known) = (self.places.clone(), self.installed.clone());
+        let system = self.system.clone();
         Some(move || {
             let installed = known.unwrap_or_else(|| places.read());
+            let is_of_the_system = |app: &String| {
+                let folder = system.as_ref();
+                folder.is_some_and(|folder| folder.join(format!("{app}.desktop")).exists())
+            };
+            let names = unknown.iter().map(|(app, _)| app.clone());
+            let of_the_system = names.filter(is_of_the_system).collect();
             let icons: Vec<(String, Icon)> = unknown
                 .into_iter()
                 .map(|(app, icon)| {
@@ -81,6 +102,7 @@ impl Faces {
                 pictures: read_all(files.collect()),
                 installed: Some(installed),
                 icons,
+                of_the_system,
             }
         })
     }
@@ -89,6 +111,12 @@ impl Faces {
         self.installed = found.installed.or(self.installed.take());
         self.icons.extend(found.icons);
         self.pictures.learn(found.pictures);
+        self.of_the_system.extend(found.of_the_system);
+    }
+
+    /// Whether this app is a part of the system, such as Steam. Then it never gets a room.
+    pub fn is_of_the_system(&self, app: &str) -> bool {
+        self.of_the_system.contains(app)
     }
 
     pub fn name(&self, app: &App) -> String {

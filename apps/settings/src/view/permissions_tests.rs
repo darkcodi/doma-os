@@ -2,7 +2,7 @@
 
 use super::tests::Screen;
 use crate::testing::Fake;
-use doma_permissions::{Kind, Level, May};
+use doma_permissions::{App, Kind, Level, May};
 
 const PAGE: &str = "doma:settings/permissions";
 const LIST: &str = "settings.permissions.list";
@@ -206,6 +206,62 @@ fn everything_is_allowed_and_forgotten_with_one_click() {
     let gimp = screen.answers.world().apps["gimp"].clone();
     assert!(!gimp.everything && !gimp.decided && gimp.files.is_empty());
     assert_eq!(gimp.level(Kind::Camera), Level::No);
+}
+
+#[test]
+fn an_app_from_before_says_what_happens_to_its_things() {
+    let mut screen = open("doma:settings/app/gimp");
+    let from_before = App {
+        app: "gimp".into(),
+        name: "GIMP".into(),
+        decided: true,
+        everything: true,
+        ..App::default()
+    };
+    let apps = [("gimp".to_owned(), from_before)];
+    screen.answers.world().apps.extend(apps);
+    screen.answers.tell();
+    screen.app.wait();
+    let note = "settings.app.note";
+    assert!(screen.name(note).contains("may do everything"));
+    screen.click("settings.app.everything");
+    let said = screen.name(note);
+    assert!(
+        said.contains("a home folder of its own, which is empty"),
+        "{said}"
+    );
+    assert!(said.contains("stays in yours"), "{said}");
+    screen.pictures("app-from-before");
+    // Nothing of it counts yet, and a second click takes it back.
+    assert!(screen.answers.world().apps["gimp"].everything);
+    screen.click("settings.app.everything");
+    assert!(screen.app.node("settings.app.apply").disabled);
+    screen.click("settings.app.everything");
+    screen.click("settings.app.apply");
+    let gimp = screen.answers.world().apps["gimp"].clone();
+    assert!(!gimp.everything && !gimp.decided);
+    assert_eq!(
+        screen.name(note),
+        "The next time it opens, Doma asks what it may do."
+    );
+
+    // The way back, once it has been open.
+    screen.answers.world().apps.get_mut("gimp").unwrap().decided = true;
+    screen.answers.tell();
+    screen.app.wait();
+    screen.click("settings.app.everything");
+    assert!(screen.name(note).contains("uses your home folder"));
+    screen.pictures("app-from-before-back");
+}
+
+#[test]
+fn an_app_of_the_system_cant_be_isolated() {
+    let mut screen = open("doma:settings/app/steam");
+    assert!(screen.app.node("settings.app.everything").disabled);
+    assert!(screen.app.node("settings.app.forget").disabled);
+    let said = screen.name("settings.app.note");
+    assert!(said.contains("a part of the system"), "{said}");
+    screen.pictures("app-of-the-system");
 }
 
 #[test]

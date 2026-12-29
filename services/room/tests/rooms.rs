@@ -273,3 +273,36 @@ async fn cancel_starts_nothing_and_everything_needs_no_room() {
         "in a room with everything in it"
     );
 }
+
+/// What **Don't allow everything** and **Allow everything** say about an app from before.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_from_before_finds_its_things_again() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let marks = computer.home().join(".marks");
+    let marks = marks.to_str().unwrap();
+    fs::write(marks, "old").unwrap();
+    let allows = |everything| computer.said.lock().unwrap().app.everything = everything;
+    let read = async || {
+        let options = ["--source", "nixpkgs"];
+        let started = computer.probe("probe", &options, &["read", marks]);
+        started.end().await.0["read"].clone()
+    };
+    allows(true);
+    assert_eq!(read().await, "old");
+    allows(false);
+    assert!(
+        read().await.contains("os error 2"),
+        "it starts as if it were new"
+    );
+    let writes = computer.probe("probe", &[], &["write", marks, "new"]);
+    assert_eq!(writes.end().await.1, 0);
+    assert_eq!(read().await, "new");
+    allows(true);
+    assert_eq!(read().await, "old", "nothing was lost");
+    let own = computer.own_home("probe").join(".marks");
+    assert_eq!(fs::read_to_string(own).unwrap(), "new", "it stays there");
+    allows(false);
+    assert_eq!(read().await, "new");
+}

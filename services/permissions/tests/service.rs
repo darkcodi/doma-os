@@ -475,6 +475,36 @@ async fn apps_from_before_go_on_as_they_were_and_later_ones_dont() {
 }
 
 #[tokio::test]
+async fn an_app_from_before_is_asked_about_once_it_may_not_do_everything() {
+    let mut computer = Computer::new().await;
+    system(&computer, 1, false);
+    installs(&computer, "firefox");
+    computer.start(&[]).await;
+    let mut owner = Owner::at(&computer).await;
+    let room = computer.room().await;
+    let everything = |on| [Change::Everything { on }];
+    computer
+        .change("firefox", &everything(false))
+        .await
+        .unwrap();
+    let starts = room.starts(&start("firefox"));
+    let (first, click) = owner.first_start().await;
+    assert_eq!(first.levels[&Kind::Folders], Level::Ask);
+    let first = FirstStart {
+        start: true,
+        ..first
+    };
+    click.send(first).unwrap();
+    assert!(!started(starts).await.app.everything);
+    // There and back again, the answers from before count, and nobody asks a second time.
+    for on in [true, false] {
+        computer.change("firefox", &everything(on)).await.unwrap();
+        assert_eq!(room.run("firefox").await.app.everything, on);
+    }
+    owner.sees_nothing();
+}
+
+#[tokio::test]
 async fn a_new_computer_has_no_apps_from_before() {
     let mut computer = Computer::new().await;
     system(&computer, 1, true);
@@ -749,6 +779,11 @@ async fn the_portal_can_allow_recording_for_good_and_nothing_else() {
     let computer = Computer::started().await;
     computer.knows("obs").await;
     let portal = computer.program("doma-portal").await;
+    // It has a window of its own for the question, so nobody asks a second time here.
+    let mut owner = Owner::at(&computer).await;
+    let asked = verdict(portal.wants("obs", &Request::Screen)).await;
+    assert_eq!(asked, Verdict::No);
+    owner.sees_nothing();
     let level = |kind, level| Change::Level { kind, level };
     let always = level(Kind::Screen, Level::Yes);
     for changes in [
