@@ -329,6 +329,10 @@ impl Service {
         let id = new_id().map_err(|error| Error::Failed(format!("No run can begin: {error}.")))?;
         let mut state = self.state();
         let mut app = state.store.app(&start.app);
+        // The portal may have asked for it after it was closed, and then nobody has ended what was allowed until that.
+        if !state.runs.values().any(|run| run.app == start.app) {
+            app.close();
+        }
         app.last_opened = Some(now());
         if !app.everything {
             self.takes_files(&mut app, state.store.everywhere(), &start.files);

@@ -165,3 +165,24 @@ async fn a_stranger_with_a_borrowed_name_says_where_it_is_from() {
         assert!(!started(starts).await.start);
     }
 }
+
+#[tokio::test]
+async fn what_was_allowed_until_an_app_is_closed_is_not_there_when_it_starts_again() {
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    computer.knows("krita").await;
+    // The portal asks for an app that has just ended.
+    let portal = computer.program("doma-portal").await;
+    let asked = portal.wants("krita", &Request::Camera);
+    let (_, click) = owner.question().await;
+    let until_closed = Answer {
+        allow: true,
+        until_closed: true,
+        ..Answer::default()
+    };
+    click.send(until_closed).unwrap();
+    assert_eq!(verdict(asked).await, Verdict::Yes);
+    let room = computer.room().await;
+    let started = room.run("krita").await;
+    assert_eq!(started.app.level(Kind::Camera), Level::Ask);
+}
