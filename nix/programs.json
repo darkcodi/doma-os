@@ -40,11 +40,6 @@
       "narHash": "sha256-niMSlgCsEzzhBm76qUpMTmoYrmn7NVt+kSlyNEILpeY=",
       "narSize": 836112
     },
-    "/nix/store/4avkcvxf44kzjfrzlnmny7x0922pnw9w-doma-0.2.6": {
-      "fileSize": 8860,
-      "narHash": "sha256-4dehx3wtpkAKke4aUxjKDJ+c3KcIus9ct35oH8JKXeU=",
-      "narSize": 85680
-    },
     "/nix/store/4zwbv2yrrrdilzdg0vsm2sj056vkh9wm-doma-vm-app-0.2.6": {
       "fileSize": 1786567,
       "narHash": "sha256-U1KJnO/7EGAtaUl4oIoBovISf7FRKnCDNuRMIq+qeow=",
@@ -84,11 +79,6 @@
       "fileSize": 2040077,
       "narHash": "sha256-3hZYjHBYlseYHQ+is3cnDklW1VB6gnnx5LRkEvfc2Rc=",
       "narSize": 8623024
-    },
-    "/nix/store/7cwd7a32k9w4hb3n8938a54z0b7kvxsi-doma-room-0.2.6": {
-      "fileSize": 2188283,
-      "narHash": "sha256-+VrRIw2jTUkagX+tJ//QAT32bjfxNGVyFxcN90tw+jY=",
-      "narSize": 9148232
     },
     "/nix/store/7lvyjgii1ygdaizbgnqz24w17aj5r885-doma-downloads-app-0.2.6": {
       "fileSize": 1429073,
@@ -130,6 +120,11 @@
       "narHash": "sha256-uCIxoFioYk2Dr45nvfSWGplYWg3lwp0w9+GVCN9ZrsY=",
       "narSize": 28209224
     },
+    "/nix/store/bpnng53qcx5f8gxi8wg6wrvd915bahck-doma-room-0.2.6": {
+      "fileSize": 2187063,
+      "narHash": "sha256-CBnqMX2Z3Ea/dVnPzZTVb8cXY7ShybBKDv66taK1Luo=",
+      "narSize": 9140968
+    },
     "/nix/store/d0bhj7b6rbnl70s20cq0i7a0i6whbv80-doma-calculator-0.2.6": {
       "fileSize": 5760525,
       "narHash": "sha256-7W+gR4q0VmoJypcDVgWnNkyUxyEmO8slZ73OE5sPq20=",
@@ -150,6 +145,11 @@
       "narHash": "sha256-ftldltNYbUdeWR4/qRKs079ZLl36FIMH+Wi7/ab+auk=",
       "narSize": 25554992
     },
+    "/nix/store/gvy5wqs9dw7cb70dyvnr8bwn5215s98f-doma-search-0.2.6": {
+      "fileSize": 6412520,
+      "narHash": "sha256-5zR5DbmKB2kkkl7QzcHx2OufCw3aIbFhxKOL3tLV1FI=",
+      "narSize": 24034128
+    },
     "/nix/store/hkzjx5x7ga9mb809w55ki83325qvral4-doma-builds-0.2.6": {
       "fileSize": 6653709,
       "narHash": "sha256-gG0EneelZSlX5S8hWVK5QfYTSxEaSZwubjfhdUcwSew=",
@@ -159,11 +159,6 @@
       "fileSize": 3709272,
       "narHash": "sha256-WW2NsUgrvomKBW4FWLkxCdVuTDpVGqXu+m6+uzkScTQ=",
       "narSize": 20319608
-    },
-    "/nix/store/imznwjqjx7h5kfjdm8jswzp6r4v3x9mh-doma-search-0.2.6": {
-      "fileSize": 6408784,
-      "narHash": "sha256-Pl/NF+NIjTY09kEPUHcnMa6oEynPItuaOlci4CUlp1M=",
-      "narSize": 24031512
     },
     "/nix/store/j8392c32bwdslcnkrlj53h7pcc793fqj-doma-dress": {
       "fileSize": 350433,
@@ -249,6 +244,11 @@
       "fileSize": 1612625,
       "narHash": "sha256-F6tdSpnxDU+35nfY9RuXCgRmXA3594EWB5Zc1qKZirc=",
       "narSize": 5840528
+    },
+    "/nix/store/s4pihx33jg4zl9m3sbwcd0gcdvsi4vqa-doma-0.2.6": {
+      "fileSize": 8860,
+      "narHash": "sha256-XOqSkUCNkYXf9DemPf8iGsG2K/P+C5SLxHjaIHefxfg=",
+      "narSize": 85680
     },
     "/nix/store/sggy9i9hnimgyzcd69z5rqh24059sc67-doma-picture-reader-0.2.6": {
       "fileSize": 3590017,
