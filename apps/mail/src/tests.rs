@@ -932,3 +932,29 @@ fn idle_and_the_five_minute_check_coalesce_without_changing_the_open_message() {
     desk.app.settle();
     assert!(matches!(desk.next(), Request::Inbox { address, .. } if address == HOME));
 }
+
+#[test]
+fn undo_is_available_only_after_a_confirmed_move_and_refreshes_the_original_account() {
+    let mut desk = Desk::inbox();
+    desk.app.click("mail.spam");
+    let Request::Change(original, Action::Spam) = desk.next() else {
+        panic!()
+    };
+    assert!(!desk.app.has("mail.undo"));
+    desk.done(News::Change(original.clone(), Action::Spam, Ok(())));
+    desk.deliver();
+    assert!(desk.app.has("mail.undo"));
+    desk.app.click("mail.undo");
+    assert!(matches!(desk.next(), Request::Change(ref id, Action::Undo) if *id == original));
+    desk.done(News::Change(original, Action::Undo, Ok(())));
+    assert!(!desk.app.has("mail.undo"));
+    let Request::Inbox {
+        address, ticket, ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(address, HOME);
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    assert!(desk.app.has(FIRST));
+}

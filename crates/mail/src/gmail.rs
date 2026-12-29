@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 mod idle;
 pub(crate) use idle::Watch;
+mod undo;
+pub(crate) use undo::Moved;
 
 const WAIT: Duration = Duration::from_secs(25);
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
@@ -330,7 +332,7 @@ impl Gmail {
         )
     }
 
-    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<()> {
+    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<Option<Moved>> {
         self.check(id)?;
         let uid = id.uid.to_string();
         match action {
@@ -349,17 +351,10 @@ impl Gmail {
                 }
             }
             Change::Spam | Change::Trash => {
-                let folders = self.folders()?;
-                let target = if matches!(action, Change::Spam) {
-                    &folders.junk
-                } else {
-                    &folders.trash
-                };
-                let name = target.clone().ok_or(Error::Rejected)?;
-                self.session.uid_mv(uid, name)?;
+                return self.move_out(id, action).map(Some);
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn draft(&mut self, original: &Message) -> Result<Copy> {

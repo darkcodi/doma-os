@@ -940,7 +940,7 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 - If you've already set up [browser sign-in](SECURITY.md#mail), **Use Google in the browser** lets you use that instead.
 - If you changed your Google password, make a fresh app password and choose **File > Sign in again…**. Some work and school accounts and some security settings [don't allow app passwords](https://support.google.com/accounts/answer/185833?hl=en).
 
-**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. Open Gmail to get it back, open an attachment or start a new message.
+**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. **Undo Spam** or **Undo Trash** (`Ctrl+Z`) in the status bar brings back the last message moved before you switch accounts or close Mail.
 
 **Reply** (`Ctrl+R`) uses the account that received the message. Check the **To** line, especially on a mailing list. **Send** (`Ctrl+Enter`) marks the original as read once Gmail accepts the reply. If the connection broke during sending and Mail couldn't tell you whether it went through, check **Sent** in Gmail before trying again.
 

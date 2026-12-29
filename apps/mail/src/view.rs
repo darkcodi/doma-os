@@ -230,6 +230,7 @@ fn status(app: &Window, cx: &ViewCx) -> View {
         Some(Action::Read) => "Marking as read...".into(),
         Some(Action::Spam) => "Moving to Spam...".into(),
         Some(Action::Trash) => "Moving to Trash...".into(),
+        Some(Action::Undo) => "Moving back to Inbox...".into(),
         None if app.fetching => "Getting messages...".into(),
         None if app.note.is_some() => app.note.clone().unwrap_or_default(),
         None if app.accounts.is_empty() => String::new(),
@@ -247,8 +248,27 @@ fn status(app: &Window, cx: &ViewCx) -> View {
     } else {
         format!("{unread} unread")
     };
+    let status = label("mail.status", words);
+    let status = if let Some((_, action)) = &app.moved {
+        let title = if *action == Action::Spam {
+            "Undo Spam"
+        } else {
+            "Undo Trash"
+        };
+        row([
+            status.grow(),
+            link("mail.undo", title)
+                .shortcut("Ctrl+Z")
+                .disabled(app.changing.is_some())
+                .rigid(),
+        ])
+        .gap(cx.look().size.unit * 2.0)
+        .align(Align::Center)
+    } else {
+        status
+    };
     status_bar([
-        label("mail.status", words),
+        status,
         label("mail.unread", count).width(cx.look().size.mail.status),
     ])
 }

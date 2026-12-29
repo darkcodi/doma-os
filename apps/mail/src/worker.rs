@@ -18,6 +18,7 @@ pub enum Action {
     Read,
     Spam,
     Trash,
+    Undo,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -233,6 +234,7 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
                 Action::Read => mail.mark_read(&id),
                 Action::Spam => mail.spam(&id),
                 Action::Trash => mail.trash(&id),
+                Action::Undo => mail.undo(&id),
             };
             News::Change(id, action, result)
         }

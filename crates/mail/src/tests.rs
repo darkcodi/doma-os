@@ -97,6 +97,13 @@ impl Peer {
         );
     }
 
+    fn number(&mut self, uid: u32, number: u64) {
+        self.answer(
+            &format!("UID FETCH {uid} (UID X-GM-MSGID)"),
+            &format!("* 3 FETCH (UID {uid} X-GM-MSGID {number})\r\n"),
+        );
+    }
+
     fn folders(&mut self) {
         self.answer(
             "LIST \"\" \"*\"",
@@ -234,7 +241,9 @@ fn peek_leaves_flags_alone_and_both_special_folders_follow_the_accounts_language
                 "* 3 FETCH (UID 103 FLAGS (\\Seen))\r\n",
             );
             peer.folders();
+            peer.number(103, 1742);
             peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 3 EXPUNGE\r\n");
+            peer.number(101, 1530);
             peer.answer("UID MOVE 101 \"[Gmail]/Corbeille\"", "* 2 EXPUNGE\r\n");
         },
         |mail| {
@@ -446,6 +455,7 @@ fn moving_the_original_waits_until_an_offline_reply_is_safe_in_gmail() {
             );
             peer.delete_draft(10);
             peer.inbox(1);
+            peer.number(103, 1742);
             peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 1 EXPUNGE\r\n");
         },
         |mail| {
@@ -697,4 +707,63 @@ fn idle_listens_for_inbox_changes_and_stops_on_an_account_switch() {
             None,
         );
     });
+}
+
+#[test]
+fn undo_finds_the_exact_message_in_the_localized_folder_even_when_its_uid_changed() {
+    for (spam, folder) in [(true, "Indesirables"), (false, "Corbeille")] {
+        with_mail(
+            |peer| {
+                peer.inbox(2);
+                peer.folders();
+                peer.number(103, 1602833493345026291);
+                let name = format!("\"[Gmail]/{folder}\"");
+                peer.answer(&format!("UID MOVE 103 {name}"), "* 1 EXPUNGE\r\n");
+                peer.answer(
+                    &format!("SELECT {name}"),
+                    "* 12 EXISTS\r\n* OK [UIDVALIDITY 21] current\r\n",
+                );
+                peer.answer(
+                    "UID SEARCH X-GM-MSGID 1602833493345026291",
+                    "* SEARCH 800\r\n",
+                );
+                peer.answer("UID MOVE 800 \"INBOX\"", "* 12 EXPUNGE\r\n");
+                peer.inbox(0);
+            },
+            |mail| {
+                if spam {
+                    mail.spam(&id()).unwrap();
+                } else {
+                    mail.trash(&id()).unwrap();
+                }
+                assert_eq!(mail.undo(&Id { uid: 101, ..id() }), Err(Error::Changed));
+                mail.undo(&id()).unwrap();
+                assert_eq!(mail.undo(&id()), Err(Error::Changed));
+                mail.inbox(USER, 50).unwrap();
+            },
+            None,
+        );
+    }
+}
+
+#[test]
+fn undo_refuses_to_guess_if_the_message_is_no_longer_there() {
+    with_mail(
+        |peer| {
+            peer.inbox(2);
+            peer.folders();
+            peer.number(103, 9711);
+            peer.answer("UID MOVE 103 \"[Gmail]/Corbeille\"", "* 1 EXPUNGE\r\n");
+            peer.answer(
+                "SELECT \"[Gmail]/Corbeille\"",
+                "* 10 EXISTS\r\n* OK [UIDVALIDITY 42] current\r\n",
+            );
+            peer.answer("UID SEARCH X-GM-MSGID 9711", "* SEARCH\r\n");
+        },
+        |mail| {
+            mail.trash(&id()).unwrap();
+            assert_eq!(mail.undo(&id()), Err(Error::Changed));
+        },
+        None,
+    );
 }
