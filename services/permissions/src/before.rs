@@ -15,8 +15,8 @@
 use crate::places::Places;
 use doma_permissions::Source;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 /// Every system with isolation has this.
 const SERVICE: &str = "sw/share/dbus-1/services/os.doma.Permissions.service";
@@ -79,7 +79,26 @@ fn installed(places: &Places) -> BTreeSet<String> {
 }
 
 fn entries(data: &Path) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
+    files(data).into_keys().collect()
+}
+
+/// What the apps on this computer are called, Doma's own among them, but not `except`.
+pub fn names(places: &Places, except: &str) -> impl Iterator<Item = String> {
+    let own = places.programs.parent().map(|build| build.join("share"));
+    let all = places.data.iter().cloned().chain(own);
+    let others = all.flat_map(|folder| files(&folder));
+    let others = others.filter(move |(app, _)| app != except);
+    others.filter_map(|(_, path)| {
+        let text = std::fs::read_to_string(path).ok()?;
+        let mut lines = text.lines().map(str::trim);
+        let name = lines.find_map(|line| line.strip_prefix("Name="))?;
+        Some(name.trim().to_owned())
+    })
+}
+
+/// The desktop files in there, by the ID of their app.
+fn files(data: &Path) -> BTreeMap<String, PathBuf> {
+    let mut found = BTreeMap::new();
     let folder = data.join("applications");
     // On NixOS, every entry is a link. The depth ends any circle.
     let mut folders = vec![(folder.clone(), 0)];
@@ -94,7 +113,9 @@ fn entries(data: &Path) -> BTreeSet<String> {
             }
             let id = path.strip_prefix(&folder).ok().and_then(Path::to_str);
             let id = id.and_then(|id| id.strip_suffix(".desktop"));
-            found.extend(id.map(|id| id.replace('/', "-")));
+            if let Some(id) = id.map(|id| id.replace('/', "-")) {
+                found.insert(id, path);
+            }
         }
     }
     found

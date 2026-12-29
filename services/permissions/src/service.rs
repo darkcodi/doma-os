@@ -4,7 +4,7 @@ use crate::line::Open;
 use crate::places::Places;
 use crate::runs::{self, Run, Runs, new_id, now};
 use crate::store::{Store, is_app};
-use crate::{balloon, bus};
+use crate::{balloon, before, bus};
 use doma_bus::{AskProxy, Error, PERMISSIONS};
 use doma_permissions::{
     App, Change, Everywhere, FileRule, FirstStart, Kind, May, Patience, Request, Source, Start,
@@ -406,7 +406,7 @@ impl Service {
                     });
                     let window = FirstStart {
                         app: start.app.clone(),
-                        name: shown_name(&app),
+                        name: self.called(&state.store, &app),
                         icon: app.icon,
                         source: Source::of(&start.app),
                         levels: levels.into(),
@@ -555,6 +555,36 @@ impl Service {
         ))
     }
 
+    /// What people read. The maker of an app has chosen its name, so a stranger that is called like Doma or like another app says where
+    /// it is from. Nobody should allow something because they take it for Firefox.
+    pub(crate) fn called(&self, store: &Store, app: &App) -> String {
+        let name = shown_name(app);
+        let from = match app.source {
+            Source::Nixpkgs => return name,
+            Source::Flathub => "from Flathub",
+            Source::Download => "downloaded",
+        };
+        let bare = |name: &str| -> String {
+            let letters = name.chars().filter(|c| c.is_alphanumeric());
+            letters.flat_map(char::to_lowercase).collect()
+        };
+        let own = bare(&name);
+        let known = store
+            .apps()
+            .into_iter()
+            .filter(|other| other.app != app.app);
+        let is_taken = own.is_empty()
+            || own.starts_with("doma")
+            || known
+                .map(|other| shown_name(&other))
+                .any(|other| bare(&other) == own)
+            || before::names(&self.places, &app.app).any(|other| bare(&other) == own);
+        match is_taken {
+            true => format!("{} ({from})", name.chars().take(60).collect::<String>()),
+            false => name,
+        }
+    }
+
     // ---- What an app does ----
 
     pub fn chosen(&self, whose: &Whose, files: &[FileRule]) -> Result<(), Error> {
@@ -607,9 +637,10 @@ impl Service {
             return;
         }
         let app = store.app(&whose.app);
+        let name = self.called(store, &app);
         let (bus, kind) = (self.bus.clone(), request.kind());
         tokio::spawn(async move {
-            balloon::show(&bus, &app.app, &shown_name(&app), kind, &refusal).await;
+            balloon::show(&bus, &app.app, &name, kind, &refusal).await;
         });
     }
 }
@@ -625,7 +656,7 @@ fn remove_first(state: &mut State, app: &str, first: &First) {
 }
 
 /// An app that has never said its name is called by its ID.
-pub(crate) fn shown_name(app: &App) -> String {
+fn shown_name(app: &App) -> String {
     let name = if app.name.is_empty() {
         &app.app
     } else {

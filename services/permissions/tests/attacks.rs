@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use doma_permissions::{Answer, Change, Kind, Level, Request, Verdict};
+use doma_permissions::{Answer, Change, Kind, Level, Request, Start, Verdict};
 
 /// Not a test: what the made-up programs do.
 #[test]
@@ -120,5 +120,48 @@ async fn after_three_noes_an_app_has_to_wait_and_the_others_dont() {
     for (n, wants) in wants.into_iter().chain([more]).enumerate() {
         let expected = if n < 3 { Verdict::No } else { Verdict::Yes };
         assert_eq!(verdict(wants).await, expected, "{n}");
+    }
+}
+
+#[tokio::test]
+async fn a_stranger_with_a_borrowed_name_says_where_it_is_from() {
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    let desktop_file = "[Desktop Entry]\nType=Application\nName=Files of Ana\nExec=x\n";
+    let place = computer.path("data/applications/files.desktop");
+    std::fs::write(place, desktop_file).unwrap();
+    computer.knows("firefox").await;
+    let room = computer.room().await;
+    let start = |app: &str, name: &str| Start {
+        app: app.into(),
+        name: name.into(),
+        ..Start::default()
+    };
+    let firefox = started(room.starts(&start("firefox", "Firefox"))).await;
+    assert!(firefox.start);
+    for (app, name, called) in [
+        (
+            "download.a.0123456789ab",
+            "FireFox ",
+            "FireFox  (downloaded)",
+        ),
+        (
+            "flathub.org.x.Doma",
+            "Doma Control Panel",
+            "Doma Control Panel (from Flathub)",
+        ),
+        (
+            "download.b.0123456789ab",
+            "Files of Ana",
+            "Files of Ana (downloaded)",
+        ),
+        ("download.c.0123456789ab", "Krita", "Krita"),
+        ("org.gimp.GIMP", "Firefox", "Firefox"),
+    ] {
+        let starts = room.starts(&start(app, name));
+        let (window, click) = owner.first_start().await;
+        assert_eq!(window.name, called);
+        click.send(window).unwrap();
+        assert!(!started(starts).await.start);
     }
 }

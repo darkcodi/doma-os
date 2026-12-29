@@ -1,7 +1,7 @@
 //! The questions, one after the other. An app waits in here until the owner has decided.
 
 use crate::runs::{Run, now};
-use crate::service::{Service, State, Whose, shown_name};
+use crate::service::{Service, State, Whose};
 use crate::sight::Eyes;
 use doma_bus::AskProxy;
 use doma_permissions::{Answer, Question, Request, Verdict};
@@ -181,7 +181,7 @@ impl Service {
         Next::Show(Box::new(Shown {
             question: Question {
                 app: open.app.clone(),
-                name: shown_name(&app),
+                name: self.called(store, &app),
                 icon: app.icon,
                 request: open.request.clone(),
             },
