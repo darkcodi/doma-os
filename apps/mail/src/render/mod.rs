@@ -1,6 +1,8 @@
 //! One new copy of the Mail binary per rendered message. It starts no
 //! desktop or mail services. Its entire input and output are two anonymous
 //! files, and the window accepts only a bounded rectangle of opaque pixels.
+mod body;
+mod images;
 mod layout;
 
 use doma_toolkit::Picture;
@@ -17,6 +19,8 @@ use std::{
     process::{Command, ExitCode, Stdio},
     time::Duration,
 };
+
+type Images = std::collections::BTreeMap<String, Picture>;
 
 const INPUT: usize = 2 << 20;
 const OUTPUT: usize = 32 << 20;
@@ -36,11 +40,22 @@ fn seal(file: &File) -> io::Result<()> {
 /// Production uses /proc/self/exe. A process test passes the built binary.
 #[doc(hidden)]
 pub fn render_at(program: &Path, html: &str, width: u32) -> io::Result<Picture> {
+    render_with_pictures(program, html, width, &Images::new()).map(|(picture, _)| picture)
+}
+
+/// Only already-decoded, bounded pictures are passed to the isolated process.
+#[doc(hidden)]
+pub fn render_with_pictures(
+    program: &Path,
+    html: &str,
+    width: u32,
+    images: &Images,
+) -> io::Result<(Picture, Vec<String>)> {
     if !WIDTH.contains(&width) || html.is_empty() || html.len() > INPUT {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut input = memory()?;
-    input.write_all(html.as_bytes())?;
+    images::send(&mut input, html, images)?;
     input.rewind()?;
     seal(&input)?;
     let mut output = memory()?;
@@ -69,7 +84,7 @@ pub fn render_at(program: &Path, html: &str, width: u32) -> io::Result<Picture> 
     }
     seal(&output)?;
     output.rewind()?;
-    pixels(output, width)
+    Ok((pixels(output, width)?, images::sources(html)))
 }
 
 fn pixels(mut file: File, width: u32) -> io::Result<Picture> {
@@ -163,16 +178,10 @@ pub(super) fn child() -> ExitCode {
     if isolate().is_err() {
         return ExitCode::FAILURE;
     }
-    let mut html = String::new();
-    if io::stdin()
-        .take(INPUT as u64 + 1)
-        .read_to_string(&mut html)
-        .is_err()
-        || html.len() > INPUT
-    {
+    let Ok((html, images)) = images::receive(&mut io::stdin().lock()) else {
         return ExitCode::FAILURE;
-    }
-    let Some(pixels) = layout::draw(&html, width) else {
+    };
+    let Some(pixels) = layout::draw(&html, width, &images) else {
         return ExitCode::FAILURE;
     };
     let mut out = io::stdout().lock();
