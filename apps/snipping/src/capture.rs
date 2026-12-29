@@ -139,6 +139,7 @@ pub async fn choose(handle: String, name: String) -> Result<Option<PathBuf>, Str
         }],
         filter: Some(0),
         choices: vec![],
+        room: false,
     });
     match dialogs::ask(&request).await? {
         Answer::Files { files, .. } => Ok(files.into_iter().next()),
