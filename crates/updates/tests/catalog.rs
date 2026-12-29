@@ -499,5 +499,9 @@ fn the_apps_of_flathub_are_a_catalog_of_their_own() {
     assert_eq!(paint.version.as_deref(), Some("3.1"));
     assert_eq!(paint.maker.as_deref(), Some("Ada"));
     assert!(paint.unfree);
+    assert_eq!(
+        (paint.about.as_deref(), paint.renown),
+        (Some("Draws a lot."), Renown::App)
+    );
     assert_eq!(catalog.search("paint"), [0]);
 }
