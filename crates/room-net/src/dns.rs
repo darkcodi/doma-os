@@ -148,8 +148,8 @@ async fn find(
     question: &Question<'_>,
     over_udp: bool,
 ) -> Result<Vec<u8>, u8> {
-    // Whole zones, and other networks than the internet.
-    if question.class != 1 || matches!(question.kind, 0 | 251 | 252) {
+    // Whole zones, and other networks than the internet. With mDNS, the highest bit asks for an answer to the app alone.
+    if question.class & 0x7fff != 1 || matches!(question.kind, 0 | 251 | 252) {
         return Err(NOT_DONE_HERE);
     }
     let name = question.name.as_ref().ok_or(NO_SUCH_NAME)?;
@@ -463,6 +463,9 @@ async fn once_over_tcp(server: SocketAddr, query: &[u8]) -> std::io::Result<Vec<
 pub async fn over_tcp(net: Rc<Net>, mut stream: UnixStream) {
     while let Ok(length) = stream.read_u16().await {
         let mut query = vec![0; length.into()];
+        if query.len() > crate::udp::LONGEST_QUESTION {
+            return;
+        }
         if stream.read_exact(&mut query).await.is_err() {
             return;
         }

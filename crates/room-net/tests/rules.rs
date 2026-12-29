@@ -247,7 +247,14 @@ fn nobody_reaches_this_computer() {
         let services = std::net::TcpListener::bind("[::]:80").unwrap();
         services.set_nonblocking(true).unwrap();
         assert!(w.look_up("me.example").is_ok());
-        for own in [OWN, OWN6, "::ffff:127.0.0.1", "0.0.0.0", "64:ff9b::7f00:1"] {
+        for own in [
+            OWN,
+            OWN6,
+            "100.100.100.100",
+            "::ffff:127.0.0.1",
+            "0.0.0.0",
+            "64:ff9b::7f00:1",
+        ] {
             // The kernel of the room keeps some of them for itself.
             if own.starts_with("::ffff") || own == "0.0.0.0" {
                 assert!(w.connect(at(own, 80)).join().unwrap().is_err());
@@ -392,5 +399,28 @@ fn it_ends_with_the_room() {
             let cards = w.room.run(move || std::fs::read_to_string(cards).unwrap());
             !cards.contains("room0")
         });
+    });
+}
+
+#[test]
+fn it_says_when_the_room_is_gone() {
+    world("it_says_when_the_room_is_gone", |mut w| {
+        w.open();
+        w.room.run(|| {
+            use doma_room_net::netlink::{Message, Netlink};
+            let index = doma_room_net::inside::index_of("room0").unwrap();
+            // `RTM_DELLINK`
+            let message = Message::new(17).head(&[&[0; 4], &index.to_ne_bytes(), &[0; 8]]);
+            Netlink::open().unwrap().change(message).unwrap();
+        });
+        let mut net = w.net.take().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let ended = async { tokio::time::timeout(DEADLINE, net.ended()).await };
+        runtime
+            .block_on(ended)
+            .expect("nobody says that the room is gone");
     });
 }

@@ -10,7 +10,7 @@ use crate::packet::{Packet, TCP, be16, be32};
 use crate::right::May;
 use crate::ring::{Budget, Ring, slices};
 use doma_permissions::{Request, Verdict};
-use socket2::SockRef;
+use socket2::{SockRef, TcpKeepalive};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, ErrorKind};
@@ -70,6 +70,8 @@ struct State {
     /// `None`: it waits for the owner or for the internet.
     outside: Option<Rc<Outside>>,
     quote: Quote,
+    /// When the app has knocked last.
+    knocked: Instant,
     end: Option<End>,
 
     /// The next byte that the app has to send.
@@ -79,6 +81,7 @@ struct State {
     edge: u32,
     up: VecDeque<u8>,
     app_ended: bool,
+    asks_for_life: bool,
 
     /// The first byte that the app hasn't acknowledged, the next one to send, and the first one that was never sent.
     first: u32,
@@ -135,6 +138,9 @@ impl For {
 /// So often the same bytes go to an app that doesn't acknowledge them, for more than two minutes.
 const TRIES: u32 = 12;
 
+/// The kernel of the app knocks again at the latest after 64 seconds, as long as the app waits.
+const GIVEN_UP: Duration = Duration::from_secs(70);
+
 /// Where a connection goes on.
 pub enum Outside {
     Net(TcpStream),
@@ -166,6 +172,14 @@ impl Outside {
 
     fn say_end(&self) {
         let _ = either!(self, s => SockRef::from(s).shutdown(Shutdown::Write));
+    }
+
+    /// The app wants to know whether the other end is still there. Its own packets for that end here, so the kernel sends some.
+    fn keep_asking(&self) {
+        if let Outside::Net(stream) = self {
+            let often = TcpKeepalive::new().with_time(Duration::from_secs(60));
+            let _ = SockRef::from(stream).set_tcp_keepalive(&often);
+        }
     }
 
     /// Lets the other end know that this was no ordinary end.
@@ -308,12 +322,14 @@ impl State {
         State {
             outside: None,
             quote: Quote::of(packet),
+            knocked: Instant::now(),
             end: None,
             next_in,
             said: next_in,
             edge: next_in,
             up: VecDeque::new(),
             app_ended: false,
+            asks_for_life: false,
             first: 0,
             next: 0,
             never: 0,
@@ -460,6 +476,10 @@ impl Connection {
             May::No => return Err(Refused::Unreachable(Unreachable::Network)),
             May::Silent => return Err(Refused::Silent),
         }
+        // The answer took so long that nobody waits any more. Another try of the app has a connection of its own.
+        if self.state.borrow().knocked.elapsed() > GIVEN_UP {
+            return Err(Refused::Silent);
+        }
         let socket = match to {
             SocketAddr::V4(_) => TcpSocket::new_v4(),
             SocketAddr::V6(_) => TcpSocket::new_v6(),
@@ -602,6 +622,12 @@ impl Connection {
             }
         }
         let before = state.next_in;
+        if again == 1 && segment.data.len() < 2 && state.is_open && !state.asks_for_life {
+            state.asks_for_life = !state.app_ended;
+            if let Some(outside) = state.outside.as_ref().filter(|_| state.asks_for_life) {
+                outside.keep_asking();
+            }
+        }
         let must_answer = self.take_data(state, segment, again);
         // It may ask in this way whether there is space again.
         let nothing_taken = before == state.next_in && !segment.data.is_empty();

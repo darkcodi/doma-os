@@ -115,7 +115,8 @@ impl Running {
         self.changed.notify_one();
     }
 
-    /// Waits until the descriptor ends, because the room is gone.
+    /// Waits until the descriptor ends. While it is open, the kernel keeps the network of the room, also when all of its programs have
+    /// ended. So whoever has started the room has to drop this when they have.
     pub async fn ended(&mut self) {
         while self.ended.changed().await.is_ok() {}
     }
@@ -159,7 +160,7 @@ impl Net {
     async fn serve(self: &Rc<Self>) -> io::Error {
         let mut buffer = vec![0; 65536 + 14];
         loop {
-            let mut ready = match self.link.device.readable().await {
+            let mut ready = match self.link.device.ready(Link::INTEREST).await {
                 Ok(ready) => ready,
                 Err(why) => return why,
             };

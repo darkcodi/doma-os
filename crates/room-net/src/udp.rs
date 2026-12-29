@@ -22,8 +22,12 @@ use tokio::time::{Instant, sleep_until};
 const SILENCE: Duration = Duration::from_secs(180);
 const PORTS: usize = 512;
 const CONVERSATIONS: usize = 4096;
-/// Packets that wait for the owner, for each conversation.
-const WAITING: usize = 16;
+/// What waits for the owner in each conversation, in bytes. The rest is lost, and whoever uses UDP is ready for that.
+const WAITING: usize = 16 * 1024;
+/// After this, a no is looked at again.
+const NO_COUNTS_FOR: Duration = Duration::from_secs(10);
+/// No question for a name is longer.
+pub const LONGEST_QUESTION: usize = 1024;
 /// Names that are looked up at the same time.
 const NAMES: usize = 512;
 
@@ -133,6 +137,9 @@ impl Udp {
     }
 
     fn look_up(net: &Rc<Net>, app: SocketAddr, to: SocketAddr, data: &[u8]) {
+        if data.len() > LONGEST_QUESTION {
+            return;
+        }
         let Ok(place) = net.udp.names.clone().try_acquire_owned() else {
             return;
         };
@@ -158,15 +165,25 @@ impl Udp {
     fn send(net: &Rc<Net>, port: Port, to: SocketAddr, packet: &Packet, data: &[u8]) {
         let key = (port, to);
         let mut talks = net.udp.talks.borrow_mut();
+        let old = |t: &Talk| matches!(t.right, Right::No) && t.last.elapsed() > NO_COUNTS_FOR;
+        if talks.get(&key).is_some_and(old) {
+            talks.remove(&key);
+        }
         if let Some(talk) = talks.get_mut(&key) {
-            talk.last = Instant::now();
+            if !matches!(talk.right, Right::No) {
+                talk.last = Instant::now();
+            }
             match &mut talk.right {
                 Right::Yes(_) => {
                     drop(talks);
                     pass_on(net, port, to, &Quote::of(packet), data);
                 }
-                Right::Waits(waiting, _) if waiting.len() < WAITING => waiting.push(data.to_vec()),
-                Right::Waits(..) => {}
+                Right::Waits(waiting, _) => {
+                    let bytes: usize = waiting.iter().map(|w| w.len() + 64).sum();
+                    if bytes + data.len() <= WAITING {
+                        waiting.push(data.to_vec());
+                    }
+                }
                 Right::No => net
                     .link
                     .unreachable(&Quote::of(packet), Unreachable::Network),
@@ -181,7 +198,11 @@ impl Udp {
         if talks.len() >= CONVERSATIONS && !forget_oldest(&mut talks) {
             return;
         }
-        let right = Right::Waits(vec![data.to_vec()], Quote::of(packet));
+        let mut waiting = Vec::new();
+        if data.len() <= WAITING {
+            waiting.push(data.to_vec());
+        }
+        let right = Right::Waits(waiting, Quote::of(packet));
         let last = Instant::now();
         talks.insert(key, Talk { right, last });
         net.udp.began.notify_one();

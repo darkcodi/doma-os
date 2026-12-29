@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::io::{self, IoSlice};
 use std::net::{IpAddr, Ipv6Addr};
 use std::os::fd::OwnedFd;
+use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
 pub struct Link {
@@ -21,11 +22,13 @@ const IPV6: [u8; 2] = [0x86, 0xdd];
 const ARP: [u8; 2] = [0x08, 0x06];
 
 impl Link {
+    /// When the room is gone, that is an error and nothing to read.
+    pub const INTEREST: Interest = Interest::READABLE.add(Interest::ERROR);
+
     pub fn new(device: OwnedFd, medium: Medium) -> io::Result<Link> {
         rustix::io::ioctl_fionbio(&device, true)?;
         // SAFETY: an `OwnedFd` keeps its descriptor open, and it is always the same one.
-        let device =
-            unsafe { AsyncFd::register_with_interest(device, tokio::io::Interest::READABLE)? };
+        let device = unsafe { AsyncFd::register_with_interest(device, Link::INTEREST)? };
         Ok(Link {
             device,
             medium,
