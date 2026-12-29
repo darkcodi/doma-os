@@ -27,7 +27,7 @@ pub struct Places {
 pub const SYSTEM: &str = "/run/current-system/sw";
 /// Downloads and Flathub, below the home folder, by the start of their IDs. Only Doma writes there, so nothing else can call itself
 /// one of them.
-const SOURCES: [(&str, &str); 2] = [
+pub(crate) const SOURCES: [(&str, &str); 2] = [
     ("download.", ".local/share/doma/downloads"),
     ("flathub.", ".local/share/doma/flathub"),
 ];

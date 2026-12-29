@@ -194,7 +194,7 @@ fn files_for_others_are_refused_in_words() {
 fn a_stop_leaves_nothing() {
     let home = Home::new();
     let file = home.save("a", &appimage(portable(), Compressor::Gzip));
-    let program = env!("CARGO_BIN_EXE_doma-downloads").as_ref();
+    let program = env!("CARGO_BIN_EXE_unpack-for-tests").as_ref();
     let stopped = home.downloads.add(&file, program, &mut |_| {}, &|| true);
     assert_eq!(stopped, Err(Error::Stopped));
     assert_eq!(home.left(), [""; 0]);
