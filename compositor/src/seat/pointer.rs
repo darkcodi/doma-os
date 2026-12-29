@@ -2,26 +2,33 @@
 
 use smithay::{
     backend::input::{ButtonState, InputTime},
-    desktop::{WindowSurfaceType, utils::under_from_surface_tree},
+    desktop::{
+        WindowSurfaceType,
+        utils::{bbox_from_surface_tree, under_from_surface_tree},
+    },
     input::pointer::{
         AxisFrame, ButtonEvent, CursorIcon, GestureHoldBeginEvent, GestureHoldEndEvent,
         GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent,
         GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, MotionEvent,
         RelativeMotionEvent,
     },
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::shell::wlr_layer::{KeyboardInteractivity, Layer},
 };
 
 use super::{Gesture, LEFT, RIGHT, drags::Holder};
 use crate::{
+    clients,
     decor::{Act, Answer, Pointer, Spot},
     desktop::is_ask,
     scene::Item,
     state::State,
     wm::{self, Edges, WindowId},
 };
+
+/// Where a click gives an app more rights: the dialogs of the portal, Control Panel, and the prompt of Doma.
+const WITH_RIGHTS: [&str; 3] = ["portal", "settings", "confirm"];
 
 /// What is at a spot on the desktop.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,12 +110,15 @@ impl State {
             return Under::Menu(menu.window);
         }
         let hits = self.decor_hits(at);
+        // A window or a menu of an app in a room that shows here and lets clicks through.
+        let mut passed = None;
         for piece in self.pile() {
             let item = &*piece.item;
             if let Some((popup, corner)) = &piece.popup {
                 if let Some(under) = surface_under(item, popup.wl_surface(), at, *corner) {
-                    return under;
+                    return self.as_it_looks(under, passed);
                 }
+                passed = passed.or_else(|| shown_by_a_room(item, popup.wl_surface(), at, *corner));
                 continue;
             }
             if let Item::Window(shown) = item
@@ -120,10 +130,11 @@ impl State {
                     at: at - shown.content.loc.to_f64(),
                 });
             }
-            if let Some((root, corner)) = item.root()
-                && let Some(under) = surface_under(item, &root, at, corner)
-            {
-                return under;
+            if let Some((root, corner)) = item.root() {
+                if let Some(under) = surface_under(item, &root, at, corner) {
+                    return self.as_it_looks(under, passed);
+                }
+                passed = passed.or_else(|| shown_by_a_room(item, &root, at, corner));
             }
             if let Item::Window(shown) = item
                 && shown
@@ -139,6 +150,27 @@ impl State {
             }
         }
         Under::Nothing
+    }
+
+    /// In some windows a click gives an app in a room more rights. Such an app could lay a picture of its own over them that lets clicks
+    /// through. So what shows there gets the click, whatever its app says.
+    fn as_it_looks(&self, under: Under, passed: Option<Under>) -> Under {
+        let gives_rights = |window: WindowId| {
+            let about = self.windows.info(window);
+            let client = self.windows.surface(window).and_then(|it| it.client());
+            about.is_some_and(|about| WITH_RIGHTS.contains(&&*about.app))
+                && client.is_some_and(|client| !clients::is_sandboxed(&client))
+        };
+        match (&under, passed) {
+            (
+                Under::Surface {
+                    of: Owner::Window(window),
+                    ..
+                },
+                Some(passed),
+            ) if gives_rights(*window) => passed,
+            _ => under,
+        }
     }
 
     pub(super) fn pointer_moved_by(
@@ -652,6 +684,27 @@ impl State {
             self.redraw_pointer();
         }
     }
+}
+
+/// A surface of an app in a room that shows at this spot, whether it takes clicks there or not.
+fn shown_by_a_room(
+    item: &Item,
+    root: &WlSurface,
+    at: Point<f64, Logical>,
+    corner: Point<i32, Logical>,
+) -> Option<Under> {
+    let Item::Window(shown) = item else {
+        return None;
+    };
+    let is_there = root
+        .client()
+        .is_some_and(|client| clients::is_sandboxed(&client))
+        && bbox_from_surface_tree(root, corner).to_f64().contains(at);
+    is_there.then(|| Under::Surface {
+        surface: root.clone(),
+        corner: corner.to_f64(),
+        of: Owner::Window(shown.id),
+    })
 }
 
 fn surface_under(

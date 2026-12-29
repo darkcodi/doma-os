@@ -15,7 +15,7 @@ use std::{
 };
 
 use common::{
-    app::{App, Notes, Seen},
+    app::{App, Notes, Place, Seen},
     *,
 };
 use doma_compositor::{
@@ -498,4 +498,59 @@ fn a_window_from_a_machine_says_so_and_no_app_can_hide_it() {
     let mut app = App::connect(&room(&session, "blender"));
     app.window("Blender", (200, 200), RED);
     session.window("Blender");
+}
+
+/// What is picked in a dialog of the portal is for the app that asks. Such an app could lay a game over it, or a menu, and let the clicks
+/// on **Play** fall through onto **Choose**.
+#[test]
+fn a_click_through_an_app_in_a_room_never_lands_in_a_dialog_of_the_portal() {
+    let session = start();
+    let mut dialog = session.app();
+    dialog.window("Choose a folder", (300, 200), WHITE);
+    dialog
+        .toplevel("Choose a folder")
+        .set_app_id("portal".into());
+    dialog.roundtrip();
+    session.put("Choose a folder", 100, 100);
+    let mut game = App::connect(&room(&session, "game"));
+    let clicks = |app: &mut App| {
+        app.roundtrip();
+        app.count(|seen| matches!(seen, Seen::Button(..)))
+    };
+    session.click(200.0, 150.0);
+    assert_eq!(clicks(&mut dialog), 2, "nothing is in the way");
+    game.window("Game", (300, 200), RED);
+    game.takes_input("Game", (0, 0, 1, 1));
+    session.put("Game", 100, 100);
+    session.click(200.0, 150.0);
+    assert_eq!(clicks(&mut game), 2, "it shows there");
+    assert_eq!(clicks(&mut dialog), 2);
+
+    // The same with a menu, and beside both, the dialog works.
+    session.put("Game", 500, 300);
+    let below = Place {
+        anchor: (-400, -200, 1, 1),
+        size: (50, 50),
+        reactive: false,
+    };
+    game.popup("Menu", "Game", below, BLUE, None);
+    game.takes_input("Menu", (0, 0, 1, 1));
+    session.rest();
+    let at = (110.0, 110.0);
+    assert_eq!(session.picture("HEADLESS-1").pixel(110, 110), Some(BLUE));
+    session.click(at.0, at.1);
+    assert_eq!(clicks(&mut dialog), 2);
+    session.click(300.0, 250.0);
+    assert_eq!(clicks(&mut dialog), 4);
+
+    // Other windows are nobody's way to a right, so an app may still have holes.
+    let mut other = session.app();
+    other.window("Other", (300, 200), WHITE);
+    session.put("Other", 100, 100);
+    game.close("Menu");
+    game.window("Glass", (300, 200), RED);
+    game.takes_input("Glass", (0, 0, 1, 1));
+    session.put("Glass", 100, 100);
+    session.click(200.0, 150.0);
+    assert_eq!(clicks(&mut other), 2);
 }
