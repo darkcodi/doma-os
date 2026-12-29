@@ -8,7 +8,7 @@ use doma_printers::outside::{Known, Outside};
 use doma_printing::drivers::Driver;
 use doma_printing::fake::{FakeCups, Manners, World};
 use doma_printing::{Act, Cups};
-use doma_toolkit::{Cx, Harness};
+use doma_toolkit::{Cx, Harness, Sender};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -24,8 +24,8 @@ struct Studio {
     service: Mutex<Option<FakeCups>>,
     known: Mutex<Option<Known>>,
     opened: Mutex<Vec<(String, Vec<String>)>>,
-    /// The profile service says that something is different.
-    changed: Arc<tokio::sync::Notify>,
+    /// The app that listens to the profile service.
+    listener: Mutex<Option<Sender<Msg>>>,
     /// How the next driver gets into the system, one step after the other.
     steps: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<Step>>>,
     /// What the owner knew about, for each driver that was asked for.
@@ -70,7 +70,14 @@ impl Studio {
                 std::fs::remove_file(self.cups().socket()).unwrap();
             }
         }
-        self.changed.notify_one();
+        self.changed();
+    }
+
+    /// Queue the new profile before the next click. The harness doesn't wait for listeners.
+    fn changed(&self) {
+        let known = self.known.lock().unwrap().clone();
+        let listener = self.listener.lock().unwrap();
+        listener.as_ref().unwrap().send(Msg::Known(known));
     }
 
     fn service(&self) -> FakeCups {
@@ -84,14 +91,8 @@ impl Studio {
 
 impl Outside for Pretended {
     fn listen(&mut self, cx: &mut Cx<Msg>) {
-        let studio = self.0.clone();
-        cx.listen(|sender| async move {
-            loop {
-                let known = studio.known.lock().unwrap().clone();
-                sender.send(Msg::Known(known));
-                studio.changed.notified().await;
-            }
-        });
+        *self.0.listener.lock().unwrap() = Some(cx.sender());
+        self.0.changed();
     }
 
     fn is_there(&self) -> bool {
@@ -213,7 +214,7 @@ fn studio(world: Option<World>) -> Arc<Studio> {
             ..Known::default()
         })),
         opened: Mutex::default(),
-        changed: Arc::default(),
+        listener: Mutex::default(),
         steps: Mutex::default(),
         asked: Mutex::default(),
         given_back: Mutex::default(),
@@ -587,7 +588,7 @@ fn waits(studio: &Studio, texts: &[(&str, &str)]) {
         ..Known::default()
     };
     *studio.known.lock().unwrap() = Some(known);
-    studio.changed.notify_one();
+    studio.changed();
 }
 
 #[test]
@@ -648,7 +649,7 @@ fn a_driver_that_fits_is_installed_and_the_printer_added() {
         drivers: vec![Driver::Splix],
         ..Known::default()
     });
-    studio.changed.notify_one();
+    studio.changed();
     app.wait();
     app.click(FOLDER_ICON);
     app.press("Delete");
