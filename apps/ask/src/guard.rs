@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-/// So long nothing in a question works, and again after every key that comes meanwhile.
+/// So long nothing in a question works, and again after every key and click that comes meanwhile.
 pub const LOOK_FIRST: Duration = Duration::from_millis(700);
 
 /// One question gets answers, or not yet.
@@ -28,12 +28,12 @@ impl Guard {
         self.wait
     }
 
-    /// Somebody is still typing.
+    /// Somebody is still typing or clicking.
     pub fn typed(&mut self) {
         self.wait.typed += 1;
     }
 
-    /// The time is over. If keys came meanwhile, it runs once more.
+    /// The time is over. If keys or clicks came meanwhile, it runs once more.
     #[must_use]
     pub fn over(&mut self, wait: Wait) -> Option<Wait> {
         if wait.round != self.wait.round || self.ready {
