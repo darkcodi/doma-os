@@ -17,7 +17,7 @@ case $1 in
     [[ ${#lines[@]} == 3 && ${lines[0]} == peap-mschapv2 ]] || exit 1
     user=$(escape "${lines[1]}")
     password=$(escape "${lines[2]}")
-    printf '\n[wifi-security]\nkey-mgmt=wpa-eap\n\n[802-1x]\neap=peap;\nphase2-auth=mschapv2\nidentity=%s\npassword=%s\n' "$user" "$password"
+    printf '\n[wifi-security]\nkey-mgmt=wpa-eap\nauth-alg=open\n\n[802-1x]\neap=peap;\nphase2-auth=mschapv2\nidentity=%s\npassword=%s\n' "$user" "$password"
     ;;
   password)
     [[ ${#lines[@]} == 1 ]] || exit 1

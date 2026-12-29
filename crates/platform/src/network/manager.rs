@@ -34,7 +34,8 @@ const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 const WIFI_PART: &str = part!("802-11-wireless");
 const SECURITY_PART: &str = part!("802-11-wireless-security");
 
-/// Only the form that join_new writes. In particular, never drop a CA, a server name or another EAP method.
+/// Only the form that join_new writes, including defaults NetworkManager can spell out.
+/// Never drop a CA, a server name or another EAP method.
 fn account_identity(settings: &HashMap<String, Values>) -> Option<String> {
     let security = settings.get("802-11-wireless-security")?;
     let account = settings.get("802-1x")?;
@@ -45,14 +46,38 @@ fn account_identity(settings: &HashMap<String, Values>) -> Option<String> {
     let Variant::Array(methods) = &**account.get("eap")? else {
         return None;
     };
-    if security.len() != 1
-        || text(security, "key-mgmt")? != "wpa-eap"
+    if text(security, "key-mgmt")? != "wpa-eap"
+        || !security.iter().all(|(key, value)| match key.as_str() {
+            "key-mgmt" => true,
+            // Open System at the 802.11 layer. WPA-EAP still authenticates the connection.
+            "auth-alg" => {
+                matches!(&**value, Variant::Str(algorithm) if algorithm.as_str() == "open")
+            }
+            "proto" | "pairwise" | "group" => {
+                matches!(&**value, Variant::Array(list) if list.is_empty())
+            }
+            "pmf" | "fils" => matches!(&**value, Variant::I32(0)),
+            "wps-method" | "psk-flags" | "wep-key-flags" | "leap-password-flags" => {
+                matches!(&**value, Variant::U32(0))
+            }
+            _ => false,
+        })
         || methods.len() != 1
         || !matches!(methods.iter().next(), Some(Variant::Str(method)) if method.as_str() == "peap")
         || text(account, "phase2-auth")? != "mschapv2"
         || !account.iter().all(|(key, value)| match key.as_str() {
             "eap" | "phase2-auth" | "identity" => true,
-            "password-flags" => matches!(&**value, Variant::U32(0)),
+            "password-flags"
+            | "password-raw-flags"
+            | "pin-flags"
+            | "phase1-auth-flags"
+            | "ca-cert-password-flags"
+            | "phase2-ca-cert-password-flags" => matches!(&**value, Variant::U32(0)),
+            "auth-timeout" => matches!(&**value, Variant::I32(0)),
+            "system-ca-certs" | "optional" => matches!(&**value, Variant::Bool(false)),
+            "altsubject-matches" | "phase2-altsubject-matches" => {
+                matches!(&**value, Variant::Array(list) if list.is_empty())
+            }
             _ => false,
         })
     {
@@ -1081,6 +1106,39 @@ fn a_sign_in_never_loses_server_verification() {
         ),
     ]);
     assert_eq!(account_identity(&settings).as_deref(), Some("ada"));
+    let security = "802-11-wireless-security";
+    settings
+        .get_mut(security)
+        .unwrap()
+        .extend(values([("auth-alg", "open".into())]));
+    assert_eq!(account_identity(&settings).as_deref(), Some("ada"));
+    for (key, value) in [
+        ("auth-alg", "leap".into()),
+        ("auth-alg", 0u32.into()),
+        ("pmf", 3i32.into()),
+        ("proto", vec!["rsn"].into()),
+        ("unknown-setting", 0u32.into()),
+    ] {
+        settings
+            .get_mut(security)
+            .unwrap()
+            .extend(values([(key, value)]));
+        assert_eq!(account_identity(&settings), None);
+        settings.get_mut(security).unwrap().remove(key);
+    }
+    for (key, value) in [
+        ("system-ca-certs", true.into()),
+        ("phase1-auth-flags", 1u32.into()),
+        ("password-flags", 1u32.into()),
+        ("altsubject-matches", vec!["DNS:example.org"].into()),
+    ] {
+        settings
+            .get_mut("802-1x")
+            .unwrap()
+            .extend(values([(key, value)]));
+        assert_eq!(account_identity(&settings), None);
+        settings.get_mut("802-1x").unwrap().remove(key);
+    }
     for key in [
         "ca-cert",
         "domain-suffix-match",

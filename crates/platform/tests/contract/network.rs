@@ -823,6 +823,20 @@ async fn answer(air: Arc<Mutex<Air>>, call: Call) {
             }
             if let Some(part) = settings.get_mut("802-1x") {
                 part.remove("password");
+                // A saved connection can spell out defaults omitted when it was added.
+                part.extend(values([
+                    ("auth-timeout", 0i32.into()),
+                    ("phase1-auth-flags", 0u32.into()),
+                    ("optional", false.into()),
+                    ("system-ca-certs", false.into()),
+                    ("altsubject-matches", Vec::<String>::new().into()),
+                ]));
+                settings.get_mut(SECRETS).unwrap().extend(values([
+                    ("auth-alg", "open".into()),
+                    ("pmf", 0i32.into()),
+                    ("wps-method", 0u32.into()),
+                    ("proto", Vec::<String>::new().into()),
+                ]));
             }
             call.answer(&settings).await;
         }

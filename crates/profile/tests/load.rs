@@ -2323,7 +2323,7 @@ fn wifi_restore_keeps_the_method_and_escapes_both_fields() {
     let record = "peap-mschapv2\n DOMAIN\\ada\n $example%\\key";
     assert_eq!(
         render("account", record).unwrap(),
-        "\n[wifi-security]\nkey-mgmt=wpa-eap\n\n[802-1x]\neap=peap;\nphase2-auth=mschapv2\nidentity=\\sDOMAIN\\\\ada\npassword=\\s$example%\\\\key\n"
+        "\n[wifi-security]\nkey-mgmt=wpa-eap\nauth-alg=open\n\n[802-1x]\neap=peap;\nphase2-auth=mschapv2\nidentity=\\sDOMAIN\\\\ada\npassword=\\s$example%\\\\key\n"
     );
     assert_eq!(
         render("password", "ordinary").unwrap(),
