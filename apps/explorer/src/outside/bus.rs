@@ -7,7 +7,7 @@ use super::apps::Apps;
 use super::{send, versions};
 use crate::disk::{self, drives::Drive};
 use crate::home::Home;
-use crate::model::{Ask, Moving, News, NotOpened, Sent};
+use crate::model::{Ask, News, NotOpened, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
 use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks, Volume};
 use doma_platform::tailscale::{FakeTailscale, Tailscale, Tailscaled};
@@ -450,7 +450,6 @@ impl Services {
     pub async fn listen(&self, tell: impl Fn(News) + Clone + Send) {
         tokio::join!(
             self.listen_to_profile(tell.clone()),
-            self.listen_to_folders(tell.clone()),
             self.listen_to_drives(tell.clone()),
             self.listen_to_devices(tell)
         );
@@ -528,39 +527,6 @@ impl Services {
             if state.changed().await.is_err() {
                 return;
             }
-        }
-    }
-
-    async fn listen_to_folders(&self, tell: impl Fn(News)) {
-        let Ok(proxy) = self.folders().await else {
-            return;
-        };
-        let Ok(mut moving) = proxy.receive_moving().await else {
-            return;
-        };
-        while let Some(signal) = moving.next().await {
-            let Ok(args) = signal.args() else { continue };
-            let step = match args.phase.as_str() {
-                "copying" => Moving::Copying,
-                "checking" => Moving::Checking,
-                "waiting" => {
-                    let programs = args
-                        .detail
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty());
-                    Moving::Waiting(programs.map(String::from).collect())
-                }
-                "switching" => Moving::Switching,
-                _ => continue,
-            };
-            // The helper works for everybody on this computer, but a path without the same user looks the same.
-            tell(News::Moving {
-                folder: args.path.clone(),
-                step,
-                done: args.done,
-                total: args.total,
-            });
         }
     }
 

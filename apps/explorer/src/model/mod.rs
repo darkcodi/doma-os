@@ -1176,12 +1176,6 @@ impl Explorer {
             }
             News::KeepStarted { folder, job } => self.keep_started(&folder, job),
             News::Job(job) => self.job_changed(job),
-            News::Moving {
-                folder,
-                step,
-                done,
-                total,
-            } => self.moving(&folder, step, done, total),
             News::StoppedKeeping { folder, result } => self.has_stopped_keeping(&folder, result),
             News::Applied { about, result } => {
                 self.ask(Ask::Setup);

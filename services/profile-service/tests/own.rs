@@ -805,6 +805,80 @@ async fn what_cant_be_kept_says_so_at_once() {
 }
 
 #[tokio::test]
+async fn explorer_shows_who_holds_a_folder_from_the_profile_job() {
+    use doma_explorer::disk::{Stop, read};
+    use doma_explorer::home::Home;
+    use doma_explorer::model::{Ask, Explorer, News, Saved};
+
+    let computer = Computer::with(PROFILE).await;
+    std::fs::create_dir_all(computer.home("Sample")).unwrap();
+    let helper = Helper {
+        holders: Some("editor (417), editor (521)".into()),
+        ..Helper::default()
+    };
+    let close = Arc::new(Notify::new());
+    *helper.wait.lock().unwrap() = Some(Arc::clone(&close));
+    let _bus = helper.on(&computer).await;
+    let mut listener = computer.listen().await;
+    let profile = computer.proxy().await;
+    // A terminal already started the move. Explorer only subscribes after the helper
+    // has sent its single, private waiting notification.
+    let started = in_time(profile.keep("~/Sample")).await.unwrap();
+    let first = listener.until(&started, JobState::Waiting).await;
+    let mut listener = computer.listen().await;
+    let home = computer.home("");
+    let mut files = Explorer::new(Home::new(&home), Saved::default());
+    files.news(News::Setup(Ok(Box::new(computer.setup().await))));
+    files.open_folder(&home);
+    for ask in files.asks() {
+        if let Ask::Read { folder, turn } = ask {
+            let entries = read::read(&folder, &Stop::default()).unwrap();
+            files.news(News::Read {
+                folder,
+                turn,
+                result: Ok(entries),
+            });
+        }
+    }
+    let key = files.windows()[0].key.clone();
+    files.select(&key, ["Sample".into()]);
+    files.click(&key, "explorer.keep-after-restart");
+    let folder = files
+        .asks()
+        .into_iter()
+        .find_map(|ask| match ask {
+            Ask::Keep(path) => Some(path),
+            _ => None,
+        })
+        .unwrap();
+    let id = in_time(profile.keep(&folder)).await.unwrap();
+    assert_eq!(id, started);
+    // Only JobChanged crosses the session bus. It can arrive before the method reply.
+    let waiting = listener.until(&id, JobState::Waiting).await;
+    assert_eq!(waiting, first);
+    files.news(News::Job(waiting));
+    files.news(News::KeepStarted {
+        folder,
+        job: Ok(id.clone()),
+    });
+    let pane = files.persistence(files.folder(&key).unwrap());
+    assert_eq!(pane.percent, Some(99));
+    assert_eq!(pane.waits, ["• editor (417)", "• editor (521)"]);
+    assert_eq!(pane.words, "Waiting for editor to close their files");
+    close.notify_one();
+    let end = listener.end_of(&id).await;
+    assert_eq!(end.state, JobState::Done);
+    assert_eq!(end.result, Some(json!({"path": "~/Sample"})));
+    files.news(News::Job(end));
+    assert!(
+        files
+            .persistence(files.folder(&key).unwrap())
+            .waits
+            .is_empty()
+    );
+}
+
+#[tokio::test]
 async fn the_rule_comes_after_the_files_are_safe() {
     let computer = Computer::with(PROFILE).await;
     std::fs::create_dir_all(computer.home("Sample")).unwrap();

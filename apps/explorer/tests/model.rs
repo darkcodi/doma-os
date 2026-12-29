@@ -728,14 +728,14 @@ fn keeping_a_folder_shows_progress_and_ends_with_one_rule() {
     s.open("~");
     s.choose("~", "Scratch", "explorer.keep-after-restart");
     assert_eq!(s.status("~"), ("Copying the files, 0%".into(), "temporary"));
-    s.moving("~/Scratch", Moving::Copying, 50, 100);
+    s.moving(Moving::Copying, 50, 100);
     assert_eq!(s.status("~").0, "Copying the files, 31%");
-    s.moving("~/Scratch", Moving::Checking, 100, 100);
+    s.moving(Moving::Checking, 100, 100);
     assert_eq!(s.status("~").0, "Checking the copy, 96%");
     // Files that changed are copied again. The bar doesn't go back.
-    s.moving("~/Scratch", Moving::Copying, 1, 100);
+    s.moving(Moving::Copying, 1, 100);
     assert_eq!(s.status("~").0, "Copying the files, 96%");
-    s.moving("~/Scratch", Moving::Switching, 0, 0);
+    s.moving(Moving::Switching, 0, 0);
     assert_eq!(s.status("~"), ("Switching over, 97%".into(), "temporary"));
     s.service.setup.keep.folders.push("~/Scratch".into());
     let done = s.service.job(1, JobState::Done);
@@ -757,6 +757,21 @@ fn a_job_that_ends_before_anybody_knows_its_name_counts() {
 }
 
 #[test]
+fn a_waiting_job_from_an_older_service_is_not_copying() {
+    let mut s = home();
+    s.service.quick = false;
+    s.open("~");
+    s.choose("~", "Scratch", "explorer.keep-after-restart");
+    let waiting = s.service.job(1, JobState::Waiting);
+    s.hears(News::Job(waiting));
+    assert_eq!(s.status("~").0, "Waiting for a program to close its files");
+    assert_eq!(s.files.keeping()["~/Scratch"].percent(), 99);
+    s.hears(News::Job(s.service.job(1, JobState::Running)));
+    assert!(s.waits("~").is_empty());
+    assert_eq!(s.status("~").0, "Copying the files, 99%");
+}
+
+#[test]
 fn a_folder_that_waits_lists_each_process_with_its_pid() {
     let mut s = home();
     s.service.quick = false;
@@ -764,7 +779,7 @@ fn a_folder_that_waits_lists_each_process_with_its_pid() {
     s.choose("~", "Scratch", "explorer.keep-after-restart");
     let wait = |s: &mut Stage, all: &[&str]| {
         let all = all.iter().map(|one| one.to_string()).collect();
-        s.moving("~/Scratch", Moving::Waiting(all), 0, 0);
+        s.moving(Moving::Waiting(all), 0, 0);
     };
     wait(&mut s, &["Blender"]);
     // No message box. The bar stays, and the rows hold the names.
@@ -810,7 +825,7 @@ fn a_folder_that_waits_lists_each_process_with_its_pid() {
     assert!(s.waits("~").is_empty());
     // It closes them, and the rows go.
     wait(&mut s, &["cargo (1)"]);
-    s.moving("~/Scratch", Moving::Switching, 0, 0);
+    s.moving(Moving::Switching, 0, 0);
     assert!(s.waits("~").is_empty());
     // Or the owner has enough of it.
     wait(&mut s, &["cargo (1)", "rustc (2)"]);

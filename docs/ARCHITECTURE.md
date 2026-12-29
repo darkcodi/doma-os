@@ -575,6 +575,8 @@ For folders, **Keep after restart** never loses a file on the way. ([Proposed](D
 5. Compare once more with the original, which is now hidden under the mount. This catches a file that was saved at the last moment.
 6. Write the rule to the profile and remove the note.
 
+The folder helper sends progress only to the profile service that asked it to move the folder. The profile service passes the current step and the list of processes to Explorer through the job on the session bus. If Explorer joins a move already in progress, it gets the current state at once.
+
 If the power fails, the folder helper finds the note at the next boot and finishes the move from the previous root.
 
 A rule can also go away: you take the tick from **Keep after restart**, or remove the entry by hand. The folder then stays as it is until the next restart. After that, the folder helper moves its files to the previous roots, where they are erased like all temporary files.

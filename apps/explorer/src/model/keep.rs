@@ -1,12 +1,11 @@
 //! **Keep after restart** and **Stop keeping**, from the click to the rule.
 //!
 //! Explorer asks the profile service, which asks the folder helper. The rule is written once every file is safe, so until then
-//! a folder stays **Temporary** and shows how far it is. Two sources say how it goes: the job of the profile service, and
-//! the folder helper itself, which names the programs that have files open, each with its PID. They are rows under the bar, and
-//! no message box. Either of them can be late, or end.
+//! a folder stays **Temporary** and shows how far it is. The job carries the folder helper's progress,
+//! including one row for each process that still has files open.
 
 use super::*;
-use doma_bus::types::{Job, JobState};
+use doma_bus::types::{Job, JobState, KeepProgress};
 use doma_profile::{Change, Computers};
 
 /// Where a folder is on its way into persistent storage.
@@ -213,9 +212,19 @@ impl Explorer {
         }
         match job.state {
             JobState::Running | JobState::Waiting => {
-                if let (Some(keeping), Some(percent)) = (self.keeping.get_mut(&folder), job.percent)
+                if let Some(progress) = job
+                    .result
+                    .and_then(|value| serde_json::from_value::<KeepProgress>(value).ok())
                 {
-                    keeping.reaches(percent);
+                    self.moving(&folder, progress.step, progress.done, progress.total);
+                } else if job.state == JobState::Waiting {
+                    // Older profile services sent only a sentence. Don't guess PIDs from it.
+                    self.moving(&folder, Moving::Waiting(Vec::new()), 0, 0);
+                } else if let Some(keeping) = self.keeping.get_mut(&folder) {
+                    keeping.phase = Phase::Copying;
+                    if let Some(percent) = job.percent {
+                        keeping.reaches(percent);
+                    }
                 }
             }
             JobState::Done => self.is_kept(&folder),
@@ -230,15 +239,18 @@ impl Explorer {
         }
     }
 
-    /// News from the folder helper itself.
-    pub(super) fn moving(&mut self, folder: &str, step: Moving, done: u64, total: u64) {
+    fn moving(&mut self, folder: &str, step: Moving, done: u64, total: u64) {
         let Some(keeping) = self.keeping.get_mut(folder) else {
             return;
         };
         if keeping.phase == Phase::Kept {
             return;
         }
-        let part = |of: u64| (of * done.min(total)).checked_div(total).unwrap_or(0) as u8;
+        let part = |of: u128| {
+            (of * u128::from(done.min(total)))
+                .checked_div(u128::from(total))
+                .unwrap_or(0) as u8
+        };
         let (phase, percent) = match step {
             Moving::Copying => (Phase::Copying, part(62)),
             Moving::Checking => (Phase::Checking, 62 + part(34)),

@@ -7,7 +7,7 @@ use crate::own::{Agreed, change};
 use crate::places::{boot, write_whole};
 use crate::service::{Now, Service};
 use doma_bus::FoldersProxy;
-use doma_bus::types::Folder;
+use doma_bus::types::{Folder, JobState, KeepProgress, KeepStep};
 use doma_profile::{
     Change, Computers, FolderState, Restart, check_folder, file_rule, folder_state,
 };
@@ -189,7 +189,8 @@ async fn move_and_keep(service: &Arc<Service>, path: &str, job: &Handle) -> Resu
                     })
                 })
                 .await?;
-            let moved = with_progress(&helper, job, async { helper.keep(path).await }).await;
+            let moved =
+                with_progress(&helper, job, Some(path), async { helper.keep(path).await }).await;
             moved.map(|()| Some(helper))
         }
         // Without the helper, there is no clean start that the folder would have to survive.
@@ -242,6 +243,7 @@ fn forget_move(service: &Service, folder: &str) -> Result<()> {
 async fn with_progress<T>(
     helper: &FoldersProxy<'_>,
     job: &Handle,
+    folder: Option<&str>,
     work: impl Future<Output = zbus::Result<T>>,
 ) -> Result<T> {
     let mut moving = helper.receive_moving().await?;
@@ -250,7 +252,8 @@ async fn with_progress<T>(
         tokio::select! {
             biased;
             Some(signal) = moving.next() => {
-                if let Ok(now) = signal.args() {
+                // Several Keep calls can share this service's system bus connection.
+                if let Ok(now) = signal.args() && folder.is_none_or(|path| path == now.path()) {
                     tell(job, now.path(), now.phase(), *now.done(), *now.total(), now.detail());
                 }
             }
@@ -260,26 +263,41 @@ async fn with_progress<T>(
 }
 
 fn tell(job: &Handle, path: &str, phase: &str, done: u64, total: u64, detail: &str) {
-    let percent = (done.min(total) * 100).checked_div(total);
+    let percent = (u128::from(done.min(total)) * 100).checked_div(u128::from(total));
     let percent = percent.and_then(|percent| u8::try_from(percent).ok());
-    match phase {
+    let (step, text) = match phase {
         "waiting" => {
             let programs: Vec<&str> = detail
                 .split(',')
                 .map(str::trim)
                 .filter(|name| !name.is_empty())
                 .collect();
-            let programs = match programs.as_slice() {
+            let names = match programs.as_slice() {
                 [] => "every program that uses the folder".into(),
                 [one] => (*one).to_owned(),
                 [more @ .., last] => format!("{} and {last}", more.join(", ")),
             };
-            job.wait(format!("Close {programs} to go on"));
+            (
+                KeepStep::Waiting(programs.into_iter().map(String::from).collect()),
+                format!("Close {names} to go on"),
+            )
         }
-        "checking" => job.say(format!("Checking the copy of {path}"), percent),
-        "switching" => job.say(format!("Finishing {path}"), percent),
-        _ => job.say(format!("Copying {path}"), percent),
-    }
+        "checking" => (KeepStep::Checking, format!("Checking the copy of {path}")),
+        "switching" => (KeepStep::Switching, format!("Finishing {path}")),
+        _ => (KeepStep::Copying, format!("Copying {path}")),
+    };
+    // One update, so a Waiting notification always has the corresponding process list.
+    job.change(|job| {
+        let waiting = matches!(step, KeepStep::Waiting(_));
+        job.state = if waiting {
+            JobState::Waiting
+        } else {
+            JobState::Running
+        };
+        job.text = text;
+        job.percent = if waiting { None } else { percent };
+        job.result = Some(json!(KeepProgress { step, done, total }));
+    });
 }
 
 /// Takes the rule away. The folder stays until the next restart.
@@ -422,7 +440,7 @@ async fn tell_helper(service: &Arc<Service>, missed: &Arc<AtomicBool>) -> Result
     service.jobs.start(order, move |job| async move {
         let helper = FoldersProxy::new(&bus).await?;
         let list: Vec<&str> = wanted.iter().map(String::as_str).collect();
-        let done = with_progress(&helper, &job, async { helper.set_list(&list).await }).await;
+        let done = with_progress(&helper, &job, None, async { helper.set_list(&list).await }).await;
         done.map(|()| Value::Null)
     });
     Ok(())

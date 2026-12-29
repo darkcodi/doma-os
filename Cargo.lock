@@ -1879,6 +1879,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-beside",
  "doma-bus",
+ "doma-explorer",
  "doma-history",
  "doma-log",
  "doma-picture-reader",

@@ -790,6 +790,7 @@ pub struct Helper {
     pub calls: Arc<Mutex<Vec<String>>>,
     /// If set, `Keep` says that it waits for a program, and goes on after this rings.
     pub wait: Arc<Mutex<Option<Arc<Notify>>>>,
+    pub holders: Option<String>,
     pub fails: Arc<Mutex<Option<String>>>,
     /// Rings after each call that changes something.
     pub asked: Arc<Notify>,
@@ -830,8 +831,11 @@ impl Helper {
     async fn keep(
         &self,
         path: String,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), doma_bus::Error> {
+        // Just like the root helper, send private progress only to the profile service.
+        let emitter = emitter.set_destination(header.sender().unwrap().to_owned().into());
         self.note(format!("keep {path}"));
         Self::moving(
             &emitter,
@@ -850,7 +854,7 @@ impl Helper {
                 "waiting".into(),
                 0,
                 0,
-                "Blender".into(),
+                self.holders.clone().unwrap_or_else(|| "Blender".into()),
             )
             .await?;
             wait.notified().await;

@@ -243,8 +243,28 @@ pub struct Job {
     /// `disk-full` without room for it. Anything else that Nix says has no name.
     #[serde(default)]
     pub code: Option<String>,
-    /// What came out of it, by kind: a link, a path, a snapshot ID.
+    /// What came out of it, by kind: a link, a path, a snapshot ID. While a folder is being
+    /// kept, this can hold [`KeepProgress`] until the final path replaces it.
     pub result: Option<serde_json::Value>,
+}
+
+/// The folder helper reports privately to the profile service. Explorer gets the same
+/// progress with its own session's job, without subscribing to the helper's system bus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeepProgress {
+    pub step: KeepStep,
+    pub done: u64,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeepStep {
+    Copying,
+    Checking,
+    /// One entry per open process, such as `cargo (38219)`.
+    Waiting(Vec<String>),
+    Switching,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

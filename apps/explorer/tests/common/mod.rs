@@ -192,6 +192,21 @@ impl Service {
         }
     }
 
+    pub fn progress(&self, step: Moving, done: u64, total: u64) -> News {
+        let state = if matches!(step, Moving::Waiting(_)) {
+            JobState::Waiting
+        } else {
+            JobState::Running
+        };
+        let mut job = self.job(self.jobs, state);
+        job.result = Some(serde_json::json!(doma_bus::types::KeepProgress {
+            step,
+            done,
+            total
+        }));
+        News::Job(job)
+    }
+
     pub fn answer(&mut self, ask: Ask) -> Vec<News> {
         let refused = self.refuses.clone();
         let or = |why: Option<String>| why.map_or(Ok(()), Err);
@@ -539,13 +554,8 @@ impl Stage {
         self.settle();
     }
 
-    pub fn moving(&mut self, folder: &str, step: Moving, done: u64, total: u64) {
-        self.hears(News::Moving {
-            folder: folder.into(),
-            step,
-            done,
-            total,
-        });
+    pub fn moving(&mut self, step: Moving, done: u64, total: u64) {
+        self.hears(self.service.progress(step, done, total));
     }
 
     // The hands of a person.

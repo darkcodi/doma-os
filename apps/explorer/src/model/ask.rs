@@ -280,15 +280,7 @@ pub enum Astray {
     Because(Sentence),
 }
 
-/// Which step of moving a folder into persistent storage it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Moving {
-    Copying,
-    Checking,
-    /// These programs have files open in it.
-    Waiting(Vec<String>),
-    Switching,
-}
+pub use doma_bus::types::KeepStep as Moving;
 
 /// What a file can tell about itself, for Properties.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -425,12 +417,6 @@ pub enum News {
         job: Result<String, Sentence>,
     },
     Job(Job),
-    Moving {
-        folder: String,
-        step: Moving,
-        done: u64,
-        total: u64,
-    },
     StoppedKeeping {
         folder: String,
         result: Result<(), Sentence>,

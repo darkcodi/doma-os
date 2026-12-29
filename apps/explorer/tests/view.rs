@@ -371,22 +371,14 @@ fn the_example_of_the_docs_works() {
     let mut s = home("keep");
     s.service().quick = false;
     s.menu("explorer.item.Scratch", "explorer.keep-after-restart");
-    s.hears(News::Moving {
-        folder: "~/Scratch".into(),
-        step: Moving::Copying,
-        done: 60,
-        total: 100,
-    });
+    let progress = s.service().progress(Moving::Copying, 60, 100);
+    s.hears(progress);
     let copying = "Copying the files, 37%";
     assert_eq!(s.status(), (copying.into(), "temporary".into()));
     s.look("copying");
     let programs = Moving::Waiting(vec!["Blender".into()]);
-    s.hears(News::Moving {
-        folder: "~/Scratch".into(),
-        step: programs,
-        done: 0,
-        total: 0,
-    });
+    let progress = s.service().progress(programs, 0, 0);
+    s.hears(progress);
     s.look("waiting");
     s.service().setup.keep.folders.push("~/Scratch".into());
     let done = s.service().job(1, doma_bus::types::JobState::Done);

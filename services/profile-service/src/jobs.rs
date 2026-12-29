@@ -188,7 +188,7 @@ impl Handle {
         }
     }
 
-    fn change(&self, how: impl FnOnce(&mut Job)) {
+    pub(super) fn change(&self, how: impl FnOnce(&mut Job)) {
         self.jobs.change(&self.id, how);
     }
 }
@@ -277,7 +277,14 @@ impl Jobs {
                     r.job.kind == order.kind && r.about == order.about && !ended(r.job.state)
                 })
             {
-                return same.job.id.clone();
+                let id = same.job.id.clone();
+                if order.kind == "keep" {
+                    // An Explorer joining an existing move missed its progress. The helper
+                    // won't repeat a waiting list until a process lets go.
+                    drop(list);
+                    self.tell_now(&id);
+                }
+                return id;
             }
             list.last += 1;
             let id = format!("job-{}", list.last);

@@ -47,6 +47,7 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-explorer = { path = "../../apps/explorer" }
 doma-picture-reader.workspace = true
 image.workspace = true
 doma-units = { workspace = true, features = ["fake"] }
