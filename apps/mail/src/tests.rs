@@ -1409,7 +1409,6 @@ fn only_confirmed_images_load_and_a_partial_retry_requests_only_the_missing_link
     assert!(desk.app.has("mail.pixels"));
     assert!(!desk.app.has("mail.render"));
     let before = desk.app.node("mail.formatted").bounds.y;
-    desk.picture("pictures-before");
     desk.app.click("pictures.get");
     assert_eq!(desk.app.parent_of("pictures").as_deref(), Some("main"));
     assert_eq!(desk.app.node("pictures.host.0").name, "images.example.org");
@@ -1417,7 +1416,6 @@ fn only_confirmed_images_load_and_a_partial_retry_requests_only_the_missing_link
     assert!(!desk.app.has("pictures.host.2"));
     assert_eq!(desk.app.node("pictures.only").checked, Some(true));
     assert_eq!(desk.app.node("pictures.remember").checked, Some(false));
-    desk.picture("pictures-confirm");
     desk.app.click("pictures.remember");
     desk.app.click("pictures.cancel");
     assert!(desk.downloads.try_recv().is_err());
@@ -1516,4 +1514,145 @@ fn cancelling_pictures_ignores_late_downloads_and_a_profile_change_dismisses_the
     assert!(matches!(desk.next(), Request::Profile(accounts) if accounts.is_empty()));
     assert!(desk.downloads.try_recv().is_err());
     assert!(saved.try_recv().is_err());
+}
+
+/// Leave only Gmail and the HTTP transport out of this reading-pane test.
+/// The anonymous PNG, picture reader, formatting process and UI are real.
+#[test]
+fn the_newsletter_stays_visible_before_and_after_loading_its_pictures() {
+    use crate::{app::pictures::Update, fetch};
+    use rustix::fs::{MemfdFlags, memfd_create};
+    use std::os::fd::AsRawFd;
+    use ureq::{Body, http::Response};
+
+    fn compose(desk: &mut Desk, loaded: usize) -> doma_toolkit::Picture {
+        let Request::Render(ticket, html, width, images) = desk.next() else {
+            panic!("expected the renderer to draw the newsletter")
+        };
+        assert_eq!(images.len(), loaded);
+        let program = std::env::var_os("DOMA_MAIL_RENDERER")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_exe().unwrap());
+        let frame = crate::render_with_pictures(&program, &html, width, &images).unwrap();
+        assert_eq!(frame.1.len(), 4);
+        let picture = frame.0.clone();
+        desk.done(News::Rendered(ticket, Ok(frame)));
+        picture
+    }
+
+    let (mut desk, saved) = profile_desk();
+    let mut settings = choices();
+    settings.selected = Some(HOME.into());
+    settings.width = Some(302.);
+    desk.profile(settings);
+    desk.app.resize("main", 944., 610.);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    let mut inbox = letters(HOME);
+    let header = &mut inbox.messages[0];
+    header.sender = "Lakeside Prints".into();
+    header.from = "news@lakeside.example".into();
+    header.subject = "New prints for the winter".into();
+    let header = header.clone();
+    desk.done(News::Inbox(ticket, Ok(inbox)));
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    let message = Message {
+        header,
+        body: "Four new prints are in the shop today.".into(),
+        html: Some(concat!(
+            "<h1>Lakeside Prints</h1>",
+            "<img alt='The harbor at five, our print of the month' src='https://images.lakeside.example/harbor'>",
+            "<h2>New prints for the winter</h2>",
+            "<p>The lake is frozen and the harbor is quiet, so we stayed in and printed. ",
+            "<b>Three new views</b> are in the shop from today.</p>",
+            "<table><tr><td><img alt='The lake from above' src='https://cdn.shopfront.example/lake'></td>",
+            "<td><img alt='The meadow in May' src='https://cdn.shopfront.example/meadow'></td>",
+            "<td><img alt='Dunes in the wind' src='https://cdn.shopfront.example/dunes'></td></tr></table>",
+            "<p>Each print is signed by hand at our studio by the pier.</p>",
+        ).into()),
+        ..Message::default()
+    };
+    desk.done(News::Preview(id, Ok(Letter::new(message))));
+    let blocked = compose(&mut desk, 0);
+    let before = desk.app.picture();
+    // Look for an actual row of heading glyphs in the window, not just a
+    // nonempty bitmap in the helper or a visible Get pictures button.
+    let heading = blocked
+        .pixels
+        .chunks_exact(blocked.width as usize)
+        .find(|line| line.iter().filter(|p| p[0] < 80).count() >= 20)
+        .unwrap();
+    let visible = |picture: &doma_toolkit::Picture| {
+        picture
+            .pixels
+            .windows(heading.len())
+            .any(|row| row == heading)
+    };
+    assert!(visible(&before));
+    desk.picture("pictures-before");
+    assert!(desk.downloads.try_recv().is_err());
+    desk.app.click("pictures.get");
+    assert_eq!(
+        desk.app.node("pictures.host.0").name,
+        "images.lakeside.example"
+    );
+    assert_eq!(
+        desk.app.node("pictures.host.1").name,
+        "cdn.shopfront.example"
+    );
+    assert_eq!(desk.app.node("pictures.only").checked, Some(true));
+    desk.picture("pictures-confirm");
+    assert!(desk.downloads.try_recv().is_err());
+    desk.app.click("pictures.allow");
+    let batch = desk.downloads.try_recv().unwrap();
+    assert_eq!(batch.urls.len(), 4);
+    assert!(saved.try_recv().is_err());
+    doma_picture_reader::testing::read_here("fetch::tests::reader");
+    let mut banner = None;
+    for (index, url) in batch.urls.iter().enumerate() {
+        let name = url.rsplit('/').next().unwrap();
+        let (width, height) = if index == 0 {
+            (blocked.width, 144)
+        } else {
+            (240, 120)
+        };
+        let source = doma_look::LookPlace::built_in()
+            .wallpaper(name, width, height)
+            .unwrap();
+        let file = memfd_create("newsletter", MemfdFlags::CLOEXEC).unwrap();
+        let path = format!("/proc/self/fd/{}", file.as_raw_fd());
+        doma_toolkit::write_png(&source, &path).unwrap();
+        let body = Body::builder()
+            .mime_type("image/png")
+            .data(std::fs::read(path).unwrap());
+        let image = fetch::decode(Response::new(body), &batch.stop).unwrap();
+        assert_eq!(image, source);
+        if index == 0 {
+            banner = Some(image.clone());
+        }
+        desk.notify(Msg::Picture(Update {
+            ticket: batch.ticket,
+            image: Some((url.clone(), image)),
+            last: index == 3,
+        }));
+        compose(&mut desk, index + 1);
+        if index == 1 {
+            desk.picture("pictures-loading");
+        }
+    }
+    assert!(!desk.app.has("pictures.get"));
+    assert!(!desk.app.has("pictures.cancel"));
+    assert!(!desk.app.has("pictures.retry"));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    let loaded = desk.app.picture();
+    assert!(visible(&loaded));
+    let banner = banner.unwrap();
+    let stripe = &banner.pixels[64 * banner.width as usize..65 * banner.width as usize];
+    assert!(!before.pixels.windows(stripe.len()).any(|row| row == stripe));
+    assert!(loaded.pixels.windows(stripe.len()).any(|row| row == stripe));
+    desk.picture("pictures-loaded");
+    desk.idle();
 }

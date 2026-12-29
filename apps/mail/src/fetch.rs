@@ -108,7 +108,7 @@ fn request(agent: &Agent, url: &Url) -> io::Result<Response<Body>> {
         .map_err(|_| io::Error::other("Couldn't download this picture."))
 }
 
-fn decode(mut response: Response<Body>, cancel: &Cancel) -> io::Result<Picture> {
+pub(super) fn decode(mut response: Response<Body>, cancel: &Cancel) -> io::Result<Picture> {
     cancel.check()?;
     let mime = response
         .body()
