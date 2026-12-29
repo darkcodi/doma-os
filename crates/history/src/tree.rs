@@ -209,6 +209,7 @@ pub(crate) fn differing<'a>(
 /// Where contents are read and written: the repository, or a place that is thrown away afterwards.
 pub(crate) struct Store<'a> {
     pub(crate) git: &'a Git,
+    pub(crate) lineage: std::cell::OnceCell<Vec<crate::hosts::Period>>,
     /// Holds an index of its own, and the new objects unless they are meant to stay.
     folder: tempfile::TempDir,
     stays: bool,
@@ -232,7 +233,12 @@ impl<'a> Store<'a> {
             .map_err(crate::error::at(temporary))?;
         let objects = folder.path().join("objects");
         std::fs::create_dir(&objects).map_err(crate::error::at(&objects))?;
-        Ok(Store { git, folder, stays })
+        Ok(Store {
+            git,
+            folder,
+            stays,
+            lineage: Default::default(),
+        })
     }
 
     /// A path in the store for whatever else has to be written. Gone when the store is.
@@ -252,6 +258,10 @@ impl<'a> Store<'a> {
 
     /// The files of a commit or tree.
     pub(crate) fn tree(&self, of: &Id) -> Result<Tree> {
+        Ok(self.git.selected(self.full_tree(of)?))
+    }
+
+    pub(crate) fn full_tree(&self, of: &Id) -> Result<Tree> {
         const DOING: &str = "read a version";
         let listed = self
             .call(DOING)
@@ -274,6 +284,7 @@ impl<'a> Store<'a> {
             let kind = match mode {
                 Some("120000") => Kind::Link,
                 // A reference to another repository, made with Git by hand. There is no file behind it.
+                Some("160000") if self.git.prefix.is_some() => return Err(broken()),
                 Some("160000") => continue,
                 Some(mode) if u32::from_str_radix(mode, 8).is_ok_and(|m| m & 0o111 != 0) => {
                     Kind::Program
@@ -300,6 +311,33 @@ impl<'a> Store<'a> {
     }
 
     pub(crate) fn write_tree(&self, tree: &Tree) -> Result<Id> {
+        if self.git.prefix.is_none() {
+            return self.write_full(tree);
+        }
+        let head = self
+            .call("find this setup")
+            .args(["rev-parse", "--quiet", "--verify", "HEAD"])
+            .output()?;
+        self.write_in(tree, Id::new(&head.text()).as_ref())
+    }
+
+    pub(crate) fn write_in(&self, tree: &Tree, base: Option<&Id>) -> Result<Id> {
+        let Some(prefix) = &self.git.prefix else {
+            return self.write_full(tree);
+        };
+        let mut full = base
+            .map(|id| self.full_tree(id))
+            .transpose()?
+            .unwrap_or_default();
+        full.retain(|name, _| !name.bytes().starts_with(prefix.as_bytes()));
+        full.extend(
+            tree.iter()
+                .map(|(name, entry)| (self.git.physical(name), entry.clone())),
+        );
+        self.write_full(&full)
+    }
+
+    pub(crate) fn write_full(&self, tree: &Tree) -> Result<Id> {
         const DOING: &str = "save a version";
         let index = self.temporary("tree-index");
         // Starting over: what an earlier tree left behind doesn't belong into this one.

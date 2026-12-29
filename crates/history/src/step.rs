@@ -74,8 +74,34 @@ const NOTE: &str = "step.json";
 impl Turn<'_> {
     /// Does all of it, or nothing. `disk` is what the caller based the step on.
     pub(crate) fn run(&self, store: &Store, disk: &Disk, step: &Step) -> Result<()> {
+        if self.git().prefix.is_some() && (!step.files.is_empty() || step.index.is_some()) {
+            let whole = self.checkout_step(store, step)?;
+            if !whole.files.is_empty() {
+                let root = self.git().checkout();
+                let mut known = Tree::new();
+                for m in &whole.files {
+                    if let Some(entry) = &m.from {
+                        known.insert(m.name.clone(), entry.clone());
+                    }
+                }
+                let disk = crate::disk::look(&root, &self.temporary, &known)?;
+                if let Some(m) = whole
+                    .files
+                    .iter()
+                    .find(|m| disk.tree.get(&m.name) != m.from.as_ref())
+                {
+                    return Err(Error::KeepsChanging(root.work.join(m.name.path())));
+                }
+                return self.run_at(store, &disk, &whole);
+            }
+        }
+        self.run_at(store, disk, step)
+    }
+
+    pub(crate) fn run_at(&self, store: &Store, disk: &Disk, step: &Step) -> Result<()> {
         self.write_note(step)?;
-        let mut folder = Folder::open(&self.git().work, &self.repository.own)?;
+        let root = self.git().checkout();
+        let mut folder = Folder::open(&root.work, &self.repository.own)?;
         let done = folder
             .change(store, disk, &step.files)
             .and_then(|()| folder.sync())
@@ -159,8 +185,13 @@ impl Turn<'_> {
 
     fn finish_files(&self, store: &Store, step: &Step) -> Result<()> {
         let head = self.head()?;
-        let known = self.tree(store, head.as_ref())?;
-        let disk = self.disk(&known)?;
+        let known = head
+            .as_ref()
+            .map(|id| store.full_tree(id))
+            .transpose()?
+            .unwrap_or_default();
+        let root = self.git().checkout();
+        let disk = crate::disk::look(&root, &self.temporary, &known)?;
         // A file that is neither the old nor the new one was edited since. The edit counts.
         let left: Vec<Move> = step
             .files
@@ -168,7 +199,7 @@ impl Turn<'_> {
             .filter(|m| m.from != m.to && disk.tree.get(&m.name) == m.from.as_ref())
             .cloned()
             .collect();
-        let mut folder = Folder::open(&self.git().work, &self.repository.own)?;
+        let mut folder = Folder::open(&root.work, &self.repository.own)?;
         if folder.change(store, &disk, &left).is_err() {
             folder.put_back()?;
             // One file can't be replaced, for whatever reason. It must not hold up the others for ever.
@@ -255,7 +286,11 @@ impl Turn<'_> {
     /// the new version as a change that waits to be undone. What the owner staged by hand stays staged.
     fn follow(&self, from: Option<&Id>, to: &Id) -> Result<()> {
         let store = self.passing()?;
-        let (old, new) = (self.tree(&store, from)?, store.tree(to)?);
+        let old = from
+            .map(|id| store.full_tree(id))
+            .transpose()?
+            .unwrap_or_default();
+        let new = store.full_tree(to)?;
         let staged = staged(self.git())?;
         let changed = differing(&old, &new);
         let changed: Vec<(&Name, Option<&Entry>)> = changed

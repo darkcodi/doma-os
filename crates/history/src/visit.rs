@@ -36,6 +36,9 @@ pub(crate) fn travels(key: &str) -> bool {
 /// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name and
 /// everything about other computers don't.
 fn file_travels(name: &Name, computer: Option<&str>) -> bool {
+    if matches!(name.as_str(), Some("installation" | "hardware.toml")) {
+        return false;
+    }
     if layers::is_file_of_owner(name) || layers::is_secret(name) || layers::is_photo(name) {
         return false;
     }
@@ -247,7 +250,7 @@ impl Repository {
         let store = turn.passing()?;
         let id = turn.find(version)?;
         let (base, disk) = turn.whole_disk(&store)?;
-        let there = store.tree(&id)?;
+        let there = store.historical(&id)?;
         turn.load(&store, &there)?.map_err(Error::broken_version)?;
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
         let after = turn.load(&store, &placed)?.map_err(Error::broken_version)?;
@@ -282,7 +285,7 @@ impl Repository {
     pub fn lay_out(&self, version: &str, folder: &Path) -> Result<()> {
         let turn = self.turn()?;
         let store = turn.passing()?;
-        let there = store.tree(&turn.find(version)?)?;
+        let there = store.historical(&turn.find(version)?)?;
         let (base, disk) = turn.whole_disk(&store)?;
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
         turn.load(&store, &placed)?.map_err(Error::broken_version)?;
@@ -316,7 +319,7 @@ impl Repository {
                 notes: Vec::new(),
             });
         }
-        let there = store.tree(&id)?;
+        let there = store.historical(&id)?;
         // Said with the names of the files in that version, before anything is put together.
         turn.load(&store, &there)?.map_err(Error::broken_version)?;
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
@@ -364,7 +367,7 @@ impl Repository {
         };
         let store = turn.lasting()?;
         let (base, disk) = turn.whole_disk(&store)?;
-        let there = store.tree(&start)?;
+        let there = store.historical(&start)?;
         let mut notes = Vec::new();
         let (mut saved, mut step) = (None, Step::default());
         let target = if disk.tree == base {
@@ -415,8 +418,8 @@ impl Repository {
         let branch = turn.branch()?;
         let head = turn.head()?.ok_or(Error::NotVisiting)?;
         let store = turn.lasting()?;
-        let last = store.tree(&head)?;
-        let new = turn.place(&store, &store.tree(&visited)?, &last, &last)?;
+        let last = store.historical(&head)?;
+        let new = turn.place(&store, &store.historical(&visited)?, &last, &last)?;
         turn.load(&store, &new)?.map_err(Error::broken_version)?;
         let mut step = Step::default()
             .point(refs::VISITED, Some(visited.clone()), None)

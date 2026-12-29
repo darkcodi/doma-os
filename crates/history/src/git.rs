@@ -83,6 +83,7 @@ pub(crate) struct Git {
     pub(crate) work: PathBuf,
     /// The folder with Git's own files, `.git` as a rule.
     pub(crate) dir: PathBuf,
+    pub(crate) prefix: Option<String>,
 }
 
 pub(crate) struct Output {
@@ -127,6 +128,7 @@ impl Git {
             program: program.into(),
             work: work.into(),
             dir: dir.into(),
+            prefix: None,
         }
     }
 
@@ -139,6 +141,13 @@ impl Git {
                 command.env(name, value);
             }
         }
+        // A journaled rename removes the old working folder before updating
+        // the branch and index. Those last commands only need the checkout.
+        let work = if self.prefix.is_some() && !self.work.exists() {
+            self.dir.parent().unwrap_or(&self.work)
+        } else {
+            &self.work
+        };
         command
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -149,8 +158,8 @@ impl Git {
             // Some messages are recognized, so they have to be in English.
             .env("LC_ALL", "C")
             .env("GIT_DIR", &self.dir)
-            .env("GIT_WORK_TREE", &self.work)
-            .current_dir(&self.work)
+            .env("GIT_WORK_TREE", work)
+            .current_dir(work)
             .arg("--no-pager");
         if let Some(time) = standing_clock() {
             command

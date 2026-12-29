@@ -19,6 +19,7 @@ pub(crate) enum Layer {
     Computer(String),
     /// `hosts/<name>/hardware.toml`.
     Hardware(String),
+    LocalHardware(String),
 }
 
 impl Layer {
@@ -27,6 +28,7 @@ impl Layer {
         let path = match self {
             Layer::All => ENTRY.into(),
             Layer::Computer(name) => format!("hosts/{name}/{ENTRY}"),
+            Layer::LocalHardware(_) => "hardware.toml".into(),
             Layer::Hardware(name) => format!("hosts/{name}/hardware.toml"),
         };
         Name::from(path.as_str())
@@ -35,7 +37,9 @@ impl Layer {
     pub(crate) fn computer(&self) -> Option<&str> {
         match self {
             Layer::All => None,
-            Layer::Computer(name) | Layer::Hardware(name) => Some(name),
+            Layer::Computer(name) | Layer::Hardware(name) | Layer::LocalHardware(name) => {
+                Some(name)
+            }
         }
     }
 }
@@ -79,6 +83,9 @@ impl Layers {
 
         let computers: BTreeSet<String> = tree.keys().filter_map(computer_of).collect();
         layers.follow(Layer::All, &all);
+        if let Some((_, name)) = doma_profile::host_of(&store.git.work) {
+            layers.follow(Layer::LocalHardware(name.into()), &all);
+        }
         for computer in computers {
             layers.follow(Layer::Computer(computer.clone()), &all);
             layers.follow(Layer::Hardware(computer), &all);

@@ -90,8 +90,12 @@ impl Turn<'_> {
             // Where two sides came together, Git would only follow the one whose files were taken.
             .args((!files.is_empty()).then_some("--full-history"))
             .args(what)
-            .arg("--")
-            .args(files.iter().map(|name| name.path()))
+            .args((!what.contains(&"--")).then_some("--"))
+            .args(
+                files
+                    .iter()
+                    .map(|name| self.git().physical(name).path().to_owned()),
+            )
             .run()?;
         let text = String::from_utf8_lossy(&listed.stdout);
         let fields: Vec<&str> = text.split('\0').collect();
@@ -205,6 +209,63 @@ impl Turn<'_> {
         Ok((id, step))
     }
 
+    fn timeline(&self, what: &[&str]) -> Result<Vec<Commit>> {
+        self.timeline_for(what, &[])
+    }
+
+    fn timeline_for(&self, what: &[&str], files: &[Name]) -> Result<Vec<Commit>> {
+        if self.git().prefix.is_none() {
+            return self.log(what, files);
+        }
+        let mut commits = Vec::new();
+        let mut range: Vec<String> = what.iter().map(|s| s.to_string()).collect();
+        let limit = what
+            .iter()
+            .find_map(|s| s.strip_prefix("--max-count=")?.parse::<usize>().ok())
+            .or_else(|| what.contains(&"-1").then_some(1));
+        for period in self.git().lineage()? {
+            range.extend(period.before.iter().map(|id| format!("^{id}")));
+            range.push("--".into());
+            if files.is_empty() {
+                range.push(period.prefix);
+            } else {
+                range.extend(
+                    files
+                        .iter()
+                        .filter_map(|name| name.as_str().map(|n| format!("{}{n}", period.prefix))),
+                );
+            }
+            let args: Vec<_> = range.iter().map(String::as_str).collect();
+            commits.extend(self.log(&args, &[])?);
+            if let Some(limit) = limit
+                && commits.len() >= limit
+            {
+                commits.truncate(limit);
+                break;
+            }
+            range = period.before.iter().map(ToString::to_string).collect();
+            if range.is_empty() {
+                break;
+            }
+        }
+        Ok(commits)
+    }
+
+    fn profile_head(&self, head: Option<&Id>) -> Result<Option<Id>> {
+        match head {
+            Some(head) if self.git().prefix.is_some() => {
+                Ok(self.timeline(&["-1", head.as_str()])?.pop().map(|c| c.id))
+            }
+            _ => Ok(head.cloned()),
+        }
+    }
+    fn current_for_profile(&self) -> Result<Option<Id>> {
+        if let Some(id) = self.commit_at(refs::VISITED)? {
+            return Ok(Some(id));
+        }
+        self.profile_head(self.head()?.as_ref())
+    }
+
     /// The version that the folder shows: the one on a visit, or the last one.
     pub(crate) fn current(&self) -> Result<Option<Id>> {
         match self.commit_at(refs::VISITED)? {
@@ -298,9 +359,8 @@ impl Repository {
             what.push(&limit);
         }
         what.extend(head.iter().chain(local.values()).map(Id::as_str));
-        let commits = turn.log(&what, &[])?;
-
-        let current = turn.current()?;
+        let commits = turn.timeline(&what)?;
+        let current = turn.current_for_profile()?;
         let now = match &current {
             Some(id) => Some(turn.seen(&store, id)?),
             None => None,
@@ -333,7 +393,7 @@ impl Repository {
         let commits = match what.is_empty() {
             // Without a name, Git would look for HEAD.
             true => Vec::new(),
-            false => turn.log(&what, &[])?,
+            false => turn.timeline(&what)?,
         };
         let base = turn.base(&store)?;
         let versions = commits.into_iter().map(|commit| Listed {
@@ -345,7 +405,7 @@ impl Repository {
         });
         Ok(Overview {
             versions: versions.collect(),
-            head: head.map(|id| id.to_string()),
+            head: turn.profile_head(head.as_ref())?.map(|id| id.to_string()),
             visiting: visiting.map(|id| id.to_string()),
             returns_to: returns_to.map(|id| id.to_string()),
             is_clean: turn.disk(&base)?.tree == base,
@@ -357,8 +417,13 @@ impl Repository {
         let turn = self.turn()?;
         let store = turn.passing()?;
         let commit = turn.commit_of(&turn.find(version)?)?;
-        let old = turn.tree(&store, commit.parents.first())?;
-        let new = store.tree(&commit.id)?;
+        let old = commit
+            .parents
+            .first()
+            .map(|id| store.historical(id))
+            .transpose()?
+            .unwrap_or_default();
+        let new = store.historical(&commit.id)?;
         Ok(turn.between(&store, &old, &new)?.differences())
     }
 
@@ -402,17 +467,17 @@ impl Repository {
             })
             .filter_map(Name::new)
             .collect();
-        let current = turn.current()?;
+        let current = turn.current_for_profile()?;
         let mut found: Vec<FileVersion> = Vec::new();
         let of = |tree: &Tree| -> Vec<Option<Entry>> {
             names.iter().map(|name| tree.get(name).cloned()).collect()
         };
-        for commit in turn.log(&what, &names)? {
-            let tree = store.tree(&commit.id)?;
+        for commit in turn.timeline_for(&what, &names)? {
+            let tree = store.historical(&commit.id)?;
             // Where two sides came together, the file is the one of a version that is on the list already.
             if commit.parents.len() > 1 {
                 let now = of(&tree);
-                let mut parents = commit.parents.iter().map(|parent| store.tree(parent));
+                let mut parents = commit.parents.iter().map(|parent| store.historical(parent));
                 if parents.any(|parent| parent.is_ok_and(|parent| of(&parent) == now)) {
                     continue;
                 }
@@ -447,7 +512,7 @@ impl Repository {
         let missing = || Error::NoSuchVersion(version.into());
         let hex = version.len() >= 8 && version.bytes().all(|c| c.is_ascii_hexdigit());
         let tree = hex.then(|| turn.resolve(&format!("{version}^{{tree}}")));
-        let tree = store.tree(&tree.transpose()?.flatten().ok_or_else(missing)?)?;
+        let tree = store.historical(&tree.transpose()?.flatten().ok_or_else(missing)?)?;
         let entry = Name::parse(stored).and_then(|name| tree.get(&name).cloned());
         match entry {
             Some(entry) => Ok(store.read(&[&entry.id])?.pop()),

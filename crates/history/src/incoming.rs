@@ -285,9 +285,19 @@ impl Turn<'_> {
     /// Whether another computer has the name of this one in the repository: Doma was installed there in its place. With the
     /// disks of that one, this computer couldn't start any more.
     fn is_replaced(&self, store: &Store, base: &Tree, here: &Tree, there: &Tree) -> Result<bool> {
-        let name = self
-            .computer()
-            .map(|name| format!("hosts/{name}/hardware.toml"));
+        if self.git().prefix.is_some() {
+            let id = Name::from("installation");
+            if base.get(&id) != there.get(&id) && here.get(&id) != there.get(&id) {
+                return Ok(true);
+            }
+        }
+        let name = self.computer().map(|name| {
+            if self.git().prefix.is_some() {
+                "hardware.toml".into()
+            } else {
+                format!("hosts/{name}/hardware.toml")
+            }
+        });
         let Some(name) = name.and_then(Name::new) else {
             return Ok(false);
         };
@@ -634,6 +644,21 @@ impl Turn<'_> {
         holder: &dyn KeyHolder,
         from: &[String],
     ) -> Result<Id> {
+        // Building on the remote tree must never discard a local commit outside
+        // the selected setup, including a pending rename of another path.
+        if let Some(prefix) = &self.git().prefix {
+            let common = self
+                .merge_base(head, &plan.there)?
+                .map(|id| store.full_tree(&id))
+                .transpose()?
+                .unwrap_or_default();
+            let local = store.full_tree(head)?;
+            if crate::tree::differing(&common, &local)
+                .any(|(name, _, _)| !name.bytes().starts_with(prefix.as_bytes()))
+            {
+                return Err(Error::PushRefused("There are local changes outside this computer's folder. Reconcile them in Git first.".into()));
+            }
+        }
         let (here, there) = (store.tree(head)?, store.tree(&plan.there)?);
         let base = match self.merge_base(head, &plan.there)? {
             Some(base) => store.tree(&base)?,
@@ -657,7 +682,7 @@ impl Turn<'_> {
         }
         self.keep_named(store, &mut merged, &[&here, &there])?;
         self.load(store, &merged)?.map_err(Error::Needs)?;
-        let tree = store.write_tree(&merged)?;
+        let tree = store.write_in(&merged, Some(&plan.there))?;
         let message = format!("Got changes from {}", and(from));
         self.write_commit(store, &tree, [head, &plan.there].into_iter(), &message)
     }

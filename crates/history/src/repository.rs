@@ -101,9 +101,19 @@ impl Repository {
     /// Finishes whatever was interrupted the last time.
     pub fn open(folder: &Path, options: Options) -> Result<Repository> {
         let folder = std::path::absolute(folder).map_err(at(folder))?;
+        let (checkout, prefix) = match doma_profile::host_of(&folder) {
+            Some((root, name)) => {
+                if options.computer.as_deref() != Some(name) {
+                    return Err(Error::Replaced);
+                }
+                doma_profile::host_folder(root, name).map_err(|_| Error::Replaced)?;
+                (root, Some(format!("hosts/{name}/")))
+            }
+            None => (folder.as_path(), None),
+        };
         std::fs::create_dir_all(&folder).map_err(at(&folder))?;
-        let dir = folder.join(".git");
-        let git = Git::new(&options.git, &folder, &dir);
+        let dir = checkout.join(".git");
+        let git = Git::new(&options.git, checkout, &dir);
         // Also completes one whose creation was interrupted. Git never overwrites anything here.
         let dir = if let Some(found) = its_folder(&git)? {
             found
@@ -113,7 +123,8 @@ impl Repository {
                 .run()?;
             dir
         };
-        let git = Git::new(&options.git, &folder, &dir);
+        let mut git = Git::new(&options.git, &folder, &dir);
+        git.prefix = prefix;
         let own = dir.join("doma");
         std::fs::create_dir_all(&own).map_err(at(&own))?;
         let info = dir.join("info");
@@ -139,6 +150,7 @@ impl Repository {
 
     /// Whether there is a repository in this folder that [`Repository::open`] only has to open.
     pub fn exists(folder: &Path, options: &Options) -> Result<bool> {
+        let folder = doma_profile::host_of(folder).map_or(folder, |(root, _)| root);
         let git = Git::new(&options.git, folder, &folder.join(".git"));
         Ok(folder.join(".git").exists() && its_folder(&git)?.is_some())
     }
@@ -152,10 +164,31 @@ impl Repository {
         options: Options,
         cancel: &Cancel,
     ) -> Result<Repository> {
+        Self::join_reviewed(folder, address, options, cancel, None)
+    }
+
+    /// Check the reviewed commit before writing any of its files to the working tree.
+    pub fn join_reviewed(
+        folder: &Path,
+        address: &str,
+        options: Options,
+        cancel: &Cancel,
+        reviewed: Option<&str>,
+    ) -> Result<Repository> {
         let repository = Repository::open(folder, options)?;
         repository.fetch(address, cancel)?;
+        let check = |id: Option<&Id>| {
+            if reviewed.is_some() && id.map(Id::as_str) != reviewed {
+                return Err(Error::PushRefused(
+                    "The repository changed after you reviewed it. Open it again before restoring."
+                        .into(),
+                ));
+            }
+            Ok(())
+        };
         let turn = repository.turn()?;
-        if turn.head()?.is_some() {
+        if let Some(head) = turn.head()? {
+            check(Some(&head))?;
             return Ok(repository);
         }
         // The branch that the repository has. Others than `main` come from before Doma.
@@ -173,9 +206,13 @@ impl Repository {
                     there
                 }
                 // Nobody has pushed anything yet.
-                None => return Ok(repository),
+                None => {
+                    check(None)?;
+                    return Ok(repository);
+                }
             },
         };
+        check(Some(&there))?;
         turn.start_with(&there)?;
         drop(turn);
         Ok(repository)

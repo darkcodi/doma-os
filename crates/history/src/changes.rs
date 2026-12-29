@@ -285,8 +285,12 @@ impl<'t> Changes<'t> {
                     {
                         id(&["new"])
                     }
-                    (Layer::Hardware(name), _) if key == "display" => id(&["display", name]),
-                    (Layer::Hardware(name), _) => id(&["hardware", name]),
+                    (Layer::Hardware(name) | Layer::LocalHardware(name), _) if key == "display" => {
+                        id(&["display", name])
+                    }
+                    (Layer::Hardware(name) | Layer::LocalHardware(name), _) => {
+                        id(&["hardware", name])
+                    }
                     (_, Some(item)) => id(&["item", &key, item]),
                     (Layer::All, None) => id(&["all", &key]),
                     (Layer::Computer(name), None) => id(&["on", name, &key]),
@@ -358,7 +362,7 @@ impl<'t> Changes<'t> {
                 String::new()
             }
         };
-        if let Layer::Hardware(name) = layer {
+        if let Layer::Hardware(name) | Layer::LocalHardware(name) = layer {
             let (key, what, activation) = if address.key() == "display" {
                 ("display", "Display layout", Activation::Live)
             } else {
@@ -889,7 +893,7 @@ impl Repository {
         let all = turn.between(&store, &old, &disk.tree)?;
         let selected;
         let (changes, mut new) = if let Some(edits) = edits {
-            let staged = crate::step::staged(turn.git())?;
+            let staged = turn.git().selected(crate::step::staged(turn.git())?);
             let mut pieces = BTreeSet::new();
             let mut ids = Vec::new();
             for change in &all.changes {
@@ -910,6 +914,20 @@ impl Repository {
         } else {
             (changes, all.with(&store, changes)?)
         };
+        if self.git.prefix.is_some() {
+            let marker = Name::from("installation");
+            if old.get(&marker) != disk.tree.get(&marker)
+                && (disk.tree.get(&marker).is_none()
+                    || ["installation", "hardware.toml", "secrets/keys.toml"]
+                        .iter()
+                        .map(|n| Name::from(*n))
+                        .any(|n| new.get(&n) != disk.tree.get(&n)))
+            {
+                return Err(Error::PushRefused(
+                    "Commit this installation, its hardware and its keys together.".into(),
+                ));
+            }
+        }
         if new != disk.tree {
             turn.keep_named(&store, &mut new, &[&old])?;
             if let Err(problems) = turn.load(&store, &new)? {
@@ -927,7 +945,7 @@ impl Repository {
             }
             message => message.into(),
         };
-        let tree = store.write_tree(&new)?;
+        let tree = store.write_in(&new, head.as_ref())?;
         let commit = turn.write_commit(&store, &tree, head.iter(), &message)?;
         let step = Step::default().advance(&branch, head, commit.clone());
         turn.run(&store, &disk, &step)?;
@@ -955,6 +973,15 @@ impl Repository {
         // An unknown change is noticed here, with the right words.
         all.with(&store, changes)?;
         let mut new = all.without(&store, changes)?;
+        if self.git.prefix.is_some()
+            && old.get(&Name::from("installation")) != disk.tree.get(&Name::from("installation"))
+            && ["installation", "hardware.toml", "secrets/keys.toml"]
+                .iter()
+                .map(|n| Name::from(*n))
+                .any(|n| new.get(&n) != disk.tree.get(&n))
+        {
+            return Err(Error::PushRefused("The installation ID, hardware and keys belong to this installation. They cannot be undone.".into()));
+        }
         turn.keep_named(&store, &mut new, &[&old, &disk.tree])?;
         if let (Ok(_), Err(problems)) = (turn.load(&store, &disk.tree)?, turn.load(&store, &new)?) {
             return Err(Error::Needs(problems));

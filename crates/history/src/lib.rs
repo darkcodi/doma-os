@@ -38,6 +38,7 @@ mod disk;
 mod error;
 mod git;
 mod home;
+mod hosts;
 mod incoming;
 mod layers;
 mod merge;

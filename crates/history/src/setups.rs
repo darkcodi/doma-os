@@ -77,7 +77,12 @@ impl Turn<'_> {
         if let Some(known) = self.known().settings.get(&key) {
             return Ok(known.clone());
         }
-        let folder = store.temporary("profile");
+        let mut folder = store.temporary("profile");
+        if let Some(prefix) = &self.git().prefix {
+            folder = folder.join(prefix);
+            let parent = folder.parent().expect("host parent");
+            std::fs::create_dir_all(parent).map_err(at(parent))?;
+        }
         lay_out(store, &files, &folder)?;
         let loaded = read(&folder).map_err(|mut problems| {
             // Where this copy happens to be helps nobody.
@@ -101,7 +106,7 @@ impl Turn<'_> {
         if let Some(seen) = self.known().versions.get(version) {
             return Ok(seen.clone());
         }
-        let tree = store.tree(version)?;
+        let tree = store.historical(version)?;
         let seen = Seen {
             lock: tree.get(&Name::from(LOCK)).map(|entry| entry.id.clone()),
             loaded: self.load(store, &tree)?.ok(),

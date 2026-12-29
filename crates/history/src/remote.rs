@@ -236,6 +236,7 @@ impl Repository {
     /// Looks for versions from other computers. Fetches them, and changes nothing here.
     pub fn look(&self, address: &str, cancel: &Cancel) -> Result<Vec<IncomingFrom>> {
         self.fetch(address, cancel)?;
+        self.turn()?.siblings()?;
         self.incoming_from()
     }
 
@@ -282,6 +283,25 @@ impl Repository {
         cancel: &Cancel,
         known: Option<&[String]>,
     ) -> Result<Pushed> {
+        for attempt in 0..=2 {
+            let result = self.send_versions(address, cancel, known)?;
+            if result != Pushed::NeedsChanges || self.git.prefix.is_none() || attempt == 2 {
+                return Ok(result);
+            }
+            self.fetch(address, cancel)?;
+            if !self.turn()?.siblings()? {
+                return Ok(Pushed::NeedsChanges);
+            }
+        }
+        Ok(Pushed::NeedsChanges)
+    }
+
+    fn send_versions(
+        &self,
+        address: &str,
+        cancel: &Cancel,
+        known: Option<&[String]>,
+    ) -> Result<Pushed> {
         const DOING: &str = "push your versions";
         let address = parse(address)?;
         let (head, branch, versions) = {
@@ -297,7 +317,11 @@ impl Repository {
                 if outgoing.is_empty() {
                     return Ok(Pushed::Done { versions: 0 });
                 }
-                if outgoing.iter().any(|c| !known.contains(&c.id.to_string())) {
+                let integrations = turn.list("refs/doma/siblings/")?;
+                if outgoing.iter().any(|c| {
+                    !known.contains(&c.id.to_string())
+                        && !integrations.values().any(|id| id == &c.id)
+                }) {
                     return Err(Error::PushRefused(
                         "Earlier versions need a manual push in Your changes.".into(),
                     ));
@@ -398,7 +422,7 @@ impl Repository {
             .call(DOING)
             .args(["rev-list", "--objects", head.as_str()])
             .args(not);
-        let objects = call.run()?.stdout;
+        let objects = call.arg("--").args(turn.git().prefix.iter()).run()?.stdout;
         let sizes = turn
             .git()
             .call(DOING)
