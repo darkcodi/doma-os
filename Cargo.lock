@@ -1844,6 +1844,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-permission-windows"
+version = "0.2.5"
+dependencies = [
+ "doma-bus",
+ "doma-permission-windows",
+ "doma-permissions",
+ "futures-util",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-permissions"
 version = "0.2.5"
 dependencies = [
