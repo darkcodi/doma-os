@@ -43,6 +43,11 @@ pub fn test() {
 
     subtest("A new computer has both on");
     radios("On", "enabled");
+    let properties = machine().succeed("udevadm info --query=property --name=/dev/rfkill");
+    assert!(
+        !properties.contains("systemd-rfkill.socket"),
+        "{properties}"
+    );
 
     // It waits for as long as the computer runs.
     let private =

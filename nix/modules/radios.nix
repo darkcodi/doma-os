@@ -1,9 +1,23 @@
 # Wi-Fi, Bluetooth and every other radio: whatever turned one off or on last also counts after a restart, before anybody has
 # signed in. It isn't in the profile, because it belongs to this computer and this moment. `services/radio-keeper` says how.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   program = "${config.doma.package}/bin/doma-radio-keeper";
   kept = "/persistent/doma/radios";
+
+  # After 99-systemd.rules, drop the request for the masked socket on /dev/rfkill.
+  radioRules = pkgs.writeTextFile {
+    name = "doma-radio-rules";
+    destination = "/etc/udev/rules.d/99-z-doma-radios.rules";
+    text = ''
+      SUBSYSTEM=="misc", KERNEL=="rfkill", ENV{SYSTEMD_WANTS}=="systemd-rfkill.socket", ENV{SYSTEMD_WANTS}=""
+    '';
+  };
 
   # All that is left is the kernel's file with the switches, and the bus. There, NetworkManager and BlueZ know it as root.
   closed = {
@@ -42,6 +56,8 @@ in
   # It would turn some of them as it remembers it.
   systemd.sockets.systemd-rfkill.enable = false;
   systemd.services.systemd-rfkill.enable = false;
+  boot.initrd.services.udev.packages = [ radioRules ];
+  services.udev.packages = [ radioRules ];
 
   # The service may write there and nowhere else, so somebody else has to make the folder.
   system.activationScripts.doma-radios = "install -d -m 0755 /persistent/doma ${kept}";
