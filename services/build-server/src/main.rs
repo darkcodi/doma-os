@@ -2,8 +2,11 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use doma_build_engine::Config;
 use doma_build_server::{PORT, Service, State};
+use rustix::net::{AddressFamily, SocketFlags, SocketType, bind, listen, socket_with, sockopt};
 use std::io::Write;
-use std::net::{SocketAddr, TcpListener};
+use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr as UnixAddr, UnixDatagram};
 
 #[derive(Parser)]
 #[command(about = "Build Rust projects on another Doma computer")]
@@ -58,6 +61,35 @@ enum Action {
     Cancel { id: String },
 }
 
+// The PC may have IPv6 sockets set to accept IPv6 only by default. The
+// Tailscale address on the laptop is usually an IPv4 address.
+fn both_families(address: SocketAddrV6) -> std::io::Result<TcpListener> {
+    let socket = socket_with(
+        AddressFamily::INET6,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )?;
+    sockopt::set_ipv6_v6only(&socket, false)?;
+    sockopt::set_socket_reuseaddr(&socket, true)?;
+    bind(&socket, &address)?;
+    listen(&socket, 128)?;
+    Ok(socket.into())
+}
+
+// A successful exec of the environment wrapper does not mean that the PC
+// can take builds yet. Let systemctl report a failed bind to Control Panel.
+fn ready() -> std::io::Result<()> {
+    if let Some(name) = std::env::var_os("NOTIFY_SOCKET") {
+        let address = match name.as_encoded_bytes().strip_prefix(b"@") {
+            Some(name) => UnixAddr::from_abstract_name(name)?,
+            None => UnixAddr::from_pathname(name)?,
+        };
+        UnixDatagram::unbound()?.send_to_addr(b"READY=1", &address)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args = Cli::parse();
     let state = State::discover()?;
@@ -79,11 +111,12 @@ fn main() -> Result<()> {
             )?;
             let listener = match listen {
                 Some(address) => TcpListener::bind(address)?,
-                None => TcpListener::bind(("::", PORT))
+                None => both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
                     .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
             };
             println!("{}", listener.local_addr()?);
             std::io::stdout().flush()?;
+            ready().context("Cannot tell the service manager the build server is ready")?;
             service.serve(listener)?;
         }
         Action::Enable => state.set_enabled(true)?,
@@ -132,4 +165,23 @@ fn main() -> Result<()> {
         Action::Cancel { id } => state.cancel(&id)?,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, TcpStream};
+
+    #[test]
+    fn the_ipv6_listener_also_accepts_ipv4_addresses() -> Result<()> {
+        let address = Ipv4Addr::LOCALHOST;
+        let listener = match both_families(SocketAddrV6::new(address.to_ipv6_mapped(), 0, 0, 0)) {
+            Err(e) if e.raw_os_error() == Some(libc::EAFNOSUPPORT) => return Ok(()),
+            other => other?,
+        };
+        let peer = TcpStream::connect((address, listener.local_addr()?.port()))?;
+        let (_, from) = listener.accept()?;
+        assert_eq!(from.ip().to_canonical(), peer.local_addr()?.ip());
+        Ok(())
+    }
 }

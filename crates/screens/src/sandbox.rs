@@ -169,6 +169,9 @@ impl Sandbox {
                 s("/etc/resolv.conf"),
                 s("/etc/resolv.conf"),
             ]);
+            // On NixOS, the certificates in `/etc/ssl` are links to these.
+            let certificates = "/etc/static/ssl";
+            add(&[s("--ro-bind-try"), s(certificates), s(certificates)]);
         }
         for (file, place) in &rooms.instead {
             add(&[s("--ro-bind"), file.as_os_str(), place.as_os_str()]);

@@ -191,6 +191,25 @@ Tailscale is off until the owner turns it on. After that:
 
 The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can read. It isn't in the profile.
 
+## Mail
+
+[Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes in the keyring that opens at sign-in. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
+
+**Browser sign-in** needs a [Google OAuth desktop client](https://developers.google.com/identity/protocols/oauth2/native-app). Doma ships no Google client ID. For a project allowed to use Gmail with your account, download the **Desktop app** client settings. Create `~/.local/state/doma/mail` (or `$XDG_STATE_HOME/doma/mail` if set) if it doesn't exist yet. Save the file there as `google.json`, keep it private and reopen Mail. The browser returns to a temporary address on this computer. Google requires [full mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) for IMAP and SMTP. Only grant it to a client you know.
+
+The same folder holds account addresses, the last inbox lists and unfinished replies with enough of the original message to resume offline. These are private local files, outside your profile repository. The keyring protects the credentials. The text of those files is readable by programs running as you. Mail keeps a few recently opened messages in memory. It shows formatted mail as text, names attachments and loads no remote pictures.
+
+## The build server
+
+Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. Enabling **Build server** starts a service in your session on TCP port 42173. It leaves the firewall and [Tailscale](#the-private-network) settings alone.
+
+- With a Tailscale address and no code, each computer checks the connection against its own Tailscale service. The two devices must belong to the same user. An IP address alone is no proof.
+- For a local connection, a one-time code links the two computers. The connection is encrypted in either case. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
+- The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. A program can print a secret into its output.
+- The PC fetches dependencies separately. Bubblewrap gives build scripts, compiler plug-ins and tests their own home folder, processes and temporary files, with no network or desktop. A [Doma task](#agents-and-tests) can submit builds through its coordinator without receiving the PC's keys or a general network connection.
+
+The keys, connection settings and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
+
 ## Printing
 
 Printing is off until the owner turns it on. After that:

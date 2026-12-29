@@ -32,12 +32,16 @@ use watch::Watch;
 pub const SHEETS: [&str; 2] = ["userChrome.css", "userContent.css"];
 
 /// Where Firefox may have its profiles: in new homes, and in those from before Firefox 147.
-pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 2] {
+pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 4] {
     let config = config.filter(|folder| folder.is_absolute());
     let config = config.unwrap_or_else(|| home.join(".config"));
+    // Isolated, it has a home folder of its own (`services/room`).
+    let own = home.join(".local/share/doma/rooms/firefox/home");
     [
         config.join("mozilla/firefox"),
         home.join(".mozilla/firefox"),
+        own.join(".config/mozilla/firefox"),
+        own.join(".mozilla/firefox"),
     ]
 }
 

@@ -148,7 +148,11 @@ pub fn time_steps(item: &Record) -> Vec<(&'static str, u64)> {
     if let Some(r) = item.report.as_ref() {
         steps.extend([
             ("In queue", r.queued_ms),
-            ("Get dependencies", r.fetch_ms),
+            (
+                "Get dependencies",
+                r.fetch_ms
+                    .saturating_add(r.dependency_check_ms.unwrap_or_default()),
+            ),
             ("Build and test", r.build_ms),
         ]);
     }
@@ -390,6 +394,29 @@ mod tests {
         assert_eq!(cpu_ms(&r), Some(300));
         r.cpu_incomplete = true;
         assert_eq!(cpu_ms(&r), None);
+    }
+
+    #[test]
+    fn dependency_time_counts_the_cache_check_and_cargo_fetch_once() {
+        let mut item = Record {
+            report: Some(Report {
+                fetch_ms: 83,
+                ..Report::default()
+            }),
+            ..Record::default()
+        };
+        let time = |item: &Record| {
+            time_steps(item)
+                .into_iter()
+                .find(|(title, _)| *title == "Get dependencies")
+                .unwrap()
+                .1
+        };
+        assert_eq!(time(&item), 83);
+        item.report.as_mut().unwrap().dependency_check_ms = Some(12);
+        assert_eq!(time(&item), 95);
+        item.report.as_mut().unwrap().fetch_ms = 0;
+        assert_eq!(time(&item), 12);
     }
 
     #[test]

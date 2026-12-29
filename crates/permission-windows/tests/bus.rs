@@ -11,7 +11,6 @@ use tokio::sync::mpsc;
 use zbus::object_server::SignalEmitter;
 
 #[path = "../../fakes/tests/common/ends.rs"]
-#[allow(dead_code)]
 mod ends;
 
 const DEADLINE: Duration = Duration::from_secs(60);

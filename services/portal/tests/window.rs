@@ -424,6 +424,7 @@ fn sharing_a_window() {
         windows: true,
         multiple: false,
         remember: true,
+        always: false,
     };
     let source = |id: &str, kind, name: &str, detail: &str| Source {
         id: id.into(),
@@ -509,4 +510,58 @@ fn a_dialog_is_as_if_there_had_been_no_other() {
     next.press("Return");
     assert!(next.has_quit());
     assert_eq!(decision.take(), Answer::No);
+}
+
+#[test]
+fn sharing_with_an_app_in_a_room() {
+    let home = home();
+    let request = ShareRequest {
+        picture: false,
+        asking: Asking {
+            id: "com.obsproject.Studio".into(),
+            name: "OBS Studio".into(),
+            ..Asking::default()
+        },
+        screens: true,
+        windows: true,
+        multiple: false,
+        remember: false,
+        always: true,
+    };
+    let source = |id: &str, kind, name: &str, detail: &str| Source {
+        id: id.into(),
+        kind,
+        name: name.into(),
+        detail: detail.into(),
+    };
+    let there = There::default();
+    *there.lock().unwrap() = vec![
+        source("screen-DP-1", Kind::Screen, "DP-1", "2560 × 1440"),
+        source("w1", Kind::Window, "Projects", "explorer"),
+        source("w2", Kind::Window, "blocks.blend", "blender"),
+    ];
+    let long = ShareRequest {
+        asking: Asking {
+            name: "WWWWWWWWWW Recording Suite Professional".into(),
+            ..Asking::default()
+        },
+        ..request.clone()
+    };
+    let (mut app, _) = open_with(Request::Share(long), home.path(), there.clone());
+    app.wait();
+    look(&mut app, "45-share-always-long");
+    let (mut app, decision) = open_with(Request::Share(request), home.path(), there);
+    app.wait();
+    app.pass(Duration::from_secs(1));
+    app.click(&share::source("screen-DP-1"));
+    app.click(share::REMEMBER);
+    look(&mut app, "44-share-always");
+    app.click(share::SHARE);
+    assert_eq!(
+        decision.take(),
+        Answer::Shared {
+            sources: vec!["screen-DP-1".into()],
+            remember: true
+        }
+    );
 }

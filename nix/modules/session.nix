@@ -170,9 +170,7 @@ in
     doma-permission-service =
       onDemand "doma-permission-service" "Keeps what each app may do"
         "os.doma.Permissions";
-    doma-ask =
-      onDemand "doma-ask" "Asks what an app may do"
-        "os.doma.Ask";
+    doma-ask = onDemand "doma-ask" "Asks what an app may do" "os.doma.Ask";
     doma-notifications =
       onDemand "doma-notifications" "Shows notifications"
         "org.freedesktop.Notifications";

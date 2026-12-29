@@ -60,6 +60,7 @@ tests/queue.sh cargo test -p doma-explorer
 ```
 
 - **All agents share one line.** Whoever comes first goes first. It fits the number of places to the computer, and all builds together get at most 90% of the processors and 60% of the memory. What the Nix daemon builds is outside of that limit.
+- **On a laptop with a [remote build server](docs/DEVELOPMENT.md#building-rust-on-another-computer),** keep using `tests/queue.sh`. The PC queues supported Cargo commands and runs their tests. If it's unavailable, the command fails. `DOMA_BUILD_LOCAL=1 tests/queue.sh cargo test -p doma-explorer` asks for a local run.
 - **Waiting is part of the command.** Start it in the background if your harness ends long commands, and don't start it a second time.
 - **Only commands that end by themselves,** because each one keeps its place until then. A session of `tests/run-screen.sh` stays outside.
 - **One part of several? Then no Nix from you.** Whoever works on one part tests that part: `cargo test` for its packages, clippy, its cases. `tests/nix.sh` and the tests of whole systems compile all of Doma from nothing and keep a place for 10 to 15 minutes. Whoever puts the parts together runs them once, for all.
@@ -85,8 +86,11 @@ cargo fmt -p doma-explorer
 | `crates/snapshot` | `doma-snapshot` | Turns a source into a snapshot, and reads and writes bundles | Hostile sources and archives, with real Git repositories |
 | `crates/hardware` | `doma-hardware` | What this computer is and what is built into it, read from `/proc`, `/sys` and the notes of udev. `devices` is the whole list, with drivers and problems. Facts only, no words | A made-up laptop in a folder. The feature `fake` has it for others, too. `cargo run -p doma-hardware --example devices` prints those of this computer |
 | `crates/archives` | `doma-archives` | Unpacks archives from strangers and packs ZIP files. Explorer runs it in a process of its own | Hostile archives of every kind, and every byte of small ones changed |
+| `crates/downloads` | `doma-downloads` | Apps that came as an AppImage, a `.deb` or a `.rpm`: unpacks them without running anything of them, and puts them into the Start menu. `src/lib.rs` says where everything is. `services/downloads` is the program for a double click. `nix/rooms/fhs.nix` is the usual Linux that they run in | Made-up files of each kind, hostile and damaged ones, too |
 | `crates/processes` | `doma-processes` | What runs and what it uses, read from `/proc`, and how a program is ended. Nothing in it waits or repeats | A made-up `/proc`. The feature `fake` lends it to others |
 | `crates/printing` | `doma-printing` | What Doma asks the print service, CUPS: printers, what waits, and what is wrong. `src/window.rs` is how an app opens the print window. IPP over its socket, without its libraries. `src/words.rs` has the sentences, `src/drivers.rs` which printer needs which driver, and `data/models.tsv` the [list](docs/DEVELOPMENT.md#the-list-of-printers) for that | Against a made-up CUPS that is also late, wrong or gone. The feature `fake` lends it to others. `cargo run -p doma-printing --example ask -- SOCKET look` asks a real one |
+| `crates/mail` | `doma-mail-core` | Gmail sign-in, inboxes, replies and drafts. `src/gmail.rs` talks to Gmail, `src/storage.rs` to the keyring and the disk | Private IMAP, SMTP and sign-in tests, including stale messages, a lost connection and competing drafts |
+| `crates/build-engine` | `doma-build-engine` | Runs Cargo on the [build server](docs/ARCHITECTURE.md#rust-builds), schedules compilers and records what took time | Its own, and real projects in `services/build-worker/tests` |
 | `crates/pages` | `doma-pages` | Lays a text or a picture out on pages, draws them, and writes them as a PDF with letters that can be searched and copied. Page after page, so a text of 100 MB takes no more memory than its own | Reads its own PDF again. With `DOMA_PAGES=folder` the files stay, for `pdftotext` and `pdftoppm` |
 | `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
 | `crates/units` | `doma-units` | The services of systemd: what is there right now, and how one starts and stops. `services.toml` has their plain names and says which ones the system needs. nix/modules/services.nix reads it, too | A made-up systemd on a bus of its own. The feature `fake` lends it to others. `every-service-is-known` in `nix/checks/settings.nix` finds services of NixOS that are missing in the table |
@@ -120,6 +124,8 @@ cargo fmt -p doma-explorer
 
 | Folder | Package | What it does | Its tests |
 | --- | --- | --- | --- |
+| `services/build-server` | `doma-build-server` | The server, its commands and the Cargo launcher `doma-cargo`. Sends missing files, brings results back and keeps the reports | [Two computers on loopback](docs/TESTING.md#remote-rust-builds), with separate homes, worktrees and target folders. `crates/dev/tests/remote.rs` tries a sandboxed task |
+| `services/build-worker` | `doma-build-worker` | Runs the tools inside a build's sandbox. The code is in `crates/build-engine` | Real Cargo builds, caching, cancellation, tests and measurements |
 | `services/profile-service` | `doma-profile-service` | The only program that writes a profile. It also gets [the apps](docs/ARCHITECTURE.md#the-app-layer): `src/sets.rs` is what is on the disk, `src/apps.rs` the jobs. `src/notes.rs` says which system and which apps each version had. `src/start.rs` runs before anybody signs in, as `doma-profile-service arrive`. **A mistake there is a computer with the wrong apps or settings** | The real program on a bus of its own, with a stand-in for Nix in `tests/common/bin/nix`. `real_sets` takes the real one, and is ignored without it |
 | `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor. `src/power.rs` decides what the lid, the keys for power and an empty battery lead to | The real program with made-up parts, and a made-up logind, UPower and power-profiles-daemon |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
@@ -131,6 +137,7 @@ cargo fmt -p doma-explorer
 | `services/start-words` | `doma-start-words` | Root. Says what the start of the computer waits for, if that takes long and `nix/splash/steps.toml` has no words for it | Made-up units. `vm-start` has a slow one |
 | `services/app-proxy` | `doma-app-proxy` | Keeps third-party apps connected while the compositor is replaced | A scripted compositor and app |
 | `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window | The real portal on a bus of its own, with the compositor in memory |
+| `services/downloads` | `doma-downloads-app` | The program `doma-downloads`: `open FILE` asks whether to open it in a VM, and opens it | None of its own. `crates/downloads` and `services/profile-service/tests/downloads.rs` test what it does |
 | `services/login-service` | | Empty, because greetd does its job. Not in the package | |
 
 The helpers that run as root treat every request as hostile. A change there needs a test with a caller that lies.
@@ -164,6 +171,8 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/services` | `doma-services` | Services: what systemd runs, and starting and stopping it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake systemd` stands in for systemd |
 | `apps/printers` | `doma-printers` | Printers: the folder, **Add Printer**, what waits for each, and its properties. `src/driver.rs` has the pages for a printer that needs a driver, and `src/bring.rs` gets it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake cups` has the printers, and `doma-fake cups-wish empty canon` lets something happen |
 | `apps/print` | `doma-print` | The print window that Notepad, Paint and Picture Viewer share. They start it as a program of its own with `doma_printing::window::show`. `src/lib.rs` says what each file does |
+| `apps/mail` | `doma-mail` | [Mail](docs/DESIGN.md#mail). Only `src/worker.rs` talks to Gmail. `src/reply.rs` keeps the draft while you type |
+| `apps/builds` | `doma-builds` | [Build Monitor](docs/DESIGN.md#build-monitor). Control Panel opens **Build server** with `--settings`. `src/report.rs` compares two runs |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |
 | `apps/viewer` | `doma-viewer` | Picture Viewer: one picture and a row of buttons. `src/lib.rs` says what each file does |
 | `apps/snipping` | `doma-snipping` | Snipping Tool. `capture.rs` uses the portal to take pictures, `marks.rs` keeps the annotations without changing the original, and `canvas.rs` draws the selection and editor |

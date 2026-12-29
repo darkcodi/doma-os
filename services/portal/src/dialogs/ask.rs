@@ -107,6 +107,7 @@ mod tests {
             windows: false,
             multiple: false,
             remember: false,
+            always: false,
         })
     }
 

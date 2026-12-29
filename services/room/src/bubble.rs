@@ -246,14 +246,24 @@ fn folders_for_programs(all: &mut Arguments, room: &Room, tree: &Tree) {
     if let Some(own) = own("opt") {
         all.read(own, "/opt");
     }
-    for name in ["bin", "sbin", "lib", "lib64", "lib32"] {
+    for name in ["bin", "sbin", "lib", "lib64", "lib32", "libexec"] {
         if root.join("usr").join(name).exists() {
-            all.link(Path::new("usr").join(name), Path::new("/").join(name));
-        } else if root.join(name).exists() {
-            all.read(root.join(name), Path::new("/").join(name));
+            all.link(Path::new("/usr").join(name), Path::new("/").join(name));
         }
     }
+    // Programs from nixpkgs look for the list of libraries in the package of the C library, and not in `/etc`, where it is for all
+    // others. So it shows there, too.
+    if let Ok(settings) = fs::read_link(root.join("ld-etc")) {
+        all.folder("--tmpfs", &settings);
+        for name in LIBRARIES {
+            all.link(Path::new("/etc").join(name), settings.join(name));
+        }
+        all.folder("--remount-ro", &settings);
+    }
 }
+
+/// Where a program finds its libraries, in the `etc` of [`Tree::root`].
+pub const LIBRARIES: [&str; 2] = ["ld.so.cache", "ld.so.conf"];
 
 /// Folders of the app that go into its home as they are.
 fn dot_folders(own_home: &Path) -> BTreeSet<OsString> {
@@ -265,16 +275,23 @@ fn dot_folders(own_home: &Path) -> BTreeSet<OsString> {
         .collect()
 }
 
-/// Graphics cards, and the camera if the owner has said yes.
+/// What draws on graphics cards, and the camera if the owner has said yes. The other half of a graphics card, `/dev/dri/card0`, is for
+/// whoever has the screen, and that is the compositor.
 fn devices(room: &Room) -> Vec<PathBuf> {
     let camera = room.answers.level(Kind::Camera) == Level::Yes && !room.everywhere.camera_off;
     let wanted = |name: &str| {
-        matches!(name, "dri" | "kfd")
+        name == "kfd"
             || name.starts_with("nvidia")
             || camera && (name.starts_with("video") || name.starts_with("media"))
     };
-    let entries = fs::read_dir("/dev").into_iter().flatten().flatten();
-    let names = entries.filter(|entry| entry.file_name().to_str().is_some_and(wanted));
+    let mut all = files_in("/dev", wanted);
+    all.extend(files_in("/dev/dri", |name| name.starts_with("renderD")));
+    all
+}
+
+fn files_in(folder: &str, wanted: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let names = entries.filter(|entry| entry.file_name().to_str().is_some_and(&wanted));
     let mut all: Vec<_> = names.map(|entry| entry.path()).collect();
     all.sort();
     all
@@ -286,7 +303,7 @@ fn graphics(all: &mut Arguments) {
     all.folder("--dir", "/sys");
     all.try_same("--ro-bind-try", "/sys/devices/system/cpu");
     let mut cards = BTreeSet::new();
-    for node in fs::read_dir("/dev/dri").into_iter().flatten().flatten() {
+    for node in files_in("/dev/dri", |name| name.starts_with("renderD")) {
         let Ok(about) = node.metadata() else { continue };
         let (major, minor) = (libc::major(about.rdev()), libc::minor(about.rdev()));
         let name = format!("/sys/dev/char/{major}:{minor}");

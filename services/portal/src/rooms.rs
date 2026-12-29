@@ -7,7 +7,7 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use doma_bus::PermissionsProxy;
-use doma_permissions::{FileRule, May, Request, Verdict};
+use doma_permissions::{App, Change, FileRule, Kind, Level, May, Request, Verdict};
 use zbus::{fdo::DBusProxy, names::BusName};
 
 /// So long the answer to an app waits until the permission service has heard of it.
@@ -120,6 +120,49 @@ fn rule(path: &Path, home: &Path, is_folder: bool) -> Option<FileRule> {
         last_used: None,
         until_closed: false,
     })
+}
+
+/// What the owner has decided about this kind for the app. Without the permission service, everything is a question.
+pub(crate) async fn level(bus: &zbus::Connection, app: &str, kind: Kind) -> Level {
+    let read = async {
+        let service = PermissionsProxy::new(bus).await.ok()?;
+        let text = tokio::time::timeout(PATIENCE, service.app(app))
+            .await
+            .ok()?;
+        serde_json::from_str::<App>(&text.ok()?).ok()
+    };
+    read.await.map_or(Level::Ask, |app| app.level(kind))
+}
+
+/// The owner has ticked **Always allow … to record the screen**. The permission service lets the portal write this one thing.
+pub(crate) async fn always_screen(bus: &zbus::Connection, app: &str) {
+    let yes = [Change::Level {
+        kind: Kind::Screen,
+        level: Level::Yes,
+    }];
+    let written = async {
+        let text = serde_json::to_string(&yes).map_err(|error| error.to_string())?;
+        let service = PermissionsProxy::new(bus)
+            .await
+            .map_err(|error| error.to_string())?;
+        let changed = service.change(app, &text).await;
+        changed.map(drop).map_err(|error| error.to_string())
+    };
+    if let Err(why) = written.await {
+        tracing::warn!(app, "The owner will be asked again about the screen: {why}");
+    }
+}
+
+/// The app has recorded something, or couldn't because of an old no. The owner may hear of that.
+pub(crate) async fn used(bus: &zbus::Connection, app: &str, request: Request) {
+    let told = async {
+        let service = PermissionsProxy::new(bus).await?;
+        let text = serde_json::to_string(&[request]).unwrap_or_default();
+        service.used(app, &text).await
+    };
+    if let Err(error) = told.await {
+        tracing::debug!(app, "What was used isn't noted: {error}");
+    }
 }
 
 /// Asks the owner, unless there is an answer already. No for everything that goes wrong.

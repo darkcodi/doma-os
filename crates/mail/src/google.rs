@@ -84,7 +84,7 @@ impl Client {
         struct Download {
             installed: Client,
         }
-        let path = storage::home("XDG_CONFIG_HOME", ".config")?.join("google.json");
+        let path = storage::home()?.join("google.json");
         let file = storage::read::<Download>(&path)
             .map_err(|_| Error::GoogleClient)?
             .ok_or(Error::GoogleClient)?;
@@ -172,7 +172,8 @@ pub struct Google {
 }
 
 impl Google {
-    /// A Google Cloud Desktop client file in ~/.config/doma/mail/google.json.
+    /// A Google Cloud Desktop client file in Mail's private state folder,
+    /// normally ~/.local/state/doma/mail/google.json.
     /// An app password works without that registration.
     pub fn configured() -> bool {
         Client::load().is_ok()
@@ -336,6 +337,47 @@ impl Google {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn google_client_only_comes_from_private_state() {
+        // Isolate HOME and XDG paths without changing other tests' environment.
+        if let Ok(expected) = std::env::var("DOMA_TEST_MAIL_CONFIGURED") {
+            assert_eq!(Google::configured(), expected == "yes");
+            return;
+        }
+        let file = "doma/mail/google.json";
+        let client = serde_json::json!({
+            "installed": {"client_id": "desktop", "client_secret": "private"}
+        });
+        for state in [".local/state", "custom"] {
+            let home = tempfile::tempdir().unwrap();
+            let mut test = std::process::Command::new(std::env::current_exe().unwrap());
+            test.args([
+                "--exact",
+                "google::tests::google_client_only_comes_from_private_state",
+            ])
+            .env("HOME", home.path())
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_STATE_HOME");
+            if state == "custom" {
+                test.env("XDG_STATE_HOME", home.path().join(state));
+            }
+            storage::write(&home.path().join(".config").join(file), &client).unwrap();
+            assert!(
+                test.env("DOMA_TEST_MAIL_CONFIGURED", "no")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            storage::write(&home.path().join(state).join(file), &client).unwrap();
+            assert!(
+                test.env("DOMA_TEST_MAIL_CONFIGURED", "yes")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    }
 
     fn sample() -> Google {
         Google::begin(

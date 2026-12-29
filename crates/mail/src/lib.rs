@@ -62,6 +62,9 @@ pub struct Draft {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sent {
+    /// The inbox can still offer Mark as read if Gmail accepted the reply
+    /// but did not confirm updating the flags of the original.
+    pub read_failed: bool,
     /// A problem with the read flag or the draft after Gmail accepted the
     /// message. Sending it again would send two copies.
     pub warning: Option<String>,
@@ -107,7 +110,7 @@ pub enum Error {
     Empty,
     #[error("The draft changed in Gmail. Open the reply again to choose which copy to keep.")]
     Conflict,
-    #[error("This draft has other recipients or attachments. Finish it in Gmail to keep them.")]
+    #[error("Mail can't keep all the details of this draft. Finish it in Gmail.")]
     Complex,
     #[error("Gmail didn't accept the reply. Your draft is still on this computer.")]
     Refused,

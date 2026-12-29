@@ -143,15 +143,8 @@ pub fn share(share: &Share, cx: &ViewCx) -> View {
         paragraph(share.question()).rigid(),
         stack([list].into_iter().chain(empty)).grow(),
     ];
-    if share.offers_to_remember() {
-        parts.push(
-            check_box(
-                ids::share::REMEMBER,
-                "Don't ask again for the same one",
-                share.remember,
-            )
-            .rigid(),
-        );
+    if let Some(offers) = share.offers() {
+        parts.push(check_box(ids::share::REMEMBER, offers, share.remember).rigid());
     }
     parts.push(
         buttons([

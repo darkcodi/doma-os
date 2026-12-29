@@ -230,9 +230,19 @@ pub(crate) fn send(
         Compression::fast(),
     );
     for path in wanted {
-        let Item::File { size, .. } = files[path] else {
+        let Item::File { size, ref hash, .. } = files[path] else {
             unreachable!()
         };
+        // Never reopen the example by name after checking it. An editor may
+        // have replaced it with real credentials while the PC was answering.
+        if let Some(example) = crate::source::public_example(path) {
+            ensure!(
+                size == example.len() as u64 && *hash == digest(example)?,
+                "The example changed during transfer."
+            );
+            compressed.write_all(example)?;
+            continue;
+        }
         let mut source = open(&dir, path)?.take(size);
         let written = io::copy(&mut source, &mut compressed)?;
         ensure!(

@@ -25,7 +25,7 @@ fn install_foot(picture: &str) {
     };
     app_is_installed("foot", APP);
     after("foot is installed");
-    open_app("foot");
+    open_new_app("foot");
     wait_for_window("foot");
     after("its window is there");
     photo(picture);

@@ -148,6 +148,22 @@ pub fn write(at: &Path, person: &Person, machine: &str, system: &System) -> Resu
     Ok(())
 }
 
+/// What the tree of a download has in its `etc` beside that. The room's own files stay.
+pub fn add_tree(at: &Path, root: &Path) -> Result<()> {
+    for entry in fs::read_dir(root.join("etc"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let to = at.join(entry.file_name());
+        if !to.exists() && !to.is_symlink() {
+            symlink(entry.path(), &to)
+                .with_context(|| format!("{} can't be made.", to.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// The name of the computer, for every app the same.
 pub const HOST: &str = "doma";
 

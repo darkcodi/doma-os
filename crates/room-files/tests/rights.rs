@@ -141,7 +141,7 @@ fn only_the_call_that_asks_waits() {
         w.gate.allow("~/Documents", May::Read);
         let folder = w.home.join("Documents");
         assert_eq!(names(&folder), ["a.txt", "b.txt", "deep"]);
-        assert_eq!(fs::metadata(&file).unwrap().len(), 0);
+        assert_eq!(fs::metadata(&file).unwrap().len(), 7);
         assert!(names(&w.home).contains(&"own".into()));
         assert_eq!(w.gate.refused(), NONE);
         // A yes counts from the next time on, too.
@@ -155,7 +155,7 @@ fn a_listing_is_a_question_for_the_folder() {
     world("a_listing_is_a_question_for_the_folder", |w| {
         let documents = w.home.join("Documents");
         w.gate.allow("~/Documents/b.txt", May::Read);
-        assert_eq!(names(&documents), ["b.txt"]);
+        assert_eq!(listing_error(&documents), libc::EACCES);
         assert_eq!(w.gate.asked(), ["read ~/Documents/"]);
         w.gate.says(May::Read);
         assert_eq!(names(&documents), ["a.txt", "b.txt", "deep"]);
@@ -163,27 +163,85 @@ fn a_listing_is_a_question_for_the_folder() {
         w.gate.allow("~/Documents", May::Read);
         w.gate.allow("~/Documents/deep", May::No);
         assert_eq!(names(&documents), ["a.txt", "b.txt", "deep"]);
-        assert_eq!(names(&documents.join("deep")), NONE);
+        assert_eq!(listing_error(&documents.join("deep")), libc::EACCES);
         assert_eq!(names(&w.drive), ["film.mkv"]);
         let drive = format!("read {}/", w.real_drive.display());
         assert_eq!(w.gate.asked(), [drive]);
         w.gate.level(Level::No);
-        assert_eq!(names(&w.drive), NONE);
+        assert_eq!(listing_error(&w.drive), libc::EACCES);
+        assert_eq!(w.gate.asked(), NONE);
+    });
+}
+
+/// The error of the first name that a folder gives.
+fn listing_error(folder: &Path) -> i32 {
+    let first = fs::read_dir(folder).unwrap().next();
+    errno(first.expect("it looks empty"))
+}
+
+/// Somebody who makes a copy the same as this folder would delete the whole copy, if a no looked like an empty folder.
+#[test]
+fn a_no_never_looks_like_an_empty_folder() {
+    world("a_no_never_looks_like_an_empty_folder", |w| {
+        let documents = w.home.join("Documents");
+        fs::create_dir(w.owner.join("Documents/empty")).unwrap();
+        // Right after the answer, and with one that is kept. Also if the folder really is empty.
+        assert_eq!(listing_error(&documents), libc::EACCES);
+        assert_eq!(w.gate.asked(), ["read ~/Documents/"]);
+        w.gate.allow("~/Documents", May::No);
+        for name in ["", "deep", "empty"] {
+            assert_eq!(listing_error(&documents.join(name)), libc::EACCES, "{name}");
+        }
+        // Something in it is allowed. It opens by its name, and a folder lists as always. The one around it still doesn't, not even in
+        // part: what is missing there would be deleted in a copy.
+        w.gate.allow("~/Documents/b.txt", May::Read);
+        w.gate.allow("~/Documents/deep", May::Read);
+        assert_eq!(listing_error(&documents), libc::EACCES);
+        assert_eq!(text(documents.join("b.txt")), "about b");
+        assert_eq!(text(documents.join("deep/er/c.txt")), "about c");
+        assert_eq!(names(&documents.join("deep")), ["er"]);
+        assert_eq!(names(&documents.join("deep/er")), ["c.txt"]);
+
+        // Home is no question. What is closed isn't there at all.
+        w.gate.level(Level::No);
+        assert!(names(&w.home).contains(&"Documents".into()));
+        w.close("~/Documents");
+        soon(|| errno(fs::read_dir(&documents)) == libc::ENOENT);
         assert_eq!(w.gate.asked(), NONE);
     });
 }
 
 #[test]
-fn a_name_says_only_that_something_is_there() {
-    world("a_name_says_only_that_something_is_there", |w| {
+fn a_name_says_how_large_and_how_old_it_is() {
+    world("a_name_says_how_large_and_how_old_it_is", |w| {
         let file = w.home.join("Documents/a.txt");
-        let before = fs::symlink_metadata(&file).unwrap();
-        assert!(before.is_file());
-        assert_eq!((before.len(), before.mtime(), before.blocks()), (0, 0, 0));
-        let deep = fs::symlink_metadata(w.home.join("Documents/deep")).unwrap();
-        assert!(deep.is_dir() && deep.mtime() == 0);
+        let what = |m: fs::Metadata| {
+            let times = [(m.mtime(), m.mtime_nsec()), (m.ctime(), m.ctime_nsec())];
+            (m.len(), m.blocks(), times, m.mode(), m.ino())
+        };
+        // Before an answer, and after a no, it is the same as outside.
+        for _ in 0..2 {
+            for name in ["Documents/a.txt", "Documents/deep", "Secret/key"] {
+                let real = fs::symlink_metadata(w.owner.join(name)).unwrap();
+                let seen = fs::symlink_metadata(w.home.join(name)).unwrap();
+                assert_eq!(what(seen), what(real), "{name}");
+            }
+            assert_eq!(w.gate.asked(), NONE);
+            w.gate.level(Level::No);
+        }
+        w.gate.level(Level::Ask);
+        // The kernel doesn't remember a size that the app has no right to: the next look has the new one.
+        fs::write(w.owner.join("Documents/b.txt"), "much longer than before").unwrap();
+        assert_eq!(
+            fs::metadata(w.home.join("Documents/b.txt")).unwrap().len(),
+            23
+        );
         assert!(!w.home.join("Documents/none").exists());
-        assert_eq!(w.gate.asked(), NONE);
+        w.close("~/Secret");
+        soon(|| errno(fs::symlink_metadata(w.home.join("Secret/key"))) == libc::ENOENT);
+
+        // A program that asks for the size first and reads that much gets all of it.
+        let before = fs::symlink_metadata(&file).unwrap();
 
         // Whoever has it open sees all of it, whatever was known before.
         w.gate.says(May::Read);

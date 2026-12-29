@@ -1,6 +1,7 @@
 //! `org.freedesktop.impl.portal.Access`: a question with two answers, such as whether an app may use the camera.
 //!
-//! For an app in a room, the permission service knows the answer about the camera, or asks for it.
+//! For an app in a room, the permission service knows the answer about the camera, or asks for it. xdg-desktop-portal would
+//! remember it for good, so `doma-room` tells it about every change.
 
 use std::collections::HashMap;
 
@@ -19,6 +20,8 @@ use doma_permissions::Verdict;
 
 /// What `org.freedesktop.portal.Camera` shows in its question.
 const CAMERA: &str = "camera-web-symbolic";
+/// And `org.freedesktop.portal.Screenshot`.
+const SCREENSHOT: &str = "applets-screenshooter-symbolic";
 
 pub struct Access(pub(super) Portal);
 
@@ -40,16 +43,34 @@ impl Access {
         only_the_frontend(&header, bus).await?;
         let icon: Option<String> = options::get(&options, "icon");
         // The icon is xdg-desktop-portal's own, and says which of its portals asks.
-        if icon.as_deref() == Some(CAMERA)
+        if let Some(icon) = icon
+            .as_deref()
+            .filter(|icon| [CAMERA, SCREENSHOT].contains(icon))
             && let Some(app) = self.0.room(bus, handle.as_str()).await
         {
+            // An error is the one answer that xdg-desktop-portal doesn't remember.
+            let no = |why: String| fdo::Error::Failed(why);
+            if app_id.is_empty() {
+                let why =
+                    format!("There is no {app}.desktop. A yes would count for every such app.");
+                tracing::warn!(app, "{why}");
+                return Err(no(why));
+            }
+            // The real question comes with the picture itself, see `screenshot.rs`.
+            if icon == SCREENSHOT {
+                return Ok((0, HashMap::new()));
+            }
             let work = async {
                 match rooms::ask(bus, &app, &doma_permissions::Request::Camera).await {
                     Verdict::Yes => (0, HashMap::new()),
                     _ => declined(),
                 }
             };
-            return Ok(self.0.answer(bus, handle, work).await);
+            let reply = self.0.answer(bus, handle, work).await;
+            return match reply.0 {
+                0 => Ok(reply),
+                _ => Err(no("The owner doesn't want that.".into())),
+            };
         }
         let request = Request::Access(AccessRequest {
             asking: asking(app_id, parent_window),
