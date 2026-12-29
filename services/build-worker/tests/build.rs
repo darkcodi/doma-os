@@ -120,6 +120,11 @@ fn real_build_returns_the_binary_and_lock_file_and_reuses_a_warm_target() -> Res
     let (third, out, err) = fixture.run(&job, 101)?;
     assert!(err.contains("unknown") && out.is_empty(), "{err}\n{out}");
     assert!(third.artifacts.is_empty());
+    assert!(
+        fs::read_dir(fixture.dir.path().join("state/scratch"))?
+            .next()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -155,5 +160,195 @@ fn test_runs_on_the_server_and_reports_results_with_suite_resources() -> Result<
     let (filtered, _, _) = fixture.run(&job, 0)?;
     assert_eq!(filtered.report.tests.len(), 1);
     assert_eq!(filtered.report.suites[0].filtered, 2);
+    Ok(())
+}
+
+#[test]
+fn a_build_script_only_sees_its_own_files_and_cannot_rewrite_the_snapshot() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let job = fixture.project("private", "fn main() {}")?;
+    let private = fixture.dir.path().canonicalize()?.join("outside");
+    fs::write(&private, "a private file")?;
+    // Assertions in build.rs execute inside the sandbox. Malicious output links must
+    // never become local files, even if the same path exists on the server.
+    fs::write(
+        job.workspace.join("build.rs"),
+        format!(
+            r#"
+        fn main() {{
+            assert!(std::fs::read({private:?}).is_err());
+            for name in ["DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "SSH_AUTH_SOCK", "CARGO_REGISTRY_TOKEN"] {{
+                assert!(std::env::var_os(name).is_none());
+            }}
+            let net = std::fs::read_to_string("/proc/net/dev").unwrap();
+            assert!(net.lines().skip(2).all(|line| line.trim_start().starts_with("lo:")));
+            std::fs::write("a-new-file", "this cannot reach the snapshot").unwrap();
+            std::fs::write("Cargo.toml", "this cannot change the next build").unwrap();
+        }}
+    "#
+        ),
+    )?;
+    let (result, _, _) = fixture.run(&job, 0)?;
+    assert!(
+        result
+            .artifacts
+            .iter()
+            .all(|a| a.relative == Path::new("debug/private"))
+    );
+    assert!(!job.workspace.join("a-new-file").exists());
+    assert!(fs::read_to_string(job.workspace.join("Cargo.toml"))?.contains("[package]"));
+    assert_eq!(fs::read_to_string(private)?, "a private file");
+    Ok(())
+}
+
+#[test]
+fn cancellation_stops_the_test_and_its_children_without_waiting_for_more_output() -> Result<()> {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "cancel",
+        r#"
+        fn main() {}
+        #[test] fn until_cancelled() {
+            println!("ready to cancel");
+            std::thread::park();
+        }
+    "#,
+    )?;
+    job.args = ["test", "--offline", "--", "--nocapture"]
+        .map(String::from)
+        .into();
+    let stop = Cancellation::default();
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| -> Result<()> {
+        let waiting = scope.spawn(|| {
+            fixture.engine.run(&job, &stop, |event| {
+                if let Event::Stdout(bytes) = event
+                    && String::from_utf8_lossy(&bytes).contains("ready to cancel")
+                {
+                    let _ = tx.try_send(());
+                }
+                Ok(())
+            })
+        });
+        let ready = rx.recv_timeout(Duration::from_secs(30));
+        stop.cancel();
+        let outcome = waiting.join().unwrap()?;
+        ready?;
+        assert!(outcome.report.cancelled);
+        assert_eq!(outcome.report.status, 130);
+        assert!(outcome.artifacts.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn check_and_clippy_use_the_same_toolchain_but_do_not_return_intermediates() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("library", "fn main() {}")?;
+    for command in ["check", "clippy"] {
+        job.args[0] = command.into();
+        let (checked, _, _) = fixture.run(&job, 0)?;
+        assert!(checked.artifacts.is_empty());
+        assert!(!checked.report.toolchain.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_worktrees_cannot_overwrite_each_others_binaries() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let left = fixture.project(
+        "left",
+        r#"fn main() { println!("from the first worktree"); }"#,
+    )?;
+    let right = fixture.project(
+        "right",
+        r#"fn main() { println!("from the second worktree"); }"#,
+    )?;
+    fs::copy(
+        left.workspace.join("Cargo.toml"),
+        right.workspace.join("Cargo.toml"),
+    )?;
+    std::thread::scope(|scope| -> Result<()> {
+        let first = scope.spawn(|| fixture.run(&left, 0));
+        let second = scope.spawn(|| fixture.run(&right, 0));
+        let (one, _, _) = first.join().unwrap()?;
+        let (two, _, _) = second.join().unwrap()?;
+        assert_eq!(one.artifacts[0].relative, two.artifacts[0].relative);
+        let file = &one.artifacts[0].relative;
+        assert_ne!(
+            fs::read(left.target.join(file))?,
+            fs::read(right.target.join(file))?
+        );
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the server's sccache package"]
+fn completed_dependencies_are_shared_without_sharing_a_writable_target() -> Result<()> {
+    let fixture = Fixture::new()?;
+    for name in ["one", "two"] {
+        let mut job = fixture.project(name, "fn main() { assert_eq!(shared::number(), 42); }")?;
+        fs::write(
+            job.workspace.join("Cargo.toml"),
+            format!(
+                "[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nshared={{path='shared'}}\n"
+            ),
+        )?;
+        fs::create_dir_all(job.workspace.join("shared/src"))?;
+        fs::write(
+            job.workspace.join("shared/Cargo.toml"),
+            "[package]\nname='shared'\nversion='0.1.0'\nedition='2024'\n",
+        )?;
+        fs::write(
+            job.workspace.join("shared/src/lib.rs"),
+            "pub fn number() -> i32 { 42 }",
+        )?;
+        job.env.insert("CARGO_INCREMENTAL".into(), "0".into());
+        let (result, _, _) = fixture.run(&job, 0)?;
+        eprintln!(
+            "{name} {} ms, hits {}, misses {}",
+            result.report.elapsed_ms, result.report.cache_hits, result.report.cache_misses
+        );
+        if name == "one" {
+            assert_eq!(result.report.cache_misses, 1, "{:?}", result.report);
+        } else {
+            assert_eq!(result.report.cache_hits, 1, "{:?}", result.report);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires access to crates.io"]
+fn a_new_project_downloads_its_dependencies_before_going_offline() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "online",
+        r#"fn main() { assert_eq!(itoa::Buffer::new().format(12), "12"); }"#,
+    )?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='online'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nitoa='1'\n",
+    )?;
+    job.args = vec!["build".into()];
+    let (first, _, _) = fixture.run(&job, 0)?;
+    assert!(
+        first
+            .report
+            .downloads
+            .iter()
+            .any(|name| name.starts_with("itoa ")),
+        "{:?}",
+        first.report
+    );
+    fs::write(job.workspace.join("Cargo.lock"), &first.locks[0].contents)?;
+    job.args.push("--offline".into());
+    let (warm, _, _) = fixture.run(&job, 0)?;
+    assert!(warm.report.downloads.is_empty());
+    assert!(warm.report.units.iter().all(|unit| unit.fresh));
     Ok(())
 }

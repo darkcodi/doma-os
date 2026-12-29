@@ -312,3 +312,21 @@ impl<'a> Sandbox<'a> {
         Ok(command)
     }
 }
+
+impl Drop for Sandbox<'_> {
+    fn drop(&mut self) {
+        // Overlayfs creates a private work/ with mode 000. Tests may also make
+        // unreadable folders. Restore directory permissions before TempDir's
+        // recursive removal. Never follow a link to a file outside this job.
+        use std::os::unix::fs::PermissionsExt;
+        for entry in walkdir::WalkDir::new(self.scratch.path())
+            .follow_links(false)
+            .into_iter()
+            .flatten()
+        {
+            if entry.file_type().is_dir() {
+                let _ = fs::set_permissions(entry.path(), fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+}
