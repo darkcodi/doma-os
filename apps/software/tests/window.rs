@@ -443,3 +443,32 @@ fn a_restart_changes_nothing_on_screen() {
     window.click("alert.cancel");
     assert_eq!(window.name("software.title"), "Firefox");
 }
+
+/// Where an app is from stands at the end of its line, and beside **From**.
+#[test]
+fn an_app_from_flathub_says_where_it_is_from() {
+    let mut shelf = FakeShelf::new();
+    shelf.apps.push(doma_software::shelf::App {
+        name: "flathub.org.example.Bleach".into(),
+        title: "Bleach Bench".into(),
+        summary: "Makes the light parts of a photo white".into(),
+        about: Some(
+            "Finds what should be white in a photo, and makes it so without touching the rest."
+                .into(),
+        ),
+        version: Some("2.4".into()),
+        maker: Some("Ada Example".into()),
+        has_window: Some(true),
+        ..Default::default()
+    });
+    let mut window = Window::with(FakeDesktop::new(FakeDoma::new(), shelf));
+    window.app.type_text("ble");
+    window.app.wait();
+    let app = "software.app.flathub.org.example.Bleach";
+    assert_eq!(window.value(app), "Flathub");
+    window.click(app);
+    window.picture("flathub");
+    window.click("software.install");
+    window.app.wait();
+    assert_eq!(window.value(app), "Installed");
+}

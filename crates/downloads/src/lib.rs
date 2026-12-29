@@ -21,7 +21,7 @@ mod kind;
 mod rpm;
 mod squash;
 
-pub use entry::desktop_file;
+pub use entry::{Shown, desktop_file, shown};
 pub use helper::{HELPER, help};
 pub use kind::{Kind, kind_of};
 

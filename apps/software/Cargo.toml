@@ -21,6 +21,7 @@ path = "src/main.rs"
 [dependencies]
 doma-beside.workspace = true
 doma-bus.workspace = true
+doma-downloads.workspace = true
 doma-look.workspace = true
 doma-profile.workspace = true
 doma-toolkit.workspace = true
@@ -35,5 +36,7 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+# To make small catalogs.
+doma-updates = { path = "../../crates/updates", default-features = false, features = ["make"] }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tempfile.workspace = true

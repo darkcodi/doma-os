@@ -1,0 +1,437 @@
+//! The apps from Flathub: getting those that the profile names, and taking the others out. [`doma_updates::flathub`] does the work
+//! with the program `flatpak`.
+//!
+//! As in [`crate::apps`], whoever changes the profile only changes what is *wanted*, and [`settle`] does the rest. It is simpler
+//! here, because these apps don't depend on the system or on each other.
+
+use crate::builds;
+use crate::caller::Caller;
+use crate::downloads::{Part, get_part};
+use crate::error::{Failure, Result};
+use crate::jobs::{Handle, Order};
+use crate::service::{Loaded, News, Now, Service};
+use doma_bus::types::{Pending, PendingState};
+use doma_profile::{Change, Computers, Difference, app_title, differences};
+use doma_updates::flathub::{Error, Flathub, is_id};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+const FLATPAK: Part = Part {
+    text: "Getting the program for apps from Flathub. This happens only once",
+};
+
+type Versions = BTreeMap<String, String>;
+
+/// What is going on with these apps.
+#[derive(Default)]
+pub struct State {
+    now: Mutex<Inside>,
+    /// `flatpak` changes one thing at a time.
+    turn: tokio::sync::Mutex<()>,
+}
+
+#[derive(Default)]
+struct Inside {
+    /// The first look has been. Before it, nobody has clicked for anything.
+    has_begun: bool,
+    going: BTreeMap<String, Going>,
+    stuck: BTreeMap<String, Stuck>,
+}
+
+struct Going {
+    job: String,
+    /// The version that it gets. `None` takes the app out.
+    to: Option<String>,
+}
+
+/// Why nobody works on an app.
+#[derive(Debug, Clone, PartialEq)]
+enum Stuck {
+    Stopped,
+    ForNetwork,
+    Failed(String),
+}
+
+impl State {
+    fn now(&self) -> MutexGuard<'_, Inside> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The owner has changed something about these settings. What went wrong before says nothing about the new wish.
+    pub(crate) fn wish_changed(&self, keys: &[String]) {
+        let mut now = self.now();
+        for key in keys {
+            if let Some(id) = key.strip_prefix("software.flathub.") {
+                now.stuck.remove(id);
+            }
+        }
+    }
+}
+
+fn flathub(service: &Service) -> Flathub {
+    Flathub::new(&service.places.home)
+}
+
+/// Those that are wanted and those that are there. `None` while nobody can read the profile. Then everything stays.
+fn look(service: &Service) -> Option<(Versions, Versions)> {
+    let Now::Good(loaded) = service.now() else {
+        return None;
+    };
+    Some((
+        loaded.setup.software.flathub.clone(),
+        flathub(service).there(),
+    ))
+}
+
+/// The apps in which these differ.
+fn open(wanted: &Versions, there: &Versions) -> BTreeSet<String> {
+    let all = wanted.keys().chain(there.keys());
+    all.filter(|id| wanted.get(*id) != there.get(*id))
+        .cloned()
+        .collect()
+}
+
+/// What is wanted and isn't there, or the other way around, in plain words.
+pub fn not_active(service: &Service, loaded: &Loaded) -> Vec<Difference> {
+    let there = flathub(service).there();
+    if there == loaded.setup.software.flathub {
+        return Vec::new();
+    }
+    let mut setup = loaded.setup.clone();
+    setup.software.flathub = there;
+    differences(&setup, &loaded.setup)
+}
+
+/// The same, and how far each of them is.
+pub fn pending(service: &Service, loaded: &Loaded) -> Vec<Pending> {
+    let now = service.flathub.now();
+    let found = not_active(service, loaded).into_iter();
+    found
+        .map(|difference| {
+            let id = difference.key.trim_start_matches("software.flathub.");
+            let (state, text) = match now.stuck.get(id) {
+                Some(Stuck::Failed(text)) => (PendingState::Failed, Some(builds::split(text))),
+                Some(Stuck::Stopped | Stuck::ForNetwork) => (PendingState::Waiting, None),
+                None => (PendingState::Building, None),
+            };
+            let (error, log) = text.unzip();
+            Pending {
+                difference,
+                state,
+                snapshot: None,
+                error,
+                log: log.flatten(),
+            }
+        })
+        .collect()
+}
+
+/// Undoes such a change: back to the version that is there, or to none.
+pub fn back(service: &Service, id: &str) -> Change {
+    let key = format!("software.flathub.{id}");
+    let computers = Computers::All;
+    match flathub(service).there().remove(id) {
+        Some(commit) => Change::Set {
+            key,
+            value: commit.into(),
+            computers,
+        },
+        None => Change::Unset { key, computers },
+    }
+}
+
+/// Compares what is wanted with what is there, and begins what is missing. Doesn't wait for that. [`crate::apps::follow`] calls it.
+pub async fn settle(service: &Arc<Service>) -> Result<()> {
+    let found = service.apart(|service| Ok(look(service))).await?;
+    let without_a_click = !std::mem::replace(&mut service.flathub.now().has_begun, true);
+    let Some((wanted, there)) = found else {
+        return Ok(());
+    };
+    let open = open(&wanted, &there);
+    let metered = !open.is_empty() && without_a_click && service.is_metered().await;
+    let mut begin = Vec::new();
+    {
+        let mut now = service.flathub.now();
+        now.stuck.retain(|id, _| open.contains(id));
+        now.going.retain(|id, going| {
+            let is_needed = going.to.as_ref() == wanted.get(id);
+            if !is_needed {
+                let _ = service.jobs.cancel(&going.job);
+            }
+            is_needed && service.jobs.goes_on(&going.job)
+        });
+        for id in open {
+            if now.stuck.contains_key(&id) || now.going.contains_key(&id) {
+                continue;
+            }
+            let to = wanted.get(&id).cloned();
+            match metered && to.is_some() {
+                true => drop(now.stuck.insert(id, Stuck::ForNetwork)),
+                false => begin.push((id, to)),
+            }
+        }
+    }
+    for (id, to) in begin {
+        start(service, id, to);
+    }
+    if metered {
+        service.tell(News::Status);
+    }
+    Ok(())
+}
+
+fn start(service: &Arc<Service>, id: String, to: Option<String>) {
+    let title = app_title(&id);
+    let text = match to {
+        Some(_) => format!("Getting {title} ready"),
+        None => format!("Taking {title} out"),
+    };
+    let order = Order::new("apps", &*text).app(Some(id.clone()));
+    let (worker, its_id, its_to) = (Arc::clone(service), id.clone(), to.clone());
+    let mut now = service.flathub.now();
+    let job = service.jobs.start(order, |job| async move {
+        let (service, id, to) = (worker, its_id, its_to);
+        let done = work(&service, &job, &id, to.as_deref(), &text).await;
+        let mut now = service.flathub.now();
+        // Another one can have taken over, if the owner has changed the wish.
+        if now.going.get(&id).is_some_and(|going| going.job == job.id) {
+            now.going.remove(&id);
+            if let Err(failure) = &done {
+                let stuck = match failure.is_cancelled() {
+                    true => Stuck::Stopped,
+                    false => Stuck::Failed(failure.text.clone()),
+                };
+                now.stuck.insert(id, stuck);
+            }
+        }
+        drop(now);
+        service.tell(News::Status);
+        service.apps.settle_again();
+        done.map(|()| Value::Null).map_err(|failure| Failure {
+            text: builds::split(&failure.text).0,
+            ..failure
+        })
+    });
+    now.going.insert(id, Going { job, to });
+}
+
+async fn work(
+    service: &Arc<Service>,
+    job: &Handle,
+    id: &str,
+    to: Option<&str>,
+    text: &str,
+) -> Result<()> {
+    let flathub = flathub(service);
+    let next = async { Ok(service.flathub.turn.lock().await) };
+    let _turn = job.unless_cancelled(next).await?;
+    get_part(service, job, "flatpak", &flathub.tool(), &FLATPAK).await?;
+    let Some(commit) = to else {
+        // First, so that nobody opens it meanwhile.
+        let entry = entry_folder(&flathub).join(format!("flathub.{id}.desktop"));
+        let _ = std::fs::remove_file(entry);
+        let gone = async { flathub.remove(id).await.map_err(in_words) };
+        return job.unless_cancelled(gone).await;
+    };
+    job.say(text, None);
+    let got = async {
+        let got = flathub.get(id, commit, |percent| job.say(text, Some(percent)));
+        got.await.map_err(in_words)
+    };
+    job.unless_cancelled(got).await?;
+    let id = id.to_owned();
+    service
+        .apart(move |service| write_entry(service, &id))
+        .await
+}
+
+fn in_words(error: Error) -> Failure {
+    let code = match error {
+        Error::Offline(_) => "not-reachable",
+        Error::Full(_) => "disk-full",
+        Error::Missing(_) => "not-found",
+        Error::Other(_) => "build-failed",
+    };
+    Failure::new(code, error.to_string())
+}
+
+fn entry_folder(flathub: &Flathub) -> PathBuf {
+    flathub.folder().join("applications")
+}
+
+/// Writes the entry for the Start menu. The app's own one only gives its words and what it wants on its command line.
+fn write_entry(service: &Service, id: &str) -> Result<()> {
+    let flathub = flathub(service);
+    let export = flathub.place(id).join("export");
+    let path = format!("share/applications/{id}.desktop");
+    let shown = doma_downloads::shown(&export, &path).unwrap_or_default();
+    let title = match &*shown.title {
+        "" => app_title(id),
+        title => title.to_owned(),
+    };
+    let icon = [
+        "64x64", "128x128", "256x256", "512x512", "48x48", "scalable",
+    ]
+    .iter()
+    .map(|size| {
+        let end = if *size == "scalable" { "svg" } else { "png" };
+        export.join(format!("share/icons/hicolor/{size}/apps/{id}.{end}"))
+    })
+    .find(|path| path.is_file());
+    let icon = icon
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let entry = doma_downloads::desktop_file(
+        &title,
+        &shown.comment,
+        &icon,
+        &command(&flathub, id, &shown.command),
+        &[
+            ("Categories", &shown.categories),
+            ("StartupWMClass", &shown.window),
+        ],
+    );
+    let name = format!("flathub.{id}.desktop");
+    let folder = entry_folder(&flathub);
+    doma_downloads::write_whole(&folder, &name, &entry).map_err(Failure::io(&folder))
+}
+
+/// Flatpak only puts the app and its runtime together. Everything that it could deny is allowed, because the room around it decides.
+/// `its` is what the entry of Flatpak runs: `flatpak run --command=gimp --file-forwarding org.gimp.GIMP @@u %U @@`.
+fn command(flathub: &Flathub, id: &str, its: &[String]) -> Vec<String> {
+    let flatpak = flathub.tool().join("bin/flatpak");
+    let mut command = vec![flatpak.to_string_lossy().into_owned(), "run".into()];
+    let open = [
+        "--user",
+        "--filesystem=host",
+        "--share=network",
+        "--share=ipc",
+        "--device=all",
+        "--socket=session-bus",
+        "--socket=wayland",
+        "--socket=x11",
+        "--socket=pulseaudio",
+        // How `doma-room` opens links and starts programs from outside. `host` leaves `/run` out.
+        "--filesystem=/run/doma-room:ro",
+        "--env=PATH=/run/doma-room/outside/first:/app/bin:/usr/bin:/run/doma-room/outside/last",
+        "--env=XDG_DATA_DIRS=/app/share:/usr/share:/usr/share/runtime/share:/run/host/user-share:/run/host/share:/run/doma-room/share",
+    ];
+    command.extend(open.map(String::from));
+    let mut its = its.iter();
+    let before = its.by_ref().take_while(|word| *word != id);
+    command.extend(
+        before
+            .filter(|word| word.starts_with("--command="))
+            .cloned(),
+    );
+    command.push(id.to_owned());
+    // Between these, Flatpak would hand over files one by one. The room has done that already.
+    command.extend(its.filter(|word| !word.starts_with("@@")).cloned());
+    command
+}
+
+/// Whatever failed or was stopped is tried once more, whatever it costs. Returns the job of one of them, if anything is missing.
+pub async fn try_again(service: &Arc<Service>) -> Result<Option<String>> {
+    service.flathub.now().stuck.clear();
+    service.flathub.now().has_begun = true;
+    settle(service).await?;
+    let now = service.flathub.now();
+    let job = now.going.values().next().map(|going| going.job.clone());
+    Ok(job)
+}
+
+/// Another network is there, and it costs nothing. Returns whether somebody has waited for that.
+pub fn network_is_free(service: &Service) -> bool {
+    let mut now = service.flathub.now();
+    let before = now.stuck.len();
+    now.stuck.retain(|_, stuck| *stuck != Stuck::ForNetwork);
+    before != now.stuck.len()
+}
+
+pub fn waits_for_network(service: &Service) -> bool {
+    let now = service.flathub.now();
+    now.stuck.values().any(|stuck| *stuck == Stuck::ForNetwork)
+}
+
+/// Asks Flathub for the present version of an app, and puts it into the profile. That is what gets it.
+pub async fn install(service: &Arc<Service>, caller: &Caller, id: &str) -> Result<String> {
+    if !is_id(id) {
+        return Err(Failure::not_found(format!(
+            "Flathub has no app named \"{id}\"."
+        )));
+    }
+    let title = app_title(id);
+    caller
+        .confirm(
+            &service.places,
+            &format!("install {title} from Flathub"),
+            Vec::new(),
+        )
+        .await?;
+    let order = Order::new("apps", format!("Asking Flathub for {title}"))
+        .about(format!("flathub.{id}"))
+        .app(Some(id.to_owned()));
+    let (worker, id) = (Arc::clone(service), id.to_owned());
+    let agreed = caller.agreed();
+    Ok(service.jobs.start(order, |job| async move {
+        let service = worker;
+        let flathub = flathub(&service);
+        get_part(&service, &job, "flatpak", &flathub.tool(), &FLATPAK).await?;
+        let asked = async { flathub.latest(&id).await.map_err(in_words) };
+        let commit = job.unless_cancelled(asked).await?;
+        let change = Change::Set {
+            key: format!("software.flathub.{id}"),
+            value: commit.into(),
+            computers: Computers::All,
+        };
+        let changes = serde_json::to_string(&[change])?;
+        let applied = crate::own::apply(&service, &agreed, "", &changes).await?;
+        Ok(json!(applied))
+    }))
+}
+
+/// Fetches the list of all apps there, for Software. The job ends once the catalog is in the cache.
+pub fn read_catalog(service: &Arc<Service>) -> String {
+    let text = "Getting the list of apps from Flathub";
+    let worker = Arc::clone(service);
+    let order = Order::new("list", text).about("flathub");
+    service.jobs.start(order, |job| async move {
+        let service = worker;
+        let flathub = flathub(&service);
+        // Nobody has asked for it. A search only finds less without it.
+        if service.is_metered().await {
+            return Err(Failure::unavailable(
+                "This network costs money, so the list of Flathub waits for another one.",
+            ));
+        }
+        get_part(&service, &job, "flatpak", &flathub.tool(), &FLATPAK).await?;
+        let cache = crate::others::updates::folders(&service.places).cache;
+        let read = async {
+            let read = flathub.read_catalog(&cache, |percent| job.say(text, Some(percent)));
+            read.await.map_err(in_words)
+        };
+        job.unless_cancelled(read).await?;
+        Ok(Value::Null)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flatpak_denies_nothing_and_keeps_what_the_app_wants() {
+        let flathub = Flathub::new("/home/amber".as_ref());
+        let its = "/usr/bin/flatpak run --branch=stable --command=gimp-3 --file-forwarding org.gimp.GIMP --new @@u %U @@";
+        let its: Vec<String> = its.split(' ').map(String::from).collect();
+        let command = command(&flathub, "org.gimp.GIMP", &its).join(" ");
+        let start = "/home/amber/.local/share/doma/flathub/.flatpak/bin/flatpak run --user --filesystem=host ";
+        assert!(command.starts_with(start), "{command}");
+        assert!(
+            command.ends_with(" --command=gimp-3 org.gimp.GIMP --new %U"),
+            "{command}"
+        );
+    }
+}
