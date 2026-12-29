@@ -566,20 +566,10 @@ impl Fs {
                 if self.closed(place) {
                     return Err(Errno::NOENT.into());
                 }
-                let everything = match self.right(answers, place, &stat, false) {
-                    Ok(()) => true,
-                    Err(Stop::Error(Errno::ACCESS)) => false,
-                    Err(other) => return Err(other),
-                };
-                let result = read(place, &|name| {
-                    let child = place.join(name);
-                    !self.closed(&child) && (everything || self.is_allowed(answers, &child))
-                });
-                // A no is an error and never an empty folder: whoever makes a copy the same as this one would delete everything in it.
-                if !everything && (result.is_err() || all.is_empty()) {
-                    return Err(Errno::ACCESS.into());
-                }
-                result?;
+                // A listing is whole or an error, also if something in the folder is allowed: whoever makes a copy the same as this one
+                // would delete there what is missing here.
+                self.right(answers, place, &stat, false)?;
+                read(place, &|name| !self.closed(&place.join(name)))?;
             }
             Spot::In(place) => read(place, &|_| true)?,
             Spot::Home => {
