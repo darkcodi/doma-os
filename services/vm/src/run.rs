@@ -101,14 +101,22 @@ fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
         params: &wish.params,
     };
     let mut command = machine.command()?;
-    if let Some(device) = machine.network {
-        // SAFETY: one call that is allowed between fork and exec, about a descriptor that is open.
-        unsafe { command.pre_exec(move || cable::keep(device)) };
+    let mut frames = None;
+    if let Some(Cable { device, frames: ours, place }) = cable {
+        frames = Some(ours);
+        // SAFETY: only calls that are allowed between fork and exec, about descriptors that this closure owns.
+        unsafe {
+            command.pre_exec(move || {
+                place.enter()?;
+                cable::keep(device.as_raw_fd())
+            })
+        };
     }
     tracing::debug!("crosvm starts");
     let mut running = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
     // From here on, only crosvm has the device, so the cable ends with it.
-    let _internet = cable.map(|cable| cable::connect(cable.frames)).transpose()?;
+    drop(command);
+    let _internet = frames.map(cable::connect).transpose()?;
 
     let mut started = None;
     let mut code = None;

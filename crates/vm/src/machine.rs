@@ -58,7 +58,12 @@ impl Machine<'_> {
 
     fn sandbox(&self) -> io::Result<Vec<OsString>> {
         let mut all = Arguments::default();
-        all.add(["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
+        all.add(["--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try"]);
+        // With a network, it is in a namespace already that has nothing but the cable.
+        if self.network.is_none() {
+            all.add(["--unshare-net"]);
+        }
+        all.add(["--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
         all.add(["--hostname", "vm", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/empty"]);
         // Its sandboxes for the devices want these to be there. What is in them only matters with a graphics card.
         all.add(["--dir", "/sys/dev/char", "--dir", "/sys/devices", "--dir", "/dev/dri"]);
@@ -218,8 +223,9 @@ mod tests {
             for part in ["/home", "/root", "/run/", "/persistent", "/etc", "bus", "pipewire"] {
                 assert!(!words.iter().any(|word| word.contains(part)), "{part} in {words:?}");
             }
-            assert!(words.contains(&"--unshare-all".to_owned()));
-            assert!(!words.contains(&"--share-net".to_owned()));
+            for wall in ["--unshare-user", "--unshare-pid", "--unshare-ipc"] {
+                assert!(words.contains(&wall.to_owned()));
+            }
             // The whole store says which programs somebody has.
             assert!(!has(&words, &["--ro-bind", "/nix/store"]));
         }
@@ -248,6 +254,7 @@ mod tests {
     #[test]
     fn there_is_no_network_unless_somebody_wants_one() {
         assert!(!words(None).contains(&"--net".to_owned()));
+        assert!(words(None).contains(&"--unshare-net".to_owned()));
         assert!(has(&words(Some(9)), &["--net", "tap-fd=9"]));
     }
 

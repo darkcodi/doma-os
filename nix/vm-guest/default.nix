@@ -47,8 +47,14 @@ let
     };
     LANG = "C.UTF-8";
   };
-  # Where the libraries of nixpkgs look for what draws.
-  links."/run/opengl-driver" = "${pkgs.mesa}";
+  # Where the libraries of nixpkgs look for what draws, and everybody for the certificates of websites.
+  links = {
+    "/run/opengl-driver" = "${pkgs.mesa}";
+    "/etc/ssl/certs/ca-certificates.crt" = certificates;
+    "/etc/ssl/certs/ca-bundle.crt" = certificates;
+    "/etc/pki/tls/certs/ca-bundle.crt" = certificates;
+  };
+  certificates = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
 
   # Everything that the machine reads. What runs outside of it (crosvm, bubblewrap) isn't in there.
   inside = pkgs.writeText "vm-inside" (
