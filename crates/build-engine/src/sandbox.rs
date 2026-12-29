@@ -56,6 +56,7 @@ pub(crate) struct Sandbox<'a> {
     selection: &'a Selection,
     build_dir: String,
     pub cache: bool,
+    cache_gib: u32,
 }
 
 fn variable(command: &mut Command, key: &str, value: impl AsRef<OsStr>) {
@@ -94,7 +95,10 @@ impl<'a> Sandbox<'a> {
                 ),
             )?;
         }
-        let cache = tools.cache.is_some() && !request.check && crate::broker::available();
+        let cache = config.cache_gib > 0
+            && tools.cache.is_some()
+            && !request.check
+            && crate::broker::available();
         Ok(Self {
             scratch,
             state,
@@ -105,6 +109,7 @@ impl<'a> Sandbox<'a> {
             selection,
             build_dir: selection.build_dir(report)?,
             cache,
+            cache_gib: config.cache_gib,
         })
     }
 
@@ -119,7 +124,12 @@ impl<'a> Sandbox<'a> {
             "doma-build",
             "--clearenv",
         ]);
-        if fetching && !self.request.offline {
+        let network = if fetching {
+            !self.request.offline
+        } else {
+            self.job.permissions.network
+        };
+        if network {
             sandbox.arg("--share-net");
         }
         for name in [
@@ -146,7 +156,7 @@ impl<'a> Sandbox<'a> {
                 sandbox.args(["--ro-bind", name, name]);
             }
         }
-        if fetching {
+        if network {
             for name in ["/etc/hosts", "/etc/resolv.conf"] {
                 sandbox.args(["--ro-bind-try", name, name]);
             }
@@ -191,6 +201,16 @@ impl<'a> Sandbox<'a> {
             .arg(temp.join("changed"))
             .arg(temp.join(if fetching { "fetch" } else { "build" }))
             .arg("/workspace");
+        if !fetching {
+            for (allowed, name) in [
+                (self.job.permissions.kvm, "/dev/kvm"),
+                (self.job.permissions.fuse, "/dev/fuse"),
+            ] {
+                if allowed {
+                    sandbox.args(["--dev-bind", name, name]);
+                }
+            }
+        }
         if let Some(root) = &self.tools.root {
             sandbox.arg("--ro-bind").arg(root).arg("/toolchain");
             // The Nix rustup linker wrapper also embeds the original toolchain path.
@@ -323,7 +343,11 @@ impl<'a> Sandbox<'a> {
                 self.tools.cache.as_ref().unwrap(),
             );
             variable(&mut command, "SCCACHE_DIR", "/cache");
-            variable(&mut command, "SCCACHE_CACHE_SIZE", "20G");
+            variable(
+                &mut command,
+                "SCCACHE_CACHE_SIZE",
+                format!("{}G", self.cache_gib),
+            );
             variable(&mut command, "SCCACHE_ALLOW_INCREMENTAL", "1");
             command.args(["--perms", "0700", "--dir", "/cache-control"]);
             variable(&mut command, "SCCACHE_SERVER_UDS", "/cache-control/sccache");

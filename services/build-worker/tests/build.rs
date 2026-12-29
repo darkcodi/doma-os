@@ -588,3 +588,32 @@ fn a_mixed_development_build_switches_linkers_and_reuses_only_matching_outputs()
     assert!(fs::read(job.target.join("debug/mixed"))? == mold);
     Ok(())
 }
+
+#[test]
+fn only_explicit_project_permissions_expose_network_or_named_devices() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let host_network = fs::read_link("/proc/self/ns/net")?;
+    for (name, grant) in [("limited", false), ("chosen", true), ("other", false)] {
+        let mut job = fixture.project(name, "fn main() {}")?;
+        job.permissions.network = grant;
+        job.permissions.fuse = grant && Path::new("/dev/fuse").exists();
+        fs::write(
+            job.workspace.join("build.rs"),
+            format!(
+                r#"
+            fn main() {{
+                use std::path::Path;
+                assert_eq!(std::fs::read_link("/proc/self/ns/net").unwrap() == Path::new({host_network:?}), {grant});
+                assert_eq!(Path::new("/dev/fuse").exists(), {fuse});
+                assert!(!Path::new("/dev/kvm").exists());
+                assert!(!Path::new("/dev/input").exists());
+                assert!(std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none());
+            }}
+        "#,
+                fuse = job.permissions.fuse
+            ),
+        )?;
+        fixture.run(&job, 0)?;
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use doma_build_engine::Config;
-use doma_build_server::{BuildMode, PORT, Service, State};
+use doma_build_server::{BuildMode, Limits, PORT, Service, State};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, bind, listen, socket_with, sockopt};
 use std::io::Write;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener};
@@ -94,6 +94,49 @@ fn ready() -> std::io::Result<()> {
     Ok(())
 }
 
+// systemd expresses CPUQuota as a percentage of one processor. Count the
+// machine's processors independently of the previous service quota so raising
+// the limit after a restart actually works.
+fn quotas(limits: Limits, processors: usize) -> [String; 3] {
+    let memory = limits.memory_percent;
+    [
+        format!("CPUQuota={}%", processors * usize::from(limits.cpu_percent)),
+        format!("MemoryHigh={}%", (usize::from(memory) * 9 / 10).max(1)),
+        format!("MemoryMax={memory}%"),
+    ]
+}
+
+fn configure_limits(limits: Limits) -> Result<usize> {
+    let processors = std::fs::read_to_string("/proc/stat")?
+        .lines()
+        .filter(|line| {
+            line.strip_prefix("cpu")
+                .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .count()
+        .max(1);
+    // Only the installed user unit sets this variable. Standalone servers
+    // and isolated tests do not change the desktop's systemd units.
+    if let Some(systemctl) = std::env::var_os("DOMA_BUILD_SYSTEMCTL") {
+        let result = std::process::Command::new(systemctl)
+            .args([
+                "--user",
+                "set-property",
+                "--runtime",
+                "doma-build-server.service",
+            ])
+            .args(quotas(limits, processors))
+            .output()
+            .context("Cannot apply the processor and memory limits.")?;
+        anyhow::ensure!(
+            result.status.success(),
+            "Could not apply build limits. {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        );
+    }
+    Ok((processors * usize::from(limits.cpu_percent) / 100).max(1))
+}
+
 fn main() -> Result<()> {
     let args = Cli::parse();
     let state = State::discover()?;
@@ -114,6 +157,16 @@ fn main() -> Result<()> {
             } else {
                 None
             };
+            let processors = if listen.is_none() {
+                let available = configure_limits(settings.limits)?;
+                if processors == 0 {
+                    available
+                } else {
+                    processors.min(available)
+                }
+            } else {
+                processors
+            };
             let service = Service::new(
                 state,
                 Config {
@@ -124,6 +177,8 @@ fn main() -> Result<()> {
                     },
                     processors,
                     mold,
+                    memory_percent: settings.limits.memory_percent,
+                    cache_gib: settings.limits.cache_gib,
                     ..Config::default()
                 },
             )?;
@@ -211,6 +266,19 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use std::net::{Ipv4Addr, TcpStream};
+
+    #[test]
+    fn quotas_apply_to_all_workers_and_use_the_entire_machine_as_the_base() {
+        let limits = Limits {
+            cpu_percent: 25,
+            memory_percent: 40,
+            ..Limits::default()
+        };
+        assert_eq!(
+            quotas(limits, 8),
+            ["CPUQuota=200%", "MemoryHigh=36%", "MemoryMax=40%"]
+        );
+    }
 
     #[test]
     fn the_ipv6_listener_also_accepts_ipv4_addresses() -> Result<()> {

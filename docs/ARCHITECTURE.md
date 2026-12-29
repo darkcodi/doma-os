@@ -276,6 +276,8 @@ With printing off, there is none of this in the system (`nix/modules/printing.ni
 
 Cargo reuses the worktree's incremental build. Across projects the server keeps downloaded dependencies and shares eligible finished compiler outputs through `sccache` on kernels with Landlock version 3 or later. Reuse depends on the toolchain, target, features and compiler inputs. For ordinary development links the PC prefers `mold` when available. It respects an explicit linker.
 
+**Limits belong to the build computer.** The scheduler divides processor slots among simultaneous jobs. The installed service sets processor and memory limits on the whole systemd unit, including all workers. The shared compiler cache defaults to 16 GiB. A limit of zero disables it. The worktree targets and downloaded dependencies use separate space. History keeps 300 reports by default. Trimming history leaves running jobs alone.
+
 **The result comes back to the right worktree.** The client translates paths in diagnostics and Cargo's machine-readable messages. It brings back requested files and checks that the local `Cargo.lock` hasn't changed before applying an update. The PC keeps intermediate files. Both computers write a report and a separate log. [Build Monitor](DESIGN.md#build-monitor) follows changes to those files without polling. [Security](SECURITY.md#the-build-server) describes the connection and the sandbox.
 
 ## Where a setting can be

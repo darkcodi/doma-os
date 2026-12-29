@@ -137,7 +137,7 @@ In the development shell, check the engine, launcher and windows on a computer w
 )
 ```
 
-The last three try a real build, concurrent worktrees, cancellation from the monitor and a sandboxed task. The Doma checkout case needs downloaded public dependencies. The task and individual test times need `cargo-nextest`.
+The last three try a real build, concurrent worktrees, cancellation from the monitor and a sandboxed task. The private server case runs a local build, run and test through one Unix socket, checks for one report per invocation and counts zero bytes of network transfer. The worker tests check that network and device permissions stay with the selected job. The Doma checkout case needs downloaded public dependencies. The task and individual test times need `cargo-nextest`.
 
 The cases `builds.settings` and `taskbar.folders` check the address field and the way in through Programs. The check `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` exercises the installed launcher and the PC's tools. A loopback run can't check a Tailscale connection between two real computers.
 

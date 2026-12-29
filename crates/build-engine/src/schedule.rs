@@ -101,7 +101,9 @@ impl Queue {
             })
             .unwrap_or_default();
         let parallel = match config.parallel {
-            0 => (memory / 8_000_000).min(processors / 2).max(1),
+            0 => (memory / 100 * usize::from(config.memory_percent) / 4_000_000)
+                .min(processors / 2)
+                .max(1),
             n => n.min(processors),
         };
         fs::create_dir_all(slots)?;

@@ -34,6 +34,10 @@ pub struct Config {
     pub worker: Option<PathBuf>,
     /// Use an installed mold for development builds without a specified linker.
     pub mold: bool,
+    /// Upper bound for shared compiler entries, zero turns reuse off.
+    pub cache_gib: u32,
+    /// The installed service enforces this on the entire build cgroup.
+    pub memory_percent: u8,
 }
 
 impl Default for Config {
@@ -43,8 +47,19 @@ impl Default for Config {
             processors: 0,
             worker: None,
             mold: true,
+            cache_gib: 16,
+            memory_percent: 55,
         }
     }
+}
+
+/// Server-owned exceptions. These are never parsed from a job on the wire.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Permissions {
+    pub network: bool,
+    pub kvm: bool,
+    pub fuse: bool,
 }
 
 #[derive(Debug, Default)]
@@ -57,6 +72,7 @@ pub struct Job {
     pub env: BTreeMap<String, String>,
     pub toolchain: Option<String>,
     pub interactive: bool,
+    pub permissions: Permissions,
 }
 
 #[derive(Clone, Debug)]
@@ -185,7 +201,7 @@ impl Engine {
     pub fn new(state_dir: PathBuf, config: Config) -> Result<Self> {
         std::fs::create_dir_all(&state_dir)?;
         let state = state_dir.canonicalize()?;
-        cache::prepare(&state)?;
+        cache::prepare(&state, config.cache_gib)?;
         let queue = schedule::Queue::new(&config, &state.join("slots"))?;
         Ok(Self {
             state,
@@ -318,6 +334,7 @@ impl Engine {
                 cache::publish(
                     &sandbox.scratch.path().join("entries"),
                     &self.state.join("cache"),
+                    self.config.cache_gib,
                 );
             }
         }

@@ -36,6 +36,7 @@ in
     };
     environment = {
       DOMA_BUILD_WORKER = "${package}/bin/doma-build-worker";
+      DOMA_BUILD_SYSTEMCTL = "${pkgs.systemd}/bin/systemctl";
       # Doma always keeps its own state. The ordinary cache is temporary.
       DOMA_BUILD_CACHE = "${state}/cache";
     };
