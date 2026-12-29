@@ -84,6 +84,14 @@ pub struct Setup {
     pub wifi: Vec<Wifi>,
     #[serde(default)]
     pub changes: Changes,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mail: Option<crate::MailSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_monitor: Option<crate::BuildMonitorSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_server: Option<crate::BuildServerSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_tools: Option<crate::BuildToolsSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
