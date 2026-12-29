@@ -327,6 +327,16 @@ pub fn test() {
     assert_eq!(VETERAN.says("cat ~/.token").1, "secret");
     machine().fail("pgrep -f '[r]un --app veteran '");
 
+    subtest("An ordinary app from nixpkgs opens in a room, too");
+    in_session(format!(
+        "busctl --user call {SESSION} Open sass galculator 0 \"\""
+    ));
+    click("ask", id("ask.start"));
+    wait_for_window("galculator");
+    machine().succeed("pgrep -f '[r]un --app galculator '");
+    screen_settles();
+    photo("06-an-ordinary-app");
+
     subtest("An app that may do everything has no room, and works as on any other computer");
     machine().succeed(format!("rm {ANSWERS}/probe.json"));
     in_session("systemctl --user restart doma-permission-service.service");

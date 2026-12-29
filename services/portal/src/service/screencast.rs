@@ -137,6 +137,8 @@ pub(super) struct Shared {
     wish: Wish,
     casts: Vec<Cast>,
     indicator: Option<Indicator>,
+    /// Ends it when the owner takes the right away from an app in a room.
+    _watch: Option<Indicator>,
     /// What the taskbar says about it.
     pub(super) told: Option<doma_bus::types::Shared>,
     /// For as long as something is shared, this program goes on.
@@ -438,6 +440,10 @@ impl ScreenCast {
             Some(shared) => {
                 shared.casts = casts;
                 shared.indicator = indicator;
+                shared._watch = room.map(|room| {
+                    let ends = ends_with_the_right(bus.clone(), room, over.clone());
+                    Indicator(tokio::spawn(ends).abort_handle())
+                });
                 shared.told = Some(told);
                 shared._busy = Some(self.portal.busy());
             }
@@ -453,6 +459,26 @@ impl ScreenCast {
             results.insert("restore_data".into(), remember(&known));
         }
         (0, results)
+    }
+}
+
+/// Ends a recording as soon as the owner doesn't want this app to see the screen any more.
+async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notify>) {
+    use futures_util::StreamExt;
+    let watched = async {
+        let service = doma_bus::PermissionsProxy::new(&bus).await?;
+        service.receive_permissions_changed().await
+    };
+    let mut changes = match watched.await {
+        Ok(changes) => changes,
+        Err(error) => return tracing::warn!("Only the taskbar can end this recording: {error}"),
+    };
+    while let Some(change) = changes.next().await {
+        if change.args().is_ok_and(|change| change.app == app)
+            && rooms::level(&bus, &app, doma_permissions::Kind::Screen).await == Level::No
+        {
+            return over.notify_one();
+        }
     }
 }
 
@@ -526,6 +552,7 @@ impl ScreenCast {
             wish: Wish::default(),
             casts: Vec::new(),
             indicator: None,
+            _watch: None,
             told: None,
             // Also before anything is shared, or the session would be lost with the program.
             _busy: Some(self.portal.busy()),

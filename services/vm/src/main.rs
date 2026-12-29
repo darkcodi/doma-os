@@ -3,6 +3,7 @@
 //! The windows of the app stand among the owner's. Nothing else of the owner is in the machine, and nothing of it stays.
 
 mod cable;
+mod console;
 mod desk;
 mod open;
 mod own;

@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -12,7 +11,7 @@ use doma_downloads::{Downloads, Error, Found, Kind};
 use futures_util::StreamExt;
 
 use crate::cable::Cable;
-use crate::own::Own;
+use crate::own::{self, Own};
 use crate::run::{self, Ended, Sentence, Wish};
 use crate::tell::Balloon;
 
@@ -53,7 +52,9 @@ pub fn open(file: &Path, cable: Option<Cable>) -> Result<(), Sentence> {
 async fn ready(file: &Path, name: &str, balloon: &mut Balloon) -> Result<(Own, Wish), Sentence> {
     run::can_run()?;
     let tree = usual_linux(balloon, name).await?;
-    let own = place().map_err(|e| format!("There is no place to unpack it: {e}."))?;
+    let own = own::cache()
+        .and_then(|cache| Own::new_in(&cache.join("apps")))
+        .map_err(|e| format!("There is no place to unpack it: {e}."))?;
     let started = Instant::now();
     let app = own.path().join("app");
     fs::create_dir(&app).map_err(|e| e.to_string())?;
@@ -179,13 +180,6 @@ async fn usual_linux(balloon: &mut Balloon, name: &str) -> Result<PathBuf, Sente
         .and_then(|result| result["path"].as_str());
     path.map(PathBuf::from)
         .ok_or_else(|| gone(&"nobody said where it is."))
-}
-
-/// Where the files of the app are unpacked, on the disk and not in memory. Nobody keeps this folder.
-fn place() -> io::Result<Own> {
-    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
-    let cache = cache.or_else(|| Some(std::env::home_dir()?.join(".cache")));
-    Own::new_in(&cache.ok_or(io::ErrorKind::NotFound)?.join("doma/vm"))
 }
 
 #[cfg(test)]

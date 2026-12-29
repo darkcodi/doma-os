@@ -85,7 +85,11 @@ impl Wanted {
                 }
                 Some("--file") => wanted.files.push(value()?.into()),
                 Some("--package") => wanted.package = Some(value()?.into()),
-                Some("--root") => wanted.root = Some(value()?.into()),
+                Some("--root") => {
+                    let root = PathBuf::from(value()?);
+                    // It usually is a link beside the downloads, which isn't in the room.
+                    wanted.root = Some(root.canonicalize().unwrap_or(root));
+                }
                 Some("--app-dir") => wanted.app_dir = Some(value()?.into()),
                 _ => bail!("{} isn't a part of this command.", word.display()),
             }
@@ -498,6 +502,7 @@ impl Opening {
             let more = std::mem::take(&mut extras.store);
             paths.extend(tokio::task::spawn_blocking(move || store::closure_of(&more)).await??);
         }
+        etc::make_places(&room.folder.join("etc"), &extras)?;
         let limit = more_files();
         let store_at = room.folder.join("store");
         let files_at = room.folder.join("files");

@@ -51,3 +51,6 @@ pub struct Network {
     /// The largest packet.
     pub mtu: u16,
 }
+
+/// How long something that the app has left behind may take to open a window. Some apps start another program and end at once.
+pub const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
