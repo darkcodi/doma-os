@@ -1094,7 +1094,7 @@ async fn make_in_turn(
 }
 
 /// What Nix says, and what that means for the owner.
-fn in_words(error: doma_activation_helper::error::Error) -> Failure {
+pub(crate) fn in_words(error: doma_activation_helper::error::Error) -> Failure {
     let text = error.to_string();
     match trial::of_nix(error.clone()) {
         Trouble::Offline(_) => Failure::new(

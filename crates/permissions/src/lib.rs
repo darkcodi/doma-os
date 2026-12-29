@@ -20,6 +20,7 @@ mod changes;
 mod gate;
 mod path;
 mod questions;
+mod refusals;
 mod rules;
 mod site;
 mod types;
@@ -28,6 +29,7 @@ pub use address::{Pattern, Place, at_home_by_name, canonical, place};
 pub use gate::{Asking, Gate};
 pub use path::{folder_around, written};
 pub use questions::{Answer, FirstStart, Question, Request, Start, Started, Verdict};
+pub use refusals::Refusal;
 pub use site::site;
 pub use types::{
     Address, App, Change, Everywhere, FileRule, From, Kind, Level, May, Program, Source,

@@ -17,10 +17,22 @@
 //! ```
 
 use doma_permissions::{Everywhere, Gate};
+use rustix::fs::{Mode, OFlags};
+use rustix::mount::MountFlags;
+use std::ffi::CString;
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+mod calls;
+mod disk;
+mod fs;
+mod links;
+mod locks;
+mod nodes;
+mod serve;
+mod wire;
 
 /// What is put together.
 #[derive(Debug, Clone, Default)]
@@ -46,28 +58,52 @@ impl Folders {
 
 /// Opens `/dev/fuse` and mounts it. Needs a user and mount namespace of its own, and the same PID namespace as the one who serves it.
 /// The mount is gone when that namespace is, also after a crash.
-pub fn mount(_at: &Path) -> io::Result<OwnedFd> {
-    Err(io::ErrorKind::Unsupported.into())
+pub fn mount(at: &Path) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDWR | OFlags::CLOEXEC;
+    let fuse = rustix::fs::open("/dev/fuse", flags, Mode::empty())?;
+    let options = format!(
+        "fd={},rootmode=40000,user_id={},group_id={}",
+        fuse.as_raw_fd(),
+        rustix::process::geteuid().as_raw(),
+        rustix::process::getegid().as_raw(),
+    );
+    let options = CString::new(options)?;
+    let flags = MountFlags::NOSUID | MountFlags::NODEV;
+    rustix::mount::mount("doma-room", at, "fuse", flags, options.as_c_str())?;
+    Ok(fuse)
 }
 
 /// Serves a mounted folder in threads of its own, until the mount is gone or [`Served`] is dropped. Call it inside of a tokio runtime:
 /// the questions wait there.
 pub fn serve(
-    _fuse: OwnedFd,
-    _folders: Folders,
-    _gate: Arc<dyn Gate>,
-    _everywhere: Everywhere,
+    fuse: OwnedFd,
+    folders: Folders,
+    gate: Arc<dyn Gate>,
+    everywhere: Everywhere,
 ) -> io::Result<Served> {
-    Err(io::ErrorKind::Unsupported.into())
+    let runtime = tokio::runtime::Handle::try_current().map_err(io::Error::other)?;
+    let files = calls::Files::new(fs::Fs::new(folders, gate, everywhere)?);
+    Ok(Served(serve::Server::start(files, fuse, runtime)?))
 }
 
 /// Ends with it: whoever still has something open in there gets an error, and open questions are dropped.
-pub struct Served {}
+pub struct Served(Arc<serve::Server>);
 
 impl Served {
     /// The closed folders have changed. Counts from the next look at a name.
-    pub fn everywhere(&self, _everywhere: Everywhere) {}
+    pub fn everywhere(&self, everywhere: Everywhere) {
+        self.0.files.fs.everywhere(everywhere);
+    }
 
     /// Waits until the mount is gone.
-    pub async fn ended(&self) {}
+    pub async fn ended(&self) {
+        let mut ended = self.0.ended.subscribe();
+        let _ = ended.wait_for(|ended| *ended).await;
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
 }

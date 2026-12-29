@@ -19,7 +19,10 @@ use smithay::{
     },
     wayland::{
         Dispatch2, GlobalDispatch2,
-        selection::data_device::{clear_data_device_selection, set_data_device_selection},
+        selection::{
+            SelectionTarget,
+            data_device::{clear_data_device_selection, set_data_device_selection},
+        },
     },
 };
 use std::{
@@ -188,6 +191,7 @@ impl State {
         if self.protocols.helpers.current(source) {
             self.protocols.helpers.cancel();
             clear_data_device_selection(&self.display_handle, self.seat.handle());
+            self.note_copied(SelectionTarget::Clipboard, Vec::new(), None);
         }
     }
 }
@@ -340,6 +344,7 @@ impl Dispatch2<Device, State> for Check {
             types: types.clone(),
             checked: false,
         });
+        state.note_copied(SelectionTarget::Clipboard, types.clone(), source.client());
         set_data_device_selection(
             display,
             state.seat.handle(),

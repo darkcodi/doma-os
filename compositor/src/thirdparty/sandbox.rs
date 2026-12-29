@@ -26,9 +26,11 @@ pub(super) fn announce(display: &DisplayHandle) -> SecurityContextState {
 impl SecurityContextHandler for State {
     fn context_created(&mut self, socket: SecurityContextListenerSource, context: SecurityContext) {
         tracing::debug!(app = ?context.app_id, "A sandbox opens a socket for its app");
-        let watched = self.loop_handle.insert_source(socket, |stream, (), state| {
-            state.add_client(stream, Kind::Sandboxed);
-        });
+        let watched = self
+            .loop_handle
+            .insert_source(socket, move |stream, (), state| {
+                state.add_sandboxed(stream, context.clone());
+            });
         if let Err(error) = watched {
             tracing::warn!("An app in a sandbox can't connect: {error}");
         }
