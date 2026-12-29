@@ -19,6 +19,14 @@ pub fn place(kernel: &Netlink, ip: IpAddr) -> Place {
     if ip.is_multicast() || ip == IpAddr::V4(Ipv4Addr::BROADCAST) {
         return Place::Everybody;
     }
+    // Tailscale answers there itself, on this computer.
+    let tailscale = [
+        IpAddr::V4(Ipv4Addr::new(100, 100, 100, 100)),
+        IpAddr::V6(Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 0x53)),
+    ];
+    if tailscale.contains(&ip) {
+        return Place::Computer;
+    }
     match (doma_permissions::place(ip, &[]), kernel.leads(ip)) {
         (doma_permissions::Place::Computer, _) | (_, Ok(Leads::Here)) => Place::Computer,
         (_, Ok(Leads::Many)) => Place::Everybody,
