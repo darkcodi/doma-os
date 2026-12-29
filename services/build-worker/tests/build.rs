@@ -325,6 +325,16 @@ fn completed_dependencies_are_shared_without_sharing_a_writable_target() -> Resu
             "{name} {} ms, hits {}, misses {}",
             result.report.elapsed_ms, result.report.cache_hits, result.report.cache_misses
         );
+        assert!(!result.report.cpu_incomplete, "{:?}", result.report);
+        let cargo = result
+            .report
+            .spans
+            .iter()
+            .find(|s| s.kind == "cargo")
+            .unwrap();
+        let mut compilers = result.report.spans.iter().filter(|s| s.kind == "rustc");
+        assert!(cargo.cpu_ms >= compilers.clone().map(|s| s.cpu_ms).sum::<u64>());
+        assert!(compilers.all(|s| s.peak_kib <= cargo.peak_kib));
         if name == "one" {
             assert_eq!(result.report.cache_misses, 1, "{:?}", result.report);
         } else {
@@ -430,5 +440,41 @@ fn serial_libtest_times_a_case_when_the_name_is_flushed_before_the_result() -> R
         test.observed && test.elapsed_ms.is_some(),
         "{test:?}\n{out}"
     );
+    Ok(())
+}
+
+#[test]
+fn cargo_usage_covers_its_compiler_linker_and_test_without_counting_them_twice() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "usage",
+        r#"
+        fn main() {}
+        #[test] fn works() {
+            let data = vec![42u8; 16 * 1024 * 1024];
+            assert_eq!(std::hint::black_box(&data).iter().copied().max(), Some(42));
+        }
+        "#,
+    )?;
+    job.args[0] = "test".into();
+    let (outcome, _, _) = fixture.run(&job, 0)?;
+    let report = outcome.report;
+    assert!(!report.cpu_incomplete);
+    let span = |kind| report.spans.iter().find(|s| s.kind == kind).unwrap();
+    let cargo = span("cargo");
+    let fetch = span("fetch");
+    let compiler = span("rustc");
+    let linker = span("link");
+    let test = span("test");
+    eprintln!("Measured process tree: {:#?}", report.spans);
+    assert!(fetch.cpu_ms > 0 && fetch.peak_kib > 0);
+    assert!(compiler.cpu_ms > 0 && linker.cpu_ms > 0);
+    assert!(compiler.cpu_ms >= linker.cpu_ms);
+    assert!(cargo.cpu_ms >= compiler.cpu_ms + test.cpu_ms);
+    assert!(cargo.peak_kib >= compiler.peak_kib.max(test.peak_kib));
+    assert_eq!(report.cpu_ms, fetch.cpu_ms + cargo.cpu_ms);
+    assert_eq!(report.peak_kib, fetch.peak_kib.max(cargo.peak_kib));
+    assert_eq!(report.fetch_ms, fetch.elapsed_ms);
+    assert_eq!(report.build_ms, cargo.elapsed_ms);
     Ok(())
 }
