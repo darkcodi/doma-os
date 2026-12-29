@@ -248,6 +248,9 @@ impl Service for Bus {
     }
 
     fn closed_page(&self, page: &'static str) {
+        // The window thread has no Tokio runtime. As with other requests, use the toolkit worker.
+        // If the last window quits first, the service also watches for our bus name to disappear.
+        let _runtime = doma_toolkit::enter_runtime();
         let bus = self.clone();
         tokio::spawn(async move {
             let _ = bus
@@ -451,6 +454,36 @@ mod tests {
             let _ = self.daemon.kill();
             let _ = self.daemon.wait();
         }
+    }
+
+    struct Closed(tokio::sync::mpsc::UnboundedSender<String>);
+
+    #[zbus::interface(name = "os.doma.Profile1")]
+    impl Closed {
+        async fn closed_page(&self, page: String) {
+            self.0.send(page).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_a_page_from_the_window_thread_reaches_the_service() {
+        let private = Private::start();
+        let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let _service = zbus::connection::Builder::address(private.address.as_str())
+            .serve_at(PROFILE.path, Closed(send))
+            .name(PROFILE.bus)
+            .build()
+            .await
+            .unwrap();
+        let bus = Bus::at(&private.address);
+        // The window thread is outside Tokio, even when another page stays open.
+        std::thread::spawn(move || bus.closed_page("git"))
+            .join()
+            .unwrap();
+        let page = tokio::time::timeout(DEADLINE, received.recv())
+            .await
+            .unwrap();
+        assert_eq!(page.as_deref(), Some("git"));
     }
 
     struct Profile(Fake);
