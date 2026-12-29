@@ -32,7 +32,7 @@ fn valid_key(key: &str) -> bool {
 }
 
 impl ToolSettings {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.defaults.packages.is_empty(),
             "Package overrides belong to a project."
@@ -87,6 +87,13 @@ impl State {
 
     pub fn save_tool_settings(&self, value: &ToolSettings) -> Result<()> {
         value.validate()?;
+        if self.managed()? {
+            return self.set_profile_tools(value);
+        }
+        self.persist_tools(value)
+    }
+
+    pub(crate) fn persist_tools(&self, value: &ToolSettings) -> Result<()> {
         private(&self.root)?;
         atomic(&self.root.join("tools.json"), &serde_json::to_vec(value)?)
     }

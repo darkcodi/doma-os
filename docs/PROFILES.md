@@ -135,7 +135,9 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Volume, brightness | `host` | `local` | `immediate` |
 | Wi-Fi passwords and other credentials you want to have after a new installation | `private` | `secret` | `rebuild` |
 | Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
-| [Mail](SECURITY.md#mail) accounts and [build server](SECURITY.md#the-build-server) connections | `private` | `local` | `immediate` |
+| [Mail](SECURITY.md#mail) account addresses, sender choices, selected inbox, pane width, Build Monitor layout and build tools | `private` | `profile` | `live` |
+| [Build server](SECURITY.md#the-build-server) mode, remote IP address, incoming builds, resource limits and project permissions | `host` | `profile` | `live` |
+| Gmail sign-ins and remote build pairing keys | `private` | `local` | `immediate` |
 | [What each app may do](APP_ISOLATION.md) | `private` | `local` | `immediate` |
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
@@ -148,6 +150,14 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 Doma saves your choice of name and email in `user.name` and `user.email` in the local Git configuration of your profile repository. It leaves other repositories and your global Git settings alone. Each commit records both values, and earlier commits keep the values they were made with. Change them in **Control Panel > Git**.
 
 A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
+
+### Mail and Rust builds
+
+**Mail** keeps the account addresses in order, the selected address, the divider and the senders whose mail you choose to render for each account under `[mail]`. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. The keyring keeps sign-ins. On a new computer, sign in again. Messages, attachments and drafts never go into the profile.
+
+**Build Monitor** keeps column widths and order, the pane divider and log wrapping in `[build-monitor]`. **Build server** keeps its mode, incoming switch, remote destination, limits and project permissions in `[build-server]`. The compiler and linker choices for the computer, its projects and their packages are in `[build-tools]`. The repository contains no connection keys. On a restored computer, pair again with the saved address. Until then a command aimed at that computer stops.
+
+On the first sign-in after the update, Doma imports existing choices where the profile has none. Later, loading a profile without a setting restores that setting's default. Builds read a local copy of the current choices. Reports, caches and worktrees stay on the build computer.
 
 ### Automatic changes
 

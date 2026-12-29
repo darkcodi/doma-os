@@ -87,6 +87,15 @@ fn serve(line: Line) -> Result<()> {
             let writer = service.write()?;
             included::sweep(&writer);
             writer.reload();
+            drop(writer);
+            let state = std::env::var_os("XDG_STATE_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute() && std::env::var_os("DOMA_STATE").is_none())
+                .map(|p| p.join("doma"))
+                .unwrap_or_else(|| service.places.state.clone());
+            if let Err(error) = doma_profile_service::preferences::start(service, &state) {
+                tracing::warn!("App settings could not be restored: {error}");
+            }
             service.automatic.restore(service);
             Ok(())
         };
