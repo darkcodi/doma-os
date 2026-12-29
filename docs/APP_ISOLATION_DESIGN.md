@@ -41,7 +41,7 @@ flowchart LR
 
 If the permission service can't be reached, or if the build has no `doma-room`, the app doesn't start. It never runs free because something is missing. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
 
-IDs say where an app is from, so that a download can't take over the answers of another app: `firefox` for nixpkgs, which is the name of the desktop file, `flathub.<id>`, and `download.<name>.<32 digits of its SHA-256>`.
+IDs say where an app is from, so that a download can't take over the answers of another app: `firefox` for nixpkgs, which is the name of the desktop file, `flathub.<id>`, and `download.<name>.<32 digits of its SHA-256>`. The name can be cut at 40 characters, and the digits never are. Whoever wants to start something in a room that is open has to say its whole ID.
 
 ## The room
 
@@ -81,7 +81,7 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 
 - **What came with the app** is held by a seccomp filter for `execve` (`services/room/src/programs/`). The list in the properties comes from there. **That is for the owner to see, and no wall:** another thread can change the path after Doma has read it. The wall is the room, in which every program can do only what the app can. What has a no isn't in the room from the next start on.
 - **Programs from outside** aren't in the room. In its `PATH`, a link to `doma-outside` has the name of each. After a yes, the program and what it needs are mounted into the running room, and `doma-outside` becomes it. So pipes, signals and the exit status are as usual. What can't work in a room has no link, such as `sudo`, `systemctl`, `nix` and `flatpak` (`outside/folder.rs`). Many apps look whether one of these is there, and take another way if it isn't.
-- **Links and files for other apps** (`outside/links.rs`) go through `xdg-open`, `gio` and `gtk-launch`, which are Doma's in there. A yes counts for a pair of apps. If the other app is a terminal, or the file could start something, it counts only for this link or file. The session manager then opens the other app outside, in a room of its own if it has one.
+- **Links and files for other apps** (`outside/links.rs`) go through `xdg-open`, `gio` and `gtk-launch`, which are Doma's in there. A yes counts for a pair of apps. If the other app is a terminal, or the file could start something, it counts only for this link or file. The other app gets the very file that this one sees, and none that only has its name, because an app can make a view of the disk of its own. The session manager then opens the other app outside, in a room of its own if it has one.
 - **The portal offers no `OpenURI`,** and nobody should add `AppChooser` to Doma's backend: xdg-desktop-portal would then open links in the browser without a question.
 
 ## Screen, clipboard, sound and X11
@@ -153,13 +153,16 @@ These questions were open on 28 December 2026. They were answered while the part
 - **Sound and the graphics card in the VM,** and files that go in or out.
 - **Notices about changes** (inotify) that other programs make in the owner's folders.
 - **A sign in the tray** while an app uses the camera or the microphone.
-- **What Flathub says about an app** isn't used for the window of its first start.
+- **What Flathub says about an app** sets only one row of its first window: no internet, if it needs none.
+- **Taking a camera away** from an app that has opened `/dev/video0` itself. A balloon says that it still has it.
+- **Clearing up after a room that is killed while it starts.** In those few milliseconds, its sound or X server can stay behind, without any rights.
 - **Newer versions of downloaded files.** Another file is another app, because its ID has the hash of the file.
 - **Clearing up:** the home folder of an app stays when the app is removed, but for one that came as a file. The answers stay in both cases. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
 - **The tab History** in the properties. It belongs to [a later plan](FILE_HISTORY.md).
 
 ## If you change something
 
+- **Read the tests of the attackers first:** `attacks.rs` and `tries.rs` in `crates/room-files/tests`, where an app does things at random, `attacks.rs` in `services/permissions/tests` and `sockets.rs` in `services/room/tests`. A new hole gets a test there. [Security](SECURITY.md#what-an-app-could-try) has the list in words.
 - **Whatever goes into a room is a way out of it.** A new file, socket or name on the bus belongs into `nobody_gets_out` in `services/room/tests/rooms.rs`, which has a program that tries.
 - **Ask before anything leaves,** and never say with an error that the owner refused the internet.
 - **No timer while nobody asks.** A room at rest wakes nothing up.

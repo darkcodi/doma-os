@@ -35,6 +35,8 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 | What was seen | Repeated by |
 | --- | --- |
+| On a whole NixOS in a virtual machine, a new Wayland app and a new X11 app ask at their first start and open in rooms. After an update from a Doma without rooms, an app from before goes on with its data, without a room and without a question | The beginning of `vm-rooms` |
+| Three agents attacked the rooms, the files and the questions. [What they found](SECURITY.md#what-an-app-could-try) was closed, and none proved a way out of a room. A random app of 1,337 rounds found nothing more | `attacks.rs`, `tries.rs` and `sockets.rs` in the tests |
 | A program that tries to get out of a real room finds nothing of the owner's: no files, other programs, message bus, network or rights | `nobody_gets_out` in `services/room` |
 | Files wait for an answer, a no is an error, and links, moves and other spellings of a name open nothing | The tests of `crates/room-files`, with a real mount |
 | Addresses wait for an answer, and after a no there is no connection. This computer can't be reached | The tests of `crates/room-net`, with a made-up internet |
@@ -44,7 +46,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | The microphone is silent until there is a yes | The tests of `services/room`, with a real PipeWire |
 | Firefox 162, VSCodium 1.143, GIMP 3.2 and the game SuperTux open in rooms and work | By hand |
 | **Open in VM** shows an app from an AppImage or a `.deb` among the other windows, with and without the internet. Nothing of the owner is in the machine, and nothing of it stays | By hand, and `services/vm/tests/machine.rs` with the real machine |
-| Clocks from Flathub, from the search in Software to **Remove** | By hand. The tests of the profile service have a stand-in for `flatpak` |
+| Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
 **Nobody has tried:**
@@ -53,7 +55,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - an app with many plugins, and a game that needs a fast graphics card
 - the VM on a computer with an Intel processor, and beside a real graphics card
 - a real `.rpm`, and a profile with an app from Flathub on a second computer
-- sound, pasting and dragging with real apps in rooms
+- sound, pasting, dragging and **Move to trash** with real apps in rooms. The last one probably fails
 - a real camera, a real microphone, a video call, and a drive that is unplugged while an app has it open
 - a printer or a television at home
 - any of it on the ThinkPad
