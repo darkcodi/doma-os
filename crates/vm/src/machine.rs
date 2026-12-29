@@ -20,8 +20,9 @@ const PARCEL: &str = "/parcel";
 /// In a folder of its own, because crosvm gives its graphics device the folder around it.
 const DOOR: &str = "/door/wayland";
 
-/// How the kernel starts quickly. Nothing is attached that has to be looked for: no serial ports, no timers to try out.
-const QUICKLY: &str = "tsc=reliable no_timer_check cryptomgr.notests random.trust_cpu=on drm_kms_helper.fbdev_emulation=0 reboot=k panic=-1";
+/// How the kernel starts quickly and with little memory. Nothing is attached that has to be looked for, its timers are known to be
+/// good, a machine with one app needs no large tables, and no device in it needs a copy of what it reads.
+const QUICKLY: &str = "tsc=reliable no_timer_check cryptomgr.notests random.trust_cpu=on drm_kms_helper.fbdev_emulation=0 swiotlb=noforce thash_entries=1024 uhash_entries=256 dhash_entries=8192 ihash_entries=8192 reboot=k panic=-1";
 
 #[derive(Debug)]
 pub struct Machine<'a> {
@@ -135,7 +136,8 @@ impl Machine<'_> {
         all.add([
             "--no-syslog",
             "--log-level",
-            "warn",
+            // These parts only complain that nobody shows a whole screen of the machine, which nobody wants.
+            "warn,gpu_display=off,devices::virtio::gpu=off,devices::virtio::virtio_pci_device=off",
             "run",
             "--pivot-root",
             "/empty",
@@ -145,8 +147,7 @@ impl Machine<'_> {
         all.add(["--mem", &format!("size={}", self.memory)]);
         all.add(["--serial", "type=stdout,hardware=virtio-console,num=1"]);
         // Nothing changes while the machine runs, so it may remember everything it has read.
-        let shared =
-            format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false:dax=true");
+        let shared = format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false");
         all.add(["--shared-dir", &shared]);
         all.add(["--gpu", "backend=2d,context-types=cross-domain"]);
         all.add(["--wayland-sock", DOOR]);

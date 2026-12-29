@@ -349,10 +349,15 @@ impl<M> Message<M> {
                 }
             }
         }
-        if at == body.len() {
-            Ok(spots)
-        } else {
-            Err(Malformed)
+        // A library for OCaml, which windows out of a VM come through, sends four zeros too many for each text.
+        let texts = self
+            .args
+            .iter()
+            .filter(|argument| matches!(argument, Arg::Text { .. }));
+        let rest = &body[at..];
+        match rest.len() <= 4 * texts.count() && rest.iter().all(|byte| *byte == 0) {
+            true => Ok(spots),
+            false => Err(Malformed),
         }
     }
 }
@@ -1200,12 +1205,14 @@ mod tests {
         let text = |length: u32, bytes: &[u8]| [&length.to_ne_bytes()[..], bytes].concat();
         assert!(title.spots(&text(4, b"abc\0")).is_ok());
         assert!(title.spots(&text(3, b"ab\0\0")).is_ok());
+        assert!(title.spots(&text(4, b"abc\0\0\0\0\0")).is_ok());
         for broken in [
             text(4, b"abcd"),
             text(0, b""),
             text(5, b"abc\0"),
             text(u32::MAX, b"abc\0"),
             text(4, b"abc\0more"),
+            text(4, b"abc\0\0\0\0\0\0\0\0\0"),
             vec![],
             vec![1, 2],
         ] {

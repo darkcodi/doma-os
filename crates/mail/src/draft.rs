@@ -4,7 +4,7 @@
 
 use crate::{
     Draft, Error, Id, Mail, Message, Result, Sent,
-    gmail::{Change, Copy},
+    gmail::{Change, Copy, Stamp},
     storage,
 };
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,28 @@ struct Saved {
     original: Message,
     draft: Copy,
     changed: bool,
+    /// The replacement is already in Gmail. Keep the old UID across
+    /// restarts until Gmail has confirmed removal of just that copy.
+    #[serde(default)]
+    previous: Option<Stamp>,
+}
+
+impl Saved {
+    fn new(message: &Message, draft: Copy, changed: bool) -> Self {
+        let mut original = message.clone();
+        if original.body.len() > 1024 * 1024 {
+            original
+                .body
+                .truncate(original.body.floor_char_boundary(1024 * 1024));
+            original.body.push('…');
+        }
+        Self {
+            original,
+            draft,
+            changed,
+            previous: None,
+        }
+    }
 }
 
 impl Mail {
@@ -42,25 +64,36 @@ impl Mail {
         storage::ignore_missing(std::fs::remove_file(self.path(id)?))
     }
 
-    fn keep(&self, message: &Message, draft: Copy, changed: bool) -> Result<()> {
-        if draft.stamp.is_none() && draft.text.is_empty() {
-            return self.clear(&message.header.id);
+    fn keep(&self, saved: &Saved) -> Result<()> {
+        let id = &saved.original.header.id;
+        if saved.draft.stamp.is_none() && saved.draft.text.is_empty() {
+            return self.clear(id);
         }
-        let mut original = message.clone();
-        if original.body.len() > 1024 * 1024 {
-            original
-                .body
-                .truncate(original.body.floor_char_boundary(1024 * 1024));
-            original.body.push('…');
+        storage::write(&self.path(id)?, saved)
+    }
+
+    fn retire(&mut self, saved: &mut Saved) -> Result<()> {
+        if let Some(previous) = saved.previous.take() {
+            let address = &saved.original.header.id.account;
+            match self.update(address, |s| s.remove_draft(previous)) {
+                // A renumbered folder no longer has that UID.
+                Ok(()) | Err(Error::Changed) => self.keep(saved)?,
+                Err(e) => return Err(e),
+            }
         }
-        storage::write(
-            &self.path(&original.header.id)?,
-            &Saved {
-                original,
-                draft,
-                changed,
-            },
-        )
+        Ok(())
+    }
+
+    fn confirmed(&mut self, message: &Message, draft: Copy, previous: Option<Stamp>) -> Result<()> {
+        let mut saved = Saved::new(message, draft, false);
+        saved.previous = previous.filter(|old| {
+            saved
+                .draft
+                .stamp
+                .is_some_and(|new| new.validity == old.validity && new.uid > old.uid)
+        });
+        self.keep(&saved)?;
+        self.retire(&mut saved)
     }
 
     pub fn local_draft(&self, message: &Message) -> Result<String> {
@@ -82,26 +115,39 @@ impl Mail {
         }
         let mut edit = self
             .saved(&message.header.id)?
-            .map(|s| s.draft)
-            .unwrap_or_default();
-        if !sending && edit.text == text {
+            .unwrap_or_else(|| Saved::new(message, Copy::default(), true));
+        if !sending && edit.draft.text == text {
             return Ok(());
         }
-        edit.text = text.to_owned();
-        self.keep(message, edit, true)
+        edit.draft.text = text.to_owned();
+        edit.changed = true;
+        self.keep(&edit)
     }
 
     pub fn draft(&mut self, message: &Message) -> Result<Draft> {
         let id = &message.header.id;
-        let saved = self.saved(id)?;
+        let mut saved = self.saved(id)?;
+        if let Some(saved) = &mut saved {
+            self.retire(saved)?;
+        }
         let remote = self.query(&id.account, |s| s.draft(message))?;
         self.conflicts.remove(id);
+        let mut previous = None;
         if let Some(saved) = saved {
             if saved.draft == remote && !saved.changed {
                 return Ok(Draft {
                     text: remote.text,
                     conflict: None,
                 });
+            }
+            if saved.changed && saved.draft.text.is_empty() && saved.draft.stamp == remote.stamp {
+                // An offline deletion has no text to prompt a later autosave.
+                // Only remove the very draft the user erased.
+                if let Some(stamp) = remote.stamp {
+                    self.update(&id.account, |s| s.remove_draft(stamp))?;
+                }
+                self.clear(id)?;
+                return Ok(Draft::default());
             }
             if saved.changed && saved.draft.text != remote.text {
                 let conflict = if saved.draft.stamp != remote.stamp {
@@ -116,8 +162,13 @@ impl Mail {
                     conflict,
                 });
             }
+            if saved.changed {
+                // The connection may have failed after Gmail stored APPEND
+                // but before we received its UID. The texts match.
+                previous = saved.draft.stamp;
+            }
         }
-        self.keep(message, remote.clone(), false)?;
+        self.confirmed(message, remote.clone(), previous)?;
         Ok(Draft {
             text: remote.text,
             conflict: None,
@@ -132,7 +183,7 @@ impl Mail {
         if !use_google {
             remote.text = self.local_draft(message)?;
         }
-        self.keep(message, remote, !use_google)?;
+        self.keep(&Saved::new(message, remote, !use_google))?;
         self.conflicts.remove(id);
         Ok(())
     }
@@ -141,7 +192,10 @@ impl Mail {
     /// after a previous append, a matching remote text counts as saved.
     pub fn sync_draft(&mut self, message: &Message) -> Result<()> {
         let id = &message.header.id;
-        if !self.saved(id)?.is_some_and(|s| s.changed) {
+        if !self
+            .saved(id)?
+            .is_some_and(|s| s.changed || s.previous.is_some())
+        {
             return Ok(());
         }
         if self.draft(message)?.conflict.is_some() {
@@ -152,20 +206,9 @@ impl Mail {
         };
         let mut next = saved.draft;
         let previous = next.stamp.take();
-        let empty = next.text.is_empty();
-        if !empty {
-            let bytes = message.reply(&next.text, true)?.formatted();
-            next.stamp = Some(self.session(&id.account)?.append(&bytes)?);
-            // Save the UID before attempting to remove the previous copy.
-            self.keep(message, next, false)?;
-        }
-        if let Some(stamp) = previous {
-            self.session(&id.account)?.remove_draft(stamp)?;
-        }
-        if empty {
-            self.clear(id)?;
-        }
-        Ok(())
+        let bytes = message.reply(&next.text, true)?.formatted();
+        next.stamp = Some(self.update(&id.account, |s| s.append(&bytes))?);
+        self.confirmed(message, next, previous)
     }
 
     /// An accepted SMTP transaction is the point of no return. A later
@@ -185,18 +228,17 @@ impl Mail {
         if self.clear(id).is_err() {
             warnings.push("Mail couldn't remove the local draft.");
         }
-        if self.change(id, Change::Answered).is_err() {
+        let read_failed = self.change(id, Change::Answered).is_err();
+        if read_failed {
             warnings.push("Mail couldn't mark the original as read.");
         }
         if let Some(stamp) = saved.draft.stamp
-            && self
-                .session(&id.account)
-                .and_then(|s| s.remove_draft(stamp))
-                .is_err()
+            && self.update(&id.account, |s| s.remove_draft(stamp)).is_err()
         {
             warnings.push("The draft might still be in Gmail.");
         }
         Ok(Sent {
+            read_failed,
             warning: (!warnings.is_empty()).then(|| warnings.join(" ")),
         })
     }

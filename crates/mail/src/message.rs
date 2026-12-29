@@ -3,7 +3,7 @@
 
 use crate::{Error, Header, Id, Message, Result};
 use lettre::message::{Mailbox, header};
-use mail_parser::{MessageParser, MimeHeaders};
+use mail_parser::{HeaderName, MessageParser, MimeHeaders};
 
 pub(crate) const MAX_REPLY: usize = 2 * 1024 * 1024;
 
@@ -152,20 +152,37 @@ impl Message {
         let draft = MessageParser::default()
             .parse(bytes)
             .ok_or(Error::Message)?;
-        let recipient = draft.to().and_then(|list| {
-            let mut all = list.iter();
-            let address = all.next()?.address()?;
-            all.next().is_none().then_some(address)
-        });
+        // A reply has fixed From and To fields. Never silently change the
+        // identity chosen in Gmail or drop part of an existing draft.
+        let only = |field, expected: &str| {
+            let mut fields = draft.header_values(field);
+            let Some(list) = fields.next().and_then(|value| value.as_address()) else {
+                return false;
+            };
+            let mut addresses = list.iter();
+            addresses
+                .next()
+                .and_then(|a| a.address())
+                .is_some_and(|a| a.eq_ignore_ascii_case(expected))
+                && addresses.next().is_none()
+                && fields.next().is_none()
+        };
         if !self.belongs(bytes)
-            || !recipient.is_some_and(|v| v.eq_ignore_ascii_case(&self.reply_to))
-            || draft.cc().is_some()
-            || draft.bcc().is_some()
+            || !only(HeaderName::To, &self.reply_to)
+            || (draft.header(HeaderName::From).is_some()
+                && !only(HeaderName::From, &self.header.id.account))
+            || draft.header(HeaderName::Cc).is_some()
+            || draft.header(HeaderName::Bcc).is_some()
+            || draft.subject().is_some_and(|s| s != self.reply_subject())
             || draft.attachment_count() != 0
+            || draft.text_body_count() != 1
         {
             return Err(Error::Complex);
         }
-        Ok(draft.body_text(0).unwrap_or_default().replace("\r\n", "\n"))
+        Ok(draft
+            .body_text(0)
+            .ok_or(Error::Complex)?
+            .replace("\r\n", "\n"))
     }
 
     /// What to show above the editor and send as the subject, even when
@@ -318,6 +335,32 @@ mod tests {
         assert_eq!(msg.body.trim(), "Today & tomorrow");
         assert_eq!(msg.attachments, ["board.pdf"]);
         assert_eq!(msg.reply_to, "a@example.org");
+    }
+
+    #[test]
+    fn a_gmail_draft_cannot_silently_lose_an_alias_recipient_or_subject() {
+        let letter = parse(
+            b"From: team@example.com\r\nMessage-ID: <a@example.com>\r\nSubject: Meeting\r\n\r\nWhen?",
+            id(), false, 0,
+        ).unwrap();
+        let draft = |extra: &str| {
+            let raw = format!(
+                "In-Reply-To: <a@example.com>\r\nTo: Team <team@example.com>\r\n{extra}\r\nMonday"
+            );
+            letter.draft_text(raw.as_bytes())
+        };
+        assert_eq!(
+            draft("From: Me <second@gmail.com>\r\nSubject: Re: Meeting\r\n").unwrap(),
+            "Monday"
+        );
+        for extra in [
+            "From: alias@example.com\r\n",
+            "To: friend@example.com\r\n",
+            "Bcc: friend@example.com\r\n",
+            "Subject: Another subject\r\n",
+        ] {
+            assert_eq!(draft(extra), Err(Error::Complex));
+        }
     }
 
     #[test]

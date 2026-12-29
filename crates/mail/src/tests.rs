@@ -79,6 +79,17 @@ impl Peer {
         self.answer(&format!("LOGIN \"{address}\" \"abcdefghabcdefgh\""), "");
     }
 
+    fn oauth(&mut self) -> String {
+        self.say("* OK Gmail\r\n");
+        let tag = self.command("AUTHENTICATE XOAUTH2");
+        self.say("+ \r\n");
+        assert_eq!(
+            STANDARD.decode(self.line()).unwrap(),
+            b"user=me@gmail.com\x01auth=Bearer abcdefghabcdefgh\x01\x01"
+        );
+        tag
+    }
+
     fn inbox(&mut self, count: usize) {
         self.answer(
             "SELECT \"INBOX\"",
@@ -174,9 +185,18 @@ fn with_mail(
     client: impl FnOnce(&mut Mail),
     smtp: Option<u16>,
 ) {
-    let host = listener();
     let temp = tempfile::tempdir().unwrap();
     let mut mail = local(temp.path(), &oo7::Secret::random().unwrap());
+    connected(&mut mail, server, client, smtp);
+}
+
+fn connected(
+    mail: &mut Mail,
+    server: impl FnOnce(&mut Peer) + Send,
+    client: impl FnOnce(&mut Mail),
+    smtp: Option<u16>,
+) {
+    let host = listener();
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let mut incoming = Peer::accept(&host);
@@ -191,7 +211,7 @@ fn with_mail(
             gmail,
         )
         .unwrap();
-        client(&mut mail);
+        client(mail);
     });
 }
 
@@ -269,13 +289,7 @@ fn oauth_uses_the_current_account_and_stops_after_a_google_error_challenge() {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let mut peer = Peer::accept(&host);
-            peer.say("* OK Gmail\r\n");
-            let tag = peer.command("AUTHENTICATE XOAUTH2");
-            peer.say("+ \r\n");
-            assert_eq!(
-                STANDARD.decode(peer.line()).unwrap(),
-                b"user=me@gmail.com\x01auth=Bearer abcdefghabcdefgh\x01\x01"
-            );
+            let tag = peer.oauth();
             peer.say("+ e30=\r\n");
             assert_eq!(peer.line(), "");
             peer.say(&format!("{tag} NO refused\r\n"));
@@ -346,17 +360,147 @@ fn a_draft_survives_offline_restarts_and_both_editors_keep_their_copy_on_conflic
     });
 }
 
-fn smtp(server: &TcpListener, accept: bool) {
+#[test]
+fn replacing_a_draft_retries_only_the_unfinished_cleanup_even_after_another_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let key = oo7::Secret::random().unwrap();
+    let msg = original();
+    let old = msg.reply("Friday", true).unwrap().formatted();
+    let next = msg.reply("Monday", true).unwrap().formatted();
+    connected(
+        &mut local(temp.path(), &key),
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(10, &old);
+            peer.inbox(1);
+            peer.draft(10, &old);
+            assert_eq!(msg.draft_text(&peer.append(11)).unwrap(), "Monday");
+            peer.drafts(2);
+            let tag = peer.command(r"UID STORE 10 +FLAGS.SILENT (\Deleted)");
+            peer.say(&format!("{tag} NO try again\r\n"));
+        },
+        |mail| {
+            assert_eq!(mail.draft(&msg).unwrap().text, "Friday");
+            mail.remember(&msg, "Monday").unwrap();
+            assert_eq!(mail.sync_draft(&msg), Err(Error::Rejected));
+            mail.remember(&msg, "Monday at noon").unwrap();
+        },
+        None,
+    );
+    connected(
+        &mut local(temp.path(), &key),
+        |peer| {
+            peer.folders();
+            peer.delete_draft(10);
+            peer.inbox(1);
+            peer.draft(11, &next);
+            assert_eq!(msg.draft_text(&peer.append(12)).unwrap(), "Monday at noon");
+            peer.delete_draft(11);
+        },
+        |mail| {
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Monday at noon");
+            mail.sync_draft(&msg).unwrap();
+            mail.sync_draft(&msg).unwrap();
+            mail.remember(&msg, "").unwrap();
+        },
+        None,
+    );
+    connected(
+        &mut local(temp.path(), &key),
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            let last = msg.reply("Monday at noon", true).unwrap().formatted();
+            peer.draft(12, &last);
+            peer.delete_draft(12);
+        },
+        |mail| {
+            // Reopening an empty editor after an offline erase starts no
+            // autosave. The deletion must have reached Gmail already.
+            assert_eq!(mail.draft(&msg).unwrap(), crate::Draft::default());
+            assert!(mail.original(&msg.header.id).unwrap().is_none());
+        },
+        None,
+    );
+}
+
+#[test]
+fn moving_the_original_waits_until_an_offline_reply_is_safe_in_gmail() {
+    with_mail(
+        |peer| {
+            let other = original()
+                .reply("Other computer", true)
+                .unwrap()
+                .formatted();
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(10, &other);
+            // The conflict stops the move. After choosing the local copy,
+            // the draft is saved before moving the original.
+            peer.inbox(1);
+            peer.draft(10, &other);
+            assert_eq!(
+                original().draft_text(&peer.append(11)).unwrap(),
+                "Local reply"
+            );
+            peer.delete_draft(10);
+            peer.inbox(1);
+            peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 1 EXPUNGE\r\n");
+        },
+        |mail| {
+            let msg = original();
+            mail.remember(&msg, "Local reply").unwrap();
+            assert_eq!(mail.trash(&id()), Err(Error::Conflict));
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Local reply");
+            mail.choose_draft(&msg, false).unwrap();
+            mail.spam(&id()).unwrap();
+        },
+        None,
+    );
+}
+
+#[test]
+fn losing_the_append_confirmation_does_not_append_twice_or_leave_a_stale_reply() {
+    with_mail(
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(7, &original().reply("Earlier", true).unwrap().formatted());
+            peer.inbox(1);
+            peer.draft(8, &original().reply("Latest", true).unwrap().formatted());
+            peer.delete_draft(7);
+        },
+        |mail| {
+            let msg = original();
+            assert_eq!(mail.draft(&msg).unwrap().text, "Earlier");
+            mail.remember(&msg, "Latest").unwrap();
+            // Gmail has APPENDed the replacement but the disk still has
+            // the old stamp, as after a lost APPENDUID response.
+            mail.sync_draft(&msg).unwrap();
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Latest");
+        },
+        None,
+    );
+}
+
+fn submission(server: &TcpListener, oauth: bool) -> Peer {
     let mut outgoing = Peer::accept(server);
     outgoing.say("220 localhost ready\r\n");
     assert!(outgoing.line().starts_with("EHLO "));
-    outgoing.say("250-test\r\n250 AUTH PLAIN\r\n");
+    outgoing.say("250-test\r\n250 AUTH PLAIN XOAUTH2\r\n");
     let auth = outgoing.line();
+    let (prefix, expected): (&str, &[u8]) = if oauth {
+        (
+            "AUTH XOAUTH2 ",
+            b"user=me@gmail.com\x01auth=Bearer abcdefghabcdefgh\x01\x01",
+        )
+    } else {
+        ("AUTH PLAIN ", b"\0me@gmail.com\0abcdefghabcdefgh")
+    };
     assert_eq!(
-        STANDARD
-            .decode(auth.strip_prefix("AUTH PLAIN ").unwrap())
-            .unwrap(),
-        b"\0me@gmail.com\0abcdefghabcdefgh"
+        STANDARD.decode(auth.strip_prefix(prefix).unwrap()).unwrap(),
+        expected
     );
     outgoing.say("235 authenticated\r\n");
     assert_eq!(outgoing.line(), "MAIL FROM:<me@gmail.com>");
@@ -379,6 +523,11 @@ fn smtp(server: &TcpListener, accept: bool) {
         .unwrap();
     assert_eq!(sent.in_reply_to().as_text(), Some("proposal@office"));
     assert_eq!(sent.body_text(0).unwrap(), "Yes, please!");
+    outgoing
+}
+
+fn smtp(server: &TcpListener, accept: bool) {
+    let mut outgoing = submission(server, false);
     if accept {
         outgoing.say("250 delivered\r\n");
     } else {
@@ -386,6 +535,25 @@ fn smtp(server: &TcpListener, accept: bool) {
     }
     assert_eq!(outgoing.line(), "QUIT");
     outgoing.say("221 bye\r\n");
+}
+
+#[test]
+fn an_oauth_submission_with_no_acknowledgement_is_uncertain() {
+    let imap = listener();
+    let smtp = listener();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut peer = Peer::accept(&imap);
+            let tag = peer.oauth();
+            peer.say(&format!("{tag} OK authenticated\r\n"));
+            // Disconnect after DATA without saying whether Gmail accepted it.
+            drop(submission(&smtp, true));
+        });
+        let mut gmail = session(&imap, USER, true).unwrap();
+        gmail.test_smtp = Some(smtp.local_addr().unwrap().port());
+        let reply = original().reply("Yes, please!", false).unwrap();
+        assert_eq!(gmail.send(&reply), Err(Error::Unconfirmed));
+    });
 }
 
 #[test]
@@ -408,6 +576,7 @@ fn accepted_reply_marks_read_and_deleted_draft_uses_only_its_own_uid() {
             },
             |mail| {
                 let result = mail.send(&original(), "Yes, please!").unwrap();
+                assert!(!result.read_failed);
                 assert_eq!(result.warning, None);
                 assert_eq!(mail.local_draft(&original()).unwrap(), "");
             },
@@ -486,6 +655,7 @@ fn gmail_acceptance_is_final_even_if_the_read_flag_could_not_be_saved() {
             },
             |mail| {
                 let sent = mail.send(&original(), "Yes, please!").unwrap();
+                assert!(sent.read_failed);
                 assert!(sent.warning.unwrap().contains("read"));
                 assert_eq!(mail.local_draft(&original()).unwrap(), "");
             },

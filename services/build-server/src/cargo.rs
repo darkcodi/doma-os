@@ -292,11 +292,20 @@ fn on(name: &str) -> bool {
 /// The local queue asks the same parser as the launcher. Don't let a command
 /// like `cargo fmt` or an unrelated Cargo plugin skip local scheduling.
 pub fn builds_remotely(args: &[OsString]) -> bool {
-    command(args).is_some()
-        && !args
-            .iter()
-            .take_while(|s| *s != "--")
-            .any(|s| s == "--help" || s == "-h")
+    let Some(index) = command(args) else {
+        return false;
+    };
+    // After the first positional argument, even a help switch belongs to
+    // the program. Running its help still needs a build on the PC.
+    let end = if args[index] == "run" || args[index] == "r" {
+        run_end(args, index + 1)
+    } else {
+        args.len()
+    };
+    !args[..end]
+        .iter()
+        .take_while(|s| *s != "--")
+        .any(|s| s == "--help" || s == "-h")
 }
 
 /// True for a remote build. Used by the local queue so the PC can allocate its
@@ -328,18 +337,38 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     };
     let mut call = Call::parse(args, index)?;
     call.toolchain = call.toolchain.or_else(|| env::var("RUSTUP_TOOLCHAIN").ok());
-    call.target = call.target.or_else(|| {
-        env::var_os("CARGO_TARGET_DIR")
-            .or_else(|| env::var_os("CARGO_BUILD_TARGET_DIR"))
+    // CARGO_TARGET_DIR is Cargo's special override. The ordinary
+    // CARGO_BUILD_TARGET_DIR follows command-line configuration.
+    let folder = |name| {
+        env::var_os(name)
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-    });
+    };
+    let cwd = env::current_dir()?;
+    call.target = call
+        .target
+        .or_else(|| folder("CARGO_TARGET_DIR"))
+        .or_else(|| crate::source::config_target(&cwd, &call.args))
+        .or_else(|| folder("CARGO_BUILD_TARGET_DIR"));
     crate::client::build(&state, &destination, call)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_the_program_for_help_still_uses_the_configured_pc() -> Result<()> {
+        for flag in ["--help", "-h"] {
+            assert!(!builds_remotely(&["run", flag].map(OsString::from)));
+            let args = ["+stable", "r", "-p", "app", "show", flag].map(OsString::from);
+            assert!(builds_remotely(&args));
+            let call = Call::parse(args.to_vec(), command(&args).unwrap())?;
+            assert_eq!(call.display, ["r", "-p", "app"]);
+            assert_eq!(call.run.unwrap(), ["show", flag].map(OsString::from));
+        }
+        Ok(())
+    }
 
     #[test]
     fn launcher_keeps_local_and_remote_arguments_separate() -> Result<()> {

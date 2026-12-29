@@ -120,7 +120,7 @@ impl Service {
         stop: &Cancellation,
     ) -> Result<i32> {
         let wait = Instant::now();
-        let store = Store::acquire(&self.state, peer, &request.key)?;
+        let store = Store::acquire(&self.state, peer, &request.key, &wire.socket)?;
         let worktree_ms = wait.elapsed().as_millis() as u64;
         ensure!(!stop.cancelled(), "The build was cancelled.");
         record.stage("Receiving source files")?;

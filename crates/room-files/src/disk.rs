@@ -133,5 +133,15 @@ pub fn has_loose_names(folder: impl AsFd) -> bool {
         0x9660,      // CDs
         0x1501_3346, // DVDs
     ];
-    rustix::fs::fstatfs(folder).is_ok_and(|fs| LOOSE.contains(&(fs.f_type as u32)))
+    // There, somebody can choose it for each folder: ext4, F2FS, tmpfs and bcachefs. Wine and Steam do.
+    const SOMETIMES: [u32; 4] = [0xEF53, 0xF2F5_2010, 0x0102_1994, 0xCA45_1A4E];
+    const FOLDS: u32 = 0x4000_0000;
+    let kind = rustix::fs::fstatfs(&folder).map_or(0, |fs| fs.f_type as u32);
+    LOOSE.contains(&kind)
+        || SOMETIMES.contains(&kind) && {
+            let flags = OFlags::RDONLY | OFlags::DIRECTORY;
+            let open = beneath(&folder, Path::new(""), flags, Mode::empty());
+            let about = open.and_then(rustix::fs::ioctl_getflags);
+            about.is_ok_and(|about| about.bits() & FOLDS != 0)
+        }
 }

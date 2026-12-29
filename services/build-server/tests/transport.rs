@@ -362,6 +362,64 @@ fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires a built doma-build-worker, Bubblewrap and libxkbcommon"]
+fn native_programs_use_the_laptops_environment_and_requested_output_folder() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("native")?;
+    fs::write(
+        project.join("src/main.rs"),
+        r#"
+#[link(name = "xkbcommon")]
+unsafe extern "C" { fn xkb_keysym_to_utf32(keysym: u32) -> u32; }
+fn main() {
+    let letter = unsafe { xkb_keysym_to_utf32(65) };
+    println!("{} {}", char::from_u32(letter).unwrap(), std::env::var("HOME").unwrap());
+}
+"#,
+    )?;
+    let output = project.join("local programs/debug/speed");
+    let args = [
+        "build",
+        "--offline",
+        "--config",
+        "build.target-dir='local programs'",
+    ];
+    let built = pair.cargo(&project, &args, 0)?;
+    ensure!(output.is_file(), "Missing {}. {built:?}", output.display());
+    let home = pair.root.path().join("laptop");
+    let run = Command::new(output)
+        .env_clear()
+        .env("HOME", &home)
+        .output()?;
+    ensure!(run.status.success(), "{run:?}");
+    assert_eq!(
+        String::from_utf8(run.stdout)?.trim(),
+        format!("A {}", home.display())
+    );
+    fs::create_dir(project.join(".cargo"))?;
+    fs::write(
+        project.join(".cargo/other.toml"),
+        "[build]\ntarget-dir = 'by file'\n",
+    )?;
+    let mut command = pair.command(&project);
+    command
+        .env("CARGO_BUILD_TARGET_DIR", "by environment")
+        .args(["build", "--offline", "--config=.cargo/other.toml"]);
+    let file = pair.served(|| Ok(command.output()?))?;
+    ensure!(
+        file.status.success() && project.join("by file/debug/speed").is_file(),
+        "{file:?}"
+    );
+    let special = pair.served(|| Ok(command.env("CARGO_TARGET_DIR", "preferred").output()?))?;
+    ensure!(
+        special.status.success() && project.join("preferred/debug/speed").is_file(),
+        "{special:?}"
+    );
+    assert!(!project.join("by environment").exists());
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires a built doma-build-worker and Bubblewrap"]
 fn simultaneous_git_worktrees_do_not_see_each_others_edits() -> Result<()> {
     let pair = Pair::new(Some(worker()?))?;

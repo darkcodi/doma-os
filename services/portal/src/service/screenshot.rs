@@ -11,6 +11,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use doma_permissions::{Kind, Level};
 use zbus::{OwnedObjectPath, fdo, message::Header};
 
 use super::{
@@ -20,7 +21,8 @@ use super::{
 };
 use crate::{
     cast::Places,
-    dialogs::{AccessRequest, Answer, Request, ShareRequest, uri},
+    dialogs::{AccessRequest, Answer, Choice, Request, ShareRequest, uri},
+    rooms,
     screen::{Display, Screen, ScreenError},
 };
 
@@ -30,6 +32,9 @@ pub struct Screenshot(pub(super) Portal);
 const SCREEN: u32 = 1;
 /// A window that the owner picks.
 const WINDOW: u32 = 2;
+
+/// The box in the question.
+const ALWAYS: &str = "always";
 
 /// Apps have taken their picture long before.
 const OLD: Duration = Duration::from_secs(60 * 60);
@@ -171,14 +176,56 @@ fn encode(path: &Path, picture: &Picture) -> std::io::Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(path)?;
+    encode_to(file, picture).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
+fn encode_to(file: std::fs::File, picture: &Picture) -> std::io::Result<()> {
     let encoder = image::codecs::png::PngEncoder::new(std::io::BufWriter::new(file));
     let (width, height) = picture.size;
     let color = image::ExtendedColorType::Rgba8;
     let written = image::ImageEncoder::write_image(encoder, &picture.pixels, width, height, color);
-    written.map_err(|error| {
-        let _ = std::fs::remove_file(path);
-        std::io::Error::other(error)
-    })
+    written.map_err(std::io::Error::other)
+}
+
+/// The home folder that an app in a room has of its own, and the one that it takes that for.
+fn homes(room: &str) -> (PathBuf, PathBuf) {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|folder| !folder.is_empty());
+    let data = data.map_or_else(|| home.join(".local/share"), PathBuf::from);
+    (data.join("doma/rooms").join(room).join("home"), home)
+}
+
+/// Puts the picture where an app in a room finds it: into a folder of its own home. Returns where that is for the app.
+///
+/// The app can put anything there, such as a link to a folder of the owner. So no link is followed, and no file replaced.
+fn write_into(own: &Path, home: &Path, picture: &Picture) -> Result<PathBuf, Failed> {
+    use rustix::fs::{CWD, Mode, OFlags, mkdirat, openat};
+    let since = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    let name = format!("{}.png", since.as_nanos());
+    let written = || -> std::io::Result<()> {
+        let folder = OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let mut at = openat(CWD, own, folder, Mode::empty())?;
+        for name in [".cache", "screenshots"] {
+            match mkdirat(&at, name, Mode::RWXU) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                Err(error) => return Err(error.into()),
+            }
+            at = openat(&at, name, folder | OFlags::NOFOLLOW, Mode::empty())?;
+        }
+        let new = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+        let file = openat(&at, &name, new, Mode::RUSR | Mode::WUSR)?;
+        encode_to(file.into(), picture)
+    };
+    let inside = home.join(".cache/screenshots").join(&name);
+    written().map_err(|error| Failed::Write {
+        path: inside.clone(),
+        why: error.to_string(),
+    })?;
+    Ok(inside)
 }
 
 /// A picture of the whole screen for the owner, who pressed the key for it. It goes to the folder `Pictures`, and stays.
@@ -209,9 +256,17 @@ pub fn for_the_owner(places: &Places, home: &Path) -> Result<PathBuf, String> {
 }
 
 impl Screenshot {
-    async fn may(&self, app: &str, window: &str) -> Option<Answer> {
+    /// `always`: the owner can also allow it for good.
+    async fn may(&self, app: &str, window: &str, always: bool) -> Option<Answer> {
         let asking = asking(app, window);
         let title = format!("Let {} take a picture of the screen?", asking.called());
+        let choices = always.then(|| Choice {
+            id: ALWAYS.into(),
+            label: format!("Always allow {} to record the screen", asking.called()),
+            options: Vec::new(),
+            value: "false".into(),
+        });
+        let choices = choices.into_iter().collect();
         let request = AccessRequest {
             asking,
             title,
@@ -220,12 +275,29 @@ impl Screenshot {
             allow: None,
             deny: None,
             icon: Some("display".into()),
-            choices: Vec::new(),
+            choices,
         };
         self.0.ask(Request::Access(request)).await
     }
 
-    async fn work(&self, app: &str, window: &str, options: &Options) -> Reply {
+    async fn work(
+        &self,
+        bus: &zbus::Connection,
+        room: Option<&str>,
+        app: &str,
+        window: &str,
+        options: &Options,
+    ) -> Reply {
+        let level = match room {
+            Some(room) => {
+                rooms::used(bus, room, doma_permissions::Request::Screen).await;
+                Some(rooms::level(bus, room, Kind::Screen).await)
+            }
+            None => None,
+        };
+        if level == Some(Level::No) {
+            return declined();
+        }
         let target: Option<u32> = options::get(options, "target");
         let picks =
             target == Some(WINDOW) || target.is_none() && options::is_on(options, "interactive");
@@ -238,6 +310,7 @@ impl Screenshot {
                 windows: true,
                 multiple: false,
                 remember: false,
+                always: false,
             };
             match self.0.ask(Request::Share(request)).await {
                 Some(Answer::Shared { mut sources, .. }) if !sources.is_empty() => {
@@ -247,9 +320,19 @@ impl Screenshot {
                 _ => return ended(),
             }
         } else {
-            if !options::is_on(options, "permission_store_checked") {
-                match self.may(app, window).await {
-                    Some(Answer::Allowed { .. }) => {}
+            // What xdg-desktop-portal remembers doesn't count for an app in a room.
+            let asks = match level {
+                Some(level) => level == Level::Ask,
+                None => !options::is_on(options, "permission_store_checked"),
+            };
+            if asks {
+                match self.may(app, window, level.is_some()).await {
+                    Some(Answer::Allowed { choices }) => {
+                        let always = choices.iter().any(|(id, on)| id == ALWAYS && on == "true");
+                        if let Some(room) = room.filter(|_| always) {
+                            rooms::always_screen(bus, room).await;
+                        }
+                    }
                     Some(Answer::No) => return declined(),
                     _ => return ended(),
                 }
@@ -258,11 +341,18 @@ impl Screenshot {
         };
         let places = self.0.places.clone();
         // Drawing, copying and packing take a moment. Nobody else should wait for that.
+        let room = room.map(str::to_owned);
         let taken = tokio::task::spawn_blocking(move || {
             let mut screen = places.screen()?;
             let picture = take(&mut screen, source.as_deref())?;
             drop(screen);
-            write(&places.pictures.unwrap_or_else(folder), &picture)
+            match room {
+                Some(room) => {
+                    let (own, home) = homes(&room);
+                    write_into(&own, &home, &picture)
+                }
+                None => write(&places.pictures.unwrap_or_else(folder), &picture),
+            }
         });
         match taken.await {
             Ok(Ok(path)) => (
@@ -293,7 +383,8 @@ impl Screenshot {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
-        let work = self.work(app_id, parent_window, &options);
+        let room = self.0.room(bus, handle.as_str()).await;
+        let work = self.work(bus, room.as_deref(), app_id, parent_window, &options);
         let reply = self.0.answer(bus, handle, work).await;
         if reply.0 == 0
             && (options::get::<u32>(&options, "target") == Some(WINDOW)
@@ -403,5 +494,29 @@ mod tests {
         assert!(old.exists());
         tidy(&folder, SystemTime::now() + OLD * 2);
         assert!(!old.exists());
+    }
+
+    #[test]
+    fn an_app_in_a_room_gets_its_picture_and_leads_nobody_elsewhere() {
+        let folder = tempfile::tempdir().unwrap();
+        let (own, secret) = (folder.path().join("own"), folder.path().join("secret"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&secret).unwrap();
+        let picture = Picture {
+            size: (1, 1),
+            pixels: vec![1, 2, 3, 255],
+        };
+        let inside = write_into(&own, Path::new("/home/ana"), &picture).unwrap();
+        assert!(inside.starts_with("/home/ana/.cache/screenshots"));
+        let outside = own.join(inside.strip_prefix("/home/ana").unwrap());
+        assert_eq!(
+            image::open(outside).unwrap().to_rgba8().get_pixel(0, 0).0,
+            [1, 2, 3, 255]
+        );
+
+        std::fs::remove_dir_all(own.join(".cache/screenshots")).unwrap();
+        std::os::unix::fs::symlink(&secret, own.join(".cache/screenshots")).unwrap();
+        assert!(write_into(&own, Path::new("/home/ana"), &picture).is_err());
+        assert_eq!(std::fs::read_dir(&secret).unwrap().count(), 0);
     }
 }
