@@ -335,7 +335,7 @@ fn password(places: &Places, computer: &str, name: &str) -> Option<String> {
     let paths = [own, format!("secrets/{name}.age")];
     paths
         .iter()
-        .find_map(|path| hash_of(&places.profile.join(path)))
+        .find_map(|path| hash_of(&places.active().join(path)))
 }
 
 /// `file` has the hash of a file that a setting names, such as a certificate or a password.
@@ -518,7 +518,7 @@ impl Running {
         // The first profile starts with the lock file that the system itself brings. It pins the same versions as the one in
         // the snapshot, in other words.
         let brought = recorded("flake.lock").map(|lock| hash(&lock));
-        let wanted = std::fs::read(places.profile.join("flake.lock"));
+        let wanted = std::fs::read(places.active().join("flake.lock"));
         let same = brought.is_some() && brought == wanted.ok().map(|lock| hash(&lock));
         let lock = match of_snapshot {
             Some(lock) if !same => Some(lock.to_owned()),
@@ -546,7 +546,7 @@ impl Running {
         {
             return Ok(running);
         }
-        let running = Running::of(places, &places.profile, loaded);
+        let running = Running::of(places, &places.active(), loaded);
         // On a full disk, Your changes still has to say what it can.
         if let Err(failure) = running.write(places) {
             tracing::warn!("{failure}");
@@ -583,7 +583,7 @@ impl Running {
             lock: lock.map(|lock| hash(&lock)),
             hardware: Some(machine(places, loaded).hardware),
             // A version from History has the build that it names.
-            from_folder: folder == places.profile && others::local_build(places).is_some(),
+            from_folder: folder == places.active() && others::local_build(places).is_some(),
             needs: None,
         }
     }
@@ -597,7 +597,7 @@ impl Running {
 /// none are in [`apps::not_active`].
 pub fn not_active(places: &Places, loaded: &Loaded) -> Result<Vec<Difference>> {
     let running = Running::read(places, loaded)?;
-    let wanted = Running::of(places, &places.profile, loaded);
+    let wanted = Running::of(places, &places.active(), loaded);
     Ok(between(&running, &wanted))
 }
 
@@ -657,7 +657,7 @@ pub fn present_keys(service: &Service, loaded: &Loaded) -> Result<Keys> {
     let places = &service.places;
     keys(
         places,
-        &places.profile,
+        &places.active(),
         &loaded.setup,
         &machine(places, loaded),
     )
@@ -843,9 +843,9 @@ pub(crate) fn wanted(service: &Service) -> Result<Wanted> {
             continue;
         };
         let machine = machine(places, &loaded);
-        let before = keys(places, &places.profile, &loaded.setup, &machine)?;
-        let snapshot = freeze(service, &places.profile, &loaded)?;
-        let after = keys(places, &places.profile, &loaded.setup, &machine)?;
+        let before = keys(places, &places.active(), &loaded.setup, &machine)?;
+        let snapshot = freeze(service, &places.active(), &loaded)?;
+        let after = keys(places, &places.active(), &loaded.setup, &machine)?;
         let same = matches!(service.now(), Now::Good(now) if now.setup == loaded.setup);
         if same && before == after {
             return Ok(Wanted {
@@ -1138,8 +1138,8 @@ fn to_hand_over(name: &str, bytes: &[u8]) -> Result<File> {
 /// The passwords that the system needs, such as those for Wi-Fi, encrypted as they are in the repository. Like all
 /// secrets, they are those of today, whichever version is built.
 fn stored_passwords(places: &Places) -> Result<Option<Passwords>> {
-    let own = places.profile.join("hosts").join(this_computer(places));
-    if !places.profile.join("secrets").is_dir() && !own.join("secrets").is_dir() {
+    let own = places.active().join("hosts").join(this_computer(places));
+    if !places.active().join("secrets").is_dir() && !own.join("secrets").is_dir() {
         return Ok(None);
     }
     let folder = tempfile::tempdir().map_err(Failure::io("secrets"))?;
@@ -1616,7 +1616,7 @@ mod tests {
             let setup =
                 json!({"schema": 1, "name": "A", "build": "1.0", "software": {"apps": apps}});
             let setup: Setup = serde_json::from_value(setup).unwrap();
-            keys(&places, &places.profile, &setup, &machine).unwrap()
+            keys(&places, &places.active(), &setup, &machine).unwrap()
         };
         let one = keys(&["steam", "krita"]);
         // As Doma 0.2.1 put it together, with the apps where the names of the settings have them.

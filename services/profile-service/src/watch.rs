@@ -22,7 +22,7 @@ const PATIENCE: Duration = Duration::from_secs(1);
 /// The folders whose files decide what the profile says. Editors replace files, so the folders are watched and not the
 /// files in them.
 fn folders(service: &Service) -> BTreeSet<PathBuf> {
-    let root = &service.places.profile;
+    let root = &service.places.active();
     let mut folders = BTreeSet::new();
     if !root.is_dir() {
         // Somebody may put a profile here, for example with `git clone`.
@@ -39,7 +39,7 @@ fn folders(service: &Service) -> BTreeSet<PathBuf> {
     also(root.join("assets"));
     also(root.join("hosts"));
     // Versions that somebody makes with Git.
-    also(root.join(".git/refs/heads"));
+    also(service.places.profile.join(".git/refs/heads"));
     for computer in std::fs::read_dir(root.join("hosts"))
         .into_iter()
         .flatten()

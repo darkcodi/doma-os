@@ -17,8 +17,13 @@ impl Folders {
             folder.filter(|folder| folder.is_absolute())
         };
         let home = named("HOME").unwrap_or_else(|| "/".into());
+        let root = named("DOMA_PROFILE").unwrap_or_else(|| home.join(".config/doma"));
+        let local = named("DOMA_STATE")
+            .unwrap_or_else(|| home.join(".local/state/doma"))
+            .join("local.toml");
         Folders {
-            profile: named("DOMA_PROFILE").unwrap_or_else(|| home.join(".config/doma")),
+            profile: doma_profile::local_profile(&root, &local)
+                .unwrap_or_else(|_| PathBuf::from("/dev/null/doma")),
             home,
         }
     }

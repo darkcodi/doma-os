@@ -239,7 +239,7 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
         false => Zeroizing::new(bytes),
     };
     // Whether it is a link or a program is known from the copy next to the profile.
-    let copy = places.profile.join(&file.stored);
+    let copy = places.active().join(&file.stored);
     let about = std::fs::symlink_metadata(&copy).ok();
     let is_link = about.as_ref().is_some_and(|about| about.is_symlink())
         || file.stored.contains("secrets/links/");
@@ -281,7 +281,7 @@ pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
             .map_err(secrets::failure)?;
         return Ok(());
     }
-    let copy = places.profile.join(stored);
+    let copy = places.active().join(stored);
     let about = std::fs::symlink_metadata(&copy).map_err(Failure::io(&copy))?;
     if about.is_symlink() {
         let to = std::fs::read_link(&copy).map_err(Failure::io(&copy))?;
@@ -471,7 +471,7 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
     let present = service
         .apart(|service| {
             let places = &service.places;
-            Ok(Running::of(places, &places.profile, &*service.loaded()?))
+            Ok(Running::of(places, &places.active(), &*service.loaded()?))
         })
         .await?;
     let built = Running {

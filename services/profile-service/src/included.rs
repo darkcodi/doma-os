@@ -167,18 +167,20 @@ impl<'a> Included<'a> {
                 .collect()
         };
         let mut layers = vec![Layer {
-            folder: places.profile.join("home"),
+            folder: places.active().join("home"),
             computer: None,
             rules: rules(&loaded.profile.file_entries(None)?),
         }];
-        if let Some(name) = known {
+        if let Some(name) = known
+            && doma_profile::host_of(loaded.profile.root()).is_none()
+        {
             let own: Vec<FileEntry> = entries
                 .iter()
                 .filter(|entry| entry.computer.is_some())
                 .cloned()
                 .collect();
             layers.push(Layer {
-                folder: places.profile.join("hosts").join(name).join("home"),
+                folder: places.active().join("hosts").join(name).join("home"),
                 computer: Some(name.to_owned()),
                 rules: rules(&own),
             });
@@ -423,7 +425,7 @@ pub fn settle(service: &Service) -> Result<()> {
 /// Removes drafts from the profile folder. Doma gives a file its name once it is complete, so these are what is left of
 /// a program that was killed. Nobody else writes while this has the writer.
 pub fn sweep(writer: &Writer) {
-    let drafts = WalkDir::new(&writer.service.places.profile)
+    let drafts = WalkDir::new(&writer.service.places.active())
         .into_iter()
         .filter_entry(|found| found.depth() == 0 || found.file_name() != ".git")
         .flatten()
@@ -442,11 +444,11 @@ pub fn sweep(writer: &Writer) {
 pub fn open_secrets(here: Here) {
     let own = here
         .places
-        .profile
+        .active()
         .join("hosts")
         .join(here.computer)
         .join("secrets");
-    if !here.places.profile.join("secrets").is_dir() && !own.is_dir() {
+    if !here.places.active().join("secrets").is_dir() && !own.is_dir() {
         return;
     }
     match secrets::open_files(here) {

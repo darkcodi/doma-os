@@ -85,7 +85,17 @@ fn places(profile: PathBuf, usual: bool) -> Result<Places> {
     let key = format!("{name}-{:016x}", paths::number_of(&places.profile));
     places.state = places.state.join("elsewhere").join(key);
     fs::create_dir_all(&places.state).map_err(Error::writing(&places.state))?;
-    // It is the same computer.
+    // Only another checkout of this repository can share an installation binding.
+    // A standalone template has no installation of its own.
+    if places.profile.join("doma.toml").is_file()
+        && doma_profile::host_of(&places.profile).is_none()
+        && let Ok(text) = fs::read_to_string(&own)
+        && let Ok(mut local) = toml::from_str::<toml::Table>(&text)
+    {
+        local.remove("installation");
+        fs::write(places.local(), local.to_string()).map_err(Error::writing(&places.local()))?;
+        return Ok(places);
+    }
     match fs::copy(&own, places.local()) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::writing(&own)(e)),
         _ => Ok(places),
@@ -94,5 +104,5 @@ fn places(profile: PathBuf, usual: bool) -> Result<Places> {
 
 /// Whether there is a profile in this folder.
 pub fn has_profile(folder: &Path) -> bool {
-    folder.join("doma.toml").exists()
+    folder.join("doma.toml").exists() || folder.join("hosts").is_dir()
 }

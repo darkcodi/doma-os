@@ -104,7 +104,7 @@ async fn tell_greeter(service: &Arc<Service>, loaded: &Arc<Loaded>) -> Result<()
             let known = known.and_then(|text| serde_json::from_slice::<Greeter>(&text).ok());
             let before = known.iter().flat_map(|known| &known.users).next();
             let before = before.and_then(|user| user.photo.as_deref());
-            let profile = &service.places.profile;
+            let profile = &service.places.active();
             // The pixels first: whoever reads the file meanwhile has the photo from before, or none.
             wanted.users[0].photo = photo::for_greeter(&folder, profile, photo.as_ref(), before);
             if known.as_ref() != Some(&wanted) {

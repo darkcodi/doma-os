@@ -30,6 +30,17 @@ impl Layered {
 pub fn files(root: &Path) -> Vec<Layered> {
     let mut found = Vec::new();
     follow(root, "doma.toml", None, &mut found);
+    if let Some((_, name)) = doma_profile::host_of(root) {
+        if let Ok(text) = std::fs::read_to_string(root.join("hardware.toml")) {
+            found.push(Layered {
+                path: "hardware.toml".into(),
+                computer: Some(name.into()),
+                hardware: true,
+                text,
+            });
+        }
+        return found;
+    }
     let mut computers: Vec<String> = std::fs::read_dir(root.join("hosts"))
         .into_iter()
         .flatten()

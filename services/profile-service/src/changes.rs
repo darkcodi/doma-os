@@ -78,7 +78,7 @@ impl Keeper {
                 if let Some(time) = doma_history::standing_clock() {
                     return Some(time);
                 }
-                let files = change.files.iter().map(|file| places.profile.join(file));
+                let files = change.files.iter().map(|file| places.active().join(file));
                 let times = files.filter_map(|file| file.metadata().ok()?.modified().ok());
                 // What was removed has no time any more.
                 let latest = times.max().unwrap_or_else(std::time::SystemTime::now);
@@ -625,7 +625,7 @@ fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<
         }
         builds::Back::Lock(lock) => {
             let writer = service.write()?;
-            write_whole(&service.places.profile.join("flake.lock"), &lock)?;
+            write_whole(&service.places.active().join("flake.lock"), &lock)?;
             writer.reload();
         }
     }
@@ -687,7 +687,7 @@ fn undo_file(
         )));
     }
     for stored in &change.files {
-        if places.profile.join(stored).symlink_metadata().is_ok() {
+        if places.active().join(stored).symlink_metadata().is_ok() {
             arrivals::back_in_place(places, path, stored)?;
         }
     }

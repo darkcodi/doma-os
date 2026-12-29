@@ -111,7 +111,23 @@ impl Opener {
                     computer: Computer::Common,
                     ..options
                 };
-                let mut snapshot = resolve_with(&source, &store, &common)?;
+                let mut snapshot = match resolve_with(&source, &store, &common) {
+                    // Independent setups have no common desktop to display or apply.
+                    Err(doma_snapshot::Error::ChooseComputer(_)) => {
+                        return Ok(Opened {
+                            snapshot: String::new(),
+                            name: String::new(),
+                            source: source.to_string(),
+                            revision: None,
+                            build: String::new(),
+                            official_build: false,
+                            unchecked: None,
+                            computers,
+                            differences: Vec::new(),
+                        });
+                    }
+                    result => result?,
+                };
                 if is_new(&snapshot) && computers.iter().any(|name| name == here.computer) {
                     let named = Options {
                         computer: Computer::Named(here.computer),
@@ -295,9 +311,11 @@ pub(super) fn repository_of(snapshot: &Snapshot) -> Option<String> {
 /// The address of the owner's repository: on a Git host, or a folder that has one, such as on a USB drive. A path has to be whole,
 /// because the service isn't in the folder of whoever asks.
 fn parse(here: Here, argument: &str) -> Result<Source> {
-    if argument == here.places.profile.to_string_lossy() {
+    if argument == here.places.active().to_string_lossy()
+        || argument == here.places.profile.to_string_lossy()
+    {
         return Ok(Source::Folder {
-            path: here.places.profile.clone(),
+            path: here.places.active(),
             entry: None,
         });
     }
@@ -333,7 +351,7 @@ fn own_versions(here: Here, version: &str) -> Option<Vec<u8>> {
     // A build in a folder brings its source. What the lock file next to it says about a build has never counted, and
     // nobody has looked at it.
     let in_profile = here.setup.build == version && local_build(places).is_none();
-    let own = in_profile.then(|| std::fs::read(places.profile.join(LOCK)).ok());
+    let own = in_profile.then(|| std::fs::read(places.active().join(LOCK)).ok());
     own.flatten().or_else(|| {
         let is_running = match recorded("snapshot.json") {
             Some(manifest) => {
@@ -471,7 +489,7 @@ fn other_versions(
 ) -> Option<Difference> {
     let lock = |folder: &Path| std::fs::read(folder.join(LOCK)).ok();
     let there = lock(&snapshot.folder);
-    let own = lock(&here.places.profile);
+    let own = lock(&here.places.active());
     if there == own || (there.is_none() && theirs.build == here.setup.build) {
         return None;
     }

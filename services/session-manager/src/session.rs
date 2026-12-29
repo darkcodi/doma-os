@@ -625,7 +625,13 @@ async fn session(
     if real && player.is_some() {
         tokio::spawn(follow_plugs(news.clone()));
     }
-    let mut sounds = Sounds::new(player, profile.unwrap_or_else(|| home.join(".config/doma")));
+    let root = profile.unwrap_or_else(|| home.join(".config/doma"));
+    let state = get("DOMA_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/state/doma"));
+    let folder = doma_profile::local_profile(&root, &state.join("local.toml"))
+        .unwrap_or_else(|_| PathBuf::from("/dev/null/doma"));
+    let mut sounds = Sounds::new(player, folder);
     sounds.wishes = setup.sounds.clone();
     let warned = power.answer().0.warning.map(|warning| warning.level);
 

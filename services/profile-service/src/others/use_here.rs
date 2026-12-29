@@ -82,7 +82,7 @@ pub fn take_back_interrupted(places: &Places) -> Result<bool> {
         return Ok(false);
     };
     tracing::warn!("Doma was interrupted while it changed the Doma build. The one before is back.");
-    put_back(&places.profile, &note.before)?;
+    put_back(&places.active(), &note.before)?;
     set_local(places, "build", note.build.as_deref())?;
     is_done(places);
     Ok(true)
@@ -106,7 +106,7 @@ pub fn use_here(places: &Places, profile: &mut Profile, snapshot: &Snapshot) -> 
     files.sort();
     files.dedup();
     let before = files.into_iter().map(|path| {
-        let now = content(&places.profile.join(&path))?;
+        let now = content(&places.active().join(&path))?;
         Ok((path, now))
     });
     let before: Then = before.collect::<Result<_>>()?;
@@ -116,11 +116,11 @@ pub fn use_here(places: &Places, profile: &mut Profile, snapshot: &Snapshot) -> 
         build: super::local_build(places),
     })?;
     write_whole(&note(places), &text)?;
-    let written = replace(&places.profile.join(LOCK), &snapshot.folder.join(LOCK))
+    let written = replace(&places.active().join(LOCK), &snapshot.folder.join(LOCK))
         .and_then(|()| Ok(edited.save()?));
     if let Err(failure) = written {
         // If that fails, too, the note stays, so whoever writes to the profile next tries again.
-        put_back(&places.profile, &before)?;
+        put_back(&places.active(), &before)?;
         is_done(places);
         return Err(failure);
     }

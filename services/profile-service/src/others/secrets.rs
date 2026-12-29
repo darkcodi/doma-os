@@ -42,7 +42,7 @@ pub fn open(here: Here) -> Result<Secrets> {
 }
 
 pub fn open_at(places: &Places) -> Result<Secrets> {
-    Secrets::open(&places.profile, &places.key()).map_err(failure)
+    Secrets::open(&places.active(), &places.key()).map_err(failure)
 }
 
 /// Reads a password or passphrase that somebody sent as a descriptor.
@@ -262,7 +262,7 @@ pub fn follow(here: Here, before: &Setup, changes: &[Change]) -> Result<()> {
         )
     };
     if (gone.is_empty() && !changes.iter().any(about_computers))
-        || !here.places.profile.join("secrets").is_dir()
+        || !here.places.active().join("secrets").is_dir()
     {
         return Ok(());
     }
@@ -326,7 +326,7 @@ pub fn key_holder(here: Here) -> Box<dyn KeyHolder + Send + Sync> {
     }
     match here
         .places
-        .profile
+        .active()
         .join("secrets")
         .is_dir()
         .then(|| open(here))
@@ -361,10 +361,10 @@ pub fn encrypt_files(here: Here, seen: &mut Seen) -> Result<Vec<(String, Failure
             None => For::All,
         })
     };
-    let there = here.places.profile.join("secrets").is_dir()
+    let there = here.places.active().join("secrets").is_dir()
         || here
             .places
-            .profile
+            .active()
             .join("hosts")
             .join(here.computer)
             .join("secrets")

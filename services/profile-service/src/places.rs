@@ -94,6 +94,13 @@ impl Places {
         })
     }
 
+    /// The profile and the Git checkout have different roots. Recheck the binding after
+    /// a rename or checkout. A missing installation must never fall back to the root.
+    pub fn active(&self) -> PathBuf {
+        doma_profile::local_profile(&self.profile, &self.local())
+            .unwrap_or_else(|_| PathBuf::from("/dev/null/doma"))
+    }
+
     /// Where frozen snapshots are.
     pub fn snapshots(&self) -> PathBuf {
         self.state.join("snapshots")

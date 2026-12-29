@@ -152,10 +152,14 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Loaded {
     /// Reads the profile. `None` if there is none.
     pub fn read(places: &Places) -> Option<Result<Loaded, Problems>> {
-        if !places.profile.join("doma.toml").exists() && !has_versions(places) {
+        let folder = match doma_profile::local_profile(&places.profile, &places.local()) {
+            Ok(folder) => folder,
+            Err(problem) => return Some(Err(problem.into())),
+        };
+        if !folder.join("doma.toml").exists() && !has_versions(places) {
             return None;
         }
-        Some(Profile::load(&places.profile, None).and_then(|profile| Loaded::of(places, profile)))
+        Some(Profile::load(&folder, None).and_then(|profile| Loaded::of(places, profile)))
     }
 
     /// The state of a profile that has no unsaved changes.
@@ -170,7 +174,7 @@ impl Loaded {
         Ok(Loaded {
             displays: hardware.displays,
             projection: hardware.projection,
-            files: layers::files(&places.profile),
+            files: layers::files(&places.active()),
             photo: Photo::of(places, &profile, known),
             own_photo: crate::photo::is_own(places, &computer),
             setup,
@@ -362,6 +366,7 @@ impl Service {
 
     /// The repository of the profile. Creates it if there is none, so ask only for a profile that is there.
     pub fn repository(&self) -> Result<Arc<Repository>> {
+        let folder = doma_profile::local_profile(&self.places.profile, &self.places.local())?;
         let loaded = self.loaded().ok();
         let account = loaded
             .as_ref()
@@ -379,12 +384,13 @@ impl Service {
         let mut open = locked(&self.repository);
         if let Some(open) = &*open
             && open.options == options
+            && open.repository.folder() == folder
         {
             return Ok(Arc::clone(&open.repository));
         }
         let (computer, author, key) = options.clone();
         let repository = Arc::new(Repository::open(
-            &self.places.profile,
+            &folder,
             doma_history::Options {
                 // Also if the profile can't be read. Its versions have files for this computer all the same.
                 computer: computer.or_else(|| Some(this_computer(&self.places))),
@@ -518,7 +524,12 @@ impl Writer<'_> {
             return Err(Failure::on_a_visit());
         }
         if let Now::Good(loaded) = self.service.now() {
-            return Ok(loaded);
+            let places = &self.service.places;
+            if loaded.profile.root()
+                == doma_profile::local_profile(&places.profile, &places.local())?
+            {
+                return Ok(loaded);
+            }
         }
         // Somebody may have repaired it a moment ago.
         self.reload();

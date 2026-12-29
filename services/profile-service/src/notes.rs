@@ -303,7 +303,7 @@ fn note(service: &Service) -> Result<Option<(Sent, Vec<Missing>)>> {
     if let Now::Good(loaded) = service.now() {
         let is_active = builds::not_active(places, &loaded)?.is_empty();
         // Somebody may be editing it with something else than Doma.
-        if all.is_clean && layers::files(&places.profile) == loaded.files {
+        if all.is_clean && layers::files(&places.active()) == loaded.files {
             let apps = &loaded.setup.software.apps;
             note_present(places, &mut notes, &all, is_active, apps);
         }

@@ -85,7 +85,7 @@ struct Present {
 impl Present {
     fn of(service: &Service) -> Result<Present> {
         let loaded = service.loaded()?;
-        let lock = match std::fs::read(service.places.profile.join(LOCK)) {
+        let lock = match std::fs::read(service.places.active().join(LOCK)) {
             Ok(lock) => Some(lock),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(Failure::io(LOCK)(error)),
@@ -132,7 +132,7 @@ impl Present {
 /// Makes Software show the versions that the profile has now. Called after its lock file has changed.
 pub fn settle(places: &Places) {
     let settle = || -> Result<()> {
-        let path = places.profile.join(LOCK);
+        let path = places.active().join(LOCK);
         let lock = std::fs::read(&path).map_err(Failure::io(&path))?;
         Ok(updates::settle(&lock, &folders(places))?)
     };
@@ -318,7 +318,7 @@ fn in_folder(service: &Service, at: jiff::Timestamp, watch: &Handle) -> Result<O
     };
     watch.say("Checking the Doma folder", None);
     let present = Present::of(service)?;
-    let snapshot = builds::freeze(service, &places.profile, &present.loaded)?;
+    let snapshot = builds::freeze(service, &places.active(), &present.loaded)?;
     let next = snapshot.manifest()?;
     watch.check()?;
     if next.build != Build::Folder || present.build() != folder {
@@ -414,7 +414,7 @@ pub async fn pin_build(service: &Arc<Service>, handle: &Handle) -> Result<bool> 
             return Ok(None);
         }
         let running = Running::read(places, &present.loaded)?;
-        let wanted = Running::of(places, &places.profile, &present.loaded);
+        let wanted = Running::of(places, &places.active(), &present.loaded);
         let only_renamed = running.setup.build != wanted.setup.build && running.lock == wanted.lock;
         if !only_renamed && updates::is_for(present.build(), lock) {
             return Ok(None);
@@ -446,7 +446,7 @@ pub async fn pin_build(service: &Arc<Service>, handle: &Handle) -> Result<bool> 
         if (now.build(), &now.lock) != (before.build(), &before.lock) {
             return Err(Error::Changed.into());
         }
-        super::use_here::write(&service.places.profile.join(LOCK), &lock)?;
+        super::use_here::write(&service.places.active().join(LOCK), &lock)?;
         writer.reload();
         settle(&service.places);
         Ok(true)
@@ -473,7 +473,7 @@ async fn test(
     let set = sets::present(places).map(|set| set.path);
     let bench = Bench {
         nix,
-        profile: &places.profile,
+        profile: &places.active(),
         machine: &machine,
         state: &places.state,
         ssh_key: key.exists().then_some(key.as_path()),
@@ -714,7 +714,7 @@ fn write(
     let present = Present::of(service)?;
     let proposal = found.proposal(present.build(), present.lock.as_deref())?;
     let click = crate::automatic::begin(service, source);
-    let files = proposal.write(&service.places.profile)?;
+    let files = proposal.write(&service.places.active())?;
     writer.reload();
     if let (Some(click), Ok(loaded)) = (click, writer.loaded()) {
         click.finish(service, &loaded, vec!["build".into(), "lock".into()]);

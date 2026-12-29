@@ -31,20 +31,33 @@ pub fn create(service: &Service, name: &str, computer: &str) -> Result<()> {
     let writer = service.write()?;
     let places = &service.places;
     let build = places.about().build.unwrap_or_else(|| RELEASE.into());
-    let mut profile = Profile::create(&places.profile, name, &build)?;
+    if places.profile.join("doma.toml").symlink_metadata().is_ok()
+        || places.local().exists() && doma_profile::host_of(&places.active()).is_some()
+    {
+        return Err(Failure::refused(
+            "There is already a setup on this computer.",
+        ));
+    }
+    let folder = doma_profile::host_folder(&places.profile, computer)?;
+    if folder.symlink_metadata().is_ok() {
+        return Err(Failure::refused("That name is already in use."));
+    }
+    let id = doma_profile::new_installation().map_err(Failure::io("installation"))?;
+    let mut profile = Profile::create(&folder, name, &build)?;
+    crate::places::write_whole(&folder.join("installation"), format!("{id}\n").as_bytes())?;
     if let Some(running) = crate::service::recorded(places)
         && let Ok(running) = serde_json::to_value(running)
     {
         take_over(&mut profile, &running);
     }
     set_local(places, "computer", Some(computer))?;
+    set_local(places, "installation", Some(&id))?;
     // What this computer has inside is known from its installation, and so are the versions it runs.
     if let Some(hardware) = running_hardware(places) {
-        let file = format!("hosts/{computer}/hardware.toml");
-        write_hardware(&places.profile.join(&file), &hardware)?;
+        write_hardware(&folder.join("hardware.toml"), &hardware)?;
     }
     if let Ok(lock) = std::fs::read(places.recorded("flake.lock")) {
-        crate::places::write_whole(&places.profile.join("flake.lock"), &lock)?;
+        crate::places::write_whole(&places.active().join("flake.lock"), &lock)?;
     }
     service.forget_visit();
     writer.reload();
@@ -193,6 +206,45 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     let writer = service.write()?;
     let before = writer.loaded()?;
     let places = &service.places;
+    let active = doma_profile::local_profile(&places.profile, &places.local())?;
+    if active != before.profile.root() {
+        return Err(Failure::refused("The selected setup has changed."));
+    }
+    if doma_profile::host_of(&active).is_some()
+        && changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::RenameComputer { .. } | Change::RemoveComputer { .. }
+            )
+        })
+    {
+        let [Change::RenameComputer { from, to }] = changes else {
+            return Err(Failure::refused("Rename this computer separately."));
+        };
+        if from != &before.computer {
+            return Err(Failure::refused("Only this computer can be renamed."));
+        }
+        check_computer_name(to)?;
+        if from != to {
+            service.repository()?.rename_host(to, || {
+                others::secrets::open_at(places)
+                    .and_then(|secrets| {
+                        secrets
+                            .prepare_rename(from, to)
+                            .map_err(others::secrets::failure)
+                    })
+                    .map_err(|e| doma_history::Error::PushRefused(e.text))
+            })?;
+            set_local(places, "computer", Some(to))?;
+            writer.reload();
+            writer.loaded()?;
+        }
+        return Ok(Outcome::Done(Applied {
+            changed: from != to,
+            activation: Activation::Reboot,
+            files: Vec::new(),
+        }));
+    }
     let mut profile = before.profile.clone();
     let mut applied = Applied {
         changed: false,
@@ -208,7 +260,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     let mut copies = Copies::default();
     let mut photos = Photos::default();
     // From the disk, because somebody may have edited a file a moment ago.
-    let mut own = own_in(&layers::files(&places.profile), &before.computer);
+    let mut own = own_in(&layers::files(&places.active()), &before.computer);
     if photo::is_own(places, &before.computer) {
         own.insert(PICTURE_KEY.into());
     }
@@ -541,7 +593,7 @@ impl Copies {
             _ if path.starts_with('/') => PathBuf::from(path),
             _ => return Ok(None),
         };
-        if let Ok(inside) = from.strip_prefix(&places.profile)
+        if let Ok(inside) = from.strip_prefix(&places.active())
             && let Some(inside) = inside.to_str()
         {
             return Ok(Some(inside.to_owned()));
@@ -557,7 +609,7 @@ impl Copies {
                     path.escape_debug()
                 ))
             })?;
-        let folder = places.profile.join("assets");
+        let folder = places.active().join("assets");
         std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))?;
         let (stem, ending) = match name.rsplit_once('.') {
             Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
@@ -636,7 +688,7 @@ fn named_files(profile: &Profile, changes: &[Change]) -> BTreeSet<String> {
 /// has the original, and History has every copy that was committed.
 fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
     for path in paths {
-        let path = places.profile.join(path);
+        let path = places.active().join(path);
         let mut note = [0; 1];
         if rustix::fs::lgetxattr(&path, COPY, &mut note).is_err() {
             continue;
@@ -870,6 +922,76 @@ fn last_seen(service: &Service) -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_bound_setup_can_be_changed_or_renamed() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        let places = Places {
+            home: root.into(),
+            profile: root.join("checkout"),
+            state: root.join("state"),
+            system: root.join("system"),
+            about: root.join("about"),
+            greeter: root.join("greeter"),
+            programs: root.join("bin"),
+            apps: root.join("apps"),
+            profiles: root.join("profiles"),
+            firmware: root.join("firmware"),
+        };
+        let (service, _) = Service::new(places);
+        let places = &service.places;
+        create(&service, "A", "laptop").unwrap();
+        let folder = places.profile.join("hosts/laptop");
+        let other = places.profile.join("hosts/desktop");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("doma.toml"), "not even TOML").unwrap();
+        assert_eq!(places.active(), folder);
+        assert!(!places.profile.join("doma.toml").exists());
+        let set = Change::Set {
+            key: "changes.auto-push".into(),
+            value: false.into(),
+            computers: Computers::All,
+        };
+        change(&service, &[set.clone()], &Agreed::ToAll).unwrap();
+        assert!(!service.loaded().unwrap().setup.changes.auto_push);
+        let repo = service.repository().unwrap();
+        let recovery = doma_secrets::RecoveryKey::generate();
+        let original = others::secrets::open_at(places).unwrap();
+        original.set_up("laptop", &recovery).unwrap();
+        repo.commit("One change", &[]).unwrap();
+        let rename = Change::RenameComputer {
+            from: "laptop".into(),
+            to: "travel".into(),
+        };
+        change(&service, &[rename], &Agreed::ToAll).unwrap();
+        assert_eq!(places.active(), places.profile.join("hosts/travel"));
+        assert_eq!(
+            std::fs::read_to_string(other.join("doma.toml")).unwrap(),
+            "not even TOML"
+        );
+        assert!(
+            service
+                .repository()
+                .unwrap()
+                .uncommitted()
+                .unwrap()
+                .is_empty()
+        );
+        let new_key = root.join("replacement-key");
+        let mut replacement = doma_secrets::Secrets::open(&places.active(), &new_key).unwrap();
+        replacement.recover("travel", &recovery).unwrap();
+        assert_eq!(replacement.computers().unwrap(), ["travel"]);
+        replacement
+            .encrypt_password("after", b"new password", &doma_secrets::For::All)
+            .unwrap();
+        let retired = others::secrets::open_at(places).unwrap();
+        assert!(retired.read_password("after").is_err());
+        let another = doma_profile::new_installation().unwrap();
+        std::fs::write(places.active().join("installation"), another).unwrap();
+        assert!(service.repository().is_err());
+        assert!(change(&service, &[set], &Agreed::ToAll).is_err());
+    }
 
     #[test]
     fn a_computers_own_settings_by_their_keys() {

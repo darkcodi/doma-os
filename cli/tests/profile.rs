@@ -521,8 +521,12 @@ fn a_new_profile() {
         "My desktop\n"
     );
     assert_eq!(
-        computer.read("home/.local/state/doma/local.toml"),
-        "computer = \"thinkpad\"\n"
+        doma_profile::local_profile(
+            &computer.path("home/.config/doma"),
+            &computer.path("home/.local/state/doma/local.toml")
+        )
+        .unwrap(),
+        computer.path("home/.config/doma/hosts/thinkpad")
     );
     let versions = computer
         .doma(&["profile", "versions", "--json"])

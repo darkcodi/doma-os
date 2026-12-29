@@ -488,13 +488,28 @@ impl Secrets {
 
     /// Gives a computer another name. Its folder under `hosts/` is renamed by whoever edits the profile.
     pub fn rename_computer(&self, from: &str, to: &str) -> Result<()> {
+        if let Some(keys) = self.renamed(from, to)? {
+            keys.save(&self.root)?;
+        }
+        Ok(())
+    }
+
+    /// Prepares the registry for the same journaled change as a setup folder
+    /// rename. As with save(), local trust is recorded before the public list.
+    pub fn prepare_rename(&self, from: &str, to: &str) -> Result<String> {
+        self.renamed(from, to)?
+            .ok_or_else(|| Error::Other(format!("There is no key for {from} in this setup.")))?
+            .text()
+    }
+
+    fn renamed(&self, from: &str, to: &str) -> Result<Option<Keys>> {
         check_computer(to)?;
         let Book {
             mut keys,
             mut belief,
         } = self.allowed("your secrets")?;
         if from == to {
-            return Ok(());
+            return Ok(None);
         }
         if belief.computers.contains_key(to) || keys.computers.contains_key(to) {
             return Err(Error::Other(format!(
@@ -503,7 +518,7 @@ impl Secrets {
         }
         let Some(public) = belief.computers.remove(from) else {
             // It has no key, so there is nothing to rename here.
-            return Ok(());
+            return Ok(None);
         };
         let old = keys.computers.remove(from).filter(|old| old.is(&public));
         self.let_in(&mut keys, to, &public, &self.me);
@@ -516,7 +531,8 @@ impl Secrets {
         }
         belief.computers.insert(to.to_owned(), public);
         trust::vouch_for_all(&mut keys, &belief, &self.me);
-        self.save(&keys, &belief)
+        self.remember(belief.memory())?;
+        Ok(Some(keys))
     }
 
     /// Lets this computer in with the recovery key, without any other computer. Also opens what

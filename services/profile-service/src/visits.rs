@@ -268,6 +268,11 @@ pub fn diff_of(service: &Service, version: &str) -> Result<String> {
         // The first version of all.
         None => call.args(["--root", "--end-of-options", &commit]),
     };
+    let active = doma_profile::local_profile(folder, &service.places.local())?;
+    if active != *folder {
+        call.arg("--")
+            .arg(service.repository()?.setup_prefix(&commit)?);
+    }
     let output = call.output().map_err(Failure::io("git"))?;
     if !output.status.success() {
         let said = String::from_utf8_lossy(&output.stderr);
@@ -315,7 +320,7 @@ fn git(service: &Service) -> Command {
 
 /// A version put together with what stays as it is today, in a folder of its own.
 struct LaidOut {
-    folder: tempfile::TempDir,
+    _folder: tempfile::TempDir,
     loaded: Loaded,
     keys: Keys,
 }
@@ -334,17 +339,19 @@ fn lay_out(service: &Service, version: &str) -> Result<LaidOut> {
     let place = places.state.join("visits");
     std::fs::create_dir_all(&place).map_err(Failure::io(&place))?;
     let folder = tempfile::tempdir_in(&place).map_err(Failure::io(&place))?;
-    service.repository()?.lay_out(version, folder.path())?;
-    let profile = Profile::load(folder.path(), None)?;
+    let path = if let Some((_, name)) = doma_profile::host_of(&places.active()) {
+        let path = doma_profile::host_folder(folder.path(), name)?;
+        std::fs::create_dir_all(&path).map_err(Failure::io(&path))?;
+        path
+    } else {
+        folder.path().to_owned()
+    };
+    service.repository()?.lay_out(version, &path)?;
+    let profile = Profile::load(&path, None)?;
     let loaded = Loaded::of(places, profile)?;
-    let keys = builds::keys(
-        places,
-        folder.path(),
-        &loaded.setup,
-        &machine(places, &loaded),
-    )?;
+    let keys = builds::keys(places, &path, &loaded.setup, &machine(places, &loaded))?;
     Ok(LaidOut {
-        folder,
+        _folder: folder,
         loaded,
         keys,
     })
@@ -504,7 +511,7 @@ pub(crate) async fn go(
             let same = service.apart(move |service| {
                 let is_older = fits == Fits::WithItsFiles
                     && builds::has_other_files(&service.places, &laid.keys);
-                Ok(!is_older && is_running(service, laid.folder.path(), &laid.loaded)?)
+                Ok(!is_older && is_running(service, laid.loaded.profile.root(), &laid.loaded)?)
             });
             same.await?
         };
@@ -547,7 +554,7 @@ pub(crate) async fn go(
             let running = service.apart(move |service| {
                 Ok(Running::of(
                     &service.places,
-                    laid.folder.path(),
+                    laid.loaded.profile.root(),
                     &laid.loaded,
                 ))
             });
@@ -640,7 +647,7 @@ async fn make_ready(service: &Arc<Service>, job: &Handle, laid: &Arc<LaidOut>) -
     let freeze = service.apart(move |service| {
         Ok(Wanted {
             keys: laid.keys.clone(),
-            snapshot: builds::freeze(service, laid.folder.path(), &laid.loaded)?,
+            snapshot: builds::freeze(service, laid.loaded.profile.root(), &laid.loaded)?,
             machine,
         })
     });
@@ -883,7 +890,7 @@ async fn back_to(service: &Arc<Service>, generation: u64, origin: &Origin) -> Re
         let note = service.apart(move |service| {
             let Some(next) = next else { return Ok(()) };
             let places = &service.places;
-            let present = Running::of(places, &places.profile, &*service.loaded()?);
+            let present = Running::of(places, &places.active(), &*service.loaded()?);
             let its = Running {
                 needs: sets::maker(Path::new(&next.system))
                     .map(|_| sets::needs(Path::new(&next.system))),

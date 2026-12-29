@@ -169,7 +169,7 @@ async fn read(
             return Err(has_a_profile());
         }
         let source = match own {
-            true => here.places.profile.display().to_string(),
+            true => here.places.active().display().to_string(),
             false => source,
         };
         let computer = match computer.is_empty() {
@@ -483,12 +483,25 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
     let writer = service.write()?;
     // The lock of the writer is in the folder that is being made, so it isn't held here. Nobody else can use a profile
     // that isn't there yet.
-    let repository =
-        doma_history::Repository::join(&places.profile, &address, options, &Cancel::new())?;
+    let repository = doma_history::Repository::join_reviewed(
+        &places.profile,
+        &address,
+        options,
+        &Cancel::new(),
+        snapshot.revision.as_deref(),
+    )?;
     let open = repository.is_open_to_strangers(&address);
     drop(repository);
+    if !places.profile.join("doma.toml").exists() {
+        let active = doma_profile::host_folder(&places.profile, &name)?;
+        doma_profile::installation(&active)?;
+        let id = doma_profile::new_installation().map_err(Failure::io(&active))?;
+        crate::places::write_whole(&active.join("installation"), format!("{id}\n").as_bytes())?;
+        set_local(places, "computer", Some(&name))?;
+        set_local(places, "installation", Some(&id))?;
+    }
     // Everything is there by now, so the rest goes on without it.
-    let pushes = remember_address(&places.profile, &address, open).unwrap_or_else(|failure| {
+    let pushes = remember_address(&places.active(), &address, open).unwrap_or_else(|failure| {
         tracing::warn!("This computer can't remember where to push: {failure}");
         false
     });
@@ -527,8 +540,12 @@ fn take_the_place(places: &places::Places, name: &str) -> Result<()> {
     let Some(hardware) = crate::own::running_hardware(places) else {
         return Ok(());
     };
-    let file = format!("hosts/{name}/hardware.toml");
-    let path = places.profile.join(&file);
+    let file = if doma_profile::host_of(&places.active()).is_some() {
+        "hardware.toml".into()
+    } else {
+        format!("hosts/{name}/hardware.toml")
+    };
+    let path = places.active().join(&file);
     let known = std::fs::read_to_string(&path).ok();
     let known = known.and_then(|text| toml::from_str::<Hardware>(&text).ok());
     let hardware = Hardware {
@@ -577,7 +594,7 @@ fn take_over(service: &Arc<Service>, snapshot: &Snapshot) -> Result<Value> {
     let now = match same {
         Ok(now) => now,
         Err(failure) => {
-            used.take_back(&places.profile)?;
+            used.take_back(&places.active())?;
             set_local(places, "build", before.as_deref())?;
             super::use_here::is_done(places);
             writer.reload();
@@ -604,7 +621,7 @@ pub fn local_build(places: &crate::places::Places) -> Option<String> {
 /// Freezes the profile as it is on the disk, for this computer.
 pub(super) fn present(service: &Service, here: Here) -> Result<Snapshot> {
     let source = Source::Folder {
-        path: service.places.profile.clone(),
+        path: service.places.active(),
         entry: None,
     };
     let build = local_build(&service.places);

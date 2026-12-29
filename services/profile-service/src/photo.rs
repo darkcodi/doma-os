@@ -30,7 +30,7 @@ impl Photo {
     pub fn of(places: &Places, profile: &Profile, computer: Option<&str>) -> Option<Photo> {
         let place = profile.photo(computer)?;
         let mut bytes = Vec::new();
-        let file = std::fs::File::open(places.profile.join(&place)).ok()?;
+        let file = std::fs::File::open(places.active().join(&place)).ok()?;
         file.take(PHOTO_LARGEST as u64)
             .read_to_end(&mut bytes)
             .ok()?;
@@ -41,7 +41,7 @@ impl Photo {
 
 /// Whether a computer has a photo that is only for it.
 pub fn is_own(places: &Places, computer: &str) -> bool {
-    let place = places.profile.join(photo_place(Some(computer)));
+    let place = places.active().join(photo_place(Some(computer)));
     std::fs::symlink_metadata(place).is_ok_and(|about| about.is_file())
 }
 
@@ -102,7 +102,7 @@ impl Photos {
     /// Leaves out what is so already. Returns the places where something changes.
     pub fn differ(&mut self, places: &Places) -> Vec<String> {
         self.0.retain(|place, photo| {
-            let place = places.profile.join(place);
+            let place = places.active().join(place);
             match std::fs::symlink_metadata(&place) {
                 Err(_) => photo.is_some(),
                 // Another file may have been put there, or a link, which nobody follows.
@@ -115,7 +115,7 @@ impl Photos {
 
     pub fn carry_out(self, places: &Places) -> Result<()> {
         for (place, photo) in self.0 {
-            let place = places.profile.join(place);
+            let place = places.active().join(place);
             match photo {
                 Some(bytes) => write(&place, &bytes)?,
                 None => std::fs::remove_file(&place).map_err(Failure::io(&place))?,

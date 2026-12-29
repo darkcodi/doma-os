@@ -84,8 +84,12 @@ async fn start_fresh_makes_a_profile_for_this_computer() {
     assert!(!setup.system.automatic_time);
     assert!(setup.network.certificates.is_empty() && !setup.night_light.on);
     assert_eq!(
-        computer.read(".local/state/doma/local.toml").trim(),
-        "computer = \"studio\""
+        doma_profile::local_profile(
+            &computer.home(".config/doma"),
+            &computer.home(".local/state/doma/local.toml")
+        )
+        .unwrap(),
+        computer.home(".config/doma/hosts/studio")
     );
     assert!(
         computer

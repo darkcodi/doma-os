@@ -229,9 +229,15 @@ impl World for RealWorld {
 
     fn profile(&self) -> PathBuf {
         let named = std::env::var_os("DOMA_PROFILE").map(PathBuf::from);
-        named
+        let root = named
             .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| self.home.path().join(".config/doma"))
+            .unwrap_or_else(|| self.home.path().join(".config/doma"));
+        let local = std::env::var_os("DOMA_STATE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.path().join(".local/state/doma"))
+            .join("local.toml");
+        doma_profile::local_profile(&root, &local)
+            .unwrap_or_else(|_| PathBuf::from("/dev/null/doma"))
     }
 }
 

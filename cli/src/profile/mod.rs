@@ -428,7 +428,7 @@ async fn work(args: Args) -> Result<Said> {
             };
             doma_profile::check_computer_name(&computer)?;
             service.create(&name, &computer).await?;
-            let path = paths::absolute(&way.folder)?;
+            let path = paths::absolute(&doma_profile::host_folder(&way.folder, &computer)?)?;
             let text = format!("{name} is in {}.", path.display());
             Said::new(&json!({"path": path, "computer": computer}), text)
         }
@@ -564,7 +564,13 @@ fn ready(status: &Status) -> Result<Option<String>> {
 }
 
 fn check(path: Option<PathBuf>, entry: Option<String>) -> Result<Said> {
-    let path = path.map_or_else(paths::profile, Ok)?;
+    let path = match path {
+        Some(path) => path,
+        None => {
+            doma_profile::local_profile(&paths::profile()?, &paths::state()?.join("local.toml"))
+                .map_err(|e| Error::failed(e.to_string()))?
+        }
+    };
     let path = paths::on_disk(&path.to_string_lossy())?;
     let (root, entry) = match (path.is_file(), entry) {
         (true, None) => {
