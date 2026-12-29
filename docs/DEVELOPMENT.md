@@ -42,9 +42,11 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 | --- | --- |
 | `cargo build`, also with `--release` | The PC builds. The requested outputs come back to the usual target folder, including one you name with `--target-dir` |
 | `cargo check`, `cargo clippy` | The PC checks the project. The messages point to files on the laptop |
-| `cargo test` | The PC builds and runs the tests. Ordinary parallel runs on stable Rust give the times of whole suites. With `--no-run` the test programs come back instead |
+| `cargo test` | The server uses nextest for individual timings, including parallel tests, and Cargo for enabled documentation tests. Both appear in one report. With `--no-run` the test programs come back instead |
 | `cargo nextest run` | The PC runs the tests and reports individual times, also for tests that run together |
 | `cargo run` | The PC builds the program. It runs on the laptop with the arguments you gave it |
+
+**Test compatibility.** The build log identifies nextest when used automatically. Each case runs in its own process. Doma preserves package, feature, target and name selection and never retries a failed case. Explicit `cargo nextest run` keeps your nextest configuration. Ordinary `cargo test` uses Cargo directly for custom harnesses, explicit target triples, JSON diagnostics, `--doc`, `--nocapture`, `--test-threads` and other options the adapter cannot translate. If nextest is missing, the server tells you and uses Cargo. Stable Cargo may give a time for the suite only.
 
 **Worktrees and agents.** There is no need to commit or push. Each worktree sends its current files, including staged and unstaged edits and new files that Git doesn't ignore. For example, give Codex and Claude separate worktrees. The PC builds [several worktrees at once](ARCHITECTURE.md#rust-builds). For `doma dev check`, the [selected tree](#commit-what-was-tested) still decides which edits count. Keep a working development environment on the laptop for `cargo metadata`, `cargo fmt` and the dependencies that `doma dev` fetches locally. Nix builds of the system stay separate.
 

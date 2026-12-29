@@ -61,6 +61,7 @@ pub(crate) fn run() -> Result<()> {
     let mut span = Span::default();
     let mut command;
     match name {
+        Some("automatic-tests") => return crate::automatic::run(&args),
         Some("cargo-in-sandbox") => return crate::broker::supervise(&args, "cargo"),
         Some("private-cargo") => return crate::broker::private_cargo(&args),
         Some("test") => {

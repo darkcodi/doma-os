@@ -281,7 +281,13 @@ impl<'a> Sandbox<'a> {
             .arg("--bind")
             .arg(&self.job.target)
             .arg("/target");
-        for name in ["cc", "rustdoc", "test", "cargo-in-sandbox"] {
+        for name in [
+            "cc",
+            "rustdoc",
+            "test",
+            "cargo-in-sandbox",
+            "automatic-tests",
+        ] {
             command
                 .args(["--symlink", "/tools/worker"])
                 .arg(format!("/tools/{name}"));
@@ -365,9 +371,11 @@ impl<'a> Sandbox<'a> {
             .arg("--chdir")
             .arg(Path::new("/workspace").join(&self.job.cwd))
             .arg("--")
-            .arg("/tools/cargo-in-sandbox")
-            .arg(&self.tools.cargo)
-            .args(&self.request.args);
+            .arg("/tools/cargo-in-sandbox");
+        if self.request.automatic {
+            command.arg("/tools/automatic-tests");
+        }
+        command.arg(&self.tools.cargo).args(&self.request.args);
         Ok(command)
     }
 }

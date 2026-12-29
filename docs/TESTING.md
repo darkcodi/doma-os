@@ -130,6 +130,7 @@ In the development shell, check the engine, launcher and windows on a computer w
     tests/queue.sh cargo build -p doma-build-worker -p doma-build-server
     export DOMA_BUILD_WORKER="${CARGO_TARGET_DIR:-$PWD/target}/debug/doma-build-worker"
     tests/queue.sh cargo test -p doma-build-engine -p doma-build-worker --lib --test build
+    tests/queue.sh cargo test -p doma-build-worker --test build -- --ignored ordinary_tests_measure_each_case
     tests/queue.sh cargo test -p doma-builds -p doma-build-server
     tests/queue.sh cargo test -p doma-build-server --test transport -- --ignored
     tests/queue.sh cargo test -p doma-builds --test window -- --ignored

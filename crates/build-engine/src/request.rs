@@ -46,6 +46,7 @@ pub(crate) struct Request {
     pub tests: bool,
     pub serial: Option<bool>,
     pub nextest: bool,
+    pub automatic: bool,
     pub test_json: bool,
     pub no_run: bool,
     pub check: bool,
@@ -276,6 +277,12 @@ impl Request {
             tests: matches!(command, "test" | "t" | "nextest"),
             serial,
             nextest,
+            automatic: matches!(command, "test" | "t")
+                && !custom_runner
+                && !json
+                && targets.is_empty()
+                && !has("--no-run")
+                && !has("--doc"),
             test_json,
             check: matches!(command, "check" | "c" | "clippy"),
             no_run: has("--no-run"),
