@@ -166,7 +166,11 @@ fn outputs(state: &State, source: &Source, wire: &mut Wire, files: &Manifest) ->
         return Ok(());
     }
     files::validate(files, false)?;
+    let new = !source.target.try_exists()?;
     private(&source.target)?;
+    if new && let Ok(mut file) = File::create_new(source.target.join("CACHEDIR.TAG")) {
+        file.write_all(crate::source::CACHE_TAG)?;
+    }
     let mut index = Index::load(&state.cache.join("received"), &source.target)?;
     let paths = wanted_outputs(&source.target, &mut index, files)?;
     wire.send(&paths)?;

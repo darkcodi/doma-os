@@ -15,6 +15,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use walkdir::WalkDir;
 
+pub(crate) const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55\n";
+
 #[derive(Debug)]
 pub(crate) struct Source {
     /// Common ancestor of the selected roots, never recursively enumerated
@@ -209,6 +211,27 @@ fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
             }
         }
     }
+    // A previous invocation may have used a different --target-dir inside
+    // this checkout. Cargo marks such folders as disposable with CACHEDIR.TAG.
+    let caches: BTreeSet<_> = names
+        .iter()
+        .filter(|p| p.ends_with("CACHEDIR.TAG"))
+        .filter(|p| {
+            let mut tag = [0; CACHE_TAG.len()];
+            let Ok(relative) = p.strip_prefix(root) else {
+                return false;
+            };
+            let Ok(dir) = File::open(root) else {
+                return false;
+            };
+            files::open(&dir, relative)
+                .is_ok_and(|mut f| f.read_exact(&mut tag).is_ok() && tag == CACHE_TAG)
+        })
+        .filter_map(|p| p.parent().map(Path::to_owned))
+        .collect();
+    if !caches.is_empty() {
+        names.retain(|name| !name.ancestors().any(|dir| caches.contains(dir)));
+    }
     Ok(names.into_iter().collect())
 }
 
@@ -369,6 +392,7 @@ impl Source {
             names.len() <= files::MAX_FILES,
             "Too many files in this project."
         );
+        names.retain(|name| !name.starts_with(&state.root) && !name.starts_with(&state.cache));
         let mut files = Manifest::new();
         let directory = File::open(&base)?;
         let mut index = Index::load(&state.cache.join("index").join(&key), &base)?;
