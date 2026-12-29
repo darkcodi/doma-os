@@ -25,6 +25,9 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [Profiles](PROFILES.md) | The file format, what a profile holds, folders to keep, snapshots |
 | [Installer](INSTALLER.md) | Bootable images, the live desktop and installation |
 | [Security](SECURITY.md) | What each step can reach, what could go wrong and what prevents it |
+| [App isolation](APP_ISOLATION.md) | Apps that ask before they get what is yours, what you can rely on, and where apps come from |
+| [App isolation inside](APP_ISOLATION_DESIGN.md) | How that works, part by part, and what was left out |
+| [App isolation: the options](APP_ISOLATION_OPTIONS.md) | Every window that was shown, also those that weren't chosen, and what other systems do |
 | [Performance](PERFORMANCE.md) | Budgets for CPU, memory and speed, and how they are kept |
 
 ## How Doma gets built
@@ -41,9 +44,6 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | Page | Covers |
 | --- | --- |
 | [Fast changes](FAST_CHANGES.md) | Four steps to apps, services and settings that need no build, and whether Doma still needs NixOS after that. The first one is built |
-| [App isolation](APP_ISOLATION.md) | Apps that ask before they read your files, and where apps come from |
-| [App isolation inside](APP_ISOLATION_DESIGN.md) | How it could work, part by part, the prototype, and where to begin |
-| [App isolation: the options](APP_ISOLATION_OPTIONS.md) | Every window that was shown and not chosen, and what other systems do |
 | [What apps did to your files](FILE_HISTORY.md) | A plan for later: which app made, changed or deleted a file, and how to undo it |
 | [Pure Rust](PURE_RUST.md) | A plan for later: building Doma with nothing but rustup, and programs that use no C library |
 
