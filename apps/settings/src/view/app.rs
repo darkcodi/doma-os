@@ -156,6 +156,8 @@ fn properties(page: &Properties, own: &Sheet, name: &str, cx: &ViewCx) -> View {
     }
     let buttons = sheet_buttons(SHEET, own.is_changed() && !own.busy);
     let buttons = buttons.map(|button| match button.id.ends_with(".ok") {
+        // `Return` in the field for an address is about that one.
+        true if types(own) => self::button(button.id, "OK").enabled(!own.busy),
         true => button.enabled(!own.busy),
         false => button,
     });
@@ -291,9 +293,14 @@ fn list(own: &Sheet, cx: &ViewCx, first: impl Fn(&Row) -> View) -> View {
     .grow()
 }
 
+/// Somebody is about to add an address.
+fn types(own: &Sheet) -> bool {
+    own.tab == 1 && !own.typed.trim().is_empty()
+}
+
 fn internet(own: &Sheet, there: bool, cx: &ViewCx) -> Vec<View> {
     let can = there && own.is_limited();
-    let typed = !own.typed.trim().is_empty();
+    let typed = types(own);
     let kind = Kind::Internet;
     let mut parts = vec![
         row([
@@ -310,7 +317,9 @@ fn internet(own: &Sheet, there: bool, cx: &ViewCx) -> Vec<View> {
                 .invalid(own.typed_problem.is_some())
                 .enabled(can)
                 .width(170.0),
-            button(ALLOW, "Allow").enabled(can && typed),
+            button(ALLOW, "Allow")
+                .enabled(can && typed)
+                .when(can && typed, View::on_return),
             button(DENY, "Don't allow").enabled(can && typed),
         ])
         .gap(6.0)
@@ -488,7 +497,6 @@ fn sheet_event(page: &mut Properties, app: &str, event: &Event, cx: &mut Cx<Msg>
                 sheet.typed_problem = None;
             }
         }
-        (TYPED, What::Submit) => page.add_address(app, true),
         (ALLOW, What::Activate) if programs => page.answer_program(app, Level::Yes),
         (DENY, What::Activate) if programs => page.answer_program(app, Level::No),
         (ASK, What::Activate) => page.answer_program(app, Level::Ask),
