@@ -209,6 +209,14 @@ impl Bar {
     }
 
     fn hear(&mut self, news: News, cx: &mut Cx<Msg>) {
+        if matches!(news, News::Builds(None))
+            && self
+                .popup
+                .as_ref()
+                .is_some_and(|popup| popup.menu == Which::Builds)
+        {
+            self.close_popup(cx);
+        }
         let items = matches!(news, News::Items(_));
         let called = news == News::Called;
         let power = matches!(news, News::Power(_));
@@ -670,6 +678,7 @@ impl Bar {
                 "tray.night-light" => self.toggle_popup(&event.window, id, Which::Night, cx),
                 "tray.layout" => self.toggle_popup(&event.window, id, Which::Layout, cx),
                 "tray.battery" => self.toggle_popup(&event.window, id, Which::Battery, cx),
+                "tray.builds" => self.toggle_popup(&event.window, id, Which::Builds, cx),
                 "taskbar.missed" => self.toggle_popup(&event.window, id, Which::Missed, cx),
                 "taskbar.changes" => {
                     self.balloon = None;
@@ -844,6 +853,7 @@ impl App for Bar {
                 | Which::Night
                 | Which::Layout
                 | Which::Battery
+                | Which::Builds
                 | Which::Missed => place_of(&popup.anchor),
                 _ => popup.anchor.clone(),
             };

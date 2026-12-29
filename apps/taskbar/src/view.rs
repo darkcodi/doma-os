@@ -439,6 +439,9 @@ impl Shown<'_> {
         if self.open == Some("taskbar.missed") {
             return self.notifications(entries, cx);
         }
+        if self.open == Some("tray.builds") {
+            return self.builds(&entries[0], cx);
+        }
         let sizes = &cx.look().size.menu;
         let lines = entries.iter().map(|entry| self.line(entry, cx));
         column(lines)
@@ -447,7 +450,61 @@ impl Shown<'_> {
             .padding(sizes.padding)
     }
 
+    fn builds(&self, open: &Entry, cx: &ViewCx) -> View {
+        let jobs = self.model.builds.as_deref().unwrap_or_default();
+        let sizes = &cx.look().size;
+        let bar = &sizes.taskbar;
+        let header = row([
+            icon("tray-build-hammer", sizes.icon_small),
+            text("Build server").strong().grow(),
+            text(crate::model::tray::build_count(jobs)),
+        ])
+        .gap(bar.tray_padding)
+        .padding(bar.panel_padding);
+        let body = if jobs.is_empty() {
+            text("No builds are running.")
+                .id("tray.builds.empty")
+                .padding(bar.panel_padding)
+        } else {
+            let mut rows = Vec::new();
+            for job in jobs {
+                if !rows.is_empty() {
+                    rows.push(separator());
+                }
+                let title = row([
+                    text(&job.project).strong().grow(),
+                    text(&job.command).soft().rigid(),
+                ])
+                .gap(bar.tray_padding);
+                let mut lines = vec![
+                    title,
+                    text(&job.stage).id(format!("tray.builds.{}.stage", job.id)),
+                ];
+                if let Some((done, total)) = job.progress {
+                    lines.push(progress(
+                        format!("tray.builds.{}.progress", job.id),
+                        format!("{} — {}", job.project, job.stage),
+                        done as f64 / total as f64,
+                    ));
+                }
+                rows.push(column(lines).gap(bar.tray_gap).padding(bar.panel_padding));
+            }
+            let room = cx.display_size().1 - bar.height - bar.panel_overhead;
+            scroll("tray.builds.list", column(rows))
+                .height(Len::Auto)
+                .bar_when_needed()
+                .max_height(room.clamp(bar.panel_min, bar.panel_max))
+        };
+        let footer = row([spacer(), button(&open.id, &open.text)]).padding(bar.panel_padding);
+        column([header, separator(), body, separator(), footer])
+            .width(bar.panel_width)
+            .role(Kit::Menu)
+            .surface(Part::Menu)
+            .padding(bar.tray_gap)
+    }
+
     fn notifications(&self, entries: &[Entry], cx: &ViewCx) -> View {
+        let bar = &cx.look().size.taskbar;
         let [messages @ .., read, dismiss] = entries else {
             return View::new();
         };
@@ -482,14 +539,14 @@ impl Shown<'_> {
                 rows.push(self.line(entry, cx));
             }
             // Leave room for the heading, the two buttons and the taskbar even on a small display.
-            let room = cx.display_size().1 - cx.look().size.taskbar.height - 90.0;
+            let room = cx.display_size().1 - bar.height - bar.panel_overhead;
             scroll("taskbar.missed.history", column(rows))
                 .height(Len::Auto)
                 .bar_when_needed()
-                .max_height(room.clamp(100.0, 420.0))
+                .max_height(room.clamp(bar.panel_min, bar.panel_max))
         };
         column([heading, separator(), history, separator(), footer])
-            .width(352.0)
+            .width(bar.panel_width)
             .role(Kit::Menu)
             .surface(Part::Menu)
             .padding(4.0)

@@ -284,6 +284,8 @@ Cargo reuses the worktree's incremental build. Across projects the server keeps 
 
 **The result comes back to the right worktree.** The client translates paths in diagnostics and Cargo's machine-readable messages. It brings back requested files and checks that the local `Cargo.lock` hasn't changed before applying an update. The PC keeps intermediate files. Both computers write a report and a separate log. [Build Monitor](DESIGN.md#build-monitor) follows changes to those files without polling. [Security](SECURITY.md#the-build-server) describes the connection and the sandbox.
 
+**The tray follows live reports.** The worker reads Cargo's progress line and test suite counts and sends them with the stage updates. Each active report has a marker in `history/running` for the lifetime of its recorder. The taskbar watches for settings changes, report replacements and closing markers. It checks the recorder's process and start time before showing a job, and leaves past reports and logs alone.
+
 ## Where a setting can be
 
 A change can be in your profile without being active, committed or pushed. [Your changes](DESIGN.md#your-changes) shows each gap on its own, because closing one doesn't close the others.
