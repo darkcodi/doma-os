@@ -107,7 +107,7 @@ pub enum Error {
     Empty,
     #[error("The draft changed in Gmail. Open the reply again to choose which copy to keep.")]
     Conflict,
-    #[error("This draft has other recipients or attachments. Finish it in Gmail to keep them.")]
+    #[error("Mail can't keep all the details of this draft. Finish it in Gmail.")]
     Complex,
     #[error("Gmail didn't accept the reply. Your draft is still on this computer.")]
     Refused,
