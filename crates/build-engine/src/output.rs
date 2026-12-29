@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod nextest;
 mod progress;
 
 const MAX_UNITS: usize = 32_768;
@@ -22,6 +23,8 @@ pub(crate) struct Output {
     finished: bool,
     suite: String,
     progress: progress::Progress,
+    nextest_suites: BTreeMap<(String, String, String), usize>,
+    active_suite: Option<usize>,
 }
 
 fn string(v: &Value) -> String {
@@ -124,14 +127,13 @@ impl Output {
             }
             return emit(Event::Stderr(bytes));
         }
-        if request.nextest
+        if (request.nextest || request.automatic)
             && bytes.first() == Some(&b'{')
             && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
             && matches!(value["type"].as_str(), Some("suite" | "test"))
         {
             let before = self.report.tests.len();
-            self.nextest(&value);
-            if value["type"] == "suite" && value["event"] == "started" {
+            if self.nextest(&value) {
                 self.progress.start(value["test_count"].as_u64(), emit)?;
             } else if self.report.tests.len() > before {
                 self.progress.test(emit)?;
@@ -240,43 +242,6 @@ impl Output {
                 let destination = PathBuf::from(format!("debug/lib{lib}.rlib"));
                 self.libraries.insert(destination, name.into());
             }
-        }
-    }
-
-    fn nextest(&mut self, message: &Value) {
-        let event = message["event"].as_str().unwrap_or_default();
-        let elapsed_ms = message["exec_time"]
-            .as_f64()
-            .map(|seconds| (seconds * 1000.0).round() as u64);
-        if message["type"] == "suite" {
-            if event == "started" {
-                self.suite = string(&message["nextest"]["test_binary"]);
-            } else if self.report.suites.len() < MAX_UNITS {
-                self.report.suites.push(Suite {
-                    name: self.suite.clone(),
-                    passed: message["passed"].as_u64().unwrap_or(0),
-                    failed: message["failed"].as_u64().unwrap_or(0),
-                    ignored: message["ignored"].as_u64().unwrap_or(0),
-                    filtered: message["filtered_out"].as_u64().unwrap_or(0),
-                    elapsed_ms,
-                    ..Suite::default()
-                });
-            }
-        } else if matches!(event, "ok" | "failed" | "ignored")
-            && self.report.tests.len() < MAX_TESTS
-        {
-            let raw = message["name"].as_str().unwrap_or_default();
-            let (suite, name) = raw.split_once('$').unwrap_or((&self.suite, raw));
-            if self.suite.is_empty() {
-                self.suite = suite.to_string();
-            }
-            self.report.tests.push(Test {
-                name: name.to_string(),
-                suite: self.suite.clone(),
-                result: if event == "ok" { "passed" } else { event }.into(),
-                observed: false,
-                elapsed_ms,
-            });
         }
     }
 

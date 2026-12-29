@@ -188,7 +188,10 @@ fn test_runs_on_the_server_and_reports_results_with_suite_resources() -> Result<
     )?;
     job.args[0] = "test".into();
     let (run, out, err) = fixture.run(&job, 101)?;
-    assert!(out.contains("from the server"), "{err}\n{out}");
+    assert!(
+        out.contains("from the server") || err.contains("from the server"),
+        "{err}\n{out}"
+    );
     assert_eq!(run.report.tests.len(), 3, "{:?}", run.report);
     let suite = &run.report.suites[0];
     assert_eq!((suite.passed, suite.failed, suite.ignored), (1, 1, 1));
@@ -666,6 +669,134 @@ fn a_compiled_library_is_returned_at_its_public_path() -> Result<()> {
             .iter()
             .any(|item| item.relative == Path::new("debug/liblibrary.rlib")),
         "{out:?}\n{stdout}\n{stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires cargo-nextest"]
+fn ordinary_tests_measure_each_case_and_run_docs_once_with_the_same_filters() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("ordinary", "fn main(){}")?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='ordinary'\nversion='1.0.0'\nedition='2024'\n[features]\nextra=[]\n",
+    )?;
+    fs::write(
+        job.workspace.join("src/lib.rs"),
+        r#"
+        /// ```
+        /// assert!(ordinary::sample());
+        /// std::fs::File::create_new("/target/doc-once").unwrap();
+        /// ```
+        pub fn sample() -> bool { cfg!(feature = "extra") }
+        #[test] fn unit() { assert!(sample()); std::fs::File::create_new("/target/unit-once").unwrap(); }
+    "#,
+    )?;
+    fs::create_dir(job.workspace.join("tests"))?;
+    fs::write(
+        job.workspace.join("tests/check.rs"),
+        r#"
+        #[test] fn integration() {
+            assert!(ordinary::sample());
+            std::fs::File::create_new("/target/integration-once").unwrap();
+        }
+    "#,
+    )?;
+    job.args = [
+        "test",
+        "--offline",
+        "-p",
+        "ordinary",
+        "-Fextra",
+        "--jobs=1",
+        "--message-format=short",
+    ]
+    .map(String::from)
+    .into();
+    let (first, out, err) = fixture.run(&job, 0)?;
+    assert!(err.contains("nextest measures individual tests"), "{err}");
+    assert_eq!(
+        first.report.tests.len(),
+        3,
+        "{out}\n{err}\n{:?}",
+        first.report.tests
+    );
+    for case in ["unit", "integration"] {
+        let test = first.report.tests.iter().find(|t| t.name == case).unwrap();
+        assert!(test.elapsed_ms.is_some() && !test.observed && test.result == "passed");
+        assert!(job.target.join(format!("{case}-once")).is_file());
+    }
+    assert!(job.target.join("doc-once").is_file());
+    assert!(first.report.spans.iter().any(|s| s.kind == "doctest"));
+    fs::remove_file(job.target.join("unit-once"))?;
+    job.args
+        .extend(["unit".into(), "--".into(), "--exact".into()]);
+    let (filtered, _, _) = fixture.run(&job, 0)?;
+    assert_eq!(
+        filtered.report.tests.len(),
+        1,
+        "{:?}",
+        filtered.report.tests
+    );
+    assert_eq!(filtered.report.tests[0].name, "unit");
+    assert!(filtered.report.tests[0].elapsed_ms.is_some());
+
+    // Explicit target selection excludes doctests and a zero-match filter succeeds.
+    job.args = ["t", "--offline", "--test", "check", "nothing_matches"]
+        .map(String::from)
+        .into();
+    let (empty, _, err) = fixture.run(&job, 0)?;
+    assert!(
+        empty.report.tests.is_empty() && !err.contains("Doc-tests"),
+        "{err}"
+    );
+
+    // A failing doctest fails the original command even if the preceding cases pass.
+    fs::write(
+        job.workspace.join("src/lib.rs"),
+        "/// ```\n/// panic!(\"doctest ran\");\n/// ```\npub fn sample() -> bool { true }\n",
+    )?;
+    fs::remove_file(job.target.join("integration-once"))?;
+    job.args = ["test", "--offline"].map(String::from).into();
+    let (docs, stdout, _) = fixture.run(&job, 101)?;
+    assert!(stdout.contains("doctest ran"), "{stdout}");
+    assert!(docs.report.tests.iter().any(|case| case.result == "failed"));
+    // Explicitly disabled doctests must stay disabled. cargo test --doc would force them.
+    fs::remove_file(job.target.join("integration-once"))?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='ordinary'\nversion='1.0.0'\nedition='2024'\n[lib]\ndoctest=false\n",
+    )?;
+    let (disabled, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(disabled.report.tests.len(), 1, "{err}");
+    assert!(!err.contains("Doc-tests"), "{err}");
+    Ok(())
+}
+
+#[test]
+fn custom_harness_is_never_run_for_discovery() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("custom", "fn main(){}")?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='custom'\nversion='1.0.0'\nedition='2024'\n[[test]]\nname='own'\nharness=false\n",
+    )?;
+    fs::create_dir(job.workspace.join("tests"))?;
+    fs::write(
+        job.workspace.join("tests/own.rs"),
+        r#"
+        fn main() {
+            assert_eq!(std::env::args().count(), 1);
+            std::fs::File::create_new("/target/one-call").unwrap();
+        }
+    "#,
+    )?;
+    job.args[0] = "test".into();
+    let (_, _, err) = fixture.run(&job, 0)?;
+    assert!(
+        job.target.join("one-call").is_file() && !err.contains("nextest measures"),
+        "{err}"
     );
     Ok(())
 }

@@ -331,7 +331,10 @@ fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
         0,
         "do not send an earlier target folder"
     );
-    assert!(String::from_utf8_lossy(&test.stdout).contains("failure inside the server"));
+    assert!(
+        String::from_utf8_lossy(&test.stdout).contains("failure inside the server")
+            || String::from_utf8_lossy(&test.stderr).contains("failure inside the server")
+    );
     let report = pair.laptop.history()?.remove(0).report.unwrap();
     assert_eq!(report.tests.len(), 2);
     assert_eq!(report.suites[0].passed, 1);
@@ -520,7 +523,8 @@ fn build_and_test_the_current_doma_checkout() -> Result<()> {
         0,
     )?;
     assert!(
-        String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        String::from_utf8_lossy(&out.stdout).contains("1 passed")
+            || String::from_utf8_lossy(&out.stderr).contains("1 passed"),
         "{out:?}"
     );
     let tests = pair.laptop.history()?.remove(0);
@@ -625,6 +629,34 @@ fn main() {}
             .iter()
             .all(|test| test.result == "passed" && test.elapsed_ms.is_some())
     );
+    fs::write(
+        project.join("src/lib.rs"),
+        "/// ```\n/// assert_eq!(speed::value(), 7);\n/// ```\npub fn value() -> u8 { 7 }",
+    )?;
+    let out = pair.cargo(&project, &["test", "--offline"], 0)?;
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nextest measures"));
+    for monitor in [&pair.pc, &pair.laptop] {
+        let mut history = monitor.history()?;
+        assert_eq!(history.len(), 2);
+        let latest = history.remove(0);
+        assert_eq!(latest.args[0], "test");
+        let report = latest.report.unwrap();
+        assert_eq!(report.tests.len(), 3, "{:?}", report.tests);
+        assert!(report.tests.iter().all(|test| test.result == "passed"));
+        assert_eq!(
+            report
+                .tests
+                .iter()
+                .filter(|test| {
+                    matches!(test.name.as_str(), "one" | "two")
+                        && test.elapsed_ms.is_some()
+                        && !test.observed
+                })
+                .count(),
+            2
+        );
+        assert!(report.spans.iter().any(|span| span.kind == "doctest"));
+    }
     Ok(())
 }
 

@@ -854,7 +854,7 @@ Choose a build or a test run. **Overview** shows the command, result, computers,
 - **Transfers** shows the exact bytes, file count and elapsed seconds to the millisecond for **Uploaded** and **Downloaded** separately, including zero transfers. The byte count covers compressed, encrypted file data. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
 - **Crates** distinguishes what Cargo found up to date from what it built. The compiler cache can still save work on a crate Cargo asks it to build.
 - **Timeline** shows which processes ran together. A link fits inside a compilation, and both fit inside the Cargo command. Adding those times would count the same work more than once.
-- **Tests** shows results and times. Choose **Suites** for the totals. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run. For [individual times on stable Rust](DEVELOPMENT.md#building-rust-on-another-computer), use `cargo nextest run`.
+- **Tests** shows results and times. Choose **Suites** for the totals. Ordinary [Cargo test runs](DEVELOPMENT.md#building-rust-on-another-computer) use nextest for individual times, including parallel runs. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run.
 - **Output** has the compiler messages and test log, up to 16 MiB per run. **View output** on a failed run leads there.
 
 ![The timeline for the same example, with compilers running together before the link and the test](images/builds/timeline.png)
