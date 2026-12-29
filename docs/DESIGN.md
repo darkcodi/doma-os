@@ -1135,7 +1135,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Your files stay as they are.* It was *Only the system changes. Your files stay as they are.* | The menu before the start |
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
-| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps* or *to install and remove apps* | The confirmation prompt |
+| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps*, *to install and remove apps*, *to take back what you have answered about an app*, *to let apps do more than now* | The confirmation prompt |
 
 **These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
 
