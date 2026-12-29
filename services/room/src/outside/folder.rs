@@ -54,6 +54,15 @@ const KEPT: usize = 4;
 /// Where a name leads: the program as it is started, in the store. A program with many names, such as `ls`, keeps the one that was
 /// asked for.
 pub fn find(path: &[PathBuf], name: &str) -> Option<PathBuf> {
+    find_with(path, name, file_mode)
+}
+
+fn file_mode(file: &Path) -> Option<u32> {
+    let about = file.metadata().ok()?;
+    about.is_file().then(|| about.mode())
+}
+
+fn find_with(path: &[PathBuf], name: &str, mode: impl Fn(&Path) -> Option<u32>) -> Option<PathBuf> {
     let is_name = !name.is_empty() && !name.contains(['/', '\0', '\n']) && !name.starts_with('.');
     let never = NEVER.contains(&name) || NEVER_LIKE.iter().any(|like| name.starts_with(like));
     if !is_name || never {
@@ -62,14 +71,14 @@ pub fn find(path: &[PathBuf], name: &str) -> Option<PathBuf> {
     let mut found = None;
     for folder in path {
         let place = folder.join(name);
-        let Ok(about) = place.metadata() else {
+        let Some(mode) = mode(&place) else {
             continue;
         };
-        if !about.is_file() || about.mode() & 0o111 == 0 {
+        if mode & 0o111 == 0 {
             continue;
         }
         // `mount` and `passwd` are there twice on NixOS: as they are, and with rights that no room gives.
-        if has_rights(&place, &about) {
+        if has_rights(&place, mode) {
             return None;
         }
         found = found.or(Some(place));
@@ -78,10 +87,9 @@ pub fn find(path: &[PathBuf], name: &str) -> Option<PathBuf> {
 }
 
 /// It gets more rights than whoever starts it.
-fn has_rights(program: &Path, about: &fs::Metadata) -> bool {
+fn has_rights(program: &Path, mode: u32) -> bool {
     let mut nothing = [0_u8; 0];
-    about.mode() & 0o6000 != 0
-        || rustix::fs::getxattr(program, "security.capability", &mut nothing).is_ok()
+    mode & 0o6000 != 0 || rustix::fs::getxattr(program, "security.capability", &mut nothing).is_ok()
 }
 
 /// Follows links until they stay within one package.
@@ -294,9 +302,22 @@ mod tests {
         let bash = find(&path(), "bash").unwrap();
         let ping = folder.path().join("bash");
         fs::write(&ping, "x").unwrap();
-        fs::set_permissions(&ping, PermissionsExt::from_mode(0o4755)).unwrap();
         let mut both = vec![bash.parent().unwrap().to_owned(), folder.path().to_owned()];
-        assert_eq!(find(&both, "bash"), None);
+        fs::set_permissions(&ping, PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(find(&both, "bash"), Some(bash.clone()));
+        // Nix refuses to set the setuid bit. Give the lookup the same mode in that case.
+        let found = match fs::set_permissions(&ping, PermissionsExt::from_mode(0o4755)) {
+            Ok(()) => find(&both, "bash"),
+            Err(e) if e.raw_os_error() == Some(libc::EPERM) => find_with(&both, "bash", |file| {
+                if file == ping {
+                    Some(0o4755)
+                } else {
+                    file_mode(file)
+                }
+            }),
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(found, None);
         both.pop();
         assert_eq!(find(&both, "bash"), Some(bash));
     }
