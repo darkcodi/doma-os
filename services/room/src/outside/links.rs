@@ -190,12 +190,13 @@ impl Links {
                 None => "There is no such app.".into(),
             });
         };
-        // A folder opens in a room without a question, because most apps never look into it. Whoever gets it here does.
-        if let Some(shown) = file.as_ref().filter(|shown| shown.is_folder) {
+        // That it opens there says little: a folder does without a question, because most apps never look into it. And an app can put
+        // a file of its own over one of the owner's in its view, but the other app gets that of the owner.
+        if let Some(shown) = file.as_ref().filter(|shown| self.is_the_owners(shown)) {
             let path = doma_permissions::written(&shown.real, &self.home);
             let request = Request::File {
                 path: path.unwrap_or_else(|| "/".into()),
-                is_folder: true,
+                is_folder: shown.is_folder,
                 change: false,
             };
             if self.gate.may(request).await != Verdict::Yes {
@@ -293,6 +294,14 @@ impl Links {
             file,
             kinds,
         })
+    }
+
+    fn is_the_owners(&self, shown: &Shown) -> bool {
+        let places = ["/run/media", "/media", "/mnt"].map(Path::new);
+        shown.is_folder
+            || shown.outside.is_some()
+                && (shown.real.starts_with(&self.home)
+                    || places.iter().any(|place| shown.real.starts_with(place)))
     }
 
     /// Where another app finds this file.

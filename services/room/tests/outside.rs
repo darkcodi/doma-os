@@ -373,6 +373,23 @@ async fn a_file_opens_only_if_the_app_may_read_it() {
     questions.none();
 }
 
+/// In a view of its own, an app can put its own file where the owner has one. The other app would get the owner's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_shows_nobody_a_file_that_it_may_not_read() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("~/Secret/key.png", Verdict::Ask)]);
+    let (mut app, opened) = app(&gate);
+    let at = |name: &str| app.folder.path().join(name);
+    std::fs::write(at("home/Secret/key.png"), "the owner's").unwrap();
+    std::fs::write(at("own/fake"), "its own").unwrap();
+    let (fake, key) = (at("own/fake"), at("home/Secret/key.png"));
+    app.binds.push((fake, key.clone()));
+    let script = format!("xdg-open {}; echo $?", key.display());
+    let ask = async { questions.next().await.answer(Verdict::No) };
+    let (output, ()) = tokio::join!(app.sh(&script), ask);
+    assert_eq!(text(&output.stdout), "4", "{output:?}");
+    assert!(opened.lock().unwrap().is_empty());
+}
+
 /// Whoever opens a file with an app gives it the right to change it, and for good. An app that does that itself gets nothing: not for
 /// what it may only read, not for a folder, and not for the owner's file with the name of one of its own.
 #[tokio::test(flavor = "multi_thread")]
