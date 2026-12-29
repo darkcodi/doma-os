@@ -59,6 +59,7 @@ async fn nobody_gets_out() {
     assert_eq!((is("write-tmp"), is("write-shm")), ("yes", "yes"));
 
     // Other programs.
+    assert_eq!(is("services"), "");
     assert_eq!(is("socket-outside"), "no: 2");
     assert_eq!(is("port-outside"), "no: 111");
     assert_eq!(is("abstract"), "no: 111");

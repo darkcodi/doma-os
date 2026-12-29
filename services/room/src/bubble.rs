@@ -284,7 +284,7 @@ fn devices(room: &Room) -> Vec<PathBuf> {
 /// the computer.
 fn graphics(all: &mut Arguments) {
     all.folder("--dir", "/sys");
-    all.read("/sys/devices/system/cpu", "/sys/devices/system/cpu");
+    all.try_same("--ro-bind-try", "/sys/devices/system/cpu");
     let mut cards = BTreeSet::new();
     for node in fs::read_dir("/dev/dri").into_iter().flatten().flatten() {
         let Ok(about) = node.metadata() else { continue };
