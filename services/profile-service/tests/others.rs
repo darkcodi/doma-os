@@ -388,6 +388,29 @@ fn my_own_setup_on_another_build_changes_one_line() {
 }
 
 #[test]
+fn recovery_key_id_follows_the_key_even_before_there_are_files() {
+    let desktop = mine();
+    let id = || secrets::state(desktop.here()).unwrap().recovery_id;
+    assert_eq!(id(), None);
+    let set = || {
+        let words = doma_secrets::RecoveryKey::generate().words();
+        secrets::set_recovery_key(desktop.here(), words.as_bytes()).unwrap();
+        let public = id().unwrap();
+        assert_eq!(public.len(), 12);
+        assert!(public.bytes().all(|b| b.is_ascii_hexdigit()));
+        public
+    };
+    let first = set();
+    assert_eq!(id().unwrap(), first);
+    let second = set();
+    assert_ne!(first, second);
+    assert_eq!(id().unwrap(), second);
+    let old: doma_bus::types::Secrets =
+        serde_json::from_str(r#"{"notices":[],"exposed":[]}"#).unwrap();
+    assert_eq!(old.recovery_id, None);
+}
+
+#[test]
 fn letting_a_computer_in_needs_the_code_on_its_screen() {
     let desktop = mine();
     let laptop = mine();

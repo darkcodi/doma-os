@@ -197,8 +197,16 @@ fn a_swapped_recovery_key_gets_nothing_and_the_right_one_comes_back() {
         .encrypt_password("bank", b"first", &For::All)
         .unwrap();
     let (attacker, evil_key) = Computer::first("x");
+    let id = desktop
+        .secrets
+        .notices_and_recovery_id()
+        .unwrap()
+        .1
+        .unwrap();
     plant(&desktop, &attacker, "recovery", "");
-    assert_eq!(desktop.secrets.notices().unwrap().len(), 1);
+    let (notices, trusted) = desktop.secrets.notices_and_recovery_id().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(trusted.unwrap(), id);
     desktop.push(&mut host);
 
     // Whoever starts from this repository with the right words is told what is wrong, and not that the words are.

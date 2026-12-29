@@ -582,6 +582,9 @@ pub enum Access {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Secrets {
+    /// First twelve hex digits of the trusted public recovery key fingerprint, if known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_id: Option<String>,
     /// In sentences, such as what this computer can't open yet.
     pub notices: Vec<String>,
     /// Computers that were removed, until the owner says that everything they could read has been replaced.

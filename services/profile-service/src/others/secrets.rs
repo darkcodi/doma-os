@@ -95,8 +95,10 @@ pub fn access(here: Here) -> Result<types::Access> {
 
 /// What the owner should know about the secrets.
 pub fn state(here: Here) -> Result<types::Secrets> {
+    let (notices, recovery_id) = open(here)?.notices_and_recovery_id().map_err(failure)?;
     Ok(types::Secrets {
-        notices: open(here)?.notices().map_err(failure)?,
+        notices,
+        recovery_id,
         exposed: exposed(here.places),
     })
 }

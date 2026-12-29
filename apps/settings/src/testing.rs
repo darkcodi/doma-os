@@ -124,7 +124,10 @@ impl Fake {
             },
             here,
             access: Access::Allowed,
-            secrets: Secrets::default(),
+            secrets: Secrets {
+                recovery_id: Some("7C429B16D830".into()),
+                ..Secrets::default()
+            },
             author: GitAuthor::default(),
             git: GitState {
                 pushed: Some(Pushed {
@@ -339,6 +342,7 @@ impl Service for Fake {
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()> {
         self.call("set_recovery_key", words.as_str(), |world| {
             world.access = Access::Allowed;
+            world.secrets.recovery_id = Some("9A7427119813".into());
             Ok(())
         })
     }

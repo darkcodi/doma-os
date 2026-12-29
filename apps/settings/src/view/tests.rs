@@ -512,8 +512,35 @@ fn words(tree: &Node) -> String {
 }
 
 #[test]
-fn the_recovery_key_is_written_down_and_typed_back() {
+fn replacing_a_recovery_key_shows_the_public_id_and_defaults_to_cancel() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/users");
+    assert_eq!(
+        screen.name("settings.users.key-id"),
+        "Public key ID:  7C42  9B16  D830"
+    );
+    assert_eq!(
+        screen.name("settings.users.recovery-key"),
+        "Replace Recovery Key…"
+    );
+    screen.picture("recovery-configured");
+    screen.click("settings.users.recovery-key");
+    assert_eq!(
+        screen.name("settings.recovery.step"),
+        "Replace recovery key 7C42 9B16 D830?"
+    );
+    screen.picture("recovery-replace");
+    screen.press("Return");
+    assert_eq!(screen.app.active_window(), "users");
+    assert!(screen.fake.sent("set_recovery_key").is_empty());
+    assert!(screen.name("settings.users.key-id").contains("7C42"));
+}
+
+#[test]
+fn the_recovery_key_is_written_down_and_typed_back() {
+    let fake = Fake::new();
+    fake.world().access = doma_bus::types::Access::NotSetUp;
+    let mut screen = Screen::at(fake, "doma:settings/users");
+    assert!(!screen.app.has("settings.users.key-id"));
     screen.click("settings.users.recovery-key");
     screen.picture("recovery-start");
     screen.press("Return");
@@ -530,12 +557,13 @@ fn the_recovery_key_is_written_down_and_typed_back() {
     assert_eq!(screen.fake.sent("set_recovery_key"), [words]);
     screen.press("Return");
     assert_eq!(screen.app.active_window(), "users");
+    assert!(screen.name("settings.users.key-id").contains("9A74"));
 }
 #[test]
 fn recovery_copy_survives_a_focus_change_and_one_paste_confirms_the_key() {
     let mut screen = Screen::at(Fake::new(), "doma:settings/users");
     screen.click("settings.users.recovery-key");
-    screen.press("Return");
+    screen.click("settings.recovery.next");
     let expected = words(&screen.app.tree());
     screen.click("settings.recovery.copy");
     screen.app.leave_window("users.recovery");
@@ -565,7 +593,7 @@ fn recovery_copy_is_withdrawn_on_lock_and_cancel_but_a_later_copy_stays() {
     );
     for replaced in [false, true] {
         screen.click("settings.users.recovery-key");
-        screen.press("Return");
+        screen.click("settings.recovery.next");
         screen.click("settings.recovery.copy");
         assert!(!screen.app.clipboard().is_empty());
         if replaced {

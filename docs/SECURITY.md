@@ -151,6 +151,10 @@ Some files and passwords should be there again after a new installation and are 
 
 **Copy to clipboard** copies all 24 words in order, separated by spaces. Switch to your password manager and paste them there. Doma gives up its copy when you leave the words, cancel or lock the session. A newer copy stays. To check what you saved, copy the words back from your password manager and paste them once in the next step.
 
+**Users and Passwords** shows that your recovery key is set up, even before you include a file. The **Public key ID** is the first twelve digits of the fingerprint of the public key this computer trusts. You can use it to tell keys apart. It can't open your files or tell you whether you wrote down the right words.
+
+**Replace Recovery Key…** shows that ID again and warns you before making new words. **Cancel** is selected. Nothing changes until you choose **Save** after typing the new words back. Doma saves the new public key first. It then uses the new key to re-encrypt the current passwords and files this computer can open. If that stops partway through, the new key may already be in place. Keep the old 24 words too. Earlier versions in your repository still use the key they had at the time.
+
 If a computer was lost or stolen, change the passwords as well, because it could already read them.
 
 **Some things are better left out of the repository:**

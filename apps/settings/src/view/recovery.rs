@@ -2,10 +2,10 @@
 
 use super::parts;
 use crate::pages::users::Users;
-use crate::pages::users::recovery::Step;
+use crate::pages::users::recovery::{Status, Step};
 use doma_toolkit::{
-    Align, Part, Track, Type, View, button, dialog, grid, group, icon, paragraph, row, text,
-    text_field,
+    Align, Part, Track, Type, View, button, column, dialog, grid, group, icon, paragraph, row,
+    text, text_field,
 };
 
 /// Opens the window.
@@ -17,31 +17,65 @@ pub const TYPED: &str = "settings.recovery.typed";
 /// What stands on the page.
 pub fn part(page: &Users) -> View {
     let key = &page.recovery;
-    let (words, does) = match (key.is_locked(), key.is_there()) {
-        (true, _) => (
-            "This computer can't open your saved passwords and encrypted files yet. Your recovery key opens them.",
+    let beside = |words: View, does: &str, enabled| {
+        row([
+            icon("key", 32.0),
+            words.grow(),
+            button(KEY, does).enabled(enabled).rigid(),
+        ])
+        .gap(12.0)
+        .align(Align::Center)
+    };
+    let line = match key.status() {
+        Status::Locked => beside(
+            parts::warning(
+                "settings.users.locked",
+                "This computer can't open your saved passwords and encrypted files yet. Your recovery key opens them.",
+            ),
             "Use Recovery Key…",
+            true,
         ),
-        (false, Some(false)) => (
-            "24 words that bring back your saved passwords and encrypted files after a new installation. You have none yet.",
+        Status::Missing => beside(
+            paragraph(
+                "24 words that bring back your saved passwords and encrypted files after a new installation. You have none yet.",
+            ),
             "Make Recovery Key…",
+            true,
         ),
-        _ => (
-            "24 words that bring back your saved passwords and encrypted files after a new installation.",
-            "New Recovery Key…",
+        Status::Checking => beside(
+            paragraph("Checking your recovery key…"),
+            "Recovery Key…",
+            false,
         ),
+        Status::Failed(why) => beside(
+            parts::warning("settings.users.key-error", why),
+            "Recovery Key…",
+            false,
+        ),
+        Status::Allowed(None) => beside(
+            paragraph("The public key ID isn't available."),
+            "Replace Recovery Key…",
+            true,
+        ),
+        Status::Allowed(Some(id)) => {
+            let words = column([
+                paragraph("Your recovery key is set up.").strong(),
+                parts::words(
+                    "settings.users.key-id",
+                    format!("Public key ID:  {}", id.replace(' ', "  ")),
+                )
+                .text(Type::Mono),
+                paragraph("Keep the 24 words away from this computer."),
+                button(KEY, "Replace Recovery Key…")
+                    .align_self(Align::End)
+                    .margins(4.0, 0.0, 0.0, 0.0),
+            ])
+            .gap(4.0);
+            row([icon("key", 32.0), words.grow()])
+                .gap(12.0)
+                .align(Align::Start)
+        }
     };
-    let words = match key.is_locked() {
-        true => parts::warning("settings.users.locked", words),
-        false => paragraph(words),
-    };
-    let line = row([
-        icon("key", 32.0),
-        words.grow(),
-        button(KEY, does).enabled(key.is_there().is_some()).rigid(),
-    ])
-    .gap(12.0)
-    .align(Align::Center);
     let notices = key.notices().iter().enumerate();
     let notices = notices.map(|(at, notice)| {
         parts::warning(&format!("settings.users.notice.{at}"), notice).margins(6.0, 0.0, 0.0, 0.0)
@@ -72,10 +106,23 @@ pub fn recovery(step: &Step) -> View {
             .margins(9.0, 1.0, 0.0, 1.0)
     };
     match step {
-        Step::Start { replaces } => {
-            let again = replaces.then(|| {
-                more("You have one already. A new one takes its place, and the old one opens nothing any more.")
-            });
+        Step::Replace(id) => {
+            let question = match id {
+                Some(id) => format!("Replace recovery key {id}?"),
+                None => "Replace your recovery key?".into(),
+            };
+            dialog(
+                "warning",
+                [
+                    say(&question),
+                    paragraph("Doma will use the new key to re-encrypt the saved passwords and encrypted files this computer can open.").margins(9.0, 0.0, 0.0, 0.0),
+                    paragraph("Keep the old 24 words. You may need them to open earlier versions in your repository.").margins(9.0, 0.0, 0.0, 0.0),
+                    more("Write down the new 24 words. Nothing changes until you choose Save."),
+                ],
+                [button("settings.recovery.next", "Make a new key"), cancel().first_focus().on_return()],
+            )
+        }
+        Step::Start => {
             let content = [
                 say(
                     "This key opens your passwords and encrypted files when this computer can't, as after a new installation.",
@@ -84,11 +131,7 @@ pub fn recovery(step: &Step) -> View {
                     "It is 24 words. Write them down and store them away from this computer. Doma doesn't keep them.",
                 ),
             ];
-            dialog(
-                "key",
-                content.into_iter().chain(again),
-                [next("Make a new key"), cancel()],
-            )
+            dialog("key", content, [next("Make a new key"), cancel()])
         }
         Step::Making => dialog(
             "key",
@@ -124,7 +167,7 @@ pub fn recovery(step: &Step) -> View {
                 [
                     button("settings.recovery.back", "Show them again").disabled(*busy),
                     next("Save").enabled(!*busy && !typed.trim().is_empty()),
-                    cancel(),
+                    cancel().disabled(*busy),
                 ],
             )
         }
@@ -142,10 +185,17 @@ pub fn recovery(step: &Step) -> View {
                 content.into_iter().chain(wrong(problem)),
                 [
                     next("Open").enabled(!*busy && !typed.trim().is_empty()),
-                    cancel(),
+                    cancel().disabled(*busy),
                 ],
             )
         }
+        Step::Stopped(why) => dialog(
+            "warning",
+            [say(why)],
+            [button("settings.recovery.done", "OK")
+                .on_return()
+                .on_escape()],
+        ),
         Step::Done => dialog(
             "key",
             [

@@ -185,6 +185,12 @@ impl Secrets {
 
     /// Things about the secrets that the owner should know, in full sentences.
     pub fn notices(&self) -> Result<Vec<String>> {
+        self.notices_and_recovery_id().map(|(notices, _)| notices)
+    }
+
+    /// The same reading of the list gives both the warnings and the public key we trust.
+    /// A short fingerprint is for recognizing a key on screen, never for granting access.
+    pub fn notices_and_recovery_id(&self) -> Result<(Vec<String>, Option<String>)> {
         let Book { keys, belief } = self.book()?;
         let mut notices = Vec::new();
         if keys.is_empty()
@@ -222,7 +228,10 @@ impl Secrets {
                 name.escape_debug()
             ));
         }
-        Ok(notices)
+        let id = belief
+            .recovery
+            .map(|key| key.fingerprint()[..12].to_ascii_uppercase());
+        Ok((notices, id))
     }
 
     /// Starts to use secrets in this profile. `recovery` opens all of them, and Doma forgets it afterwards.

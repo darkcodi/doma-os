@@ -14,10 +14,9 @@ pub const RECOVERY: &str = "users.recovery";
 
 /// The recovery key, step by step. The words are only ever in memory, and are wiped with it.
 pub enum Step {
-    /// What it is for. `replaces` if there is one already.
-    Start {
-        replaces: bool,
-    },
+    Start,
+    /// An older profile service may not know the public ID.
+    Replace(Option<String>),
     /// Being made.
     Making,
     /// To write down.
@@ -32,6 +31,8 @@ pub enum Step {
         busy: bool,
     },
     Done,
+    /// The key changed while the dialog was open, so this operation can't be retried.
+    Stopped(String),
     /// This computer can't read the secrets yet, and the key lets it in.
     Use {
         typed: Zeroizing<String>,
@@ -44,19 +45,20 @@ impl std::fmt::Debug for Step {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never the words.
         f.write_str(match self {
-            Step::Start { .. } => "Start",
+            Step::Start => "Start",
+            Step::Replace(_) => "Replace",
             Step::Making => "Making",
             Step::Words { .. } => "Words",
             Step::Repeat { .. } => "Repeat",
             Step::Done => "Done",
+            Step::Stopped(_) => "Stopped",
             Step::Use { .. } => "Use",
         })
     }
 }
 
 pub enum Msg {
-    Access(u64, Result<Access, Fault>),
-    Secrets(u64, Result<Secrets, Fault>),
+    Status(u64, Result<(Access, Secrets), Fault>),
     /// The words of a new recovery key.
     Made(u64, Zeroizing<String>),
     /// What was typed is a key, or why not.
@@ -64,63 +66,75 @@ pub enum Msg {
     Saved(u64, Result<(), Fault>),
 }
 
+#[derive(Default, Debug, Clone, PartialEq)]
+pub enum Status {
+    #[default]
+    Checking,
+    Failed(String),
+    Missing,
+    Locked,
+    Allowed(Option<String>),
+}
+
 #[derive(Default)]
 pub struct Recovery {
-    /// Whether this computer can read the secrets. `None` until the profile service has answered.
-    access: Option<Access>,
-    secrets: Secrets,
+    status: Status,
+    notices: Vec<String>,
     reads: Latest,
     step: Option<Step>,
     steps: Latest,
+    /// The key (or absence of one) that the owner saw when starting.
+    expected: Option<Status>,
+    saving: bool,
 }
 
 impl Recovery {
     pub fn read(&mut self, desk: &Desk, cx: &mut Cx<super::Msg>) {
+        // A change notification can arrive before the reply. Read once the write ends.
+        if self.saving {
+            return;
+        }
         let asked = self.reads.next();
         let (access, secrets) = (desk.service().access(), desk.service().secrets());
-        cx.ask(async move { super::Msg::Recovery(Msg::Access(asked, access.await)) });
-        cx.ask(async move { super::Msg::Recovery(Msg::Secrets(asked, secrets.await)) });
+        self.status = Status::Checking;
+        self.notices.clear();
+        cx.ask(async move {
+            let result = futures_util::future::try_join(access, secrets).await;
+            super::Msg::Recovery(Msg::Status(asked, result))
+        });
     }
 
     /// The page is out of sight, and the words are nobody's business any more.
     pub fn hide(&mut self) {
-        self.close();
+        self.forget();
         self.reads.forget();
     }
 
-    /// There are secrets, and this computer can't open them before somebody types in the key.
-    pub fn is_locked(&self) -> bool {
-        matches!(
-            self.access,
-            Some(Access::Asking { .. } | Access::NotAllowed)
-        )
-    }
-
-    /// Whether there is a key already. `None` until that is known.
-    pub fn is_there(&self) -> Option<bool> {
-        Some(!matches!(self.access.as_ref()?, Access::NotSetUp))
+    pub fn status(&self) -> &Status {
+        &self.status
     }
 
     /// What isn't right with the secrets. Nothing while all of them are locked, because the page says so.
     pub fn notices(&self) -> &[String] {
-        match self.is_locked() {
-            true => &[],
-            false => &self.secrets.notices,
-        }
+        &self.notices
     }
 
     /// **Recovery Key…** Not before it is clear what it would do.
     pub fn open(&mut self) {
-        self.step = match &self.access {
-            None => None,
-            Some(Access::NotSetUp) => Some(Step::Start { replaces: false }),
-            Some(Access::Allowed) => Some(Step::Start { replaces: true }),
-            Some(Access::Asking { .. } | Access::NotAllowed) => Some(Step::Use {
+        if self.saving {
+            return;
+        }
+        self.step = match &self.status {
+            Status::Checking | Status::Failed(_) => None,
+            Status::Missing => Some(Step::Start),
+            Status::Allowed(id) => Some(Step::Replace(id.clone())),
+            Status::Locked => Some(Step::Use {
                 typed: Zeroizing::default(),
                 problem: None,
                 busy: false,
             }),
         };
+        self.expected = self.step.as_ref().map(|_| self.status.clone());
     }
 
     pub fn step(&self) -> Option<&Step> {
@@ -128,15 +142,26 @@ impl Recovery {
     }
 
     pub fn close(&mut self) {
+        // A write sent to the service can't be cancelled. Keep its answer in this dialog.
+        if !self.saving {
+            self.forget();
+        }
+    }
+
+    fn forget(&mut self) {
         self.step = None;
+        self.expected = None;
         self.steps.forget();
     }
 
     /// The button that goes on: make the key, go on to typing it back, save it, or use it.
     pub fn next(&mut self, cx: &mut Cx<super::Msg>) {
+        if self.saving || self.status == Status::Checking {
+            return;
+        }
         let number = self.steps.next();
         match self.step.take() {
-            Some(Step::Start { .. }) => {
+            Some(Step::Start | Step::Replace(_)) => {
                 self.step = Some(Step::Making);
                 cx.block(move || {
                     super::Msg::Recovery(Msg::Made(number, RecoveryKey::generate().words()))
@@ -223,12 +248,18 @@ impl Recovery {
 
     /// What was typed is a key. The profile service gets it.
     fn hand_over(&mut self, words: Zeroizing<String>, desk: &Desk, cx: &mut Cx<super::Msg>) {
+        if self.status == Status::Checking {
+            self.failed("Doma is checking your recovery key. Try again in a moment.".into());
+            return;
+        }
         let number = self.steps.next();
         let answer = match &self.step {
             Some(Step::Repeat { .. }) => desk.service().set_recovery_key(words),
             Some(Step::Use { .. }) => desk.service().recover(words),
             _ => return,
         };
+        self.saving = true;
+        self.status = Status::Checking;
         cx.ask(async move { super::Msg::Recovery(Msg::Saved(number, answer.await)) });
     }
 
@@ -243,8 +274,39 @@ impl Recovery {
 
     pub fn message(&mut self, message: Msg, desk: &Desk, cx: &mut Cx<super::Msg>) {
         match message {
-            Msg::Access(asked, Ok(access)) if self.reads.is(asked) => self.access = Some(access),
-            Msg::Secrets(asked, Ok(secrets)) if self.reads.is(asked) => self.secrets = secrets,
+            Msg::Status(asked, result) if self.reads.is(asked) => {
+                self.status = match result {
+                    Err(fault) => Status::Failed(fault.text),
+                    Ok((Access::Asking { .. } | Access::NotAllowed, _)) => Status::Locked,
+                    Ok((access, secrets)) => {
+                        self.notices = secrets.notices;
+                        if access == Access::NotSetUp {
+                            Status::Missing
+                        } else {
+                            let id = secrets.recovery_id.filter(|s| {
+                                s.len() == 12 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                            });
+                            Status::Allowed(
+                                id.map(|s| format!("{} {} {}", &s[..4], &s[4..8], &s[8..])),
+                            )
+                        }
+                    }
+                };
+                if self
+                    .expected
+                    .as_ref()
+                    .is_some_and(|old| old != &self.status)
+                {
+                    let reason = match &self.step {
+                        Some(Step::Repeat {
+                            problem: Some(why), ..
+                        }) => Some(why.clone()),
+                        _ => None,
+                    };
+                    self.close();
+                    self.step = reason.map(Step::Stopped);
+                }
+            }
             Msg::Made(number, words) => {
                 if self.steps.is(number) && matches!(self.step, Some(Step::Making)) {
                     self.step = Some(Step::Words {
@@ -256,14 +318,33 @@ impl Recovery {
                 Ok(words) => self.hand_over(words, desk, cx),
                 Err(why) => self.failed(why),
             },
-            Msg::Saved(number, result) if self.steps.is(number) => match result {
-                Ok(()) => {
-                    self.step = Some(Step::Done);
-                    self.read(desk, cx);
+            Msg::Saved(number, result) => {
+                // The list is written before files are encrypted again. Even on failure,
+                // or if the window closed while saving, the key may already have changed.
+                self.saving = false;
+                self.read(desk, cx);
+                if self.steps.is(number) {
+                    match result {
+                        Ok(()) => {
+                            self.expected = None;
+                            self.step = Some(Step::Done);
+                        }
+                        Err(fault) if matches!(self.step, Some(Step::Repeat { .. })) => {
+                            let keep = if matches!(self.expected, Some(Status::Allowed(_))) {
+                                "Keep both sets of 24 words."
+                            } else {
+                                "Keep the 24 words."
+                            };
+                            self.failed(format!(
+                                "{} The new recovery key may already be in use. {keep}",
+                                fault.text
+                            ));
+                        }
+                        Err(fault) => self.failed(fault.text),
+                    }
                 }
-                Err(fault) => self.failed(fault.text),
-            },
-            Msg::Access(..) | Msg::Secrets(..) | Msg::Read(..) | Msg::Saved(..) => {}
+            }
+            Msg::Status(..) | Msg::Read(..) => {}
         }
     }
 }
@@ -333,7 +414,7 @@ mod tests {
         act(&mut bench, |page, _, _| page.open());
         assert!(matches!(
             page(&bench).step(),
-            Some(Step::Start { replaces: true })
+            Some(Step::Replace(Some(id))) if id == "7C42 9B16 D830"
         ));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
@@ -386,10 +467,7 @@ mod tests {
         fake.world().access = Access::NotSetUp;
         let mut bench = bench_with(fake);
         act(&mut bench, |page, _, _| page.open());
-        assert!(matches!(
-            page(&bench).step(),
-            Some(Step::Start { replaces: false })
-        ));
+        assert!(matches!(page(&bench).step(), Some(Step::Start)));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
         act(&mut bench, |page, _, cx| page.next(cx));
@@ -402,10 +480,101 @@ mod tests {
         });
         assert!(matches!(
             page(&bench).step(),
-            Some(Step::Repeat { problem: Some(p), busy: false, .. }) if p == "There is no space left."
+            Some(Step::Repeat { problem: Some(p), busy: false, .. }) if p.starts_with("There is no space left.") && p.contains("Keep the 24 words.")
         ));
         act(&mut bench, |page, _, cx| page.next(cx));
         assert!(matches!(page(&bench).step(), Some(Step::Done)));
+    }
+
+    #[test]
+    fn recovery_id_is_read_again_when_saving_fails_after_the_list_changed() {
+        let mut bench = bench();
+        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.next(cx));
+        let right = words(&bench);
+        act(&mut bench, |page, _, cx| page.next(cx));
+        bench.fake.world().secrets.recovery_id = Some("AAAA2222BBBB".into());
+        bench
+            .fake
+            .refuse("set_recovery_key", "Could not write a file.");
+        act(&mut bench, |page, _, cx| {
+            page.type_words(typed(&right));
+            page.next(cx);
+        });
+        assert_eq!(
+            page(&bench).status(),
+            &Status::Allowed(Some("AAAA 2222 BBBB".into()))
+        );
+        assert!(matches!(
+            page(&bench).step(),
+            Some(Step::Stopped(why)) if why.contains("Could not write a file.")
+                && why.contains("may already be in use") && why.contains("Keep both sets of 24 words.")
+        ));
+    }
+
+    #[test]
+    fn a_changed_recovery_key_invalidates_the_warning_and_the_words() {
+        let mut bench = bench();
+        for (new_id, make_words) in [("AAAAAAAAAAAA", false), ("BBBBBBBBBBBB", true)] {
+            act(&mut bench, |page, _, _| page.open());
+            assert!(matches!(page(&bench).step(), Some(Step::Replace(_))));
+            act(&mut bench, Recovery::read);
+            if make_words {
+                act(&mut bench, |page, _, cx| page.next(cx));
+                assert!(matches!(page(&bench).step(), Some(Step::Words { .. })));
+            }
+            bench.fake.world().secrets.recovery_id = Some(new_id.into());
+            act(&mut bench, Recovery::read);
+            assert!(page(&bench).step().is_none());
+            assert!(bench.fake.sent("set_recovery_key").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_recovery_key_being_saved_cannot_be_replaced_again_before_the_reply() {
+        let mut bench = bench();
+        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.next(cx));
+        let right = words(&bench);
+        act(&mut bench, |page, _, cx| page.next(cx));
+        bench.fake.hold("set_recovery_key");
+        act(&mut bench, |page, _, cx| {
+            page.type_words(typed(&right));
+            page.next(cx);
+        });
+        act(&mut bench, |page, desk, cx| {
+            page.close();
+            page.read(desk, cx);
+            page.open();
+            page.next(cx);
+        });
+        assert!(matches!(
+            page(&bench).step(),
+            Some(Step::Repeat { busy: true, .. })
+        ));
+        bench.fake.release("set_recovery_key");
+        bench.settle();
+        assert!(matches!(page(&bench).step(), Some(Step::Done)));
+        assert_eq!(
+            page(&bench).status(),
+            &Status::Allowed(Some("9A74 2711 9813".into()))
+        );
+        assert_eq!(bench.fake.sent("set_recovery_key").len(), 1);
+    }
+
+    #[test]
+    fn recovery_status_never_reuses_a_stale_id_on_failure_or_an_older_reply() {
+        let mut bench = bench();
+        assert!(matches!(page(&bench).status(), Status::Allowed(Some(_))));
+        bench.fake.refuse("secrets", "Could not read the key list.");
+        act(&mut bench, Recovery::read);
+        assert!(matches!(page(&bench).status(), Status::Failed(_)));
+        act(&mut bench, |page, _, _| page.open());
+        assert!(page(&bench).step().is_none());
+        bench.fake.world().secrets.recovery_id = None;
+        act(&mut bench, Recovery::read);
+        act(&mut bench, |page, _, _| page.open());
+        assert!(matches!(page(&bench).step(), Some(Step::Replace(None))));
     }
 
     #[test]
@@ -423,7 +592,7 @@ mod tests {
         let fake = Fake::new();
         fake.world().access = Access::NotAllowed;
         let mut bench = bench_with(fake);
-        assert!(page(&bench).is_locked());
+        assert_eq!(page(&bench).status(), &Status::Locked);
         act(&mut bench, |page, _, _| page.open());
         let key = RecoveryKey::generate().words();
         act(&mut bench, |page, _, cx| {
@@ -445,7 +614,7 @@ mod tests {
         });
         assert!(matches!(page(&bench).step(), Some(Step::Done)));
         assert_eq!(bench.fake.sent("recover"), std::slice::from_ref(&*key));
-        assert!(!page(&bench).is_locked());
+        assert!(matches!(page(&bench).status(), Status::Allowed(_)));
     }
 
     #[test]
@@ -453,7 +622,7 @@ mod tests {
         let fake = Fake::new();
         fake.hold("access");
         let mut bench = bench_with(fake);
-        assert_eq!(page(&bench).is_there(), None);
+        assert_eq!(page(&bench).status(), &Status::Checking);
         act(&mut bench, |page, _, _| page.open());
         assert!(page(&bench).step().is_none());
     }
