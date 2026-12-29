@@ -168,4 +168,4 @@ These questions were open on 28 December 2026. They were answered while the part
 - **No timer while nobody asks.** A room at rest wakes nothing up.
 - **To try one part by hand,** without a room around it: `cargo run -p doma-room-net --example room -- curl https://example.org` asks in the terminal, and `crates/room-files/examples/try.rs` runs a command with a made-up Home.
 - **The machine alone** starts with `DOMA_VM_GUEST=$(nix build --no-link --print-out-paths .#vm-guest) cargo test -p doma-vm-app --test machine`.
-- **`vm-rooms` is the test on a whole system,** before and after the update that brings isolation. [AGENTS.md](../AGENTS.md) says which tests each folder has.
+- **`vm-rooms` is the test on a whole system,** before and after the update that brings isolation. It hasn't passed as a whole yet, and [Status](STATUS.md#apps-that-ask) says which parts have. [AGENTS.md](../AGENTS.md) says which tests each folder has.
