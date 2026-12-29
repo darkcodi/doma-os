@@ -664,6 +664,12 @@ impl Files {
         }
         let _alone = self.fs.moving.write().unwrap();
         if place.side == Side::Owner {
+            // Something else can have come there since, such as a link.
+            for found in std::iter::once(&source).chain(&target) {
+                if self.fs.stat(&found.place)?.id != found.stat.id {
+                    return Err(Errno::STALE.into());
+                }
+            }
             self.can_move(&source, &place, a)?;
             if let Some(found) = target.as_ref().filter(|_| exchange) {
                 self.can_move(found, &source.place, a)?;
@@ -756,6 +762,8 @@ impl Files {
     fn hardlink(&self, folder: u64, b: &mut Reader, a: &Answers, out: &mut Answer) -> Done {
         let node = b.u64()?;
         let name = b.name()?;
+        // Nobody puts something else there after this was looked at.
+        let _still = self.fs.moving.read().unwrap();
         let (from, stat) = self.known(node)?;
         let place = self.new_place(folder, name, a)?;
         if from.side != place.side {
@@ -769,6 +777,14 @@ impl Files {
             } else if !self.one_right_for_both(&from, &place, a) {
                 return Err(Errno::PERM.into());
             }
+            // Somewhere else, a link leads somewhere else.
+            let (place_of_it, shown) = (from.clone(), true);
+            let what = Found {
+                place: place_of_it,
+                stat,
+                shown,
+            };
+            self.can_move(&what, &place, a)?;
         }
         let folders = (self.fs.around(&from)?, self.fs.around(&place)?);
         let flags = AtFlags::empty();
