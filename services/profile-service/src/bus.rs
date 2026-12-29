@@ -3,7 +3,7 @@
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
-use crate::{arrivals, builds, changes, folders, others, own, services, visits};
+use crate::{arrivals, builds, changes, downloads, folders, others, own, services, visits};
 use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -294,6 +294,41 @@ impl Interface {
     ) -> Result<(), Error> {
         let caller = Caller::new(bus, &header);
         Ok(changes::undo(&self.service, &caller, &change).await?)
+    }
+
+    async fn downloads(&self) -> Result<String, Error> {
+        json(self.apart(|service| Ok(downloads::list(service))).await?)
+    }
+
+    async fn add_download(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        file: String,
+    ) -> Result<String, Error> {
+        let wants = format!("unpack {file} and add it to your apps");
+        Caller::new(bus, &header)
+            .confirm(&self.service.places, &wants, Vec::new())
+            .await?;
+        Ok(downloads::add(&self.service, &file)?)
+    }
+
+    async fn remove_download(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        id: String,
+    ) -> Result<(), Error> {
+        let wants = format!("remove {id} and everything that it kept");
+        Caller::new(bus, &header)
+            .confirm(&self.service.places, &wants, Vec::new())
+            .await?;
+        self.apart(move |service| downloads::remove(service, &id))
+            .await
+    }
+
+    async fn get_usual_linux(&self) -> Result<String, Error> {
+        Ok(downloads::get_usual_linux(&self.service))
     }
 
     async fn apps(&self) -> Result<String, Error> {

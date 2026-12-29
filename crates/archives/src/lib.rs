@@ -16,9 +16,9 @@
 
 mod names;
 mod pack;
-mod place;
+pub mod place;
 mod seven;
-mod stream;
+pub mod stream;
 mod zipped;
 
 pub use pack::pack;
