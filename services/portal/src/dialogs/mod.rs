@@ -65,7 +65,8 @@ pub struct Asking {
 }
 
 impl Asking {
-    /// For a sentence: `Firefox`, or `An app`.
+    /// For a sentence: `Firefox`, or `An app`. A download calls itself whatever its maker likes, so it says that it is one, as in the
+    /// questions of `doma-ask`.
     pub fn called(&self) -> String {
         let name = text::line(
             if self.name.trim().is_empty() {
@@ -77,6 +78,8 @@ impl Asking {
         );
         if name.is_empty() {
             "An app".into()
+        } else if self.id.starts_with("download.") {
+            format!("{name} (downloaded)")
         } else {
             name
         }
