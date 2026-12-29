@@ -115,8 +115,8 @@ impl Progress {
         let done = before.saturating_add(self.downloaded);
         let size = |bytes: u64| match bytes {
             ..1000 => format!("{bytes} B"),
-            ..1_000_000 => format!("{} KB", bytes / 1000),
-            ..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
+            1000..1_000_000 => format!("{} KB", bytes / 1000),
+            1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
             _ => format!("{:.1} GB", bytes as f64 / 1e9),
         };
         let mut text = match total.filter(|all| *all > 0 && done <= *all) {
