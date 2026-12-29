@@ -187,6 +187,8 @@ pub struct Model {
     finished: bool,
     folder_restart: bool,
     taken: Vec<Update>,
+    /// The apps from Flathub that were wanted when the rest failed. Whichever isn't in the list any more is new.
+    wanted_apps: Vec<String>,
     selected: Option<String>,
     details: bool,
     /// Asks whether to keep the version on the visit first.
@@ -331,7 +333,8 @@ impl Model {
             self.work.settle();
         } else {
             self.goes_on = None;
-            self.taken.clear();
+            let apps = self.taken.drain(..).filter(is_from_flathub);
+            self.wanted_apps = apps.map(|update| update.name).collect();
             self.update_failed = failed(job);
             self.work.stopped();
         }
@@ -520,6 +523,7 @@ impl Model {
         let others: Vec<String> = others.collect();
         self.taking = true;
         self.update_failed = None;
+        self.wanted_apps.clear();
         if let Some(updates) = &self.updates {
             self.taken.clone_from(&updates.list);
         }
@@ -869,9 +873,13 @@ impl Model {
                 .chain(updates.notes)
                 .collect()
             }
-            Phase::Unfinished => one(
-                "Its programs aren't uploaded yet. Look again later, or compile it on this computer, which takes long.",
-            ),
+            Phase::Unfinished => {
+                let mut lines = one(
+                    "Its programs aren't uploaded yet. Look again later, or compile it on this computer, which takes long.",
+                );
+                lines.extend(self.has_new_apps().then(|| NEW_APPS.to_owned()));
+                lines
+            }
             Phase::Downloading | Phase::Installing => self.on_the_way(going),
             Phase::Halfway => {
                 let restart = match &going {
@@ -949,10 +957,11 @@ impl Model {
                     Some("not-together") | None => {
                         let why = told.or(failed.map(|failed| &failed.text));
                         let why = why.map(|why| tidy(why.trim_start_matches(TOGETHER)));
-                        [why, Some("Nothing has changed.".into())]
-                            .into_iter()
-                            .flatten()
-                            .collect()
+                        let change = match self.has_new_apps() {
+                            true => format!("{NEW_APPS} Nothing else has changed."),
+                            false => "Nothing has changed.".into(),
+                        };
+                        [why, Some(change)].into_iter().flatten().collect()
                     }
                     Some(_) => vec![tidy(failed.map_or("", |failed| &failed.text))],
                 }
@@ -968,6 +977,15 @@ impl Model {
     fn notes(&self) -> Vec<String> {
         let updates = self.updates.as_ref();
         updates.map_or_else(Vec::new, |updates| updates.notes.clone())
+    }
+
+    /// The apps from Flathub have come, although the system hasn't.
+    fn has_new_apps(&self) -> bool {
+        let Some(updates) = &self.updates else {
+            return false;
+        };
+        let is_left = |name: &String| updates.list.iter().any(|update| update.name == *name);
+        self.wanted_apps.iter().any(|name| !is_left(name))
     }
 
     fn on_the_way(&self, going: Option<Going>) -> Vec<String> {
@@ -1098,6 +1116,8 @@ const TOGETHER: &str = "The new versions don't work together yet. ";
 fn is_from_flathub(update: &Update) -> bool {
     update.name.starts_with(FLATHUB)
 }
+
+const NEW_APPS: &str = "The apps from Flathub are new.";
 
 /// How much there is to download, as exactly as anybody knows.
 fn how_much(updates: &Updates) -> String {
