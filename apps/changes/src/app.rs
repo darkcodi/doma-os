@@ -22,6 +22,14 @@ const NARROW: f32 = 420.0;
 /// How high a line of words is.
 const WORDS: f32 = 16.0;
 
+/// Explorer resolves file addresses on disk, including `..` after a symbolic link and names that are not text.
+fn profile_folder(named: Option<std::ffi::OsString>) -> String {
+    match named.as_deref().map(std::path::Path::new) {
+        Some(path) if path.is_absolute() => file_address(path),
+        _ => "~/.config/doma".into(),
+    }
+}
+
 pub struct YourChanges {
     changes: Changes,
     link: Link,
@@ -77,6 +85,7 @@ impl YourChanges {
             tool("changes.show-diff", "diff")
                 .words("Show diff")
                 .enabled(shown.can_show_diff),
+            tool("changes.profile-folder", "folder").words("Profile folder"),
         ])];
         if let Some((text, again)) = &shown.notice {
             parts.push(if shown.needs_recovery_key {
@@ -624,6 +633,9 @@ impl App for YourChanges {
                 "changes.get-changes" | "changes.new.button" => Action::GetChanges,
                 "changes.push" | "changes.not-pushed.button" => Action::Push,
                 "changes.show-diff" => Action::ShowDiff,
+                "changes.profile-folder" => {
+                    Action::ProfileFolder(profile_folder(std::env::var_os("DOMA_PROFILE")))
+                }
                 "changes.recovery" => Action::RecoveryKey,
                 "changes.commit" => Action::Commit,
                 "changes.discard" => self.discard_selected(),

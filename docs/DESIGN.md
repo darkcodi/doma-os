@@ -686,6 +686,8 @@ The sign in the tray opens this window. It answers four questions, and keeps the
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
 
+**Profile folder** beside **Show diff** opens your profile repository in Explorer. Its usual place is `~/.config/doma`.
+
 If a file can't be encrypted until you make or use a recovery key, **Recovery key…** beside the warning opens **Users and Passwords** at the recovery key. You decide there what to do.
 
 From here you review the diff, commit the changes you pick and push. A right-click on a change offers **Discard…**, and so does `Delete`. It works for several selected changes, and for all of them with a right-click below the list. Doma asks first. Then a setting goes back to how it was, and a file you included goes back to how it was in the last version. The state before stays in History, so nothing is lost. A file that is new has nothing to go back to: Doma says so, and never deletes it. **Show diff** shows the TOML itself. For plain words, there is [History](#history). A question without an answer takes no room: the status bar says that everything is active, or that there is nothing to push.
@@ -696,7 +698,7 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 ┌──────────────────────────────────────────────────────────────┐
 │ Your changes                                           _ □ × │
 ├──────────────────────────────────────────────────────────────┤
-│ Get changes   Push  |  Show diff                             │
+│ Get changes   Push  |  Show diff   Profile folder            │
 ├──────────────────────────────────────────────────────────────┤
 │ Not committed                                                │
 │     Change                                          When     │

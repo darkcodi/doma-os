@@ -38,6 +38,7 @@ pub enum Action {
     Tick(String),
     Message(String),
     ShowDiff,
+    ProfileFolder(String),
     RecoveryKey,
     SaveAuthor(doma_bus::types::GitAuthor),
     Commit,
@@ -303,6 +304,9 @@ impl Changes {
             }
             Action::Take => self.take(&mut asks),
             Action::Choose(choice) => self.choose(choice, &mut asks),
+            Action::ProfileFolder(folder) => {
+                asks.push(self.service.call(Call::OpenApp("explorer", vec![folder])))
+            }
             Action::RecoveryKey => asks.push(self.service.call(Call::OpenApp(
                 "settings",
                 vec!["doma:settings/users/recovery-key".into()],

@@ -203,6 +203,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Doma comes from one of five sources: official releases, the official main branch, the releases of a fork, a fork's main branch, or a folder | [Installer](INSTALLER.md#where-doma-comes-from) |
 | One resolver makes the snapshot that is tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
 | Secrets are encrypted with age and agenix. After a new installation, only the recovery key opens them, and its owner stores it away from the computer | [Security](SECURITY.md#secrets) |
+| **Profile folder** beside **Show diff** in **Your changes** opens the current profile repository in Explorer | [Design](DESIGN.md#your-changes) |
 | **The author belongs to this copy of the profile repository.** If either name or email is missing, **Commit** asks for both in one dialog, including on existing computers. **Control Panel > Git** has the same dialog under **Change…**. The owner chose this on 28 December 2026 | [Design](DESIGN.md#your-changes) |
 | Doma signs in to your Git host with an SSH key that it makes for the computer. Control Panel can change the key | [Design](DESIGN.md#control-panel) |
 | Agents have no access to the live desktop by default. You can show one a single window. Letting them control the desktop is deferred | [Security](SECURITY.md#showing-an-agent-one-live-window) |

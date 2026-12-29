@@ -610,3 +610,31 @@ fn git_author_cancel_and_commit_the_original_selection_once() {
         "Wallpaper"
     );
 }
+
+#[test]
+fn profile_folder_uses_only_an_absolute_override() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    assert_eq!(profile_folder(None), "~/.config/doma");
+    assert_eq!(profile_folder(Some("relative".into())), "~/.config/doma");
+    assert_eq!(
+        profile_folder(Some("/data/My profile".into())),
+        "file:///data/My%20profile"
+    );
+    let odd = OsString::from_vec(b"/tmp/link/../100%\xff".to_vec());
+    assert_eq!(profile_folder(Some(odd)), "file:///tmp/link/../100%25%FF");
+}
+
+#[test]
+fn profile_folder_opens_in_explorer_even_without_changes() {
+    let stage = Stage::new(World::new());
+    let mut app = open(&stage);
+    app.resize("main", 360.0, 303.0);
+    app.click("changes.profile-folder");
+    app.wait();
+    let expected = profile_folder(std::env::var_os("DOMA_PROFILE"));
+    assert_eq!(
+        stage.world.with(|world| world.session.clone()),
+        [Call::OpenApp("explorer", vec![expected])]
+    );
+}

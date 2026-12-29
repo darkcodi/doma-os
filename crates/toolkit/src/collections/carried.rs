@@ -58,7 +58,7 @@ impl Carried {
     pub fn files<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Carried {
         let list: String = paths
             .into_iter()
-            .map(|path| format!("file://{}\r\n", escaped(path.as_ref())))
+            .map(|path| format!("{}\r\n", file_address(path.as_ref())))
             .collect();
         Carried::new(FILES, list)
     }
@@ -71,7 +71,7 @@ impl Carried {
     pub fn taken<P: AsRef<Path>>(paths: &[P], cut: bool) -> Carried {
         let addresses: Vec<String> = paths
             .iter()
-            .map(|path| format!("file://{}", escaped(path.as_ref())))
+            .map(|path| file_address(path.as_ref()))
             .collect();
         let names: Vec<_> = paths
             .iter()
@@ -158,9 +158,9 @@ impl Dropped {
     }
 }
 
-/// A path as part of an address.
-fn escaped(path: &Path) -> String {
-    let mut text = String::new();
+/// A file address for an absolute path, including names that are not text.
+pub fn file_address(path: &Path) -> String {
+    let mut text = String::from("file://");
     for byte in path.as_os_str().as_bytes() {
         if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
             text.push(char::from(*byte));

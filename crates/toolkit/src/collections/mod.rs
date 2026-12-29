@@ -15,7 +15,7 @@ mod typed;
 
 #[cfg(feature = "shell")]
 pub(crate) use carried::TEXT;
-pub use carried::{Carried, FILES};
+pub use carried::{Carried, FILES, file_address};
 pub(crate) use carried::{TAKES, taken};
 pub use columns::{Column, Columns};
 pub use icons::{IconView, Icons, icon_cell, picture_cell, renamed_cell, tile};
