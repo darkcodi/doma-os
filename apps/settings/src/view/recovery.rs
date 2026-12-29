@@ -25,6 +25,8 @@ pub fn part(page: &Users) -> View {
         ])
         .gap(12.0)
         .align(Align::Center)
+        // An odd row height keeps one line of text level with the button beside the 32 px icon.
+        .min_height(33.0)
     };
     let line = match key.status() {
         Status::Locked => beside(
