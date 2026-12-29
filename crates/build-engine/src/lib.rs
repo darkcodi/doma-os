@@ -6,6 +6,7 @@ mod process;
 mod schedule;
 pub use schedule::Cancellation;
 
+mod broker;
 mod cache;
 mod downloads;
 mod output;

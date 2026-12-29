@@ -187,6 +187,8 @@ fn a_build_script_only_sees_its_own_files_and_cannot_rewrite_the_snapshot() -> R
             r#"
         fn main() {{
             assert!(std::fs::read({private:?}).is_err());
+            assert!(std::fs::write("/cache/forged-compiler-output", "forged").is_err());
+            assert!(std::fs::write("/cache-control/forge", "forged").is_err());
             for name in ["DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "SSH_AUTH_SOCK", "CARGO_REGISTRY_TOKEN"] {{
                 assert!(std::env::var_os(name).is_none());
             }}
