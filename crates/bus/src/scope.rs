@@ -3,13 +3,21 @@
 
 /// The scope for this app and its first process. What systemd doesn't take in a name is written as `\x2d`, as it does that itself.
 pub fn unit(app: &str, pid: u32) -> String {
+    // With all of it, 255 characters are the limit. The rest is 26 at most, with the longest number.
+    const LONGEST: usize = 225;
+    // An app with a name that is too long gets one that no app can have, because there is a `/` in it. Cut off, it could be another's.
+    const CUT: &str = "\\x2f";
     let mut name = String::new();
-    // With all of it, 255 characters are the limit.
-    for byte in app.bytes().take(50) {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' => name.push(byte.into()),
-            _ => name.push_str(&format!("\\x{byte:02x}")),
+    for byte in app.bytes() {
+        let next = match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' => char::from(byte).to_string(),
+            _ => format!("\\x{byte:02x}"),
+        };
+        if name.len() + next.len() > LONGEST - CUT.len() {
+            name.push_str(CUT);
+            break;
         }
+        name.push_str(&next);
     }
     format!("app-doma-{name}-{pid}.scope")
 }
@@ -67,5 +75,19 @@ mod tests {
         }
         let group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-doma-firefox-41.scope/inner\n";
         assert_eq!(app_of_group(group).as_deref(), Some("firefox"));
+    }
+
+    /// The portal goes by this name, so two apps must never have the same.
+    #[test]
+    fn a_long_name_never_becomes_that_of_another_app() {
+        let short = "download.free-converter-for-films.0123456789abcdef";
+        assert_eq!(short.len(), 50);
+        let long = format!("{short}-2.fedcba987654");
+        assert_eq!(app_of(&unit(&long, 7)).as_deref(), Some(long.as_str()));
+        // Each of these takes four characters. What doesn't fit gets a name that no app can have.
+        let strange = "ä".repeat(100);
+        let unit = unit(&strange, u32::MAX);
+        assert!(unit.len() <= 255, "{}", unit.len());
+        assert!(app_of(&unit).is_none_or(|app| app.contains('/')), "{unit}");
     }
 }
