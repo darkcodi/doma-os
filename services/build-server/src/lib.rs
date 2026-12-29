@@ -16,7 +16,10 @@ mod server;
 mod source;
 mod state;
 mod store;
+mod tool_settings;
 mod wire;
+pub use doma_build_engine::{Backend, Linker, ToolChoice, ToolPackage, ToolProject};
+pub use tool_settings::ToolSettings;
 
 pub use cargo::{active, builds_remotely, launch};
 pub use channel::{Destination, TASK_CHANNEL, TaskChannel};

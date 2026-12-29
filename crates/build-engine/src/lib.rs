@@ -10,6 +10,8 @@ mod broker;
 mod cache;
 mod downloads;
 mod output;
+mod policy;
+pub use policy::{Backend, Linker, ToolChoice, ToolPackage, ToolPreferences, ToolProject};
 mod request;
 mod sandbox;
 mod tools;
