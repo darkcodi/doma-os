@@ -1778,6 +1778,23 @@ mod computers {
     }
 
     #[test]
+    fn choosing_main_keeps_displays_in_file_order() {
+        let file = "hosts/desktop/hardware.toml";
+        let original = "[[display]]\nname = \"B\" # right\nx = 2560\ny = 0\nwidth = 2560\nheight = 1440\nrefresh = 60000\n\n[[display]]\nname = \"A\"\nx = 0\ny = 0\nwidth = 2560\nheight = 1440\nrefresh = 60000\n";
+        let mut two = Fixture::new(&[("doma.toml", ""), (file, original)]);
+        let mut right = display("B", 2560);
+        right.main = true;
+        two.click(Change::SetDisplays {
+            computer: "desktop".into(),
+            displays: vec![display("A", 0), right],
+        });
+        assert_eq!(
+            two.read(file),
+            original.replacen("refresh = 60000", "refresh = 60000\nmain = true", 1)
+        );
+    }
+
+    #[test]
     fn displays_go_to_the_hardware_settings() {
         let mut two = Fixture::new(&[
             ("doma.toml", ""),

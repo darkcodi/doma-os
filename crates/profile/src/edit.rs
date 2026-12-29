@@ -1956,10 +1956,20 @@ impl Profile {
         let entry = schema.hardware.iter().find(|entry| entry.key == "display");
         let entry = entry.ok_or_else(text::stuck)?;
         let layer = Layer::Hardware(computer.to_owned());
+        // The compositor reports screens in its own order. Keep existing tables in place
+        // and append new displays in the order they arrived.
+        let saved = self.items(&layer, entry)?;
+        let mut displays: Vec<_> = displays.iter().collect();
+        displays.sort_by_key(|display| {
+            saved
+                .iter()
+                .position(|item| item.id == display.name)
+                .unwrap_or(saved.len())
+        });
         let mut target = Vec::new();
         for display in displays {
             let mut value = serde_json::to_value(display).map_err(|_| text::stuck())?;
-            let old = self.find(&layer, entry, &display.name)?;
+            let old = saved.iter().find(|item| item.id == display.name);
             if let Json::Object(fields) = &mut value {
                 // What everybody has anyway is only written if it is there already.
                 let usual = [
@@ -1968,9 +1978,7 @@ impl Profile {
                     ("rotation", Json::from(0)),
                 ];
                 for (field, usual) in usual {
-                    let written = old
-                        .as_ref()
-                        .is_some_and(|old| old.value.get(field).is_some());
+                    let written = old.is_some_and(|old| old.value.get(field).is_some());
                     if !written
                         && fields
                             .get(field)
