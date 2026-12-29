@@ -11,10 +11,18 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+clap.workspace = true
+doma-beside.workspace = true
 doma-bus.workspace = true
+doma-desktop.workspace = true
 doma-log.workspace = true
 doma-permissions.workspace = true
+futures-util = "0.3"
+jiff.workspace = true
+rustix.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 zbus.workspace = true
