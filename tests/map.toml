@@ -96,6 +96,21 @@ packages = ["doma-profile-service", "doma-session-manager", "doma-activation-hel
 cases = ["explorer"]
 
 [[map]]
+files = ["crates/permissions/src/**", "apps/ask/src/bus.rs", "services/permissions/src/bus.rs"]
+why = "what the programs of app isolation say to each other, and the files with the answers"
+packages = ["doma-permissions", "doma-permission-service", "doma-ask", "doma-room", "doma-portal", "doma-permission-windows"]
+
+[[map]]
+files = ["services/room/src/store.rs", "services/session-manager/src/apps.rs"]
+why = "which parts of the store are only sets of links, which both know by themselves"
+packages = ["doma-room", "doma-session-manager"]
+
+[[map]]
+files = ["apps/ask/src/view.rs", "compositor/src/desktop/layers.rs"]
+why = "the question about an app, which the compositor knows by the name of its layer"
+packages = ["doma-ask", "doma-compositor"]
+
+[[map]]
 files = ["services/session-manager/session.toml", "services/session-manager/HANDOVER.md"]
 why = "the parts of a session"
 packages = ["doma-session-manager", "doma-compositor"]

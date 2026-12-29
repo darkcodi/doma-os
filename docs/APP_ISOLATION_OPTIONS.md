@@ -2,7 +2,7 @@
 
 On 28 December 2026, the owner was shown two pages of questions about [app isolation](APP_ISOLATION.md): nine, and then six. This page keeps every option, also those that weren't chosen, with what spoke for and against it and what the owner answered. The pictures are mock windows with made-up names and answers. At the end are the other systems that were [looked at](#ideas-from-other-systems).
 
-What is decided counts as on [the first page](APP_ISOLATION.md). Where this page says something else, it is history.
+What was decided and built is on [the first page](APP_ISOLATION.md). Where this page says something else, it is history.
 
 ## What is possible
 

@@ -29,6 +29,29 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - an update of nixpkgs that waits for a restart, with apps installed meanwhile
 - `nix run .#check` as a whole
 
+## Apps that ask
+
+[App isolation](APP_ISOLATION.md) was built in the night of 29 December 2026. **No real desktop has run it yet,** and the owner hasn't seen it. This is what tests and virtual screens on his PC have shown:
+
+| What was seen | Repeated by |
+| --- | --- |
+| A program that tries to get out of a real room finds nothing of the owner's: no files, other programs, message bus, network or rights | `nobody_gets_out` in `services/room` |
+| Files wait for an answer, a no is an error, and links, moves and other spellings of a name open nothing | The tests of `crates/room-files`, with a real mount |
+| Addresses wait for an answer, and after a no there is no connection. This computer can't be reached | The tests of `crates/room-net`, with a made-up internet |
+| Programs are held, those from outside run in the room after a yes, and a link opens in another app | The tests of `services/room` |
+| **File › Open** with the real xdg-desktop-portal gives the app that file, and not the one beside it | `services/room/tests/portal.rs` |
+| The clipboard only after a paste or a yes, and an X server for each app | The tests of the compositor |
+| The microphone is silent until there is a yes | The tests of `services/room`, with a real PipeWire |
+| Firefox 162, VSCodium 1.143 and GIMP 3.2 open in rooms and work | By hand |
+
+**Nobody has tried:**
+
+- a day of work with it: how many questions come, and whether they are the right ones
+- a game, and an app with many plugins
+- a real camera, a real microphone, a video call, and a drive that is unplugged while an app has it open
+- a printer or a television at home
+- any of it on the ThinkPad
+
 ## What works
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A clean virtual machine made the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
@@ -133,7 +156,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
 | M11: Apps without a build | Built for version 0.3.0, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
-| M13: Apps that ask | Not started |
+| M13: Apps that ask | Built, and [not seen by the owner yet](#apps-that-ask) |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 
@@ -187,6 +210,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 ## What the owner has to decide
 
+- Is what the agent [decided about app isolation](DECISIONS.md#app-isolation) right, and are the [windows without an approved picture](APP_ISOLATION.md#windows-without-an-approved-picture)?
 - After how long does an agent stop seeing a window that you share with it?
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
 - The approved design doesn't show every window and icon. The others follow its rules, such as the installer, the welcome window and icons for devices. Are they right?
