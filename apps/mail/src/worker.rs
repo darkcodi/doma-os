@@ -47,6 +47,8 @@ pub enum Request {
         cached: bool,
     },
     Preview(Id),
+    Attachment(Id, usize),
+    Render(Id, Arc<str>, u32),
     Change(Id, Action),
     Draft(Arc<Message>),
     Choose(Arc<Message>, bool),
@@ -94,6 +96,8 @@ pub enum News {
     Removed(Result<()>),
     Inbox(u64, Result<Inbox>),
     Preview(Id, Result<Letter>),
+    Attachment(Id, Result<doma_mail_core::Attachment>),
+    Rendered(Id, Result<doma_toolkit::Picture>),
     Change(Id, Action, Result<()>),
     Draft(Result<Editing>),
     Written(u64, Write, Result<Receipt>),
@@ -232,6 +236,24 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
             let result = mail.read(&id).map(Letter::new);
             News::Preview(id, result)
         }
+        Request::Render(id, html, width) => {
+            let picture =
+                crate::render::render_at(std::path::Path::new("/proc/self/exe"), &html, width)
+                    .map_err(|_| Error::Render);
+            News::Rendered(id, picture)
+        }
+        Request::Attachment(id, index) => {
+            let result = mail.attachment(&id, index).and_then(|file| {
+                let app = handler::find_for_file(file.kind).ok_or(Error::UnsupportedAttachment)?;
+                let path = file.path().to_str().ok_or(Error::Storage)?;
+                if open(&app, path) {
+                    Ok(file)
+                } else {
+                    Err(Error::UnsupportedAttachment)
+                }
+            });
+            News::Attachment(id, result)
+        }
         Request::Change(id, action) => {
             let result = match action {
                 Action::Read => mail.mark_read(&id),
@@ -275,6 +297,10 @@ fn browse(url: &str) -> bool {
     let Some(browser) = handler::find(handler::WEB) else {
         return false;
     };
+    open(&browser, url)
+}
+
+fn open(app: &str, target: &str) -> bool {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -286,7 +312,7 @@ fn browse(url: &str) -> bool {
             let bus = zbus::Connection::session().await?;
             SessionProxy::new(&bus)
                 .await?
-                .open(&browser, &[url], "")
+                .open(app, &[target], "")
                 .await
         };
         matches!(

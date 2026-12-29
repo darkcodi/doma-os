@@ -314,6 +314,16 @@ impl Gmail {
     }
 
     pub(crate) fn read(&mut self, id: &Id) -> Result<Message> {
+        self.fetch(id, |raw, unread, date| {
+            message::parse(raw, id.clone(), unread, date)
+        })
+    }
+
+    pub(crate) fn fetch<T>(
+        &mut self,
+        id: &Id,
+        decode: impl FnOnce(&[u8], bool, i64) -> Result<T>,
+    ) -> Result<T> {
         self.check(id)?;
         let fetches = self.session.uid_fetch(
             id.uid.to_string(),
@@ -326,9 +336,8 @@ impl Gmail {
         if mail.size.is_some_and(|size| size as usize > MAX_MESSAGE) {
             return Err(Error::TooLarge);
         }
-        message::parse(
+        decode(
             mail.body().ok_or(Error::Message)?,
-            id.clone(),
             !mail.flags().contains(&Flag::Seen),
             mail.internal_date().map_or(0, |d| d.timestamp()),
         )

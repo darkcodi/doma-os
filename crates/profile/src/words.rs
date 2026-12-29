@@ -407,6 +407,36 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     printer_drivers(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
+    for (changed, key, rank, text) in [
+        (
+            old.mail != new.mail,
+            "mail",
+            rank::USER,
+            "Mail settings changed",
+        ),
+        (
+            old.build_monitor != new.build_monitor,
+            "build-monitor",
+            rank::LOOK,
+            "Build Monitor layout changed",
+        ),
+        (
+            old.build_server != new.build_server,
+            "build-server",
+            rank::NETWORK,
+            "Build server settings changed",
+        ),
+        (
+            old.build_tools != new.build_tools,
+            "build-tools",
+            rank::COMMAND,
+            "Build tools changed",
+        ),
+    ] {
+        if changed {
+            out.push(Said::new(key, rank, text.to_owned()));
+        }
+    }
     looks(old, new, out);
     start_menu(old, new, titles, out);
     if old.taskbar != new.taskbar {

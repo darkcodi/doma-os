@@ -5,7 +5,7 @@
 use html5gum::{DefaultEmitter, Token, Tokenizer};
 use url::Url;
 
-fn destination(href: &[u8]) -> Option<String> {
+pub fn destination(href: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(href).ok()?.trim();
     if text.len() > 8192 || text.chars().any(char::is_control) {
         return None;
