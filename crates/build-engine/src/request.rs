@@ -43,6 +43,7 @@ pub(crate) struct Request {
     pub json: bool,
     pub manifest: PathBuf,
     pub tests: bool,
+    pub serial: Option<bool>,
     pub nextest: bool,
     pub test_json: bool,
     pub no_run: bool,
@@ -256,11 +257,21 @@ impl Request {
                 "Invalid toolchain name."
             );
         }
+        let mut harness = args.iter().skip(end + 1);
+        let mut serial = job.env.get("RUST_TEST_THREADS").map(|n| n == "1");
+        while let Some(arg) = harness.next() {
+            if arg == "--test-threads" {
+                serial = Some(harness.next().is_some_and(|n| n == "1"));
+            } else if let Some(n) = arg.strip_prefix("--test-threads=") {
+                serial = Some(n == "1");
+            }
+        }
         let mut request = Self {
             args: Vec::new(),
             json,
             manifest: manifest(job, path)?,
             tests: matches!(command, "test" | "t" | "nextest"),
+            serial,
             nextest,
             test_json,
             check: matches!(command, "check" | "c" | "clippy"),

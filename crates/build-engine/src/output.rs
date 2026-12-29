@@ -50,6 +50,7 @@ impl Output {
         request: &Request,
         err: bool,
         bytes: Vec<u8>,
+        measured: Option<u64>,
         emit: &mut impl FnMut(Event) -> Result<()>,
     ) -> Result<()> {
         if err {
@@ -96,7 +97,7 @@ impl Output {
                 return Ok(());
             }
         } else if request.tests && bytes.len() <= 8192 {
-            self.test(&plain(&bytes));
+            self.test(&plain(&bytes), measured);
         }
         emit(Event::Stdout(bytes))
     }
@@ -189,12 +190,13 @@ impl Output {
                 name: name.to_string(),
                 suite: self.suite.clone(),
                 result: if event == "ok" { "passed" } else { event }.into(),
+                observed: false,
                 elapsed_ms,
             });
         }
     }
 
-    fn test(&mut self, text: &str) {
+    fn test(&mut self, text: &str, measured: Option<u64>) {
         if self.report.tests.len() >= MAX_TESTS {
             return;
         }
@@ -216,7 +218,8 @@ impl Output {
                 suite: self.suite.clone(),
                 name: name.to_string(),
                 result: result.into(),
-                elapsed_ms,
+                observed: elapsed_ms.is_none() && measured.is_some() && result != "ignored",
+                elapsed_ms: elapsed_ms.or(measured.filter(|_| result != "ignored")),
             });
         } else if let Some(line) = text.strip_prefix("test result: ") {
             let parts: Vec<_> = line.split_whitespace().collect();
@@ -256,6 +259,7 @@ impl Output {
             self.report.tests.push(Test {
                 suite: self.suite.clone(),
                 name: string(&json["name"]),
+                observed: false,
                 result: result.into(),
                 elapsed_ms: json["exec_time"]
                     .as_f64()
@@ -323,10 +327,10 @@ mod tests {
     #[test]
     fn test_reports_preserve_outcomes_and_never_invent_durations() {
         let mut output = Output::default();
-        output.test("test fast ... ok");
-        output.test("test called ... ignored, depends on a real printer");
-        output.test("test slow ... FAILED <1.25s>");
-        output.test("test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 8 filtered out; finished in 1.26s");
+        output.test("test fast ... ok", None);
+        output.test("test called ... ignored, depends on a real printer", None);
+        output.test("test slow ... FAILED <1.25s>", Some(1242));
+        output.test("test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 8 filtered out; finished in 1.26s", None);
         assert_eq!(output.report.tests.len(), 3);
         assert_eq!(output.report.tests[0].elapsed_ms, None);
         assert_eq!(output.report.tests[2].elapsed_ms, Some(1250));

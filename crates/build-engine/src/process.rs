@@ -54,7 +54,7 @@ pub(crate) fn run(
     command: &mut Command,
     stop: &Cancellation,
     span: Span,
-    mut line: impl FnMut(bool, Vec<u8>) -> Result<()>,
+    mut line: impl FnMut(bool, Vec<u8>, Option<u64>) -> Result<()>,
 ) -> Result<Span> {
     if stop.cancelled() {
         return Ok(Span {
@@ -84,11 +84,12 @@ pub(crate) fn run(
 fn follow(
     child: &mut Child,
     stop: &Cancellation,
-    line: &mut impl FnMut(bool, Vec<u8>) -> Result<()>,
+    line: &mut impl FnMut(bool, Vec<u8>, Option<u64>) -> Result<()>,
 ) -> Result<()> {
     let mut out = child.stdout.take();
     let mut err = child.stderr.take();
     let mut pending = [Vec::new(), Vec::new()];
+    let mut test_started = None;
     let ended = pidfd_open(Pid::from_child(child), PidfdFlags::empty())?;
     let mut running = true;
     let mut bytes = [0; 16 * 1024];
@@ -134,7 +135,7 @@ fn follow(
             let tail = &mut pending[index];
             if size == 0 {
                 if !tail.is_empty() {
-                    line(index == 1, std::mem::take(tail))?;
+                    line(index == 1, std::mem::take(tail), None)?;
                 }
                 if index == 0 {
                     out = None;
@@ -145,7 +146,16 @@ fn follow(
             for part in bytes[..size].split_inclusive(|b| *b == b'\n') {
                 tail.extend_from_slice(part);
                 if part.ends_with(b"\n") || tail.len() >= 8 * 1024 * 1024 {
-                    line(index == 1, std::mem::take(tail))?;
+                    let measured = if index == 0 {
+                        test_started.take().map(elapsed_ms)
+                    } else {
+                        None
+                    };
+                    line(index == 1, std::mem::take(tail), measured)?;
+                } else if index == 0 && tail.starts_with(b"test ") && tail.ends_with(b" ... ") {
+                    // Serial libtest flushes the name before entering the test. Never
+                    // infer an individual duration from the order of parallel results.
+                    test_started = Some(Instant::now());
                 }
             }
         }

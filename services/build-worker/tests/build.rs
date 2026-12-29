@@ -405,3 +405,28 @@ fn nextest_returns_individual_timings_for_parallel_cases() -> Result<()> {
     assert!(json.contains("\"exec_time\""), "{json}");
     Ok(())
 }
+
+#[test]
+fn serial_libtest_times_a_case_when_the_name_is_flushed_before_the_result() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "serial",
+        r#"
+        fn main() {}
+        #[test] fn compiler_version() {
+            let version = std::process::Command::new("rustc").arg("-vV").output().unwrap();
+            assert!(version.status.success());
+        }
+    "#,
+    )?;
+    job.args = ["test", "--offline", "--", "--test-threads=1"]
+        .map(String::from)
+        .into();
+    let (result, out, _) = fixture.run(&job, 0)?;
+    let test = &result.report.tests[0];
+    assert!(
+        test.observed && test.elapsed_ms.is_some(),
+        "{test:?}\n{out}"
+    );
+    Ok(())
+}
