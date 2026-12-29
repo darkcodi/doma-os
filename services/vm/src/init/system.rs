@@ -91,7 +91,7 @@ pub fn new_root(inside: &Inside) -> io::Result<()> {
         shared.as_str(),
         c"virtiofs",
         MountFlags::RDONLY,
-        c"dax=always",
+        c"",
     )?;
     let read_only = MountFlags::RDONLY | MountFlags::BIND | MountFlags::NOSUID | MountFlags::NODEV;
     for (from, to) in [("nix/store", "/nix/store"), ("app", "/app")] {
