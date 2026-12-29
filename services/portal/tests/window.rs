@@ -53,6 +53,7 @@ impl Disk for TestDisk {
         };
         Ok(Rules {
             folders: kept.map(|name| format!("~/{name}")).to_vec(),
+            kept_files: Vec::new(),
             files: BTreeMap::from([
                 ("~/Projects".to_string(), rule(false)),
                 ("~/Projects/contract.pdf".into(), rule(true)),
