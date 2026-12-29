@@ -637,11 +637,16 @@ impl Entry {
         let mut took_files = false;
         for word in words {
             match word.as_str() {
-                "%f" | "%u" => {
+                "%f" | "%F" => {
+                    took_files = true;
+                    let most = if word == "%f" { 1 } else { files.len() };
+                    filled.extend(files.iter().take(most).map(|file| to_path(file)));
+                }
+                "%u" => {
                     took_files = true;
                     filled.extend(files.first().cloned());
                 }
-                "%F" | "%U" => {
+                "%U" => {
                     took_files = true;
                     filled.extend(files.iter().cloned());
                 }
@@ -731,6 +736,25 @@ fn split(exec: &str) -> Result<Vec<String>, ()> {
         return Err(());
     }
     Ok(words)
+}
+
+/// The path behind the address of a file on this computer. Everything else stays as it is.
+fn to_path(file: &OsStr) -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let read = || {
+        let rest = file.to_str()?.strip_prefix("file://")?;
+        let mut bytes = Vec::new();
+        let mut letters = rest.starts_with('/').then(|| rest.bytes())?;
+        while let Some(letter) = letters.next() {
+            let mut digit = || char::from(letters.next()?).to_digit(16);
+            bytes.push(match letter {
+                b'%' => (digit()? * 16 + digit()?) as u8,
+                letter => letter,
+            });
+        }
+        (!bytes.contains(&0)).then(|| OsString::from_vec(bytes))
+    };
+    read().unwrap_or_else(|| file.to_owned())
 }
 
 /// A file as the address that `org.freedesktop.Application` expects. Addresses stay as they are.
@@ -1201,6 +1225,27 @@ mod tests {
 
     #[test]
     fn addresses() {
+        let installed = install(
+            &["a"],
+            &[
+                ("own/applications/one.desktop", &entry("a %f")),
+                ("own/applications/all.desktop", &entry("a %F")),
+                ("own/applications/net.desktop", &entry("a %U")),
+            ],
+        );
+        // An app in a room opens a file with itself in this way. It is no file that the owner has chosen.
+        let file = "file:///home/ada/a%20b%231.txt";
+        for (app, wanted) in [
+            ("one", "/home/ada/a b#1.txt"),
+            ("all", "/home/ada/a b#1.txt"),
+            ("net", file),
+        ] {
+            assert_eq!(installed.command(app, &[file]), ["a", wanted]);
+        }
+        assert_eq!(paths(&[file.into(), "/a".into()]), [PathBuf::from("/a")]);
+        for odd in ["https://x/%20", "file://other/x", "file:///%zz", "file:x"] {
+            assert_eq!(installed.command("one", &[odd]), ["a", odd]);
+        }
         assert_eq!(
             to_address(OsStr::new("/home/ada/a b#1.txt")),
             "file:///home/ada/a%20b%231.txt"

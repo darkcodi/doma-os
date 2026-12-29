@@ -138,6 +138,7 @@ struct Shown {
     file: File,
     kinds: Vec<String>,
     is_program: bool,
+    is_folder: bool,
 }
 
 impl Links {
@@ -189,6 +190,18 @@ impl Links {
                 None => "There is no such app.".into(),
             });
         };
+        // A folder opens in a room without a question, because most apps never look into it. Whoever gets it here does.
+        if let Some(shown) = file.as_ref().filter(|shown| shown.is_folder) {
+            let path = doma_permissions::written(&shown.real, &self.home);
+            let request = Request::File {
+                path: path.unwrap_or_else(|| "/".into()),
+                is_folder: true,
+                change: false,
+            };
+            if self.gate.may(request).await != Verdict::Yes {
+                return Err(format!("{} may not read {what}.", self.name));
+            }
+        }
         // The app itself, in a new window or tab: that is nothing new for it.
         if app != self.app {
             let could_start = about.is_terminal || is_program;
@@ -207,8 +220,10 @@ impl Links {
             }
         }
         let what = match file {
-            // The app itself finds it where it is.
-            Some(shown) if app != self.app => {
+            // The app itself finds it where it is. As a path, it would be a file that the owner opens with this app, and that is a right
+            // to change it. Nobody takes an address for that.
+            Some(shown) if app == self.app => address(&shown.real),
+            Some(shown) => {
                 let links = self.clone();
                 // Only now, so that nobody fills the memory without a yes.
                 let place = tokio::task::spawn_blocking(move || links.for_others(shown));
@@ -247,6 +262,7 @@ impl Links {
         }
         Ok(Shown {
             is_program: kinds::is_program(&kinds, &real, &about),
+            is_folder: about.is_dir(),
             real,
             outside,
             file,
@@ -327,6 +343,19 @@ impl Links {
         io::copy(&mut file.take(size), &mut to)?;
         Ok(copy)
     }
+}
+
+fn address(path: &Path) -> String {
+    let mut address = String::from("file://");
+    for byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                address.push(char::from(*byte));
+            }
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    address
 }
 
 fn written(path: &Path) -> Result<String, String> {
