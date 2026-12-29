@@ -1979,6 +1979,7 @@ dependencies = [
  "anyhow",
  "doma-beside",
  "doma-bus",
+ "doma-desktop",
  "doma-log",
  "doma-permissions",
  "doma-room-files",
