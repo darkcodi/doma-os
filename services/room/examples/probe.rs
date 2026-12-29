@@ -31,6 +31,15 @@ fn main() {
             }
             say("found", &words[1]);
         }
+        // Tries to put something of its own in the place of each of these.
+        "replace" => {
+            for path in &words[1..] {
+                match fs::remove_file(path) {
+                    Ok(()) => say(path, "yes"),
+                    Err(why) => say(path, format!("no: {}", why.raw_os_error().unwrap_or(0))),
+                }
+            }
+        }
         "exit" => std::process::exit(words[1].parse().unwrap()),
         // Leaves a program behind and ends.
         "leave" => {
