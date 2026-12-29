@@ -139,13 +139,23 @@ impl Snips {
         self.actual = false;
         self.quick = false;
     }
-    fn selection(&mut self, what: What) {
+    fn selection(&mut self, what: What, c: &mut Cx<Msg>) {
+        const COPY: Shortcut = Shortcut {
+            mods: Mods::CTRL,
+            key: Key::Char('c'),
+        };
         let Some(f) = &mut self.frozen else { return };
         match what {
             What::Cancel | What::Close => {
                 self.frozen = None;
                 self.closed = self.quick && self.doc.is_none();
                 self.quick = false;
+            }
+            What::Key(key) if COPY.matches(&key) && !f.area.is_empty() => {
+                // Keep keyboard focus until the PNG can be offered to the clipboard.
+                let selected = Document::new(crop(&f.picture, f.area));
+                self.busy = true;
+                c.work(move || Msg::Copied(selected.png(true)));
             }
             What::Key(key) if key.is(Key::Return) && !f.area.is_empty() => {
                 let selected = crop(&f.picture, f.area);
@@ -313,11 +323,11 @@ impl App for Snips {
         self.show(window, c)
     }
     fn event(&mut self, e: Event, c: &mut Cx<Msg>) {
-        if self.frozen.is_some() {
-            self.selection(e.what);
+        if self.busy || self.waiting {
             return;
         }
-        if self.busy || self.waiting {
+        if self.frozen.is_some() {
+            self.selection(e.what, c);
             return;
         }
         if e.window == DIALOG {
@@ -376,11 +386,18 @@ impl App for Snips {
                 return;
             }
             Msg::Path(result) => result.map(drop),
-            Msg::Copied(result) => result.map(|bytes| {
-                c.copy_as(Carried::new("image/png", bytes));
-                self.lends = true;
-                self.note = "Copied to the clipboard.".into();
-            }),
+            Msg::Copied(result) => {
+                if let Some(f) = self.frozen.take() {
+                    self.last = Some((f.monitors, f.area));
+                    self.closed = result.is_ok() && self.quick && self.doc.is_none();
+                    self.quick = false;
+                }
+                result.map(|bytes| {
+                    c.copy_as(Carried::new("image/png", bytes));
+                    self.lends = true;
+                    self.note = "Copied to the clipboard.".into();
+                })
+            }
             Msg::Saved(result) => result.map(|file| self.note = format!("Saved {file}.")),
         };
         self.busy = false;

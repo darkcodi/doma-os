@@ -100,8 +100,8 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 | `Ctrl+Shift+Esc` | Open [Task Manager](#task-manager). Works also while an app has every other key |
 | `Super+L` | Lock |
 | `Super+Space` | Go to the next [keyboard layout](#the-keyboard), if there is more than one. In every app, and on the lock screen |
-| `Print` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
-| `Shift+Print` | Select an area of the screen in [Snipping Tool](#snipping-tool) |
+| `Print` or `Alt+Shift+3` | Take a picture of the screen, into Pictures. A click on the balloon that says so opens it in [Paint](#paint) |
+| `Shift+Print` or `Alt+Shift+4` | Select an area of the screen in [Snipping Tool](#snipping-tool) |
 
 Your own shortcuts come first, and Control Panel can turn off any of these.
 
@@ -901,7 +901,7 @@ The keys are those of the menus, with `Alt`. The same letters work with `Ctrl`, 
 
 **Snipping Tool** is under **Programs**, **System apps**. Choose **Area**, **Window** or **Full screen**, then **New**. The tool goes away first. With a delay of 3, 5 or 10 seconds there is time to open a menu. For a window, choose its title before the delay starts.
 
-- **Area** freezes the desktop. Drag a rectangle and adjust its edges or corners. **Enter** takes it, **Esc** cancels. The arrow beside **New** offers the last area again as long as the displays have stayed in place.
+- **Area** freezes the desktop. Drag a rectangle and adjust its edges or corners. `Ctrl+C` copies the selected pixels as a PNG and ends the selection. With no area selected, the clipboard stays as it was. **Enter** opens the selection for marking, **Esc** cancels. The arrow beside **New** offers the last area again as long as the displays have stayed in place.
 - **Arrow**, **Text**, **Pen** and **Box** draw in the chosen color. **More** mixes another one. Click a label with **Text** to change it. **Erase** removes a mark and **Undo** takes back the last change.
 - **Copy** puts the marked picture on the clipboard. **Save** writes a PNG. Only the selected part goes with it.
 

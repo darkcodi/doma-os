@@ -230,3 +230,42 @@ fn snipping_every_display_can_finish_or_cancel_the_selection() {
         h.set_displays(&["Left", "Right"]);
     }
 }
+
+#[test]
+fn snipping_copies_the_area_without_enter_and_keeps_the_png_for_paste() {
+    let mut h = Harness::new(APP, |start, c| Snips {
+        sample: Some(|_| {
+            let mut frame = sample();
+            let mut pixels = frame.picture.pixels.to_vec();
+            pixels[60 * 640 + 160] = [10, 20, 30, 255];
+            frame.picture = Arc::new(Picture {
+                width: 640,
+                height: 240,
+                pixels: pixels.into(),
+            });
+            frame
+        }),
+        ..Snips::new(start, c)
+    });
+    h.others_copy(Carried::text("keep"));
+    h.call(&[AREA]);
+    h.pass(Duration::from_millis(80));
+    h.resize("snipping.area.0", 640., 240.);
+    h.press("Ctrl+C");
+    h.wait();
+    assert_eq!(h.clipboard(), "keep");
+    drag(&mut h, "area", (0.25, 0.25), (0.75, 0.75));
+    h.press("Ctrl+C");
+    h.wait();
+    assert!(h.windows().is_empty());
+    assert!(!h.has_quit());
+    let [(mime, bytes)] = h.copied().unwrap().forms.as_slice() else {
+        panic!("expected just a PNG");
+    };
+    assert_eq!(mime, "image/png");
+    let crop = files::decode(bytes).unwrap();
+    assert_eq!((crop.width, crop.height), (320, 120));
+    assert_eq!(crop.get(0, 0), Some([10, 20, 30, 255]));
+    h.others_copy(Carried::text("next"));
+    assert!(h.has_quit());
+}

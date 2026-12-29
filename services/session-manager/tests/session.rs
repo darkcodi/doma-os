@@ -1167,7 +1167,10 @@ async fn startup_entries_and_shortcuts_come_from_the_profile() {
     let on_the_keyboard = list
         .iter()
         .filter(|line| line["keys"].as_str().unwrap().starts_with("XF86"));
-    assert_eq!((list.len(), on_the_keyboard.count()), (57, 47));
+    assert_eq!((list.len(), on_the_keyboard.count()), (60, 47));
+    for keys in ["Shift+Print", "Alt+Shift+3", "Alt+Shift+4"] {
+        assert!(list.contains(&json!({"id": keys, "keys": keys})));
+    }
     stage.say(&compositor, json!({"type": "shortcut", "id": "Super+B"}));
     let blender = stage.started("blender").await;
     assert_eq!(blender.env("XDG_ACTIVATION_TOKEN"), "token-from-compositor");

@@ -37,6 +37,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Super+L", "lock"),
     ("Print", "screenshot"),
     ("Shift+Print", "snip"),
+    ("Alt+Shift+3", "screenshot"),
+    ("Alt+Shift+4", "snip"),
     ("Super+P", "project"),
     ("XF86PowerOff", "power-button"),
     ("XF86Sleep", "moon-key"),
@@ -621,6 +623,15 @@ mod tests {
         assert_eq!(does(&without, "Super+Pause"), Action::Open("about".into()));
         assert_eq!(does(&without, "Print"), Action::Do("screenshot".into()));
         assert_eq!(does(&without, "Shift+Print"), Action::Do("snip".into()));
+        for (keys, original) in [("Alt+Shift+3", "Print"), ("Alt+Shift+4", "Shift+Print")] {
+            assert_eq!(does(&without, keys), does(&without, original));
+            let custom = Setup::parse(&format!(
+                r#"{{"shortcut":[{{"keys":"{keys}","do":"nothing"}}]}}"#
+            ))
+            .unwrap();
+            assert_eq!(does(&custom, keys), Action::Do("nothing".into()));
+            assert_eq!(does(&custom, original), does(&without, original));
+        }
         assert_eq!(
             does(&without, "Ctrl+Alt+Delete"),
             Action::Do("ctrl-alt-del".into())
