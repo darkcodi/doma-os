@@ -139,29 +139,20 @@ impl Files {
 
     // Answers
 
-    fn attributes(&self, stat: &Stat, shown: bool, out: &mut Answer) {
+    /// Always the true ones, also before the owner has decided. Programs ask for the size before they open a file and then read that
+    /// much, and copies get the time from here. With a size of 0, a full file would look empty to them.
+    fn attributes(&self, stat: &Stat, out: &mut Answer) {
         let number = self.fs.number(stat.id.dev, stat.id.ino);
-        if shown {
-            out.u64s([number, stat.size, stat.blocks]);
-            let times = [stat.atime, stat.mtime, stat.ctime];
-            out.u64s(times.map(|t| t.0 as u64));
-            out.u32s(times.map(|t| t.1));
-            // A group that a namespace doesn't know would make a file unwritable there.
-            out.u32s([stat.mode, stat.nlink, stat.uid, self.fs.gid]);
-            out.u32s([stat.rdev, stat.blksize, 0]);
-            return;
-        }
-        // Only that something is there, and what: a file, a folder or a link.
-        out.u64s([number, 0, 0, 0, 0, 0]);
-        let mode = match stat.kind() {
-            FileType::Directory => 0o700,
-            FileType::Symlink => 0o777,
-            _ => 0o600,
-        };
-        out.u32s([0, 0, 0, stat.kind().as_raw_mode() | mode]);
-        out.u32s([1, self.fs.uid, self.fs.gid, 0, 4096, 0]);
+        out.u64s([number, stat.size, stat.blocks]);
+        let times = [stat.atime, stat.mtime, stat.ctime];
+        out.u64s(times.map(|t| t.0 as u64));
+        out.u32s(times.map(|t| t.1));
+        // A group that a namespace doesn't know would make a file unwritable there.
+        out.u32s([stat.mode, stat.nlink, stat.uid, self.fs.gid]);
+        out.u32s([stat.rdev, stat.blksize, 0]);
     }
 
+    /// The kernel remembers nothing about what the app may not read, so that the next answer counts at once.
     fn seconds(side: Side, shown: bool) -> u64 {
         match (side, shown) {
             (_, false) => 0,
@@ -190,7 +181,7 @@ impl Files {
         drop(nodes);
         let seconds = Self::seconds(side, shown);
         out.u64s([node, 0, seconds, seconds, 0]);
-        self.attributes(stat, shown, out);
+        self.attributes(stat, out);
         node
     }
 
@@ -352,7 +343,7 @@ impl Files {
             mtime: (0, 0),
             ctime: (0, 0),
         });
-        self.attributes(&stat, shown, out);
+        self.attributes(&stat, out);
         Ok(shown)
     }
 
@@ -380,7 +371,7 @@ impl Files {
             }
         };
         out.u64s([Self::seconds(side, shown), 0]);
-        self.attributes(&stat, shown, out);
+        self.attributes(&stat, out);
         Ok(())
     }
 

@@ -38,7 +38,7 @@ pub type Answers = [(Request, Verdict)];
 pub struct Found {
     pub place: Place,
     pub stat: Stat,
-    /// The app may know more of it than that it is there.
+    /// The app may read it, or it is its own. Then the kernel may remember it for a moment.
     pub shown: bool,
 }
 
@@ -388,7 +388,7 @@ impl Fs {
         }
     }
 
-    /// Whether the app may know the size and the times of a file: it may read it, has made it, or has it open.
+    /// Whether a file is one that the app may read, has made, or has open.
     pub fn shown(&self, answers: &Answers, place: &Place, stat: &Stat) -> bool {
         place.side != Side::Owner
             || self.look(answers, place, stat.is_folder(), false) == Verdict::Yes
@@ -575,11 +575,11 @@ impl Fs {
                     let child = place.join(name);
                     !self.closed(&child) && (everything || self.is_allowed(answers, &child))
                 });
-                match result {
-                    // The owner himself can't read it. After a no, the app doesn't hear that.
-                    Err(_) if !everything => {}
-                    result => result?,
+                // A no is an error and never an empty folder: whoever makes a copy the same as this one would delete everything in it.
+                if !everything && (result.is_err() || all.is_empty()) {
+                    return Err(Errno::ACCESS.into());
                 }
+                result?;
             }
             Spot::In(place) => read(place, &|_| true)?,
             Spot::Home => {
