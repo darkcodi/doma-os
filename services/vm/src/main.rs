@@ -28,6 +28,9 @@ enum What {
         /// Prints what the kernel says, too
         #[arg(long)]
         kernel_talks: bool,
+        /// More words for the kernel
+        #[arg(long, default_value = "")]
+        params: String,
         /// What the desktop knows it by
         #[arg(long, default_value = "test")]
         name: String,
@@ -41,8 +44,9 @@ enum What {
 
 fn main() -> ExitCode {
     doma_log::start("info");
-    let What::Run { internet, kernel_talks, name, app, command } = Arguments::parse().what;
-    let wish = run::Wish { name, app, command, internet, kernel_talks, loud: true, ..Default::default() };
+    tracing::debug!("started");
+    let What::Run { internet, kernel_talks, params, name, app, command } = Arguments::parse().what;
+    let wish = run::Wish { name, app, command, internet, kernel_talks, params, loud: true, ..Default::default() };
     match run::run(&wish) {
         Ok(()) => ExitCode::SUCCESS,
         Err(sentence) => {

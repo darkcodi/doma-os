@@ -30,6 +30,7 @@ pub struct Wish {
     pub loud: bool,
     /// Prints what the kernel says, too.
     pub kernel_talks: bool,
+    pub params: String,
 }
 
 /// Runs an app in a machine, and comes back when the machine is off.
@@ -66,12 +67,14 @@ fn start(wish: &Wish, memory: u64) -> io::Result<()> {
         processors: std::thread::available_parallelism().map_or(1, |all| all.get().min(4)),
         network: device,
         kernel_talks: wish.kernel_talks,
+        params: &wish.params,
     };
     let mut command = machine.command()?;
     if let Some(device) = device {
         // SAFETY: one call that is allowed between fork and exec, about a descriptor that is open.
         unsafe { command.pre_exec(move || cable::keep(device)) };
     }
+    tracing::debug!("crosvm starts");
     let mut running = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

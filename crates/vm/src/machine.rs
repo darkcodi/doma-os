@@ -38,6 +38,8 @@ pub struct Machine<'a> {
     pub network: Option<RawFd>,
     /// The kernel says on a serial port what it does. Takes a second longer.
     pub kernel_talks: bool,
+    /// More words for the kernel, for measurements.
+    pub params: &'a str,
 }
 
 impl Machine<'_> {
@@ -100,7 +102,7 @@ impl Machine<'_> {
         } else {
             all.add(["--params", "quiet 8250.nr_uarts=0"]);
         }
-        all.add(["--initrd", PARCEL, "--params", QUICKLY, KERNEL]);
+        all.add(["--initrd", PARCEL, "--params", QUICKLY, "--params", self.params, KERNEL]);
         all.0
     }
 }
@@ -163,6 +165,7 @@ mod tests {
             processors: 2,
             network,
             kernel_talks: false,
+            params: "",
         };
         let command = machine.command().unwrap();
         command.get_args().map(|word| word.to_string_lossy().into_owned()).collect()
@@ -212,6 +215,7 @@ mod tests {
             processors: 2,
             network: None,
             kernel_talks: false,
+            params: "",
         };
         assert_eq!(machine.command().unwrap().get_envs().count(), 0);
     }
