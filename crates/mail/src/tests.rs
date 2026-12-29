@@ -435,3 +435,61 @@ fn smtp_rejection_leaves_mail_unread_and_reply_available() {
         );
     });
 }
+
+#[test]
+fn sending_an_unchanged_draft_cannot_discard_a_newer_edit_on_the_other_computer() {
+    with_mail(
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            let old = original().reply("Friday", true).unwrap().formatted();
+            peer.draft(10, &old);
+            peer.inbox(1);
+            let new = original().reply("Monday", true).unwrap().formatted();
+            peer.draft(11, &new);
+        },
+        |mail| {
+            let msg = original();
+            assert_eq!(mail.draft(&msg).unwrap().text, "Friday");
+            assert_eq!(mail.send(&msg, "Friday"), Err(Error::Conflict));
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Friday");
+            mail.choose_draft(&msg, true).unwrap();
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Monday");
+        },
+        None,
+    );
+}
+
+#[test]
+fn a_reply_sent_to_a_group_uses_the_list_address_and_never_touches_a_multi_recipient_draft() {
+    let msg = message::parse(b"From: Adam <adam@example.com>\r\nTo: me@gmail.com, other@gmail.com\r\nReply-To: List <group@example.com>\r\nMessage-ID: <news@example.com>\r\n\r\nHello", id(), true, 0).unwrap();
+    let reply = msg.reply("Agreed", false).unwrap();
+    assert_eq!(reply.envelope().to().len(), 1);
+    assert_eq!(reply.envelope().to()[0].to_string(), "group@example.com");
+    let their_draft = b"In-Reply-To: <news@example.com>\r\nTo: group@example.com\r\nCc: others@example.com\r\n\r\nDifferent reply";
+    assert_eq!(msg.draft_text(their_draft), Err(Error::Complex));
+}
+
+#[test]
+fn gmail_acceptance_is_final_even_if_the_read_flag_could_not_be_saved() {
+    let host = listener();
+    std::thread::scope(|scope| {
+        scope.spawn(|| smtp(&host, true));
+        with_mail(
+            |peer| {
+                peer.inbox(8);
+                peer.folders();
+                peer.drafts(0);
+                peer.inbox(8);
+                let tag = peer.command(r"UID STORE 103 +FLAGS (\Seen \Answered)");
+                peer.say(&format!("{tag} NO temporarily unavailable\r\n"));
+            },
+            |mail| {
+                let sent = mail.send(&original(), "Yes, please!").unwrap();
+                assert!(sent.warning.unwrap().contains("read"));
+                assert_eq!(mail.local_draft(&original()).unwrap(), "");
+            },
+            Some(host.local_addr().unwrap().port()),
+        );
+    });
+}

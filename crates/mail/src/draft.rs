@@ -73,6 +73,10 @@ impl Mail {
     /// Durable before a network request. Saving an empty edit records the
     /// intent to clear the specific draft that was being edited.
     pub fn remember(&self, message: &Message, text: &str) -> Result<()> {
+        self.stage(message, text, false)
+    }
+
+    fn stage(&self, message: &Message, text: &str, sending: bool) -> Result<()> {
         if text.len() > crate::message::MAX_REPLY {
             return Err(Error::TooLarge);
         }
@@ -80,7 +84,7 @@ impl Mail {
             .saved(&message.header.id)?
             .map(|s| s.draft)
             .unwrap_or_default();
-        if edit.text == text {
+        if !sending && edit.text == text {
             return Ok(());
         }
         edit.text = text.to_owned();
@@ -169,7 +173,9 @@ impl Mail {
     pub fn send(&mut self, message: &Message, text: &str) -> Result<Sent> {
         let id = &message.header.id;
         let reply = message.reply(text, false)?;
-        self.remember(message, text)?;
+        // Sending is an edit even when nothing was typed after reopening a
+        // saved draft. Another computer may have changed it in the meantime.
+        self.stage(message, text, true)?;
         if self.draft(message)?.conflict.is_some() {
             return Err(Error::Conflict);
         }
