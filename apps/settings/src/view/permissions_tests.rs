@@ -1,7 +1,6 @@
 //! Clicks and keys through App Permissions and the properties of apps, with a permission service that exists only here.
 
 use super::tests::Screen;
-use crate::pages::app::{Rights, Trial};
 use crate::testing::Fake;
 use doma_permissions::{App, Kind, Level, May};
 
@@ -9,13 +8,6 @@ const PAGE: &str = "doma:settings/permissions";
 const LIST: &str = "settings.permissions.list";
 
 fn open(address: &str) -> Screen {
-    // As it was built. The owner chooses whether it stays like that.
-    let rights = Rights::Tabs;
-    Trial {
-        rights,
-        ..Trial::default()
-    }
-    .choose();
     Screen::at(Fake::new(), address)
 }
 
@@ -182,35 +174,54 @@ fn a_double_click_opens_the_properties_of_the_app() {
 }
 
 #[test]
-fn the_properties_have_five_tabs() {
+fn each_list_has_a_window_and_ok_decides_about_all_of_them() {
     let mut screen = open("doma:settings/app/blender?permissions");
     assert_eq!(screen.app.windows().len(), 1);
     assert!(screen.app.node("settings.app.apply").disabled);
     assert_eq!(
-        screen.name("settings.app.level.internet.lines"),
-        "and 4 addresses"
+        screen.name("settings.app.open.internet.lines"),
+        "4 addresses"
     );
-    screen.pictures("app-general");
-    screen.app.click("settings.app.2");
+    screen.pictures("app-permissions");
+    screen.click("settings.app.open.internet");
+    assert_eq!(screen.app.active_window(), "app.list:blender");
     screen.click("settings.app.list.2");
     screen.pictures("app-internet");
     screen.fill("settings.app.address", "a b");
     screen.click("settings.app.dont-allow");
     screen.pictures("app-internet-problem");
-    screen.app.click("settings.app.3");
+    screen.fill("settings.app.address", "example.com");
+    screen.click("settings.app.dont-allow");
+    // Closing it loses nothing and applies nothing.
+    screen.click("settings.app.done");
+    assert_eq!(screen.app.active_window(), "app.of:blender");
+    assert_eq!(
+        screen.name("settings.app.open.internet.lines"),
+        "5 addresses"
+    );
+    assert!(screen.answers.world().changed.is_empty());
+    assert!(!screen.app.node("settings.app.apply").disabled);
+    screen.click("settings.app.open.folders");
     screen.click("settings.app.list.1");
     screen.pictures("app-folders");
     screen.click("settings.app.change");
     screen.pictures("app-change");
-    screen.press("Escape");
+    for left in ["app.list:blender", "app.of:blender"] {
+        screen.press("Escape");
+        assert_eq!(screen.app.active_window(), left);
+    }
+    // Neither does Cancel.
     screen.press("Escape");
     assert!(screen.app.has_quit());
     assert!(screen.answers.world().changed.is_empty());
 
     let mut screen = open("doma:settings/app/kdenlive?programs");
+    assert_eq!(screen.app.active_window(), "app.list:kdenlive");
     screen.click("settings.app.list.3");
     screen.pictures("app-programs");
     screen.click("settings.app.dont-allow");
+    screen.click("settings.app.done");
+    assert!(screen.answers.world().changed.is_empty());
     screen.click("settings.app.ok");
     let kdenlive = screen.answers.world().apps["kdenlive"].clone();
     let melt = kdenlive.programs.iter().find(|line| line.program == "melt");
@@ -285,7 +296,12 @@ fn an_app_from_before_says_what_happens_to_its_things() {
 
 #[test]
 fn an_app_of_the_system_cant_be_isolated() {
-    let mut screen = open("doma:settings/app/steam");
+    let mut screen = open("doma:settings/app/steam?internet");
+    // Neither the answers nor the lists of it mean anything.
+    assert_eq!(screen.app.windows().len(), 1);
+    assert!(!screen.app.has("settings.app.open.internet"));
+    assert_eq!(screen.value("settings.app.level.internet"), "Yes");
+    assert!(screen.app.node("settings.app.level.internet").disabled);
     assert!(!screen.app.has("settings.app.everything"));
     let said = screen.name("settings.app.note");
     assert!(said.contains("a part of the system"), "{said}");
@@ -305,6 +321,7 @@ fn a_file_is_given_before_the_app_asks() {
         screen.lines("settings.app.list"),
         ["Pictures", "shopping.txt"]
     );
+    screen.click("settings.app.done");
     screen.click("settings.app.ok");
     let gimp = screen.answers.world().apps["gimp"].clone();
     assert_eq!(
@@ -320,7 +337,9 @@ fn return_adds_the_address_and_closes_nothing() {
     screen.press("Return");
     assert_eq!(screen.lines("settings.app.list"), ["www.gimp.org"]);
     assert_eq!(screen.value("settings.app.address"), "");
-    // Now it is OK again.
+    // Now it closes the list, and then it is OK.
+    screen.press("Return");
+    assert_eq!(screen.app.active_window(), "app.of:gimp");
     screen.press("Return");
     assert!(screen.app.has_quit());
     assert!(screen.answers.world().apps["gimp"].addresses[0].allow);
@@ -331,11 +350,12 @@ fn two_apps_have_two_windows() {
     let mut screen = open("doma:settings/app/gimp");
     screen.app.call(&["doma:settings/app/blender?folders"]);
     screen.app.wait();
-    assert_eq!(screen.app.windows().len(), 2);
-    assert_eq!(screen.app.active_window(), "app.of:blender");
+    // Those of a list are one more.
+    assert_eq!(screen.app.windows().len(), 3);
+    assert_eq!(screen.app.active_window(), "app.list:blender");
     screen.app.restart();
     screen.app.wait();
-    assert_eq!(screen.app.windows().len(), 2);
+    assert_eq!(screen.app.windows().len(), 3);
 }
 
 #[test]
@@ -388,10 +408,15 @@ fn names_from_strangers_break_no_window() {
     screen.press("Escape");
     screen.app.call(&[&format!("doma:settings/app/{id}")]);
     screen.app.wait();
-    for tab in 0..5 {
+    for tab in ["0", "1"] {
         screen.click(&format!("settings.app.{tab}"));
         screen.pictures(&format!("strange-app-{tab}"));
+    }
+    for (list, has_line) in [("internet", false), ("folders", true), ("programs", true)] {
+        screen.click(&format!("settings.app.open.{list}"));
+        screen.pictures(&format!("strange-app-{list}"));
         // The address is gone, and the other two have a line.
-        assert_eq!(screen.app.has("settings.app.list.0"), tab > 2);
+        assert_eq!(screen.app.has("settings.app.list.0"), has_line);
+        screen.press("Escape");
     }
 }

@@ -18,6 +18,7 @@ use crate::installed::{AsOf, Places};
 use crate::model::apps::Catalog;
 use crate::model::tray::Wish;
 use crate::model::{How, News, Order, Refusal, Reply, Sent, Ticket};
+use crate::program::{self, Finder};
 use crate::sni;
 use doma_platform::region::RegionState;
 use doma_profile::{Change, Computers};
@@ -242,6 +243,18 @@ impl Hands {
                 Ok(Reply::Warned(id))
             }
             Order::TakeBack(id) => services::take_back(self.bus()?, id).await.map(done),
+            Order::ShowProgram { app, process } => {
+                let finder = Finder::new((*self.places).clone());
+                let look = tokio::task::spawn_blocking(move || finder.look(&app, process));
+                let look = look
+                    .await
+                    .map_err(|_| refusal("Nobody knows where it is."))?;
+                let path = look.path.map_err(|why| refusal(why.to_string()))?;
+                let shown = program::show(self.bus()?, &path).await;
+                shown
+                    .map(done)
+                    .map_err(|_| refusal("Explorer doesn't answer."))
+            }
             Order::End(pid) => services::end(self.bus()?, pid).await.map(done),
             Order::AtRisk => services::at_risk(self.bus()?).await.map(Reply::AtRisk),
             Order::Keep(folders) => {

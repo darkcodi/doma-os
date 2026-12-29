@@ -2594,6 +2594,7 @@ dependencies = [
 name = "doma-taskbar"
 version = "0.2.5"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-layouts",

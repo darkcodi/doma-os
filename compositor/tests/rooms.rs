@@ -19,10 +19,15 @@ use common::{
     *,
 };
 use doma_compositor::{
+    frame::{
+        Frames,
+        menu::{Choice, Offers},
+    },
     options::Listen,
     seat::{LEFT, MIDDLE},
 };
-use doma_desktop::{Client, ClientEvent, Refusal, ToCompositor, ToProgram, code};
+use doma_desktop::{Client, ClientEvent, Refusal, ToCompositor, ToProgram, Topic, code};
+use doma_look::LookPlace;
 use wayland_client::delegate_noop;
 use wayland_protocols::{
     wp::security_context::v1::client::{
@@ -627,4 +632,68 @@ fn an_app_in_a_room_cant_open_a_window_below_somebodys_fingers() {
     game.window("Another", (200, 200), RED);
     session.tap(keys::A);
     game.until("the key", |app| app.saw(&Seen::Key(keys::A, true)));
+}
+
+/// The menu of a title and that of a button in the taskbar lead to the program of a window. An app in a room can't choose its ID, and
+/// everybody else can, so the process of these is named.
+#[test]
+fn the_menu_of_a_window_leads_to_what_its_process_runs() {
+    let session = start();
+    session.call(|state| {
+        let frames = Frames::new(&LookPlace::find()).expect("the fonts are there");
+        state.set_decor(Box::new(frames));
+    });
+    let mut own = session.app();
+    own.window("Own", (300, 200), RED);
+    let mut roomed = App::connect(&room(&session, "blender"));
+    roomed.window("Roomed", (300, 200), GREEN);
+    let choices = |title: &str| {
+        let id = session.window(title);
+        session.call(move |state| {
+            state.open_window_menu(id, (100.0, 100.0).into());
+            let menu = state.seat.window_menu().unwrap();
+            (0..20).filter_map(|at| menu.choice(at)).collect::<Vec<_>>()
+        })
+    };
+    const E: u32 = 18;
+    const I: u32 = 23;
+    assert!(
+        !choices("Own").contains(&Choice::Properties),
+        "nobody would open them"
+    );
+
+    let path = session.call(|state| state.desktop.path().expect("a socket").to_owned());
+    let mut taskbar = Guard(Client::connect_to(&path, "taskbar", "test").unwrap());
+    let what = vec![Topic::Windows];
+    taskbar.0.send(&ToCompositor::Watch { what });
+    taskbar.until(|line| matches!(line, ToProgram::Windows { .. }).then_some(()));
+    let mut chosen = |key| {
+        session.tap(key);
+        taskbar.until(|line| match line {
+            ToProgram::AppProperties {
+                id,
+                process,
+                explorer,
+            } => Some((id, process, explorer)),
+            _ => None,
+        })
+    };
+    let own_process = Some(std::process::id());
+    for (title, process) in [("Own", own_process), ("Roomed", None)] {
+        let id = session.window(title).0;
+        let there = choices(title);
+        assert!(there.contains(&Choice::Properties), "{title}");
+        assert!(!there.contains(&Choice::Explorer), "{title}");
+        assert_eq!(chosen(I), (id, process, false), "{title}");
+        let offers = Offers {
+            pinned: Some(true),
+            explorer: true,
+            properties: true,
+        };
+        let id_there = session.window(title);
+        session.call(move |state| {
+            state.window_menu_at(id_there, (100.0, 100.0).into(), offers);
+        });
+        assert_eq!(chosen(E), (id, process, true), "{title}");
+    }
 }

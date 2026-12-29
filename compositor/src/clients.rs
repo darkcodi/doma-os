@@ -49,6 +49,8 @@ pub struct ClientState {
     sandbox: Option<SecurityContext>,
     /// That app's process, as the proxy says.
     behind: OnceLock<i32>,
+    /// When the process was started, in the steps of the kernel's clock. A number is used again once its process is gone.
+    start: OnceLock<Option<u64>>,
     left: Left,
 }
 
@@ -85,6 +87,24 @@ pub fn is_part(client: &Client) -> bool {
 /// kernel.
 pub fn pid(client: &Client) -> Option<i32> {
     client.get_data::<ClientState>()?.process()
+}
+
+/// The same, but only as long as that process runs.
+pub(crate) fn living(client: &Client) -> Option<i32> {
+    let state = client.get_data::<ClientState>()?;
+    let start = (*state.start.get()?)?;
+    state.process().filter(|pid| started(*pid) == Some(start))
+}
+
+/// The parts of `/proc/<pid>/stat` after the name, which can have anything in it. The first is the state.
+fn stat(pid: i32) -> Option<Vec<String>> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(')')?;
+    Some(rest.split_whitespace().map(str::to_owned).collect())
+}
+
+fn started(pid: i32) -> Option<u64> {
+    stat(pid)?.get(19)?.parse().ok()
 }
 
 /// Whether it is the app proxy.
@@ -124,7 +144,11 @@ pub(crate) fn speaks_for(client: &Client, process: i32) -> bool {
         && state.is_proxy
         && process > 0
     {
-        return state.behind.set(process).is_ok();
+        let is_new = state.behind.set(process).is_ok();
+        if is_new {
+            let _ = state.start.set(started(process));
+        }
+        return is_new;
     }
     false
 }
@@ -143,10 +167,7 @@ fn runs_proxy(pid: i32) -> bool {
     if !is_program_proxy(pid) {
         return false;
     }
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-    let parent = stat
-        .rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse().ok());
+    let parent = stat(pid).and_then(|parts| parts.get(1)?.parse().ok());
     let own = rustix::process::getppid().map(|pid| pid.as_raw_nonzero().get());
     own.is_some() && parent == own
 }
@@ -202,6 +223,7 @@ impl State {
             }),
             sandbox,
             behind: OnceLock::new(),
+            start: OnceLock::new(),
             compositor: CompositorClientState::default(),
             pid: OnceLock::new(),
             left: self.left.clone(),
@@ -212,6 +234,9 @@ impl State {
             Ok(client) => {
                 if let Ok(credentials) = client.get_credentials(&self.display_handle) {
                     let _ = state.pid.set(credentials.pid);
+                    if !state.is_proxy {
+                        let _ = state.start.set(started(credentials.pid));
+                    }
                     if kind == Kind::App && !state.is_proxy {
                         self.recognize_clipboard_helper(&client);
                     }

@@ -3,6 +3,7 @@
 use crate::model::project::Together;
 use crate::model::windows::{Area, Window};
 use crate::model::{News, Order, WindowUse};
+use crate::program::of_process;
 use doma_desktop::several::Several;
 use doma_desktop::{ToCompositor, ToProgram, Topic, WindowAction};
 use doma_profile::Display;
@@ -26,11 +27,15 @@ pub fn line(order: &Order) -> Option<ToCompositor> {
         Order::WindowMenu {
             id,
             pinned,
-            properties,
+            explorer,
+            process,
         } => ToCompositor::WindowMenu {
             id: *id,
             pinned: *pinned,
-            properties: *properties,
+            // One that nothing in the Start menu belongs to still has a program.
+            explorer: *explorer
+                || process.is_some_and(|process| of_process("/proc".as_ref(), process).is_ok()),
+            properties: true,
         },
         Order::ToggleDesktop => ToCompositor::ToggleDesktop,
         Order::Project(show, seconds) => ToCompositor::Project {
@@ -60,7 +65,15 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
         ToProgram::WantsEnd { id } => News::WantsEnd(*id),
         ToProgram::PinApp { id, pinned } => News::PinWindow(*id, *pinned),
-        ToProgram::AppProperties { id } => News::AppProperties(*id),
+        ToProgram::AppProperties {
+            id,
+            process,
+            explorer,
+        } => News::AppProperties {
+            id: *id,
+            process: *process,
+            explorer: *explorer,
+        },
         ToProgram::Keyboard { layouts, current } => News::Layouts(layouts.clone(), *current),
         ToProgram::Displays {
             list,

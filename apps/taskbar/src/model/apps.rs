@@ -1,6 +1,7 @@
 //! Which apps there are, and what a window's app is called.
 
 use super::programs::Group;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// A picture for an app.
@@ -79,6 +80,8 @@ pub struct Catalog {
     installed: Vec<App>,
     /// Doma runs from a drive or from memory, and can be installed from there.
     on_a_drive: bool,
+    /// Those whose program isn't where their entry says, by ID.
+    without_program: BTreeSet<String>,
 }
 
 impl Catalog {
@@ -88,7 +91,18 @@ impl Catalog {
         Catalog {
             installed,
             on_a_drive: false,
+            without_program: BTreeSet::new(),
         }
+    }
+
+    pub fn without_program(mut self, ids: impl IntoIterator<Item = String>) -> Catalog {
+        self.without_program.extend(ids);
+        self
+    }
+
+    /// Whether **Open in Explorer** can show the program of this app.
+    pub fn has_program(&self, id: &str) -> bool {
+        !self.without_program.contains(id)
     }
 
     pub fn on_a_drive(self, on_a_drive: bool) -> Catalog {

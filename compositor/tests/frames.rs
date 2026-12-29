@@ -18,7 +18,7 @@ use doma_compositor::{
     decor::{Answer, Decor, Dress, Paint, Pointer, Spot},
     frame::{
         Frames,
-        menu::Menu,
+        menu::{Menu, Offers},
         switch::{Entry, SwitchBox},
     },
     options::Options,
@@ -58,14 +58,8 @@ impl Decor for Counted {
     fn controls(&self, dress: &Dress) -> Vec<Node> {
         self.0.controls(dress)
     }
-    fn menu(
-        &mut self,
-        dress: &Dress,
-        minimized: bool,
-        pinned: Option<bool>,
-        properties: bool,
-    ) -> Option<Menu> {
-        self.0.menu(dress, minimized, pinned, properties)
+    fn menu(&mut self, dress: &Dress, minimized: bool, offers: Offers) -> Option<Menu> {
+        self.0.menu(dress, minimized, offers)
     }
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
         self.0.paint_menu(menu, scale)
@@ -755,8 +749,14 @@ fn taskbar_pins_only_appear_when_requested_and_leave_window_actions_intact() {
     let (desk, _app) = as_designed("One", (350, 190), "1");
     let id = desk.session.window("One");
     for (pinned, text) in [(false, "Pin to taskbar"), (true, "Unpin from taskbar")] {
-        desk.session
-            .call(move |state| state.window_menu_at(id, (60., 400.).into(), Some(pinned), true));
+        desk.session.call(move |state| {
+            let offers = Offers {
+                pinned: Some(pinned),
+                explorer: true,
+                properties: true,
+            };
+            state.window_menu_at(id, (60., 400.).into(), offers)
+        });
         let names: Vec<_> = menu(&desk, "One")
             .into_iter()
             .map(|(name, _)| name)
@@ -770,6 +770,7 @@ fn taskbar_pins_only_appear_when_requested_and_leave_window_actions_intact() {
                 "Minimize",
                 "Maximize",
                 text,
+                "Open in Explorer",
                 "Properties",
                 "Close"
             ]

@@ -1,4 +1,4 @@
-//! The menus of the taskbar as plain data. What a line does is part of it, so tests can choose one without a window.
+//! The menus of the taskbar as plain d.map(|at| pin_menu(&apps[at], at, apps.len(), self.apps.has_program(id)))a. What a line does is part of it, so tests can choose one without a window.
 
 use super::apps::{App, Catalog, Icon};
 use super::battery;
@@ -252,7 +252,7 @@ impl Taskbar {
                 let apps = self.quick();
                 apps.iter()
                     .position(|app| app.id == *id)
-                    .map(|at| pin_menu(&apps[at], at, apps.len()))
+                    .map(|at| pin_menu(&apps[at], at, apps.len(), self.apps.has_program(id)))
                     .unwrap_or_default()
             }
             Menu::Pins(shown) => {
@@ -261,7 +261,7 @@ impl Taskbar {
                     .enumerate()
                     .skip(*shown)
                     .map(|(at, app)| Entry {
-                        more: pin_menu(app, at, apps.len()),
+                        more: pin_menu(app, at, apps.len(), self.apps.has_program(&app.id)),
                         ..Entry::new(
                             format!("pin.{}.open", app.id),
                             app.name.clone(),
@@ -282,7 +282,17 @@ impl Taskbar {
 
     fn start(&self) -> Vec<Entry> {
         let open = |app: App| {
-            Entry::new(format!("menu.{}", app.id), app.name, Act::Open(app.id)).icon(app.icon)
+            let id = format!("menu.{}", app.id);
+            let open = || Act::Open(app.id.clone());
+            let first = Entry::new(format!("{id}.open"), "Open", open());
+            let has_program = self.apps.has_program(&app.id);
+            Entry {
+                more: [first]
+                    .into_iter()
+                    .chain(properties(&id, &app, has_program))
+                    .collect(),
+                ..Entry::new(id, app.name.as_str(), open()).icon(app.icon.clone())
+            }
         };
         let own = |names: &[&str]| -> Vec<Entry> {
             let apps = names.iter().filter_map(|name| Catalog::own(name));
@@ -340,8 +350,9 @@ impl Taskbar {
                 None => format!("menu.{}", app.id),
             };
             let chosen = self.places.contains_key(&app.id);
+            let has = [self.is_pinned(&app.id), self.apps.has_program(&app.id)];
             Entry {
-                more: about_app(&id, app, &folder.path, all, chosen, self.is_pinned(&app.id)),
+                more: about_app(&id, app, &folder.path, all, chosen, has),
                 icon: Some(app.icon.clone()),
                 ..Entry::new(id, app.name.as_str(), Act::Open(app.id.clone()))
             }
@@ -890,25 +901,28 @@ fn exits(tailscale: &Tailscale) -> Vec<Entry> {
 }
 
 /// The properties of an app in Control Panel: where its program is, and what it may do.
-pub(super) fn app_page(app: &App) -> String {
-    format!("app/{}", in_address(&app.id))
+pub(super) fn app_page(id: &str) -> String {
+    format!("app/{}", in_address(id))
 }
 
-/// **Properties**, below a line of its own.
-fn properties(id: &str, app: &App) -> impl Iterator<Item = Entry> + use<> {
-    let id = format!("{id}.properties");
-    let entry = Entry::new(id, "Properties", Act::Settings(app_page(app)));
-    [Entry::separator(), entry].into_iter()
+/// **Open in Explorer** and **Properties**, below a line of their own. Without a program that can be shown, only the second one.
+fn properties(id: &str, app: &App, has_program: bool) -> impl Iterator<Item = Entry> + use<> {
+    let show = Act::ShowProgram(app.id.clone());
+    let show = Entry::new(format!("{id}.show"), "Open in Explorer", show);
+    let page = Act::Settings(app_page(&app.id));
+    let page = Entry::new(format!("{id}.properties"), "Properties", page);
+    let show = has_program.then_some(show);
+    [Entry::separator()].into_iter().chain(show).chain([page])
 }
 
-/// What can be done with an app in **Programs**: open it, put it into another folder, and see what it may do.
+/// What can be done with an app in **Programs**: open it, put it into another folder, and see where it is and what it may do.
 fn about_app(
     id: &str,
     app: &App,
     folder: &str,
     all: &[String],
     chosen: bool,
-    pinned: bool,
+    [pinned, has_program]: [bool; 2],
 ) -> Vec<Entry> {
     let to = |path: &str, name: String| {
         let act = Act::Place(app.id.clone(), Some(path.to_owned()));
@@ -932,7 +946,7 @@ fn about_app(
             ..Entry::submenu(&format!("{id}.move"), "Move to", "", places)
         },
     ];
-    entries.extend(properties(id, app));
+    entries.extend(properties(id, app, has_program));
     entries
 }
 
@@ -1111,7 +1125,7 @@ fn pin_choice(id: &str, app: &App, pinned: bool) -> Entry {
     )
 }
 
-fn pin_menu(app: &App, at: usize, count: usize) -> Vec<Entry> {
+fn pin_menu(app: &App, at: usize, count: usize, has_program: bool) -> Vec<Entry> {
     let id = format!("pin.{}", app.id);
     let mut entries = vec![
         Entry::new(
@@ -1136,6 +1150,6 @@ fn pin_menu(app: &App, at: usize, count: usize) -> Vec<Entry> {
         Entry::separator(),
         pin_choice(&id, app, true),
     ];
-    entries.extend(properties(&id, app));
+    entries.extend(properties(&id, app, has_program));
     entries
 }

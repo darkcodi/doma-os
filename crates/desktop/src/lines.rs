@@ -61,6 +61,9 @@ pub enum ToCompositor {
         /// It can also lead to the properties of the app.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         properties: bool,
+        /// And to its program in Explorer.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        explorer: bool,
     },
     /// Asks the app of a window for a sign of life, as a click on it does. A [`ToProgram::WindowChanged`] says if there is none.
     AskForAnswer { id: u64 },
@@ -365,9 +368,16 @@ pub enum ToProgram {
         id: u64,
         pinned: bool,
     },
-    /// The same for **Properties**.
+    /// The same for **Properties**, which is in the menu of the title, too.
     AppProperties {
         id: u64,
+        /// The process of the window. `None` for an app in a room, whose ID is certain, for one that has ended, and from an older
+        /// compositor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        process: Option<u32>,
+        /// It was **Open in Explorer** instead.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        explorer: bool,
     },
     /// `Super` was tapped: pressed and released, and nothing else in between.
     Super,

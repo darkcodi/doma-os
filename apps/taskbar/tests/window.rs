@@ -930,6 +930,7 @@ fn a_button_shows_and_minimizes_its_window() {
                 id: 1,
                 pinned: Some(true),
                 properties: true,
+                explorer: true,
             },
             ToCompositor::ToggleDesktop,
         ]
@@ -2526,6 +2527,7 @@ fn taskbar_pins_from_programs_and_windows_keep_windows_separate() {
             id: 3,
             pinned: Some(false),
             properties: true,
+            explorer: true,
         }]
     );
     desk.says(ToProgram::PinApp {

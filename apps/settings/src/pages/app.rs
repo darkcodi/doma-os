@@ -9,7 +9,7 @@ use crate::faces::{Faces, Found};
 use crate::folders::Folders;
 use crate::page::{Cx, Page, Watch, Wish};
 use crate::places;
-use crate::program::{Here, Program, Programs, is_domas};
+use crate::program::{Here, Numbers, Program, Programs, shown};
 use crate::service::Fault;
 use crate::view;
 use doma_permission_windows::rules::{address_in, lasting};
@@ -21,57 +21,47 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-mod trial;
-
-pub use trial::{First, Free, Rights, Trial};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     /// What it is and where its program is.
-    First,
+    #[default]
+    General,
+    /// What it may do.
     Permissions,
-    Internet,
-    Folders,
-    Programs,
 }
 
-/// What they are called in an address: `doma:settings/app/firefox?folders`. The permission service has called
-/// **Permissions** `general` since that was the first tab.
-const KEYS: [(&str, Tab); 6] = [
-    ("app", Tab::First),
-    ("general", Tab::Permissions),
-    ("permissions", Tab::Permissions),
-    ("internet", Tab::Internet),
-    ("folders", Tab::Folders),
-    ("programs", Tab::Programs),
+/// Every app has both.
+pub const TABS: [Tab; 2] = [Tab::General, Tab::Permissions];
+
+/// What they are called in an address: `doma:settings/app/firefox?permissions`. The last three open a list, too. They were tabs once, and
+/// `general` was the first one, with the permissions. The permission service still says so.
+const KEYS: [(&str, Tab, Option<Kind>); 6] = [
+    ("app", Tab::General, None),
+    ("permissions", Tab::Permissions, None),
+    ("general", Tab::Permissions, None),
+    ("internet", Tab::Permissions, Some(Kind::Internet)),
+    ("folders", Tab::Permissions, Some(Kind::Folders)),
+    ("programs", Tab::Permissions, Some(Kind::Programs)),
 ];
+
+type Spot = (Tab, Option<Kind>);
+
+fn spot(key: &str) -> Option<Spot> {
+    let known = KEYS.iter().find(|(name, ..)| *name == key);
+    known.map(|(_, tab, list)| (*tab, *list))
+}
 
 impl Tab {
     pub fn title(self) -> &'static str {
         match self {
-            Tab::First if Trial::now().first == First::Shortcut => "Shortcut",
-            Tab::First => "General",
+            Tab::General => "General",
             Tab::Permissions => "Permissions",
-            Tab::Internet => "Internet",
-            Tab::Folders => "Folders",
-            Tab::Programs => "Programs",
         }
     }
+}
 
-    fn key(self) -> &'static str {
-        let known = KEYS.iter().rev().find(|(_, tab)| *tab == self);
-        known.map_or("app", |(key, _)| key)
-    }
-
-    /// The right that a tab with a list is about.
-    fn kind(self) -> Option<Kind> {
-        match self {
-            Tab::Internet => Some(Kind::Internet),
-            Tab::Folders => Some(Kind::Folders),
-            Tab::Programs => Some(Kind::Programs),
-            _ => None,
-        }
-    }
+pub fn is_domas(app: &str) -> bool {
+    Catalog::own(app).is_some()
 }
 
 pub enum Msg {
@@ -81,6 +71,8 @@ pub enum Msg {
     Found(Found),
     /// What there is to know about the program.
     Looked(String, Box<Program>),
+    /// What took longer.
+    Counted(String, Numbers),
     Shown(String, Result<(), Fault>),
     Done(String, Result<bool, Problem>),
     Restarted(String, Result<(), Problem>),
@@ -116,18 +108,25 @@ pub struct Small {
 }
 
 /// The window of one app.
+#[derive(Default)]
 pub struct Sheet {
+    /// What its windows and messages go by: the ID of the app, and for the window of a process that nobody has recognized, its number, too.
+    pub key: String,
     pub app: String,
+    /// The process whose window says that it belongs to the app. Whether that is true is known once somebody has looked.
+    process: Option<u32>,
+    /// It isn't. This window is about that program then.
+    pub is_stranger: bool,
     pub tab: Tab,
-    /// The right that is chosen on **Permissions**, and whether its list is open in a window of its own.
-    pub kind: Kind,
-    pub opened: bool,
-    /// Empty until somebody has looked.
-    pub program: Program,
+    /// The right whose list is open in a window of its own.
+    pub list: Option<Kind>,
+    /// `None` until somebody has looked.
+    pub program: Option<Program>,
+    pub numbers: Numbers,
     looked: bool,
     /// `None` until the service has answered.
     pub draft: Option<Draft>,
-    /// The lines of the tabs Internet, Folders and Programs.
+    /// The lines of the three lists: addresses, files and folders, programs.
     rows: [Vec<Row>; 3],
     selected: [Option<About>; 3],
     pub columns: [Option<Columns>; 3],
@@ -151,36 +150,21 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    fn new(app: &str) -> Sheet {
+    fn new(app: &str, process: Option<u32>) -> Sheet {
         Sheet {
+            key: match process {
+                Some(process) => format!("{app}?{process}"),
+                None => app.into(),
+            },
             app: app.into(),
-            tab: Tab::First,
-            kind: Kind::Internet,
-            opened: false,
-            program: Program::default(),
-            looked: false,
-            draft: None,
-            rows: Default::default(),
-            selected: Default::default(),
-            columns: Default::default(),
-            typed: String::new(),
-            typed_problem: None,
-            small: None,
-            chooser: None,
-            trouble: None,
-            busy: false,
-            closing: false,
-            restart: false,
-            reading: false,
-            again: false,
-            brought: Vec::new(),
+            process,
+            ..Sheet::default()
         }
     }
 
     /// The list that shows: 0 has the addresses, 1 the files and folders, 2 the programs.
     pub fn list(&self) -> Option<usize> {
-        let on_one_tab = self.tab == Tab::Permissions && Trial::now().rights != Rights::Tabs;
-        match self.tab.kind().or(on_one_tab.then_some(self.kind))? {
+        match self.list? {
             Kind::Internet => Some(0),
             Kind::Folders => Some(1),
             Kind::Programs => Some(2),
@@ -328,7 +312,7 @@ pub const AGAIN: &str = "app.restart:";
 
 impl Properties {
     pub fn new(service: Arc<dyn Service>, faces: Faces, folders: Folders) -> Properties {
-        let programs = Here::new(faces.places().clone(), folders.home.clone());
+        let programs = Here::new(faces.places().clone());
         Properties {
             service,
             faces,
@@ -348,40 +332,28 @@ impl Properties {
         &self.sheets
     }
 
-    pub fn sheet(&self, app: &str) -> Option<&Sheet> {
-        self.sheets.iter().find(|sheet| sheet.app == app)
+    pub fn sheet(&self, key: &str) -> Option<&Sheet> {
+        self.sheets.iter().find(|sheet| sheet.key == key)
     }
 
-    pub fn sheet_mut(&mut self, app: &str) -> Option<&mut Sheet> {
-        self.sheets.iter_mut().find(|sheet| sheet.app == app)
+    pub fn sheet_mut(&mut self, key: &str) -> Option<&mut Sheet> {
+        self.sheets.iter_mut().find(|sheet| sheet.key == key)
     }
 
     pub fn folders(&self) -> &Folders {
         &self.folders
     }
 
-    /// An app that never runs in a room: one of Doma's own, or a part of the system.
+    /// What never runs in a room: one of Doma's own apps, a part of the system, or a program that nobody opened as an app.
     pub fn is_free(&self, sheet: &Sheet) -> bool {
-        is_domas(&sheet.app) || self.faces.is_of_the_system(&sheet.app)
-    }
-
-    pub fn tabs(&self, sheet: &Sheet) -> Vec<Tab> {
-        let trial = Trial::now();
-        match (self.is_free(sheet), trial.free, trial.rights) {
-            (true, Free::Sentence, _) => vec![Tab::First],
-            (false, _, Rights::Tabs) => vec![
-                Tab::First,
-                Tab::Permissions,
-                Tab::Internet,
-                Tab::Folders,
-                Tab::Programs,
-            ],
-            _ => vec![Tab::First, Tab::Permissions],
-        }
+        sheet.is_stranger || is_domas(&sheet.app) || self.faces.is_of_the_system(&sheet.app)
     }
 
     /// What people call the app.
     pub fn name(&self, sheet: &Sheet) -> String {
+        if sheet.is_stranger {
+            return self.name_of_stranger(sheet);
+        }
         if let Some(own) = Catalog::own(&sheet.app) {
             return own.name;
         }
@@ -394,40 +366,71 @@ impl Properties {
         }
     }
 
+    /// What the window says that it belongs to, as on its button in the taskbar. If it says nothing, the name of the file.
+    fn name_of_stranger(&self, sheet: &Sheet) -> String {
+        if !sheet.app.is_empty() {
+            let known = self.faces.name_of(&sheet.app);
+            return known.unwrap_or_else(|| Catalog::default().of_window(&sheet.app).name);
+        }
+        let path = sheet.program.as_ref();
+        let path = path.and_then(|program| program.path.as_ref().ok());
+        let name = path.and_then(|path| Some(shown(Path::new(path.file_name()?))));
+        words::plain(&name.unwrap_or_else(|| "App".into()))
+    }
+
     // Reading.
 
-    fn read(&mut self, app: &str, cx: &mut Cx<Msg>) {
+    fn read(&mut self, key: &str, cx: &mut Cx<Msg>) {
         let programs = self.programs.clone();
-        if let Some(sheet) = self.sheet_mut(app).filter(|sheet| !sheet.looked) {
-            sheet.looked = true;
-            let app = app.to_owned();
-            cx.block(move || Msg::Looked(app.clone(), Box::new(programs.look(&app))));
+        let Some(sheet) = self.sheets.iter_mut().find(|sheet| sheet.key == key) else {
+            return;
+        };
+        let (key, app, process) = (key.to_owned(), sheet.app.clone(), sheet.process);
+        if !std::mem::replace(&mut sheet.looked, true) {
+            let (key, app) = (key.clone(), app.clone());
+            cx.block(move || Msg::Looked(key, Box::new(programs.look(&app, process))));
         }
-        if is_domas(app) {
+        if sheet.is_stranger || is_domas(&app) {
             let own = App {
-                app: app.to_owned(),
+                app,
                 decided: true,
                 everything: true,
                 ..App::default()
             };
-            return self.has_read(app, Ok(Box::new(own)), cx);
+            return self.has_read(&key, Ok(Box::new(own)), cx);
         }
-        let asked = self.service.app(app.to_owned());
-        let Some(sheet) = self.sheet_mut(app) else {
+        // The answers of an app say nothing about a window that may not be its own.
+        if process.is_some() && sheet.program.is_none() {
             return;
-        };
+        }
         if sheet.reading {
             sheet.again = true;
             return;
         }
         sheet.reading = true;
-        let app = app.to_owned();
-        cx.ask(async move { Msg::Read(app, asked.await.map(Box::new)) });
+        let asked = self.service.app(app);
+        cx.ask(async move { Msg::Read(key, asked.await.map(Box::new)) });
+    }
+
+    /// The program is found. The rest takes longer.
+    fn has_looked(&mut self, key: &str, program: Program, cx: &mut Cx<Msg>) {
+        let programs = self.programs.clone();
+        let Some(sheet) = self.sheet_mut(key) else {
+            return;
+        };
+        let was_unsure = sheet.process.is_some();
+        sheet.is_stranger = was_unsure && !program.is_apps;
+        sheet.program = Some(program.clone());
+        let counted = key.to_owned();
+        cx.block(move || Msg::Counted(counted, programs.count(&program)));
+        if was_unsure {
+            self.read(key, cx);
+        }
     }
 
     fn read_all(&mut self, cx: &mut Cx<Msg>) {
-        let all: Vec<String> = self.sheets.iter().map(|sheet| sheet.app.clone()).collect();
-        all.iter().for_each(|app| self.read(app, cx));
+        let all: Vec<String> = self.sheets.iter().map(|sheet| sheet.key.clone()).collect();
+        all.iter().for_each(|key| self.read(key, cx));
     }
 
     fn has_read(&mut self, id: &str, read: Result<Box<App>, Problem>, cx: &mut Cx<Msg>) {
@@ -437,7 +440,7 @@ impl Properties {
             cx.block(move || Msg::Found(look()));
         }
         let faces = &self.faces;
-        let Some(sheet) = self.sheets.iter_mut().find(|sheet| sheet.app == id) else {
+        let Some(sheet) = self.sheets.iter_mut().find(|sheet| sheet.key == id) else {
             return;
         };
         sheet.reading = false;
@@ -445,7 +448,7 @@ impl Properties {
             Ok(app) => {
                 // Its ID is the one that was asked for, whatever the answer says.
                 let app = App {
-                    app: id.to_owned(),
+                    app: sheet.app.clone(),
                     ..*app
                 };
                 match &mut sheet.draft {
@@ -476,38 +479,32 @@ impl Properties {
         cx.ask(async move { Msg::Shown(app, shown.await) });
     }
 
-    /// Opens the window of an app, or brings it to the front.
-    pub fn open(&mut self, app: &str, tab: Option<Tab>, cx: &mut Cx<Msg>) {
-        let there = self.sheets.iter().position(|sheet| sheet.app == app);
-        let sheet = match there {
-            Some(at) => self.sheets.remove(at),
-            None => Sheet::new(app),
-        };
+    /// Opens the window of an app, or brings it to the front. With the number of a process, it is about a window that says it belongs to
+    /// this app.
+    fn open(&mut self, app: &str, spot: Option<Spot>, process: Option<u32>, cx: &mut Cx<Msg>) {
+        let unsure = process.filter(|process| !self.programs.is_surely(app, *process));
+        let new = Sheet::new(app, unsure);
+        let key = new.key.clone();
+        let there = self.sheets.iter().position(|sheet| sheet.key == key);
+        let mut sheet = there.map_or(new, |at| self.sheets.remove(at));
+        if let Some((tab, list)) = spot {
+            (sheet.tab, sheet.list) = (tab, list);
+        }
         self.sheets.push(sheet);
-        if let Some((sheet, tab)) = self.sheets.last_mut().zip(tab) {
-            let on_one_tab = Trial::now().rights != Rights::Tabs;
-            sheet.tab = match tab.kind().filter(|_| on_one_tab) {
-                Some(kind) => {
-                    (sheet.kind, sheet.opened) = (kind, true);
-                    Tab::Permissions
-                }
-                None => tab,
-            };
-        }
         if there.is_none() {
-            self.read(app, cx);
+            self.read(&key, cx);
         }
-        cx.wish(Wish::Raise(format!("{OF}{app}")));
+        cx.wish(Wish::Raise(format!("{OF}{key}")));
     }
 
-    pub fn close(&mut self, app: &str) {
-        self.sheets.retain(|sheet| sheet.app != app);
+    pub fn close(&mut self, key: &str) {
+        self.sheets.retain(|sheet| sheet.key != key);
     }
 
     /// Changes something in a window. `false`, and the reason, if it can't be.
     pub fn change(&mut self, app: &str, change: Change) -> Result<(), String> {
         let faces = &self.faces;
-        let sheet = self.sheets.iter_mut().find(|sheet| sheet.app == app);
+        let sheet = self.sheets.iter_mut().find(|sheet| sheet.key == app);
         let Some(sheet) = sheet else {
             return Ok(());
         };
@@ -520,7 +517,7 @@ impl Properties {
 
     pub fn set_columns(&mut self, app: &str, columns: Columns) {
         let faces = &self.faces;
-        let sheet = self.sheets.iter_mut().find(|sheet| sheet.app == app);
+        let sheet = self.sheets.iter_mut().find(|sheet| sheet.key == app);
         if let Some(sheet) = sheet
             && let Some(tab) = sheet.list()
         {
@@ -709,7 +706,7 @@ impl Properties {
             return;
         }
         (sheet.busy, sheet.closing) = (true, close);
-        let (id, done) = (app.to_owned(), service.change(app.to_owned(), changes));
+        let (id, done) = (app.to_owned(), service.change(sheet.app.clone(), changes));
         cx.ask(async move { Msg::Done(id, done.await) });
     }
 
@@ -738,10 +735,11 @@ impl Properties {
     }
 
     pub fn answer_restart(&mut self, app: &str, now: bool, cx: &mut Cx<Msg>) {
-        let done = now.then(|| self.service.restart(app.to_owned()));
+        let service = self.service.clone();
         let Some(sheet) = self.sheet_mut(app) else {
             return;
         };
+        let done = now.then(|| service.restart(sheet.app.clone()));
         sheet.restart = false;
         match done {
             Some(done) => {
@@ -766,9 +764,10 @@ impl Properties {
     }
 }
 
-/// `firefox?internet`: the ID of the app, where some letters are written as numbers, and maybe a tab.
-fn read_place(place: &str) -> Option<(String, Option<Tab>)> {
-    let (app, tab) = place.split_once('?').unwrap_or((place, ""));
+/// `firefox?internet`: the ID of the app, where some letters are written as numbers, and maybe a tab. The menu of a window says
+/// `firefox?process=4711`, because a window can say that it belongs to any app, or to none.
+fn read_place(place: &str) -> Option<(String, Option<Spot>, Option<u32>)> {
+    let (app, more) = place.split_once('?').unwrap_or((place, ""));
     let mut bytes = Vec::new();
     let mut rest = app.bytes();
     while let Some(byte) = rest.next() {
@@ -780,10 +779,18 @@ fn read_place(place: &str) -> Option<(String, Option<Tab>)> {
             byte => byte,
         });
     }
-    let app = String::from_utf8(bytes).ok()?;
-    let is_fine = !app.is_empty() && app.len() <= 255 && !app.chars().any(char::is_control);
-    let tab = KEYS.iter().find(|(key, _)| *key == tab);
-    is_fine.then_some((app, tab.map(|(_, tab)| *tab)))
+    let app = String::from_utf8_lossy(&bytes);
+    let process = more.strip_prefix("process=");
+    let process: Option<u32> = process.and_then(|process| process.parse().ok());
+    if process.is_some() {
+        // Whatever it calls itself, it has a program.
+        return Some((app.chars().take(255).collect(), None, process));
+    }
+    let is_fine = std::str::from_utf8(&bytes).is_ok()
+        && !app.is_empty()
+        && app.len() <= 255
+        && !app.chars().any(char::is_control);
+    is_fine.then(|| (app.into_owned(), spot(more), None))
 }
 
 impl Page for Properties {
@@ -816,9 +823,10 @@ impl Page for Properties {
                     .iter_mut()
                     .for_each(|sheet| sheet.work_out(faces));
             }
-            Msg::Looked(app, program) => {
+            Msg::Looked(app, program) => self.has_looked(&app, *program, cx),
+            Msg::Counted(app, numbers) => {
                 if let Some(sheet) = self.sheet_mut(&app) {
-                    sheet.program = *program;
+                    sheet.numbers = numbers;
                 }
             }
             Msg::Shown(app, Err(Fault { text, .. })) => {
@@ -839,8 +847,8 @@ impl Page for Properties {
     }
 
     fn go_to(&mut self, place: &str, _: &Desk, cx: &mut Cx<Msg>) -> Option<String> {
-        if let Some((app, tab)) = read_place(place) {
-            self.open(&app, tab, cx);
+        if let Some((app, spot, process)) = read_place(place) {
+            self.open(&app, spot, process, cx);
         }
         None
     }
@@ -848,7 +856,11 @@ impl Page for Properties {
     fn save(&self) -> Value {
         let one = |sheet: &Sheet| {
             let changes = sheet.draft.as_ref().map_or(&[][..], Draft::changes);
-            json!({ "app": sheet.app, "tab": sheet.tab.key(), "typed": sheet.typed, "changes": changes })
+            let place = KEYS
+                .iter()
+                .find(|(_, tab, list)| (*tab, *list) == (sheet.tab, sheet.list));
+            let place = place.map_or("app", |(key, ..)| key);
+            json!({ "app": sheet.app, "process": sheet.process, "tab": place, "typed": sheet.typed, "changes": changes })
         };
         match self.sheets.is_empty() {
             true => Value::Null,
@@ -859,12 +871,20 @@ impl Page for Properties {
     fn restore(&mut self, saved: &Value) {
         for saved in saved.as_array().into_iter().flatten() {
             if let Some(app) = saved["app"].as_str() {
-                let tab = KEYS.iter().find(|(key, _)| saved["tab"] == **key);
+                // An older one has written the number of one of its four tabs.
+                let old = saved["tab"].as_u64();
+                let old = old
+                    .map(|old| ["general", "internet", "folders", "programs"][old.min(3) as usize]);
+                let place = old.or(saved["tab"].as_str()).and_then(spot);
+                let (tab, list) = place.unwrap_or_default();
+                let process = saved["process"].as_u64();
+                let process = process.and_then(|process| u32::try_from(process).ok());
                 self.sheets.push(Sheet {
-                    tab: tab.map_or(Tab::First, |(_, tab)| *tab),
+                    tab,
+                    list,
                     typed: saved["typed"].as_str().unwrap_or_default().into(),
                     brought: serde_json::from_value(saved["changes"].clone()).unwrap_or_default(),
-                    ..Sheet::new(app)
+                    ..Sheet::new(app, process)
                 });
             }
         }
