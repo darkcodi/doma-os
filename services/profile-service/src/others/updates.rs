@@ -622,6 +622,7 @@ async fn get(
             service.apart(move |service| write(service, found.as_ref(), &its, ready, source));
         let files = writing.await?;
         if !apps.is_empty() {
+            handle.say("Installing the apps from Flathub", None);
             flathub::arrive(&service, &apps).await;
         }
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
