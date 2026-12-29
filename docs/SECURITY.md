@@ -70,6 +70,8 @@ A profile without a line of code can still do harm. When it comes back from your
 - Versions of apps that Doma couldn't check, because a commit of a fork can look like one of NixOS
 - Trusting another package cache or signing key
 - Allowing incoming connections over Tailscale, or opening a network port
+- Changing Mail accounts or which senders may load pictures automatically
+- Changing the build server, the access a project has, or the tools used to compile and link it
 - Running a command from a shortcut or at sign-in
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights

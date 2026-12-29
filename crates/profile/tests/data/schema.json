@@ -1010,6 +1010,405 @@
       }
     },
     {
+      "key": "mail",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "accounts",
+            "required": false,
+            "value": {
+              "is": "list",
+              "of": {
+                "is": "text",
+                "format": "mail-address"
+              },
+              "ordered": true
+            }
+          },
+          {
+            "key": "selected",
+            "required": false,
+            "value": {
+              "is": "text",
+              "format": "mail-address"
+            }
+          },
+          {
+            "key": "width",
+            "required": false,
+            "value": {
+              "is": "number",
+              "min": 0.0,
+              "max": 65535.0
+            }
+          },
+          {
+            "key": "render",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "mail-address",
+              "of": {
+                "is": "list",
+                "of": {
+                  "is": "text",
+                  "format": "mail-address"
+                },
+                "ordered": false
+              }
+            }
+          },
+          {
+            "key": "pictures",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "mail-address",
+              "of": {
+                "is": "list",
+                "of": {
+                  "is": "text",
+                  "format": "mail-address"
+                },
+                "ordered": false
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "build-monitor",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "split",
+            "required": false,
+            "value": {
+              "is": "number",
+              "min": 0.0,
+              "max": 65535.0
+            }
+          },
+          {
+            "key": "wrap",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "columns",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "build-server",
+      "scope": "host",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "enabled",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "mode",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "local",
+                "remote",
+                "normal"
+              ]
+            }
+          },
+          {
+            "key": "incoming",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "remote",
+            "required": false,
+            "value": {
+              "is": "text",
+              "format": "build-address"
+            }
+          },
+          {
+            "key": "limits",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "parallel",
+                  "required": false,
+                  "value": {
+                    "is": "integer",
+                    "min": 0,
+                    "max": 1024,
+                    "step": 1
+                  }
+                },
+                {
+                  "key": "cpu-percent",
+                  "required": false,
+                  "value": {
+                    "is": "integer",
+                    "min": 1,
+                    "max": 100,
+                    "step": 1
+                  }
+                },
+                {
+                  "key": "memory-percent",
+                  "required": false,
+                  "value": {
+                    "is": "integer",
+                    "min": 1,
+                    "max": 100,
+                    "step": 1
+                  }
+                },
+                {
+                  "key": "history",
+                  "required": false,
+                  "value": {
+                    "is": "integer",
+                    "min": 1,
+                    "max": 100000,
+                    "step": 1
+                  }
+                },
+                {
+                  "key": "cache-gib",
+                  "required": false,
+                  "value": {
+                    "is": "integer",
+                    "min": 0,
+                    "max": 65536,
+                    "step": 1
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "projects",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "build-project",
+              "of": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "network",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  },
+                  {
+                    "key": "kvm",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  },
+                  {
+                    "key": "fuse",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "build-tools",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "defaults",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "backend",
+                  "required": false,
+                  "value": {
+                    "is": "choice",
+                    "of": [
+                      "llvm",
+                      "cranelift",
+                      "cranelift-workspace",
+                      "project"
+                    ]
+                  }
+                },
+                {
+                  "key": "linker",
+                  "required": false,
+                  "value": {
+                    "is": "choice",
+                    "of": [
+                      "mold",
+                      "wild",
+                      "project"
+                    ]
+                  }
+                },
+                {
+                  "key": "packages",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "choice",
+                      "of": [
+                        "llvm",
+                        "cranelift"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "projects",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "build-project",
+              "of": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "backend",
+                    "required": false,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "llvm",
+                        "cranelift",
+                        "cranelift-workspace",
+                        "project"
+                      ]
+                    }
+                  },
+                  {
+                    "key": "linker",
+                    "required": false,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "mold",
+                        "wild",
+                        "project"
+                      ]
+                    }
+                  },
+                  {
+                    "key": "packages",
+                    "required": false,
+                    "value": {
+                      "is": "map",
+                      "keys": "line",
+                      "of": {
+                        "is": "choice",
+                        "of": [
+                          "llvm",
+                          "cranelift"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
       "key": "sounds.question",
       "scope": "system",
       "storage": "profile",
