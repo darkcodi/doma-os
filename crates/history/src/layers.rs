@@ -194,6 +194,11 @@ pub(crate) fn is_photo(name: &Name) -> bool {
     inside(name) == doma_profile::PHOTO.as_bytes()
 }
 
+/// What each app may do on a computer. No setting names it: see `answers.rs`.
+pub(crate) fn is_answers(name: &Name) -> bool {
+    inside(name) == crate::answers::ANSWERS.as_bytes()
+}
+
 /// Everything in a `secrets/`, encrypted files from the home folder included.
 pub(crate) fn is_secret(name: &Name) -> bool {
     inside(name).starts_with(b"secrets/")

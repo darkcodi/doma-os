@@ -3,6 +3,7 @@
 //! The branch never moves on a visit. Three of Doma's own names say which version it is, where Return leads and which
 //! files were put into the folder.
 
+use crate::answers;
 use crate::disk::Disk;
 use crate::error::{Error, Result};
 use crate::layers::{self, LOCK, Layer, Layers};
@@ -33,13 +34,14 @@ pub(crate) fn travels(key: &str) -> bool {
     setting_for(key).is_none_or(|setting| setting.scope == Scope::System)
 }
 
-/// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name and
+/// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name, what apps may do and
 /// everything about other computers don't.
 fn file_travels(name: &Name, computer: Option<&str>) -> bool {
     if matches!(name.as_str(), Some("installation" | "hardware.toml")) {
         return false;
     }
-    if layers::is_file_of_owner(name) || layers::is_secret(name) || layers::is_photo(name) {
+    let is_of_owner = layers::is_photo(name) || layers::is_answers(name);
+    if is_of_owner || layers::is_file_of_owner(name) || layers::is_secret(name) {
         return false;
     }
     match layers::computer_of(name) {
@@ -135,6 +137,21 @@ impl Turn<'_> {
             return Ok(Vec::new());
         };
         let mut found = differences(self.setup(&before), self.setup(&after));
+        let mut names: Vec<&Name> = from.keys().chain(to.keys()).collect();
+        names.sort();
+        names.dedup();
+        let is_here = |name: &Name| {
+            layers::is_answers(name)
+                && layers::computer_of(name).is_none_or(|of| Some(of.as_str()) == self.computer())
+        };
+        for name in names.into_iter().filter(|name| is_here(name)) {
+            if from.get(name) == to.get(name) {
+                continue;
+            }
+            found.extend(answers::differences(store, name, from, to));
+        }
+        // What could do harm comes first, the build before everything else.
+        found.sort_by_key(|one| (one.key != "build", !one.sensitive));
         let lock = Name::from(LOCK);
         if from.get(&lock) != to.get(&lock) {
             found.push(Difference {
