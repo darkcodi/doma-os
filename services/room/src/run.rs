@@ -107,6 +107,10 @@ impl Wanted {
         package.or_else(|| store::item(&store::program_in_package(&self.program)?))
     }
 
+    fn tree(&self) -> Tree {
+        Tree { root: self.root.clone(), app: self.app_dir.clone() }
+    }
+
     fn source(&self) -> Source {
         self.source.unwrap_or(Source::of(&self.app))
     }
@@ -329,6 +333,7 @@ async fn first(
         own_runtime,
         program: found.program.clone(),
         closure: found.closure.clone(),
+        trees: wanted.tree().places(home, wanted.source()),
     });
     let ended = Opening {
         wanted,
@@ -432,10 +437,7 @@ impl Opening {
             rooms,
         } = self;
         let isolated = !room.answers.everything;
-        let tree = Tree {
-            root: wanted.root.clone(),
-            app: wanted.app_dir.clone(),
-        };
+        let tree = wanted.tree();
         let machine = etc::machine_id(&rooms.join("machine-id"))?;
         etc::write(
             &room.folder.join("etc"),
@@ -621,7 +623,8 @@ fn environment(
     let data = share
         .into_iter()
         .chain(usr)
-        .chain([Path::new(INSIDE).join("share")]);
+        .chain([Path::new(INSIDE).join("share")])
+        .chain(extras.data_last.iter().cloned());
     all.insert(
         "XDG_DATA_DIRS".into(),
         std::env::join_paths(data).unwrap_or_default(),
@@ -640,7 +643,7 @@ fn environment(
         std::env::join_paths(path).unwrap_or_default(),
     );
     if room.source == Source::Flathub {
-        let user = room.home.join(".local/share/doma/flathub");
+        let user = room.home.join(bubble::FLATHUB);
         all.insert("FLATPAK_USER_DIR".into(), user.into());
     }
     all.extend(extras.environment.clone());

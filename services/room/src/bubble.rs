@@ -18,6 +18,33 @@ pub struct Tree {
     pub app: Option<PathBuf>,
 }
 
+impl Tree {
+    /// For [`Room::trees`].
+    pub fn places(&self, home: &Path, source: Source) -> Vec<(PathBuf, PathBuf)> {
+        let mut all = Vec::new();
+        if let Some(root) = &self.root {
+            all.push((root.join("usr"), "/usr".into()));
+        }
+        if let Some(app) = &self.app {
+            all.push((app.clone(), app.clone()));
+            for name in ["usr", "opt"] {
+                let own = app.join("files").join(name);
+                if own.is_dir() {
+                    all.push((own, Path::new("/").join(name)));
+                }
+            }
+        }
+        if source == Source::Flathub {
+            let flathub = home.join(FLATHUB);
+            all.push((flathub.clone(), flathub));
+        }
+        all
+    }
+}
+
+/// Where Doma keeps the apps from Flathub, below the home folder.
+pub const FLATHUB: &str = ".local/share/doma/flathub";
+
 /// The arguments, one after the other. Later ones cover earlier ones.
 #[derive(Debug, Default)]
 pub struct Arguments(pub Vec<OsString>);
@@ -118,7 +145,7 @@ pub fn arguments(outside: &Outside) -> Vec<OsString> {
         }
     }
     if room.source == Source::Flathub {
-        let flathub = room.home.join(".local/share/doma/flathub");
+        let flathub = room.home.join(FLATHUB);
         all.add([&"--ro-bind-try", &flathub, &flathub]);
     }
     if let Some(app) = &tree.app {

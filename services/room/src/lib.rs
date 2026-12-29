@@ -70,6 +70,9 @@ pub struct Room {
     pub program: PathBuf,
     /// Every path in the store that shows in the room. What the app brings along is in the first ones, see [`store::Closure`].
     pub closure: store::Closure,
+    /// Folders outside that show at another place in the room, or that aren't from the store: what a download brings, and Flathub. First
+    /// outside, then inside. Later ones cover earlier ones.
+    pub trees: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Room {
@@ -111,6 +114,8 @@ pub struct Extras {
     pub path: Vec<PathBuf>,
     /// Folders that come after everything that the app has there itself.
     pub path_last: Vec<PathBuf>,
+    /// The same for `XDG_DATA_DIRS`.
+    pub data_last: Vec<PathBuf>,
     /// Paths in the store that have to be there, with everything that they need.
     pub store: Vec<PathBuf>,
 }
