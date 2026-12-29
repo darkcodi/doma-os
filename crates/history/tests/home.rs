@@ -460,7 +460,11 @@ fn a_newer_doma_changes_folders_and_files_too() {
     let (shared, desktop, thinkpad) = with_notes();
     // What a newer Doma pushes.
     desktop.edit("doma.toml", "schema = 1", "schema = 2");
-    desktop.edit("doma.toml", "  \"~/Projects\",\n", "");
+    desktop.edit(
+        "doma.toml",
+        "  \"~/Projects\",\n]",
+        "]\ntemporary = [\"~/Projects\"]",
+    );
     desktop.edit(
         "doma.toml",
         NOTES,

@@ -11,6 +11,16 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+const PERSONAL: [&str; 7] = [
+    "~/Desktop",
+    "~/Documents",
+    "~/Downloads",
+    "~/Music",
+    "~/Pictures",
+    "~/Projects",
+    "~/Videos",
+];
+
 /// Where apps have their settings, data and sign-ins. They are kept without an entry, because the image of 0.1.0 made
 /// profiles that don't have one, and nobody would guess that they need it.
 pub const APP_DATA: [&str; 5] = [
@@ -20,6 +30,10 @@ pub const APP_DATA: [&str; 5] = [
     "~/.ssh",
     "~/.gnupg",
 ];
+
+pub(crate) fn defaults() -> impl Iterator<Item = &'static str> {
+    PERSONAL.into_iter().chain(APP_DATA)
+}
 
 /// What shells and other programs put right into the home folder, where no folder could keep it. The folder helper brings
 /// it over at every start.
@@ -77,11 +91,11 @@ const MADE_AGAIN: &[&str] = &[
 ];
 
 impl Keep {
-    /// Everything that is kept: the entries, and the folders of apps without one. Only `temporary` can say that such a
+    /// Everything that is kept: the entries, and the usual folders without one. Only `temporary` can say that such a
     /// folder may go, and an entry counts before that.
     pub fn all(&self) -> Vec<String> {
         let mut all = self.folders.clone();
-        for folder in APP_DATA {
+        for folder in defaults() {
             if folder_state(&all, folder) == FolderState::Temporary && !self.may_go(folder) {
                 all.push(folder.into());
             }
@@ -311,6 +325,16 @@ mod tests {
     ];
 
     #[test]
+    fn an_old_profile_keeps_personal_folders_without_an_entry() {
+        let keep = of_the_first_image();
+        assert!(!keep.folders.iter().any(|path| path == "~/Projects"));
+        assert!(at_risk(keep, &[], &["Projects/film/script"]).is_empty());
+        let empty = Keep::default();
+        assert_eq!(empty.all(), crate::default_folders());
+        assert!(empty.folders.is_empty());
+    }
+
+    #[test]
     fn a_stock_doma_has_nothing_to_lose() {
         let new = Keep {
             folders: crate::default_folders(),
@@ -329,7 +353,10 @@ mod tests {
             files: Vec::new(),
             temporary: vec!["~/.config".into(), "~/.local".into()],
         };
-        assert_eq!(keep.all(), ["~/.ssh", "~/.gnupg"]);
+        assert_eq!(
+            keep.all(),
+            [PERSONAL.as_slice(), &["~/.ssh", "~/.gnupg"]].concat()
+        );
         let rules = Restart::of(&setup(keep, &[]));
         assert!(rules.survives("~/.config/doma/doma.toml"));
         assert!(rules.survives("~/.local/state/doma/folders.json"));

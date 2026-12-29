@@ -105,7 +105,11 @@ async fn both_sides_come_together_and_ask_where_they_differ() {
     );
     two.there("Warmer", "warmth = 3400", "warmth = 2700");
     // Nobody keeps this one any more over there.
-    two.there("Nothing in Documents", "  \"~/Documents\",\n", "");
+    two.there(
+        "Nothing in Documents",
+        "folders = [\n  \"~/Documents\",\n",
+        "temporary = [\"~/Documents\"]\nfolders = [\n",
+    );
     two.computer.start().await;
     let mut listener = two.computer.listen().await;
     // By hand, because a click counts for this computer alone, and then both sides could have their own.
@@ -513,11 +517,11 @@ async fn a_file_that_was_deleted_elsewhere_stays_out_until_the_owner_changes_it(
 
 #[tokio::test]
 async fn the_owner_hears_which_files_the_next_restart_takes() {
-    let two = with_notes("[keep]\nfolders = [\"~/Documents\"]\n").await;
+    let two = with_notes("[keep]\nfolders = [\"~/Letters\"]\n").await;
     std::fs::remove_dir_all(two.thinkpad.join("home")).unwrap();
     let place = two.thinkpad.join("doma.toml");
     let text = std::fs::read_to_string(&place).unwrap();
-    let text = text.replace(NOTES, "").replace("\"~/Documents\"", "");
+    let text = text.replace(NOTES, "").replace("\"~/Letters\"", "");
     std::fs::write(&place, text).unwrap();
     two.push("Tidied up");
     let mut listener = two.computer.listen().await;

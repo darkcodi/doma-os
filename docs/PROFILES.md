@@ -166,6 +166,7 @@ An entry under `[keep]` in `folders` makes a folder survive restarts, along with
 | Rules in the profile | Folder | State |
 | --- | --- | --- |
 | None | `~/Sample` | `temporary` |
+| None | `~/Projects` | `persistent`. Doma [keeps it without an entry](#what-is-kept-without-an-entry) |
 | `~/Sample` | `~/Sample` | `persistent` |
 | `~/Sample` | `~/Sample/Projects` | `inherited` |
 | `~/Sample/Projects` | `~/Sample` | `temporary` |
@@ -203,11 +204,11 @@ Doma creates these folders if they are missing. You can change the entries in yo
 
 ### What is kept without an entry
 
-The image of 0.1.0 kept only the six personal folders it came with. Firefox forgot its sign-ins at every restart, and nobody would guess which folder that is about. So Doma itself knows what belongs to apps, and a profile doesn't have to say it:
+From version 0.2.5, Doma keeps the seven personal folders above even if your profile never listed them or you removed their entries. This also applies to older profiles. The update leaves your profile unchanged. If you meant a folder to be temporary, clear **Keep after restart** in Explorer.
 
 | What | At a restart |
 | --- | --- |
-| The five folders for app settings, data and sign-ins above | Kept, with or without an entry |
+| The seven personal folders and the five folders for app settings, data and sign-ins above | Kept, with or without an entry |
 | Doma's own `~/.config/doma` and `~/.local/state/doma` | Always kept |
 | What shells and other programs put right into Home and people miss: the history of the terminal such as `~/.bash_history`, settings such as `~/.bashrc` and `~/.gitconfig`, sign-ins such as `~/.netrc`, and the profiles of older browsers in `~/.mozilla` and `~/.pki` | The folder helper brings them over, as it does with included files |
 | What programs make again: `~/.cache`, `~/.npm`, `~/.nv` and files such as `~/.Xauthority` | Erased, without a warning |
@@ -222,7 +223,7 @@ You have the last word. Take the tick from **Keep after restart** on `~/.config`
 temporary = ["~/.config", "~/Scratch"]
 ```
 
-Doma erases what is in there without a warning. **Don't warn again** puts a folder or file there, and **Keep after restart** takes it out. An entry under `folders` or `files` counts before one under `temporary`. To let a folder of apps go by hand, taking it out of `folders` isn't enough: it also has to be under `temporary`.
+Doma erases what is in there without a warning. **Don't warn again** puts a folder or file there, and **Keep after restart** takes it out. An entry under `folders` or `files` counts before one under `temporary`. To make a personal folder or an app folder temporary by hand, remove it from `folders` and add it to `temporary`.
 
 ### What nobody knows
 

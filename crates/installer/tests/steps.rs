@@ -245,12 +245,18 @@ fn the_desktop_on_the_drive_offline() {
     assert_eq!(list["carried"], serde_json::json!(["~/tips.txt"]));
     assert_eq!(
         list["folders"],
-        // The last two have no entry in that profile. Every Doma keeps them.
+        // The rest have no entry in that profile. Every Doma keeps them.
         serde_json::json!([
             "~/.config",
             "~/.local/state",
             "~/.ssh",
             "~/Documents",
+            "~/Desktop",
+            "~/Downloads",
+            "~/Music",
+            "~/Pictures",
+            "~/Projects",
+            "~/Videos",
             "~/.local/share",
             "~/.gnupg"
         ])

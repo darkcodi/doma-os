@@ -1367,7 +1367,7 @@ fn folders(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             what,
         ));
     }
-    // The folders of apps are kept without an entry, too.
+    // The usual folders are kept without an entry, too.
     let (all_before, all_now) = (old.keep.all(), new.keep.all());
     for folder in removed {
         let what = match folder_state(&all_now, folder) {

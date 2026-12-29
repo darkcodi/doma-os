@@ -111,7 +111,10 @@ impl Service {
 
     fn change(&mut self, change: &Change) {
         match change {
-            Change::Keep { folder, .. } => self.setup.keep.folders.push(folder.clone()),
+            Change::Keep { folder, .. } => {
+                self.setup.keep.temporary.retain(|f| f != folder);
+                self.setup.keep.folders.push(folder.clone());
+            }
             Change::KeepFile { path, keep, .. } => {
                 self.setup.keep.files.retain(|file| file != path);
                 if *keep {
@@ -123,7 +126,12 @@ impl Service {
                 let app = value.as_str().unwrap().to_owned();
                 self.setup.open_with.insert(kind, app);
             }
-            Change::StopKeeping { folder, .. } => self.setup.keep.folders.retain(|f| f != folder),
+            Change::StopKeeping { folder, .. } => {
+                self.setup.keep.folders.retain(|f| f != folder);
+                if self.setup.keep.all().contains(folder) {
+                    self.setup.keep.temporary.push(folder.clone());
+                }
+            }
             Change::SetFile {
                 path,
                 include,
@@ -263,7 +271,10 @@ impl Service {
             }
             Ask::StopKeeping(folder) => {
                 if refused.is_none() {
-                    self.setup.keep.folders.retain(|f| *f != folder);
+                    self.change(&Change::StopKeeping {
+                        folder: folder.clone(),
+                        computers: Computers::All,
+                    });
                     self.lapsing.insert(folder.clone());
                 }
                 vec![News::StoppedKeeping {

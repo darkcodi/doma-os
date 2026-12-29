@@ -168,7 +168,7 @@ impl Turn<'_> {
             if let Some(before) = &before {
                 let after = self.rules(store, &theirs)?;
                 let has_list = after.keep.is_some();
-                // The folders of apps are kept there without an entry, too.
+                // The usual folders are kept there without an entry, too.
                 let after = doma_profile::Keep {
                     folders: after.keep.unwrap_or_default(),
                     files: Vec::new(),

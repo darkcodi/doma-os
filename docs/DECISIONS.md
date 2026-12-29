@@ -179,7 +179,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Changes from the repository arrive when the owner chooses **Get changes**. If the same setting was changed here and there, Doma asks | [Architecture](ARCHITECTURE.md#getting-changes-from-your-repository) |
 | Wi-Fi and Bluetooth stay on or off as they were turned last, whether in Doma, with a key or by another program. The computer remembers that and not the profile, because it belongs to this place and moment. The owner asked for it on 26 December 2026 | [Design](DESIGN.md#control-panel) |
 | The root filesystem is reset at every boot. Only chosen folders survive. The previous roots stay for 7 days, and Control Panel can change that | [Below](#how-the-root-is-reset) |
-| A new profile keeps personal folders and app data, through entries you can see. App data is kept without an entry, too, unless you say that it may go | [Profiles](PROFILES.md#what-a-new-profile-keeps) |
+| A new profile lists the personal folders and app data it keeps. Doma keeps both in older profiles too, even without an entry, unless you mark them as temporary | [Profiles](PROFILES.md#what-a-new-profile-keeps) |
 | With History, you go back and forth between versions while the desktop is running. Going back never deletes anything | [Design](DESIGN.md#history) |
 | Earlier versions stay on the disk for 7 days, and Control Panel can change that | [Design](DESIGN.md#control-panel) |
 | Going to an earlier version never asks for a password | [Security](SECURITY.md#no-passwords-after-sign-in) |

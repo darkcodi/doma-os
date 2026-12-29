@@ -594,7 +594,7 @@ fn every_undo_has_a_name_of_its_own() {
         names,
         [
             "Before you undid \"Printing off\"",
-            "Before you undid \"~/Projects is no longer kept\""
+            "Before you undid \"~/Projects is kept without an entry\""
         ]
     );
 }

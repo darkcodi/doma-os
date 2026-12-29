@@ -78,24 +78,9 @@ pub fn check_folder(folder: &str) -> Result<String, Problem> {
     })
 }
 
-/// What a new profile keeps, so that nobody loses work to a clean start.
+/// What a new profile puts into its list, even though Doma also keeps it without an entry.
 pub fn default_folders() -> Vec<String> {
-    [
-        "~/Desktop",
-        "~/Documents",
-        "~/Downloads",
-        "~/Music",
-        "~/Pictures",
-        "~/Projects",
-        "~/Videos",
-        "~/.config",
-        "~/.local/share",
-        "~/.local/state",
-        "~/.ssh",
-        "~/.gnupg",
-    ]
-    .map(String::from)
-    .to_vec()
+    crate::restart::defaults().map(String::from).collect()
 }
 
 /// What is wrong with a path.

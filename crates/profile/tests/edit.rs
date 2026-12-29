@@ -1388,6 +1388,26 @@ mod folders_to_keep {
     }
 
     #[test]
+    fn personal_folders_follow_the_owners_choice() {
+        let mut one = Fixture::new(&[(
+            "doma.toml",
+            "\n[keep]\nfolders = [\"~/Documents\"]\ntemporary = [\"~/Documents\", \"~/Music\"]\n",
+        )]);
+        let state = |one: &Fixture, folder: &str| {
+            folder_state(&one.profile.setup(None).unwrap().keep.all(), folder)
+        };
+        assert_eq!(state(&one, "~/Documents"), FolderState::Persistent);
+        assert_eq!(state(&one, "~/Music"), FolderState::Temporary);
+        for folder in ["~/Documents", "~/Projects"] {
+            one.click(stop_keeping(folder, All));
+            assert_eq!(state(&one, folder), FolderState::Temporary);
+            one.click(keep(folder, All));
+            assert_eq!(state(&one, folder), FolderState::Persistent);
+        }
+        assert!(one.profile.setup(None).unwrap().keep.folders.is_empty());
+    }
+
+    #[test]
     fn what_may_go_is_noted_once_and_a_kept_folder_isnt() {
         let let_go = |path: &str| Change::LetGo {
             path: path.into(),

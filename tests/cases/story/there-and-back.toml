@@ -39,8 +39,9 @@ command = [
   doma profile add software.apps gimp
   doma profile build
   doma profile commit -m 'Pictures'
-  echo Boats > ~/Downloads/boats.txt
-  doma profile keep '~/Downloads'
+  mkdir -p ~/Boats
+  echo Boats > ~/Boats/boats.txt
+  doma profile keep '~/Boats'
   doma profile set services.tailscale true
   doma profile build
   doma profile activate
@@ -133,7 +134,7 @@ absent = true
 
 [[step]]
 do = "file"
-path = "~/Downloads/boats.txt"
+path = "~/Boats/boats.txt"
 text = "Boats\n"
 
 # The second one has GIMP. What wasn't committed is the newest line meanwhile.
@@ -196,7 +197,7 @@ absent = true
 
 [[step]]
 do = "file"
-path = "~/Downloads/boats.txt"
+path = "~/Boats/boats.txt"
 text = "Boats\n"
 
 # And return.
@@ -231,11 +232,11 @@ timeout-ms = 10000
 [[expect]]
 do = "profile"
 key = "keep.folders"
-contains = "~/Downloads"
+contains = "~/Boats"
 
 [[expect]]
 do = "file"
-path = "~/Downloads/boats.txt"
+path = "~/Boats/boats.txt"
 text = "Boats\n"
 
 [[expect]]

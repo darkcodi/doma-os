@@ -118,11 +118,15 @@ fn a_kept_file_stays_here_when_another_computer_drops_the_rule() {
 #[test]
 fn a_folder_that_another_computer_stopped_keeping_stays_here() {
     let (shared, desktop, thinkpad) = two_computers();
-    desktop.edit("doma.toml", "  \"~/Projects\",\n", "");
+    desktop.edit(
+        "doma.toml",
+        "  \"~/Projects\",\n]",
+        "]\ntemporary = [\"~/Projects\"]",
+    );
     desktop.commit("No projects");
     desktop.push(&shared);
     let got = thinkpad.get(&shared);
-    assert!(!thinkpad.read("doma.toml").contains("~/Projects"));
+    assert_eq!(thinkpad.read("doma.toml"), desktop.read("doma.toml"));
     assert_eq!(
         thinkpad.read("hosts/thinkpad/doma.toml"),
         "[keep]\nfolders = [\n  \"~/Projects\",\n]\n"
@@ -148,7 +152,11 @@ fn a_folder_that_another_computer_stopped_keeping_stays_here() {
     // Stopped here, too: then it goes.
     let (shared, desktop, thinkpad) = two_computers();
     for computer in [&desktop, &thinkpad] {
-        computer.edit("doma.toml", "  \"~/Projects\",\n", "");
+        computer.edit(
+            "doma.toml",
+            "  \"~/Projects\",\n]",
+            "]\ntemporary = [\"~/Projects\"]",
+        );
         computer.commit("No projects");
     }
     desktop.push(&shared);

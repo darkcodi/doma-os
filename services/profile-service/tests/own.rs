@@ -946,9 +946,12 @@ async fn a_failed_move_writes_no_rule() {
     assert_eq!(computer.doma_toml(), PROFILE);
 }
 
-/// What the helper hears about the folders of a profile. Those of apps are kept without an entry.
-fn with_apps(what: &str, folders: &str) -> String {
-    format!("{what} ~/.config ~/.gnupg ~/.local/share ~/.local/state ~/.ssh {folders}")
+/// What the helper hears about a profile with the usual folders and any extra ones.
+fn with_defaults(what: &str, extra: &[&str]) -> String {
+    let mut folders = doma_profile::default_folders();
+    folders.extend(extra.iter().map(|path| path.to_string()));
+    folders.sort();
+    format!("{what} {}", folders.join(" "))
 }
 
 #[tokio::test]
@@ -958,16 +961,32 @@ async fn the_helper_hears_of_folders_and_files_changed_by_hand() {
     let helper = Helper::default();
     let _bus = helper.on(&computer).await;
     computer.start().await;
-    helper.until(&with_apps("list", "~/Documents")).await;
+    helper.until(&with_defaults("list", &[])).await;
+    assert!(!computer.home("Projects").exists());
+    assert_eq!(
+        computer.about("~/Projects").await.state,
+        FolderState::Persistent
+    );
+    assert_eq!(computer.doma_toml(), PROFILE);
     helper.until("tidy 7").await;
     let text = PROFILE.replace("  \"~/Documents\",\n", "  \"~/Films\",\n");
     let text = format!("{text}\n[files]\n\"~/test.txt\" = {{ include = true }}\n");
-    computer.write(".config/doma/doma.toml", text);
+    computer.write(".config/doma/doma.toml", &text);
     helper.until("carried ~/test.txt").await;
     let carried = helper.carried.lock().unwrap().clone();
     assert!(carried.contains(&"~/.bash_history".into()), "{carried:?}");
-    helper.until(&with_apps("list", "~/Films")).await;
+    helper.until(&with_defaults("list", &["~/Films"])).await;
+    assert_eq!(
+        computer.about("~/Documents").await.state,
+        FolderState::Persistent
+    );
+    assert_eq!(computer.doma_toml(), text);
+    in_time(computer.proxy().await.stop_keeping("~/Documents"))
+        .await
+        .unwrap();
+    helper.until("stop ~/Documents").await;
     assert!(computer.about("~/Documents").await.until_reboot);
+    assert_eq!(computer.setup().await.keep.temporary, ["~/Documents"]);
 }
 
 #[tokio::test]
@@ -1100,7 +1119,7 @@ async fn a_change_during_a_move_reaches_the_helper_afterwards() {
     std::fs::create_dir_all(computer.home("Sample")).unwrap();
     computer.write("test.txt", "mine");
     let helper = Helper::default();
-    let there = with_apps("", "~/Documents");
+    let there = with_defaults("", &[]);
     *helper.list.lock().unwrap() = there.split_whitespace().map(String::from).collect();
     let close = Arc::new(Notify::new());
     *helper.wait.lock().unwrap() = Some(Arc::clone(&close));
@@ -1136,7 +1155,7 @@ async fn a_change_during_a_move_reaches_the_helper_afterwards() {
     close.notify_one();
     assert_eq!(listener.end_of(&job).await.state, JobState::Done);
     helper
-        .until(&with_apps("list", "~/Documents ~/Films ~/Sample"))
+        .until(&with_defaults("list", &["~/Films", "~/Sample"]))
         .await;
 }
 

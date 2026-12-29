@@ -7,10 +7,10 @@
 use crate::folders::PROFILE;
 use crate::load::TomlFile;
 use crate::{
-    APP_DATA, Activation, Change, Computers, Display, Entry, FileRule, FolderState, Keep, Kind,
-    Misfit, Place, Problem, Problems, Profile, Projection, SCHEMA, Schema, Scope,
-    check_computer_name, check_folder, closest, default_folders, file_rule, folder_state,
-    needs_system, renamed, setting_for, shown,
+    Activation, Change, Computers, Display, Entry, FileRule, FolderState, Keep, Kind, Misfit,
+    Place, Problem, Problems, Profile, Projection, SCHEMA, Schema, Scope, check_computer_name,
+    check_folder, closest, default_folders, file_rule, folder_state, needs_system, renamed,
+    setting_for, shown,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -1580,8 +1580,10 @@ impl Profile {
         if has_entry {
             self.take_out(entry("keep.folders")?, folder, reach)?;
         }
-        // The folders of apps are kept without an entry, unless something says that they may go.
-        if APP_DATA.contains(&folder) && self.is_kept_on(folder, reach)? {
+        // The usual folders are kept without an entry, unless something says that they may go.
+        if crate::restart::defaults().any(|path| path == folder)
+            && self.is_kept_on(folder, reach)?
+        {
             self.add(entry("keep.temporary")?, &Json::from(folder), reach)?;
         }
         Ok(())
