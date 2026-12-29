@@ -152,8 +152,9 @@ pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
     let busy = app.busy.is_some() || !app.ready || app.reader.is_none();
     let settings = &app.options;
     let content = match settings.page {
-        1 => settings.resources.limits(app, cx).disabled(busy),
-        2 => settings.resources.permissions(app, cx).disabled(busy),
+        1 => settings.tree(cx).disabled(busy),
+        2 => settings.resources.limits(app, cx).disabled(busy),
+        3 => settings.resources.permissions(app, cx).disabled(busy),
         _ => general(app, cx, busy),
     };
     let mut footer = vec![];
@@ -169,7 +170,7 @@ pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
     sheet(
         "builds.properties",
         settings.page,
-        ["General", "Limits", "Permissions"],
+        ["General", "Build tools", "Limits", "Permissions"],
         content,
         footer,
     )

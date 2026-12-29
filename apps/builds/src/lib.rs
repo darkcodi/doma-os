@@ -7,6 +7,7 @@ mod report;
 mod resources;
 mod settings;
 mod table;
+mod tools;
 mod view;
 
 use doma_build_server::{BuildMode, Record, Server, Settings as Host, State, ToolProject};
@@ -35,6 +36,7 @@ enum News {
     ),
     Action(Result<Done, String>),
     Expire(u64),
+    Opened(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -43,6 +45,7 @@ struct Settings {
     page: usize,
     projects: Vec<ToolProject>,
     resources: resources::Resources,
+    tools: tools::Tools,
     remote: Option<Server>,
     connect: bool,
     address: String,
@@ -226,8 +229,8 @@ impl Monitor {
     }
 
     fn apply(&mut self, updates: Updates, cx: &mut Cx<Message>) {
-        if let Some(projects) = updates.catalog {
-            self.options.projects = projects;
+        if let Some((projects, saved)) = updates.catalog {
+            self.options.update_catalog(projects, saved);
         }
         if let Some((host, remote)) = updates.settings {
             self.options.host = host;
@@ -316,7 +319,7 @@ impl Monitor {
         }
         self.busy = Some(match &action {
             Action::Connect(_, _) => "Connecting…",
-            Action::Apply(_) => "Applying settings…",
+            Action::Apply(_) | Action::Tools(_) => "Applying settings…",
             Action::Disconnect => "Removing the remote build server…",
             Action::Code => "Creating a code…",
             Action::Cancel(_) => "Cancelling the build…",
@@ -333,6 +336,7 @@ impl Monitor {
     fn done(&mut self, done: Result<Done, String>, cx: &mut Cx<Message>) {
         self.busy = None;
         match done {
+            Ok(Done::Tools(saved)) => self.options.tools_saved(saved, cx),
             Ok(Done::Applied(host)) => {
                 self.options.resources.saved(host.limits);
                 if !host.enabled || !host.incoming {
@@ -409,6 +413,7 @@ impl Monitor {
         match (event.id.as_str(), event.what) {
             ("builds.properties", What::Change(Value::Choice(page))) => options.page = page,
             (id, what) if id.starts_with("limits.") => self.resource_event(id, what, cx),
+            (id, what) if id.starts_with("tools.") => self.tools_event(id, what, cx),
             ("builds.master", What::Change(Value::Bool(on))) => {
                 let mut host = options.host.clone();
                 host.enabled = on;
@@ -553,6 +558,18 @@ impl App for Monitor {
             windows.push(spec);
             parent = SETTINGS;
         }
+        if self.options.tools.picking() {
+            windows.push(
+                WindowSpec::dialog(
+                    "tools.picker",
+                    "Add dependency override",
+                    parent,
+                    size.connect,
+                )
+                .icon(APP.id),
+            );
+            parent = "tools.picker";
+        }
         if self.options.connect {
             windows.push(
                 WindowSpec::dialog(ADD, "Add remote build server", parent, size.connect)
@@ -569,6 +586,7 @@ impl App for Monitor {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         match window {
             SETTINGS => settings::server(self, cx),
+            "tools.picker" => self.options.picker(cx).disabled(self.busy.is_some()),
             ADD => settings::add(self),
             PROBLEM => alert(
                 "builds.error",
@@ -584,6 +602,7 @@ impl App for Monitor {
     fn event(&mut self, event: Event, cx: &mut Cx<Message>) {
         match event.window.as_str() {
             SETTINGS => self.settings_event(event, cx),
+            "tools.picker" => self.tools_event(&event.id, event.what, cx),
             ADD => self.address_event(event, cx),
             PROBLEM => {
                 if matches!(event.what, What::Close | What::Cancel | What::Activate) {
@@ -617,6 +636,11 @@ impl App for Monitor {
                 self.read(cx);
             }
             News::Action(done) => self.done(done, cx),
+            News::Opened(result) => {
+                if let Err(message) = result {
+                    self.error = Some(message);
+                }
+            }
             News::Expire(version) if version == self.options.version => {
                 self.options.invitation = None
             }
@@ -629,7 +653,7 @@ impl App for Monitor {
             self.show_settings(cx);
         } else {
             self.main = true;
-            if !self.options.connect {
+            if !self.options.connect && !self.options.tools.picking() {
                 self.settings = false;
             }
             cx.raise(MAIN);
