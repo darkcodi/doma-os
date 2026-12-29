@@ -1,4 +1,5 @@
 //! A room without the rest of `doma-room`: a real bubblewrap, a part of the store, and the filter for programs.
+#![allow(dead_code)] // Each test uses a part of it.
 
 use doma_permissions::{Asking, From, Gate, Request, Verdict};
 use doma_room::outside::Outside;

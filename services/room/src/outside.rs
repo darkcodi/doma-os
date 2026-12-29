@@ -41,6 +41,8 @@ pub struct Outside {
     /// Programs that the owner has refused in this run, or before it. The one outside isn't offered in their place.
     refused: Mutex<HashSet<String>>,
     brought: Mutex<Brought>,
+    /// One after the other. Otherwise somebody would find the folder of a package before anything is in it.
+    bringing: tokio::sync::Mutex<()>,
     /// What the app sees as `/`.
     root: Mutex<Option<Arc<OwnedFd>>>,
     serving: Mutex<Option<AbortHandle>>,
@@ -168,7 +170,7 @@ impl Outside {
     }
 
     /// Whether a program was brought into the room, and under which name the owner has allowed it, if it is one of those.
-    pub(crate) fn brought(&self, real: &Path, called: &Path) -> Option<Option<String>> {
+    pub fn brought(&self, real: &Path, called: &Path) -> Option<Option<String>> {
         let brought = lock(&self.brought);
         let names = brought.programs.get(real);
         let is_there =
@@ -304,6 +306,7 @@ impl Desk {
         let real = program.canonicalize()?;
         let view = std::fs::read_link(format!("/proc/{pid}/ns/mnt"))?;
         let done = (view, program.to_owned());
+        let _alone = state.bringing.lock().await;
         let is_done = lock(&state.brought).views.contains(&done);
         if !is_done {
             let wanted = program.to_owned();

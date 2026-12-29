@@ -58,7 +58,7 @@ pub fn short(text: &str, most: usize) -> String {
         .take(most + 1)
         .collect();
     if short.chars().count() > most {
-        short.pop();
+        short.truncate(short.char_indices().nth(most - 1).map_or(0, |(at, _)| at));
         short.push('\u{2026}');
     }
     short
