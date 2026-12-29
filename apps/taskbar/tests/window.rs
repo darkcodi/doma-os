@@ -525,11 +525,10 @@ fn notification_center_selects_opens_and_reopens_after_dismissing_all() {
     );
     let missed = desk.app.node("taskbar.missed");
     assert_eq!(missed.name, "2 unread");
-    let middle = missed.bounds.x + missed.bounds.width / 2.0;
-    assert_eq!(
-        1440.0 - middle,
-        f64::from(SIGN),
-        "their balloons point here"
+    let tail = 1440.0 - f64::from(SIGN);
+    assert!(
+        (missed.bounds.x..missed.bounds.x + missed.bounds.width).contains(&tail),
+        "the tail of the balloon must still point to the bell"
     );
     desk.app.click("taskbar.missed");
     desk.save("missed");
@@ -2394,4 +2393,60 @@ fn full_taskbar_on_each_display_and_the_tray_opens_where_clicked() {
     desk.says(displays(&LAPTOP, Some(Projection::Duplicate), None));
     assert_eq!(desk.app.windows().len(), 1);
     assert_eq!(desk.app.windows()[0].key, "taskbar");
+}
+
+#[test]
+fn notification_count_shows_on_each_display_and_the_silver_bell_still_opens() {
+    use doma_look::{Look, Paint};
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    desk.hear(News::Battery(Some(Battery {
+        percent: 82,
+        minutes: Some(190),
+        ..Battery::default()
+    })));
+    let red = Look::built_in().color(Paint::Unread).to_array();
+    let silver = Look::built_in().color(Paint::TitleIdleTo).to_array();
+    for scale in [1.0, 1.5, 2.0] {
+        desk.app.set_scale(scale);
+        for count in [0u32, 4, 27, 105] {
+            desk.hear(News::Missed(
+                (1..=count)
+                    .map(|id| mail(id, "Message", "Hello", true))
+                    .collect(),
+            ));
+            for window in ["taskbar", "taskbar@Dell 1"] {
+                desk.app.activate_window(window);
+                let bell = desk.app.node("taskbar.missed");
+                assert_eq!(bell.value, Some(count.to_string()));
+                assert!(!bell.disabled);
+                let bounds = bell.bounds;
+                let pixels = desk.app.picture_of(window);
+                let range = |x: f64, w: f64| {
+                    (x * scale as f64).round() as u32..((x + w) * scale as f64).round() as u32
+                };
+                let mut seen_red = false;
+                let mut seen_gold = false;
+                let mut seen_silver = false;
+                for y in range(bounds.y, bounds.height) {
+                    for x in range(bounds.x, bounds.width) {
+                        let pixel = pixels.pixel(x, y);
+                        seen_red |= pixel == red;
+                        seen_gold |= pixel[0] > 200 && pixel[1] > 120 && pixel[2] < 90;
+                        seen_silver |= pixel == silver;
+                    }
+                }
+                assert_eq!(
+                    (seen_red, seen_gold, seen_silver),
+                    (count > 0, count > 0, count == 0),
+                    "{window}, {count}, {scale}"
+                );
+            }
+            desk.app.activate_window("taskbar");
+            desk.save(&format!("notification-count-{scale}-{count}"));
+        }
+    }
+    desk.hear(News::Missed(vec![mail(1, "Message", "Read", false)]));
+    desk.app.activate_window("taskbar@Dell 1");
+    desk.app.click("taskbar.missed");
+    assert!(desk.app.has("taskbar.missed.1"));
 }

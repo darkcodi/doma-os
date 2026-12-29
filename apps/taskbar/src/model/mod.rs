@@ -651,10 +651,20 @@ impl Taskbar {
             (all, 0) => format!("{all} notifications"),
             (_, new) => format!("{new} unread"),
         };
+        let icon = if new == 0 {
+            "notifications-read"
+        } else {
+            "notifications"
+        };
         Sign {
-            hint: name.clone(),
+            hint: format!("Notification Center ({new} unread)"),
+            number: match new {
+                0 => None,
+                1..=99 => Some(new.to_string()),
+                _ => Some("99+".into()),
+            },
             opens: Opens::Panel,
-            ..Sign::new("taskbar.missed", "notifications", &name, new.to_string())
+            ..Sign::new("taskbar.missed", icon, &name, new.to_string())
         }
     }
 

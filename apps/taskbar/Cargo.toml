@@ -24,6 +24,7 @@ doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 image.workspace = true
 jiff.workspace = true
+kurbo = "0.13"
 resvg = { version = "0.51", default-features = false }
 rustix.workspace = true
 serde.workspace = true

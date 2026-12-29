@@ -203,7 +203,7 @@ A right-click on the clock has **Adjust date and time**, which opens that page o
 
 **Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. That there are changes to commit is said once, and then the number in the tray is enough.
 
-**Notification Center.** The bell stays beside the clock. It shows the balloons still to come and the last 100 notifications, newest first. Scroll for older messages. Unread titles are bold. Opening or closing the list leaves them alone.
+**Notification Center.** The bell stays beside the clock on every display. With nothing unread it is silver. Otherwise it is yellow with the unread count in red at the lower right. Above 99 it says **99+**. Point at the bell for the exact number. The list includes the balloon on screen, those still to come and the last 100 notifications, newest first. Scroll for older messages. Unread titles are bold. Opening or closing the list leaves them alone.
 
 Click a message to mark it as read. A navy border goes around it, and its full text and any buttons appear. **Open** keeps the message in the list. A button that needs an app to answer goes away when the app can no longer answer. An app can take a notification back or ask for it to last only as long as the balloon.
 

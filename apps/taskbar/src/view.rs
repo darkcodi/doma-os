@@ -1,6 +1,6 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress};
+use crate::controls::{Bell, Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress};
 use crate::drawn::{Screens, drawn};
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
@@ -24,8 +24,7 @@ const LEAST: f32 = 34.0;
 /// How wide the clock is: room for `30 Sep` and a little around it, so that nothing moves when the day is another one.
 const CLOCK: f32 = 52.0;
 
-/// From the right edge of the display to the middle of the sign for notifications, which is beside the time. Their balloons
-/// come from another program and point there.
+/// Balloons point here beside the clock. A count widens the bell's button to the left.
 pub const SIGN: f32 = 66.0;
 
 /// The place of a sign where its panel opens. It is as high as the bar.
@@ -249,11 +248,25 @@ impl Shown<'_> {
         .with_menu();
         // The sign that somebody is watching comes before all others.
         let sharing = self.model.sharing();
-        let mut parts: Vec<View> = sharing.iter().map(|sign| self.sign(sign, cx)).collect();
+        let mut parts: Vec<View> = sharing
+            .iter()
+            .map(|sign| self.sign(sign, sizes.tray_step, cx))
+            .collect();
         let items = self.model.items().into_iter();
         parts.extend(items.map(|(id, item)| self.item(id, item, cx)));
-        parts.extend(self.model.signs().iter().map(|sign| self.sign(sign, cx)));
-        let width = beside + parts.len() as f32 * sizes.tray_step + CLOCK;
+        let mut width = beside + parts.len() as f32 * sizes.tray_step + CLOCK;
+        for sign in self.model.signs() {
+            let step = match sign.number.as_deref() {
+                None => sizes.tray_step,
+                Some(count) => match count.len() {
+                    1 => sizes.bell_width[0],
+                    2 => sizes.bell_width[1],
+                    _ => sizes.bell_width[2],
+                },
+            };
+            width += step;
+            parts.push(self.sign(&sign, step, cx));
+        }
         parts.push(clock);
         let tray = row(parts)
             .height(sizes.button)
@@ -263,10 +276,13 @@ impl Shown<'_> {
         (tray, width)
     }
 
-    fn sign(&self, sign: &Sign, cx: &ViewCx) -> View {
+    fn sign(&self, sign: &Sign, width: f32, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.taskbar;
-        let drawing = match sign.id {
-            "tray.layout" => doma_layouts::badge(&sign.value),
+        let drawing = match (sign.id, &sign.number) {
+            (_, Some(number)) => View::of("", Role::None, Bell(number.clone()))
+                .size(width, sizes.button)
+                .rigid(),
+            ("tray.layout", _) => doma_layouts::badge(&sign.value),
             _ => icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on),
         };
         let badge = sign
@@ -297,7 +313,7 @@ impl Shown<'_> {
             ..Knob::default()
         };
         let view = knob(row(parts).justify(Justify::Center), opens)
-            .size(sizes.tray_step, sizes.button)
+            .size(width, sizes.button)
             .rigid()
             .surface(Part::TraySign)
             .id(sign.id)

@@ -2197,6 +2197,7 @@ dependencies = [
  "futures-util",
  "image",
  "jiff",
+ "kurbo",
  "resvg",
  "rustix 1.1.7",
  "serde",

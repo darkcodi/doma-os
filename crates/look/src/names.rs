@@ -29,6 +29,7 @@ names! {
     Paint {
         Sharing = "sharing",
         SharedEdge = "shared-edge",
+        Unread = "unread",
         Face = "face",
         Light = "light",
         Shadow = "shadow",
@@ -157,6 +158,7 @@ names! {
         Note = "note",
         Clock = "clock",
         Sign = "sign",
+        Unread = "unread",
         Title = "title",
         Heading = "heading",
         Banner = "banner",

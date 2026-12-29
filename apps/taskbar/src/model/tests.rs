@@ -1097,6 +1097,42 @@ fn missed(id: u32, title: &str, new: bool) -> Missed {
 }
 
 #[test]
+fn notification_count_keeps_the_exact_number_even_when_the_badge_is_full() {
+    let mut bar = bar();
+    for (count, label) in [
+        (0, None),
+        (4, Some("4")),
+        (27, Some("27")),
+        (99, Some("99")),
+        (100, Some("99+")),
+        (105, Some("99+")),
+    ] {
+        let notices = (0..count)
+            .map(|id| Missed {
+                shown: id < 5,
+                ..missed(id + 1, "Message", true)
+            })
+            .collect();
+        bar.hear(News::Missed(notices));
+        let bell = bar.missed_sign();
+        assert_eq!(bell.number.as_deref(), label);
+        assert_eq!(bell.value, count.to_string());
+        assert_eq!(bell.hint, format!("Notification Center ({count} unread)"));
+    }
+    bar.choose(&Menu::Missed, "taskbar.missed.read");
+    assert_eq!(bar.missed_sign().number, None);
+    assert_eq!(bar.missed_sign().icon, "notifications-read");
+    bar.hear(News::Missed(vec![
+        missed(1, "Mail", true),
+        missed(2, "Mail", true),
+    ]));
+    bar.choose(&Menu::Missed, "taskbar.missed.1");
+    assert_eq!(bar.missed_sign().number.as_deref(), Some("1"));
+    bar.choose(&Menu::Missed, "taskbar.missed.2.close");
+    assert_eq!(bar.missed_sign().number, None);
+}
+
+#[test]
 fn notification_center_only_marks_the_chosen_message() {
     let mut bar = bar();
     assert_eq!(missed_sign(&bar), Some("Notification Center: 0".into()));

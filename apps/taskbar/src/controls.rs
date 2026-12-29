@@ -1,11 +1,51 @@
 //! The controls that only the taskbar has.
 
 use doma_toolkit::*;
+use kurbo::{RoundedRect, Shape};
 use serde_json::json;
 use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
+
+/// A count over the lower right of the bell. Both belong to the same tray button.
+#[derive(Debug, PartialEq)]
+pub struct Bell(pub String);
+
+impl Control for Bell {
+    fn draw(&self, cx: &mut DrawCx) {
+        let area = cx.rect();
+        let sizes = &cx.look.size.taskbar;
+        let icon = cx.look.size.icon_small;
+        let side = cx.px(icon);
+        let bell = Rect::new(
+            area.x + cx.px(sizes.tray_gap),
+            area.y + cx.px(sizes.bell_top),
+            side,
+            side,
+        );
+        cx.icon("notifications", icon, Default::default(), bell);
+        let text = cx.lay_out_as(&TextSpec::new(self.0.as_str(), Type::Unread));
+        let height = cx.px(cx.look.text(Type::Unread).line);
+        let width = (text.size().width + 2 * cx.px(sizes.badge_padding)).max(height);
+        let badge = Rect::new(
+            area.right() - cx.px(1.0) - width,
+            area.bottom() - cx.px(sizes.badge_bottom) - height,
+            width,
+            height,
+        );
+        let shape = RoundedRect::new(
+            badge.x.into(),
+            badge.y.into(),
+            badge.right().into(),
+            badge.bottom().into(),
+            f64::from(height) / 2.0,
+        );
+        cx.shape(shape.to_path(0.1), cx.color(Paint::Unread));
+        let at = Point::new(badge.centered(text.size()).x, cx.middle(badge, &text));
+        cx.text_in(&text, at, cx.color(Paint::Light));
+    }
+}
 
 /// What a [`Knob`] tells the app when its menu is about to open, so that it can be up to date.
 pub const OPENS: &str = "opens";

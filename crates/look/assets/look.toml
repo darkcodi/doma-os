@@ -16,6 +16,7 @@ palette = [
 [color]
 sharing = "#a0140a"
 shared-edge = "#c8281e"
+unread = "#c8281e"        # behind the count on the tray bell
 # Surfaces: one grey, its light side and its two shadows
 face = "#d4d0c8"          # windows, buttons, bars
 light = "#ffffff"         # lines that face the light
@@ -187,6 +188,7 @@ label = { size = 12, line = 14, weight = 400 }                      # the name u
 note = { size = 12, line = 15, weight = 400 }                       # an explanation below a check box
 clock = { size = 12, line = 17, weight = 400, digits = "even" }
 sign = { size = 11, line = 15, weight = 400 }                       # "EN", the keyboard layout when signing in
+unread = { size = 11, line = 15, weight = 700 }                     # the number on the bell
 title = { size = 15, line = 18, weight = 700 }                      # the name of an app in Software, the first result in Search
 heading = { size = 18, line = 22, weight = 700 }                    # the name of a page or a folder
 banner = { size = 34, line = 38, weight = 700 }                     # "Doma" when signing in
@@ -835,6 +837,10 @@ quick = 32
 tray-padding = 7
 tray-gap = 4
 tray-step = 24            # from the middle of a sign to the middle of the next
+bell-width = [28, 32, 38] # with one digit, two digits or 99+
+bell-top = 6
+badge-padding = 3         # on either side of the number
+badge-bottom = 4
 switcher = 32             # icons of Alt+Tab
 level = [220, 40]         # the slider of a key: its width, and how far above the bar
 

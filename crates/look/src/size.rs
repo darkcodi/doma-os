@@ -157,6 +157,7 @@ sizes! {
     TaskbarSize {
         height: f32, top: f32, side: f32, button: f32, icon: f32, button_width: f32, button_gap: f32,
         start_padding: [f32; 2], start_gap: f32, quick: f32, tray_padding: f32, tray_gap: f32, tray_step: f32, switcher: f32, level: [f32; 2],
+        bell_width: [f32; 3], bell_top: f32, badge_padding: f32, badge_bottom: f32,
     }
     /// Icons on the desktop.
     DeskSize {

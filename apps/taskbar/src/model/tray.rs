@@ -572,6 +572,8 @@ pub struct Sign {
     pub percent: Option<u8>,
     /// A smaller icon on it.
     pub badge: Option<&'static str>,
+    /// A short number on the icon. The full count is in `value`.
+    pub number: Option<String>,
     pub opens: Opens,
 }
 
@@ -598,6 +600,7 @@ impl Sign {
             on: true,
             percent: None,
             badge: None,
+            number: None,
             opens: Opens::Menu,
         }
     }
