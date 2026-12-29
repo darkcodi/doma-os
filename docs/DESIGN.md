@@ -838,7 +838,7 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Build Monitor
 
-Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of 300 jobs by default. Drag the divider to see more runs or more of the report.
+Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of 300 jobs by default. Drag the divider to see more runs or more of the report. The profile remembers the divider position, column widths, sort order and whether to wrap output lines. Build records and their logs stay on the computer.
 
 Under **Build server**, choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
 

@@ -14,10 +14,13 @@ workspace = true
 anyhow.workspace = true
 doma-build-engine = { path = "../../crates/build-engine" }
 doma-build-server = { path = "../../services/build-server" }
+doma-bus.workspace = true
+doma-profile.workspace = true
 doma-toolkit.workspace = true
 jiff.workspace = true
 notify.workspace = true
 serde_json.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 rustix.workspace = true

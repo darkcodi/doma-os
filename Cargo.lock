@@ -1315,12 +1315,15 @@ dependencies = [
  "anyhow",
  "doma-build-engine",
  "doma-build-server",
+ "doma-bus",
+ "doma-profile",
  "doma-toolkit",
  "jiff",
  "notify",
  "rustix 1.1.7",
  "serde_json",
  "tempfile",
+ "zbus",
 ]
 
 [[package]]
