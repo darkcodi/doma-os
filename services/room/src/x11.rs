@@ -88,9 +88,13 @@ pub fn serve(folder: &Path, wayland: &Path, programs: Programs) -> Result<X11> {
                 Ok(mut server) => server.wait().await.map(|status| status.to_string()),
                 Err(error) => Err(error),
             };
-            tracing::info!("The X server has ended: {ended:?}");
             if began.elapsed() < TOO_SOON {
+                tracing::warn!(
+                    "The X server has ended at once: {ended:?}. Older apps can't show windows"
+                );
                 while listener.accept().is_ok() {}
+            } else {
+                tracing::info!("The X server has ended: {ended:?}");
             }
         }
     });
