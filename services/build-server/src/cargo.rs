@@ -35,6 +35,9 @@ fn command(args: &[OsString]) -> Option<usize> {
             "build" | "b" | "test" | "t" | "check" | "c" | "clippy" | "run" | "r" => {
                 return Some(index);
             }
+            "nextest" if args.get(index + 1).is_some_and(|s| s == "run" || s == "r") => {
+                return Some(index);
+            }
             _ => break,
         }
     }
@@ -357,6 +360,20 @@ mod tests {
             0,
         )?;
         assert_eq!(call.args, ["test", "--", "--target-dir", "keep"]);
+        Ok(())
+    }
+
+    #[test]
+    fn nextest_runs_on_the_server_but_its_other_commands_stay_local() -> Result<()> {
+        for verb in ["run", "r"] {
+            let args = ["nextest", verb, "--target-dir=tests", "-p", "demo"]
+                .map(OsString::from)
+                .to_vec();
+            let call = Call::parse(args.clone(), command(&args).unwrap())?;
+            assert_eq!(call.args, ["nextest", verb, "-p", "demo"]);
+            assert!(call.run.is_none());
+        }
+        assert!(command(&["nextest".into(), "list".into()]).is_none());
         Ok(())
     }
 }

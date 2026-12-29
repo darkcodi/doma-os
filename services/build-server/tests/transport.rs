@@ -425,3 +425,29 @@ fn main() {}
     pair.cargo(&project, &["check", "--offline"], 0)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "requires cargo-nextest, a built doma-build-worker and Bubblewrap"]
+fn nextest_reports_individual_times_back_to_the_laptop() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("nextest")?;
+    fs::write(
+        project.join("src/main.rs"),
+        r#"
+fn main() {}
+#[test] fn one() { assert_eq!(std::env::var("HOME").unwrap(),"/home/build"); }
+#[test] fn two() { assert!(std::path::Path::new("/workspace/Cargo.toml").exists()); }
+"#,
+    )?;
+    let out = pair.cargo(&project, &["nextest", "run", "--offline"], 0)?;
+    assert!(String::from_utf8_lossy(&out.stderr).contains("PASS"));
+    let report = pair.laptop.history()?.remove(0).report.unwrap();
+    assert_eq!(report.tests.len(), 2);
+    assert!(
+        report
+            .tests
+            .iter()
+            .all(|test| test.result == "passed" && test.elapsed_ms.is_some())
+    );
+    Ok(())
+}
