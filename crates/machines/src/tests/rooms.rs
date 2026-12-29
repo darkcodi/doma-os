@@ -142,6 +142,26 @@ fn owners_files() {
     );
 }
 
+/// What the profile service does at the end of an installation.
+fn install(set: &str) {
+    amber(format!(
+        "ln -sfn {set} /nix/var/nix/profiles/per-user/amber/profile"
+    ));
+}
+
+fn opens_in_a_room(name: &str, window: &str) {
+    in_session(format!(
+        "busctl --user call {SESSION} Open sass {name} 0 \"\""
+    ));
+    click("ask", id("ask.start"));
+    wait_for_window(window);
+    machine().succeed(format!("pgrep -f '[r]un --app {name} '"));
+    screen_settles();
+    photo(&format!("01-{name}"));
+    bring(&[window]);
+    press("meta_l-q");
+}
+
 pub fn test() {
     let web = machine_named("web");
     let next = fact("now");
@@ -182,22 +202,27 @@ pub fn test() {
     assert_eq!(VETERAN.says(home).1, "bookmark\nsecret");
     machine().fail("pgrep -f '[r]un --app veteran '");
 
-    subtest("An app that comes after it asks at its first start, and nothing of it runs before");
-    amber(format!(
-        "ln -sfn {} /nix/var/nix/profiles/per-user/amber/profile",
-        fact("set")
-    ));
+    install(&fact("set"));
+
+    subtest(
+        "Ordinary apps that come after it open in a room, one for Wayland and one that only knows X",
+    );
+    for (name, window) in [("galculator", "galculator"), ("xterm", "XTerm")] {
+        opens_in_a_room(name, window);
+    }
+
+    subtest("An app asks at its first start, and nothing of it runs before");
     PROBE.open();
     let start = shows("ask", id("ask.start").is("disabled", false));
     log(&start.to_string());
     has(&everything_in("ask"), "Probe starts for the first time.");
     machine().fail("pgrep -f -- [-]-app-id=probe");
-    photo("01-first-start");
+    photo("02-first-start");
     // The other rows stay as they are. This one says No by itself.
     click("ask", id("ask.home.ask"));
     answer("ask.start");
     PROBE.is_open();
-    photo("02-in-its-room");
+    photo("03-in-its-room");
 
     subtest("In its room there is nothing of the owner's that shows in no folder, and nobody else");
     let (_, dots) =
@@ -242,7 +267,7 @@ pub fn test() {
     subtest("It opens a picture by itself, and has to wait for a yes, which counts for that one");
     let question = PROBE.has_to_wait("cat ~/Pictures/sea.png");
     has(&question, "Probe wants to open sea.png in Pictures.");
-    photo("03-file");
+    photo("04-file");
     answer("ask.this");
     assert_eq!(PROBE.said(), (0, "the sea".into()));
     assert_eq!(PROBE.says("cat ~/Pictures/sea.png"), (0, "the sea".into()));
@@ -266,7 +291,7 @@ pub fn test() {
     let question = PROBE.has_to_wait(&page("pictures.example"));
     has(&question, "Probe wants to use the internet.");
     has(&question, "pictures.example");
-    photo("04-internet");
+    photo("05-internet");
     answer("ask.allow");
     assert_eq!(PROBE.said(), (0, "the page of pictures.example".into()));
     assert_eq!(PROBE.says(&page("pictures.example")).0, 0);
@@ -299,7 +324,7 @@ pub fn test() {
     let question = PROBE.has_to_wait("xdg-open https://pictures.example/sea");
     has(&question, "Veteran");
     has(&question, "https://pictures.example/sea");
-    photo("05-link");
+    photo("06-link");
     answer("ask.allow");
     machine().wait_until_succeeds_within(
         "grep -Fx https://pictures.example/sea /home/amber/.config/veteran/opened",
@@ -326,16 +351,6 @@ pub fn test() {
     VETERAN.is_open();
     assert_eq!(VETERAN.says("cat ~/.token").1, "secret");
     machine().fail("pgrep -f '[r]un --app veteran '");
-
-    subtest("An ordinary app from nixpkgs opens in a room, too");
-    in_session(format!(
-        "busctl --user call {SESSION} Open sass galculator 0 \"\""
-    ));
-    click("ask", id("ask.start"));
-    wait_for_window("galculator");
-    machine().succeed("pgrep -f '[r]un --app galculator '");
-    screen_settles();
-    photo("06-an-ordinary-app");
 
     subtest("An app that may do everything has no room, and works as on any other computer");
     machine().succeed(format!("rm {ANSWERS}/probe.json"));
