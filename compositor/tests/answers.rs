@@ -151,6 +151,74 @@ fn a_stuck_app_stays_connected_however_much_the_pointer_moves() {
     assert!(!session.call(|state| state.windows.wm.windows().next().is_none()));
 }
 
+#[test]
+fn a_busy_app_hears_where_the_button_went_down_and_up() {
+    let session = session();
+    let mut app = session.app();
+    app.window("Busy", (400, 400), GREEN);
+    session.put("Busy", 50, 50);
+    app.roundtrip();
+    app.take();
+
+    // The app doesn't read yet. Most moves can wait, but a button carries no position of its own.
+    session.inputs((0..500).map(|n| motion(60.0 + f64::from(n % 100), 60.0)));
+    session.inputs([
+        motion(300.0, 310.0),
+        press(LEFT),
+        motion(320.0, 330.0),
+        release(LEFT),
+    ]);
+    app.roundtrip();
+
+    let mut at = None;
+    let mut clicks = Vec::new();
+    let mut moves = 0;
+    for event in app.take() {
+        match event {
+            Seen::PointerMove(x, y) => {
+                moves += 1;
+                at = Some((x, y));
+            }
+            Seen::Button(LEFT, down) => clicks.push((down, at)),
+            _ => {}
+        }
+    }
+    assert!(moves < 500, "moves are still limited");
+    assert_eq!(
+        clicks,
+        [(true, Some((250.0, 260.0))), (false, Some((270.0, 280.0)))]
+    );
+}
+
+#[test]
+fn a_release_keeps_its_position_even_when_no_more_presses_fit() {
+    let session = session();
+    let mut app = session.app();
+    app.window("Busy", (400, 400), GREEN);
+    session.put("Busy", 50, 50);
+    app.roundtrip();
+    app.take();
+
+    session.input(motion(70.0, 80.0));
+    session.input(press(LEFT));
+    // The press got through. Keep the app from reading until even key presses stop fitting.
+    for _ in 0..500 {
+        session.tap(keys::A);
+    }
+    session.input(motion(340.0, 360.0));
+    session.input(release(LEFT));
+    app.roundtrip();
+
+    assert!(app.count(|seen| *seen == Seen::Key(keys::A, true)) < 500);
+    assert!(app.saw(&Seen::Button(LEFT, true)));
+    let events = app.take();
+    let release = events
+        .iter()
+        .position(|seen| *seen == Seen::Button(LEFT, false))
+        .unwrap();
+    assert!(events[..release].contains(&Seen::PointerMove(290.0, 310.0)));
+}
+
 /// A program can type faster than any person, and an app that reads all of it misses nothing.
 #[test]
 fn an_app_that_reads_gets_every_key_however_many_there_are() {

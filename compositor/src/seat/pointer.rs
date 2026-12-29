@@ -52,6 +52,8 @@ pub enum Owner {
 pub(super) struct Hover {
     decor: Option<Spot>,
     surface: Option<(WlSurface, Point<f64, Logical>)>,
+    /// The pointer moved while the app had too much waiting for it.
+    missed_motion: bool,
     /// Buttons whose press didn't go to an app.
     pub(super) swallowed: Vec<u32>,
 }
@@ -192,6 +194,15 @@ impl State {
 
     /// Moves the pointer without a word about how it got there.
     pub(super) fn move_pointer(&mut self, at: Point<f64, Logical>, time: InputTime) {
+        self.move_pointer_for(at, time, None);
+    }
+
+    fn move_pointer_for(
+        &mut self,
+        at: Point<f64, Logical>,
+        time: InputTime,
+        button: Option<ButtonState>,
+    ) {
         let pointer = self.seat.pointer.clone();
         let dragging = self.drag_moved(Holder::Pointer, at);
         self.hover_menu(at);
@@ -211,10 +222,15 @@ impl State {
         let to = pointer
             .current_focus()
             .filter(|_| stays || pointer.is_grabbed());
-        if to.is_some_and(|surface| !self.has_room(&surface, true)) {
+        // An accepted press must be released. Its last move fits in the same frame as the release,
+        // even if there is no room for another press.
+        let releasing = button == Some(ButtonState::Released);
+        if !releasing && to.is_some_and(|surface| !self.has_room(&surface, button.is_none())) {
+            self.seat.hover.missed_motion = true;
             pointer.set_location(at);
             return;
         }
+        self.seat.hover.missed_motion = false;
         self.seat.hover.surface = focus.clone();
         // While a button or a menu holds the pointer, frames don't hear of it.
         if !pointer.is_grabbed() && !dragging {
@@ -229,7 +245,9 @@ impl State {
                 time,
             },
         );
-        pointer.frame(self);
+        if !releasing {
+            pointer.frame(self);
+        }
     }
 
     /// Something moved under the pointer. Part of [`State::settle`].
@@ -289,17 +307,23 @@ impl State {
     }
 
     pub(super) fn button(&mut self, button: u32, pressed: bool, time: InputTime) {
+        let state = if pressed {
+            ButtonState::Pressed
+        } else {
+            ButtonState::Released
+        };
+        // A Wayland button has no coordinates. Use the room reserved for clicks to send the last
+        // skipped position before the press or release, or it acts on the wrong control.
+        if self.seat.hover.missed_motion && !self.seat.hover.swallowed.contains(&button) {
+            self.move_pointer_for(self.seat.pointer_location(), time, Some(state));
+        }
         self.seat.nothing_was_tapped();
         let pointer = self.seat.pointer.clone();
         let mut event = ButtonEvent {
             serial: SERIAL_COUNTER.next_serial(),
             time,
             button,
-            state: if pressed {
-                ButtonState::Pressed
-            } else {
-                ButtonState::Released
-            },
+            state,
         };
         if !pressed {
             if button == LEFT
