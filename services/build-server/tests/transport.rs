@@ -201,6 +201,11 @@ fn builds_return_working_artifacts_and_tests_run_on_the_pc() -> Result<()> {
         format!("{} locally", pair.root.path().join("laptop").display())
     );
     let test = pair.cargo(&project, &["test", "--offline"], 101)?;
+    assert_eq!(
+        pair.laptop.history()?[0].transfer.uploaded_files,
+        0,
+        "do not send an earlier target folder"
+    );
     assert!(String::from_utf8_lossy(&test.stdout).contains("failure inside the server"));
     let report = pair.laptop.history()?.remove(0).report.unwrap();
     assert_eq!(report.tests.len(), 2);
@@ -276,5 +281,66 @@ fn simultaneous_git_worktrees_do_not_see_each_others_edits() -> Result<()> {
     assert_eq!(a?, "first\n");
     assert_eq!(b?, "second\n");
     assert_eq!(pair.pc.history()?.len(), 2);
+    Ok(())
+}
+
+#[test]
+#[ignore = "uses the developer's Doma checkout, its downloaded public dependencies and a built worker"]
+fn build_and_test_the_current_doma_checkout() -> Result<()> {
+    let pair = Pair::new(Some(worker()?))?;
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let output = pair.root.path().join("outputs");
+    let target = output.to_str().unwrap();
+    let args = [
+        "build",
+        "--locked",
+        "--target-dir",
+        target,
+        "-p",
+        "doma-numbers",
+    ];
+    pair.cargo(project, &args, 0)?;
+    assert!(output.join("debug/libdoma_numbers.rlib").is_file());
+    let first = pair.laptop.history()?.remove(0);
+    eprintln!(
+        "Doma first build {}ms {:?} {:?}",
+        first.elapsed_ms,
+        first.transfer,
+        first
+            .report
+            .as_ref()
+            .map(|r| (&r.toolchain, r.fetch_ms, r.build_ms))
+    );
+    pair.cargo(project, &args, 0)?;
+    let second = pair.laptop.history()?.remove(0);
+    eprintln!(
+        "Doma warm build {}ms {:?}",
+        second.elapsed_ms, second.transfer
+    );
+    assert_eq!(second.transfer.uploaded_files, 0);
+    assert_eq!(second.transfer.downloaded_files, 0);
+    let out = pair.cargo(
+        project,
+        &[
+            "test",
+            "--locked",
+            "--target-dir",
+            target,
+            "-p",
+            "doma-numbers",
+            "--lib",
+            "roots_are_exact_where_they_can_be",
+        ],
+        0,
+    )?;
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+        "{out:?}"
+    );
+    let tests = pair.laptop.history()?.remove(0);
+    assert_eq!(tests.report.unwrap().tests.len(), 1);
     Ok(())
 }

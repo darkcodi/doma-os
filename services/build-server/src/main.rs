@@ -23,7 +23,7 @@ enum Action {
         #[arg(long, default_value_t = 0)]
         processors: usize,
         /// Use an installed mold linker for compatible development builds.
-        #[arg(long)]
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
         mold: bool,
     },
     /// Start the server and keep it enabled across sign-ins.
