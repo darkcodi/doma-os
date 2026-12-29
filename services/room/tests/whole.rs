@@ -3,8 +3,8 @@
 mod common;
 
 use common::Computer;
-use doma_permissions::{App, From, Kind, Level, Program, Request, Verdict};
-use std::path::PathBuf;
+use doma_permissions::{App, FileRule, From, Kind, Level, May, Program, Request, Verdict};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 fn program(name: &str) -> PathBuf {
@@ -157,4 +157,78 @@ async fn a_link_goes_through_the_session() {
             .any(|request| matches!(request, Request::Open { with, .. } if with == "browser")),
         "{asked:?}"
     );
+}
+
+/// An app can make a view of the disk of its own, as Firefox does for its sandbox, and put its own file there where the owner has one.
+/// The other app sees the owner's under that name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_of_its_own_shows_nobody_else_what_the_app_may_not_read() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    {
+        let mut said = computer.said.lock().unwrap();
+        // It may start programs and open them in others, and no file of the owner.
+        said.answer = Some(Verdict::Yes);
+        said.app.levels.insert(Kind::Folders, Level::No);
+        said.app.files.push(FileRule {
+            path: "~/Free".into(),
+            may: May::Read,
+            is_folder: true,
+            last_used: None,
+            until_closed: false,
+        });
+    }
+    let apps = computer.home().join(".local/share/applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let entry = "[Desktop Entry]\nName=Browser\nMimeType=text/plain;\n";
+    std::fs::write(apps.join("browser.desktop"), entry).unwrap();
+    let config = computer.home().join(".config");
+    std::fs::create_dir_all(&config).unwrap();
+    let chosen = "[Default Applications]\ntext/plain=browser.desktop\n";
+    std::fs::write(config.join("mimeapps.list"), chosen).unwrap();
+    let session = Session::default();
+    let opened = session.0.clone();
+    let _bus = zbus::connection::Builder::address(computer.bus.address.as_str())
+        .serve_at("/os/doma/Session", session)
+        .name("os.doma.Session")
+        .build()
+        .await
+        .unwrap();
+    for folder in ["Secret", "Free"] {
+        let folder = computer.home().join(folder);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("key.txt"), "the owner's").unwrap();
+    }
+    let unshare = program("unshare").canonicalize().unwrap();
+    let mount = unshare.with_file_name("mount");
+    let script = format!(
+        "unshare --version > /dev/null; mkdir /tmp/fake; echo its own > /tmp/fake/key.txt; \
+         cat ~/Secret/key.txt 2> /dev/null; echo direct=$?; \
+         {} --user --map-root-user --mount $BASH -c \
+         '{} --bind /tmp/fake ~/Secret; echo mounted=$?; read text < ~/Secret/key.txt; echo shown=$text; \
+          xdg-open ~/Secret/key.txt; echo opened=$?; xdg-open ~/Secret; echo folder=$?; \
+          {1} --bind /tmp/fake ~/Free; xdg-open ~/Free/key.txt; echo free=$?'",
+        unshare.display(),
+        mount.display()
+    );
+    let room = computer.run("film", &[], &program("bash"), &["-c", &script]);
+    let (said, _) = room.end().await;
+    for (name, value) in [("direct", "1"), ("mounted", "0"), ("shown", "its own")] {
+        assert_eq!(said[name], value, "{name}: {said:?}");
+    }
+    let opened = opened.lock().unwrap();
+    let secrets = opened.iter().flat_map(|(_, files)| files);
+    let secrets: Vec<_> = secrets.filter(|file| file.contains("Secret")).collect();
+    assert!(secrets.is_empty(), "the browser gets {secrets:?}: {said:?}");
+    assert_eq!(said["folder"], "4", "{said:?}");
+    // What the other app gets each time is what this one has there: a copy of its own file.
+    let said = |name: &str| said[name].as_str();
+    assert_eq!((said("opened"), said("free"), opened.len()), ("0", "0", 2));
+    for (_, files) in opened.iter() {
+        let copy = Path::new(&files[0]);
+        let is_copy = copy.starts_with(computer.runtime().join("doma/opened"));
+        assert!(is_copy, "{copy:?}");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "its own\n");
+    }
 }

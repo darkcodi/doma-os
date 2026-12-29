@@ -520,7 +520,7 @@ async fn an_app_cant_allow_itself_more_by_opening_a_file_with_itself() {
         let links = links.clone();
         async move {
             links
-                .open("film", "/", &target, "", Some(Arc::new(root)))
+                .open("film", "/", &target, "", Some(Arc::new(root)), None)
                 .await
         }
     };
