@@ -1,0 +1,314 @@
+//! A new mount, process, user and network namespace for each command. Cargo may
+//! write a lock file or a test may edit the source, but it only changes a private
+//! overlay. A separate, trusted fetch sees the network and never runs project code.
+
+use crate::request::Request;
+use crate::tools::{Tools, find};
+use crate::{Config, Job};
+use anyhow::{Context, Result};
+use std::env;
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+const VARIABLES: &[&str] = &[
+    "AR",
+    "BINDGEN_EXTRA_CLANG_ARGS",
+    "CC",
+    "CFLAGS",
+    "CMAKE_PREFIX_PATH",
+    "CPATH",
+    "CXX",
+    "CXXFLAGS",
+    "C_INCLUDE_PATH",
+    "FONTCONFIG_FILE",
+    "LD",
+    "LDFLAGS",
+    "LD_LIBRARY_PATH",
+    "LIBCLANG_PATH",
+    "LIBGL_DRIVERS_PATH",
+    "LIBRARY_PATH",
+    "LOCALE_ARCHIVE",
+    "NIX_SSL_CERT_FILE",
+    "RUST_SRC_PATH",
+    "SSL_CERT_FILE",
+    "XKB_CONFIG_ROOT",
+    "__EGL_VENDOR_LIBRARY_DIRS",
+];
+const PREFIXES: &[&str] = &[
+    "NIX_CFLAGS",
+    "NIX_LDFLAGS",
+    "NIX_CC",
+    "NIX_BINTOOLS",
+    "NIX_PKG_CONFIG",
+    "PKG_CONFIG",
+];
+
+pub(crate) struct Sandbox<'a> {
+    pub scratch: TempDir,
+    state: &'a Path,
+    job: &'a Job,
+    request: &'a Request,
+    tools: &'a Tools,
+    worker: PathBuf,
+    pub mold: bool,
+    pub cache: bool,
+}
+
+fn variable(command: &mut Command, key: &str, value: impl AsRef<OsStr>) {
+    command.arg("--setenv").arg(key).arg(value);
+}
+
+impl<'a> Sandbox<'a> {
+    pub fn new(
+        state: &'a Path,
+        config: &Config,
+        job: &'a Job,
+        request: &'a Request,
+        tools: &'a Tools,
+    ) -> Result<Self> {
+        let scratch = tempfile::Builder::new()
+            .prefix("job-")
+            .tempdir_in(state.join("scratch"))?;
+        for dir in ["changed", "fetch", "build", "measure", "entries", "writing"] {
+            fs::create_dir(scratch.path().join(dir))?;
+        }
+        let uid = rustix::process::getuid().as_raw();
+        let gid = rustix::process::getgid().as_raw();
+        fs::write(
+            scratch.path().join("passwd"),
+            format!("build:x:{uid}:{gid}:Build:/home/build:/bin/sh\n"),
+        )?;
+        fs::write(scratch.path().join("group"), format!("build:x:{gid}:\n"))?;
+        let mold = config.mold
+            && tools.mold.is_some()
+            && !request.release
+            && !request.custom_linker
+            && request.targets.is_empty();
+        let cache = tools.cache.is_some() && !request.check;
+        Ok(Self {
+            scratch,
+            state,
+            job,
+            request,
+            tools,
+            worker: crate::tools::worker(&config.worker)?,
+            mold,
+            cache,
+        })
+    }
+
+    fn basic(&self, fetching: bool) -> Result<Command> {
+        let mut command =
+            Command::new(find("bwrap").context("The build server needs Bubblewrap.")?);
+        let sandbox = command.args([
+            "--die-with-parent",
+            "--unshare-all",
+            "--new-session",
+            "--hostname",
+            "doma-build",
+            "--clearenv",
+        ]);
+        if fetching && !self.request.offline {
+            sandbox.arg("--share-net");
+        }
+        for name in [
+            "/bin",
+            "/usr",
+            "/sbin",
+            "/lib",
+            "/lib64",
+            "/lib32",
+            "/nix/store",
+            "/run/current-system/sw",
+            "/run/opengl-driver",
+            "/etc/ld.so.cache",
+            "/etc/fonts",
+            "/etc/localtime",
+            "/etc/os-release",
+            "/etc/protocols",
+            "/etc/services",
+            "/etc/nsswitch.conf",
+            "/etc/ssl/certs/ca-bundle.crt",
+            "/etc/ssl/certs/ca-certificates.crt",
+        ] {
+            if Path::new(name).exists() {
+                sandbox.args(["--ro-bind", name, name]);
+            }
+        }
+        if fetching {
+            for name in ["/etc/hosts", "/etc/resolv.conf"] {
+                sandbox.args(["--ro-bind-try", name, name]);
+            }
+        }
+        let temp = self.scratch.path();
+        sandbox
+            .args([
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--tmpfs",
+                "/tmp",
+                "--tmpfs",
+                "/home",
+                "--perms",
+                "0700",
+                "--dir",
+                "/home/build",
+                "--perms",
+                "0700",
+                "--dir",
+                "/runtime",
+                "--dir",
+                "/cargo",
+            ])
+            .arg("--ro-bind")
+            .arg(temp.join("passwd"))
+            .arg("/etc/passwd")
+            .arg("--ro-bind")
+            .arg(temp.join("group"))
+            .arg("/etc/group")
+            .arg("--overlay-src")
+            .arg(&self.job.workspace)
+            .arg("--overlay")
+            .arg(temp.join("changed"))
+            .arg(temp.join(if fetching { "fetch" } else { "build" }))
+            .arg("/workspace");
+        if let Some(root) = &self.tools.root {
+            sandbox.arg("--ro-bind").arg(root).arg("/toolchain");
+            // The Nix rustup linker wrapper also embeds the original toolchain path.
+            sandbox.arg("--ro-bind").arg(root).arg(root);
+        }
+        for (name, value) in [
+            ("HOME", "/home/build"),
+            ("USER", "build"),
+            ("LOGNAME", "build"),
+            ("SHELL", "/bin/sh"),
+            ("LANG", "C.UTF-8"),
+            ("TZ", "UTC"),
+            ("XDG_RUNTIME_DIR", "/runtime"),
+            ("CARGO_HOME", "/cargo"),
+            ("CARGO_TARGET_DIR", "/target"),
+            ("CARGO_TERM_COLOR", "never"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+        ] {
+            variable(sandbox, name, value);
+        }
+        variable(sandbox, "RUSTC", &self.tools.rustc);
+        variable(sandbox, "RUSTDOC", &self.tools.rustdoc);
+        for (name, value) in env::vars_os() {
+            if let Some(name) = name.to_str()
+                && (VARIABLES.contains(&name)
+                    || PREFIXES.iter().any(|prefix| name.starts_with(prefix)))
+            {
+                variable(sandbox, name, value);
+            }
+        }
+        Ok(command)
+    }
+
+    pub fn fetch(&self) -> Result<Command> {
+        let mut command = self.basic(true)?;
+        for entry in ["registry", "git", ".package-cache", ".package-cache-mutate"] {
+            command
+                .arg("--bind")
+                .arg(self.state.join(entry))
+                .arg(format!("/cargo/{entry}"));
+        }
+        variable(&mut command, "PATH", &self.tools.path);
+        // Cargo searches for configuration from its current directory, independent
+        // of --manifest-path. Do not read untrusted .cargo/config in this step.
+        command
+            .args(["--dir", "/empty", "--chdir", "/empty", "--"])
+            .arg(&self.tools.cargo)
+            .args(self.request.fetch(&self.tools.host));
+        Ok(command)
+    }
+
+    pub fn build(&self, processors: usize, threads: usize, zero: u64) -> Result<Command> {
+        let mut command = self.basic(false)?;
+        for entry in ["registry", "git"] {
+            command
+                .arg("--overlay-src")
+                .arg(self.state.join(entry))
+                .arg("--tmp-overlay")
+                .arg(format!("/cargo/{entry}"));
+        }
+        let temp = self.scratch.path();
+        command
+            .arg("--ro-bind")
+            .arg(self.state.join("slots"))
+            .arg("/slots")
+            .arg("--bind")
+            .arg(&self.job.target)
+            .arg("/target")
+            .arg("--bind")
+            .arg(temp.join("measure"))
+            .arg("/measure")
+            .arg("--ro-bind")
+            .arg(&self.worker)
+            .arg("/tools/worker");
+        for name in ["cc", "rustdoc", "test", "cargo-in-sandbox"] {
+            command
+                .args(["--symlink", "/tools/worker"])
+                .arg(format!("/tools/{name}"));
+        }
+        let mut path = std::ffi::OsString::from("/tools:");
+        path.push(&self.tools.path);
+        variable(&mut command, "PATH", path);
+        variable(&mut command, "DOMA_BUILD_ZERO", zero.to_string());
+        variable(&mut command, "DOMA_BUILD_SLOTS", processors.to_string());
+        variable(&mut command, "CARGO_BUILD_JOBS", threads.to_string());
+        variable(&mut command, "RUST_TEST_THREADS", threads.to_string());
+        variable(&mut command, "RUSTC_WRAPPER", "/tools/worker");
+        variable(&mut command, "DOMA_REAL_CC", &self.tools.cc);
+        variable(&mut command, "DOMA_REAL_RUSTDOC", &self.tools.rustdoc);
+        variable(&mut command, "RUSTDOC", "/tools/rustdoc");
+        variable(&mut command, "CARGO_NET_OFFLINE", "true");
+        if self.request.tests && !self.request.custom_runner {
+            let host = self.tools.host.to_ascii_uppercase().replace('-', "_");
+            variable(
+                &mut command,
+                &format!("CARGO_TARGET_{host}_RUNNER"),
+                "/tools/test",
+            );
+        }
+        if self.mold {
+            variable(&mut command, "DOMA_USE_MOLD", "1");
+        }
+        if self.cache {
+            command
+                .arg("--overlay-src")
+                .arg(self.state.join("cache"))
+                .arg("--overlay")
+                .arg(temp.join("entries"))
+                .arg(temp.join("writing"))
+                .arg("/cache");
+            variable(
+                &mut command,
+                "DOMA_SCCACHE",
+                self.tools.cache.as_ref().unwrap(),
+            );
+            variable(&mut command, "SCCACHE_DIR", "/cache");
+            variable(&mut command, "SCCACHE_CACHE_SIZE", "20G");
+            variable(&mut command, "SCCACHE_ALLOW_INCREMENTAL", "1");
+            variable(&mut command, "SCCACHE_SERVER_UDS", "/tmp/sccache.sock");
+        }
+        for (name, value) in &self.job.env {
+            if name != "CARGO_NET_OFFLINE" {
+                variable(&mut command, name, value);
+            }
+        }
+        command
+            .arg("--chdir")
+            .arg(Path::new("/workspace").join(&self.job.cwd))
+            .arg("--")
+            .arg("/tools/cargo-in-sandbox")
+            .arg(&self.tools.cargo)
+            .args(&self.request.args);
+        Ok(command)
+    }
+}
