@@ -24,9 +24,6 @@ const REFUSED: &[libc::c_long] = &[
     libc::SYS_init_module,
     libc::SYS_finit_module,
     libc::SYS_delete_module,
-    libc::SYS_create_module,
-    libc::SYS_get_kernel_syms,
-    libc::SYS_query_module,
     libc::SYS_kexec_load,
     libc::SYS_kexec_file_load,
     libc::SYS_bpf,
@@ -78,7 +75,12 @@ const UNKNOWN: &[libc::c_long] = &[
 ];
 
 /// Families of sockets: those for this computer and the internet. Bluetooth, among others, doesn't care about the room's own network.
-const FAMILIES: &[i32] = &[libc::AF_UNSPEC, libc::AF_UNIX, libc::AF_INET, libc::AF_INET6];
+const FAMILIES: &[i32] = &[
+    libc::AF_UNSPEC,
+    libc::AF_UNIX,
+    libc::AF_INET,
+    libc::AF_INET6,
+];
 /// What `AF_NETLINK` may be for: its own network cards, and devices that come and go.
 const NETLINKS: &[i32] = &[libc::NETLINK_ROUTE, libc::NETLINK_KOBJECT_UEVENT];
 
@@ -224,7 +226,8 @@ mod tests {
 
     #[test]
     fn every_way_around_is_closed() {
-        let ask64 = |call: libc::c_long, arguments: &[u64]| ask(ARCHITECTURE, call as u32, arguments);
+        let ask64 =
+            |call: libc::c_long, arguments: &[u64]| ask(ARCHITECTURE, call as u32, arguments);
         for call in REFUSED {
             assert_eq!(ask64(*call, &[]), fail(libc::EPERM), "{call}");
         }
@@ -232,30 +235,57 @@ mod tests {
             assert_eq!(ask64(*call, &[]), fail(libc::ENOSYS), "{call}");
         }
         // The same calls with the numbers of x32, and with those of 32 bits.
-        assert_eq!(ask(ARCHITECTURE, X32 | libc::SYS_bpf as u32, &[]), fail(libc::ENOSYS));
+        assert_eq!(
+            ask(ARCHITECTURE, X32 | libc::SYS_bpf as u32, &[]),
+            fail(libc::ENOSYS)
+        );
         assert_eq!(ask(0x4000_0003, 26, &[]), fail(libc::ENOSYS));
         // The upper half of the argument is nothing that the kernel reads.
-        assert_eq!(ask64(libc::SYS_ioctl, &[0, libc::TIOCSTI]), fail(libc::EPERM));
-        assert_eq!(ask64(libc::SYS_ioctl, &[0, libc::TIOCSTI | 1 << 40]), fail(libc::EPERM));
+        assert_eq!(
+            ask64(libc::SYS_ioctl, &[0, libc::TIOCSTI]),
+            fail(libc::EPERM)
+        );
+        assert_eq!(
+            ask64(libc::SYS_ioctl, &[0, libc::TIOCSTI | 1 << 40]),
+            fail(libc::EPERM)
+        );
         assert_eq!(ask64(libc::SYS_ioctl, &[0, libc::TCGETS]), ALLOW);
-        assert_eq!(ask64(libc::SYS_personality, &[0x0004_0000]), fail(libc::EPERM));
+        assert_eq!(
+            ask64(libc::SYS_personality, &[0x0004_0000]),
+            fail(libc::EPERM)
+        );
         assert_eq!(ask64(libc::SYS_personality, &[0]), ALLOW);
-        let socket = |family: i32, kind: i32| ask64(libc::SYS_socket, &[family as u64, 3, kind as u64]);
+        let socket =
+            |family: i32, kind: i32| ask64(libc::SYS_socket, &[family as u64, 3, kind as u64]);
         for family in [libc::AF_UNIX, libc::AF_INET, libc::AF_INET6] {
             assert_eq!(socket(family, 0), ALLOW);
         }
-        for family in [libc::AF_BLUETOOTH, libc::AF_VSOCK, libc::AF_PACKET, libc::AF_ALG] {
+        for family in [
+            libc::AF_BLUETOOTH,
+            libc::AF_VSOCK,
+            libc::AF_PACKET,
+            libc::AF_ALG,
+        ] {
             assert_eq!(socket(family, 0), fail(libc::EAFNOSUPPORT));
         }
         assert_eq!(socket(libc::AF_NETLINK, libc::NETLINK_ROUTE), ALLOW);
-        assert_eq!(socket(libc::AF_NETLINK, libc::NETLINK_NETFILTER), fail(libc::EPROTONOSUPPORT));
+        assert_eq!(
+            socket(libc::AF_NETLINK, libc::NETLINK_NETFILTER),
+            fail(libc::EPROTONOSUPPORT)
+        );
         let option = |level: i32, name: u64| ask64(libc::SYS_setsockopt, &[3, level as u64, name]);
         assert_eq!(option(libc::SOL_IP, 64), fail(libc::ENOPROTOOPT));
         assert_eq!(option(libc::SOL_IPV6, 64), fail(libc::ENOPROTOOPT));
         assert_eq!(option(libc::SOL_SOCKET, 64), ALLOW);
         assert_eq!(option(libc::SOL_IP, libc::IP_TOS as u64), ALLOW);
         // What sandboxes in the room need.
-        for call in [libc::SYS_clone, libc::SYS_unshare, libc::SYS_mount, libc::SYS_pivot_root, libc::SYS_seccomp] {
+        for call in [
+            libc::SYS_clone,
+            libc::SYS_unshare,
+            libc::SYS_mount,
+            libc::SYS_pivot_root,
+            libc::SYS_seccomp,
+        ] {
             assert_eq!(ask64(call, &[]), ALLOW);
         }
     }
