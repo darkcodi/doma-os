@@ -6,7 +6,9 @@
 //! connection. Network and service management methods block and belong on a worker.
 
 mod auth;
+mod history;
 mod state;
 mod wire;
 
+pub use history::{Record, Transfer};
 pub use state::{PORT, Server, State};

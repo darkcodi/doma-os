@@ -1,0 +1,375 @@
+//! One small JSON record plus a separate log per build, on both computers.
+//! Replacing the record atomically gives the monitor an event and a consistent
+//! snapshot. It needn't wake up when nothing is happening.
+
+use crate::state::{State, atomic, millis, private, remove};
+use anyhow::{Context, Result, ensure};
+use doma_build_engine::{Cancellation, Report};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::net::sockopt::socket_peercred;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
+use std::time::Instant;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Transfer {
+    pub scan_ms: u64,
+    pub upload_ms: u64,
+    pub prepare_ms: u64,
+    pub download_ms: u64,
+    pub files: u64,
+    pub uploaded_files: u64,
+    pub uploaded_bytes: u64,
+    pub downloaded_files: u64,
+    pub downloaded_bytes: u64,
+    pub source_bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Record {
+    pub id: String,
+    pub project: String,
+    pub branch: String,
+    pub commit: String,
+    pub client: String,
+    pub server: String,
+    pub args: Vec<String>,
+    pub started_ms: u64,
+    pub elapsed_ms: u64,
+    pub stage: String,
+    pub status: Option<i32>,
+    pub transfer: Transfer,
+    pub report: Option<Report>,
+    #[doc(hidden)]
+    pub owner_pid: u32,
+    #[doc(hidden)]
+    pub owner_start: Option<u64>,
+}
+
+const KEEP: usize = 300;
+const MAX_LOG: u64 = 16 * 1024 * 1024;
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+fn start_time(pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(") ")?
+        .1
+        .split_ascii_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
+fn channel(folder: &Path, id: &str) -> Result<SocketAddr> {
+    ensure!(valid_id(id), "Invalid build number");
+    let mut hash = Sha256::new();
+    hash.update(folder.as_os_str().as_encoded_bytes());
+    hash.update(id.as_bytes());
+    Ok(SocketAddr::from_abstract_name(format!(
+        "doma-build-{}",
+        hex::encode(hash.finalize())
+    ))?)
+}
+
+impl State {
+    pub fn history_dir(&self) -> PathBuf {
+        self.root.join("history")
+    }
+
+    pub fn history(&self) -> Result<Vec<Record>> {
+        let history = self.history_dir();
+        private(&history)?;
+        let mut records = Vec::new();
+        for item in fs::read_dir(&history)? {
+            let path = item?.path();
+            if path.extension().is_none_or(|s| s != "json") {
+                continue;
+            }
+            let Some(mut record) = File::open(&path)
+                .ok()
+                .and_then(|file| serde_json::from_reader::<_, Record>(file).ok())
+            else {
+                continue;
+            };
+            if !valid_id(&record.id) || path.file_stem().unwrap() != record.id.as_str() {
+                continue;
+            }
+            if record.status.is_none() {
+                if record.owner_start.is_none()
+                    || record.owner_start != start_time(record.owner_pid)
+                {
+                    record.status = Some(130);
+                    record.stage = "Interrupted".into();
+                } else {
+                    record.elapsed_ms = millis().saturating_sub(record.started_ms);
+                }
+            }
+            records.push(record);
+        }
+        records.sort_by_key(|r| std::cmp::Reverse(r.started_ms));
+        Ok(records)
+    }
+
+    pub fn log(&self, id: &str) -> Result<String> {
+        ensure!(valid_id(id), "Invalid build number");
+        let bytes = fs::read(self.history_dir().join(format!("{id}.log")))?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<()> {
+        let address = channel(&self.history_dir(), id)?;
+        UnixStream::connect_addr(&address).context("This build is no longer running.")?;
+        Ok(())
+    }
+
+    fn trim_history(&self) -> Result<()> {
+        let history = self.history_dir();
+        // Most runs don't reach the limit. Avoid opening every report on the
+        // build path, even when each one describes thousands of tests.
+        let mut entries = Vec::new();
+        for item in fs::read_dir(&history)? {
+            let item = item?;
+            let path = item.path();
+            if path.extension().is_some_and(|s| s == "json") {
+                entries.push((item.metadata()?.modified()?, path));
+            }
+        }
+        if entries.len() > KEEP {
+            entries.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+            for (_, path) in entries.into_iter().skip(KEEP) {
+                let record: Record = serde_json::from_reader(File::open(&path)?)?;
+                if record.status.is_some() || record.owner_start != start_time(record.owner_pid) {
+                    remove(&path.with_extension("log"))?;
+                    remove(&path)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A watcher sleeps in the kernel until the monitor asks for cancellation, the
+/// peer disconnects, or the job ends. No timeout or per-job heartbeat.
+pub(crate) struct Watch {
+    finish: UnixStream,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Watch {
+    pub(crate) fn start(
+        state: &State,
+        id: &str,
+        socket: &TcpStream,
+        stop: Cancellation,
+    ) -> Result<Self> {
+        let listener = UnixListener::bind_addr(&channel(&state.history_dir(), id)?)?;
+        let (finish, done) = UnixStream::pair()?;
+        let peer = socket.try_clone()?;
+        let thread = thread::Builder::new()
+            .name("cancel-build".into())
+            .spawn(move || {
+                loop {
+                    let mut fds = [
+                        PollFd::new(&done, PollFlags::IN),
+                        PollFd::new(&listener, PollFlags::IN),
+                        PollFd::new(&peer, PollFlags::RDHUP),
+                    ];
+                    match poll(&mut fds, None) {
+                        Err(rustix::io::Errno::INTR) => continue,
+                        Err(_) => break,
+                        Ok(_) if !fds[0].revents().is_empty() => return,
+                        Ok(_) if !fds[2].revents().is_empty() => {
+                            stop.cancel();
+                            return;
+                        }
+                        Ok(_) => {
+                            let Ok((incoming, _)) = listener.accept() else {
+                                break;
+                            };
+                            if socket_peercred(&incoming)
+                                .is_ok_and(|cred| cred.uid == rustix::process::getuid())
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+                stop.cancel();
+                let _ = peer.shutdown(Shutdown::Both);
+            })?;
+        Ok(Self {
+            finish,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.finish.shutdown(Shutdown::Both);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+pub(crate) struct Recorder {
+    pub(crate) record: Record,
+    file: PathBuf,
+    log: File,
+    written: u64,
+    start: Instant,
+}
+
+fn safe_args(args: &mut [String]) {
+    let mut sensitive = false;
+    for argument in args {
+        if sensitive {
+            *argument = "•••".into();
+            sensitive = false;
+            continue;
+        }
+        let (name, value) = argument
+            .split_once('=')
+            .map_or((argument.as_str(), None), |(k, v)| (k, Some(v)));
+        let lower = name.to_ascii_lowercase();
+        if [
+            "password",
+            "token",
+            "secret",
+            "api-key",
+            "api_key",
+            "credential",
+            "--config",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+        {
+            if value.is_some() {
+                *argument = format!("{name}=•••");
+            } else {
+                sensitive = true;
+            }
+        }
+    }
+}
+
+impl Recorder {
+    pub(crate) fn start(state: &State, mut record: Record) -> Result<Self> {
+        let history = state.history_dir();
+        private(&history)?;
+        let mut bytes = [0; 16];
+        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        record.id = hex::encode(bytes);
+        record.started_ms = millis();
+        record.owner_pid = std::process::id();
+        record.owner_start = start_time(record.owner_pid);
+        safe_args(&mut record.args);
+        let file = history.join(format!("{}.json", record.id));
+        let log = File::create_new(file.with_extension("log"))?;
+        let mut running = Self {
+            record,
+            file,
+            log,
+            written: 0,
+            start: Instant::now(),
+        };
+        running.save()?;
+        let _ = state.trim_history();
+        Ok(running)
+    }
+
+    pub(crate) fn log(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.written < MAX_LOG {
+            let count = bytes.len().min((MAX_LOG - self.written) as usize);
+            self.log.write_all(&bytes[..count])?;
+            self.written += count as u64;
+            if self.written == MAX_LOG {
+                self.log.write_all(b"\nThis log reached 16 MB.\n")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn save(&mut self) -> Result<()> {
+        self.record.elapsed_ms = self.start.elapsed().as_millis() as u64;
+        atomic(&self.file, &serde_json::to_vec(&self.record)?)
+    }
+
+    pub(crate) fn stage(&mut self, name: &str) -> Result<()> {
+        self.record.stage = name.to_owned();
+        self.save()
+    }
+
+    pub(crate) fn finish(&mut self, status: i32) -> Result<()> {
+        self.record.status = Some(status);
+        self.stage(match status {
+            0 => "Finished",
+            130 => "Cancelled",
+            _ => "Failed",
+        })
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        if self.record.status.is_none() {
+            let _ = self.finish(130);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn monitor_reads_live_and_past_builds_and_stops_only_the_chosen_job() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let mut running = Recorder::start(
+            &state,
+            Record {
+                args: ["build", "--token", "private", "--config=secret"]
+                    .map(String::from)
+                    .to_vec(),
+                ..Record::default()
+            },
+        )?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let mut client = TcpStream::connect(listener.local_addr()?)?;
+        client.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
+        let peer = listener.accept()?.0;
+        let stop = Cancellation::default();
+        let watch = Watch::start(&state, &running.record.id, &peer, stop.clone())?;
+        running.stage("Compiling")?;
+        running.log(b"building")?;
+        let active = state.history()?.pop().unwrap();
+        assert_eq!(active.stage, "Compiling");
+        assert!(active.status.is_none());
+        assert_eq!(active.args, ["build", "--token", "•••", "--config=•••"]);
+        assert!(state.cancel("../other").is_err());
+        state.cancel(&active.id)?;
+        assert_eq!(client.read(&mut [0])?, 0);
+        drop(watch);
+        assert!(stop.cancelled());
+        drop(running);
+        assert_eq!(state.history()?[0].status, Some(130));
+        assert_eq!(state.log(&active.id)?, "building");
+        assert!(state.cancel(&active.id).is_err());
+        Ok(())
+    }
+}
