@@ -1153,6 +1153,8 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Firefox (downloaded)*, *Firefox (from Flathub)* | The name of a stranger in each question |
 | *Flathub*, *A file*. *Asking Flathub for Clocks*, *Getting the program for apps from Flathub. This happens only once* | Software |
 | *Getting what downloaded apps need. This happens only once* | The balloon after a double-click on a downloaded app |
+| *Vial (VM)* | The title of a window out of the VM |
+| *Unpacking it for the VM…* *free.AppImage didn't open in a VM.* *It ended right after its start. It may need something that the VM doesn't have, such as the internet.* | The balloons of **Open in VM** |
 | *Your files stay. Its settings go with it, and so does Doma's copy of free.AppImage.* | **Remove**, for an app from a file |
 
 ## A name for every control

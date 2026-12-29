@@ -290,7 +290,7 @@ Test runs stay private by default. Logs, code and screenshots are reviewed befor
 | Kernel | Less than a program outside: no new kinds of file systems, no debugging of others, no `sudo` |
 
 - **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
-- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful.
+- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful. **[Open in VM](APP_ISOLATION.md#in-a-vm) has two walls:** a kernel of its own, and around the program that runs the machine a sandbox with nothing of yours in it.
 - **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
 - **An app without a room can read and change everything of yours,** also the answers for other apps.
 

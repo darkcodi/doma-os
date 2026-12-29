@@ -26,7 +26,7 @@ This page says what you see and what you can rely on. [How it works inside](APP_
 | An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub or from a file expects another system around it, so it keeps a room, but with all of your files and no questions |
 | [An app that is a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), such as Steam and 1Password | No, because it needs that part |
 | Doma's own apps | No. They are a part of Doma |
-| Terminal, and everything that you start in it | No. What you type there runs as you |
+| Terminal, and everything that you start in it | No. What you type there runs as you. An app from nixpkgs that opens in Terminal, such as `htop`, is a part of that |
 | A program of your own that you have put into the Start menu | No, if it isn't from the Nix store |
 
 What isn't isolated can read and change all of your files, also those with the answers. So isolation protects you from the apps in rooms, and not from a harmful program that you start in Terminal.
@@ -175,7 +175,7 @@ It comes when you open a downloaded app.
 
 | Control | What it does | At the start |
 | --- | --- | --- |
-| **With internet** | The machine gets a network | Off |
+| **With internet** | The machine gets the internet, but no device at home | Off |
 | **Open in VM** | Runs it in the machine. It is the default button | |
 | **Open without VM** | Runs it as an isolated app on your computer | |
 | **Cancel** | Nothing runs | |
@@ -244,9 +244,15 @@ It can't see the name of your computer, other programs that run, your Wi-Fi, the
 
 ## In a VM
 
-Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. It has to be small and start in less than a second.
+Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. **Open in VM** runs a downloaded app in a small one, and nothing of yours is in it.
 
-**That looks realistic.** On 28 December 2026, QEMU with the normal kernel of Fedora took 0.7 seconds on the owner's computer from the command until the first program had run and the machine was off again. There was no window and no app in it yet. The owner agreed to crosvm as the program that runs the machine, because it can show the windows of its apps among yours and use the graphics card. How quickly crosvm opens a real app has to be measured first. [The comparison](APP_ISOLATION_OPTIONS.md#6-which-program-runs-the-small-vm) has the other programs.
+- **Its windows stand among yours,** with *(VM)* behind the title. No app in there can hide that.
+- **It has no file of yours,** and nothing else of the computer: no device at home, no other program, no sound and no camera. It gets what you have copied only when you press the keys for pasting.
+- **When you close the app, all of it is gone,** also what you have saved in there.
+- **With internet** is a choice for this one time.
+- **It asks nothing.** There is nothing to ask for.
+
+**It isn't quite as fast as the owner wished.** The app itself starts after 0.6 seconds at best, but [its window takes longer](PERFORMANCE.md#what-the-vm-costs): 1.5 seconds for a small one, and 12 for a large one. The machine has no graphics card, so games are slow. It needs a processor with virtualization, and that has to be on in the firmware. Otherwise a balloon says so.
 
 ## What it can't do
 
@@ -257,6 +263,7 @@ Isolated apps still share one Linux kernel with everything else, and a mistake i
 
 These things don't work for an app in a room. **Allow everything** brings all but the last one back:
 
+- **Gamepads, and programs for 32 bits.**
 - **Finding devices at home by itself,** such as a Chromecast or a printer that isn't set up in Doma. An address like `printer.local` works after a yes.
 - **Connections from outside,** for example when an app hosts a game or shares files.
 - **Reaching this computer itself,** such as a web server that you run in Terminal.

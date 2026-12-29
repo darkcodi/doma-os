@@ -116,9 +116,14 @@ Both get [a room](#the-room) whatever they are allowed, because their programs e
 
 ## The VM
 
-- **Decided:** crosvm runs it, it starts in less than a second, and it is gone afterwards. The button is **Open in VM**.
-- The windows of its apps stand among yours, through virtio-gpu and Wayland. ChromeOS does that.
-- A small kernel of its own, no folder of yours, and no network unless **With internet** is on.
+The owner decided that [crosvm](https://crosvm.dev/) runs it, that it starts in less than a second and that it is gone afterwards.
+
+- **`doma-vm open FILE`** (`services/vm`) unpacks the app into a folder that goes with it, starts the machine and ends when the app has. `crates/vm` puts the command together, and `nix/vm-guest` has what the machine is made of: the kernel of nixpkgs, crosvm, and the program that shows the windows. It comes with the system, takes about 92 MB and runs only while an app is open in it.
+- **Two walls.** Whoever gets out of the machine is in crosvm, and that runs without root in bubblewrap, with nothing of the owner, no network and a sandbox of its own for each device. **Nothing of the owner may ever be added to `crates/vm/src/machine.rs`.**
+- **What the machine sees** is the unpacked app and its own part of the Nix store, both only for reading. Everything else in there is memory. `doma-vm-init` is its first program, and turns it off when the app has ended.
+- **Windows** come through a `doma-app-proxy --room` like those of a room. The compositor writes *(VM)* behind their titles.
+- **Internet:** a cable leads into a network namespace that leads nowhere, and `crates/room-net` reads what comes out of it. It lets everything on the internet through, and nothing at home or on this computer.
+- **At most 4 GB of memory and 4 processors.** The computer gives only what the machine uses. One that hasn't started its app after 20 seconds is ended.
 
 ## What the prototype had to answer
 
@@ -133,9 +138,9 @@ These questions were open on 28 December 2026. They were answered while the part
 | Do Firefox and an Electron app run in the room, with their own sandbox? | Yes, both whole. Firefox 162 has its content sandbox at level 6. VSCodium 1.143 and GIMP 3.2 open and work, too | On a virtual screen, with the programs of nixpkgs |
 | Can a program be held before it starts? | Yes, with a seccomp listener and without root. 1,000 starts take 0.85 instead of 0.72 seconds | `services/room/tests/programs.rs`, also with programs that lie |
 | How is a program from outside asked for? | With a stand-in for each name, which becomes the program after a yes | `services/room/tests/outside.rs` and `whole.rs` |
+| Does a game run? | SuperTux does, through an X server of its own | On a virtual screen |
+| How quickly does crosvm open a real app? | The app starts after 0.57 seconds at best, and its window comes [after 1.5 to 12](PERFORMANCE.md#what-the-vm-costs) | Two AppImages and a `.deb` on a virtual screen, and `services/vm/tests/machine.rs` |
 | Where are the answers kept? | In Doma's own state, not in the profile | |
-
-A game wasn't tried, although the plan had one.
 
 ## What was left out
 
@@ -143,6 +148,9 @@ A game wasn't tried, although the plan had one.
 - **Connections from outside into a room.**
 - **Keys that work everywhere** (`GlobalShortcuts`). Doma's portal has none for any app.
 - **A question for an app that opens `/dev/video0` itself.** It needs **Camera** on **Yes** from the start.
+- **Programs for 32 bits, `ptrace` and gamepads.**
+- **Signs in the tray of apps that want a name such as `org.kde.StatusNotifierItem-2-1`** on the bus, as those made with Qt do.
+- **Sound and the graphics card in the VM,** and files that go in or out.
 - **Notices about changes** (inotify) that other programs make in the owner's folders.
 - **A sign in the tray** while an app uses the camera or the microphone.
 - **What Flathub says about an app** isn't used for the window of its first start.
@@ -156,4 +164,5 @@ A game wasn't tried, although the plan had one.
 - **Ask before anything leaves,** and never say with an error that the owner refused the internet.
 - **No timer while nobody asks.** A room at rest wakes nothing up.
 - **To try one part by hand,** without a room around it: `cargo run -p doma-room-net --example room -- curl https://example.org` asks in the terminal, and `crates/room-files/examples/try.rs` runs a command with a made-up Home.
+- **The machine alone** starts with `DOMA_VM_GUEST=$(nix build --no-link --print-out-paths .#vm-guest) cargo test -p doma-vm-app --test machine`.
 - **`vm-rooms` is the test on a whole system,** before and after the update that brings isolation. [AGENTS.md](../AGENTS.md) says which tests each folder has.

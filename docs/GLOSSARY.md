@@ -139,6 +139,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Usual Linux.** The libraries that [apps from files](APP_ISOLATION.md#from-a-file) expect around them, as Ubuntu or Fedora have them.
 
+**VM.** On screen, the small virtual machine that a downloaded app can be [opened in](APP_ISOLATION.md#in-a-vm). Its program is `doma-vm`.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 

@@ -38,6 +38,7 @@ flowchart TB
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
 | Room (`doma-room`) | You | Runs an app from outside Doma [in a room of its own](#third-party-apps), and holds what the app wants until you have answered. There is one for each such app |
 | Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers, and runs only while an app in a room does |
+| Small VM (`doma-vm`) | You | Runs a downloaded app [in a virtual machine](APP_ISOLATION_DESIGN.md#the-vm) and ends with it. Only after **Open in VM** |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
