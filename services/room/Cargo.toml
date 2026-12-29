@@ -21,6 +21,7 @@ workspace = true
 anyhow.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
+doma-desktop.workspace = true
 doma-log.workspace = true
 doma-permissions.workspace = true
 doma-room-files.workspace = true
@@ -40,4 +41,3 @@ zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-
