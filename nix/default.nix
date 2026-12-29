@@ -247,39 +247,46 @@ in
   # `nix run .#check` in the folder of the source does the same as `nix flake check`. It takes one check
   # after the other, each in a Nix of its own. A single Nix holds on to every system that it has worked out, and all of
   # them together are more than 16 GB. Options go to `nix build`.
-  apps = forEach (system: {
-    check = {
-      type = "app";
-      meta.description = "Runs every check of Doma";
-      program = lib.getExe (
-        pkgsFor.${system}.writeShellApplication {
-          name = "doma-check";
-          text = ''
-            failed=()
-            for name in ${
-              lib.escapeShellArgs (
-                lib.remove "finished-programs" (lib.attrNames inputs.self.checks.${system})
-                ++ [ "finished-programs" ]
-              )
-            }; do
-              echo "== $name"
-              nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
-                ".#checks.${system}.$name" || failed+=("$name")
-            done
-            if [ "''${failed[*]}" = finished-programs ]; then
-              echo "Every other check passed. This one only has to pass before main is pushed." >&2
-              exit 1
-            fi
-            if [ ''${#failed[@]} -gt 0 ]; then
-              echo "These checks failed: ''${failed[*]}" >&2
-              exit 1
-            fi
-            echo "Every check passed."
-          '';
-        }
-      );
-    };
-  });
+  apps = forEach (
+    system:
+    let
+      names = lib.remove "finished-programs" (lib.attrNames inputs.self.checks.${system});
+      release = lib.filter (name: !lib.hasPrefix "vm-" name) names ++ [
+        "vm-boot-menu"
+        "vm-unlock"
+      ];
+      runner = description: checks: {
+        type = "app";
+        meta = { inherit description; };
+        program = lib.getExe (
+          pkgsFor.${system}.writeShellApplication {
+            name = "doma-check";
+            text = ''
+              failed=()
+              for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
+                echo "== $name"
+                nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
+                  ".#checks.${system}.$name" || failed+=("$name")
+              done
+              if [ "''${failed[*]}" = finished-programs ]; then
+                echo "Every other check passed. This one only has to pass before main is pushed." >&2
+                exit 1
+              fi
+              if [ ''${#failed[@]} -gt 0 ]; then
+                echo "These checks failed: ''${failed[*]}" >&2
+                exit 1
+              fi
+              echo "Every check passed."
+            '';
+          }
+        );
+      };
+    in
+    {
+      check = runner "Runs every check of Doma" names;
+      check-release = runner "Runs the checks for a release of Doma" release;
+    }
+  );
 
   # What has to hold before a change to Doma is good.
   checks = forEach (

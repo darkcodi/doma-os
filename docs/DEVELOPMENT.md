@@ -109,6 +109,8 @@ tests/queue.sh nix/programs.sh --upload /tmp/programs              # 3. Uploads 
 git push
 ```
 
+**Before each release, run `tests/queue.sh nix run .#check-release` on the commit to tag.** It runs all checks outside virtual machines and two VM tests, one after the other. `vm-boot-menu` tries the menu with the versions at startup. `vm-unlock` opens an encrypted disk with its passphrase. For all the VM tests too, use `tests/queue.sh nix run .#check`. Both commands check the finished programs last.
+
 Before the tag of a release is pushed, do step 3 again with `--upload --release`.
 
 **Before every push of main, run `nix/programs.sh --check`.** It takes some seconds and downloads no program. It says whether the last commit names its own programs, whether they are on GitHub, and whether they are the same ones. Git can do that by itself. Turn it on once in your copy of the repository:
