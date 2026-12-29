@@ -22,4 +22,11 @@ pub trait Gate: Send + Sync + 'static {
             verdict => Box::pin(std::future::ready(verdict)),
         }
     }
+
+    /// Whether something below this folder is more closed than the folder itself, as [`crate::App::has_closed_inside`] says it. `None`:
+    /// this gate doesn't know it, and whoever wants to move the folder has to look at everything in it.
+    fn closed_inside(&self, folder: &str) -> Option<bool> {
+        let _ = folder;
+        None
+    }
 }
