@@ -166,6 +166,19 @@ let
       ln -s ${pkgs.tzdata.out}/share/zoneinfo $out/share/zoneinfo
     '';
   };
+  # The tests of rooms ask Nix for the libraries of an app and of the programs it starts.
+  # Give them a private database with the references of the actual tools in this build.
+  roomPaths = pkgs.closureInfo {
+    rootPaths = [
+      usr
+      pkgs.stdenv.cc.cc.lib
+    ]
+    ++ pkgs.stdenv.initialPath
+    ++ map lib.getLib common.buildInputs;
+  };
+  roomTools = pkgs.writeShellScriptBin "nix-store" ''
+    exec ${pkgs.nix}/bin/nix-store --store 'local?root=/build/room-store' "$@"
+  '';
   # What `dbus-run-session` starts. The one of nixpkgs has nothing in it but a hint to this place.
   bus = pkgs.writeText "session.conf" ''
     <busconfig>
@@ -912,6 +925,8 @@ in
           # Whoever builds has no shell, and the SSH server of a test lets nobody in without one.
           sed 's#/noshell$#/bin/sh#' /etc/passwd > /build/etc/passwd
           install -D ${bus} /build/etc/dbus-1/session.conf
+          export DOMA_ROOM_TOOLS=${roomTools}/bin
+          "$DOMA_ROOM_TOOLS/nix-store" --load-db < ${roomPaths}/registration
           ${ordinary} cargo test --profile dev --locked --workspace --no-fail-fast -- \
             ${lib.concatMapStringsSep " " (name: "--skip ${name}") refusedByNix}
         '';
