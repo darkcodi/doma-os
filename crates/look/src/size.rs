@@ -49,6 +49,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
+        mail: MailSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
         system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
@@ -254,6 +255,11 @@ sizes! {
     MinesweeperSize {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
         number: f32, custom: f32, best: f32, time: [f32; 2], name: f32,
+    }
+    /// Mail.
+    MailSize {
+        window: [f32; 2], least: [f32; 2], inbox: f32, narrow: f32, reading: f32, letter: f32,
+        account: f32, reply: [f32; 2], conflict: f32, status: f32,
     }
     /// Event Viewer.
     EventsSize {
