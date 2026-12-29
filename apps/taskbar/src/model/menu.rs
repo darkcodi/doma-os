@@ -23,6 +23,7 @@ pub enum Menu {
     /// The private network.
     Tailscale,
     Printer,
+    Builds,
     Volume,
     Night,
     /// The keyboard layouts.
@@ -225,6 +226,11 @@ impl Taskbar {
             Menu::Wifi => self.wifi(&self.shown_networks()),
             Menu::Tailscale => self.tailscale(),
             Menu::Printer => self.printer(),
+            Menu::Builds => vec![Entry::new(
+                "tray.builds.open",
+                "Open Build Monitor",
+                Act::Open("builds".into()),
+            )],
             Menu::Bluetooth => self.bluetooth(),
             Menu::Volume => self.volume(),
             Menu::Night => self.night(),

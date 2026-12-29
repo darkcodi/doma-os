@@ -516,6 +516,83 @@ fn laptop() -> Desk {
 }
 
 #[test]
+fn the_build_server_sign_only_appears_when_enabled_and_opens_a_live_list() {
+    let mut desk = laptop();
+    assert!(!desk.app.has("tray.builds"));
+    desk.hear(News::Builds(Some(vec![])));
+    desk.save("build-server-tray");
+    assert_eq!(desk.app.node("tray.builds").value.as_deref(), Some("Idle"));
+    desk.app.click("tray.builds");
+    assert!(desk.app.has("tray.builds.empty"));
+    desk.save("build-server-idle");
+    let job = |id: &str, project: &str, command: &str, stage: &str, progress| Build {
+        id: id.into(),
+        project: project.into(),
+        command: command.into(),
+        stage: stage.into(),
+        progress,
+        queued: stage == "Queued",
+    };
+    let mut jobs = vec![
+        job(
+            "a",
+            "doma-os · main",
+            "cargo build",
+            "Building · 143 of 208 crates",
+            Some((143, 208)),
+        ),
+        job(
+            "b",
+            "doma-os · explorer",
+            "cargo test",
+            "Testing · 12 of 50 tests",
+            Some((12, 50)),
+        ),
+        job("c", "clipboard · main", "cargo check", "Queued", None),
+    ];
+    desk.hear(News::Builds(Some(jobs.clone())));
+    assert!(!desk.app.has("tray.builds.empty"));
+    assert!(desk.app.has("tray.builds.c.stage"));
+    assert!(!desk.app.has("tray.builds.c.progress"));
+    assert_eq!(
+        desk.app.node("tray.builds.b.progress").value.as_deref(),
+        Some("24 %")
+    );
+    desk.save("build-server-panel");
+    jobs.remove(1);
+    jobs[0].stage = "Linking".into();
+    jobs[0].progress = None;
+    desk.hear(News::Builds(Some(jobs.clone())));
+    assert!(!desk.app.has("tray.builds.b.stage"));
+    assert!(!desk.app.has("tray.builds.a.progress"));
+    for i in 0..25 {
+        jobs.push(job(
+            &format!("wait{i}"),
+            "A very long project name ".repeat(8).as_str(),
+            "cargo nextest",
+            "Queued",
+            None,
+        ));
+    }
+    desk.hear(News::Builds(Some(jobs)));
+    assert!(desk.app.size_of("tray.builds.menu").1 < 550.0);
+    desk.app.scroll("tray.builds.list", 3000.0);
+    desk.app.click("tray.builds.open");
+    assert_eq!(
+        desk.orders(),
+        [Order::Open {
+            app: "builds".into(),
+            files: vec![]
+        }]
+    );
+    assert_eq!(desk.app.windows().len(), 1);
+    desk.app.click("tray.builds");
+    desk.hear(News::Builds(None));
+    assert_eq!(desk.app.windows().len(), 1);
+    assert!(!desk.app.has("tray.builds"));
+}
+
+#[test]
 fn notification_center_selects_opens_and_reopens_after_dismissing_all() {
     let mut desk = laptop();
     desk.save("laptop");

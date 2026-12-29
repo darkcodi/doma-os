@@ -2608,6 +2608,8 @@ dependencies = [
 name = "doma-taskbar"
 version = "0.2.5"
 dependencies = [
+ "anyhow",
+ "doma-build-server",
  "doma-bus",
  "doma-desktop",
  "doma-layouts",
@@ -2621,6 +2623,7 @@ dependencies = [
  "image",
  "jiff",
  "kurbo",
+ "notify",
  "resvg",
  "rustix 1.1.7",
  "serde",
