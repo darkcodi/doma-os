@@ -3341,6 +3341,38 @@ async fn tell_taskbar(bus: &Connection, what: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A build without `doma-room` must not fall back to running an isolated app unconfined.
+    #[test]
+    fn an_app_that_needs_a_room_does_not_start_without_one() {
+        let needs_room = Launch {
+            program: "/the-app".into(),
+            arguments: vec!["--open".into()],
+            folder: None,
+            id: Some("org.gimp.GIMP".into()),
+            room: Some(apps::InRoom {
+                id: "org.gimp.GIMP".into(),
+                ..Default::default()
+            }),
+        };
+        // No `doma-room` here: the app is refused, not run with the owner's rights.
+        let missing = Path::new("/nowhere/doma-room");
+        assert!(needs_room.clone().in_room(missing).is_err());
+        // An app that needs no room starts as before, even without `doma-room`.
+        let free = Launch {
+            room: None,
+            ..needs_room.clone()
+        };
+        assert_eq!(free.clone().in_room(missing).unwrap(), free);
+        // With a real `doma-room`, the launch is wrapped: it becomes `doma-room run …`.
+        let real = std::env::current_exe().unwrap();
+        let wrapped = needs_room.in_room(&real).unwrap();
+        assert_eq!(wrapped.program, real);
+        assert_eq!(
+            wrapped.arguments.first().map(OsString::as_os_str),
+            Some(OsStr::new("run"))
+        );
+    }
+
     #[test]
     fn unusual_folders_are_escaped() {
         assert_eq!(
