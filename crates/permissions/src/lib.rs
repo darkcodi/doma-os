@@ -5,12 +5,27 @@
 //!
 //! Everything that travels between them is JSON of the types in here. Whoever reads it ignores what it doesn't know, so that an older
 //! and a newer program understand each other: only add fields, with a default, and never rename one.
+//!
+//! | Question | Who answers it |
+//! | --- | --- |
+//! | May it? | [`App::verdict`] |
+//! | What comes of a click? | [`App::answered`] |
+//! | What comes of a change in a window? | [`App::apply`], and [`App::needs_restart`] |
+//! | Is this address at home? | [`place`] |
+//! | How is a path written? | [`written`] |
 
+mod address;
+mod answers;
+mod changes;
 mod gate;
+mod path;
 mod questions;
+mod rules;
 mod types;
 
+pub use address::{Pattern, Place, at_home_by_name, canonical, place, site};
 pub use gate::{Asking, Gate};
+pub use path::{folder_around, written};
 pub use questions::{Answer, FirstStart, Question, Request, Start, Started, Verdict};
 pub use types::{
     Address, App, Change, Everywhere, FileRule, From, Kind, Level, May, Program, Source,

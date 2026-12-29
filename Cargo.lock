@@ -1722,6 +1722,7 @@ dependencies = [
 name = "doma-permissions"
 version = "0.2.5"
 dependencies = [
+ "idna",
  "serde",
  "serde_json",
 ]
