@@ -1023,3 +1023,33 @@ fn reply_all_displays_the_people_and_sends_the_edited_list() {
     assert_eq!(people.to, "vera.morozova@example.org, guest@example.org");
     assert_eq!(text.as_ref(), "Agreed");
 }
+
+#[test]
+fn the_message_header_shows_who_received_it_and_only_open_requests_an_attachment() {
+    let mut desk = Desk::open(&[HOME], false);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    let mut letter = example(&id);
+    let message = std::sync::Arc::make_mut(&mut letter.message);
+    message.addresses.to = HOME.into();
+    message.addresses.cc = "Guest@example.org".into();
+    message.attachments = vec!["notes.txt".into(), "photo.png".into()];
+    desk.done(News::Preview(id.clone(), Ok(letter)));
+    assert_eq!(desk.app.node("mail.to").name, HOME);
+    assert_eq!(desk.app.node("mail.copy").name, "Guest@example.org");
+    desk.picture("attachments");
+    desk.app.resize("main", 532.0, 256.0);
+    desk.app.click("mail.attachments");
+    desk.app.click("mail.attachments.1");
+    desk.idle();
+    desk.app.click("mail.open-attachment");
+    assert!(matches!(desk.next(), Request::Attachment(ref got, 1) if *got == id));
+    desk.done(News::Attachment(id, Err(Error::UnsupportedAttachment)));
+    assert!(desk.app.has("mail.warning"));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+}
