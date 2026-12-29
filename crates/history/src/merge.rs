@@ -474,6 +474,7 @@ pub(crate) fn label(address: &Address) -> String {
         "system.time-zone" => "Time zone",
         "system.automatic-time" => "Time from the internet",
         "network.dns" => "DNS servers",
+        "taskbar" => "Apps pinned to the taskbar",
         "network.proxy" => "Proxy",
         "account.name" => "Account name",
         "account.full-name" => "Your name",

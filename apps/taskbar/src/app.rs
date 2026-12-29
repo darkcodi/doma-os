@@ -135,6 +135,7 @@ pub struct Bar {
     model: Taskbar,
     orders: Orders,
     popup: Option<Popup>,
+    insertion: Option<(String, usize)>,
     /// What a key has just changed, and how many times one has.
     level: Option<Shows>,
     moved: u32,
@@ -183,6 +184,7 @@ impl Bar {
             model,
             orders: begin(saved.items, cx),
             popup: None,
+            insertion: None,
             level: None,
             moved: 0,
             turning: None,
@@ -211,6 +213,9 @@ impl Bar {
         let called = news == News::Called;
         let power = matches!(news, News::Power(_));
         let displays = matches!(news, News::Displays(..));
+        if displays || matches!(news, News::Apps(_) | News::Pins(_)) {
+            self.insertion = None;
+        }
         let had_message = self.model.message().is_some();
         let key = match news {
             News::Key(key) => Some(key),
@@ -706,6 +711,21 @@ impl Bar {
                     self.act(Act::Item(key, ItemUse::Scroll(by)), cx);
                 }
             }
+            What::Custom(what) if what.get("insertion").is_some() => {
+                let edge = what["insertion"].as_u64().map(|n| n as usize);
+                self.insertion = edge.map(|at| (event.window, at));
+                if what["release"] == true {
+                    self.insertion = None;
+                    if let (Some(edge), Some(from), Some(app)) = (
+                        edge,
+                        what["from"].as_u64(),
+                        id.strip_prefix("taskbar.quick."),
+                    ) {
+                        let to = edge - usize::from(edge > from as usize);
+                        self.act(Act::MovePin(app.into(), to), cx);
+                    }
+                }
+            }
             What::Custom(what) if what.as_str() == Some(RIGHT) => {
                 self.close_popup(cx);
                 if let Some(window) = self.model.window_of(id) {
@@ -919,6 +939,11 @@ impl App for Bar {
         let items = self.shown();
         let shown = Shown {
             model: &self.model,
+            insertion: self
+                .insertion
+                .as_ref()
+                .filter(|(bar, _)| bar == window)
+                .map(|(_, at)| *at),
             pictures: &self.pictures,
             items: &items,
             open: self.popup.as_ref().map(|popup| popup.anchor.as_str()),

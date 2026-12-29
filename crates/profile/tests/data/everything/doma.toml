@@ -76,6 +76,9 @@ on = false
 speed = 10
 middle-button = "button"
 
+[taskbar]
+pins = ["terminal", "org.example.Editor"]
+
 [software]
 apps = [
   "firefox",

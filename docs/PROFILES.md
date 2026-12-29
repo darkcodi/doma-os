@@ -261,6 +261,17 @@ steam = ""
 
 Here, Blender is in the folder Work, Inkscape in a folder inside of that, and Steam in none. The app is named by its desktop file, without the ending, or as one of Doma's own. A folder is there as long as an app is in it, so an empty one can't be kept. An entry for an app that isn't installed on a computer does nothing there. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
+## The taskbar
+
+The [shortcuts beside Start](DESIGN.md#the-taskbar) are in order from left to right. Use the same app names as in the Start menu.
+
+```toml
+[taskbar]
+pins = ["explorer", "firefox", "notepad", "terminal"]
+```
+
+Without this setting, Doma shows Explorer, a browser if one is installed, and Terminal. With `pins = []`, only Show the desktop stays. An app that is missing on one computer keeps its place in the profile.
+
 ## Which app opens a file
 
 **Open with** in Explorer can count for once or for always. A choice for always is one line for each kind of file:

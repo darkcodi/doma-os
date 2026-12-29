@@ -169,7 +169,7 @@ When two apps see one window, each gets a row and its own button. When one app a
 
 ## The taskbar
 
-**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Doma Update at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and System Properties, then **Lock** and **Shut down**. Explorer, a browser and Terminal are right beside the button. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
+**The Start button** opens the Start menu. It is that of Windows 2000, with large icons and "Doma OS" reading upwards on a band from black to blue: Software and Doma Update at the top, then **Programs** with all apps, **Documents** with the files used last, Control Panel, Search and System Properties, then **Lock** and **Shut down**. Whoever would rather type than look taps `Super` and types: the first letter turns the menu into [Search](#search).
 
 **Programs has folders,** and each opens beside the one before, by pointing at it or with the arrow keys. Doma sorts the apps by itself:
 
@@ -178,6 +178,10 @@ When two apps see one window, each gets a row and its own button. When one app a
 - More than fit on the display are in parts by letter, such as **A – G**.
 
 **Folders of your own.** Right-click an app there and choose **Move to**, then a folder, **Programs** for none, or **New folder…**. A folder can be in another one. **Let Doma decide** puts the app back where it was. A right-click on a folder of yours has **Rename…** and **Remove folder**, which keeps the apps. All of that is part of your [profile](PROFILES.md#the-start-menu).
+
+**Quick Launch** is beside Start. **Show the desktop** stays first. Explorer, a browser and Terminal are pinned to begin with. Right-click an app in **Programs** or its window button and choose **Pin to taskbar**. Each app gets one shortcut. A click starts the app as it does in Programs.
+
+Drag a shortcut to move it. A line shows where it will go. Its right-click menu has **Move left**, **Move right** and **Unpin from taskbar**. Unpinning keeps the app and all its windows. **»** shows the shortcuts that don't fit, with the same menu on a right-click. Every display uses the [same order](PROFILES.md#the-taskbar).
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 

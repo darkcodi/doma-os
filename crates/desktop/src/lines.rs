@@ -53,7 +53,12 @@ pub enum ToCompositor {
     },
     /// Opens the menu of a window at the pointer: Restore, Move, Size, Minimize, Maximize and Close. For the taskbar, whose
     /// buttons have the same menu as the titles.
-    WindowMenu { id: u64 },
+    WindowMenu {
+        id: u64,
+        /// A taskbar button can also offer to pin the app or remove its shortcut.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pinned: Option<bool>,
+    },
     /// Asks the app of a window for a sign of life, as a click on it does. A [`ToProgram::WindowChanged`] says if there is none.
     AskForAnswer { id: u64 },
     /// Minimizes every window, or brings those back if none is left to see.
@@ -348,6 +353,11 @@ pub enum ToProgram {
     WantsEnd {
         id: u64,
     },
+    /// A choice in a window menu opened from a taskbar button.
+    PinApp {
+        id: u64,
+        pinned: bool,
+    },
     /// `Super` was tapped: pressed and released, and nothing else in between.
     Super,
     /// A shortcut was pressed. Only to the session manager.
@@ -454,6 +464,7 @@ impl ToProgram {
             | ToProgram::WindowChanged { .. }
             | ToProgram::WindowClosed { .. }
             | ToProgram::WantsEnd { .. }
+            | ToProgram::PinApp { .. }
             | ToProgram::Seen { .. }
             | ToProgram::Super
             | ToProgram::FullScreen { .. }

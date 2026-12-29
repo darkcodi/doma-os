@@ -358,6 +358,16 @@ pub(super) fn listen(state: &mut State, listen: Listen) -> Result<(), StartError
 
 /// Reading and sending.
 impl State {
+    pub(crate) fn tell_pin_app(&mut self, window: WindowId, pinned: bool) {
+        self.desktop.lines.tell(
+            Topic::Windows,
+            &ToProgram::PinApp {
+                id: window.0,
+                pinned,
+            },
+        );
+    }
+
     pub(crate) fn stop_sharing(&mut self, id: ProgramId) {
         self.desktop.lines.send(id, &ToProgram::StopSharing);
     }
@@ -441,10 +451,10 @@ impl State {
                 self.runs(own, window, pid);
             }
             ToCompositor::AskForAnswer { id } => self.ask_for_answer(WindowId(id)),
-            ToCompositor::WindowMenu { id } => {
+            ToCompositor::WindowMenu { id, pinned } => {
                 self.leave_taskbar();
                 let at = self.seat.pointer_location();
-                self.open_window_menu(WindowId(id), at);
+                self.window_menu_at(WindowId(id), at, pinned);
             }
             ToCompositor::ToggleDesktop => {
                 self.focused_layer = None;

@@ -1,6 +1,6 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Bell, Cross, Drawing, Face, Knob, Mark, Marked, Place, Progress};
+use crate::controls::{Bell, Cross, Drawing, Face, Knob, Mark, Marked, Pin, Place, Progress};
 use crate::drawn::{Screens, drawn};
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
@@ -41,6 +41,7 @@ fn popup_place(control: &str) -> View {
 /// Everything the drawing needs besides the model.
 pub struct Shown<'a> {
     pub model: &'a Taskbar,
+    pub insertion: Option<usize>,
     pub pictures: &'a Pictures,
     /// The pictures of tray icons, by the key of the icon.
     pub items: &'a std::collections::HashMap<String, Arc<Picture>>,
@@ -70,15 +71,17 @@ impl Shown<'_> {
         };
         let near = || gap(sizes.button_gap);
         let mut left = vec![self.start(cx), near(), line(), near()];
-        left.extend(self.quick(cx));
-        left.extend([near(), line(), gap(sizes.button_gap + 1.0)]);
-        // The start button, the two lines and the gaps between them.
-        let quick = left.len() as f32 - 7.0;
-        let start = sizes.start_padding.iter().sum::<f32>() + sizes.icon + sizes.start_gap + 33.0;
-        let left_width = start + 2.0 * 7.0 + 4.0 * sizes.button_gap + 1.0 + quick * sizes.quick;
         let (tray, tray_width) = self.tray(cx);
-        let room =
-            cx.window_size().0 - left_width - tray_width - 2.0 * sizes.side - sizes.button_gap;
+        let start = sizes.start_padding.iter().sum::<f32>() + sizes.icon + sizes.start_gap + 33.0;
+        let fixed =
+            start + 2.0 * 7.0 + 5.0 * sizes.button_gap + 1.0 + 2.0 * sizes.side + sizes.quick;
+        let room = cx.window_size().0 - fixed - tray_width;
+        // Keep most of the middle for windows, even if the owner pins many apps.
+        let slots = (room / (3.0 * sizes.quick)).floor().max(1.) as usize;
+        let quick = self.quick(cx, slots);
+        let room = room - (quick.len() - 1) as f32 * sizes.quick;
+        left.extend(quick);
+        left.extend([near(), line(), gap(sizes.button_gap + 1.0)]);
         let parts = left.into_iter().chain([self.tasks(room, cx), near(), tray]);
         row(parts)
             .align(Align::Start)
@@ -117,10 +120,10 @@ impl Shown<'_> {
     }
 
     /// The small icons beside the start button.
-    fn quick(&self, cx: &ViewCx) -> Vec<View> {
-        let small = |id: String, name: String, drawing: View| {
+    fn quick(&self, cx: &ViewCx, slots: usize) -> Vec<View> {
+        let small = |id: String, name: String, drawing: View, button: Knob| {
             let size = cx.look().size.taskbar.quick;
-            knob(row([drawing]).justify(Justify::Center), Knob::default())
+            knob(row([drawing]).justify(Justify::Center), button)
                 .size(size, size)
                 .rigid()
                 .margins((cx.look().size.taskbar.button - size) / 2.0, 0.0, 0.0, 0.0)
@@ -135,12 +138,58 @@ impl Shown<'_> {
             "taskbar.show-desktop".into(),
             "Show the desktop".into(),
             icon("show-desktop", size),
+            Knob::default(),
         );
-        let apps = self.model.quick().into_iter().map(|app| {
+        let apps = self.model.quick();
+        let overflow = apps.len() > slots;
+        let shown = if overflow {
+            slots.saturating_sub(1)
+        } else {
+            apps.len()
+        };
+        let mut buttons = vec![desktop];
+        for (index, app) in apps.into_iter().take(shown).enumerate() {
             let drawing = self.icon(&app.icon, size);
-            small(format!("taskbar.quick.{}", app.id), app.name, drawing)
-        });
-        std::iter::once(desktop).chain(apps).collect()
+            let pin = Pin {
+                index,
+                shown,
+                mark: self.insertion,
+            };
+            buttons.push(
+                small(
+                    format!("taskbar.quick.{}", app.id),
+                    app.name,
+                    drawing,
+                    Knob {
+                        pin: Some(pin),
+                        ..Knob::default()
+                    },
+                )
+                .with_menu(),
+            );
+        }
+        if overflow {
+            let sizes = &cx.look().size.taskbar;
+            buttons.push(
+                knob(
+                    row([text("»")]).justify(Justify::Center),
+                    Knob {
+                        menu: Some(ABOVE),
+                        ..Knob::default()
+                    },
+                )
+                .padding(0.)
+                .size(sizes.quick, sizes.button)
+                .rigid()
+                .surface(Part::Quick)
+                .id(format!("taskbar.pins.{shown}"))
+                .role(Kit::Button)
+                .name("More shortcuts")
+                .tooltip("More shortcuts")
+                .with_menu(),
+            );
+        }
+        buttons
     }
 
     /// The buttons of the windows, in so much room. They are all equally wide, and get narrower.

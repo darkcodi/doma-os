@@ -2890,3 +2890,27 @@ fn kept_files_follow_moves_without_adding_contents_to_the_repository() {
     f.click(rule("~/Work/note", false));
     assert!(f.profile.setup(None).unwrap().keep.files.is_empty());
 }
+
+#[test]
+fn taskbar_pins_keep_their_order_and_an_empty_bar_is_different_from_the_default() {
+    let mut fixture = Fixture::new(&[("doma.toml", "")]);
+    let read = |fixture: &Fixture| {
+        fixture
+            .profile
+            .setup(None)
+            .unwrap()
+            .taskbar
+            .map(|bar| bar.pins)
+    };
+    assert_eq!(read(&fixture), None);
+    for pins in [
+        vec!["terminal", "org.example.Editor"],
+        vec!["org.example.Editor", "terminal"],
+        vec![],
+    ] {
+        fixture.click(set("taskbar", json!({"pins": pins}), Computers::All));
+        assert_eq!(read(&fixture).unwrap(), pins);
+    }
+    fixture.click(unset("taskbar", Computers::All));
+    assert_eq!(read(&fixture), None);
+}

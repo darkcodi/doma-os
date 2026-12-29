@@ -312,7 +312,10 @@ fn a_button_has_the_menu_of_its_window() {
     assert_eq!(bar.window_of("taskbar.window.1"), Some(2));
     assert_eq!(bar.window_of("taskbar.window.9"), None);
     assert_eq!(bar.window_of("taskbar.window.x"), None);
-    assert_eq!(one(bar.act(Act::WindowMenu(2))).1, Order::WindowMenu(2));
+    assert_eq!(
+        one(bar.act(Act::WindowMenu(2))).1,
+        Order::WindowMenu(2, Some(true))
+    );
 }
 
 #[test]
@@ -1363,7 +1366,10 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
                 .children,
         )
     };
-    assert_eq!(about(&bar, "menu.firefox"), ["Open", "-", "Move to"]);
+    assert_eq!(
+        about(&bar, "menu.firefox"),
+        ["Open", "Unpin from taskbar", "-", "Move to"]
+    );
     assert_eq!(
         to(&bar, "firefox"),
         ["[x] Programs", "Games", "System apps", "-", "New folder…"]
@@ -2126,4 +2132,83 @@ fn what_makes_a_display_dark_is_written_after_a_yes_in_time() {
     // No.
     go(&mut bar);
     assert_eq!(orders(bar.stays(false)), [Order::DropDisplays]);
+}
+
+#[test]
+fn taskbar_pins_only_known_launchers_and_remembers_the_desktop_file_id() {
+    let mut bar = bar();
+    bar.hear(News::Pins(None));
+    let mut app = bar.apps.find("editor").unwrap();
+    app.class = Some("Wordsmith".into());
+    app.id = "org.example.Wordsmith".into();
+    let mut hidden = app.clone();
+    hidden.id = "helper".into();
+    hidden.class = None;
+    hidden.hidden = true;
+    bar.hear(News::Apps(Catalog::new(vec![app, hidden])));
+    for app in ["helper", "unknown", "welcome"] {
+        bar.hear(News::Window(window(3, app, "Notepad")));
+        assert_eq!(
+            one(bar.act(Act::WindowMenu(3))).1,
+            Order::WindowMenu(3, None)
+        );
+        assert!(bar.hear(News::PinWindow(3, true)).is_empty());
+    }
+    bar.hear(News::Window(window(3, "Wordsmith", "Notes")));
+    assert_eq!(
+        one(bar.act(Act::WindowMenu(3))).1,
+        Order::WindowMenu(3, Some(false))
+    );
+    let (ticket, order) = one(bar.hear(News::PinWindow(3, true)));
+    let Order::Apply(changes) = order else {
+        panic!("no pins")
+    };
+    let Change::Set { value, .. } = &changes[0] else {
+        panic!("no pins")
+    };
+    assert_eq!(
+        value["pins"],
+        json!(["explorer", "terminal", "org.example.Wordsmith"])
+    );
+    let (_, Order::Tell { title, .. }) = one(bar.hear(News::Answer(ticket, no("Read only"))))
+    else {
+        panic!("no reason")
+    };
+    assert!(title.contains("taskbar"));
+    assert!(!bar.is_pinned("org.example.Wordsmith"));
+}
+
+#[test]
+fn taskbar_pins_wait_for_setup_and_each_previous_write() {
+    let mut bar = bar();
+    let written = |sent| {
+        let (ticket, Order::Apply(changes)) = one(sent) else {
+            panic!("no write")
+        };
+        let Change::Set { value, .. } = &changes[0] else {
+            panic!("no pins")
+        };
+        (ticket, value["pins"].clone())
+    };
+    assert!(bar.act(Act::Pin("paint".into(), true)).is_empty());
+    let (first, pins) = written(bar.hear(News::Pins(Some(vec!["notepad".into()]))));
+    assert_eq!(pins, json!(["notepad", "paint"]));
+    assert!(bar.act(Act::Pin("calculator".into(), true)).is_empty());
+    assert!(bar.act(Act::Pin("notepad".into(), false)).is_empty());
+    let (second, pins) = written(bar.hear(News::Answer(first, Ok(Reply::Done))));
+    assert_eq!(pins, json!(["notepad", "paint", "calculator"]));
+    assert!(
+        bar.hear(News::Pins(Some(vec!["notepad".into(), "paint".into()])))
+            .is_empty()
+    );
+    let (third, pins) = written(bar.hear(News::Answer(second, Ok(Reply::Done))));
+    assert_eq!(pins, json!(["paint", "calculator"]));
+    assert!(bar.hear(News::Answer(third, Ok(Reply::Done))).is_empty());
+    assert_eq!(
+        bar.quick()
+            .iter()
+            .map(|app| app.id.as_str())
+            .collect::<Vec<_>>(),
+        ["paint", "calculator"]
+    );
 }

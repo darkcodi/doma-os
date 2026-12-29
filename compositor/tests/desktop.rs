@@ -3140,7 +3140,14 @@ mod lines {
         let act = |id, action| ToCompositor::Window { id, action };
         for (front, line, next) in [
             ("Two", act(one, WindowAction::Activate), "One"),
-            ("One", ToCompositor::WindowMenu { id: two }, "One"),
+            (
+                "One",
+                ToCompositor::WindowMenu {
+                    id: two,
+                    pinned: None,
+                },
+                "One",
+            ),
             ("One", act(one, WindowAction::Minimize), "Two"),
         ] {
             app.take();

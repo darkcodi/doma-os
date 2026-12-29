@@ -16,6 +16,8 @@ pub enum Menu {
     Start,
     /// The windows whose buttons don't fit on the bar any more. The first so many do.
     More(usize),
+    Pin(String),
+    Pins(usize),
     Wifi,
     Bluetooth,
     /// The private network.
@@ -246,6 +248,29 @@ impl Taskbar {
             ],
             Menu::Missed => self.missed_menu(),
             Menu::More(shown) => self.more_windows(*shown),
+            Menu::Pin(id) => {
+                let apps = self.quick();
+                apps.iter()
+                    .position(|app| app.id == *id)
+                    .map(|at| pin_menu(&apps[at], at, apps.len()))
+                    .unwrap_or_default()
+            }
+            Menu::Pins(shown) => {
+                let apps = self.quick();
+                apps.iter()
+                    .enumerate()
+                    .skip(*shown)
+                    .map(|(at, app)| Entry {
+                        more: pin_menu(app, at, apps.len()),
+                        ..Entry::new(
+                            format!("pin.{}.open", app.id),
+                            app.name.clone(),
+                            Act::Open(app.id.clone()),
+                        )
+                        .icon(app.icon.clone())
+                    })
+                    .collect()
+            }
             Menu::Item(key) => self
                 .items
                 .iter()
@@ -316,7 +341,7 @@ impl Taskbar {
             };
             let chosen = self.places.contains_key(&app.id);
             Entry {
-                more: about_app(&id, app, &folder.path, all, chosen),
+                more: about_app(&id, app, &folder.path, all, chosen, self.is_pinned(&app.id)),
                 icon: Some(app.icon.clone()),
                 ..Entry::new(id, app.name.as_str(), Act::Open(app.id.clone()))
             }
@@ -865,7 +890,14 @@ fn exits(tailscale: &Tailscale) -> Vec<Entry> {
 }
 
 /// What can be done with an app in **Programs**: open it, and put it into another folder.
-fn about_app(id: &str, app: &App, folder: &str, all: &[String], chosen: bool) -> Vec<Entry> {
+fn about_app(
+    id: &str,
+    app: &App,
+    folder: &str,
+    all: &[String],
+    chosen: bool,
+    pinned: bool,
+) -> Vec<Entry> {
     let to = |path: &str, name: String| {
         let act = Act::Place(app.id.clone(), Some(path.to_owned()));
         Entry::new(format!("{id}.to.{path}"), name, act).kind(Kind::Radio(path == folder))
@@ -881,6 +913,7 @@ fn about_app(id: &str, app: &App, folder: &str, all: &[String], chosen: bool) ->
     }
     vec![
         Entry::new(format!("{id}.open"), "Open", Act::Open(app.id.clone())),
+        pin_choice(id, app, pinned),
         Entry::separator(),
         Entry {
             icon: None,
@@ -1049,4 +1082,44 @@ fn modes(power: &PowerNow) -> Vec<Entry> {
     }));
     entries.push(Entry::separator());
     entries
+}
+
+fn pin_choice(id: &str, app: &App, pinned: bool) -> Entry {
+    let (action, text) = if pinned {
+        ("unpin", "Unpin from taskbar")
+    } else {
+        ("pin", "Pin to taskbar")
+    };
+    Entry::new(
+        format!("{id}.{action}"),
+        text,
+        Act::Pin(app.id.clone(), !pinned),
+    )
+}
+
+fn pin_menu(app: &App, at: usize, count: usize) -> Vec<Entry> {
+    let id = format!("pin.{}", app.id);
+    vec![
+        Entry::new(
+            format!("{id}.launch"),
+            format!("Open {}", app.name),
+            Act::Open(app.id.clone()),
+        )
+        .icon(app.icon.clone()),
+        Entry::separator(),
+        Entry::new(
+            format!("{id}.left"),
+            "Move left",
+            Act::MovePin(app.id.clone(), at.saturating_sub(1)),
+        )
+        .enabled(at > 0),
+        Entry::new(
+            format!("{id}.right"),
+            "Move right",
+            Act::MovePin(app.id.clone(), at + 1),
+        )
+        .enabled(at + 1 < count),
+        Entry::separator(),
+        pin_choice(&id, app, true),
+    ]
 }

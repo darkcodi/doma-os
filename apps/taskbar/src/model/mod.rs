@@ -11,6 +11,7 @@ pub mod changes;
 pub mod clock;
 pub mod layouts;
 pub mod menu;
+mod pins;
 pub mod programs;
 pub mod project;
 pub mod tray;
@@ -71,6 +72,8 @@ pub enum News {
     LayoutKeys(Keys),
     /// Where the owner has put apps in the Start menu.
     Places(Places),
+    Pins(Option<Vec<String>>),
+    PinWindow(u64, bool),
     Status(Box<Status>),
     Job(Box<Job>),
     /// The profile service has stopped, and hasn't come back.
@@ -156,7 +159,7 @@ pub enum Order {
     /// Ends the app of a window that doesn't answer, by the number of its process.
     End(u32),
     /// The menu of a window, at the pointer.
-    WindowMenu(u64),
+    WindowMenu(u64, Option<bool>),
     /// Types with this one of the keyboard layouts from now on.
     Layout(u32),
     /// Minimizes all windows, or brings them back.
@@ -275,6 +278,8 @@ pub enum Act {
     /// A click on a window's button: shows it, or minimizes the one in front.
     Line(u64),
     WindowMenu(u64),
+    Pin(String, bool),
+    MovePin(String, usize),
     ToggleDesktop,
     Layout(u32),
     Wish(Wish),
@@ -434,6 +439,8 @@ pub struct Taskbar {
     unwritten: Option<(Vec<String>, Projection)>,
     apps: Catalog,
     places: Places,
+    pins: Option<Vec<String>>,
+    pin_edits: pins::Edits,
     known: Known,
     system: System,
     wishes: Vec<(Ticket, Wish)>,
@@ -485,6 +492,8 @@ impl Taskbar {
             unwritten: None,
             apps: Catalog::default(),
             places: Places::new(),
+            pins: None,
+            pin_edits: pins::Edits::default(),
             known: Known::default(),
             system: System::default(),
             wishes: Vec::new(),
@@ -530,11 +539,6 @@ impl Taskbar {
     /// The apps in the Start menu that aren't Doma's own.
     pub fn installed(&self) -> impl Iterator<Item = &apps::App> {
         self.apps.installed()
-    }
-
-    /// The small icons beside the Start menu.
-    pub fn quick(&self) -> Vec<apps::App> {
-        self.apps.quick()
     }
 
     /// The signs from left to right: changes, the computer, notifications. That somebody is watching and the icons of other
@@ -896,6 +900,16 @@ impl Taskbar {
             }
             News::LayoutKeys(keys) => self.system.layouts.keys = keys,
             News::Places(places) => self.places = places,
+            News::Pins(pins) => {
+                self.pins = pins;
+                self.pin_edits.loaded = true;
+                return self.next_pin_edit();
+            }
+            News::PinWindow(id, pinned) => {
+                if let Some(app) = self.pinnable_window(id) {
+                    return self.act(Act::Pin(app, pinned));
+                }
+            }
             News::Status(status) => {
                 self.known.status = Some(*status);
                 self.known.gone = false;
@@ -964,6 +978,26 @@ impl Taskbar {
         let Some(order) = self.waiting.remove(&ticket) else {
             return Vec::new();
         };
+        if let Some((_, pins)) = self
+            .pin_edits
+            .writing
+            .take_if(|(saving, _)| *saving == ticket)
+        {
+            let mut sent = Vec::new();
+            match result {
+                Ok(_) => self.pins = Some(pins),
+                Err(refusal) => {
+                    if let Some(title) = self.complaint(&order) {
+                        sent.extend(self.one(Order::Tell {
+                            title,
+                            text: refusal.text,
+                        }));
+                    }
+                }
+            }
+            sent.extend(self.next_pin_edit());
+            return sent;
+        }
         if let Some(still) = &mut self.still {
             still.looks.take_if(|looks| *looks == ticket);
         }
@@ -1098,6 +1132,9 @@ impl Taskbar {
                 {
                     "The Start menu didn't change".into()
                 }
+                Some(Change::Set { key, .. }) if key == "taskbar" => {
+                    "The taskbar shortcuts didn't change".into()
+                }
                 Some(Change::SetProjection { .. }) => "What the screens show isn't saved".into(),
                 _ => "Night light didn't change".into(),
             },
@@ -1145,7 +1182,7 @@ impl Taskbar {
             Order::AnswerMissed(..) => "The notification couldn't be opened".into(),
             Order::StopSharing(_) => "The app may still see your screen".into(),
             Order::Window(..)
-            | Order::WindowMenu(_)
+            | Order::WindowMenu(..)
             | Order::Layout(_)
             | Order::ToggleDesktop
             | Order::Project(..)
@@ -1205,7 +1242,14 @@ impl Taskbar {
                 };
                 self.one(Order::Window(id, what))
             }
-            Act::WindowMenu(id) => self.one(Order::WindowMenu(id)),
+            Act::WindowMenu(id) => {
+                let pinned = self.pinnable_window(id).map(|app| self.is_pinned(&app));
+                self.one(Order::WindowMenu(id, pinned))
+            }
+            Act::Pin(..) | Act::MovePin(..) => {
+                self.pin_edits.queue.push_back(act);
+                self.next_pin_edit()
+            }
             Act::ToggleDesktop => self.one(Order::ToggleDesktop),
             Act::File(path) => self.one(Order::Open {
                 app: "explorer".into(),
@@ -1642,7 +1686,11 @@ impl Taskbar {
             "taskbar" => Menu::Bar,
             "taskbar.missed" => Menu::Missed,
             _ => {
-                if let Some(shown) = control.strip_prefix("taskbar.more.") {
+                if let Some(app) = control.strip_prefix("taskbar.quick.") {
+                    Menu::Pin(app.into())
+                } else if let Some(shown) = control.strip_prefix("taskbar.pins.") {
+                    Menu::Pins(shown.parse().ok()?)
+                } else if let Some(shown) = control.strip_prefix("taskbar.more.") {
                     Menu::More(shown.parse().ok()?)
                 } else {
                     let items = self.items();

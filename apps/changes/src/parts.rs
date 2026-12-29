@@ -131,6 +131,7 @@ pub fn change_icon(key: &str) -> &'static str {
         "storage" => "storage",
         "keep" => "folder",
         "start-menu" => "programs",
+        "taskbar" => "programs",
         "open-with" => "programs",
         "files" => "text",
         "file" => "toml",

@@ -71,6 +71,7 @@ pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
                             let keys = Keys::of(&setup.keyboard, &setup.shortcuts);
                             tell(News::LayoutKeys(keys));
                             tell(News::Places(setup.start_menu));
+                            tell(News::Pins(setup.taskbar.map(|bar| bar.pins)));
                         }
                         Ok(None) => {}
                         // Before there is a profile, there is no night light either.
@@ -140,6 +141,7 @@ fn concerns_us(key: &str) -> bool {
         "keyboard",
         "shortcut",
         "start-menu",
+        "taskbar",
     ]
     .contains(&section)
 }

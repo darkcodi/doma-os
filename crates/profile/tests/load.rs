@@ -390,6 +390,10 @@ mod a_single_file {
         ]);
         let setup = folder.setup(None);
         assert_eq!(setup.night_light.warmth, 2700);
+        assert_eq!(
+            setup.taskbar.as_ref().unwrap().pins,
+            ["terminal", "org.example.Editor"]
+        );
         assert_eq!(setup.network.open_ports, [80, 443, 8080]);
         assert_eq!(setup.network.dns, ["9.9.9.9", "149.112.112.112"]);
         assert_eq!(setup.network.certificates, ["certificates/company.pem"]);

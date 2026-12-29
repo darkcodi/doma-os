@@ -407,6 +407,21 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     startup(old, new, titles, out);
     looks(old, new, out);
     start_menu(old, new, titles, out);
+    if old.taskbar != new.taskbar {
+        let what = match &new.taskbar {
+            None => "The usual apps are pinned to the taskbar".to_owned(),
+            Some(bar) if bar.pins.is_empty() => "No apps are pinned to the taskbar".to_owned(),
+            Some(bar) => {
+                let names = bar
+                    .pins
+                    .iter()
+                    .map(|id| by_desktop_file(id, titles))
+                    .collect::<Vec<_>>();
+                format!("Pinned to the taskbar: {}", names.join(", "))
+            }
+        };
+        out.push(Said::new("taskbar", rank::LOOK, what));
+    }
     open_with(old, new, titles, out);
     system(old, new, out);
     network(old, new, out);

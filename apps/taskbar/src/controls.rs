@@ -54,6 +54,88 @@ pub const CLOSED: &str = "closed";
 /// What it tells for the middle button, and for the right one where the app does something of its own.
 pub const SECONDARY: &str = "secondary";
 pub const RIGHT: &str = "right";
+/// Position among the shortcuts on this display, and the two possible edges for the insertion mark.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pin {
+    pub index: usize,
+    pub shown: usize,
+    pub mark: Option<usize>,
+}
+
+#[derive(Default)]
+struct Hold {
+    at: Option<Point>,
+    dragging: bool,
+}
+
+impl Pin {
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        let area = cx.rect();
+        let threshold = cx.px(cx.look().size.taskbar.button_gap);
+        let hold = cx.state::<Hold>();
+        match *input {
+            Input::Press {
+                button: MouseButton::Left,
+                at,
+                ..
+            } => {
+                *hold = Hold {
+                    at: Some(at),
+                    dragging: false,
+                };
+                true
+            }
+            Input::Lost => {
+                *hold = Hold::default();
+                cx.tell(What::Custom(json!({"insertion":null})));
+                true
+            }
+            Input::Move { at }
+            | Input::Release {
+                button: MouseButton::Left,
+                at,
+                ..
+            } => {
+                let Some(start) = hold.at else { return false };
+                let done = matches!(input, Input::Release { .. });
+                hold.dragging |= (start.x - at.x).abs().max((start.y - at.y).abs()) > threshold;
+                let dragging = hold.dragging;
+                if done {
+                    *hold = Hold::default();
+                }
+                if !dragging {
+                    return !done;
+                }
+                let x = self.index as i32 * area.width + at.x;
+                let inside = (0..area.height).contains(&at.y)
+                    && (0..=self.shown as i32 * area.width).contains(&x);
+                let edge = inside.then(|| ((x + area.width / 2) / area.width.max(1)) as usize);
+                cx.tell(What::Custom(
+                    json!({"insertion":edge, "release":done, "from":self.index}),
+                ));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let Some(edge) = self.mark else { return };
+        let rect = cx.rect();
+        let width = cx.px(2.);
+        let x = if self.index == edge {
+            rect.x
+        } else if self.index + 1 == edge && edge == self.shown {
+            rect.right() - width
+        } else {
+            return;
+        };
+        cx.fill(
+            Rect::new(x, rect.y, width, rect.height),
+            cx.color(Paint::Ink),
+        );
+    }
+}
 
 /// A part of the taskbar that opens a menu when it is pressed, or tells the app that it was clicked.
 ///
@@ -68,13 +150,11 @@ pub struct Knob {
     pub middle: bool,
     /// Tells the app about the right button. Otherwise that one opens the menu.
     pub right: bool,
+    pub pin: Option<Pin>,
     /// Shows that it has the keyboard, however it got it. Usually only `Tab` makes that visible.
     pub by_key: bool,
     pub face: Option<Face>,
 }
-
-/// In less room than that, nearly nothing but the dots would be left of a title. Then the icon is alone.
-const LEAST: f32 = 20.0;
 
 /// What is on a button: an icon and words, which move by a pixel while it is down.
 #[derive(Debug, Clone, PartialEq)]
@@ -128,7 +208,7 @@ impl Face {
         spec.overflow = Overflow::Ellipsis;
         let room = cx.rect().right() - cx.px(right) - (x - by);
         let words = cx.lay_out_as(&spec.within(room));
-        if words.is_cut() && room < cx.px(LEAST) {
+        if words.is_cut() && words.letters() < 4 {
             return;
         }
         let y = cx.middle(rect, &words);
@@ -170,6 +250,9 @@ impl Control for Knob {
     }
 
     fn draw_over(&self, cx: &mut DrawCx) {
+        if let Some(pin) = &self.pin {
+            pin.draw(cx);
+        }
         if cx.mood().shows_focus {
             let inside = cx.rect().inset(cx.px(3.0));
             cx.focus_ring(Part::Focus, inside);
@@ -177,6 +260,9 @@ impl Control for Knob {
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        if self.pin.as_ref().is_some_and(|pin| pin.input(input, cx)) {
+            return true;
+        }
         let open = cx.menu_open_at().map(str::to_owned);
         let own = open.as_deref() == Some(cx.id());
         match (input, self.menu) {

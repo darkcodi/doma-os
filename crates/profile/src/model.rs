@@ -47,6 +47,9 @@ pub struct Setup {
     /// the others.
     #[serde(default)]
     pub start_menu: BTreeMap<String, String>,
+    /// Absent keeps the usual shortcuts. An empty list deliberately removes them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taskbar: Option<Taskbar>,
     /// Which app opens files of a kind: `text/plain` and the ID of its desktop file. Doma finds one for the others.
     #[serde(default)]
     pub open_with: BTreeMap<String, String>,
@@ -830,4 +833,11 @@ impl Projection {
         names.sort_unstable();
         names.join(BETWEEN)
     }
+}
+
+/// Pinned desktop file IDs, in the order they appear beside Start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Taskbar {
+    pub pins: Vec<String>,
 }

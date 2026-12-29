@@ -926,7 +926,10 @@ fn a_button_shows_and_minimizes_its_window() {
         [
             does(2, WindowAction::Activate),
             does(4, WindowAction::Minimize),
-            ToCompositor::WindowMenu { id: 1 },
+            ToCompositor::WindowMenu {
+                id: 1,
+                pinned: Some(true)
+            },
             ToCompositor::ToggleDesktop,
         ]
     );
@@ -2464,4 +2467,153 @@ fn notification_count_shows_on_each_display_and_the_silver_bell_still_opens() {
     desk.app.activate_window("taskbar@Dell 1");
     desk.app.click("taskbar.missed");
     assert!(desk.app.has("taskbar.missed.1"));
+}
+
+fn saved_pins(desk: &mut Desk) -> Vec<String> {
+    let ticket = desk.sent.borrow().last().unwrap().ticket;
+    let sent = desk.orders();
+    let [Order::Apply(changes)] = &sent[..] else {
+        panic!("{sent:?}")
+    };
+    let [
+        Change::Set {
+            key,
+            value,
+            computers: doma_profile::Computers::All,
+        },
+    ] = &changes[..]
+    else {
+        panic!("{changes:?}")
+    };
+    assert_eq!(key, "taskbar");
+    let pins: Vec<String> = serde_json::from_value(value["pins"].clone()).unwrap();
+    desk.hear(News::Pins(Some(pins.clone())));
+    desk.hear(News::Answer(ticket, Ok(Reply::Done)));
+    pins
+}
+
+#[test]
+fn taskbar_pins_from_programs_and_windows_keep_windows_separate() {
+    let mut desk = Desk::new();
+    desk.hear(News::Pins(None));
+    desk.app.click("taskbar.start");
+    assert_eq!(desk.orders(), [Order::ReadApps]);
+    desk.app.click("menu.apps");
+    desk.app.right_click("menu.blender");
+    desk.app.click("menu.blender.pin");
+    assert_eq!(
+        saved_pins(&mut desk),
+        ["explorer", "firefox", "terminal", "blender"]
+    );
+    desk.app.click("taskbar.quick.blender");
+    assert_eq!(desk.orders(), [opens("blender")]);
+    desk.app.right_click("taskbar.quick.blender");
+    desk.app.click("pin.blender.unpin");
+    assert_eq!(saved_pins(&mut desk), ["explorer", "firefox", "terminal"]);
+
+    desk.app.told_desktop.clear();
+    desk.app.right_click("taskbar.window.2");
+    assert_eq!(
+        desk.app.told_desktop,
+        [ToCompositor::WindowMenu {
+            id: 3,
+            pinned: Some(false)
+        }]
+    );
+    desk.says(ToProgram::PinApp {
+        id: 3,
+        pinned: true,
+    });
+    assert_eq!(
+        saved_pins(&mut desk),
+        ["explorer", "firefox", "terminal", "editor"]
+    );
+    let mut list = windows();
+    list.push(window(5, "editor", "second.txt", (20., 20., 300., 240.)));
+    desk.says(ToProgram::Windows { list });
+    desk.says(ToProgram::PinApp {
+        id: 5,
+        pinned: true,
+    });
+    assert!(desk.orders().is_empty());
+    desk.says(ToProgram::PinApp {
+        id: 5,
+        pinned: false,
+    });
+    assert_eq!(saved_pins(&mut desk), ["explorer", "firefox", "terminal"]);
+    assert!(!desk.app.has("taskbar.quick.editor"));
+    assert!(desk.app.has("taskbar.window.2") && desk.app.has("taskbar.window.4"));
+}
+
+#[test]
+fn taskbar_pins_drag_and_move_past_an_app_only_another_computer_has() {
+    let mut desk = Desk::new();
+    desk.hear(News::Pins(Some(
+        ["explorer", "elsewhere", "firefox", "terminal", "terminal"]
+            .map(String::from)
+            .to_vec(),
+    )));
+    desk.app.hover("taskbar.quick.terminal");
+    desk.app.press_button(MouseButton::Left);
+    desk.app.point_at("taskbar.quick.explorer", 0.2, 0.5);
+    desk.save("moving-pin");
+    desk.app.release_button(MouseButton::Left);
+    assert_eq!(
+        saved_pins(&mut desk),
+        ["terminal", "explorer", "elsewhere", "firefox"]
+    );
+    desk.app.right_click("taskbar.quick.firefox");
+    desk.app.click("pin.firefox.left");
+    assert_eq!(
+        saved_pins(&mut desk),
+        ["terminal", "firefox", "explorer", "elsewhere"]
+    );
+    desk.app.right_click("taskbar.quick.terminal");
+    desk.app.click("pin.terminal.right");
+    assert_eq!(
+        saved_pins(&mut desk),
+        ["firefox", "terminal", "explorer", "elsewhere"]
+    );
+    desk.app.hover("taskbar.quick.terminal");
+    desk.app.press_button(MouseButton::Left);
+    desk.app.hover("taskbar.show-desktop");
+    desk.app.release_button(MouseButton::Left);
+    assert!(desk.orders().is_empty());
+}
+
+#[test]
+fn taskbar_pins_overflow_and_follow_display_changes() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    let apps = [
+        "explorer",
+        "terminal",
+        "notepad",
+        "paint",
+        "tasks",
+        "calculator",
+        "events",
+        "settings",
+        "firefox",
+    ];
+    desk.hear(News::Pins(Some(apps.map(String::from).to_vec())));
+    for key in ["taskbar@Dell 1", "taskbar"] {
+        desk.app.activate_window(key);
+        assert!(desk.app.has("taskbar.quick.notepad"));
+    }
+    desk.says(displays(&LAPTOP, Some(Projection::Duplicate), None));
+    desk.app.resize("taskbar", 720., 40.);
+    let more = (0..apps.len())
+        .map(|n| format!("taskbar.pins.{n}"))
+        .find(|id| desk.app.has(id))
+        .unwrap();
+    desk.app.click(&more);
+    desk.app.click("pin.firefox.open");
+    assert_eq!(desk.orders(), [opens("firefox")]);
+    desk.app.click(&more);
+    desk.app.right_click("pin.firefox.open");
+    desk.app.click("pin.firefox.unpin");
+    assert_eq!(saved_pins(&mut desk), apps[..apps.len() - 1]);
+    desk.hear(News::Pins(Some(vec![])));
+    assert!(!desk.app.has("taskbar.quick.explorer"));
+    assert!(desk.app.has("taskbar.show-desktop"));
 }

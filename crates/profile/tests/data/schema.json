@@ -674,6 +674,32 @@
       }
     },
     {
+      "key": "taskbar",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "pins",
+            "required": true,
+            "value": {
+              "is": "list",
+              "of": {
+                "is": "text",
+                "format": "line"
+              },
+              "ordered": true
+            }
+          }
+        ]
+      }
+    },
+    {
       "key": "start-menu",
       "scope": "system",
       "storage": "profile",

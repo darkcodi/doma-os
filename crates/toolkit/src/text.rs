@@ -190,7 +190,7 @@ impl TextLayout {
     }
 
     /// How many letters show, without counting an ellipsis.
-    pub(crate) fn letters(&self) -> usize {
+    pub fn letters(&self) -> usize {
         let shown = self
             .0
             .layout

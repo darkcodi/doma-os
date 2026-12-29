@@ -23,7 +23,10 @@ pub fn watch() -> ToCompositor {
 /// The line for an order, if it is one for the compositor. Nothing answers it. What happens arrives as news.
 pub fn line(order: &Order) -> Option<ToCompositor> {
     Some(match order {
-        Order::WindowMenu(id) => ToCompositor::WindowMenu { id: *id },
+        Order::WindowMenu(id, pinned) => ToCompositor::WindowMenu {
+            id: *id,
+            pinned: *pinned,
+        },
         Order::ToggleDesktop => ToCompositor::ToggleDesktop,
         Order::Project(show, seconds) => ToCompositor::Project {
             show: *show,
@@ -51,6 +54,7 @@ pub fn news(line: &ToProgram) -> Option<News> {
         ToProgram::WindowChanged { window: changed } => News::Window(window(changed)),
         ToProgram::WindowClosed { id } => News::WindowClosed(*id),
         ToProgram::WantsEnd { id } => News::WantsEnd(*id),
+        ToProgram::PinApp { id, pinned } => News::PinWindow(*id, *pinned),
         ToProgram::Keyboard { layouts, current } => News::Layouts(layouts.clone(), *current),
         ToProgram::Displays {
             list,

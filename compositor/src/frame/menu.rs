@@ -18,6 +18,7 @@ pub enum Choice {
     Go,
     Minimize,
     Maximize,
+    Pin(bool),
     Close,
 }
 
@@ -30,6 +31,8 @@ impl Choice {
             Choice::Go => "Move to the other display",
             Choice::Minimize => "Minimize",
             Choice::Maximize => "Maximize",
+            Choice::Pin(true) => "Pin to taskbar",
+            Choice::Pin(false) => "Unpin from taskbar",
             Choice::Close => "Close",
         }
     }
@@ -38,6 +41,8 @@ impl Choice {
     fn id(self) -> String {
         match self {
             Choice::Go => "other-display".into(),
+            Choice::Pin(true) => "pin".into(),
+            Choice::Pin(false) => "unpin".into(),
             _ => self.name().to_lowercase(),
         }
     }
@@ -51,6 +56,8 @@ impl Choice {
             Choice::Go => 'o',
             Choice::Minimize => 'n',
             Choice::Maximize => 'x',
+            Choice::Pin(true) => 'p',
+            Choice::Pin(false) => 'u',
             Choice::Close => 'c',
         }
     }
@@ -95,7 +102,13 @@ pub struct Menu {
 }
 
 impl Menu {
-    pub(super) fn new(dress: &Dress, minimized: bool, style: &Style, pen: &mut Pen) -> Menu {
+    pub(super) fn new(
+        dress: &Dress,
+        minimized: bool,
+        pinned: Option<bool>,
+        style: &Style,
+        pen: &mut Pen,
+    ) -> Menu {
         let away = dress.maximized || minimized;
         let all = [
             (Choice::Restore, !(away || dress.half)),
@@ -111,7 +124,12 @@ impl Menu {
             .filter(|(choice, _)| !dress.dialog || *choice == Choice::Move)
             .filter(|(choice, _)| dress.can_go || *choice != Choice::Go)
             .map(|(choice, off)| (Some(choice), off));
-        let choices = some.chain([(None, true), (Some(Choice::Close), false)]);
+        let pin = pinned
+            .into_iter()
+            .flat_map(|was| [(None, true), (Some(Choice::Pin(!was)), false)]);
+        let choices = some
+            .chain(pin)
+            .chain([(None, true), (Some(Choice::Close), false)]);
 
         let sizes = &style.look.size.menu;
         let whole = |size: f32| size.round() as i32;

@@ -21,6 +21,15 @@ const STEP: f64 = 10.0;
 impl State {
     /// Opens the menu of a window at this spot, also if the window is minimized.
     pub fn open_window_menu(&mut self, window: WindowId, at: Point<f64, Logical>) {
+        self.window_menu_at(window, at, None);
+    }
+
+    pub fn window_menu_at(
+        &mut self,
+        window: WindowId,
+        at: Point<f64, Logical>,
+        pinned: Option<bool>,
+    ) {
         self.close_window_menu();
         if self.is_covered() {
             return;
@@ -31,7 +40,7 @@ impl State {
         let Some(dress) = self.dress(window) else {
             return;
         };
-        let Some(mut menu) = self.decor.menu(&dress, info.minimized) else {
+        let Some(mut menu) = self.decor.menu(&dress, info.minimized, pinned) else {
             return;
         };
         self.dismiss_popups();
@@ -196,6 +205,7 @@ impl State {
             Some(Choice::Minimize) => self.minimize_window(window),
             Some(Choice::Maximize) => self.maximize_window(window),
             Some(Choice::Close) => self.close_window(window),
+            Some(Choice::Pin(pinned)) => self.tell_pin_app(window, pinned),
             None => {}
         }
     }

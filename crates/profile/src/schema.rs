@@ -707,6 +707,11 @@ fn current() -> Schema {
         system("keyboard.show-layout", Live, Kind::Switch).starts_as(keys.show_layout),
         // Links in the set of apps. Some apps need a build all the same: `activation_of` knows which.
         system("software.apps", Live, list(text(Format::App))),
+        system(
+            "taskbar",
+            Live,
+            table(vec![needs("pins", ordered_list(text(Format::Line)))]),
+        ),
         // An app by the ID of its desktop file, which is any name that a file can have.
         system(
             "start-menu",

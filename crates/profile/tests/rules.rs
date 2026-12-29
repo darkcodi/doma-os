@@ -982,6 +982,11 @@ mod differences_in_plain_words {
     fn every_setting_has_words() {
         for (from, to, text) in [
             (
+                "",
+                "[taskbar]\npins = []",
+                "No apps are pinned to the taskbar",
+            ),
+            (
                 "[services]\nprinting = false",
                 "[services]\nprinting = true",
                 "Printing on",
@@ -1457,6 +1462,7 @@ mod differences_in_plain_words {
     #[test]
     fn each_difference_belongs_to_a_setting() {
         for rest in [
+            "[taskbar]\npins = [\"terminal\"]",
             "[appearance]\nwallpaper = { file = \"assets/a.png\" }",
             "[screen-saver]\nshows = \"village\"\nphotos = \"~/a\"\nnext-photo = 7\nfolders-below = false\nrandom = true",
             "[power]\nlid = \"lock\"\nmode = \"performance\"\npower-button = \"lock\"\nmoon-key = \"ask\"\nlow-battery = 1\nwhen-low = \"sleep\"\nnearly-empty = 1\nwhen-nearly-empty = \"nothing\"\nstop-charging-at-80 = true",

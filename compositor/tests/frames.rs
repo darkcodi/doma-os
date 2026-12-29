@@ -58,8 +58,8 @@ impl Decor for Counted {
     fn controls(&self, dress: &Dress) -> Vec<Node> {
         self.0.controls(dress)
     }
-    fn menu(&mut self, dress: &Dress, minimized: bool) -> Option<Menu> {
-        self.0.menu(dress, minimized)
+    fn menu(&mut self, dress: &Dress, minimized: bool, pinned: Option<bool>) -> Option<Menu> {
+        self.0.menu(dress, minimized, pinned)
     }
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
         self.0.paint_menu(menu, scale)
@@ -742,4 +742,26 @@ fn the_box_of_alt_tab_shows_the_windows_while_alt_is_held() {
     session.rest();
     let after = session.panel("HEADLESS-1");
     assert!(after.pixels == before.pixels, "nothing is left of it");
+}
+
+#[test]
+fn taskbar_pins_only_appear_when_requested_and_leave_window_actions_intact() {
+    let (desk, _app) = as_designed("One", (350, 190), "1");
+    let id = desk.session.window("One");
+    for (pinned, text) in [(false, "Pin to taskbar"), (true, "Unpin from taskbar")] {
+        desk.session
+            .call(move |state| state.window_menu_at(id, (60., 400.).into(), Some(pinned)));
+        let names: Vec<_> = menu(&desk, "One")
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Restore", "Move", "Size", "Minimize", "Maximize", text, "Close"
+            ]
+        );
+        click_in_menu(&desk, "One", if pinned { "unpin" } else { "pin" });
+        assert!(menu(&desk, "One").is_empty());
+    }
 }

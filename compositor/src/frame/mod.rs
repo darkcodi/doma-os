@@ -510,8 +510,14 @@ impl Decor for Frames {
         controls
     }
 
-    fn menu(&mut self, dress: &Dress, minimized: bool) -> Option<Menu> {
-        Some(Menu::new(dress, minimized, &self.style, &mut self.pen))
+    fn menu(&mut self, dress: &Dress, minimized: bool, pinned: Option<bool>) -> Option<Menu> {
+        Some(Menu::new(
+            dress,
+            minimized,
+            pinned,
+            &self.style,
+            &mut self.pen,
+        ))
     }
 
     fn paint_menu(&mut self, menu: &Menu, scale: f64) -> Option<MemoryRenderBuffer> {
