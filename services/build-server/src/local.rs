@@ -214,7 +214,8 @@ impl Service {
                 let built = File::open(&store.target)?;
                 for artifact in outcome.artifacts {
                     let path = artifact.relative;
-                    files::install_local(&destination, &path, files::open(&built, &path)?)?;
+                    let source = artifact.source.as_ref().unwrap_or(&path);
+                    files::install_local(&destination, &path, files::open(&built, source)?)?;
                     if artifact.executable {
                         programs.push(path);
                     }

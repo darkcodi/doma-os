@@ -265,6 +265,9 @@ impl Service {
         let mut bins = Vec::new();
         for artifact in outcome.artifacts {
             let path = artifact.relative;
+            if let Some(source) = artifact.source {
+                files::install_local(&root, &path, files::open(&root, &source)?)?;
+            }
             let item = index.file(&root, &path)?;
             if artifact.executable {
                 bins.push(path.clone());
