@@ -361,18 +361,15 @@ let
             };
         in
         lib.genAttrs [ "installer" ] (name: of folders.amber.${name});
-      expected =
-        lib.genAttrs
-          [ "installer" ]
-          (_: {
-            place = true;
-            files = [
-              "apps"
-              "apps-fixed"
-            ];
-            goes-to-a-version = false;
-            makes-a-link = false;
-          });
+      expected = lib.genAttrs [ "installer" ] (_: {
+        place = true;
+        files = [
+          "apps"
+          "apps-fixed"
+        ];
+        goes-to-a-version = false;
+        makes-a-link = false;
+      });
     };
     # The computer that an image is for starts with all of its apps, and can make another set without a network.
     a-new-computer-has-its-apps =
