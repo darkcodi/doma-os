@@ -141,11 +141,15 @@ fn is_seen() -> bool {
     has_connection(&sockets, &[&format!("{RUNTIME}/wayland-0"), "@/tmp/.X11-unix/X0"])
 }
 
-/// In `/proc/net/unix`, each connection to a socket has a line with the path of that, and with the state 3.
+/// In `/proc/net/unix`, each connection to a socket has a line with the path of that, and with the state 3. The proxy keeps some of
+/// them although nobody is at the other end any more. Then the first number, the references, is 2 and not 3.
 fn has_connection(sockets: &str, paths: &[&str]) -> bool {
     sockets.lines().any(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        words.get(5) == Some(&"03") && words.get(7).is_some_and(|path| paths.contains(path))
+        let references = words.get(1).and_then(|word| u32::from_str_radix(word, 16).ok());
+        references.is_some_and(|references| references > 2)
+            && words.get(5) == Some(&"03")
+            && words.get(7).is_some_and(|path| paths.contains(path))
     })
 }
 
@@ -202,7 +206,9 @@ mod tests {
         let waits = "0000: 00000002 00000000 00010000 0001 01 7 /run/user/1000/wayland-0\n";
         let open = "0000: 00000003 00000000 00000000 0001 03 8 /run/user/1000/wayland-0\n";
         let other = "0000: 00000003 00000000 00000000 0001 03 9\n";
+        let left = "0000: 00000002 00000000 00000000 0001 03 8 /run/user/1000/wayland-0\n";
         let paths = ["/run/user/1000/wayland-0"];
+        assert!(!has_connection(&format!("{head}{waits}{left}"), &paths));
         assert!(!has_connection(&format!("{head}{waits}{other}"), &paths));
         assert!(has_connection(&format!("{head}{waits}{open}"), &paths));
     }

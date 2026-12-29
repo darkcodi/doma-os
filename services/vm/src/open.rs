@@ -1,7 +1,7 @@
 //! From a downloaded file to an app in a machine: `doma-vm open FILE`, after a click on **Open in VM**.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -10,9 +10,9 @@ use doma_bus::ProfileProxy;
 use doma_bus::types::{Job, JobState};
 use doma_downloads::{Downloads, Error, Found, Kind};
 use futures_util::StreamExt;
-use rustix::fs::FlockOperation;
 
 use crate::cable::Cable;
+use crate::own::Own;
 use crate::run::{self, Ended, Sentence, Wish};
 use crate::tell::Balloon;
 
@@ -26,12 +26,12 @@ pub fn open(file: &Path, cable: Option<Cable>) -> Result<(), Sentence> {
     let mut balloon = Balloon::default();
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let done = runtime.block_on(ready(file, &name, &mut balloon));
-    let done = done.and_then(|(app, mut wish)| {
+    let done = done.and_then(|(files, mut wish)| {
         runtime.block_on(balloon.close());
         wish.cable = cable;
         let done = run::run(wish);
         // Only now nobody needs its files any more.
-        drop(app);
+        drop(files);
         match done? {
             Ended::Quickly => Err("It ended right after its start. It may need something that the VM doesn't have, such as the internet.".into()),
             Ended::Fine => Ok(()),
@@ -44,12 +44,14 @@ pub fn open(file: &Path, cable: Option<Cable>) -> Result<(), Sentence> {
 }
 
 /// Everything until the machine can start.
-async fn ready(file: &Path, name: &str, balloon: &mut Balloon) -> Result<(Files, Wish), Sentence> {
+async fn ready(file: &Path, name: &str, balloon: &mut Balloon) -> Result<(Own, Wish), Sentence> {
     run::can_run()?;
     let tree = usual_linux(balloon, name).await?;
-    let app = Files::new().map_err(|e| format!("There is no place to unpack it: {e}."))?;
+    let own = place().map_err(|e| format!("There is no place to unpack it: {e}."))?;
     let started = Instant::now();
-    let into = app.folder.clone();
+    let app = own.path().join("app");
+    fs::create_dir(&app).map_err(|e| e.to_string())?;
+    let into = app.clone();
     let (file, helper) = (file.to_owned(), helper()?);
     let unpacking = tokio::task::spawn_blocking(move || {
         doma_downloads::unpack_into(&file, &into, &helper, &mut |_| {}, &|| false)
@@ -66,8 +68,8 @@ async fn ready(file: &Path, name: &str, balloon: &mut Balloon) -> Result<(Files,
         .unwrap_or_else(|e| Err(Error::Disk(e.to_string())))
         .map_err(|e| format!("It can't be opened, because {e}."))?;
     tracing::info!("Unpacked in {} ms", started.elapsed().as_millis());
-    let wish = wish(kind, &found, &app.folder, tree, name);
-    Ok((app, wish))
+    let wish = wish(kind, &found, &app, tree, name);
+    Ok((own, wish))
 }
 
 /// The program that reads a stranger's file in a process of its own.
@@ -165,54 +167,11 @@ async fn usual_linux(balloon: &mut Balloon, name: &str) -> Result<PathBuf, Sente
     path.map(PathBuf::from).ok_or_else(|| gone(&"nobody said where it is."))
 }
 
-/// The unpacked files of one app, for as long as its machine runs.
-struct Files {
-    folder: PathBuf,
-    whole: PathBuf,
-    /// As long as this is locked, the folder belongs to somebody.
-    _lock: File,
-}
-
-const LOCK: &str = "lock";
-
-impl Files {
-    fn new() -> io::Result<Files> {
-        let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
-        let cache = cache.or_else(|| Some(std::env::home_dir()?.join(".cache")));
-        let all = cache.ok_or(io::ErrorKind::NotFound)?.join("doma/vm");
-        fs::create_dir_all(&all)?;
-        tidy(&all);
-        Files::new_in(&all)
-    }
-
-    fn new_in(all: &Path) -> io::Result<Files> {
-        let whole = tempfile::Builder::new().tempdir_in(all)?.keep();
-        let lock = File::create(whole.join(LOCK))?;
-        rustix::fs::flock(&lock, FlockOperation::NonBlockingLockExclusive)?;
-        let folder = whole.join("app");
-        fs::create_dir(&folder)?;
-        Ok(Files { folder, whole, _lock: lock })
-    }
-}
-
-impl Drop for Files {
-    fn drop(&mut self) {
-        if let Err(e) = fs::remove_dir_all(&self.whole) {
-            tracing::warn!("{} stays: {e}", self.whole.display());
-        }
-    }
-}
-
-/// Removes what a program has left that was ended from outside.
-fn tidy(all: &Path) {
-    for entry in fs::read_dir(all).into_iter().flatten().flatten() {
-        let folder = entry.path();
-        // Somebody may just be making this one.
-        let Ok(lock) = File::open(folder.join(LOCK)) else { continue };
-        if rustix::fs::flock(&lock, FlockOperation::NonBlockingLockExclusive).is_ok() {
-            let _ = fs::remove_dir_all(&folder);
-        }
-    }
+/// Where the files of the app are unpacked, on the disk and not in memory. Nobody keeps this folder.
+fn place() -> io::Result<Own> {
+    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
+    let cache = cache.or_else(|| Some(std::env::home_dir()?.join(".cache")));
+    Own::new_in(&cache.ok_or(io::ErrorKind::NotFound)?.join("doma/vm"))
 }
 
 #[cfg(test)]
@@ -252,21 +211,4 @@ mod tests {
         assert!(deb.is_package);
     }
 
-    #[test]
-    fn nothing_of_an_app_stays_and_a_running_one_is_left_alone() {
-        let all = tempfile::tempdir().unwrap();
-        let running = Files::new_in(all.path()).unwrap();
-        fs::write(running.folder.join("program"), "x").unwrap();
-        // One that was ended from outside, and one that is just being made.
-        let (left, new) = (all.path().join("left"), all.path().join("new"));
-        fs::create_dir_all(left.join("app")).unwrap();
-        fs::write(left.join(LOCK), "").unwrap();
-        fs::create_dir(&new).unwrap();
-        tidy(all.path());
-        assert!(!left.exists());
-        assert!(new.exists() && running.folder.join("program").exists());
-        let place = running.whole.clone();
-        drop(running);
-        assert!(!place.exists());
-    }
 }
