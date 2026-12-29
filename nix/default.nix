@@ -325,6 +325,12 @@ in
         pkgs = pkgsFor.${system};
         inherit fromFolderWith;
       };
+      build-server = import ./checks/build-server.nix {
+        pkgs = pkgsFor.${system};
+        tools = inputs.self.packages.${system}.build-server-tools;
+        launcher = buildFor.${system}.programs.doma-build-server;
+        inherit (inputs.self.devShells.${system}.default) shellHook;
+      };
       app-set = import ./checks/app-set.nix {
         pkgs = pkgsFor.${system};
         nixpkgs = inputs.nixpkgs.outPath;
