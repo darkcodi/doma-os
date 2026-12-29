@@ -148,6 +148,36 @@ mod tests {
     }
 
     #[test]
+    fn an_identical_build_setting_retries_a_failed_runtime_update() {
+        let tmp = tempfile::tempdir().unwrap();
+        let service = temporary(tmp.path());
+        own::create(&service, "Studio", "office").unwrap();
+        start(&service, &service.places.state).unwrap();
+        let server = service.app_settings.get().unwrap();
+        let mut host = BuildServerSettings::default();
+        host.limits.parallel = 3;
+        let changes = [setting("build-server", &host).unwrap()];
+
+        // A temporary failure after the profile was saved leaves the launcher
+        // using the previous settings. No real service is started in this test.
+        fs::create_dir(server.settings_path()).unwrap();
+        own::change(&service, &changes, &own::Agreed::ToAll).unwrap();
+        assert_eq!(service.setup().unwrap().build_server, Some(host));
+        fs::remove_dir(server.settings_path()).unwrap();
+        // An outside caller cannot restart services by restating a setting.
+        own::change(&service, &changes, &own::Agreed::To(vec![])).unwrap();
+        assert_eq!(server.settings().unwrap().limits.parallel, 0);
+
+        let own::Outcome::Done(applied) =
+            own::change(&service, &changes, &own::Agreed::ToAll).unwrap()
+        else {
+            panic!("An existing preference must not require confirmation.");
+        };
+        assert!(!applied.changed);
+        assert_eq!(server.settings().unwrap().limits.parallel, 3);
+    }
+
+    #[test]
     fn app_settings_migrate_once_follow_checkout_and_never_copy_credentials() {
         let tmp = tempfile::tempdir().unwrap();
         let service = temporary(tmp.path());
