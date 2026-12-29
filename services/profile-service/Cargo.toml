@@ -22,6 +22,7 @@ clap.workspace = true
 doma-activation-helper = { path = "../activation-helper" }
 doma-beside.workspace = true
 doma-bus.workspace = true
+doma-build-server = { path = "../build-server" }
 doma-downloads.workspace = true
 doma-history.workspace = true
 doma-pictures.workspace = true

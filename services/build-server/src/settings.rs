@@ -138,8 +138,16 @@ impl State {
     }
 
     pub fn set_settings(&self, settings: &Settings) -> Result<()> {
+        self.set_destination(settings, self.preferred_remote()?)
+    }
+
+    pub(crate) fn apply_runtime(&self, settings: &Settings, startup: bool) -> Result<()> {
         self.apply(settings, |action| {
-            let out = Command::new("systemctl")
+            let mut command = Command::new("systemctl");
+            if startup {
+                command.arg("--no-block");
+            }
+            let out = command
                 .args(["--user", action, "doma-build-server.service"])
                 .output()
                 .context("Cannot reach the service manager")?;
@@ -168,9 +176,6 @@ impl State {
         mut service: impl FnMut(&str) -> Result<()>,
     ) -> Result<()> {
         settings.validate()?;
-        if settings.enabled && settings.mode == BuildMode::Remote {
-            ensure!(self.remote()?.is_some(), "Add a remote build server first.");
-        }
         private(&self.root)?;
         let lock = File::options()
             .append(true)

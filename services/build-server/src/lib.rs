@@ -12,6 +12,7 @@ mod client;
 mod files;
 mod history;
 mod local;
+mod preferences;
 mod protocol;
 mod server;
 mod settings;

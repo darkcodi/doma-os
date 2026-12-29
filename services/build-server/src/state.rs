@@ -97,6 +97,15 @@ impl State {
     }
 
     pub fn remote(&self) -> Result<Option<Server>> {
+        let paired = self.paired()?;
+        if self.managed()? {
+            let expected = self.preferred_remote()?;
+            return Ok(paired.filter(|server| Some(server.address) == expected));
+        }
+        Ok(paired)
+    }
+
+    pub(crate) fn paired(&self) -> Result<Option<Server>> {
         let path = self.root.join("remote.json");
         match File::open(&path) {
             Ok(file) => Ok(Some(serde_json::from_reader(file).context(
@@ -111,8 +120,8 @@ impl State {
         let mut settings = self.settings()?;
         if settings.mode == crate::BuildMode::Remote {
             settings.mode = crate::BuildMode::Normal;
-            self.set_settings(&settings)?;
         }
+        self.set_destination(&settings, None)?;
         remove(&self.root.join("remote.json"))
     }
 
@@ -137,7 +146,7 @@ impl State {
         let path = self.root.join("remote.json");
         let old = fs::read(&path).ok();
         atomic(&path, &serde_json::to_vec(&server)?)?;
-        if let Err(error) = self.set_settings(&settings) {
+        if let Err(error) = self.set_destination(&settings, Some(address)) {
             if let Some(bytes) = old {
                 atomic(&path, &bytes)?;
             } else {
