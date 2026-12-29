@@ -26,9 +26,37 @@ use std::{
     collections::HashMap,
     fs,
     os::{fd::AsFd, unix::fs::MetadataExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
+
+// The session manager keeps old proxies alive for windows opened before an update.
+// The peer is already a sibling (clients::runs_proxy). Require its exact executable
+// in a system installed by root, never just a matching filename in the store.
+fn installed_proxy(program: &Path, run: &Path, profiles: &Path) -> bool {
+    let matches = |system: PathBuf| {
+        fs::canonicalize(system.join("sw/bin/doma-app-proxy"))
+            .ok()
+            .as_deref()
+            == Some(program)
+    };
+    if matches(run.join("current-system")) || matches(run.join("booted-system")) {
+        return true;
+    }
+    // A window can also have opened between two updates since boot.
+    let Ok(generations) = fs::read_dir(profiles) else {
+        return false;
+    };
+    generations.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.strip_prefix("system-"))
+            .and_then(|name| name.strip_suffix("-link"))
+            .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+            && matches(entry.path())
+    })
+}
 
 // Only the system package uses this compatibility path. The launcher is a wrapper.
 fn packaged() -> Option<PathBuf> {
@@ -62,6 +90,7 @@ impl Process {
 
 #[derive(Debug)]
 pub(crate) struct Helpers {
+    system_root: PathBuf,
     program: Option<PathBuf>,
     clients: HashMap<ClientId, (Process, GlobalId)>,
     copy: Option<Current>,
@@ -78,6 +107,7 @@ struct Current {
 impl Helpers {
     pub(super) fn new() -> Self {
         Self {
+            system_root: "/".into(),
             program: packaged(),
             clients: HashMap::new(),
             copy: None,
@@ -125,29 +155,26 @@ impl State {
         let Some(expected) = &self.protocols.helpers.program else {
             return;
         };
+        let Some(process) = Process::of(client, expected) else {
+            return;
+        };
         // A sibling with the right name alone cannot vouch for a clipboard helper.
-        // The headless harness runs the proxy in a thread of its own.
         if clients::is_proxy(client) {
             let Ok(peer) = client.get_credentials(&self.display_handle) else {
                 return;
             };
-            if self.app_proxy != Some(peer.pid) {
-                let Ok(proxy) = fs::canonicalize("/run/current-system/sw/bin/doma-app-proxy")
-                else {
-                    return;
-                };
-                if fs::read_link(format!("/proc/{}/exe", peer.pid))
-                    .as_ref()
-                    .ok()
-                    != Some(&proxy)
-                {
-                    return;
-                }
+            let Ok(proxy) = fs::read_link(format!("/proc/{}/exe", peer.pid)) else {
+                return;
+            };
+            let root = &self.protocols.helpers.system_root;
+            if !installed_proxy(
+                &proxy,
+                &root.join("run"),
+                &root.join("nix/var/nix/profiles"),
+            ) {
+                return;
             }
         }
-        let Some(process) = Process::of(client, expected) else {
-            return;
-        };
         let global = self
             .display_handle
             .create_global::<State, Manager, _>(1, Only(client.id()));

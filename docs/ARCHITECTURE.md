@@ -120,7 +120,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate) |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
-**1Password copies through a second Wayland connection.** Doma recognizes the executable beside the system package’s launcher and checks that the connection and the window with the keyboard belong to the same running process. For an app behind the proxy, only the installed proxy can vouch for that process. An X11 window or a helper in another process does not qualify.
+**1Password copies through a second Wayland connection.** Doma recognizes the executable beside the system package’s launcher and checks that the connection and the window with the keyboard belong to the same running process. For an app behind the proxy, only a proxy started by the session manager from an installed system can vouch for that process. An older proxy can still vouch for windows it kept open across an update. An X11 window or a helper in another process does not qualify.
 
 Before clearing a password, 1Password checks what it copied. Its helper can ask only its own current source for those bytes, through a pipe. It learns nothing about other copies. A replacement invalidates the check and any outstanding request to clear, even when the new text is identical. Ordinary paste still goes through the window with the keyboard.
 

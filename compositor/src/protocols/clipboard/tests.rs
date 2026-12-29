@@ -70,22 +70,42 @@ fn helper(session: &Session) -> App {
     App::connect(&session.folder().join("proxy"))
 }
 
-fn start() -> (Session, std::io::PipeWriter, std::thread::JoinHandle<()>) {
+fn desktop() -> Session {
     let session = Session::with(&["800x600"], |options| {
         options.app_proxy = Some(std::process::id() as i32)
     });
-    session.call(|state| state.protocols.helpers.program = std::env::current_exe().ok());
+    let root = session.folder().to_owned();
+    let bin = root.join("run/current-system/sw/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(std::env::current_exe().unwrap(), bin.join("doma-app-proxy"))
+        .unwrap();
+    session.call(move |state| {
+        state.protocols.helpers.program = std::env::current_exe().ok();
+        state.protocols.helpers.system_root = root;
+    });
+    session
+}
+
+fn start() -> (Session, std::io::PipeWriter, std::thread::JoinHandle<()>) {
+    let session = desktop();
+    let (keep, thread) = proxy(&session, session.socket());
+    (session, keep, thread)
+}
+
+fn proxy(
+    session: &Session,
+    path: std::path::PathBuf,
+) -> (std::io::PipeWriter, std::thread::JoinHandle<()>) {
     let listener = UnixListener::bind(session.folder().join("proxy")).unwrap();
     listener.set_nonblocking(true).unwrap();
     let (ends, keep) = std::io::pipe().unwrap();
-    let path = session.socket();
     let thread = std::thread::spawn(move || {
         doma_app_proxy::proxy::Proxy::new(listener, path, ends.into())
             .unwrap()
             .run()
             .unwrap();
     });
-    (session, keep, thread)
+    (keep, thread)
 }
 
 fn device(app: &mut App) -> (Device, Option<Offer>) {
@@ -253,4 +273,73 @@ fn the_same_pid_with_a_different_executable_loses_clipboard_access() {
     compare(&session, &mut writer);
     drop((writer, window, timer, keep));
     thread.join().unwrap();
+}
+
+#[test]
+fn an_installed_proxy_can_keep_the_window_after_an_update() {
+    use std::{fs, os::unix::fs::symlink};
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let run = root.join("run");
+    let profiles = root.join("profiles");
+    let proxy = |name: &str| {
+        let bin = root.join(name).join("sw/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("doma-app-proxy");
+        File::create(&program).unwrap();
+        program
+    };
+    let old = proxy("run/booted-system");
+    let current = proxy("run/current-system");
+    let middle = proxy("intermediate");
+    let impostor = proxy("profiles/per-user");
+    let installed = |path| super::installed_proxy(path, &run, &profiles);
+    assert!(installed(&old));
+    assert!(installed(&current));
+    assert!(!installed(&middle));
+    symlink(root.join("intermediate"), profiles.join("system-12-link")).unwrap();
+    assert!(installed(&middle));
+    assert!(!installed(&impostor));
+}
+
+#[test]
+fn a_window_kept_by_the_old_proxy_can_still_copy_after_an_update() {
+    use std::{fs, os::unix::fs::symlink};
+    let first = desktop();
+    let route = tempfile::tempdir().unwrap();
+    let direct = route.path().join("direct");
+    symlink(first.socket(), &direct).unwrap();
+    let (keep, thread) = proxy(&first, direct.clone());
+    let mut window = helper(&first);
+    window.window("Window", (200, 200), RED);
+
+    let next = desktop();
+    let run = next.folder().join("run");
+    fs::rename(run.join("current-system"), run.join("booted-system")).unwrap();
+    let bin = run.join("current-system/sw/bin");
+    fs::create_dir_all(&bin).unwrap();
+    File::create(bin.join("doma-app-proxy")).unwrap();
+    // The old proxy keeps the window, the next one takes new connections.
+    drop(keep);
+    fs::remove_file(&direct).unwrap();
+    symlink(next.socket(), &direct).unwrap();
+    drop(first);
+    next.until("the old window returns", |notice| {
+        matches!(notice, doma_compositor::notice::Notice::WindowOpened(_))
+    });
+    window.roundtrip();
+    let (new_keep, new_thread) = proxy(&next, next.socket());
+    // Both proxies are threads here. Switch the stand-in executable from the old
+    // installation to the new one only after the old window has been recognized.
+    fs::remove_file(run.join("booted-system/sw/bin/doma-app-proxy")).unwrap();
+    assert!(!helper(&next).has_global("ext_data_control_manager_v1"));
+    fs::remove_file(bin.join("doma-app-proxy")).unwrap();
+    symlink(std::env::current_exe().unwrap(), bin.join("doma-app-proxy")).unwrap();
+    let mut writer = helper(&next);
+    copy(&mut writer, "dummy");
+    window.roundtrip();
+    assert_eq!(window.paste(&mut writer), "dummy");
+    drop((writer, window, new_keep));
+    thread.join().unwrap();
+    new_thread.join().unwrap();
 }
