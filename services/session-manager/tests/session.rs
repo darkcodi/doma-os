@@ -225,28 +225,39 @@ async fn a_part_that_crashes_comes_back() {
     let mut stage = Stage::new().await;
     stage.build("a", EARLY);
     stage.setup(json!({}));
+    // A part can report its start before the bus delivers even its first "starting".
+    // Subscribe before sign-in so both starts are always in the queue.
+    let session = doma_bus::SessionProxy::new(&stage.bus).await.unwrap();
+    let mut changes = session.receive_part_changed().await.unwrap();
     stage.sign_in("a").await;
     let taskbar = stage.started("taskbar").await;
-    let session = stage.session().await;
-    let mut changes = session.receive_part_changed().await.unwrap();
     stage.order(&taskbar, json!({"crash": true}));
     let again = stage.started("taskbar").await;
-    // `PartChanged` tells the whole story, in order.
-    let mut states = Vec::new();
-    while states.last().map(String::as_str) != Some("running") || states.len() < 2 {
-        let change = changes.next().await.unwrap();
-        let part: doma_bus::types::Part =
-            serde_json::from_str(&change.args().unwrap().part).unwrap();
-        // That the first one runs may arrive only now.
-        if part.name == "taskbar" && part.pid != Some(taskbar.pid) {
-            states.push(part.state.clone());
-            if part.state == "running" {
-                assert_eq!(part.pid, Some(again.pid));
-                assert_eq!(part.restarts, 1);
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    for (state, pid, restarts) in [
+        ("stopped", None, 0),
+        ("starting", None, 0),
+        ("running", Some(taskbar.pid), 0),
+        ("starting", None, 1),
+        ("running", Some(again.pid), 1),
+    ] {
+        loop {
+            let change = tokio::time::timeout_at(deadline, changes.next())
+                .await
+                .unwrap()
+                .unwrap();
+            let part: doma_bus::types::Part =
+                serde_json::from_str(&change.args().unwrap().part).unwrap();
+            if part.name == "taskbar" {
+                assert_eq!(
+                    (part.state.as_str(), part.pid, part.restarts),
+                    (state, pid, restarts)
+                );
+                break;
             }
         }
     }
-    assert_eq!(states, ["starting", "running"]);
 
     session.restart("taskbar").await.unwrap();
     let third = stage.started("taskbar").await;
