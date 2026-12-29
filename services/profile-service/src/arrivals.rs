@@ -95,6 +95,9 @@ fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Value> {
     // Before anything that can fail. A newer Doma may have made these versions.
     let (seen, _) = bring_in(&writer)?;
     writer.reload();
+    if let Err(failure) = crate::answers::settle(&writer) {
+        tracing::warn!("Not every app may do yet what your repository says: {failure}");
+    }
     let after = service.loaded()?;
     let computers = after.profile.computers();
     included::open_secrets(Here {

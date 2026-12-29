@@ -167,6 +167,21 @@ impl Answers {
                 out.push((None, old.into()));
                 continue;
             }
+            // Nobody here knows better what these say, so they stay for whoever repairs them.
+            let is_unsure = |app: &Option<String>| match app {
+                Some(app) => self.unsure.contains(app),
+                None => !self.unsure.is_empty(),
+            };
+            let found = parsed(old).filter(|found| found.len() == 1);
+            let of = match found.as_deref() {
+                Some([Ok((app, ..))]) => Some(app.clone()),
+                Some([Err(app)]) => app.clone(),
+                _ => whose(old),
+            };
+            if is_unsure(&of) {
+                out.push((None, old.into()));
+                continue;
+            }
             // Below a header, a line doesn't say everything. Then the whole file is written anew, as here.
             let Some([Ok((app, name, _))]) = parsed(old)
                 .as_deref()
@@ -210,7 +225,7 @@ impl Answers {
             new = format!("{FIRST_LINE}\n{}", new.trim_start());
         }
         // Whatever comes out has to say the same again.
-        match parsed(&new).is_some() {
+        match !self.unsure.is_empty() || parsed(&new).is_some() {
             true => new,
             false => Answers {
                 unsure: BTreeSet::new(),

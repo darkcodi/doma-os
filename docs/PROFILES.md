@@ -55,6 +55,7 @@ hosts/thinkpad/
     *.toml            optional imports
     hardware.toml     disks, displays and drivers
     flake.lock        versions of all inputs, including Doma
+    permissions.toml  what each app may do
     installation      identifies this installation
     assets/           wallpaper, photos and other files the setup needs
     home/             included files
@@ -136,7 +137,8 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Wi-Fi passwords and other credentials you want to have after a new installation | `private` | `secret` | `rebuild` |
 | Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
 | [Mail](SECURITY.md#mail) accounts and [build server](SECURITY.md#the-build-server) connections | `private` | `local` | `immediate` |
-| [What each app may do](APP_ISOLATION.md) | `private` | `local` | `immediate` |
+| [What each app may do](#what-each-app-may-do) | `private` | `profile`, in a file of its own | `immediate` |
+| When an app has used something, and answers for one time or until it is closed | `private` | `local` | `immediate` |
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |
@@ -174,6 +176,28 @@ The picture beside your name can be a photo. It is no setting: if the profile ha
 For the sign-in, Doma's profile service puts the pixels beside your name in persistent storage, see [Security](SECURITY.md#pictures-from-strangers).
 
 The time zone is used before you sign in, too, when nobody can read your profile yet. So the last one that counted is kept in persistent storage, together with the switch for the time from the internet. The date and time that you set by hand aren't a setting. They are only on the clock of that computer.
+
+### What each app may do
+
+Your answers about [isolated apps](APP_ISOLATION.md) are in `permissions.toml`, in the folder of this computer. Paths belong to one computer, so each has its own answers.
+
+```toml
+# What each app may do on this computer. Doma writes a line for each answer.
+
+all-apps.camera = "off"
+all-apps.folder."~/Secret" = "closed"
+app.blender.address."*.blender.org" = "yes"
+app.blender.first-start = "answered"
+app.blender.folder."~/Pictures" = "read"
+app.blender.internet = "ask"
+```
+
+- **Each line is one answer,** so a diff says what has changed. **Your changes** and History say it in words: *What Blender may do: ~/Pictures Read*. The name that Doma suggests for a version has only the app in it, and no path or address.
+- **It is a file and no part of `doma.toml`,** because an older Doma refuses keys that it doesn't know. One without this file commits and pushes it like any other, and doesn't follow it.
+- **An answer counts before it is in here.** If the profile can't be written, it gets the answer later.
+- **You can edit it by hand** while you are signed in, and that counts at once.
+- **A line that Doma can't read allows nothing.** If you set up a computer again, that app has no answers, and the others keep theirs. The same goes for a file that is a link.
+- **Apps from before isolation aren't in here,** because nobody has answered that. Neither are files that you chose in a dialog.
 
 ## Folders to keep
 

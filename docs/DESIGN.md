@@ -1149,6 +1149,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *OBS Studio wants to use the camera.* *Audacity wants to use the microphone.* *KeePassXC wants to read the clipboard. What you copy in other apps is in there.* **Allow**, **Don't allow** | The other questions |
 | **Always allow OBS Studio to record the screen** | The window that chooses what an app sees |
 | **No app may use the camera**, **No app may use the microphone**, *Not isolated* | **App Permissions**. The last one also in the properties of a folder |
+| *What Blender may do: ~/Pictures Read*, *What no app may do: Camera Off* | A change of answers in **Your changes** and **History**. The name of a version ends before the colon |
 | *The next time it opens, Doma asks what it may do.* *Firefox isn't isolated, so it may do everything. To isolate it, choose Don't allow everything.* *Steam is a part of the system, so it can't be isolated and may do everything.* | The tab **General** |
 | *The next time it opens, Doma asks what it may do. Firefox then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose Allow everything.* | The same, before **Don't allow everything** counts |
 | *Zoom can still use the camera.* *It was opened before you turned the camera off. Close it to end that.* | The balloon after **No app may use the camera** |

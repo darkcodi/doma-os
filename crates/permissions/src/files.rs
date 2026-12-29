@@ -68,6 +68,13 @@ pub fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
 impl Here {
     /// Reads the answers of this computer, with those that are arriving.
     pub fn read(folder: &Path) -> io::Result<Here> {
+        let mut here = Here::without_arriving(folder)?;
+        here.arrive(folder);
+        Ok(here)
+    }
+
+    /// Reads the files of the apps as they are.
+    pub fn without_arriving(folder: &Path) -> io::Result<Here> {
         #[derive(Default, Deserialize)]
         #[serde(rename_all = "kebab-case", default)]
         struct Begun {
@@ -90,6 +97,11 @@ impl Here {
                 here.apps.insert(id, app);
             }
         }
+        Ok(here)
+    }
+
+    fn arrive(&mut self, folder: &Path) {
+        let here = self;
         for name in [TAKING, ARRIVING] {
             let arriving: Arriving = read(&folder.join(name)).unwrap_or_default();
             for (id, Arrival { was, then }) in arriving.0 {
@@ -103,7 +115,6 @@ impl Here {
                 }
             }
         }
-        Ok(here)
     }
 }
 

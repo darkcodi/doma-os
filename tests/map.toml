@@ -98,7 +98,7 @@ cases = ["explorer"]
 [[map]]
 files = ["crates/permissions/src/**", "apps/ask/src/bus.rs", "services/permissions/src/bus.rs"]
 why = "what the programs of app isolation say to each other, and the files with the answers"
-packages = ["doma-permissions", "doma-permission-service", "doma-ask", "doma-room", "doma-portal", "doma-permission-windows"]
+packages = ["doma-permissions", "doma-permission-service", "doma-profile-service", "doma-history", "doma-ask", "doma-room", "doma-portal", "doma-permission-windows"]
 
 [[map]]
 files = ["services/room/src/store.rs", "services/session-manager/src/apps.rs"]

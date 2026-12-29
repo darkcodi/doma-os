@@ -24,6 +24,7 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-downloads.workspace = true
 doma-history.workspace = true
+doma-permissions.workspace = true
 doma-pictures.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true

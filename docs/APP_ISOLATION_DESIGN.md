@@ -97,7 +97,18 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 
 ## The answers and the questions
 
-**The answers are in `~/.local/state/doma/permissions/`,** one JSON file for each app and `.everywhere.json` for what counts for all. They aren't in the profile, so they aren't in the repository, and History leaves them alone. Older and newer versions of Doma read the same files: only add fields, with a default.
+**The answers that count are in `~/.local/state/doma/permissions/`,** one JSON file for each app and `.everywhere.json` for what counts for all. Older and newer versions of Doma read the same files: only add fields, with a default. The lasting ones are also in the profile, in [`permissions.toml`](PROFILES.md#what-each-app-may-do).
+
+**Which copy wins** is written down in one place, at the top of `crates/permissions/src/files.rs`:
+
+- **An app is only ever allowed what the files here say.** So an answer counts before the profile has it, and also if the profile service is gone.
+- **Changed only here:** the profile gets it. The permission service tells the profile service, and nobody waits for that. The profile service also compares both when it starts.
+- **Changed only in the profile:** what allows less always comes here. What allows more comes only if the change happened while the profile service ran, with **Get changes**, **Undo** or an edit by hand. A change that it finds at its start can come from an older Doma that went back in History, and then the answer from here goes back into the profile.
+- **Changed in both:** the one that allows less.
+- **Nothing known here,** as after a new installation: the profile.
+
+The profile service (`services/profile-service/src/answers.rs`) reads the files of the apps and never writes one. It leaves what has to come here in `.arriving.json`, and the permission service takes that before it answers anybody. `.in-profile.json` is what both sides had when they last agreed. Every file is replaced whole, and each step can be done again after a crash.
+
 
 - **Only Control Panel and Explorer may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
 - **Exactness decides:** the longest path, and the address that names it most exactly. Of two equal ones, the no.
@@ -140,7 +151,7 @@ These questions were open on 28 December 2026. They were answered while the part
 | How is a program from outside asked for? | With a stand-in for each name, which becomes the program after a yes | `services/room/tests/outside.rs` and `whole.rs` |
 | Does a game run? | SuperTux does, through an X server of its own | On a virtual screen |
 | How quickly does crosvm open a real app? | The app starts after 0.57 seconds at best, and its window comes [after 1.5 to 12](PERFORMANCE.md#what-the-vm-costs) | Two AppImages and a `.deb` on a virtual screen, and `services/vm/tests/machine.rs` |
-| Where are the answers kept? | In Doma's own state, not in the profile | |
+| Where are the answers kept? | In Doma's own state, and since 29 December 2026 also in the profile | `services/profile-service/src/answers.rs`, with a crash after each step |
 
 ## What was left out
 
