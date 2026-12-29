@@ -38,7 +38,8 @@ pub fn table(
 /// An answer in a list. A no is grey.
 pub fn answer(words: &str) -> View {
     let view = text(words);
-    match words.starts_with("No") {
+    // Not **Not isolated**, which is the opposite of a no.
+    match words == "No" || words.starts_with("No, ") {
         true => view.ink(Paint::InkOff),
         false => view,
     }

@@ -173,7 +173,7 @@ fn layers(state: &State, next: &Cell<u64>) -> Vec<Listed> {
             all.push(Listed {
                 id: number(&surface, next),
                 pid: pid_of(&surface),
-                key: match crate::desktop::is_ask(&layer) {
+                key: match crate::desktop::is_ask(layer) {
                     true => Key::Question,
                     false => Key::Window(layer.namespace().to_owned()),
                 },
