@@ -7,7 +7,7 @@ use doma_bus::types::Ask;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Stdio;
@@ -145,12 +145,15 @@ async fn the_owner_says_what_the_fixture_wants() {
 
 #[test]
 fn with_ask_the_real_prompt_starts() {
-    let folder = tempfile::tempdir().unwrap();
+    // A concurrent fork can inherit a writable copy until exec and make it fail with ETXTBSY.
+    // Hard-link the built program so current_exe finds the prompt in this test's own folder.
+    let fake = fs::canonicalize(PROGRAM).unwrap();
+    let folder = tempfile::tempdir_in(fake.parent().unwrap()).unwrap();
     let program = folder.path().join("doma-fake");
-    fs::copy(PROGRAM, &program).unwrap();
+    fs::hard_link(fake, &program).unwrap();
     let prompt = folder.path().join("doma-confirm");
-    fs::write(&prompt, "#!/bin/sh\necho the real one\n").unwrap();
-    fs::set_permissions(&prompt, fs::Permissions::from_mode(0o755)).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/bin/doma-confirm");
+    symlink(fixture, &prompt).unwrap();
     let start = || {
         let mut command = in_a_screen(folder.path(), program.to_str().unwrap());
         command
