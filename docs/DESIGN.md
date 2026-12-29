@@ -623,6 +623,8 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 
 History shows how your desktop got here. Every commit is a version. It shows its message, the computer it came from and what it changed, in plain words. History is in the Start menu under **Programs**, **System apps**.
 
+**Your changes** on the toolbar opens [Your changes](#your-changes). **History** there brings you back. If the window is already open, it comes to the front with the same selection, ticks and draft message.
+
 1. Click a version. History shows what would change, and whether that works right away or needs a restart.
 2. Choose **Go to this version**, and the desktop changes while you watch. **Back** and **Forward** move one version at a time. If only settings and apps differ, that takes no longer than a moment, because the system stays the same.
 
@@ -630,7 +632,7 @@ History shows how your desktop got here. Every commit is a version. It shows its
 ┌────────────────────────────────────────────────────────────────┐
 │ History                                                  _ □ × │
 ├────────────────────────────────────────────────────────────────┤
-│ < Back   > Forward  |  Show diff                               │
+│ < Back   > Forward  |  Show diff  |  Your changes              │
 ├────────────────────────────────────────────────────────────────┤
 │   Day      Version                   Made on   Going there     │
 │   Today    Set up my animation...    desktop   You are here    │
@@ -670,7 +672,7 @@ The sign in the tray opens this window. It answers four questions, and keeps the
 - **What isn't committed?** Edits to the profile, and to the files you included, since the last commit.
 - **What isn't pushed?** Commits your repository doesn't have yet.
 
-**Profile folder** beside **Show diff** opens your profile repository in Explorer. Its usual place is `~/.config/doma`.
+**Profile folder** beside **Show diff** opens your profile repository in Explorer. Its usual place is `~/.config/doma`. **History** opens [History](#history). In a narrow window, **Get changes** and **Push** show only their icons. Rest the pointer on either one to see its name.
 
 If a file can't be encrypted until you make or use a recovery key, **Recovery key…** beside the warning opens **Users and Passwords** at the recovery key. You decide there what to do.
 
@@ -682,7 +684,7 @@ From here you review the diff, commit the changes you pick and push. A right-cli
 ┌──────────────────────────────────────────────────────────────┐
 │ Your changes                                           _ □ × │
 ├──────────────────────────────────────────────────────────────┤
-│ Get changes   Push  |  Show diff   Profile folder            │
+│ Get changes   Push  |  Show diff   Profile folder  | History │
 ├──────────────────────────────────────────────────────────────┤
 │ Not committed                                                │
 │     Change                                          When     │

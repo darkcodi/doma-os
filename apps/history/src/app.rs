@@ -61,6 +61,8 @@ impl History {
             tool("history.show-diff", "diff")
                 .words("Show diff")
                 .enabled(shown.can_show_diff),
+            tool_line(),
+            tool("history.changes", "changes").words("Your changes"),
         ])];
         if let Some(text) = &shown.notice {
             parts.push(parts::notice("history", text, true));
@@ -349,6 +351,7 @@ impl App for History {
                 "history.return" => Action::Return,
                 "history.keep" => Action::KeepVersion,
                 "history.show-diff" => Action::ShowDiff,
+                "history.changes" => Action::YourChanges,
                 "history.again" => Action::Again,
                 _ => return,
             },

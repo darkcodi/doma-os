@@ -243,10 +243,12 @@ impl Session {
     }
     async fn open(&self, app: String, files: Vec<String>, token: String) -> Result<u32, Error> {
         let _ = token;
-        let app = if app == "explorer" {
-            "explorer"
-        } else {
-            "settings"
+        let app = match app.as_str() {
+            "explorer" => "explorer",
+            "settings" => "settings",
+            "changes" => "changes",
+            "history" => "history",
+            _ => return Err(Error::NotFound(app)),
         };
         answer(&self.0, &Call::OpenApp(app, files)).map(|_| 1)
     }

@@ -278,3 +278,20 @@ fn what_a_version_does_is_never_cut_off() {
         );
     }
 }
+
+#[test]
+fn your_changes_button_keeps_the_selected_version() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    app.resize("main", 440.0, 403.0);
+    app.click("history.version.1");
+    app.wait();
+    app.click("history.changes");
+    app.wait();
+    assert_eq!(
+        stage.world.with(|world| world.session.clone()),
+        [Call::OpenApp("changes", vec![])]
+    );
+    app.call(&[]);
+    assert_eq!(app.node("history.title").name, "Firefox and printing");
+}

@@ -39,6 +39,7 @@ pub enum Action {
     Message(String),
     ShowDiff,
     ProfileFolder(String),
+    History,
     RecoveryKey,
     SaveAuthor(doma_bus::types::GitAuthor),
     Commit,
@@ -304,6 +305,7 @@ impl Changes {
             }
             Action::Take => self.take(&mut asks),
             Action::Choose(choice) => self.choose(choice, &mut asks),
+            Action::History => asks.push(self.service.call(Call::OpenApp("history", Vec::new()))),
             Action::ProfileFolder(folder) => {
                 asks.push(self.service.call(Call::OpenApp("explorer", vec![folder])))
             }
@@ -949,10 +951,10 @@ impl Changes {
                 Err(failure) => self.failed("Keep this version", &failure, asks),
             },
             (Call::OpenApp(app, _), Err(failure)) => {
-                let title = if app == "explorer" {
-                    "Doma Explorer"
-                } else {
-                    "Control Panel"
+                let title = match app {
+                    "explorer" => "Doma Explorer",
+                    "history" => "History",
+                    _ => "Control Panel",
                 };
                 self.failed(title, &failure, asks);
             }

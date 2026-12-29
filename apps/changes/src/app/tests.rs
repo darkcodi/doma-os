@@ -638,3 +638,22 @@ fn profile_folder_opens_in_explorer_even_without_changes() {
         [Call::OpenApp("explorer", vec![expected])]
     );
 }
+
+#[test]
+fn history_button_keeps_the_draft_and_ticks_in_a_narrow_window() {
+    let stage = Stage::new(World::studio());
+    let mut app = open(&stage);
+    app.click("changes.change.wallpaper");
+    app.click("changes.message");
+    app.type_text("Studio");
+    app.resize("main", 360.0, 360.0);
+    app.click("changes.history");
+    app.wait();
+    assert_eq!(
+        stage.world.with(|world| world.session.clone()),
+        [Call::OpenApp("history", vec![])]
+    );
+    app.call(&[]);
+    assert_eq!(app.node("changes.message").value.as_deref(), Some("Studio"));
+    assert_eq!(app.node("changes.change.wallpaper").checked, Some(false));
+}

@@ -204,6 +204,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | One resolver makes the snapshot that is tested, activated and installed | [Architecture](ARCHITECTURE.md#one-resolver-one-snapshot) |
 | Secrets are encrypted with age and agenix. After a new installation, only the recovery key opens them, and its owner stores it away from the computer | [Security](SECURITY.md#secrets) |
 | **Profile folder** beside **Show diff** in **Your changes** opens the current profile repository in Explorer | [Design](DESIGN.md#your-changes) |
+| **History** and **Your changes** each have a toolbar button that opens the other window or brings it to the front. The selected version, ticks and draft message stay in place | [Design](DESIGN.md#history) |
 | **The author belongs to this copy of the profile repository.** If either name or email is missing, **Commit** asks for both in one dialog, including on existing computers. **Control Panel > Git** has the same dialog under **Change…**. The owner chose this on 28 December 2026 | [Design](DESIGN.md#your-changes) |
 | Doma signs in to your Git host with an SSH key that it makes for the computer. Control Panel can change the key | [Design](DESIGN.md#control-panel) |
 | Agents have no access to the live desktop by default. You can show one a single window. Letting them control the desktop is deferred | [Security](SECURITY.md#showing-an-agent-one-live-window) |

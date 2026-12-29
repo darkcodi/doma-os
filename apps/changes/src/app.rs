@@ -74,18 +74,25 @@ impl YourChanges {
     fn main_view(&self, cx: &ViewCx) -> View {
         let shown = self.changes.shown(cx.now());
         let sizes = &cx.look().size.changes;
+        let compact = cx.window_size().0 < cx.look().size.tool.changes_labels;
+        let sync_tool = |id: &str, icon: &str, name: &str| {
+            let item = tool(id, icon);
+            if compact {
+                item.tip(name)
+            } else {
+                item.words(name)
+            }
+        };
         let mut parts = vec![tool_bar([
-            tool("changes.get-changes", "get")
-                .words("Get changes")
-                .enabled(shown.new.enabled),
-            tool("changes.push", "push")
-                .words("Push")
-                .enabled(shown.not_pushed.enabled),
+            sync_tool("changes.get-changes", "get", "Get changes").enabled(shown.new.enabled),
+            sync_tool("changes.push", "push", "Push").enabled(shown.not_pushed.enabled),
             tool_line(),
             tool("changes.show-diff", "diff")
                 .words("Show diff")
                 .enabled(shown.can_show_diff),
             tool("changes.profile-folder", "folder").words("Profile folder"),
+            tool_line(),
+            tool("changes.history", "history").words("History"),
         ])];
         if let Some((text, again)) = &shown.notice {
             parts.push(if shown.needs_recovery_key {
@@ -633,6 +640,7 @@ impl App for YourChanges {
                 "changes.get-changes" | "changes.new.button" => Action::GetChanges,
                 "changes.push" | "changes.not-pushed.button" => Action::Push,
                 "changes.show-diff" => Action::ShowDiff,
+                "changes.history" => Action::History,
                 "changes.profile-folder" => {
                     Action::ProfileFolder(profile_folder(std::env::var_os("DOMA_PROFILE")))
                 }

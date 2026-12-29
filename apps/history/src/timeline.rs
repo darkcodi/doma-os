@@ -34,6 +34,7 @@ pub enum Action {
     Return,
     KeepVersion,
     ShowDiff,
+    YourChanges,
     Choose(Choice),
     Close(Window),
     /// Asks again after something couldn't be read.
@@ -269,6 +270,9 @@ impl Timeline {
                 if self.visiting().is_some() && !self.travelling() && self.reachable() {
                     asks.push(self.service.call(Call::KeepVersion));
                 }
+            }
+            Action::YourChanges => {
+                asks.push(self.service.call(Call::OpenApp("changes", Vec::new())))
             }
             Action::ShowDiff if self.now_picked() => self.open_diff(NOW.into(), &mut asks),
             Action::ShowDiff => {
@@ -709,6 +713,9 @@ impl Timeline {
                 Err(failure) => self.failed("Keep this version", &failure, asks),
             },
             (Call::Restart { .. }, Ok(_)) => self.before = None,
+            (Call::OpenApp("changes", _), Err(failure)) => {
+                self.failed("Your changes", &failure, asks)
+            }
             (Call::OpenApp(..), Err(failure)) => self.failed("Doma Explorer", &failure, asks),
             _ => {}
         }
