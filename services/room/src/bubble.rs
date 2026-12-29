@@ -275,16 +275,23 @@ fn dot_folders(own_home: &Path) -> BTreeSet<OsString> {
         .collect()
 }
 
-/// Graphics cards, and the camera if the owner has said yes.
+/// What draws on graphics cards, and the camera if the owner has said yes. The other half of a graphics card, `/dev/dri/card0`, is for
+/// whoever has the screen, and that is the compositor.
 fn devices(room: &Room) -> Vec<PathBuf> {
     let camera = room.answers.level(Kind::Camera) == Level::Yes && !room.everywhere.camera_off;
     let wanted = |name: &str| {
-        matches!(name, "dri" | "kfd")
+        name == "kfd"
             || name.starts_with("nvidia")
             || camera && (name.starts_with("video") || name.starts_with("media"))
     };
-    let entries = fs::read_dir("/dev").into_iter().flatten().flatten();
-    let names = entries.filter(|entry| entry.file_name().to_str().is_some_and(wanted));
+    let mut all = files_in("/dev", wanted);
+    all.extend(files_in("/dev/dri", |name| name.starts_with("renderD")));
+    all
+}
+
+fn files_in(folder: &str, wanted: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let names = entries.filter(|entry| entry.file_name().to_str().is_some_and(&wanted));
     let mut all: Vec<_> = names.map(|entry| entry.path()).collect();
     all.sort();
     all
@@ -296,7 +303,7 @@ fn graphics(all: &mut Arguments) {
     all.folder("--dir", "/sys");
     all.try_same("--ro-bind-try", "/sys/devices/system/cpu");
     let mut cards = BTreeSet::new();
-    for node in fs::read_dir("/dev/dri").into_iter().flatten().flatten() {
+    for node in files_in("/dev/dri", |name| name.starts_with("renderD")) {
         let Ok(about) = node.metadata() else { continue };
         let (major, minor) = (libc::major(about.rdev()), libc::minor(about.rdev()));
         let name = format!("/sys/dev/char/{major}:{minor}");
