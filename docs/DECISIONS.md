@@ -397,14 +397,14 @@ These details needed a first value before anyone could write code. Nobody has re
 | **After three noes in a row, an app waits with its next question,** a minute at first and up to an hour | Nobody should say yes only to have quiet | [The rules](APP_ISOLATION.md#rules-for-the-questions) |
 | **An app from Flathub is in the profile with its exact version. An app from a file isn't,** and Doma keeps a copy of the file | Flathub can be asked again for a version. Nobody knows whether a maker still has a file | [Where apps come from](APP_ISOLATION.md#where-apps-come-from) |
 | **Software shows only those apps of Flathub that nixpkgs doesn't have,** and fetches the list with the first search | nixpkgs comes first, as the owner decided. Two lines for each app would be a question that few can answer | [From Flathub](APP_ISOLATION.md#from-flathub) |
-| **What Flathub allows an app doesn't count** | 42 of its 100 most popular apps may read all of your files there | [From Flathub](APP_ISOLATION.md#from-flathub) |
+| **What Flathub allows an app doesn't count** | 42 of its 100 most popular apps may read all of your files there. Only an app that says it needs no internet begins with **No** for that | [From Flathub](APP_ISOLATION.md#from-flathub) |
 | **The VM has no sound, no graphics card and no way for files,** and **With internet** reaches nothing at home | The first three aren't built, and each would be one more way out of the machine. Devices at home are often without any protection of their own | [In a VM](APP_ISOLATION.md#in-a-vm) |
 | **A question ends after 5 minutes,** with a no that nobody remembers | An app shouldn't hang for ever because you are away | [The rules](APP_ISOLATION.md#rules-for-the-questions) |
 | **Files with a dot in front are never a question.** They aren't there for an app | An app that asks for `~/.ssh` in a hurry shouldn't get it with one click | [What an answer means](APP_ISOLATION.md#what-an-answer-means) |
 | **There is no yes for all of Home in a question,** only in the app's properties | It would give away everything in passing | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
 | **Don't open is the default for a link,** and the other questions have the smallest yes as default | A link can carry data out, and the other app has rights of its own | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
 | **The windows without an approved picture:** internet, device at home, folder, program from outside, link, screen, camera, microphone, clipboard, the tab **General** and most of **App Permissions** | Each follows the closest picture | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
-| **Everything behind a question goes dark** | Nobody else can do that, so you know that it is Doma who asks | [Design](DESIGN.md#a-question-about-an-app) |
+| **Everything behind a question goes dark** | It keeps the eye on the question. An app that fills the screen can draw the same, but gets nothing for it | [Design](DESIGN.md#a-question-about-an-app) |
 | **FUSE and not `fanotify`,** and nothing runs as root | `fanotify` doesn't see listing, renaming and deleting | [Files](APP_ISOLATION_DESIGN.md#files) |
 
 ## To evaluate

@@ -8,6 +8,8 @@ The command is a thin Rust program over Git, Cargo and Nix, made to work the sam
 
 A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The distribution doesn't matter, because Doma never runs on it directly. It runs headless, in a window or in a VM. This is only a workbench: outside development, Doma's desktop runs on Doma OS and nowhere else.
 
+**On NixOS, and so on Doma itself,** the tests that start a whole session look for programs in `/usr/bin`, where there are none. Run them in a bubblewrap that has them there (`--ro-bind <a buildEnv with the programs>/bin /usr/bin`), as `nix/package.nix` does for its own tests.
+
 ## The commands
 
 | Command | What it does | Described in |
