@@ -844,7 +844,7 @@ Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monit
 
 Choose a build or a test run. **Overview** shows the command, result, computers, branch and time spent at each step. To find out why a build took longer, choose **Compare** and pick the earlier run under **Compare with**. Check the commands and toolchains before comparing the times. **CPU time** can exceed elapsed time when several processors are busy. **Peak memory** is the largest amount one process used.
 
-- **Transfers** shows how many files and bytes went each way. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
+- **Transfers** shows the exact bytes, file count and elapsed seconds to the millisecond for **Uploaded** and **Downloaded** separately, including zero transfers. The byte count covers compressed, encrypted file data. Getting dependencies includes choosing versions. The list names the downloads that Cargo reported.
 - **Crates** distinguishes what Cargo found up to date from what it built. The compiler cache can still save work on a crate Cargo asks it to build.
 - **Timeline** shows which processes ran together. A link fits inside a compilation, and both fit inside the Cargo command. Adding those times would count the same work more than once.
 - **Tests** shows results and times. Choose **Suites** for the totals. A dash means the runner gave no time for that test. A time with `~` measures the gap between the name and the result in the output of a serial run. For [individual times on stable Rust](DEVELOPMENT.md#building-rust-on-another-computer), use `cargo nextest run`.

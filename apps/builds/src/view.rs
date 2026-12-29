@@ -402,9 +402,30 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
             1 => "1 processor".to_owned(),
             n => format!("{n} processors"),
         };
+        let tool = |name: &str, source: &str, version: &str| {
+            [name, source, version]
+                .into_iter()
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        facts.push(fact("Rust", r.toolchain.clone()));
+        if !r.backend.is_empty() {
+            let llvm = if r.backend == "LLVM" {
+                &*r.llvm_version
+            } else {
+                ""
+            };
+            facts.push(fact(
+                "Compiler backend",
+                tool(&r.backend, &r.backend_source, llvm),
+            ));
+        }
         facts.extend([
-            fact("Rust", r.toolchain.clone()),
-            fact("Linker", r.linker.clone()),
+            fact(
+                "Linker",
+                tool(&r.linker, &r.linker_source, &r.linker_version),
+            ),
             fact("CPU time", format!("{cpu} · {processors}")),
             fact(
                 "Peak memory",
@@ -442,6 +463,13 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
             ));
         }
         content.push(label("builds.outcome", note).wrapped());
+        if !r.package_backends.is_empty() {
+            let choices = r.package_backends.iter().map(|(id, backend)| {
+                let name = id.rsplit('#').next().unwrap_or(id);
+                fact(&backend.to_string(), name.to_string())
+            });
+            content.push(group("builds.overrides", "Package overrides", choices).gap(s.gap));
+        }
         if let Some(span) = report::longest(r, "rustc") {
             let link = report::longest(r, "link")
                 .map(|s| format!("{} ({})", s.name, duration(s.elapsed_ms)))

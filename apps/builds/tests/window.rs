@@ -68,6 +68,9 @@ fn sample(n: usize) -> Record {
         peak_kib: 385477,
         processors: 12,
         linker: "mold 3.0".into(),
+        backend: "Cranelift".into(),
+        backend_source: "project".into(),
+        package_backends: [("vello_cpu".into(), doma_build_server::Backend::Llvm)].into(),
         toolchain: "rustc 1.100.1 (20ddd0171 2026-11-25)".into(),
         downloads: vec!["jiff 1.1.1".into(), "serde 1.0.228".into()],
         seeded_bytes: 946318,
@@ -219,6 +222,7 @@ fn choose_a_build_and_follow_its_work() {
     assert_eq!(app.node("builds.count").name, "6 builds");
     assert!(app.node("builds.stop").disabled);
     assert_eq!(app.node("builds.duration").name, "10.75 s");
+    assert!(app.has("builds.overrides"));
     screenshot(&mut app, "overview");
     app.click("builds.copy");
     assert_eq!(
@@ -245,6 +249,16 @@ fn choose_a_build_and_follow_its_work() {
     app.click("builds.page.transfers");
     screenshot(&mut app, "transfers");
     assert!(app.node("builds.summary").name.contains("5 of 2974"));
+    assert_eq!(app.node("builds.detail.1").name, "Uploaded");
+    assert_eq!(
+        app.node("builds.detail.1").value.as_deref(),
+        Some("0.213  20890  5")
+    );
+    assert_eq!(app.node("builds.detail.5").name, "Downloaded");
+    assert_eq!(
+        app.node("builds.detail.5").value.as_deref(),
+        Some("1.056  7543102  3")
+    );
     app.click("builds.page.output");
     app.wait();
     screenshot(&mut app, "output");

@@ -448,8 +448,8 @@ fn transfers(item: &Record) -> Grid {
         empty: "No transfers were recorded.",
         columns: Columns::new([
             Column::growing("0", "Transfer", size.project),
-            Column::new("1", "Time", size.time).right(),
-            Column::new("2", "Size", size.machine).right(),
+            Column::new("1", "Seconds", size.time).right(),
+            Column::new("2", "Bytes", size.detail).right(),
             Column::new("3", "Files", size.number).right(),
         ]),
         ..Grid::default()
@@ -457,8 +457,11 @@ fn transfers(item: &Record) -> Grid {
     let mut phase = |name: &str, time: Option<u64>, size: Option<u64>, count: Option<u64>| {
         grid.rows.push(vec![
             Field::text(name),
-            time.map_or_else(|| Field::text(MISSING), Field::time),
-            size.map_or_else(|| Field::text(MISSING), |n| Field::number(bytes(n), n)),
+            time.map_or_else(
+                || Field::text(MISSING),
+                |ms| Field::number(format!("{}.{:03}", ms / 1000, ms % 1000), ms),
+            ),
+            size.map_or_else(|| Field::text(MISSING), |n| Field::number(n.to_string(), n)),
             count.map_or_else(|| Field::text(MISSING), |n| Field::number(n.to_string(), n)),
         ]);
     };
@@ -469,7 +472,7 @@ fn transfers(item: &Record) -> Grid {
         Some(t.files),
     );
     phase(
-        "Send changes",
+        "Uploaded",
         Some(t.upload_ms),
         Some(t.uploaded_bytes),
         Some(t.uploaded_files),
@@ -494,7 +497,7 @@ fn transfers(item: &Record) -> Grid {
         );
     }
     phase(
-        "Return build results",
+        "Downloaded",
         Some(t.download_ms),
         Some(t.downloaded_bytes),
         Some(t.downloaded_files),
