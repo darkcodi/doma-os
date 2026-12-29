@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::io::Write;
 
 pub const APP: AppInfo = AppInfo {
-    id: "open-in-vm",
+    // The compositor finds what is in the window by it.
+    id: "ask",
     name: "Doma",
 };
 

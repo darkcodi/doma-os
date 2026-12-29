@@ -405,9 +405,7 @@ fn all(strange: bool) -> Vec<(&'static str, Question)> {
                 "Kdenlive",
                 "kdenlive",
                 Request::Home {
-                    name: Some(host.clone())
-                        .filter(|_| strange)
-                        .or(Some("printer.local".into())),
+                    name: Some(pick("printer.local", host.clone())),
                     ip,
                     port: None,
                 },

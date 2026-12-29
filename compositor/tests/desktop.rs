@@ -906,6 +906,7 @@ mod ask {
         assert_eq!(pixel(&session, 400, 300), BLUE);
 
         doma.layer("ask", ask(), WHITE);
+        session.rest();
         for (x, y) in [(260, 210), (400, 300), (540, 380)] {
             assert_eq!(pixel(&session, x, y), WHITE, "{x}, {y}");
             let panel = session.panel("HEADLESS-1").pixel(x as u32, y as u32);
