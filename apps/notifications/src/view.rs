@@ -97,7 +97,8 @@ pub fn notice(
         _ => title,
     };
     // Who says it, unless it is Doma or has the name in the title.
-    let is_said = notice.app == "Doma" || notice.title.contains(&notice.app);
+    let is_domas = notice.app == "Doma" && notice.entry.is_none();
+    let is_said = is_domas || says(&notice.title, &notice.app);
     let app = (!is_said).then(|| text(notice.app.as_str()).soft().rigid());
     let close = cross(&format!("notifications.close.{}", notice.id), "Close");
     let parts = std::iter::once(title).chain(app).chain([close]);
@@ -165,4 +166,28 @@ fn words(spans: &[Span]) -> View {
         words = words.piece(&span.text, style, None, span.underlined);
     }
     rich("", words).wrapped()
+}
+
+/// Whether these words name the app, and not only a word with the same letters in it. An app that is called `e` can't hide that way.
+fn says(words: &str, app: &str) -> bool {
+    let is_letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    app.chars().any(char::is_alphanumeric)
+        && words.match_indices(app).any(|(at, _)| {
+            let (before, after) = (&words[..at], &words[at + app.len()..]);
+            !is_letter(before.chars().next_back()) && !is_letter(after.chars().next())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::says;
+
+    #[test]
+    fn a_balloon_names_its_app_unless_the_title_does() {
+        assert!(says("Firefox couldn't read Documents", "Firefox"));
+        assert!(says("New mail in Thunderbird", "Thunderbird"));
+        for app in ["e", "Fire", ".", " ", ""] {
+            assert!(!says("Firefox couldn't read Documents.", app), "{app:?}");
+        }
+    }
 }

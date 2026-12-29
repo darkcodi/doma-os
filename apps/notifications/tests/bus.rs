@@ -464,3 +464,46 @@ async fn a_second_one_gives_way() {
     let result = soon(second.task).await.unwrap();
     assert!(matches!(result, Err(StartError::Taken)), "{result:?}");
 }
+
+/// An app in a room could otherwise write **Firefox couldn't read Documents**, in the name of Doma, and lead the owner to the answers of
+/// another app.
+#[tokio::test]
+async fn an_app_in_a_room_speaks_only_for_itself() {
+    let bus = Bus::start();
+    let folder = tempfile::tempdir().unwrap();
+    let apps = folder.path().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    for (id, name) in [("firefox", "Firefox"), ("download.game.0123", "Game")] {
+        let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=x\n");
+        std::fs::write(apps.join(format!("{id}.desktop")), text).unwrap();
+    }
+    let data = folder.path().to_owned();
+    let places = Places::from_environment(|name| {
+        (name == "XDG_DATA_DIRS").then(|| data.clone().into_os_string())
+    });
+    let hints = [
+        ("desktop-entry", Variant::from("firefox")),
+        ("x-doma-address", Variant::from("doma:settings/app/firefox")),
+    ];
+    let buttons = ["doma:settings/app/firefox", "Change it", "own", "Play"];
+    for (rooms, app, texts) in [
+        (
+            (|_| Some("download.game.0123".into())) as doma_notifications::service::Rooms,
+            "Game",
+            vec!["Play"],
+        ),
+        (|_| None, "Firefox", vec!["Change it", "Play"]),
+    ] {
+        let apps = Apps::read(places.clone()).with_rooms(rooms);
+        let mut desk = Desk::with(&bus, desk::IDLE, Saved::default(), apps).await;
+        let sender = App::start(&bus).await;
+        sender.notify("Doma", &buttons, &hints, 0).await;
+        let picture = desk.until(|picture| picture.shown.is_some()).await;
+        let notice = picture.shown.unwrap();
+        assert_eq!(notice.app, app);
+        let shown: Vec<_> = notice.buttons.iter().map(|button| &*button.text).collect();
+        assert_eq!(shown, texts);
+        desk.task.abort();
+        let _ = desk.task.await;
+    }
+}
