@@ -308,6 +308,7 @@ impl App {
             put_line(
                 &mut self.files,
                 FileRule {
+                    until_closed: file.until_closed || path::is_copy(&path),
                     path,
                     may,
                     last_used,

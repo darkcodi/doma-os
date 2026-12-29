@@ -10,10 +10,40 @@ use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// They make somebody else of whoever starts them, and in a room, nobody can.
+/// They can't work in a room. Many apps look whether one is there, and take another way if it isn't, so it is better not to have it:
+/// `if command -v systemd-run; then exec systemd-run --user ...`.
 const NEVER: &[&str] = &[
-    "sudo", "sudoedit", "su", "doas", "pkexec", "run0", "sg", "newgrp",
+    // They make somebody else of whoever starts them.
+    "sudo",
+    "sudoedit",
+    "su",
+    "doas",
+    "pkexec",
+    "run0",
+    "sg",
+    "newgrp",
+    // They talk to a service that no room has.
+    "systemctl",
+    "loginctl",
+    "journalctl",
+    "machinectl",
+    "busctl",
+    "hostnamectl",
+    "timedatectl",
+    "localectl",
+    "coredumpctl",
+    "networkctl",
+    "resolvectl",
+    "bootctl",
+    "flatpak",
+    "nix",
+    "doma",
+    // They would put a bus of their own in place of the one of the room, and on that one is no portal.
+    "dbus-launch",
+    "dbus-run-session",
 ];
+/// The same for everything that begins like this.
+const NEVER_LIKE: &[&str] = &["systemd-", "nix-", "nixos-", "doma-"];
 /// Doma's program for links has these names, too, and comes before what the app brings along.
 pub const OPENERS: &[&str] = &["xdg-open", "gio", "gtk-launch"];
 /// The ID of the app that stands for every other one.
@@ -25,7 +55,8 @@ const KEPT: usize = 4;
 /// asked for.
 pub fn find(path: &[PathBuf], name: &str) -> Option<PathBuf> {
     let is_name = !name.is_empty() && !name.contains(['/', '\0', '\n']) && !name.starts_with('.');
-    if !is_name || NEVER.contains(&name) || name == "doma" || name.starts_with("doma-") {
+    let never = NEVER.contains(&name) || NEVER_LIKE.iter().any(|like| name.starts_with(like));
+    if !is_name || never {
         return None;
     }
     let mut found = None;
@@ -173,6 +204,8 @@ fn opener(folder: &Path, data: &[PathBuf]) -> io::Result<()> {
 fn state(path: &[PathBuf], data: &[PathBuf], program: &Path) -> String {
     let mut state = Sha256::new();
     state.update(program.as_os_str().as_bytes());
+    // Another version of Doma can leave out others.
+    state.update(format!("{NEVER:?}{NEVER_LIKE:?}{OPENERS:?}"));
     let apps: Vec<PathBuf> = data.iter().map(|data| data.join("applications")).collect();
     for folder in path.iter().chain(&apps) {
         // What is in the store never changes.
@@ -231,6 +264,28 @@ mod tests {
         ] {
             assert_eq!(find(&path(), never), None, "{never}");
         }
+    }
+
+    #[test]
+    fn what_can_not_work_in_a_room_is_not_there() {
+        let folder = tempfile::tempdir().unwrap();
+        let ls = find(&path(), "ls").unwrap();
+        let never = [
+            "systemd-run",
+            "systemd-inhibit",
+            "systemctl",
+            "busctl",
+            "nix-shell",
+            "nix",
+            "flatpak",
+            "dbus-launch",
+            "doma-explorer",
+        ];
+        for name in never.iter().chain(&["ls", "nixfmt"]) {
+            symlink(&ls, folder.path().join(name)).unwrap();
+        }
+        let there: Vec<String> = names(&[folder.path().to_owned()]).into_iter().collect();
+        assert_eq!(there, ["ls", "nixfmt"]);
     }
 
     #[test]

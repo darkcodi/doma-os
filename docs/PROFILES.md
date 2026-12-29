@@ -134,6 +134,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Wi-Fi passwords and other credentials you want to have after a new installation | `private` | `secret` | `rebuild` |
 | Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
 | [Mail](SECURITY.md#mail) accounts and [build server](SECURITY.md#the-build-server) connections | `private` | `local` | `immediate` |
+| [What each app may do](APP_ISOLATION.md) | `private` | `local` | `immediate` |
 | Included files | `system` | `profile`, in `home/` | `live` |
 | Encrypted files | `private` | `secret` | `live` |
 | The SSH key for your Git host | `private` | `local` | `immediate` |
@@ -240,7 +241,7 @@ Doma erases what is in there without a warning. **Don't warn again** puts a fold
 
 ### What nobody knows
 
-Some apps store their data somewhere else, such as `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Control Panel](DESIGN.md#control-panel) under **Storage**. In both places, one click keeps a file or folder, or stops the warnings about it.
+An [isolated app](APP_ISOLATION.md) has a home folder of its own in `~/.local/share/doma/rooms`, so all of its data is kept. The others can store theirs anywhere, such as in `~/.thunderbird`. To make sure you don't find out too late, Doma lists the temporary folders and files that are new before every restart, and in [Control Panel](DESIGN.md#control-panel) under **Storage**. In both places, one click keeps a file or folder, or stops the warnings about it.
 
 ## Shortcuts
 

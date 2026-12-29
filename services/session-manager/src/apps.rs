@@ -126,20 +126,19 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// The same in its room, if it needs one. Without the program for that, this build has no rooms at all, and apps start as they
-    /// always did. Only what a stranger has made never starts then.
+    /// The same in its room, if it needs one. Without the program for that it is refused, whatever it is: it would run with all of the
+    /// owner's rights otherwise.
     pub fn in_room(mut self, doma_room: &Path) -> Result<Launch, String> {
         let Some(room) = self.room.take() else {
             return Ok(self);
         };
-        if doma_room.is_file() {
-            (self.program, self.arguments) =
-                room.through(doma_room.to_owned(), self.program, self.arguments);
-        } else if is_source(&room.id) {
+        if !doma_room.is_file() {
             return Err(
                 "It runs only in a room of its own, and this version of Doma has none.".into(),
             );
         }
+        (self.program, self.arguments) =
+            room.through(doma_room.to_owned(), self.program, self.arguments);
         Ok(self)
     }
 }

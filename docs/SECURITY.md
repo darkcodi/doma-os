@@ -11,6 +11,7 @@ Doma puts everything about your computer into Git, gets it back from there and g
 5. **A profile is data.** Somebody else may have changed the repository, so Doma doesn't trust it. It checks the profile against the schema and applies it through its own modules. Nix code can only come from a Doma build. A profile can name a command for a shortcut to run, and the review shows it.
 6. **What you reviewed is what gets activated.** Activation takes a snapshot ID, never a branch name.
 7. **Agents have no access to your session** unless you grant it.
+8. **An app from outside Doma asks before it gets what is yours.** [App isolation](APP_ISOLATION.md) says which apps do, and which don't.
 
 ## What each step can reach
 
@@ -33,6 +34,9 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | An import reads files outside the profile, such as SSH keys | Paths that leave the source root are refused before anything changes | 7 |
 | Somebody changes your repository, and the profile opens a back door | The review puts [sensitive settings](#sensitive-settings) first | 19 |
 | An agent reads or disturbs your session | Each agent has a separate compositor, home, clipboard and bus | 1 |
+| An app reads your files, or sends something away | It runs in [a room of its own](#what-an-app-sees) and has to ask. What you allow, it can do. An app with **Allow everything** and one from before isolation have no room | |
+| An app fakes a question of Doma, or clicks in it | Only parts of the desktop can make that layer. The compositor draws it above everything, and gives it every key and click. The buttons wait until nobody types any more | |
+| An app gets out through another one, with a link, a file or a program | Each pair of apps is a question, and what could start something is asked every time. A program from outside runs in the room of the app that started it | |
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
 | The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
@@ -113,7 +117,7 @@ You type your password to sign in and to unlock the screen. After that, Doma doe
 
 Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. For a change of the profile, it comes only if that brings one of the [sensitive settings](#sensitive-settings). That keeps you informed. It isn't a barrier, because `sudo` runs at once.
 
-**The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most.
+**The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most. That is why apps from outside Doma run [in rooms](#what-an-app-sees), where there is no `sudo` and nothing of yours. The catch stays for what you start in Terminal, and for apps that may do everything.
 
 ### Who may install an app
 
@@ -177,6 +181,8 @@ Four programs run as root: one switches to an approved system, one mounts kept f
 The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. It never starts what opens a shell of root, turns the computer off or erases something, and none that is made from a template of the system, because what stands after the `@` would go to a program that runs as root, such as the name of a kernel module. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. As with every such prompt, that keeps you informed and is no barrier, because `sudo systemctl stop` runs at once.
 
 The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
+
+Nothing of [app isolation](APP_ISOLATION_DESIGN.md) runs as root. The program that holds a room runs as you, outside of the room, and reads what the app sends: file requests, packets, commands and messages. So it treats all of that as hostile.
 
 ## The private network
 
@@ -267,7 +273,24 @@ Test runs stay private by default. Logs, code and screenshots are reviewed befor
 
 ## What an app sees
 
-An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
+**An app in a room sees its own things and what you have allowed.** That is each app from outside Doma, with [a few exceptions](APP_ISOLATION.md#which-apps-are-isolated).
+
+| Part | What it finds |
+| --- | --- |
+| Files | A home folder of its own. Yours are questions, and `~/.ssh` and its like aren't there at all |
+| Internet | A network of its own, in which each address is a question. This computer can't be reached |
+| Programs | Its own. Others of yours are questions, and what runs outside of the room doesn't show |
+| Message bus | File dialogs, balloons, the tray and what keeps the screen on. Not Doma, not systemd, and not the passwords of other apps |
+| Clipboard | What you paste, and nothing else without a question |
+| Keys | Those for its own window. This holds for old X11 apps, too, because each gets a server of its own |
+| Kernel | Less than a program outside: no new kinds of file systems, no debugging of others, no `sudo` |
+
+- **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
+- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful.
+- **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
+- **An app without a room can read and change everything of yours,** also the answers for other apps.
+
+**The screen.** An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
 
 Each portal session keeps a separate connection to the compositor for its indicators. The compositor checks the socket peer’s running executable against the installed portal. The portal names the selected windows by their IDs and the displays by their output names. This grants no access. The compositor draws the line and the strip only locally, outside the picture given to the portal. Stop ends every stream in that session. Other sessions continue, including one that can see the same window as part of a display.
 
@@ -286,6 +309,7 @@ Letting an agent control the live desktop is deferred.
 
 ## What Doma can't protect you from
 
+- **What you have allowed an app.** If it may read a folder and use the internet, it can send the folder away.
 - **A fork you shouldn't have trusted.** Whoever makes the Doma build you choose decides what runs on your computer.
 - **Your own choices.** Include your SSH keys without encryption, and whoever gets into your repository has them.
 - **Bad packages upstream.** Pinned versions make a build repeatable. They don't make it trustworthy.

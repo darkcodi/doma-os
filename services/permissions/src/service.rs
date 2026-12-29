@@ -685,7 +685,12 @@ fn shown_name(app: &App) -> String {
     } else {
         &app.name
     };
-    name.chars().filter(|c| !c.is_control()).take(80).collect()
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    match Source::of(&app.app) {
+        // It says itself what it is called, and that can be Firefox or Doma.
+        Source::Download => format!("{name} (downloaded)"),
+        _ => name,
+    }
 }
 
 /// A name as somebody sees it who reads quickly: only its letters, and those that look alike are the same.
@@ -769,5 +774,26 @@ async fn gone(bus: &zbus::Connection, name: UniqueName<'_>) {
     };
     if let Err(error) = look.await {
         tracing::warn!("Nobody says when {name} ends: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_can_not_pass_for_another_app() {
+        let called = |id: &str| {
+            shown_name(&App {
+                app: id.into(),
+                name: "Fire\nfox".into(),
+                ..App::default()
+            })
+        };
+        assert_eq!(called("firefox"), "Firefox");
+        assert_eq!(
+            called("download.firefox.0123456789ab"),
+            "Firefox (downloaded)"
+        );
     }
 }

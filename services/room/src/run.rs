@@ -246,7 +246,7 @@ async fn join(mut socket: UnixStream, wanted: &Wanted) -> Result<Option<i32>> {
     let mut some = [0; 4096];
     let mut has_started = false;
     loop {
-        while let Some(news) = incoming.next() {
+        while let Some(news) = incoming.take() {
             match news? {
                 FromRoom::Started { .. } => has_started = true,
                 FromRoom::Failed { why, .. } => bail!("Its program doesn't start: {why}."),
@@ -827,7 +827,7 @@ impl Watch {
             let mut some = [0; 4096];
             while let Ok(length @ 1..) = from.read(&mut some).await {
                 incoming.add(&some[..length]);
-                while let Some(news) = incoming.next() {
+                while let Some(news) = incoming.take() {
                     // An app that has taken over the other end can write anything.
                     let Ok(news) = news else { return };
                     let _ = tell.send(news);
@@ -1004,7 +1004,7 @@ async fn read_join(mut socket: UnixStream) -> Option<(Join, UnixStream)> {
     let mut incoming = Lines::default();
     let mut some = [0; 4096];
     loop {
-        if let Some(join) = incoming.next() {
+        if let Some(join) = incoming.take() {
             return Some((join.ok()?, socket));
         }
         match socket.read(&mut some).await {
