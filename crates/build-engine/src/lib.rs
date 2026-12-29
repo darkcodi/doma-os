@@ -14,6 +14,7 @@ mod policy;
 pub use policy::{Backend, Linker, ToolChoice, ToolPackage, ToolPreferences, ToolProject};
 mod request;
 mod sandbox;
+mod selection;
 mod tools;
 mod worker;
 
@@ -48,6 +49,7 @@ impl Default for Config {
 
 #[derive(Debug, Default)]
 pub struct Job {
+    pub tools: ToolPreferences,
     pub workspace: PathBuf,
     pub target: PathBuf,
     pub cwd: PathBuf,
@@ -88,6 +90,12 @@ pub struct Lockfile {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Report {
+    pub backend: String,
+    pub llvm_version: String,
+    pub backend_source: String,
+    pub linker_source: String,
+    pub linker_version: String,
+    pub package_backends: BTreeMap<String, Backend>,
     pub status: i32,
     pub elapsed_ms: u64,
     pub queued_ms: u64,
@@ -221,17 +229,33 @@ impl Engine {
                 && !source.starts_with(&target),
             "Build folders must be distinct and free of links."
         );
-        let tools = tools::Tools::resolve(request.channel.as_deref())?;
-        output.report.toolchain = tools.version.clone();
-        let sandbox = sandbox::Sandbox::new(&self.state, &self.config, job, &request, &tools)?;
-        output.report.linker = if sandbox.mold {
-            "mold"
-        } else if request.custom_linker {
-            "Project linker"
+        let inspected;
+        let project = if let Some(project) = &job.tools.catalog {
+            project
         } else {
-            "Rust default"
+            inspected = ToolProject::inspect(job, "", "", false)?;
+            &inspected
+        };
+        let mut selection = selection::Selection::new(job, &request, project, self.config.mold)?;
+        let tools = selection.resolve(&request, &mut output.report, &mut emit)?;
+        emit(selection.describe(&request, &output.report, &tools)?)?;
+        if request.overrides.query {
+            output.report.elapsed_ms = process::elapsed_ms(start);
+            return Ok(Outcome {
+                report: output.report,
+                artifacts: Vec::new(),
+                locks: Vec::new(),
+            });
         }
-        .into();
+        let sandbox = sandbox::Sandbox::new(
+            &self.state,
+            &self.config,
+            job,
+            &request,
+            &tools,
+            &selection,
+            &output.report,
+        )?;
         let span = |kind: &str, name: &str| Span {
             kind: kind.into(),
             name: name.into(),

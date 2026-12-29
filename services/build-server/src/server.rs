@@ -113,8 +113,10 @@ impl Service {
     }
 
     fn job(&self, peer: &str, request: Request, source: PathBuf, target: PathBuf) -> Result<Job> {
-        let _project_key = request.project_key(peer)?;
-        Ok(Job {
+        let project_key = request.project_key(peer)?;
+        let local_root = (peer == "local").then(|| source.clone());
+        let mut job = Job {
+            tools: Default::default(),
             workspace: source,
             target,
             cwd: request.cwd,
@@ -122,7 +124,11 @@ impl Service {
             env: request.env,
             toolchain: request.toolchain,
             interactive: request.interactive,
-        })
+        };
+        job.tools =
+            self.state
+                .job_tools(&job, &project_key, &request.project, local_root.as_deref())?;
+        Ok(job)
     }
 
     fn build(

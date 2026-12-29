@@ -46,6 +46,32 @@ impl ToolSettings {
 }
 
 impl State {
+    pub(crate) fn job_tools(
+        &self,
+        job: &doma_build_engine::Job,
+        key: &str,
+        name: &str,
+        local_root: Option<&std::path::Path>,
+    ) -> Result<doma_build_engine::ToolPreferences> {
+        ensure!(valid_key(key), "Invalid project identifier.");
+        let mut settings = self.tool_settings()?;
+        let mut project = ToolProject::inspect(job, key, name, local_root.is_some())?;
+        if let (Some(base), Some(path)) = (local_root, project.root.as_ref()) {
+            project.root = Some(base.join(path.strip_prefix(&job.workspace)?));
+        }
+        let dir = self.root.join("tool-projects");
+        private(&dir)?;
+        let path = dir.join(format!("{key}.json"));
+        let bytes = serde_json::to_vec(&project)?;
+        if fs::read(&path).ok().as_deref() != Some(&bytes) {
+            atomic(&path, &bytes)?;
+        }
+        Ok(doma_build_engine::ToolPreferences {
+            defaults: settings.defaults,
+            project: settings.projects.remove(key).unwrap_or_default(),
+            catalog: Some(project),
+        })
+    }
     pub fn tool_settings(&self) -> Result<ToolSettings> {
         let path = self.root.join("tools.json");
         match fs::File::open(path) {

@@ -39,6 +39,7 @@ pub(crate) fn read(root: &Path, path: &Path, limit: usize) -> Option<Vec<u8>> {
 }
 
 pub(crate) struct Request {
+    pub overrides: crate::selection::Overrides,
     pub args: Vec<String>,
     pub json: bool,
     pub manifest: PathBuf,
@@ -148,6 +149,7 @@ impl Request {
             "Unexpected variable in the build environment."
         );
         let mut args = job.args.clone();
+        let overrides = crate::selection::Overrides::take(&mut args)?;
         let end = args
             .iter()
             .position(|arg| arg == "--")
@@ -267,6 +269,7 @@ impl Request {
             }
         }
         let mut request = Self {
+            overrides,
             args: Vec::new(),
             json,
             manifest: manifest(job, path)?,

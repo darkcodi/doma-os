@@ -30,6 +30,7 @@ fn command(args: &[OsString]) -> Option<usize> {
     );
     while let Some(arg) = args.get(index) {
         match arg.to_str()? {
+            "--doma-tools" => return Some(index),
             "--color" | "--config" | "-Z" => index += 2,
             value if value.starts_with('-') => index += 1,
             "build" | "b" | "test" | "t" | "check" | "c" | "clippy" | "run" | "r" => {
@@ -239,6 +240,15 @@ pub(crate) fn environment() -> BTreeMap<String, String> {
 }
 
 fn local(args: &[OsString]) -> Result<i32> {
+    let prefix = command(args).map_or(args.len(), |i| i + 1);
+    ensure!(
+        !args
+            .iter()
+            .take(prefix)
+            .take_while(|arg| *arg != "--")
+            .any(|arg| arg.as_encoded_bytes().starts_with(b"--doma-")),
+        "Doma's tool choices require a build server. Enable it in Control Panel or run ordinary Cargo without --doma-* flags."
+    );
     let me = fs::metadata(env::current_exe()?)?;
     let explicit = env::var_os("DOMA_LOCAL_CARGO").map(PathBuf::from);
     let path = env::var_os("PATH").unwrap_or_default();
@@ -320,6 +330,22 @@ pub fn active(state: &State) -> Result<bool> {
 
 /// Front door installed under the name cargo. Arguments exclude argv[0].
 pub fn launch(args: Vec<OsString>) -> Result<i32> {
+    let first = usize::from(
+        args.first()
+            .is_some_and(|arg| arg.as_encoded_bytes().starts_with(b"+")),
+    );
+    if args.get(first).is_some_and(|arg| arg == "--doma-help") {
+        println!(
+            "Choose tools for one build on the Doma build server.\n\
+            cargo [+toolchain] [choices] build|check|clippy|test|run …\n\
+            cargo --doma-tools [--json]   Show this project's tools and versions\n\
+            --doma-backend=llvm|cranelift|cranelift-workspace|project\n\
+            --doma-linker=mold|wild|project\n\
+            --doma-package-backend=PACKAGE=llvm|cranelift   Repeat for other packages\n\
+            Example: cargo --doma-backend=llvm --doma-linker=mold run -p my-app"
+        );
+        return Ok(0);
+    }
     let Some(index) = command(&args) else {
         return local(&args);
     };
