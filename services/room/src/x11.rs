@@ -51,7 +51,8 @@ pub async fn open(room: &Arc<Room>, wayland: Option<&Path>, extras: &mut Extras)
     std::fs::create_dir_all(&folder)?;
     let programs = Programs {
         bubblewrap: crate::tool("bwrap"),
-        satellite: crate::tool("xwayland-satellite"),
+        // It has a sandbox of its own with nothing but the store in it, where a link to it from elsewhere leads nowhere.
+        satellite: real(&crate::tool("xwayland-satellite")),
     };
     let x11 = serve(&folder, wayland, programs)?;
     // Nobody in the room can put another socket there.
@@ -146,10 +147,30 @@ fn start(programs: &Programs, wayland: &Path, listener: RawFd) -> std::io::Resul
     command.spawn()
 }
 
+fn real(program: &Path) -> PathBuf {
+    program.canonicalize().unwrap_or_else(|_| program.into())
+}
+
 /// Where it looks for Xwayland, if it doesn't know that already.
 fn beside(program: &Path) -> std::ffi::OsString {
-    let real = program.canonicalize().unwrap_or_else(|_| program.into());
+    let real = real(program);
     let folder = real.parent().unwrap_or(Path::new("/usr/bin"));
     let folders = [folder, Path::new("/usr/bin")];
     std::env::join_paths(folders).unwrap_or_else(|_| "/usr/bin".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The system has its tools behind links, and the server's sandbox has only what is in the store.
+    #[test]
+    fn a_link_to_the_server_is_followed() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().canonicalize().unwrap();
+        std::fs::create_dir(folder.join("store")).unwrap();
+        std::fs::write(folder.join("store/satellite"), "").unwrap();
+        std::os::unix::fs::symlink("store/satellite", folder.join("tool")).unwrap();
+        assert_eq!(real(&folder.join("tool")), folder.join("store/satellite"));
+    }
 }
