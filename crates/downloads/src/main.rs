@@ -1,10 +1,13 @@
 //! `doma-downloads`: unpacks an app that came as a file, and says what there is.
 
+mod open;
+
 use doma_downloads::{Downloads, HELPER, help};
 use std::path::Path;
 use std::process::ExitCode;
 
 const HELP: &str = "Usage:
+  doma-downloads open FILE    Asks whether to open an AppImage, a .deb or a .rpm in a VM, and opens it
   doma-downloads add FILE     Unpacks an AppImage, a .deb or a .rpm
   doma-downloads list         Shows the apps that came as files
   doma-downloads remove ID    Takes one away, with all that it kept";
@@ -22,6 +25,11 @@ fn main() -> ExitCode {
     let downloads = Downloads::new(&home);
     let second = arguments.next().unwrap_or_default();
     match first.to_str() {
+        Some("open") => {
+            if let Err(why) = open::open(Path::new(&second)) {
+                return fail(&why);
+            }
+        }
         Some("add") => {
             let program = std::env::current_exe().unwrap_or_default();
             match downloads.add(Path::new(&second), &program, &mut |_| {}, &|| false) {

@@ -1397,8 +1397,11 @@ version = "0.2.5"
 dependencies = [
  "backhand",
  "doma-archives",
+ "doma-beside",
+ "doma-bus",
  "doma-log",
  "flate2",
+ "futures-util",
  "hex",
  "lzma-rust2 0.27.0",
  "rustix 1.1.7",
@@ -1409,7 +1412,9 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.24",
+ "tokio",
  "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -2021,6 +2026,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-beside",
  "doma-bus",
+ "doma-downloads",
  "doma-explorer",
  "doma-history",
  "doma-log",
@@ -2039,6 +2045,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",

@@ -96,12 +96,12 @@ fn a_program_is_found_where_a_script_would_have_linked_it() {
         "{entry}"
     );
     // And a script of the system can start something of the package.
-    let mut things = app("python3 /usr/share/converter/app.py");
-    things.push(("usr/share/converter/app.py", file(0o644, "print()")));
+    let mut things = app("java -jar /usr/share/converter/app.jar");
+    things.push(("usr/share/converter/app.jar", file(0o644, "PK")));
     let download = home.add("y.deb", &deb(things, "gz")).unwrap();
     assert!(
         home.entry(&download)
-            .contains("Exec=\"python3\" \"/usr/share/converter/app.py\"\n")
+            .contains("Exec=\"java\" \"-jar\" \"/usr/share/converter/app.jar\"\n")
     );
 }
 

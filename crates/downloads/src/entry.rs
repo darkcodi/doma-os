@@ -253,7 +253,7 @@ fn program(files: &Path, mut words: Vec<String>) -> Option<Vec<String>> {
         words[first] = path;
         return Some(words);
     }
-    // `python3 /usr/share/app/app.py`: the system has the program, and the package the rest.
+    // `java -jar /usr/share/app/app.jar`: the system has the program, and the package the rest.
     let its = words[first + 1..]
         .iter()
         .any(|word| word.starts_with('/') && inside(files, word).is_some());

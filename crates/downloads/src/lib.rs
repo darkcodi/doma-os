@@ -364,8 +364,15 @@ impl Downloads {
             command.push(text(&files.join("AppRun")));
         }
         // Its own libraries, where the loader of another Linux would look for them by itself.
-        let own = ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib"];
-        let own: Vec<&str> = own.into_iter().filter(|path| has_libraries(&files, path)).collect();
+        let own = [
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib",
+        ];
+        let own: Vec<&str> = own
+            .into_iter()
+            .filter(|path| has_libraries(&files, path))
+            .collect();
         if download.kind != Kind::AppImage && !own.is_empty() {
             command.push("/usr/bin/env".into());
             command.push(format!("LD_LIBRARY_PATH={}", own.join(":")));
@@ -437,7 +444,11 @@ pub fn write_whole(folder: &Path, name: &str, text: &str) -> std::io::Result<()>
 
 fn has_libraries(files: &Path, folder: &str) -> bool {
     let found = fs::read_dir(files.join(folder.trim_start_matches('/')));
-    let mut names = found.into_iter().flatten().flatten().map(|entry| entry.file_name());
+    let mut names = found
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name());
     names.any(|name| name.to_string_lossy().contains(".so"))
 }
 
