@@ -315,7 +315,7 @@ pub fn active(state: &State) -> Result<bool> {
     Ok(!on("DOMA_BUILD_LOCAL")
         && (on("DOMA_BUILD_REMOTE")
             || env::var_os(crate::TASK_CHANNEL).is_some()
-            || state.remote()?.is_some()))
+            || state.selected_remote()?.is_some()))
 }
 
 /// Front door installed under the name cargo. Arguments exclude argv[0].
@@ -329,7 +329,7 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     let state = State::discover()?;
     let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
         crate::client::Route::Task(path.into())
-    } else if let Some(server) = state.remote()? {
+    } else if let Some(server) = state.selected_remote()? {
         crate::client::Route::Direct(server)
     } else {
         ensure!(!on("DOMA_BUILD_REMOTE"), "Add a remote build server first.");

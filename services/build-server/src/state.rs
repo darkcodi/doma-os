@@ -6,7 +6,6 @@ use std::io::Write;
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::NamedTempFile;
 
@@ -97,37 +96,6 @@ impl State {
         Self { root, cache }
     }
 
-    pub fn enabled(&self) -> bool {
-        self.root.join("enabled").is_file()
-    }
-
-    pub fn set_enabled(&self, enabled: bool) -> Result<()> {
-        private(&self.root)?;
-        let marker = self.root.join("enabled");
-        let previous = self.enabled();
-        if enabled {
-            atomic(&marker, b"")?;
-        }
-        let action = if enabled { "start" } else { "stop" };
-        let result = Command::new("systemctl")
-            .args(["--user", action, "doma-build-server.service"])
-            .output()
-            .context("Cannot reach the service manager");
-        if enabled && !previous && !matches!(&result, Ok(out) if out.status.success()) {
-            remove(&marker)?;
-        }
-        let out = result?;
-        ensure!(
-            out.status.success(),
-            "Could not {action} Build Server. {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-        if !enabled {
-            remove(&marker)?;
-        }
-        Ok(())
-    }
-
     pub fn remote(&self) -> Result<Option<Server>> {
         let path = self.root.join("remote.json");
         match File::open(&path) {
@@ -140,6 +108,11 @@ impl State {
     }
 
     pub fn disconnect(&self) -> Result<()> {
+        let mut settings = self.settings()?;
+        if settings.mode == crate::BuildMode::Remote {
+            settings.mode = crate::BuildMode::Normal;
+            self.set_settings(&settings)?;
+        }
         remove(&self.root.join("remote.json"))
     }
 
@@ -158,10 +131,20 @@ impl State {
         );
         let code = code.map(str::trim).filter(|s| !s.is_empty());
         let server = crate::auth::pair(self, address, code)?;
-        atomic(
-            &self.root.join("remote.json"),
-            &serde_json::to_vec(&server)?,
-        )?;
+        let mut settings = self.settings()?;
+        settings.enabled = true;
+        settings.mode = crate::BuildMode::Remote;
+        let path = self.root.join("remote.json");
+        let old = fs::read(&path).ok();
+        atomic(&path, &serde_json::to_vec(&server)?)?;
+        if let Err(error) = self.set_settings(&settings) {
+            if let Some(bytes) = old {
+                atomic(&path, &bytes)?;
+            } else {
+                remove(&path)?;
+            }
+            return Err(error);
+        }
         Ok(server)
     }
 }

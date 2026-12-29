@@ -57,7 +57,7 @@ impl Destination {
             return Ok(None);
         }
         let state = State::discover()?;
-        let Some(server) = state.remote()? else {
+        let Some(server) = state.selected_remote()? else {
             ensure!(
                 std::env::var_os("DOMA_BUILD_REMOTE").is_none_or(|v| v != "1"),
                 "Add a remote build server first."
