@@ -202,7 +202,7 @@ fn general(page: &Properties, own: &Sheet, name: &str, there: bool) -> Vec<View>
             "{name} is a part of the system, so it can't be isolated and may do everything."
         )),
         Some(app) if app.everything => Some(format!(
-            "{name} may do everything, as if it weren't isolated."
+            "{name} isn't isolated, so it may do everything. To isolate it, choose Don't allow everything."
         )),
         Some(app) if !app.decided => {
             Some("The next time it opens, Doma asks what it may do.".into())

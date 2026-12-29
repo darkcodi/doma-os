@@ -146,7 +146,7 @@ fn a_folder_that_no_answer_names_is_found_on_the_disk() {
         shown.lines(),
         [
             "Pictures | GIMP | Read and change",
-            "Everything | Steam | Everything"
+            "Everything | Steam | Not isolated"
         ]
     );
     shown.on(|page, cx| page.search("gimp".into(), cx));

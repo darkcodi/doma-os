@@ -165,7 +165,8 @@ pub fn foot(page: &Permissions) -> Vec<View> {
     let there = page.is_there();
     let can_go = page.line().is_some_and(Line::can_go);
     vec![
-        button(ADD, "Add…").enabled(there),
+        // An app that isn't isolated has no use for an answer.
+        button(ADD, "Add…").enabled(there && !page.could_have().is_empty()),
         button(CHANGE, "Change…").enabled(there && page.can_change()),
         button(REMOVE, "Remove").enabled(there && can_go),
     ]

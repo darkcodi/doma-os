@@ -7,6 +7,9 @@ use jiff::{Timestamp, ZonedDateTime};
 /// If nobody can say what apps may do.
 pub const GONE: &str = "What apps may do can't be read right now, so nothing here can be changed.";
 
+/// In place of an answer, for an app that may do everything.
+pub const NOT_ISOLATED: &str = "Not isolated";
+
 /// So many letters of a name are more than any list has room for.
 const MOST: usize = 200;
 

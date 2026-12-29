@@ -47,6 +47,27 @@ fn every_kind_of_answer_shows_at_every_scale() {
 }
 
 #[test]
+fn only_apps_that_arent_isolated_leave_nothing_to_add() {
+    let mut screen = open(PAGE);
+    assert!(!screen.app.node("settings.permissions.add").disabled);
+    for app in screen.answers.world().apps.values_mut() {
+        *app = App {
+            app: app.app.clone(),
+            name: app.name.clone(),
+            decided: true,
+            everything: true,
+            ..App::default()
+        };
+    }
+    screen.answers.tell();
+    screen.app.wait();
+    assert!(screen.app.node("settings.permissions.add").disabled);
+    screen.pictures("permissions-from-before");
+    screen.click(&format!("{LIST}.0"));
+    assert!(!screen.app.node("settings.permissions.change").disabled);
+}
+
+#[test]
 fn the_camera_is_off_with_one_click() {
     let mut screen = open("doma:settings/permissions/camera");
     screen.click("settings.permissions.off");

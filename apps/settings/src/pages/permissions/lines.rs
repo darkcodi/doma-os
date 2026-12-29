@@ -83,7 +83,7 @@ impl Line {
     /// What the answer cell says.
     pub fn answer(&self) -> String {
         match (&self.about, self.for_now) {
-            (About::Everything, _) => "Everything".into(),
+            (About::Everything, _) => words::NOT_ISOLATED.into(),
             (_, true) => format!("{}, for now", self.said.words()),
             _ => self.said.words().into(),
         }
@@ -348,7 +348,7 @@ mod tests {
             "Secret | KeePassXC | Read",
             "Secret | Telegram | No",
             "Videos | Kdenlive | Read and change",
-            "Everything | Steam | Everything",
+            "Everything | Steam | Not isolated",
             "Every other file | Blender | Ask me",
         ];
         assert_eq!(all[..pictures.len()], pictures);
@@ -419,7 +419,7 @@ mod tests {
         let diary = [
             "Documents | Around | Read",
             "Documents / Diary | Not | No",
-            "Everything | All | Everything",
+            "Everything | All | Not isolated",
             "Every other file | Yes to all | Yes",
         ];
         assert_eq!(search(&apps, "diary", &[]), diary);
@@ -429,7 +429,7 @@ mod tests {
             search(&apps, "cats", &["~/Pictures/Cats"]),
             [
                 "Pictures | Elsewhere | Read",
-                "Everything | All | Everything",
+                "Everything | All | Not isolated",
                 "Every other file | Yes to all | Yes"
             ]
         );
