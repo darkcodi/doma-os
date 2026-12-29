@@ -1,5 +1,6 @@
 //! What the room has to have inside: a network card that leads to us, addresses, routes and the name server.
 
+use crate::Medium;
 use crate::netlink::{Netlink, address, default_route, turn_on};
 use rustix::fd::OwnedFd;
 use rustix::fs::{Mode, OFlags, open};
@@ -38,6 +39,7 @@ pub const RESOLV_CONF: &str = "nameserver 192.0.0.1\noptions timeout:30 attempts
 pub const NSSWITCH_HOSTS: &str = "hosts: files dns\n";
 
 const TUN: i16 = 1;
+const TAP: i16 = 2;
 const NO_PACKET_INFORMATION: i16 = 0x1000;
 
 /// `struct ifreq`, as `TUNSETIFF` reads it.
@@ -51,7 +53,7 @@ struct Request {
 /// Makes the network card in the network namespace of the thread that calls this, gives it its addresses and routes, and turns on
 /// `lo`. The caller needs `CAP_NET_ADMIN` in there. The descriptor is for [`crate::run`], outside.
 pub fn set_up(name: &str) -> io::Result<OwnedFd> {
-    let device = device(name)?;
+    let device = device(name, Medium::Ip)?;
     let kernel = Netlink::open()?;
     let index = index_of(name)?;
     kernel.change(turn_on(index_of("lo")?, 0))?;
@@ -65,16 +67,26 @@ pub fn set_up(name: &str) -> io::Result<OwnedFd> {
     if let Err(why) = six {
         tracing::info!("a room has no IPv6: {why}");
     }
+    // So that `ping` works. Without it, everything else still does.
+    let group = rustix::process::getegid().as_raw();
+    let range = "/proc/sys/net/ipv4/ping_group_range";
+    if let Err(why) = std::fs::write(range, format!("{group} {group}")) {
+        tracing::info!("no ping in this room: {why}");
+    }
     Ok(device)
 }
 
 /// Only the network card, turned off and without an address.
-pub fn device(name: &str) -> io::Result<OwnedFd> {
+pub fn device(name: &str, medium: Medium) -> io::Result<OwnedFd> {
     let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK;
     let device = open("/dev/net/tun", flags, Mode::empty())?;
+    let kind = match medium {
+        Medium::Ip => TUN,
+        Medium::Ethernet => TAP,
+    };
     let mut request = Request {
         name: [0; 16],
-        flags: TUN | NO_PACKET_INFORMATION,
+        flags: kind | NO_PACKET_INFORMATION,
         rest: [0; 22],
     };
     if name.is_empty() || name.len() > 15 {
@@ -95,4 +107,12 @@ pub fn index_of(name: &str) -> io::Result<u32> {
         None,
     )?;
     name_to_index(&socket, name)
+}
+
+pub(crate) fn gateway(four: bool) -> IpAddr {
+    if four {
+        GATEWAY4.into()
+    } else {
+        GATEWAY6.into()
+    }
 }
