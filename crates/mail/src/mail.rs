@@ -23,10 +23,7 @@ pub struct Mail {
 
 impl Mail {
     pub fn open() -> Result<Self> {
-        Self::at(
-            Storage(storage::home("XDG_STATE_HOME", ".local/state")?),
-            Passwords::default(),
-        )
+        Self::at(Storage(storage::home()?), Passwords::default())
     }
 
     pub(crate) fn at(storage: Storage, passwords: Passwords) -> Result<Self> {

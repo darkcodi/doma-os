@@ -128,15 +128,15 @@ impl Passwords {
     }
 }
 
-pub(crate) fn home(kind: &str, fallback: &str) -> Result<PathBuf> {
-    std::env::var_os(kind)
+pub(crate) fn home() -> Result<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| {
             std::env::var_os("HOME")
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute())
-                .map(|p| p.join(fallback))
+                .map(|p| p.join(".local/state"))
         })
         .map(|dir| dir.join("doma/mail"))
         .ok_or(Error::Storage)
