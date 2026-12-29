@@ -904,7 +904,7 @@ in
         src = source codeAndTests;
         cargoArtifacts = devDeps;
         env.CARGO_PROFILE = "dev";
-        nativeBuildInputs = common.nativeBuildInputs ++ testTools;
+        nativeBuildInputs = common.nativeBuildInputs ++ testTools ++ [ rust.clippy ];
         buildPhaseCargoCommand = ''
           cargoWithProfile test --locked --workspace --no-run
           cp -r /etc /build/etc
