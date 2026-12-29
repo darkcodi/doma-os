@@ -107,6 +107,10 @@ impl Wanted {
         package.or_else(|| store::item(&store::program_in_package(&self.program)?))
     }
 
+    fn tree(&self) -> Tree {
+        Tree { root: self.root.clone(), app: self.app_dir.clone() }
+    }
+
     fn source(&self) -> Source {
         self.source.unwrap_or(Source::of(&self.app))
     }
@@ -319,6 +323,7 @@ async fn first(
         answers: started.app,
         everywhere: started.everywhere,
         gate: Arc::new(Held(gate.clone())),
+        now: gate.answers(),
         bus,
         uid: owner.person.uid,
         home: home.clone(),
@@ -328,6 +333,7 @@ async fn first(
         own_runtime,
         program: found.program.clone(),
         closure: found.closure.clone(),
+        trees: wanted.tree().places(home, wanted.source()),
     });
     let ended = Opening {
         wanted,
@@ -431,10 +437,7 @@ impl Opening {
             rooms,
         } = self;
         let isolated = !room.answers.everything;
-        let tree = Tree {
-            root: wanted.root.clone(),
-            app: wanted.app_dir.clone(),
-        };
+        let tree = wanted.tree();
         let machine = etc::machine_id(&rooms.join("machine-id"))?;
         etc::write(
             &room.folder.join("etc"),
@@ -568,7 +571,7 @@ impl Opening {
             .context("The kernel takes too long to make its room.")??;
         tracing::info!("the room of {} is open", room.app);
 
-        let mut changes = gate.changes();
+        let mut changes = gate.answers();
         let mut terminate = signal(SignalKind::terminate())?;
         let mut interrupt = signal(SignalKind::interrupt())?;
         let code = loop {
@@ -581,7 +584,7 @@ impl Opening {
                         net.check_again();
                     }
                     if let Some(served) = &served {
-                        served.everywhere(gate.everywhere());
+                        served.everywhere(changes.borrow_and_update().1.clone());
                     }
                 }
                 _ = child.wait() => break watch.code(),
@@ -620,7 +623,8 @@ fn environment(
     let data = share
         .into_iter()
         .chain(usr)
-        .chain([Path::new(INSIDE).join("share")]);
+        .chain([Path::new(INSIDE).join("share")])
+        .chain(extras.data_last.iter().cloned());
     all.insert(
         "XDG_DATA_DIRS".into(),
         std::env::join_paths(data).unwrap_or_default(),
@@ -639,7 +643,7 @@ fn environment(
         std::env::join_paths(path).unwrap_or_default(),
     );
     if room.source == Source::Flathub {
-        let user = room.home.join(".local/share/doma/flathub");
+        let user = room.home.join(bubble::FLATHUB);
         all.insert("FLATPAK_USER_DIR".into(), user.into());
     }
     all.extend(extras.environment.clone());

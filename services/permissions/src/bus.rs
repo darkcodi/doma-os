@@ -54,12 +54,12 @@ impl Interface {
 #[zbus::interface(name = "os.doma.Permissions1")]
 impl Interface {
     async fn apps(&self) -> Result<String, Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         written(&self.service.apps())
     }
 
     async fn app(&self, app: String) -> Result<String, Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         written(&self.service.app(&app)?)
     }
 
@@ -69,14 +69,14 @@ impl Interface {
         app: String,
         changes: String,
     ) -> Result<bool, Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         self.only_windows(&header).await?;
         let changes: Vec<doma_permissions::Change> = read(&changes)?;
         self.service.change(&app, &changes)
     }
 
     async fn everywhere(&self) -> Result<String, Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         written(&self.service.everywhere())
     }
 
@@ -85,7 +85,7 @@ impl Interface {
         #[zbus(header)] header: Header<'_>,
         everywhere: String,
     ) -> Result<(), Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         self.only_windows(&header).await?;
         self.service.set_everywhere(read(&everywhere)?)
     }
@@ -96,7 +96,7 @@ impl Interface {
         #[zbus(connection)] connection: &zbus::Connection,
         start: String,
     ) -> Result<String, Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         let sender = sender(&header)?;
         if self.program(&sender).await.as_deref() != Some(ROOM) {
             return Err(Error::Denied("Only Doma starts apps.".into()));
@@ -116,7 +116,7 @@ impl Interface {
         run: String,
         request: String,
     ) -> Result<String, Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         let whose = self.whose(&header, &run).await?;
         written(&self.service.ask(&whose, read(&request)?).await)
     }
@@ -127,7 +127,7 @@ impl Interface {
         run: String,
         files: String,
     ) -> Result<(), Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         let whose = self.whose(&header, &run).await?;
         let files: Vec<doma_permissions::FileRule> = read(&files)?;
         self.service.chosen(&whose, &files)
@@ -139,7 +139,7 @@ impl Interface {
         run: String,
         requests: String,
     ) -> Result<(), Error> {
-        let _busy = self.service.busy();
+        let _busy = self.service.busy().await;
         let whose = self.whose(&header, &run).await?;
         self.service.used(&whose, read(&requests)?);
         Ok(())

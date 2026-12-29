@@ -33,6 +33,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio::sync::watch;
 
 /// Where Doma's own things are in a room. Nothing of an app is ever there.
 pub const INSIDE: &str = "/run/doma-room";
@@ -50,6 +51,8 @@ pub struct Room {
     pub answers: App,
     pub everywhere: Everywhere,
     pub gate: Arc<dyn Gate>,
+    /// The answers as they are now, and each time that they change. Looking here notes no use of a right.
+    pub now: watch::Receiver<(App, Everywhere)>,
     /// The owner's session bus. Nothing of it gets into the room but what [`bus`] lets through.
     pub bus: zbus::Connection,
     pub uid: u32,
@@ -67,6 +70,9 @@ pub struct Room {
     pub program: PathBuf,
     /// Every path in the store that shows in the room. What the app brings along is in the first ones, see [`store::Closure`].
     pub closure: store::Closure,
+    /// Folders outside that show at another place in the room, or that aren't from the store: what a download brings, and Flathub. First
+    /// outside, then inside. Later ones cover earlier ones.
+    pub trees: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Room {
@@ -108,6 +114,8 @@ pub struct Extras {
     pub path: Vec<PathBuf>,
     /// Folders that come after everything that the app has there itself.
     pub path_last: Vec<PathBuf>,
+    /// The same for `XDG_DATA_DIRS`.
+    pub data_last: Vec<PathBuf>,
     /// Paths in the store that have to be there, with everything that they need.
     pub store: Vec<PathBuf>,
 }

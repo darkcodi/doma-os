@@ -38,6 +38,7 @@
     ./power.nix
     ./printing.nix
     ./radios.nix
+    ./rooms.nix
     ./secrets.nix
     ./services.nix
     ./session.nix

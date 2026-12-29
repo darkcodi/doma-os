@@ -141,6 +141,7 @@ let
     openssh
     (lib.getBin pipewire)
     util-linux
+    xdg-dbus-proxy
   ];
   # Nix builds in a folder with next to nothing around it, but Doma's sandboxes and scripts are made for a computer with a
   # `/usr` and time zones. So the tests get a sandbox of their own with both, inside the one of Nix.

@@ -12,7 +12,8 @@ use std::process::{Child, Command, Stdio};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 /// Parts of the portal for apps in a room. Those that aren't here would let an app start again by itself, outside of its room
-/// (`Background`, `DynamicLauncher`), or move the pointer and type (`RemoteDesktop`, `InputCapture`).
+/// (`Background`, `DynamicLauncher`), or move the pointer and type (`RemoteDesktop`, `InputCapture`), or open a link
+/// in a browser without a question (`OpenURI`, see [`crate::outside`]).
 const PORTALS: &[&str] = &[
     "Account",
     "Camera",
@@ -25,7 +26,6 @@ const PORTALS: &[&str] = &[
     "MemoryMonitor",
     "NetworkMonitor",
     "Notification",
-    "OpenURI",
     "PowerProfileMonitor",
     "Print",
     "ProxyResolver",

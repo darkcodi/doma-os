@@ -16,8 +16,10 @@ const ERROR: u16 = 2;
 
 const REQUEST: u16 = 1;
 const ACKNOWLEDGE: u16 = 4;
-const EXCLUSIVE: u16 = 0x200;
 const CREATE: u16 = 0x400;
+
+/// The answer names the network that the route is for, and not only the number.
+const FIB_MATCH: u32 = 0x2000;
 
 const IPV4: u8 = 2;
 const IPV6: u8 = 10;
@@ -25,8 +27,10 @@ const IPV6: u8 = 10;
 /// What the kernel's routes say about a number (`rtm_type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leads {
-    /// Somewhere else.
+    /// Somewhere else, over a router or a tunnel.
     Away,
+    /// To a device in a network that this computer is in, too.
+    NextTo,
     /// To this computer.
     Here,
     /// To all of a network, or to a group.
@@ -97,10 +101,7 @@ impl Netlink {
     /// Asks for a change, and waits until it is made.
     pub fn change(&self, message: Message) -> io::Result<()> {
         let mut buffer = [0; 1024];
-        let answer = self.exchange(
-            message.finish(REQUEST | ACKNOWLEDGE | CREATE | EXCLUSIVE),
-            &mut buffer,
-        )?;
+        let answer = self.exchange(message.finish(REQUEST | ACKNOWLEDGE | CREATE), &mut buffer)?;
         match error_in(answer) {
             Some(0) => Ok(()),
             Some(number) => Err(Errno::from_raw_os_error(number)),
@@ -114,7 +115,7 @@ impl Netlink {
             IpAddr::V6(_) => (IPV6, 128),
         };
         let message = Message::new(GET_ROUTE)
-            .head(&[&[family, bits, 0, 0, 0, 0, 0, 0], &[0; 4]])
+            .head(&[&[family, bits, 0, 0, 0, 0, 0, 0], &FIB_MATCH.to_ne_bytes()])
             .with(1, &octets(to));
         let mut buffer = [0; 2048];
         let answer = self.exchange(message.finish(REQUEST), &mut buffer)?;
@@ -126,7 +127,7 @@ impl Netlink {
         }
         // `rtm_type` is the eighth byte behind the head of the message.
         match (kind_of(answer), answer.get(16 + 7)) {
-            (Some(NEW_ROUTE), Some(1)) => Ok(Leads::Away),
+            (Some(NEW_ROUTE), Some(1)) => Ok(way(family, answer)),
             (Some(NEW_ROUTE), Some(2)) => Ok(Leads::Here),
             (Some(NEW_ROUTE), Some(3..=5)) => Ok(Leads::Many),
             (Some(NEW_ROUTE), Some(_)) => Ok(Leads::Nowhere),
@@ -139,6 +140,25 @@ impl Netlink {
         sendto(self.0.as_fd(), &message, SendFlags::empty(), &kernel)?;
         let (length, _) = recv(self.0.as_fd(), &mut *buffer, RecvFlags::empty())?;
         Ok(&buffer[..length])
+    }
+}
+
+/// Whether a route goes straight to a network of this computer. A very large one is a tunnel for everything, and no home.
+fn way(family: u8, answer: &[u8]) -> Leads {
+    let bits = answer.get(16 + 1).copied().unwrap_or(0);
+    let smallest = if family == IPV4 { 8 } else { 48 };
+    let mut rest = answer.get(16 + 12..).unwrap_or(&[]);
+    let mut over_router = false;
+    while let Some(&[a, b, c, d]) = rest.first_chunk() {
+        let length = usize::from(u16::from_ne_bytes([a, b]));
+        // `RTA_GATEWAY`, `RTA_MULTIPATH`, `RTA_VIA`
+        over_router |= matches!(u16::from_ne_bytes([c, d]) & 0x3fff, 5 | 9 | 18);
+        rest = rest.get(length.next_multiple_of(4).max(4)..).unwrap_or(&[]);
+    }
+    if over_router || bits < smallest {
+        Leads::Away
+    } else {
+        Leads::NextTo
     }
 }
 
