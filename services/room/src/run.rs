@@ -108,7 +108,10 @@ impl Wanted {
     }
 
     fn tree(&self) -> Tree {
-        Tree { root: self.root.clone(), app: self.app_dir.clone() }
+        Tree {
+            root: self.root.clone(),
+            app: self.app_dir.clone(),
+        }
     }
 
     fn source(&self) -> Source {
@@ -623,8 +626,7 @@ fn environment(
     let data = share
         .into_iter()
         .chain(usr)
-        .chain([Path::new(INSIDE).join("share")])
-        .chain(extras.data_last.iter().cloned());
+        .chain([Path::new(INSIDE).join("share")]);
     all.insert(
         "XDG_DATA_DIRS".into(),
         std::env::join_paths(data).unwrap_or_default(),
