@@ -1,19 +1,9 @@
 {
   "x86_64-linux": {
-    "/nix/store/01pj5lvlhm8rsa4bim21ckinr7wniad1-doma-cli-0.2.5": {
-      "fileSize": 9680158,
-      "narHash": "sha256-SBEt5Ds/U45vieteE6i2xJtVBY+Ehrh+eKU+tKQ7frQ=",
-      "narSize": 38358816
-    },
     "/nix/store/0dgrqv46c6mkymh1yvk5iccxlsmhfgnq-doma-welcome-0.2.5": {
       "fileSize": 5784028,
       "narHash": "sha256-9OGckPs7dINCHD3MukvamQUGDi2SZKfPjavPusudnSM=",
       "narSize": 21528336
-    },
-    "/nix/store/1amxvvyg94fl5p89nlsnsmglpqjhvb00-doma-profile-service-0.2.5": {
-      "fileSize": 7981324,
-      "narHash": "sha256-/UBnZbz7Pg+jG9c7gzcB9kY44j2OZzNzyvGSY9fKpb0=",
-      "narSize": 31982208
     },
     "/nix/store/1kfhf688di30fcpfypbhz9q3q59s0fwp-doma-compositor-0.2.5": {
       "fileSize": 7188984,
@@ -44,6 +34,11 @@
       "fileSize": 6213315,
       "narHash": "sha256-nT/eq4cHC/OAJ8CiaFisMD5cxRWcwuJ2AWAALD2ZoNg=",
       "narSize": 23221456
+    },
+    "/nix/store/85vm4daxjg39mhhmx524qklsqx5hf6xh-doma-0.2.5": {
+      "fileSize": 8271,
+      "narHash": "sha256-TcWJUHhWD8/z6vJXBvzyXrPrLQXk+g7sgY5H4Q2vSd8=",
+      "narSize": 75488
     },
     "/nix/store/8ynrljnmj2585ymfczjqsys1f980fi16-doma-viewer-0.2.5": {
       "fileSize": 5963273,
@@ -94,11 +89,6 @@
       "fileSize": 6768707,
       "narHash": "sha256-80wbxX0EgCG36PgHyIJQO+bwNQcs0mrHI+4b+EIZsyo=",
       "narSize": 25423000
-    },
-    "/nix/store/f3906y3pmkbk13avwq2bj4ranjs3qksi-doma-0.2.5": {
-      "fileSize": 8269,
-      "narHash": "sha256-LWtYLLMyLJKNyQZPyjSz0UXKMHuZgTA9qwKLSS4qkHg=",
-      "narSize": 75488
     },
     "/nix/store/fpiz2ni9v0chpcpgk46yzvqy3w4hic4y-doma-tasks-0.2.5": {
       "fileSize": 6514488,
@@ -155,6 +145,11 @@
       "narHash": "sha256-AtvnJt8OzyofTAVfU7M/pT0eL3SfyMviAdiG36Ys3zs=",
       "narSize": 1307200
     },
+    "/nix/store/ldjnns1xbbiachhj8i16zc9n73s0lwl6-doma-cli-0.2.5": {
+      "fileSize": 9678615,
+      "narHash": "sha256-WJGXTOynvIpUsasyCAIEh5Q+BYmMKJvJpVMxgaqMaVM=",
+      "narSize": 38359928
+    },
     "/nix/store/lsha4qm4d4431j08hr0jny7gcyny02hs-doma-explorer-0.2.5": {
       "fileSize": 8552889,
       "narHash": "sha256-houcep4ePm/wERcdO+/iKvdKUClfj2qt5xbjQma+/bA=",
@@ -189,6 +184,11 @@
       "fileSize": 1786260,
       "narHash": "sha256-fguNNUCfty9XN3FlzsbqObUSs0hWOa1tPlx/r7rf9Wg=",
       "narSize": 6848096
+    },
+    "/nix/store/p5fvpl2za76pc4jamz16azcfav28prvz-doma-profile-service-0.2.5": {
+      "fileSize": 7988815,
+      "narHash": "sha256-11D+snwB4bBxXyYpug8ji2mFBQbxsBww6GREdgvhcCk=",
+      "narSize": 31983376
     },
     "/nix/store/p5v38k3w7dcrmg3iya726pmfgvl2mdhc-doma-share": {
       "fileSize": 918196,
