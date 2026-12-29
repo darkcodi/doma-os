@@ -4,7 +4,7 @@
 mod real;
 
 use doma_build_engine::{Config, Report, Span, Suite, Test, Unit};
-use doma_build_server::{Record, Service, State, Transfer};
+use doma_build_server::{BuildMode, Record, Service, Settings, State, Transfer};
 use doma_builds::{APP, Monitor};
 use doma_toolkit::{Carried, Harness};
 use std::fs;
@@ -19,13 +19,11 @@ fn private() -> (TempDir, State) {
     (dir, state)
 }
 
-fn change(state: &State, on: bool) -> anyhow::Result<()> {
-    let marker = state.history_dir().parent().unwrap().join("enabled");
-    if on {
-        fs::write(marker, b"")?;
-    } else {
-        fs::remove_file(marker)?;
-    }
+fn change(state: &State, settings: &Settings) -> anyhow::Result<()> {
+    settings.validate()?;
+    let temp = state.settings_path().with_extension("tmp");
+    fs::write(&temp, serde_json::to_vec(settings)?)?;
+    fs::rename(&temp, state.settings_path())?;
     Ok(())
 }
 
@@ -68,6 +66,9 @@ fn sample(n: usize) -> Record {
         peak_kib: 385477,
         processors: 12,
         linker: "mold 3.0".into(),
+        backend: "Cranelift".into(),
+        backend_source: "project".into(),
+        package_backends: [("vello_cpu".into(), doma_build_server::Backend::Llvm)].into(),
         toolchain: "rustc 1.100.1 (20ddd0171 2026-11-25)".into(),
         downloads: vec!["jiff 1.1.1".into(), "serde 1.0.228".into()],
         seeded_bytes: 946318,
@@ -219,6 +220,7 @@ fn choose_a_build_and_follow_its_work() {
     assert_eq!(app.node("builds.count").name, "6 builds");
     assert!(app.node("builds.stop").disabled);
     assert_eq!(app.node("builds.duration").name, "10.75 s");
+    assert!(app.has("builds.overrides"));
     screenshot(&mut app, "overview");
     app.click("builds.copy");
     assert_eq!(
@@ -245,6 +247,16 @@ fn choose_a_build_and_follow_its_work() {
     app.click("builds.page.transfers");
     screenshot(&mut app, "transfers");
     assert!(app.node("builds.summary").name.contains("5 of 2974"));
+    assert_eq!(app.node("builds.detail.1").name, "Uploaded");
+    assert_eq!(
+        app.node("builds.detail.1").value.as_deref(),
+        Some("0.213  20890  5")
+    );
+    assert_eq!(app.node("builds.detail.5").name, "Downloaded");
+    assert_eq!(
+        app.node("builds.detail.5").value.as_deref(),
+        Some("1.056  7543102  3")
+    );
     app.click("builds.page.output");
     app.wait();
     screenshot(&mut app, "output");
@@ -280,9 +292,17 @@ fn control_panel_and_the_monitor_share_one_server_setting() {
     assert_eq!(app.windows().len(), 1);
     assert!(app.node("builds.invite").disabled);
     screenshot(&mut app, "settings-off");
-    app.click("builds.enable");
+    assert!(app.node("builds.add-server").disabled);
+    app.click("builds.master");
     app.wait();
     assert!(state.enabled());
+    assert_eq!(state.settings().unwrap().mode, BuildMode::Local);
+    assert!(!state.settings().unwrap().incoming);
+    assert!(app.node("builds.invite").disabled);
+    assert!(app.node("builds.remote").disabled);
+    app.click("builds.enable");
+    app.wait();
+    assert!(state.settings().unwrap().incoming);
     assert!(!app.node("builds.invite").disabled);
     screenshot(&mut app, "settings");
     app.click("builds.invite");
@@ -293,18 +313,25 @@ fn control_panel_and_the_monitor_share_one_server_setting() {
     app.click("builds.add-server");
     assert!(app.node("builds.connect").disabled);
     app.type_text("100.101.102.103");
-    assert!(!app.node("builds.connect").disabled);
+    assert!(app.node("builds.connect").disabled);
     screenshot(&mut app, "add");
+    app.click("builds.code");
+    app.type_text("one-time-code");
+    assert!(!app.node("builds.connect").disabled);
     app.press("Escape");
-    app.click("builds.enable");
+    app.click("builds.master");
     app.wait();
     assert!(!state.enabled());
     app.click("builds.monitor");
     assert_eq!(app.active_window(), "main");
     screenshot(&mut app, "empty");
     app.click("builds.setup");
+    app.click("builds.master");
+    app.wait();
     app.click("builds.add-server");
     app.type_text("bad address");
+    app.click("builds.code");
+    app.type_text("one-time-code");
     app.press("Return");
     app.wait();
     assert!(app.node("builds.error.more").name.contains("IP address"));
@@ -323,6 +350,16 @@ fn connecting_and_removing_a_real_local_build_server() {
     let code = remote.pairing_code().unwrap();
     let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = socket.local_addr().unwrap().to_string();
+    // Pairing from Normal won't ask a real service manager to stop a local server.
+    change(
+        &state,
+        &Settings {
+            enabled: true,
+            mode: BuildMode::Normal,
+            ..Settings::default()
+        },
+    )
+    .unwrap();
     let mut app = open(&state, &["--settings"]);
     app.click("builds.add-server");
     app.type_text(&address);
@@ -342,6 +379,14 @@ fn connecting_and_removing_a_real_local_build_server() {
         address
     );
     assert!(app.node("builds.server").name.contains(&address));
+    assert_eq!(state.settings().unwrap().mode, BuildMode::Remote);
+    app.click("builds.local");
+    app.wait();
+    assert!(app.node("builds.remove").disabled);
+    assert!(app.node("builds.add-server").disabled);
+    assert!(state.remote().unwrap().is_some());
+    app.click("builds.remote");
+    app.wait();
     app.click("builds.remove");
     app.wait();
     assert!(state.remote().unwrap().is_none());
