@@ -319,13 +319,7 @@ fn a_helper_that_ends_early_is_a_sentence() {
     let archive = dir.path().join("a.zip");
     fs::write(&archive, "").unwrap();
     let mut talk = Impatient { after: 1, seen: 0 };
-    let made = archive::unpack(
-        &archive,
-        dir.path(),
-        None,
-        Path::new("/bin/true"),
-        &mut talk,
-    );
+    let made = archive::unpack(&archive, dir.path(), None, Path::new("true"), &mut talk);
     assert!(matches!(made, Err(Refused::Because(why)) if why.contains("damaged")));
     assert_eq!(hidden(dir.path()), 0);
 }
