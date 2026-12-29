@@ -42,9 +42,16 @@ let
     ../README.md
     ../docs
     ../flake.lock
+    ../nix/boot-menu/install.sh
+    ../nix/modules/boot-menu.nix
+    ../nix/modules/keep-password.sh
     ../nix/programs.sh
     ../nix/modules/wifi-secret.sh
     ../nix/splash/doma.script
+    ../nix/splash/size.sh
+    ../nix/splash/steps.toml
+    ../nix/starter
+    ../nix/tests/lib/drive
     ../profiles
     ../rust-toolchain.toml
     ../tests
