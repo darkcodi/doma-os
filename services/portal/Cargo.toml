@@ -18,6 +18,8 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-explorer = { path = "../../apps/explorer" }
+doma-permissions.workspace = true
+doma-processes.workspace = true
 doma-profile.workspace = true
 doma-look.workspace = true
 doma-toolkit.workspace = true
