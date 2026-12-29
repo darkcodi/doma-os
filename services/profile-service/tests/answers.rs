@@ -383,38 +383,28 @@ async fn more_rights_never_come_without_a_click() {
         "[changes]\nautomatic = true\n",
     );
     two.commit_and_push().await;
-    let login = two.computer.other().await;
-    login.request_name("org.freedesktop.login1").await.unwrap();
-    // Only a service that starts now hears about it.
-    two.computer.stop().await;
-    two.computer.start().await;
-    two.computer.status().await;
-    let wakes_up = || async {
-        let (path, interface) = ("/org/freedesktop/login1", "org.freedesktop.login1.Manager");
-        login
-            .emit_signal(None::<&str>, path, interface, "PrepareForSleep", &false)
-            .await
-            .unwrap();
-    };
-    let gets = async |two: &mut Two| loop {
-        if let common::Signal::Job(job) = two.listener.next().await
-            && job.kind == "get-changes"
-            && job.state != JobState::Running
-        {
-            break job.state;
+    // It looks for changes whenever it starts.
+    let signs_in = async |two: &mut Two| {
+        two.computer.stop().await;
+        two.computer.start().await;
+        loop {
+            if let common::Signal::Job(job) = two.listener.next().await
+                && job.kind == "get-changes"
+                && job.state != JobState::Running
+            {
+                break job.state;
+            }
         }
     };
     two.there(|text| text.replace("internet = \"yes\"", "internet = \"no\""));
-    wakes_up().await;
-    assert_eq!(gets(&mut two).await, JobState::Done);
+    assert_eq!(signs_in(&mut two).await, JobState::Done);
     two.until_counts("blender", "internet", Some("no")).await;
 
     two.there(|text| {
         text.replace("\"~/Secret\" = \"no\"", "\"~/Secret\" = \"read\"")
             + "app.krita.everything = \"yes\"\n"
     });
-    wakes_up().await;
-    gets(&mut two).await;
+    signs_in(&mut two).await;
     let status = two.computer.status().await;
     assert_eq!(status.incoming.len(), 1, "it waits in Your changes");
     assert_eq!(two.counts("blender").await[SECRET], "no");
