@@ -11,11 +11,63 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use walkdir::WalkDir;
 
 pub(crate) const CACHE_TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55\n";
+
+// Doma's studio fixture contains a published, deliberately fake credential.
+// No other .env files or edits to this example belong in an upload.
+const STUDIO: &str = "tests/fixtures/studio/profile/home/Projects/film/.env";
+const EXAMPLE: &[u8] = b"UPLOAD_TOKEN=not-a-real-one\n";
+
+pub(crate) fn public_example(path: &Path) -> Option<&'static [u8]> {
+    path.ends_with(STUDIO).then_some(EXAMPLE)
+}
+
+fn studio_file(root: &File, path: &Path) -> Option<Item> {
+    let mut file = files::open(root, path).ok()?;
+    let info = file.metadata().ok()?;
+    let mut bytes = [0; EXAMPLE.len()];
+    if info.len() != bytes.len() as u64 || file.read_exact(&mut bytes).is_err() || bytes != EXAMPLE
+    {
+        return None;
+    }
+    Some(Item::File {
+        size: info.len(),
+        hash: files::digest(EXAMPLE).ok()?,
+        execute: info.permissions().mode() & 0o111 != 0,
+    })
+}
+
+fn cache_marker(root: &File, path: &Path) -> bool {
+    let mut tag = [0; CACHE_TAG.len()];
+    files::open(root, path)
+        .is_ok_and(|mut file| file.read_exact(&mut tag).is_ok() && tag == CACHE_TAG)
+}
+
+/// Check only the Git tree already laid out for a task. Nothing in the
+/// caller's live checkout, including ignored and unselected edits, belongs
+/// here. A partial tree must never count as a verified commit.
+pub(crate) fn check_frozen(root: &Path) -> Result<()> {
+    let directory = File::open(root)?;
+    for entry in WalkDir::new(root).min_depth(1).follow_links(false) {
+        let entry = entry?;
+        let path = entry.path().strip_prefix(root)?;
+        if skip(entry.file_name())
+            && !(path == Path::new(STUDIO) && studio_file(&directory, path).is_some())
+            || path.ends_with("CACHEDIR.TAG") && cache_marker(&directory, path)
+        {
+            bail!(
+                "{} is excluded from remote builds. Leave it out of the check or use DOMA_BUILD_LOCAL=1 to verify the whole tree locally.",
+                path.display()
+            );
+        }
+    }
+    Ok(())
+}
 
 #[derive(Debug)]
 pub(crate) struct Source {
@@ -157,6 +209,7 @@ fn visible(path: &Path) -> bool {
 
 fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
     let mut names = BTreeSet::new();
+    let studio = root.join(STUDIO);
     let tracked = git(
         root,
         &[
@@ -172,7 +225,7 @@ fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
     {
         for entry in output.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
             let name = PathBuf::from(OsString::from_vec(entry.to_vec()));
-            if !visible(&name) {
+            if !visible(&name) && name != Path::new(STUDIO) {
                 continue;
             }
             let full = root.join(name);
@@ -186,7 +239,7 @@ fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
                 Err(e) => return Err(e.into()),
                 Ok(m) if m.is_dir() => {
                     // Git reports an initialized submodule as one directory.
-                    if full.join(".git").exists() {
+                    if full != studio && full.join(".git").exists() {
                         names.extend(paths(&full, target)?);
                     }
                 }
@@ -203,7 +256,11 @@ fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
         for entry in WalkDir::new(root)
             .follow_links(false)
             .into_iter()
-            .filter_entry(|e| e.depth() == 0 || (!skip(e.file_name()) && e.path() != target))
+            .filter_entry(|e| {
+                e.depth() == 0
+                    || (!skip(e.file_name()) && e.path() != target)
+                    || e.path() == studio && e.file_type().is_file()
+            })
         {
             let entry = entry?;
             if !entry.file_type().is_dir() {
@@ -217,15 +274,13 @@ fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
         .iter()
         .filter(|p| p.ends_with("CACHEDIR.TAG"))
         .filter(|p| {
-            let mut tag = [0; CACHE_TAG.len()];
             let Ok(relative) = p.strip_prefix(root) else {
                 return false;
             };
             let Ok(dir) = File::open(root) else {
                 return false;
             };
-            files::open(&dir, relative)
-                .is_ok_and(|mut f| f.read_exact(&mut tag).is_ok() && tag == CACHE_TAG)
+            cache_marker(&dir, relative)
         })
         .filter_map(|p| p.parent().map(Path::to_owned))
         .collect();
@@ -398,6 +453,12 @@ impl Source {
         let mut index = Index::load(&state.cache.join("index").join(&key), &base)?;
         for name in names {
             let path = name.strip_prefix(&base)?;
+            if public_example(path).is_some() {
+                if let Some(item) = studio_file(&directory, path) {
+                    files.insert(path.into(), item);
+                }
+                continue;
+            }
             let info = name.symlink_metadata()?;
             if info.is_symlink() {
                 files.insert(path.into(), Item::Link(fs::read_link(&name)?));
@@ -445,6 +506,50 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_published_studio_example_can_cross_even_if_edited_during_upload() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let root = tmp.path().join("doma");
+        let fixture = root.join(STUDIO);
+        fs::create_dir_all(fixture.parent().unwrap())?;
+        fs::write(root.join("Cargo.toml"), "[workspace]")?;
+        let published = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(STUDIO);
+        fs::copy(published, &fixture)?;
+        check_frozen(&root)?;
+        let scan = Source::scan(&state, &root, None, None)?;
+        let name = Path::new(STUDIO);
+        assert!(scan.files.contains_key(name));
+        // The PC asks for this file only after the user has edited it.
+        fs::write(&fixture, b"private material")?;
+        let mut sent = Vec::new();
+        let wanted = [name.to_owned()];
+        files::send(&mut sent, &root, &scan.files, &wanted)?;
+        let mut received = Vec::new();
+        files::receive(
+            &mut sent.as_slice(),
+            &scan.files,
+            &wanted,
+            |_, _, _, input| {
+                input.read_to_end(&mut received)?;
+                Ok(())
+            },
+        )?;
+        assert_eq!(received, EXAMPLE);
+        assert!(check_frozen(&root).is_err());
+        assert!(
+            !Source::scan(&state, &root, None, None)?
+                .files
+                .contains_key(name)
+        );
+        fs::write(&fixture, EXAMPLE)?;
+        fs::write(root.join("CACHEDIR.TAG"), CACHE_TAG)?;
+        assert!(check_frozen(&root).is_err());
+        Ok(())
+    }
 
     #[test]
     fn dirty_worktrees_send_todays_bytes_but_not_secrets_or_ignored_files() -> Result<()> {

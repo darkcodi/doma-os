@@ -89,6 +89,9 @@ impl Destination {
     /// One endpoint per sandbox. A private folder prevents other users from
     /// connecting. Only the socket itself is mounted inside a task.
     pub fn channel(&self, worktree: &Path, interactive: bool) -> Result<TaskChannel> {
+        if self.source.is_some() {
+            crate::source::check_frozen(worktree)?;
+        }
         let folder = tempfile::Builder::new()
             .prefix("doma-build-")
             .permissions(Permissions::from_mode(0o700))
