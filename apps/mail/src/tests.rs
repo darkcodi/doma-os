@@ -1091,9 +1091,12 @@ fn only_render_requests_a_picture_and_an_isolation_failure_keeps_the_text() {
     };
     desk.done(News::Rendered(id, Ok(picture)));
     assert!(desk.app.has("mail.pixels"));
-    assert_eq!(desk.app.node("mail.render").name, "Plain text");
+    assert!(!desk.app.has("mail.render"));
     desk.app.scroll("mail.formatted", 500.0);
-    desk.app.click("mail.render");
+    desk.app.click("mail.message");
+    assert_eq!(desk.app.node("mail.once").name, "Show plain text");
+    desk.app.click("mail.once");
+    assert!(desk.app.has("mail.render"));
     assert!(desk.app.has("mail.body"));
     assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
     desk.idle();
@@ -1310,4 +1313,79 @@ fn removing_an_account_removes_its_senders_and_signing_in_never_exports_a_passwo
     assert!(saved.render.is_empty());
     assert!(!serde_json::to_string(&saved).unwrap().contains("abcd"));
     assert!(desk.app.saved()["app"].is_null());
+}
+
+#[test]
+fn choosing_a_sender_from_the_split_button_saves_only_that_account_and_the_ribbon_goes_away() {
+    let (mut desk, stored) = profile_desk();
+    let mut settings = choices();
+    settings.render.clear();
+    desk.profile(settings.clone());
+    let id = desk.html(WORK);
+    desk.idle();
+    desk.picture("render-ribbon");
+    let top = desk.app.node("mail.body").bounds.y - desk.app.node("mail.render").bounds.height;
+    desk.app.point_at("mail.render", 0.96, 0.5);
+    desk.app.press_button(doma_toolkit::MouseButton::Left);
+    desk.app.release_button(doma_toolkit::MouseButton::Left);
+    assert!(desk.app.has("mail.once"));
+    assert_eq!(
+        desk.app.node("mail.always").name,
+        "Always render from vera.morozova@example.org"
+    );
+    desk.idle();
+    desk.app.click("mail.always");
+    let saved = stored.try_recv().unwrap();
+    assert_eq!(saved.render.len(), 1);
+    assert_eq!(saved.render[WORK], ["vera.morozova@example.org"]);
+    let Request::Render(parent, _, width) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(parent, id);
+    desk.notify(Msg::Stored(true));
+    desk.done(News::Rendered(
+        id,
+        Ok(doma_toolkit::Picture {
+            width,
+            height: 1,
+            pixels: vec![[255; 4]; width as usize].into(),
+        }),
+    ));
+    assert!(!desk.app.has("mail.render"));
+    let visible = desk.app.node("mail.formatted").bounds;
+    assert!(visible.y <= top, "before {top}, after {visible:?}");
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    desk.app.click("mail.message");
+    desk.app.click("mail.always");
+    assert!(stored.try_recv().unwrap().render.is_empty());
+    desk.notify(Msg::Stored(true));
+    assert!(desk.app.has("mail.render"));
+    assert!(desk.app.has("mail.body"));
+    desk.idle();
+}
+
+#[test]
+fn a_render_preference_can_be_revoked_while_the_helper_is_busy() {
+    let (mut desk, saved) = profile_desk();
+    let mut settings = choices();
+    settings.selected = Some(HOME.into());
+    desk.profile(settings.clone());
+    let id = desk.html(HOME);
+    let Request::Render(_, _, width) = desk.next() else {
+        panic!()
+    };
+    settings.render.clear();
+    desk.notify(Msg::Profile(settings));
+    desk.done(News::Rendered(
+        id,
+        Ok(doma_toolkit::Picture {
+            width,
+            height: 1,
+            pixels: vec![[255; 4]; width as usize].into(),
+        }),
+    ));
+    assert!(desk.app.has("mail.body"));
+    assert!(!desk.app.has("mail.pixels"));
+    assert!(saved.try_recv().is_err());
+    desk.idle();
 }

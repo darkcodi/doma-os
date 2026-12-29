@@ -455,7 +455,8 @@ impl Window {
                 }
             }
             "mail.retry-read" => self.select(self.selected),
-            "mail.render" => self.render(),
+            "mail.render" | "mail.once" => self.render(),
+            "mail.always" => self.toggle_sender(cx),
             "mail.open-attachment" => {
                 if let Some(preview) = self.preview.as_mut()
                     && !preview.opening
@@ -766,6 +767,8 @@ impl App for Window {
     fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
         if id == "mail.reply" {
             view::replies(self).into()
+        } else if id == "mail.render" {
+            view::rendering(self)
         } else {
             view::actions(self)
         }

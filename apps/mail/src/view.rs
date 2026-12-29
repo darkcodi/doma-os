@@ -88,8 +88,35 @@ pub fn actions(app: &Window) -> Vec<MenuItem> {
     ]
 }
 
+pub fn rendering(app: &Window) -> Vec<MenuItem> {
+    let Some(preview) = app.preview.as_ref().filter(|p| p.message.html.is_some()) else {
+        return Vec::new();
+    };
+    let once = if preview.rendered.is_some() {
+        "Show plain text"
+    } else {
+        "Render this message"
+    };
+    let mut options = vec![MenuItem::new("mail.once", once).disabled(preview.rendering)];
+    if let Some(sender) = preview.message.render_sender() {
+        options.push(MenuItem::line());
+        options.push(
+            MenuItem::new("mail.always", format!("Always render from {sender}"))
+                .checked(app.always())
+                .enabled(app.prefs.current.is_some() && !preview.rendering),
+        );
+    }
+    options
+}
+
 fn menus(app: &Window) -> View {
     let current = app.address().is_some() && app.changing.is_none();
+    let mut message = actions(app);
+    let render = rendering(app);
+    if !render.is_empty() {
+        message.push(MenuItem::line());
+        message.extend(render);
+    }
     menu_bar([
         Menu::new(
             "mail.file",
@@ -103,7 +130,7 @@ fn menus(app: &Window) -> View {
                 MenuItem::new("mail.close", "Close").keys("Alt+W"),
             ],
         ),
-        Menu::new("mail.message", "Message", actions(app)),
+        Menu::new("mail.message", "Message", message),
         Menu::new(
             "mail.view",
             "View",
@@ -420,25 +447,6 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
     };
     let inset = size.unit * 2.0;
     let from = label("mail.from", &from).tooltip(from).cut_end();
-    let from = if let Some(preview) = app.preview.as_ref().filter(|p| p.message.html.is_some()) {
-        let caption = if preview.rendering {
-            "Rendering..."
-        } else if preview.rendered.is_some() {
-            "Plain text"
-        } else {
-            "Render"
-        };
-        row([
-            from.grow(),
-            button("mail.render", caption)
-                .disabled(preview.rendering)
-                .rigid(),
-        ])
-        .align(Align::Center)
-        .gap(size.unit)
-    } else {
-        from
-    };
     let mut details = vec![
         [text("From:"), from],
         [
@@ -475,6 +483,29 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
                 ])
                 .gap(size.unit)
                 .align(Align::Center),
+            );
+        }
+        if preview.message.html.is_some() && preview.rendered.is_none() {
+            let caption = if preview.rendering {
+                "Rendering..."
+            } else {
+                "Render"
+            };
+            let from = preview.message.render_sender().map_or_else(
+                || "Formatted message".to_owned(),
+                |address| format!("Mail from {address}"),
+            );
+            extra.push(
+                row([
+                    text(&from).tooltip(from).cut_end().grow(),
+                    split_button("mail.render", caption)
+                        .disabled(preview.rendering)
+                        .rigid(),
+                ])
+                .align(Align::Center)
+                .gap(size.unit * 2.0)
+                .padding(size.unit)
+                .surface(Part::Tip),
             );
         }
         if let Some(picture) = &preview.rendered {

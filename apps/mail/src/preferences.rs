@@ -156,6 +156,29 @@ impl Window {
             .is_some_and(|addresses| addresses.contains(&sender))
     }
 
+    pub fn toggle_sender(&mut self, cx: &mut Cx<Msg>) {
+        let Some(message) = self.preview.as_ref().map(|p| &p.message) else {
+            return;
+        };
+        let Some(sender) = message.render_sender() else {
+            return;
+        };
+        let Some(settings) = &mut self.prefs.current else {
+            return;
+        };
+        let senders = settings
+            .render
+            .entry(message.header.id.account.clone())
+            .or_default();
+        if senders.contains(&sender) {
+            senders.retain(|entry| entry != &sender);
+        } else {
+            senders.push(sender);
+        }
+        self.save_choices(cx);
+        self.apply_render_choice();
+    }
+
     fn apply_render_choice(&mut self) {
         if self.always() {
             if self
