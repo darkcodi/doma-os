@@ -283,6 +283,11 @@ fn write_entry(service: &Service, id: &str) -> Result<()> {
     let icon = icon
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
+    // Its windows usually go by its ID, and the desktop has to know which app that is.
+    let window = match &*shown.window {
+        "" => id,
+        window => window,
+    };
     let entry = doma_downloads::desktop_file(
         &title,
         &shown.comment,
@@ -290,7 +295,7 @@ fn write_entry(service: &Service, id: &str) -> Result<()> {
         &command(&flathub, id, &shown.command),
         &[
             ("Categories", &shown.categories),
-            ("StartupWMClass", &shown.window),
+            ("StartupWMClass", window),
         ],
     );
     let name = format!("flathub.{id}.desktop");

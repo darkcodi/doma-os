@@ -29,6 +29,35 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - an update of nixpkgs that waits for a restart, with apps installed meanwhile
 - `nix run .#check` as a whole
 
+## Apps that ask
+
+[App isolation](APP_ISOLATION.md) was built in the night of 29 December 2026. **No real desktop has run it yet,** and the owner hasn't seen it. This is what tests and virtual screens on his PC have shown:
+
+| What was seen | Repeated by |
+| --- | --- |
+| A program that tries to get out of a real room finds nothing of the owner's: no files, other programs, message bus, network or rights | `nobody_gets_out` in `services/room` |
+| Files wait for an answer, a no is an error, and links, moves and other spellings of a name open nothing | The tests of `crates/room-files`, with a real mount |
+| Addresses wait for an answer, and after a no there is no connection. This computer can't be reached | The tests of `crates/room-net`, with a made-up internet |
+| Programs are held, those from outside run in the room after a yes, and a link opens in another app | The tests of `services/room` |
+| **File › Open** with the real xdg-desktop-portal gives the app that file, and not the one beside it | `services/room/tests/portal.rs` |
+| The clipboard only after a paste or a yes, and an X server for each app | The tests of the compositor |
+| The microphone is silent until there is a yes | The tests of `services/room`, with a real PipeWire |
+| Firefox 162, VSCodium 1.143, GIMP 3.2 and the game SuperTux open in rooms and work | By hand |
+| **Open in VM** shows an app from an AppImage or a `.deb` among the other windows, with and without the internet. Nothing of the owner is in the machine, and nothing of it stays | By hand, and `services/vm/tests/machine.rs` with the real machine |
+| Clocks from Flathub, from the search in Software to **Remove** | By hand. The tests of the profile service have a stand-in for `flatpak` |
+| LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
+
+**Nobody has tried:**
+
+- a day of work with it: how many questions come, and whether they are the right ones
+- an app with many plugins, and a game that needs a fast graphics card
+- the VM on a computer with an Intel processor, and beside a real graphics card
+- a real `.rpm`, and a profile with an app from Flathub on a second computer
+- sound, pasting and dragging with real apps in rooms
+- a real camera, a real microphone, a video call, and a drive that is unplugged while an app has it open
+- a printer or a television at home
+- any of it on the ThinkPad
+
 ## What works
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A clean virtual machine made the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
@@ -133,7 +162,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
 | M11: Apps without a build | Built for version 0.3.0, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
-| M13: Apps that ask | Not started |
+| M13: Apps that ask | Built, and [not seen by the owner yet](#apps-that-ask) |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 
@@ -142,6 +171,8 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1 (`vm-real-update`).
 - **[The speed of an app right after a start](#apps-without-a-build),** and the rest of the tests for the app layer.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
+- **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
+- **A newer key of Flathub.** The one in Doma ends on 14 June 2027. A Doma from before then can't get anything from Flathub afterwards, so a release has to bring the next one in time.
 - **Reading the controls of third-party apps,** and screen readers for Doma's own.
 - **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
 - **Page Setup, and Doma's print window for Firefox** and other third-party apps. They have their own.
@@ -187,6 +218,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 ## What the owner has to decide
 
+- Is what the agent [decided about app isolation](DECISIONS.md#app-isolation) right, and are the [windows without an approved picture](APP_ISOLATION.md#windows-without-an-approved-picture)?
 - After how long does an agent stop seeing a window that you share with it?
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
 - The approved design doesn't show every window and icon. The others follow its rules, such as the installer, the welcome window and icons for devices. Are they right?

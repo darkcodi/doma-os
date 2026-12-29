@@ -44,6 +44,10 @@ fn main() {
         // Leaves a program behind and ends.
         "leave" => {
             let mut child = std::process::Command::new(env::current_exe().unwrap());
+            #[expect(
+                clippy::zombie_processes,
+                reason = "whoever looks after the room collects it"
+            )]
             let child = child.args(&words[1..]).spawn().unwrap();
             say("left", child.id());
         }

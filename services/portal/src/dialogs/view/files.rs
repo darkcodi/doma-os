@@ -16,6 +16,7 @@ use doma_toolkit::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub struct Files {
     chooser: Chooser,
@@ -28,7 +29,14 @@ pub struct Files {
     /// As the list reported it last. It knows where `Shift` goes on from.
     selection: Selection,
     columns: Columns,
+    /// The owner has had time to see what this is about. See [`FilesRequest::room`].
+    ready: bool,
+    /// Somebody still types or clicks as if this window weren't there.
+    busy: bool,
 }
+
+/// So long nothing can be picked for an app in a room, and once more after every `Return` and double-click that comes meanwhile.
+const LOOK_FIRST: Duration = Duration::from_millis(700);
 
 /// The columns of Explorer, and what each sorts by.
 const COLUMNS: [(&str, Sort); 6] = [
@@ -70,6 +78,10 @@ fn columns(sort: Sort, backwards: bool) -> Columns {
 impl Files {
     pub fn new(request: FilesRequest, around: &Around, cx: &mut Cx<Msg>) -> Files {
         let app = request.asking.id.clone();
+        let ready = !request.room;
+        if !ready {
+            cx.after(LOOK_FIRST, Msg::Ready);
+        }
         let before = around
             .memory
             .as_deref()
@@ -93,6 +105,8 @@ impl Files {
             memory: around.memory.clone(),
             selection: Selection::none(),
             columns: columns(before.sort, before.backwards),
+            ready,
+            busy: false,
         };
         // Nothing can be decided before the owner has seen anything.
         files.hand_out(work, cx);
@@ -227,6 +241,18 @@ impl Files {
         }
     }
 
+    /// The time is over. If somebody was busy meanwhile, it runs once more.
+    pub fn looked(&mut self, busy: bool, cx: &mut Cx<Msg>) {
+        self.ready = !std::mem::take(&mut self.busy) && !busy;
+        if !self.ready {
+            cx.after(LOOK_FIRST, Msg::Ready);
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
     /// The selection of the list, with the place where the keyboard is as long as it fits.
     fn selection(&self) -> Selection {
         let rows = self.chooser.selected_rows();
@@ -239,6 +265,16 @@ impl Files {
 
     pub fn event(&mut self, event: Event, cx: &mut Cx<Msg>) -> Option<Answer> {
         let id = event.id.as_str();
+        let picks = match (id, &event.what) {
+            (_, What::Key(_)) => true,
+            (id, what) => {
+                [ids::ACCEPT, ids::QUESTION_YES].contains(&id) || matches!(what, What::Open(_))
+            }
+        };
+        if picks && !self.ready {
+            self.busy = true;
+            return None;
+        }
         if event.window == ASK {
             let act = match (id, event.what) {
                 (ids::QUESTION_YES, What::Activate) => Act::Yes,
@@ -526,11 +562,16 @@ impl Files {
             ]));
         }
         lines.extend(choices(&chooser.choices, ids::choice, LABELS));
+        let accept = button(ids::ACCEPT, chooser.accept_label());
+        // Somebody who is typing somewhere else gives no folder away.
+        let accept = match chooser.gives_folder() {
+            true => accept,
+            false => accept.on_return(),
+        };
         let ends = column([
-            button(ids::ACCEPT, chooser.accept_label())
-                .on_return()
+            accept
                 .min_width(BUTTON)
-                .enabled(chooser.can_accept()),
+                .enabled(chooser.can_accept() && self.ready),
             button(ids::CANCEL, "Cancel").min_width(BUTTON).on_escape(),
         ])
         .align(Align::Stretch)

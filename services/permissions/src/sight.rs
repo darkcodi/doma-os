@@ -151,7 +151,9 @@ fn belongs(window: &Seen, app: &str, runs: &[&Run]) -> bool {
         Some(("download", rest)) => rest.rsplit_once('.').map_or(rest, |(name, _)| name),
         _ => app,
     };
-    runs.iter().filter_map(|run| run.pid).any(is_from) || window.app.eq_ignore_ascii_case(bare)
+    runs.iter().filter_map(|run| run.pid).any(is_from)
+        || window.app == app
+        || window.app.eq_ignore_ascii_case(bare)
 }
 
 /// `app-doma-krita-4711.scope`

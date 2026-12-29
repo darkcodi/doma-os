@@ -696,6 +696,9 @@ fn read_appstream_of(data: impl Read, names: Names, listings: &mut Listings) -> 
     }
 }
 
+/// Where the longer text is among the `more` of an entry.
+const ABOUT_AT: usize = 6;
+
 /// The catalog of Flathub, from the AppStream data that it has for its apps. Their names are the IDs there. `time` is when the data was
 /// made, in seconds since 1970.
 pub fn flathub(data: impl Read, time: i64) -> Result<Vec<u8>, Error> {
@@ -709,7 +712,14 @@ pub fn flathub(data: impl Read, time: i64) -> Result<Vec<u8>, Error> {
             unfree: listing.unfree,
             ..Package::default()
         };
-        draft.add(&entry(package, None, Some(&listing)));
+        let mut entry = entry(package, None, Some(&listing));
+        // Its name has dots because it is an ID, and not because it is a part of something.
+        entry.renown = Renown::App;
+        entry.more[ABOUT_AT] = match listing.about == entry.found[3] {
+            true => String::new(),
+            false => listing.about.clone(),
+        };
+        draft.add(&entry);
     }
     draft.finish("", time).map_err(Error::TooLong)
 }

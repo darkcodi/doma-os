@@ -71,6 +71,24 @@ enum Shows {
     Share(Share, Looking),
 }
 
+/// The ID of what hears clicks that come too early.
+const CLICKS: &str = "too-early";
+
+/// Hears every click in a window that takes no answer yet, also on a button that is off. Somebody who clicks away in a game goes on
+/// clicking when a question comes up below the pointer. `apps/ask` has the same.
+#[derive(Debug, Clone, PartialEq)]
+struct Clicks;
+
+impl Control for Clicks {
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        let is_click = matches!(input, Input::Press { .. });
+        if is_click {
+            cx.tell(What::Part(0));
+        }
+        is_click
+    }
+}
+
 /// Asks what can be shared, one time after the other.
 struct Looking {
     look: Look,
@@ -83,6 +101,8 @@ pub struct Dialog {
     what: Shows,
     decision: Decision,
     decided: bool,
+    /// Somebody has clicked before anything counts, so the pause runs once more.
+    busy: bool,
     /// The window of the app that asks. Those of X11 apps have no name that Wayland knows.
     of: Option<String>,
 }
@@ -118,6 +138,7 @@ impl Dialog {
             what,
             decision,
             decided: false,
+            busy: false,
             of,
         }
     }
@@ -154,11 +175,16 @@ impl App for Dialog {
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
-        match &self.what {
-            Shows::Files(files) => files.view(window, cx),
-            Shows::Access(access) => small::access(access),
-            Shows::Share(share, _) => small::share(share, cx),
+        let (mut view, ready) = match &self.what {
+            Shows::Files(files) => (files.view(window, cx), files.is_ready()),
+            Shows::Access(access) => (small::access(access), access.is_ready()),
+            Shows::Share(share, _) => (small::share(share, cx), share.is_ready()),
+        };
+        if !ready && view.control.is_none() {
+            view.control = Some(std::rc::Rc::new(Clicks));
+            view = view.id(CLICKS);
         }
+        view
     }
 
     fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
@@ -169,6 +195,10 @@ impl App for Dialog {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        if event.id == CLICKS {
+            self.busy = true;
+            return;
+        }
         let answer = match &mut self.what {
             Shows::Files(files) => files.event(event, cx),
             Shows::Access(access) => {
@@ -184,8 +214,17 @@ impl App for Dialog {
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        let busy = matches!(message, Msg::Ready) && std::mem::take(&mut self.busy);
         let answer = match (&mut self.what, message) {
             (Shows::Files(files), Msg::Files(news)) => files.hear(news, cx),
+            (Shows::Files(files), Msg::Ready) => {
+                files.looked(busy, cx);
+                None
+            }
+            (_, Msg::Ready) if busy => {
+                cx.after(access::PAUSE, Msg::Ready);
+                None
+            }
             (Shows::Access(access), Msg::Ready) => access.act(access::Act::Ready),
             (Shows::Share(share, _), Msg::Ready) => share.act(share::Act::Ready),
             (Shows::Share(share, looking), Msg::There(sources)) => {

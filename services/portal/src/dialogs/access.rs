@@ -37,6 +37,11 @@ pub struct Access {
 }
 
 impl Access {
+    /// [`PAUSE`] is over.
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
     pub fn new(request: AccessRequest) -> Access {
         let or = |text: String, other: &str| {
             if text.is_empty() {

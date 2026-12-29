@@ -1,7 +1,7 @@
 //! `doma-ask open-in-vm FILE`: asks how a download should be opened, and prints the choice as one line of JSON, [`Choice`]. If
 //! nothing is printed, nothing was chosen, and nothing should run.
 
-use crate::guard::{Guard, LOOK_FIRST, Wait};
+use crate::guard::{AFTER_KEYS, Guard, LOOK_FIRST, Wait};
 use crate::view::{self, CLOSE};
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -110,7 +110,7 @@ impl App for Vm {
 
     fn message(&mut self, Msg::Looked(wait): Msg, cx: &mut Cx<Msg>) {
         if let Some(again) = self.guard.over(wait) {
-            cx.after(LOOK_FIRST, Msg::Looked(again));
+            cx.after(AFTER_KEYS, Msg::Looked(again));
         }
     }
 }
@@ -148,7 +148,7 @@ mod tests {
             app.press("Return");
             app.press("Escape");
             assert!(said.borrow().is_empty(), "too early");
-            app.pass(LOOK_FIRST * 2);
+            app.pass(AFTER_KEYS * 2);
             app.click(button);
             assert_eq!(*said.borrow(), [choice]);
             assert!(app.has_quit());

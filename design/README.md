@@ -12,7 +12,7 @@ The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crat
 
 ![Two pages in windows of their own in an earlier version](pages.png)
 
-The windows for app permissions are chosen and not built yet. [App isolation](../docs/APP_ISOLATION.md#the-windows) says what each does.
+These are the windows for app permissions that the owner chose. [App isolation](../docs/APP_ISOLATION.md#the-windows) says what each does, and which others were [built after the closest one](../docs/APP_ISOLATION.md#windows-without-an-approved-picture).
 
 ![The windows for app permissions](app-permissions.png)
 

@@ -242,7 +242,8 @@ impl Service {
         let mut verdict = app.verdict(state.store.everywhere(), &question.request);
         if verdict == Verdict::Ask {
             verdict = app.answered(&question.request, answer);
-            let is_yes = verdict != Verdict::No;
+            // Whoever lets it read what it wants to change has said yes, too.
+            let is_yes = answer.allow;
             state
                 .patience
                 .answered(&question.app, is_yes, std::time::Instant::now());

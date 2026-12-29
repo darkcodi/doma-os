@@ -411,11 +411,18 @@ async fn to_its_end(
 /// `before`: what another session manager has left to this one.
 async fn session(
     options: Options,
-    base: Environment,
+    mut base: Environment,
     machine: Machine,
     private_bus: Option<PrivateBus>,
     before: Option<Notes>,
 ) -> Result<()> {
+    // For every part and every app, and for what the bus starts.
+    let folders = base.get(OsStr::new("XDG_DATA_DIRS")).cloned();
+    if let Some(folders) = folders.and_then(|folders| folders.into_string().ok()) {
+        let home = base.get(OsStr::new("HOME")).cloned();
+        let folders = with_other_sources(folders, home);
+        base.insert("XDG_DATA_DIRS".into(), folders.into());
+    }
     let goes_on = before.is_some();
     let before = before.unwrap_or_default();
     let get = |name: &str| {
@@ -531,10 +538,6 @@ async fn session(
     // Programs that the bus or systemd starts have to find the same apps and files as all others.
     for name in ["PATH", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS"] {
         if let Some(value) = get(name).and_then(|value| value.into_string().ok()) {
-            let value = match name {
-                "XDG_DATA_DIRS" => with_other_sources(value, get("HOME")),
-                _ => value,
-            };
             variables.insert(name.into(), value);
         }
     }
@@ -2985,12 +2988,11 @@ impl Session {
         }
         let mut first = None;
         let doma_room = self.machine.plan().build.join("bin/doma-room");
-        for mut launch in launches {
-            // Without the program, this build has no rooms at all. If it fails, it says so itself, and the app doesn't start.
-            if let Some(room) = launch.room.take().filter(|_| doma_room.is_file()) {
-                (launch.program, launch.arguments) =
-                    room.through(doma_room.clone(), launch.program, launch.arguments);
-            }
+        for launch in launches {
+            // If the room fails, it says so itself, and the app doesn't start.
+            let launch = launch
+                .in_room(&doma_room)
+                .map_err(|why| format!("\"{app}\" can't be opened. {why}"))?;
             // By this, the portal knows whose the process is.
             let id = launch.id.unwrap_or_else(|| app.to_owned());
             let folder = launch.folder.as_deref().unwrap_or(self.folder());
@@ -3338,6 +3340,38 @@ async fn tell_taskbar(bus: &Connection, what: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build without `doma-room` must not fall back to running an isolated app unconfined.
+    #[test]
+    fn an_app_that_needs_a_room_does_not_start_without_one() {
+        let needs_room = Launch {
+            program: "/the-app".into(),
+            arguments: vec!["--open".into()],
+            folder: None,
+            id: Some("org.gimp.GIMP".into()),
+            room: Some(apps::InRoom {
+                id: "org.gimp.GIMP".into(),
+                ..Default::default()
+            }),
+        };
+        // No `doma-room` here: the app is refused, not run with the owner's rights.
+        let missing = Path::new("/nowhere/doma-room");
+        assert!(needs_room.clone().in_room(missing).is_err());
+        // An app that needs no room starts as before, even without `doma-room`.
+        let free = Launch {
+            room: None,
+            ..needs_room.clone()
+        };
+        assert_eq!(free.clone().in_room(missing).unwrap(), free);
+        // With a real `doma-room`, the launch is wrapped: it becomes `doma-room run …`.
+        let real = std::env::current_exe().unwrap();
+        let wrapped = needs_room.in_room(&real).unwrap();
+        assert_eq!(wrapped.program, real);
+        assert_eq!(
+            wrapped.arguments.first().map(OsString::as_os_str),
+            Some(OsStr::new("run"))
+        );
+    }
 
     #[test]
     fn unusual_folders_are_escaped() {

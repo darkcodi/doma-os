@@ -65,6 +65,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
+**Flathub.** Where many makers publish their apps for Linux. Software [finds those](APP_ISOLATION.md#from-flathub) that nixpkgs doesn't have. The program that gets them is `flatpak`.
+
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
@@ -75,7 +77,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Inherited.** Said of a folder that is kept because a folder above it is.
 
-**Isolated.** Said of an app that has a home folder of its own and has to ask for yours. [Planned](APP_ISOLATION.md).
+**Isolated.** Said of an app that has a home folder of its own and [has to ask](APP_ISOLATION.md) for yours. It runs in a room.
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
@@ -93,19 +95,21 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
+**Permission service.** Keeps [what each app may do](APP_ISOLATION.md) and has you asked. Its program is `doma-permission-service`, and the windows with the questions are `doma-ask`.
+
 **Print window.** The window that Notepad, Paint and Picture Viewer open with **Print…**. Its program is `doma-print`.
 
 **Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
-**Question at the first touch.** An app that opens a file or folder of yours by itself has to wait until you have answered. [Planned](APP_ISOLATION.md).
+**Question at the first touch.** An app that opens a file or folder of yours by itself [has to wait](APP_ISOLATION.md#an-app-wants-a-file) until you have answered.
 
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
 
 **Resolver.** The code that turns a source into a snapshot.
 
-**Room.** The sandbox that one isolated app runs in: what it sees of the computer is all there is for it. [Planned](APP_ISOLATION_DESIGN.md#the-room).
+**Room.** The sandbox that one isolated app runs in: what it sees of the computer is all there is for it. [Its program](APP_ISOLATION_DESIGN.md#the-room) is `doma-room`.
 
 **Run ID.** Identifies one test run.
 
@@ -132,6 +136,10 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Tray.** The right end of the taskbar, with small signs and the time.
 
 **Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
+
+**Usual Linux.** The libraries that [apps from files](APP_ISOLATION.md#from-a-file) expect around them, as Ubuntu or Fedora have them.
+
+**VM.** On screen, the small virtual machine that a downloaded app can be [opened in](APP_ISOLATION.md#in-a-vm). Its program is `doma-vm`.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.
 

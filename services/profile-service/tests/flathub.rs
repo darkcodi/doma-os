@@ -139,6 +139,11 @@ async fn an_app_comes_with_its_version_and_goes_again() {
         "{text}"
     );
 
+    assert!(
+        text.contains(&format!("\nStartupWMClass={PAINT}\n")),
+        "{text}"
+    );
+
     // Another computer has gone to an older version.
     session.set(Some(commit('b'))).await;
     assert_eq!(session.settled().await, Some(commit('b')));

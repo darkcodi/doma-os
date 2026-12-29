@@ -46,6 +46,8 @@ struct Wishes {
     modal: bool,
     /// From the app proxy, see `wm::NewWindow::number`.
     number: Option<u32>,
+    /// Somebody has just asked for it, by a click or a key elsewhere.
+    called: bool,
 }
 
 /// A window of an app, with or without a picture.
@@ -151,6 +153,22 @@ fn hints(toplevel: &ToplevelSurface) -> Hints {
 
 /// Behind the title of every window from a machine of **Open in VM**, whatever the app in there calls itself.
 const MACHINE: &str = " (VM)";
+/// So many letters of such a title show, or a long one would push the mark out of the window and of its button in the taskbar.
+const MOST: usize = 32;
+
+/// The title of a window from such a machine. Nothing in it can hide the mark, or turn it around.
+fn marked(title: &str) -> String {
+    let is_odd = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let title: String = title.chars().filter(|c| !is_odd(*c)).collect();
+    let mut short: String = title.chars().take(MOST).collect();
+    if title.chars().nth(MOST).is_some() {
+        short.push('…');
+    }
+    format!("{short}{MACHINE}")
+}
 
 /// Whether the window comes out of such a machine. Its sandbox says so, and not the app.
 fn is_in_a_machine(surface: &WlSurface) -> bool {
@@ -158,7 +176,8 @@ fn is_in_a_machine(surface: &WlSurface) -> bool {
     room.is_some_and(|room| room.starts_with("vm."))
 }
 
-/// Title and app ID, as far as the app has said them.
+/// Title and app ID, as far as the app has said them. The ID of an app in a room is that of its room: what it says could be the one of another app,
+/// whose picture, name and answers the taskbar would then show for it.
 fn names(toplevel: &ToplevelSurface) -> (String, String) {
     with_states(toplevel.wl_surface(), |states| {
         let data = states.data_map.get::<XdgToplevelSurfaceData>();
@@ -166,12 +185,17 @@ fn names(toplevel: &ToplevelSurface) -> (String, String) {
             return Default::default();
         };
         let title = role.title.clone().unwrap_or_default();
+        let client = toplevel.wl_surface().client();
+        let room = client.and_then(|client| clients::room(&client));
         (
             match is_in_a_machine(toplevel.wl_surface()) {
-                true => format!("{title}{MACHINE}"),
+                true => marked(&title),
                 false => title,
             },
-            role.app_id.clone().unwrap_or_default(),
+            match room {
+                Some(room) => room.to_string(),
+                None => role.app_id.clone().unwrap_or_default(),
+            },
         )
     })
 }
@@ -303,10 +327,20 @@ impl State {
                 let output = self.displays.near(self.seat.pointer_location());
                 output.filter(|_| nothing_active).map(Output::name)
             }),
-            quiet: false,
+            quiet: !entry.wishes.called
+                && surface
+                    .client()
+                    .is_some_and(|client| self.somebody_types_elsewhere(&client)),
             maximized: entry.wishes.maximized,
             fullscreen: entry.wishes.fullscreen,
         })
+    }
+
+    /// Somebody wants to see this window, which has no picture yet.
+    pub(crate) fn window_was_called(&mut self, surface: &WlSurface) {
+        if let Some(entry) = self.windows.entry_of(surface) {
+            entry.wishes.called = true;
+        }
     }
 
     /// Before the first picture, the app hears which size it should have.

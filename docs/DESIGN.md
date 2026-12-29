@@ -125,6 +125,17 @@ A frozen app stays connected, however long somebody moves the pointer over it. D
 
 Older apps, which come through the X server, never say so. What stands between them and Doma answers for them.
 
+### A question about an app
+
+When an app wants something of yours that you haven't decided about, it waits, and Doma asks. [App isolation](APP_ISOLATION.md#the-windows) has a picture of each question.
+
+- **Everything behind it goes dark,** on every display, and nothing but the question gets keys and clicks. It stands in the middle of the display that you are using. No app can darken the desktop or cover the question, so you know that it is Doma who asks.
+- **It looks like a window of the app that asks,** with its icon and its name in the title. The bold sentence says what the app wants. The address, the path or the command stands below that, word for word. A very long one scrolls.
+- **The buttons are grey for 0.7 seconds,** and for longer while you type or click. So a key or a click that was meant for something else is no answer.
+- **`Return` takes the smallest yes,** such as **Only this file**. For a link it takes **Don't open**. `Esc` and the × close the window, and the app gets a no for this one time.
+
+([Proposed](DECISIONS.md#app-isolation), but for the three questions that the owner chose)
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.
@@ -183,6 +194,8 @@ When two apps see one window, each gets a row and its own button. When one app a
 **Quick Launch** is beside Start. **Show the desktop** stays first. Explorer, a browser and Terminal are pinned to begin with. Right-click an app in **Programs** or its window button and choose **Pin to taskbar**. Each app gets one shortcut. A click starts the app as it does in Programs.
 
 Drag a shortcut to move it. A line shows where it will go. Its right-click menu has **Move left**, **Move right** and **Unpin from taskbar**. Unpinning keeps the app and all its windows. **»** shows the shortcuts that don't fit, with the same menu on a right-click. Every display uses the [same order](PROFILES.md#the-taskbar).
+
+**What an app may do** is under **Properties**, the last entry of a right-click on the app in **Programs**, on its shortcut and on its button. It opens [the properties of the app](APP_ISOLATION.md#the-properties-of-an-app). Doma's own apps have none.
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
@@ -309,19 +322,21 @@ A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file
 
 A double-click on an archive does the same as **Extract here**, unless an app is there that opens archives. The first time, Explorer asks. An archive is never shown as if it were a folder.
 
+**A downloaded app,** an AppImage, a `.deb` or a `.rpm`, opens with a double-click. Doma asks first whether it should run [in a VM](APP_ISOLATION.md#open-in-vm). A balloon says how far it is until its window comes.
+
 Archives can come from anybody. So nothing is written outside of the new folder and nothing is replaced. What would lead outside, devices and names that no file can have are left out, and a message names them. An archive that would fill the disk ends before that. [Security](SECURITY.md#archives) says more.
 
 **Send to.** If this computer is connected to [Tailscale](#tailscale), the menu of a file has **Send to** with your other devices that are online. Several files can go at once, with the same progress as copying. Tailscale only sends files, so for a folder the menu says that. If something didn't arrive, a message says what and why.
 
 Files from your other devices land in Downloads. A balloon says so, and a click on it shows the file. Nothing there is ever replaced: the second `notes.txt` is called `notes 2.txt`. Tailscale doesn't tell which device a file came from, so Doma can't say it either.
 
-**Properties** has all of it on one sheet, with a line below each check box that says what it does. Its second tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
+**Properties** has all of it on one sheet, with a line below each check box that says what it does. For a folder, the tab **Apps** says [which apps can reach it](APP_ISOLATION.md#the-properties-of-a-folder), and can close it to all of them. The last tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
 
 ```text
 ┌────────────────────────────────────────────────┐
 │ Scratch Properties                           × │
 ├────────────────────────────────────────────────┤
-│ / General \ Earlier versions \                 │
+│ / General \ Apps \ Earlier versions \          │
 │                                                │
 │ Type:         Folder                           │
 │ Location:     /home/ana                        │
@@ -344,19 +359,20 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
-- **Software and changes** has Doma Update, Git, History, Software and Your changes.
+- **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
-- **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
+- **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
 - **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
+| App Permissions | [What each app may reach](APP_ISOLATION.md#app-permissions-in-control-panel), sorted by what it is about, with a search. The camera and the microphone can be turned off for all apps |
 | Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
 | Build server | Let your other computers build Rust projects here, or [choose another computer](DEVELOPMENT.md#building-rust-on-another-computer) by its IP address |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
@@ -577,6 +593,8 @@ Software offers everything in nixpkgs. It opens with a list of apps in the order
 **Remove** works the same way in reverse, after a question, and also ends a download that isn't over yet.
 
 **A few apps need a part of the system,** such as Steam ([why](ARCHITECTURE.md#apps-that-need-a-part-of-the-system)). Software says so before the click: *It becomes a part of the system. That takes some minutes, and you activate it at the end.* Such an app waits in **Your changes** until you do.
+
+**Apps from Flathub** come after those of nixpkgs, with *Flathub* beside the name. There are only those that nixpkgs doesn't have. While the list is fetched for the first search, the line above says *Reading the list of Flathub*. **Installed** also has the apps that you opened [from a file](APP_ISOLATION.md#from-a-file), with *A file* beside them.
 
 **If an app can't be had,** Software and **Your changes** say why, such as *The download broke off. Nothing has changed, and what has arrived is kept.* All other apps come and stay as if nothing had happened.
 
@@ -1073,6 +1091,9 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | --- | --- | --- |
 | Move a display | The new layout, with a countdown | The previous layout returns |
 | Install an app | That it needs a build, for [the few that do](#software) | Nothing is installed |
+| Open an app for the first time | [What it may do](APP_ISOLATION.md#the-first-start-of-an-app), filled in with careful answers | Nothing of it runs |
+| Open a downloaded app | Whether it should run [in a VM](APP_ISOLATION.md#open-in-vm) | Nothing runs |
+| Give an app a file of yours | [Which app, and which file](#a-question-about-an-app) | After 5 minutes, the app gets a no for this one time |
 | Remove an app | Which shortcuts go with it, and that your files stay | It stays |
 | Activate a new version of the system | What will change, and whether it needs a restart | It waits in Your changes |
 | Discard a change | Which one, and what it goes back to | It stays in Your changes |
@@ -1097,6 +1118,9 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Downloading, Getting Blender ready | An app is on its way, and comes by itself | Realising, substituting, app set |
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
+| App Permissions, may, allow | What an app from outside Doma can reach | Privileges, portals, policy |
+| Isolated | An app that has to ask for what is yours | Sandboxed, jailed, confined |
+| Devices at home | Whatever is in the same network as the computer | LAN, local network |
 | Get changes | Fetch what is new in your repository, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
 
@@ -1110,6 +1134,28 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
 | A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps* or *to install and remove apps* | The confirmation prompt |
+
+**These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
+
+| Words | Where |
+| --- | --- |
+| *Blender wants to use the internet. It is trying to reach extensions.blender.org.* **Only this address**, **All of blender.org**, **All of the internet**. *It uses a number instead of a name, so Doma can't say whose address that is.* | The question for an address |
+| *Kdenlive wants to use a device at home.* **Only this device**, **All devices at home** | The question for a device |
+| *GIMP wants to look into Pictures.* *GIMP wants to change sea.png in Pictures.* *Everything of yours is in there. To allow it, open GIMP's properties.* | The question for a folder, for changing a file, and for all of Home |
+| *It is one of your apps. Started by Kdenlive, it can reach only what Kdenlive can.* | The question for a program from outside |
+| *Telegram wants to open a page in Firefox.* *The address can carry words from Telegram to doma.example.* *GIMP gets it from Telegram.* **Open**, **Don't open** | The question for a link or a file |
+| *OBS Studio wants to use the camera.* *Audacity wants to use the microphone.* *KeePassXC wants to read the clipboard. What you copy in other apps is in there.* **Allow**, **Don't allow** | The other questions |
+| **Always allow OBS Studio to record the screen** | The window that chooses what an app sees |
+| **No app may use the camera**, **No app may use the microphone** | **App Permissions** |
+| *The next time it opens, Doma asks what it may do.* *Steam may do everything, as if it weren't isolated.* | The tab **General** |
+| *Krita has to start again before all of this counts. What you haven't saved in there is lost if you restart Krita now.* **Restart now**, **Later** | After a change that a running app doesn't feel yet |
+| *Krita couldn't read Documents.* *You said no on Monday. Click here to change that.* | The balloon about an old no |
+| *Firefox (downloaded)*, *Firefox (from Flathub)* | The name of a stranger in each question |
+| *Flathub*, *A file*. *Asking Flathub for Clocks*, *Getting the program for apps from Flathub. This happens only once* | Software |
+| *Getting what downloaded apps need. This happens only once* | The balloon after a double-click on a downloaded app |
+| *Vial (VM)* | The title of a window out of the VM |
+| *Unpacking it for the VM…* *free.AppImage didn't open in a VM.* *It ended right after its start. It may need something that the VM doesn't have, such as the internet.* | The balloons of **Open in VM** |
+| *Your files stay. Its settings go with it, and so does Doma's copy of free.AppImage.* | **Remove**, for an app from a file |
 
 ## A name for every control
 

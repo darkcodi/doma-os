@@ -125,6 +125,38 @@ The whole way from the click was measured in a virtual machine with 2 processors
 
 `vm-switch` measures all of that again. Nobody has measured it on a real computer.
 
+## What a room costs
+
+An app from outside Doma runs [in a room](APP_ISOLATION_DESIGN.md), and what it reads and sends goes through Doma. These numbers were taken by hand on the owner's PC, on 29 December 2026:
+
+| What | Without a room | In a room |
+| --- | --- | --- |
+| Until the program of an app runs | | About 67 ms later |
+| Writing 1 GB into a folder of yours | 0.63 s | 1.4 s |
+| Reading it again from memory | 0.09 s | 0.14 s |
+| `find` over 20,000 files | 13 ms | 151 ms |
+| `git status` | 32 ms | 174 ms |
+| 1,000 programs, one after the other | 0.72 s | 0.85 s |
+| Internet | | 8 to 13 Gbit/s, and less than 0.1 ms more for a new connection |
+
+- **Only your folders cost that.** The app's own settings and caches are ordinary files for it.
+- **At rest, nothing wakes up.** A question that waits for you is one timer. The permission service ends 10 seconds after the last app in a room.
+- **The window of GIMP came 0.2 to 0.4 seconds later** than without a room. That was only two runs on a very busy computer.
+- **Nobody has measured** how much memory a room takes, how all of this is on the laptop, and how a large project feels in a code editor.
+
+## What the VM costs
+
+**Open in VM** starts [a small machine](APP_ISOLATION_DESIGN.md#the-vm). These are the best times on the owner's PC, on 29 December 2026, while others compiled on it. The processor draws, because the machine has no graphics card.
+
+| What | Time | Memory |
+| --- | --- | --- |
+| Until the app starts | 0.57 s, and 1.1 s when the computer was very busy | |
+| Until the window of a terminal | 1.5 s | 272 MB |
+| Until the window of galculator, a small app | 2.4 s | |
+| Until the window of Vial, a large AppImage | 12 s | 581 MB |
+
+The internet is as fast in there as outside. Nothing of the machine runs while no app is open in it, and it takes about 92 MB on the disk.
+
 ## How it is measured
 
 - **Counts decide in the check.** Frames, wakeups and memory on a virtual screen hardly vary between runs. A change that raises them fails its check. On a virtual screen nobody else is there, though. So the test `vm-sign-in` also counts on a whole system, while others write into `/run`.

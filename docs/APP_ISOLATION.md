@@ -1,26 +1,46 @@
 # App isolation
 
-On a phone, an app can't read your photos until you allow it. On a computer, every app you start can read everything that you can. Doma should be closer to the phone.
+On a phone, an app can't read your photos until you allow it. On most computers, every app that you start can read everything that you can. In Doma, an app from outside Doma runs in a room of its own, and has to ask for what is yours.
 
-**None of it is built yet.** It comes with version 0.3.0. On 27 December 2026, the owner agreed to [the sources](#where-apps-come-from) and [the order](#the-order), and on 28 December to [what an app may do](#what-the-owner-decided). How the isolation works inside is [proposed](DECISIONS.md#filled-in-by-these-docs). It builds on the [app layer](ARCHITECTURE.md#the-app-layer).
+**It was built in the night of 29 December 2026,** for version 0.3.0. [Status](STATUS.md#apps-that-ask) says what was seen working and what nobody has tried. The owner decided [what an app may do](#what-the-owner-decided) and chose [the main windows](#the-windows) on 28 December. Other windows were [built after the closest picture](#windows-without-an-approved-picture), and the owner hasn't seen them yet.
 
-This page says what you see and what was decided. [How it works inside](APP_ISOLATION_DESIGN.md) is for whoever builds it, and [every option that was shown](APP_ISOLATION_OPTIONS.md) is kept, too.
+This page says what you see and what you can rely on. [How it works inside](APP_ISOLATION_DESIGN.md) is for whoever changes it, and [every option that was shown](APP_ISOLATION_OPTIONS.md) is kept, too.
 
-## How it should feel
+## How it feels
 
-1. You install an app and open it. It has a home folder of its own, and yours isn't in it.
+1. You install an app and open it. It has a home folder of its own, and nothing of yours is in it.
 2. At this first start, one window asks what it may do. It is filled in with careful answers, so **Start** is enough.
-3. You open a file with **File › Open**. The dialog is Doma's, so the app gets the file that you chose, and nobody asks anything.
-4. The app looks at a picture by itself. It has to wait, and Doma asks: may it?
+3. You open a file with **File › Open**. The dialog is Doma's, so the app gets the file that you chose, and nobody asks anything. The same goes for a file that you open with the app in Explorer.
+4. The app opens a picture by itself. It has to wait, and Doma asks: may it?
 5. Doma remembers the answer. You can change it later, in the app's properties or in Control Panel.
 
 **You have the last word,** as [everywhere in Doma](SECURITY.md#rules). An app can be allowed everything with one click, and nothing asks for a password.
+
+## Which apps are isolated
+
+| App | Isolated |
+| --- | --- |
+| An app from nixpkgs that you install from now on | Yes |
+| [An app from Flathub, and a downloaded file](#where-apps-come-from) | Yes, from the first day |
+| [An app from before](#apps-from-before) | No, until you want it |
+| An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub or from a file expects another system around it, so it keeps a room, but with all of your files and no questions |
+| [An app that is a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), such as Steam and 1Password | No, because it needs that part |
+| Doma's own apps | No. They are a part of Doma |
+| Terminal, and everything that you start in it | No. What you type there runs as you. An app from nixpkgs that opens in Terminal, such as `htop`, is a part of that |
+| A program of your own that you have put into the Start menu | No, if it isn't from the Nix store |
+
+What isn't isolated can read and change all of your files, also those with the answers. So isolation protects you from the apps in rooms, and not from a harmful program that you start in Terminal.
+
+### Apps from before
+
+**An app that was installed before isolation came stays as it is.** In a room it would find an empty home folder, and your bookmarks and sign-ins would seem to be gone. So on a computer that has run an older Doma, every app that is installed at that moment gets **Allow everything**, once. Apps that come later ask.
+
+**To isolate such an app,** open its properties and choose **Forget all answers**. At its next start, Doma asks what it may do. **Don't allow everything** isolates it, too, with the careful answers and without that window. Either way, the app begins with an empty home folder of its own. What it had in yours stays there, and the app finds it again if you allow everything once more.
 
 ## What the owner decided
 
 On 28 December 2026:
 
-- **App isolation comes with version 0.3.0.** Versions 0.2.4 and 0.2.5 come first, with the [app layer](FAST_CHANGES.md).
 - **A new app may do nothing, but it can ask.** The window with all rights comes at the first start of the app, not at installation.
 - **Ask means each one.** Each internet address, each file or folder and each program is a question of its own. You can give an app a single file, and only for reading.
 - **Other programs count too,** and not only links that open in another app: `ffmpeg`, `bash` and `grep`, console programs included. What came together with the app may start from the beginning, because it can reach only what the app can. All of it is listed, and each helper can be changed to **Ask me** or **Don't allow**.
@@ -31,19 +51,21 @@ On 28 December 2026:
 - **Software has only Install and Remove,** no Try.
 - **A history of what apps did to files** is [planned](FILE_HISTORY.md), and not for the nearest releases.
 
+What the agent decided while it was built is marked as such in [Decisions](DECISIONS.md#app-isolation).
+
 ## The windows
 
-The owner chose these on 28 December 2026. They are mock windows: the names and answers in them are made up, and nothing behind them is built. [`app_permissions.rs`](../crates/toolkit/examples/app_permissions.rs) draws them. All of them side by side are in [one picture](../design/app-permissions.png).
+The owner chose these on 28 December 2026, and Doma's windows are built after them. Most pictures here are still the mock windows that he saw, with made-up names and answers. [`app_permissions.rs`](../crates/toolkit/examples/app_permissions.rs) draws them, and all of them side by side are in [one picture](../design/app-permissions.png).
 
 ### The first start of an app
 
 ![The first start of Blender: a table with No, Ask and Yes](images/app-isolation/first-start.png)
 
-It comes once for each app, when you open it for the first time.
+It comes once for each app, when you open it for the first time. Nothing of the app runs before you have answered.
 
 | Control | What it does | Chosen at the start |
 | --- | --- | --- |
-| **Internet** | The addresses of the internet | **Ask** |
+| **Internet** | The addresses of the internet | **Ask**. **Yes** for a browser from nixpkgs |
 | **Devices at home** | Router, printer, TV and other computers at home | **No** |
 | **Your folders** | Your files and folders | **Ask** |
 | **Other programs** | Programs that didn't come with the app | **Ask** |
@@ -52,7 +74,9 @@ It comes once for each app, when you open it for the first time.
 | **Microphone** | | **No** |
 | **No**, **Ask**, **Yes** | Never, a question for each one, or always | |
 | **Start** | Saves the answers and starts the app. It is the default button | |
-| **Cancel** | The app doesn't start (proposed) | |
+| **Cancel** | The app doesn't start, and the window comes again the next time | |
+
+**Yes** in every row is the same as **Allow everything**.
 
 ### An app wants a file
 
@@ -62,7 +86,7 @@ It comes when an app with **Ask** opens a file or folder of yours by itself, wit
 
 | Control | What it does | At the start |
 | --- | --- | --- |
-| **It may also change it** | Adds changing to reading | Off |
+| **It may also change it** | Adds changing to reading | Off. On if the app wants to change it |
 | **Only until GIMP is closed** | The answer ends with the app | Off |
 | **Only this file** | The app may read this file. It is the default button | |
 | **All of Pictures** | The app may read the whole folder | |
@@ -70,16 +94,29 @@ It comes when an app with **Ask** opens a file or folder of yours by itself, wit
 
 The two boxes count for both yes buttons. An empty folder instead of yours, or files that you choose, are given in the app's properties.
 
+If the name alone doesn't say where the file is, the whole path stands below the question.
+
 ### The properties of an app
 
-The properties have the tabs **General**, **Internet**, **Folders**, **Programs** and **History**, and **OK**, **Cancel** and **Apply** as every property sheet. You reach them from the app, and from the page in Control Panel. Each of the three middle tabs says at the top what happens with everything that isn't in its list.
+![The tab General of Blender's properties, as it was built](images/app-isolation/built-general.png)
+
+Right-click the app in the Start menu, its shortcut or its button in the taskbar, and choose **Properties**. The tabs are **General**, **Internet**, **Folders** and **Programs**. As in every property sheet, a change counts with **OK** or **Apply**.
+
+**General** has a list for each right, and two buttons:
+
+| Control | What it does |
+| --- | --- |
+| **Allow everything** | The app runs without a room from its next start on. The button is then called **Don't allow everything** |
+| **Forget all answers** | The next start asks as the first one did |
+
+Each of the other tabs says at the top what happens with everything that isn't in its list.
 
 ![The tab Internet of Blender's properties](images/app-isolation/props-internet.png)
 
 | Control | What it does |
 | --- | --- |
 | **Other addresses** | What happens with an address that isn't listed: **Ask me** at the start |
-| The list | **Address**, **Answer** (**Yes** or **No**) and **Last used**. A `*` stands for any front part, such as `*.blender.org` |
+| The list | **Address**, **Answer** (**Yes** or **No**) and **Last used**. A `*` stands for any front part. `*.blender.org` counts for `blender.org`, too |
 | **Add**, then **Allow** or **Don't allow** | Puts a typed address into the list |
 | **Change…**, **Remove** | Changes or forgets the chosen line |
 
@@ -101,32 +138,34 @@ The properties have the tabs **General**, **Internet**, **Folders**, **Programs*
 | The list | **Program**, **From** (the app itself or **Your apps**), **Answer** and **Last started** |
 | **Allow**, **Don't allow**, **Ask me** | The answer for the chosen program |
 
-The tab **General** was shown only in an [earlier picture](APP_ISOLATION_OPTIONS.md#6-where-do-you-see-and-change-it-all), with a list for each right, **Allow everything** and **Forget all answers**. The owner wants properties for each app, but hasn't seen that tab again since the other windows were chosen. **History** belongs to the [later plan](FILE_HISTORY.md) and has no picture.
+The mock windows also have a tab **History**. It belongs to the [later plan](FILE_HISTORY.md) and wasn't built.
 
 ### App Permissions in Control Panel
 
-![App Permissions: what it is about on the left, every answer on the right](images/app-isolation/cp-by-kind.png)
+![App Permissions with the internet addresses of all apps, as it was built](images/app-isolation/built-app-permissions-internet.png)
 
 | Control | What it does |
 | --- | --- |
 | **What**, on the left | **Internet**, **Folders and files**, **Other programs**, **Devices at home**, **Screen**, **Camera**, **Microphone**, **Clipboard** |
-| The list on the right | Every answer of every app for that kind. For folders: **Folder or file**, **App**, **May**. The other kinds have no picture yet |
+| **Search** | Type an app, an address or the name of a folder or file. For a file, the list also shows who can reach it through the folder around it. If there is nothing, it says under which other kind there is |
+| The list on the right | Every answer of every app for that kind. An app that may do everything is in each of them |
 | **Add…**, **Change…**, **Remove** | The same answers as in the app's properties |
+| **No app may use the camera**, **No app may use the microphone** | Below the lists of these two. They count for every app in a room, whatever it was allowed |
 | **Close** | |
 
-It also gets a **search field**, which isn't in the picture. Typing the name of a folder shows who can reach it.
+As elsewhere in Control Panel, a change counts at once.
 
 ### The properties of a folder
 
-![The tab Apps of the folder Secret](images/app-isolation/folder-apps.png)
+![The tab Apps of the folder Secret, as it was built](images/app-isolation/built-folder-apps.png)
 
 In Explorer, **Properties** of a folder has the tab **Apps**.
 
 | Control | What it does | At the start |
 | --- | --- | --- |
-| The list | Every app with an answer for this folder: **App**, **May**, **Last used** | |
+| The list | Every app with an answer for this folder: **App**, **May**, **Last used**. If an answer is about a folder around this one, the column **Through** names it | |
 | **Add…**, **Change…**, **Remove** | Gives, changes or forgets a right | |
-| **No app may ask for this folder** | The folder stays out of every question | Off |
+| **No app may ask for this folder** | For an app in a room, the folder isn't there at all | Off |
 
 ### Open in VM
 
@@ -136,45 +175,101 @@ It comes when you open a downloaded app.
 
 | Control | What it does | At the start |
 | --- | --- | --- |
-| **With internet** | The machine gets a network | Off |
+| **With internet** | The machine gets the internet, but no device at home | Off |
 | **Open in VM** | Runs it in the machine. It is the default button | |
 | **Open without VM** | Runs it as an isolated app on your computer | |
 | **Cancel** | Nothing runs | |
 
 ## Windows without an approved picture
 
-The answers need these, too. The pictures are the closest that were shown. **Show the owner options before you build one of them.**
+**The agent built these on 29 December 2026 while the owner slept. He hasn't seen them yet.** Each follows the closest picture that he was shown. The pictures here are what Doma draws, with made-up names.
 
-| Case | Closest picture | What is missing |
+| Case | Built after | As it was built |
 | --- | --- | --- |
-| An app with **Ask** wants an internet address | ![Calculator Plus wants to use the internet](images/app-isolation/internet-first-try.png) | It was drawn before the answer for each address. It names one address, and its choices are **No**, this address only, or everything |
-| An app wants to open a link or a file in another app | ![Telegram wants to open a page in Firefox](images/app-isolation/open-other-app.png) | The owner agreed to a question for each pair of apps, with **Don't ask again** |
-| A program is about to start | ![Kdenlive wants to start ffmpeg](images/app-isolation/ask-helper.png) | It shows a helper. For a program from outside, the sentence about what came with the app has to change |
-| An app wants to record the screen | ![OBS Studio wants to record your screen](images/app-isolation/screen-choose.png) | A way to allow it for good, which the owner asked for |
-| An app fails because of an old no | ![A balloon: Krita couldn't read Documents](images/app-isolation/blocked-balloon.png) | Proposed, and not objected to |
+| An app wants an internet address | [The question from before the answer for each address](images/app-isolation/internet-first-try.png). It now says how far a yes goes. An app that uses a number gets a sentence about that | ![Blender wants to use the internet](images/app-isolation/built-ask-internet.png) |
+| An app wants a device at home | The same | ![Kdenlive wants to use a device at home](images/app-isolation/built-ask-device-at-home.png) |
+| An app wants to look into a folder | [The question for a file](images/app-isolation/ask-file.png), without **Only this file** | ![GIMP wants to look into Pictures](images/app-isolation/built-ask-folder.png) |
+| An app wants to look into all of Home | The same. There is no yes, because nobody should give that away in passing | ![GIMP wants to look into Home](images/app-isolation/built-ask-all-of-home.png) |
+| An app starts a program from outside | [The question for a helper](images/app-isolation/ask-helper.png), with another sentence about where it is from | ![Kdenlive wants to start ffmpeg, one of your apps](images/app-isolation/built-ask-program-outside.png) |
+| An app opens a link or a file in another app | [Telegram wants to open a page in Firefox](images/app-isolation/open-other-app.png), with the whole address. **Don't open** is the default button | ![Telegram wants to open a page in Firefox](images/app-isolation/built-ask-link.png) |
+| An app wants to record the screen | [The choice of a window or screen](images/app-isolation/screen-choose.png), with a box that allows it for good | ![What may OBS Studio see?](images/app-isolation/built-share.png) |
+| An app wants the camera | The question for a file, with **Allow** alone | ![OBS Studio wants to use the camera](images/app-isolation/built-ask-camera.png) |
+| An app wants the microphone | The same | ![Audacity wants to use the microphone](images/app-isolation/built-ask-microphone.png) |
+| An app reads the clipboard without a key for pasting | The same | ![KeePassXC wants to read the clipboard](images/app-isolation/built-ask-clipboard.png) |
+| The tab **General** in the properties of an app | An [earlier picture](APP_ISOLATION_OPTIONS.md#6-where-do-you-see-and-change-it-all) | [Above](#the-properties-of-an-app) |
+| The other kinds in **App Permissions**, the search field, and the boxes that turn the camera and the microphone off for all apps | [The page with folders](images/app-isolation/cp-by-kind.png), which the owner chose | ![App Permissions with the camera](images/app-isolation/built-app-permissions-camera.png) |
+| An app fails because of an old no | [A balloon](images/app-isolation/blocked-balloon.png), proposed without an objection. It also says when you said no, and a click opens the app's properties | |
 
-Also without any picture: the question for camera, microphone and devices at home, a way to turn camera and microphone off for all apps, and the sign in the tray while something is recorded.
+**Also new:** while a question is open, [everything behind it goes dark](DESIGN.md#a-question-about-an-app). After a change that a running app doesn't feel yet, a small window offers **Restart now** and **Later**.
+
+**Not there:** a sign in the tray while an app uses the camera or the microphone. While the screen is recorded, [the line and the sign](DESIGN.md#sharing-a-window-or-display) are the same as for every app.
 
 ## Rules for the questions
 
-Proposed to the owner as built in, without an objection:
+- **Nobody can fake them.** Doma draws them above everything, and no app can cover them or click in them. The buttons wait 0.7 seconds, and longer while you still type or click, so that you don't hit one by accident. The window of **File › Open** waits in the same way.
+- **A stranger says where it is from.** An app calls itself whatever its maker likes. So a downloaded one has *(downloaded)* behind its name in each question, and one from Flathub *(from Flathub)* if it is called like another app or like Doma.
+- **One question at a time,** and only from an app that you can see. The question of a hidden app waits until you look at its window.
+- **A second no counts for more.** Say no to a second file in the same folder, and it is a no for the folder. It is the same with a second address of one site, a second address that is only a number, and a second device at home. Then nobody asks again.
+- **After three noes in a row, an app has to wait** with its next question: a minute, then two, then four, and at most about an hour. A yes ends that, and so does a change in its properties. An app with many questions lets the others have their turn.
+- **A question ends after 5 minutes.** The app gets a no that nobody remembers, so the next try is a question again. Closing the window with the × is the same. Whoever closes it twice has said no until the app is closed.
+- **You hear about an old no.** If an app fails because of one, a balloon says so once for each run of the app.
 
-- **Nobody can fake them.** Doma draws them above everything, no app can cover them or click in them, and the buttons wait a moment so that you don't hit one while typing.
-- **No nagging.** One question at a time, only from an app that you can see, and none after a second no.
-- **You hear about a no.** If an app fails because of an old answer, Doma says so once.
+## What an answer means
+
+- **Allow without the tick at "It may also change it" is for reading only.** If the app wanted to change the file, that part is a no.
+- **After a no, an app gets an error** when it opens a file or lists a folder, and never an empty folder. A backup program that sees an empty folder would delete the copies. If you want the app to go on with an empty one, choose **Empty folder** in its properties.
+- **Without internet, an app finds no connection,** and no refusal. So it does what it does on a train.
+- **A right that you take away is gone at once** for everything new. Connections and recordings end, too. A file that the app has open stays open, so Doma offers to restart the app.
+- **What an app starts has the rights of that app.** If Kdenlive starts your `ffmpeg`, it sees what Kdenlive may see.
+- **A link opens in the other app with the rights of that one.** So that is a way out of the room, and the question says what the address can carry. Without **Don't ask again**, it is asked each time. For Terminal, scripts and other files that could start something, an answer counts only for that one link or file.
+- **Files with a dot in front, such as `~/.ssh`, are never a question.** For the app they aren't there. Only a line that you add in its properties gives one away.
+- **The answers stay on this computer.** They survive restarts, and [History](DESIGN.md#history) doesn't touch them. They aren't in your profile, so after a new installation the apps ask again.
+
+## What an app can still learn without a yes
+
+An app in a room sees none of your files, but it isn't blind:
+
+| It can find out | Because |
+| --- | --- |
+| Your account name, and that your folders are called Desktop, Documents, Downloads and so on | Programs look for these places. Your other folders in Home don't show |
+| Whether a file with an exact name is there, how large it is and when it was changed | Programs look at that before they open a file. The app has to guess the whole path. Nothing is said about names with a dot in front, and nothing about a folder with **No app may ask for this folder** |
+| The names of the programs that you have installed | Each has a stand-in in the room, so that the app can ask for it |
+| That somebody has copied something, and whether it is text or a picture, while its window is in front | Its menu has to know whether **Paste** can be used. It doesn't get what was copied |
+| Your language, your time zone, and how Doma looks | It should look right and show the right time |
+| The kernel, the processor, the memory and the graphics card | It needs them to run |
+
+Without a question, an app can also play sounds, show balloons and put a sign into the tray.
+
+It can't see the name of your computer, other programs that run, your Wi-Fi, the other apps' files and passwords, or what is typed into another window. The number that identifies a Linux computer is another one for each app, so two apps can't recognize the computer by it.
 
 ## In a VM
 
-Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. It has to be small and start in less than a second.
+Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. **Open in VM** runs a downloaded app in a small one, and nothing of yours is in it.
 
-**That looks realistic.** On 28 December 2026, QEMU with the normal kernel of Fedora took 0.7 seconds on the owner's computer from the command until the first program had run and the machine was off again. There was no window and no app in it yet. The owner agreed to crosvm as the program that runs the machine, because it can show the windows of its apps among yours and use the graphics card. How quickly crosvm opens a real app has to be measured first. [The comparison](APP_ISOLATION_OPTIONS.md#6-which-program-runs-the-small-vm) has the other programs.
+- **Its windows stand among yours,** with *(VM)* behind the title. No app in there can hide that.
+- **It has no file of yours,** and nothing else of the computer: no device at home, no other program, no sound and no camera. It gets what you have copied only when you press the keys for pasting.
+- **When you close the app, all of it is gone,** also what you have saved in there.
+- **With internet** is a choice for this one time.
+- **It asks nothing.** There is nothing to ask for.
+
+**It isn't quite as fast as the owner wished.** The app itself starts after 0.6 seconds at best, but [its window takes longer](PERFORMANCE.md#what-the-vm-costs): 1.5 seconds for a small one, and 12 for a large one. The machine has no graphics card, so games are slow. It needs a processor with virtualization, and that has to be on in the firmware. Otherwise a balloon says so.
 
 ## What it can't do
 
 - **It doesn't make an app honest.** What you let it read, it can send away if it also has the internet.
-- **Terminal and code editors need nearly everything** to be of any use.
-- **Some apps look for files by themselves.** A project in Blender or Kdenlive names its pictures and films, and the file dialog knows nothing of them. So there will be questions.
 - **A mistake in Linux itself** can open the room. Only the VM helps against that.
+- **Terminal and code editors need nearly everything** to be of any use.
+- **Some apps look for files by themselves.** A project in Blender or Kdenlive names its pictures and films, and the file dialog knows nothing of them. So there are questions.
+
+These things don't work for an app in a room. **Allow everything** brings all but the last one back:
+
+- **Gamepads, and programs for 32 bits.**
+- **Finding devices at home by itself,** such as a Chromecast or a printer that isn't set up in Doma. An address like `printer.local` works after a yes.
+- **Connections from outside,** for example when an app hosts a game or shares files.
+- **Reaching this computer itself,** such as a web server that you run in Terminal.
+- **A camera that the app opens without asking Doma.** Apps that do it the old way need **Camera** on **Yes** before they start.
+- **Noticing at once that another program has changed a file of yours.** The app sees the change when it opens the file again.
+- **Keys that work everywhere,** such as push-to-talk while another window is in front. Doma has no way for that yet, for any app.
 
 ## Where apps come from
 
@@ -186,9 +281,34 @@ Isolated apps still share one Linux kernel with everything else, and a mistake i
 | The [AUR](https://aur.archlinux.org/) | No | Build scripts by anybody, which nobody reviews. Nami [tried the 275 most used](https://namios.dev/docs/nami/aur), and 38 couldn't be built |
 | Homebrew | No | Its apps with windows are for the Mac |
 
-Everything is pinned by a hash, so that two computers get the same. But a hash doesn't bring back a file that its maker has deleted. For downloads, Doma should be able to keep a copy.
+The owner agreed to these sources on 27 December 2026.
 
-**Flathub alone isn't enough.** This is what its 100 most popular apps were allowed on 27 December 2026:
+### From Flathub
+
+![Software finds Clocks on Flathub](images/app-isolation/built-software.png)
+
+**Software also finds apps from Flathub, and says so beside them.** It shows only those that nixpkgs doesn't have. The first search fetches Flathub's list, which takes about 120 MB on the disk. After that, a search fetches it once a day at most, and never over a connection that costs money.
+
+- **Install** and **Remove** work as with every other app. The first one also gets the program `flatpak`.
+- **The app and its exact version are in [your profile](PROFILES.md#an-example),** so another computer gets the same one. If Flathub doesn't have that version any more, Doma says so.
+- **It asks like every other app.** What Flathub allows it doesn't count here. Flatpak's own sandbox runs inside of the room, and the room is the wall.
+
+### From a file
+
+**A double-click on an AppImage, a `.deb` or a `.rpm`** asks first whether to [open it in a VM](#open-in-vm). Doma knows such a file by what is in it, and not by its name. **Open without VM** unpacks it, puts it into the Start menu and opens it in a room.
+
+- **Nothing of it runs outside of its room,** and its install scripts never run.
+- **The first one takes a while.** Such apps expect the libraries of a usual Linux, and Doma gets those once. They take 1.5 GB.
+- **Doma keeps a copy of the file,** because its maker can delete it. It is in `~/.local/share/doma/downloads`.
+- **It isn't in your profile,** so another computer doesn't get it.
+- **A newer version is another app.** Doma doesn't look for one. If you open a newer file yourself, it asks anew and begins with an empty home folder.
+- **Remove** in Software takes the app away, with its settings and Doma's copy of the file. Your files stay.
+
+Nobody vouches for such a file. That is what the room and the VM are for.
+
+### Why Flathub alone isn't enough
+
+This is what its 100 most popular apps were allowed on 27 December 2026:
 
 | They may | Apps |
 | --- | --- |
@@ -198,10 +318,4 @@ Everything is pinned by a hash, so that two computers get the same. But a hash d
 | Use none of your folders | 26 |
 | Start programs outside of their sandbox, counted separately | 14 |
 
-These lists are still a good start: they say whether an app needs the network, sound or other devices. Doma can use them for the same apps from nixpkgs.
-
-## The order
-
-1. **A prototype of the question,** with a browser, GIMP and a game. [What it has to answer](APP_ISOLATION_DESIGN.md#the-prototype).
-2. **Downloads and Flathub,** isolated from the first day.
-3. **Apps from nixpkgs,** once the question has proved itself.
+These lists also say whether an app needs the network, sound or other devices. Doma doesn't use them yet.

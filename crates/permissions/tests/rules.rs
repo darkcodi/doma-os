@@ -483,3 +483,32 @@ fn an_old_no_can_say_what_it_stops() {
     app.date_noes(NOW);
     assert!(!app.said_no.contains_key("read ~/Documents"));
 }
+
+/// What another app opens in this one can be a copy, in memory until the owner signs out. That is chosen as any other file.
+#[test]
+fn a_copy_from_another_app_is_chosen_until_this_one_is_closed() {
+    let mut app = App::default();
+    let file = |path: &str| FileRule {
+        path: path.into(),
+        may: May::ReadAndChange,
+        is_folder: false,
+        last_used: None,
+        until_closed: false,
+    };
+    let copy = "/run/user/1000/doma/opened/77-0/a.txt";
+    app.chosen(&Everywhere::default(), &[file(copy)]).unwrap();
+    assert!(app.files[0].until_closed);
+    for other in [
+        "/run/user/1000/doma/opened",
+        "/run/user/1000/doma/desktop.sock",
+        "/run/user/1000/doma/opened/../desktop.sock",
+        "/run/user/1000/bus",
+    ] {
+        assert!(
+            app.chosen(&Everywhere::default(), &[file(other)]).is_err(),
+            "{other}"
+        );
+    }
+    app.close();
+    assert!(app.files.is_empty());
+}

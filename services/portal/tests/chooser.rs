@@ -27,6 +27,7 @@ fn request(purpose: Purpose) -> FilesRequest {
         filters: vec![],
         filter: None,
         choices: vec![],
+        room: false,
     }
 }
 
@@ -761,4 +762,24 @@ fn real_folders_are_read_like_in_files() {
     let ticket = bench.ticket(|ask| matches!(ask, Ask::Read(_)));
     bench.hear(News::Contents(ticket, Ok(entries)));
     assert_eq!(bench.names(), ["sub", "a.png"]);
+}
+
+/// What an app calls a file is what the owner reads, and what comes of it.
+#[test]
+fn a_suggested_name_has_nothing_that_nobody_sees() {
+    let mut bench = Bench::new(save("sea\u{202e}gnp.desktop\u{200b}"));
+    bench.contents(&[]);
+    assert_eq!(bench.chooser.name(), "seagnp.desktop");
+    let mut request = request(Purpose::SaveAll {
+        names: vec![".envrc".into(), "a\u{202e}b".into()],
+    });
+    request.room = true;
+    let mut bench = Bench::new(request);
+    bench.contents(&[]);
+    bench.act(Act::Accept);
+    let (_, ask) = bench.open.pop().unwrap();
+    let Ask::FreePaths { names, .. } = ask else {
+        panic!("{ask:?}")
+    };
+    assert_eq!(names, ["envrc", "ab"]);
 }

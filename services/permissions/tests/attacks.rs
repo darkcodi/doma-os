@@ -155,6 +155,18 @@ async fn a_stranger_with_a_borrowed_name_says_where_it_is_from() {
             "Files of Ana",
             "Files of Ana (downloaded)",
         ),
+        // A Cyrillic letter, and a digit.
+        (
+            "download.d.0123456789ab",
+            "Fir\u{435}fox",
+            "Fir\u{435}fox (downloaded)",
+        ),
+        ("download.e.0123456789ab", "F1refox", "F1refox (downloaded)"),
+        (
+            "download.f.0123456789ab",
+            "D\u{43e}ma",
+            "D\u{43e}ma (downloaded)",
+        ),
         ("download.c.0123456789ab", "Krita", "Krita"),
         ("org.gimp.GIMP", "Firefox", "Firefox"),
     ] {

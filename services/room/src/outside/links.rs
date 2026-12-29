@@ -138,6 +138,7 @@ struct Shown {
     file: File,
     kinds: Vec<String>,
     is_program: bool,
+    is_folder: bool,
 }
 
 impl Links {
@@ -189,8 +190,32 @@ impl Links {
                 None => "There is no such app.".into(),
             });
         };
-        // The app itself, in a new window or tab: that is nothing new for it.
-        if app != self.app {
+        // That it opens there says little: a folder does without a question, because most apps never look into it. And an app can put
+        // a file of its own over one of the owner's in its view, but the other app gets that of the owner.
+        if let Some(shown) = file.as_ref().filter(|shown| self.is_the_owners(shown)) {
+            let path = doma_permissions::written(&shown.real, &self.home);
+            let request = Request::File {
+                path: path.unwrap_or_else(|| "/".into()),
+                is_folder: shown.is_folder,
+                change: false,
+            };
+            if self.gate.may(request).await != Verdict::Yes {
+                return Err(format!("{} may not read {what}.", self.name));
+            }
+        }
+        if app == self.app {
+            // In a new window or tab. That is nothing new for it, except that whoever opens a file with an app lets it change that file.
+            // An app that may only read one would allow itself more this way.
+            let real = file.as_ref().and_then(|shown| shown.outside.as_deref());
+            if let Some(real) = real.filter(|real| !self.may_change(real)) {
+                let name = real.file_name().unwrap_or(real.as_os_str());
+                return Err(format!(
+                    "{} may not change {}, so it can't open it by itself.",
+                    self.name,
+                    name.display()
+                ));
+            }
+        } else {
             let could_start = about.is_terminal || is_program;
             let request = Request::Open {
                 // The answer for one command or script says nothing about the next one.
@@ -207,8 +232,10 @@ impl Links {
             }
         }
         let what = match file {
-            // The app itself finds it where it is.
-            Some(shown) if app != self.app => {
+            // The app itself finds it where it is. As a path, it would be a file that the owner opens with this app, and that is a right
+            // to change it. Nobody takes an address for that.
+            Some(shown) if app == self.app => address(&shown.real),
+            Some(shown) => {
                 let links = self.clone();
                 // Only now, so that nobody fills the memory without a yes.
                 let place = tokio::task::spawn_blocking(move || links.for_others(shown));
@@ -218,6 +245,20 @@ impl Links {
         };
         let files = Vec::from_iter(Some(what).filter(|what| !what.is_empty()));
         (self.open)(app, files, token.to_owned()).await
+    }
+
+    /// Whether the app has every right already that it gets with a file of the owner that is opened with it. What is in the store belongs
+    /// to nobody.
+    fn may_change(&self, file: &Path) -> bool {
+        let Some(path) = doma_permissions::written(file, &self.home) else {
+            return false;
+        };
+        let request = Request::File {
+            path,
+            is_folder: false,
+            change: true,
+        };
+        file.starts_with("/nix/store") || self.gate.peek(&request) == Verdict::Yes
     }
 
     /// Looks at a file with the rights of the app, and finds it outside of the room.
@@ -247,11 +288,20 @@ impl Links {
         }
         Ok(Shown {
             is_program: kinds::is_program(&kinds, &real, &about),
+            is_folder: about.is_dir(),
             real,
             outside,
             file,
             kinds,
         })
+    }
+
+    fn is_the_owners(&self, shown: &Shown) -> bool {
+        let places = ["/run/media", "/media", "/mnt"].map(Path::new);
+        shown.is_folder
+            || shown.outside.is_some()
+                && (shown.real.starts_with(&self.home)
+                    || places.iter().any(|place| shown.real.starts_with(place)))
     }
 
     /// Where another app finds this file.
@@ -327,6 +377,19 @@ impl Links {
         io::copy(&mut file.take(size), &mut to)?;
         Ok(copy)
     }
+}
+
+fn address(path: &Path) -> String {
+    let mut address = String::from("file://");
+    for byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                address.push(char::from(*byte));
+            }
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    address
 }
 
 fn written(path: &Path) -> Result<String, String> {

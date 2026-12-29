@@ -257,10 +257,33 @@ impl Service {
         }
     }
 
+    /// Where a path really leads. Apps come by that one, so a rule for a link would say nothing.
+    fn real(&self, path: &str) -> String {
+        let home = &self.places.home;
+        let short = self.path_in_short(path);
+        let on_disk = match short.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => short.clone().into(),
+        };
+        let real = on_disk.is_absolute().then(|| on_disk.canonicalize().ok());
+        let (Some(Some(real)), Ok(real_home)) = (real, home.canonicalize()) else {
+            return short;
+        };
+        // Home itself can be behind a link, too, and stays what it is.
+        let real = match real.strip_prefix(&real_home) {
+            Ok(rest) => home.join(rest),
+            Err(_) => real,
+        };
+        written(&real, home).unwrap_or(short)
+    }
+
     fn in_short(&self, change: &Change) -> Change {
         match change {
             Change::File { file } => Change::File {
-                file: self.file_in_short(file),
+                file: self.file_in_short(&FileRule {
+                    path: self.real(&file.path),
+                    ..file.clone()
+                }),
             },
             Change::RemoveFile { path } => Change::RemoveFile {
                 path: self.path_in_short(path),
@@ -568,10 +591,6 @@ impl Service {
             Source::Flathub => "from Flathub",
             Source::Download => "downloaded",
         };
-        let bare = |name: &str| -> String {
-            let letters = name.chars().filter(|c| c.is_alphanumeric());
-            letters.flat_map(char::to_lowercase).collect()
-        };
         let own = bare(&name);
         let known = store
             .apps()
@@ -666,7 +685,66 @@ fn shown_name(app: &App) -> String {
     } else {
         &app.name
     };
-    name.chars().filter(|c| !c.is_control()).take(80).collect()
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    match Source::of(&app.app) {
+        // It says itself what it is called, and that can be Firefox or Doma.
+        Source::Download => format!("{name} (downloaded)"),
+        _ => name,
+    }
+}
+
+/// A name as somebody sees it who reads quickly: only its letters, and those that look alike are the same.
+fn bare(name: &str) -> String {
+    /// Greek, Cyrillic and others, and the Latin letter that each looks like. After making them small.
+    const TWINS: [(char, char); 33] = [
+        ('а', 'a'),
+        ('α', 'a'),
+        ('ɑ', 'a'),
+        ('в', 'b'),
+        ('ь', 'b'),
+        ('с', 'c'),
+        ('ϲ', 'c'),
+        ('ԁ', 'd'),
+        ('е', 'e'),
+        ('ё', 'e'),
+        ('ε', 'e'),
+        ('ɡ', 'g'),
+        ('һ', 'h'),
+        ('н', 'h'),
+        ('і', 'l'),
+        ('ι', 'l'),
+        ('ı', 'l'),
+        ('ј', 'j'),
+        ('к', 'k'),
+        ('κ', 'k'),
+        ('м', 'm'),
+        ('ո', 'n'),
+        ('о', 'o'),
+        ('ο', 'o'),
+        ('р', 'p'),
+        ('ρ', 'p'),
+        ('ѕ', 's'),
+        ('т', 't'),
+        ('τ', 't'),
+        ('у', 'y'),
+        ('х', 'x'),
+        ('χ', 'x'),
+        ('ν', 'v'),
+    ];
+    let letters = name.chars().filter(|c| c.is_alphanumeric() || *c == '|');
+    let letters = letters.flat_map(char::to_lowercase).map(|c| match c {
+        'i' | '1' | '|' => 'l',
+        '0' => 'o',
+        '5' => 's',
+        c => TWINS
+            .iter()
+            .find(|(odd, _)| *odd == c)
+            .map_or(c, |(_, plain)| *plain),
+    });
+    letters
+        .collect::<String>()
+        .replace("rn", "m")
+        .replace("vv", "w")
 }
 
 fn checked(app: &str) -> Result<(), Error> {
@@ -696,5 +774,26 @@ async fn gone(bus: &zbus::Connection, name: UniqueName<'_>) {
     };
     if let Err(error) = look.await {
         tracing::warn!("Nobody says when {name} ends: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_can_not_pass_for_another_app() {
+        let called = |id: &str| {
+            shown_name(&App {
+                app: id.into(),
+                name: "Fire\nfox".into(),
+                ..App::default()
+            })
+        };
+        assert_eq!(called("firefox"), "Firefox");
+        assert_eq!(
+            called("download.firefox.0123456789ab"),
+            "Firefox (downloaded)"
+        );
     }
 }

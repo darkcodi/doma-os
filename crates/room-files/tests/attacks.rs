@@ -256,3 +256,35 @@ fn a_closed_folder_has_no_second_way() {
         );
     });
 }
+
+/// If there is no room left, saving fails, and the old version is whole. Nothing of the new one is left behind.
+#[test]
+fn a_full_disk_leaves_the_old_version() {
+    if let Some(base) = std::env::var_os("DOMA_TEST_WORLD") {
+        let home = Path::new(&base).join("home");
+        fs::create_dir_all(&home).unwrap();
+        let none = rustix::mount::MountFlags::empty();
+        rustix::mount::mount("small", &home, "tmpfs", none, c"size=512k").unwrap();
+    }
+    world("a_full_disk_leaves_the_old_version", |w| {
+        w.gate.allow("~/letter.txt", May::ReadAndChange);
+        w.gate.allow("~/Documents/a.txt", May::ReadAndChange);
+        let large = vec![b'x'; 2 << 20];
+        // In the app's own home there is room, and then it takes the place of the owner's.
+        fs::write(w.home.join(".goutputstream-1"), &large).unwrap();
+        let saved = fs::rename(w.home.join(".goutputstream-1"), w.home.join("letter.txt"));
+        assert_eq!(errno(saved), libc::ENOSPC);
+        assert_eq!(text(w.home.join("letter.txt")), "dear");
+        assert_eq!(text(w.owner.join("letter.txt")), "dear");
+        assert_eq!(names(&w.owner).len(), 7, "{:?}", names(&w.owner));
+        let part = w.home.join("Documents/a.txt.part");
+        assert_eq!(errno(fs::write(&part, &large)), libc::ENOSPC);
+        fs::remove_file(&part).unwrap();
+        assert_eq!(text(w.home.join("Documents/a.txt")), "about a");
+        // Now there is room again.
+        fs::write(w.home.join(".tmp2"), "short").unwrap();
+        fs::rename(w.home.join(".tmp2"), w.home.join("letter.txt")).unwrap();
+        assert_eq!(text(w.owner.join("letter.txt")), "short");
+        assert_eq!(w.gate.asked(), NONE);
+    });
+}

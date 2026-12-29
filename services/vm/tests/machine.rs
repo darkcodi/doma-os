@@ -174,3 +174,12 @@ fn a_program_that_isnt_there_is_said() {
     assert!(!is_fine);
     assert!(said.contains("the app: "), "{said}");
 }
+
+#[test]
+fn a_machine_that_never_comes_up_is_ended() {
+    let Some(real) = real() else { return };
+    // The kernel waits this many seconds before it starts anything.
+    let (said, is_fine) = real.run(&["--params", "rdinit=/nix rootdelay=600 panic=0"], "");
+    assert!(!is_fine, "{said}");
+    assert!(said.contains("The VM ended because of an error."), "{said}");
+}

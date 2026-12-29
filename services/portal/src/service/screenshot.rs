@@ -256,11 +256,11 @@ pub fn for_the_owner(places: &Places, home: &Path) -> Result<PathBuf, String> {
 }
 
 impl Screenshot {
-    /// `always`: the owner can also allow it for good.
-    async fn may(&self, app: &str, window: &str, always: bool) -> Option<Answer> {
+    /// In a room, the owner can also allow it for good.
+    async fn may(&self, app: &str, window: &str, room: Option<&str>) -> Option<Answer> {
         let asking = asking(app, window);
         let title = format!("Let {} take a picture of the screen?", asking.called());
-        let choices = always.then(|| Choice {
+        let choices = room.is_some().then(|| Choice {
             id: ALWAYS.into(),
             label: format!("Always allow {} to record the screen", asking.called()),
             options: Vec::new(),
@@ -277,7 +277,9 @@ impl Screenshot {
             icon: Some("display".into()),
             choices,
         };
-        self.0.ask(Request::Access(request)).await
+        self.0
+            .ask_about_screen(room, Request::Access(request))
+            .await
     }
 
     async fn work(
@@ -312,7 +314,7 @@ impl Screenshot {
                 remember: false,
                 always: false,
             };
-            match self.0.ask(Request::Share(request)).await {
+            match self.0.ask_about_screen(room, Request::Share(request)).await {
                 Some(Answer::Shared { mut sources, .. }) if !sources.is_empty() => {
                     Some(sources.swap_remove(0))
                 }
@@ -326,7 +328,7 @@ impl Screenshot {
                 None => !options::is_on(options, "permission_store_checked"),
             };
             if asks {
-                match self.may(app, window, level.is_some()).await {
+                match self.may(app, window, room).await {
                     Some(Answer::Allowed { choices }) => {
                         let always = choices.iter().any(|(id, on)| id == ALWAYS && on == "true");
                         if let Some(room) = room.filter(|_| always) {
