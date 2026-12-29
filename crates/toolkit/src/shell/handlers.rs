@@ -404,7 +404,7 @@ impl DataSourceHandler for Shell {
         pipe: WritePipe,
     ) {
         if let Some(pipe) = self.give_dragged(source, &form, pipe) {
-            self.give(&form, pipe);
+            self.give(source, &form, pipe);
         }
     }
 
@@ -413,6 +413,7 @@ impl DataSourceHandler for Shell {
         let own = self.clipboard.own.as_ref();
         if own.is_some_and(|(own, _)| own.inner() == source) {
             self.clipboard.own = None;
+            self.clipboard.private = None;
             // An app may go on without a window for as long as others can paste what it copied.
             self.clipboard_changed();
         }

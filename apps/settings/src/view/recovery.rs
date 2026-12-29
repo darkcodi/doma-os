@@ -10,6 +10,7 @@ use doma_toolkit::{
 
 /// Opens the window.
 pub const KEY: &str = "settings.users.recovery-key";
+pub const COPY: &str = "settings.recovery.copy";
 /// The field for the words.
 pub const TYPED: &str = "settings.recovery.typed";
 
@@ -96,8 +97,16 @@ pub fn recovery(step: &Step) -> View {
         ),
         Step::Words { words } => dialog(
             "key",
-            [say("Write these words down, in this order."), sheet(words)],
-            [next("I have written them down"), cancel()],
+            [
+                row([
+                    say("Write these words down, in this order.").grow(),
+                    button(COPY, "Copy to clipboard").rigid(),
+                ])
+                .gap(8.0)
+                .align(Align::Center),
+                sheet(words),
+            ],
+            [next("I have written them down").first_focus(), cancel()],
         ),
         Step::Repeat {
             typed,

@@ -10,6 +10,9 @@ use crate::{app::MenuItem, event::What};
 impl Host {
     /// A line from the compositor.
     pub fn hear(&mut self, line: &ToProgram) {
+        if matches!(line, ToProgram::Lock { state } if state.is_covered()) {
+            self.requests.push(Request::ForgetPrivate);
+        }
         let time = self.clock.time();
         let wanted = self.app.desktop(line, time);
         self.changed();

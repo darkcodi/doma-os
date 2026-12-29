@@ -534,6 +534,62 @@ fn the_recovery_key_is_written_down_and_typed_back() {
     screen.press("Return");
     assert_eq!(screen.app.active_window(), "users");
 }
+#[test]
+fn recovery_copy_survives_a_focus_change_and_one_paste_confirms_the_key() {
+    let mut screen = Screen::at(Fake::new(), "doma:settings/users");
+    screen.click("settings.users.recovery-key");
+    screen.press("Return");
+    let expected = words(&screen.app.tree());
+    screen.click("settings.recovery.copy");
+    screen.app.leave_window("users.recovery");
+    assert!(screen.app.clipboard() == &expected);
+    screen.app.activate_window("users.recovery");
+    screen.click("settings.recovery.next");
+    assert!(screen.app.clipboard().is_empty());
+    assert!(!screen.app.has("settings.recovery.copy"));
+    // Paste back what was saved in the password manager.
+    screen
+        .app
+        .others_copy(doma_toolkit::Carried::text(&expected));
+    screen.press("Ctrl+V");
+    screen.press("Return");
+    assert_eq!(screen.name("settings.recovery.step"), "Done.");
+    assert!(screen.fake.sent("set_recovery_key") == [expected]);
+}
+
+#[test]
+fn recovery_copy_is_withdrawn_on_lock_and_cancel_but_a_later_copy_stays() {
+    use doma_desktop::{LockState, ToCompositor, ToProgram, Topic};
+    let mut screen = Screen::at(Fake::new(), "doma:settings/users");
+    assert!(
+        screen.app.told_desktop.iter().any(
+            |line| matches!(line, ToCompositor::Watch { what } if what.contains(&Topic::Lock))
+        )
+    );
+    for replaced in [false, true] {
+        screen.click("settings.users.recovery-key");
+        screen.press("Return");
+        screen.click("settings.recovery.copy");
+        assert!(!screen.app.clipboard().is_empty());
+        if replaced {
+            screen.app.others_copy(doma_toolkit::Carried::text("newer"));
+        }
+        let remaining = if replaced { "newer" } else { "" };
+        screen.app.from_desktop(&ToProgram::Lock {
+            state: LockState::Covered,
+        });
+        assert!(screen.app.clipboard() == remaining);
+        screen.app.from_desktop(&ToProgram::Lock {
+            state: LockState::Open,
+        });
+        screen.click("settings.recovery.copy");
+        if replaced {
+            screen.app.others_copy(doma_toolkit::Carried::text("newer"));
+        }
+        screen.press("Escape");
+        assert!(screen.app.clipboard() == remaining);
+    }
+}
 
 #[test]
 fn an_address_is_saved_with_return_and_checked() {

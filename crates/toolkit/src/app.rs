@@ -40,6 +40,27 @@ pub struct Holds {
 
 /// The forms in which a picture is taken from the clipboard, the best first.
 pub const PICTURES: &[&str] = &["image/png", "image/bmp", "image/jpeg"];
+/// The clipboard borrows private text only while its owner still shows it.
+/// Neither the Wayland source nor diagnostic output gets a lasting copy.
+#[derive(Clone, Debug)]
+pub(crate) struct PrivateText(std::sync::Weak<zeroize::Zeroizing<String>>);
+
+impl PartialEq for PrivateText {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl PrivateText {
+    pub fn expired(&self) -> bool {
+        self.0.strong_count() == 0
+    }
+
+    pub fn read(&self) -> Option<zeroize::Zeroizing<String>> {
+        // A slow reader must not keep the source alive for further requests.
+        self.0.upgrade().map(|text| (*text).clone())
+    }
+}
 
 /// An app: its state, and four questions about it.
 ///
@@ -928,6 +949,7 @@ pub(crate) enum Wish<M> {
         message: M,
     },
     Copy(Carried),
+    CopyPrivate(PrivateText),
     OfferMarked(String),
     Ring(String),
     MoveWindow(String),
@@ -1049,6 +1071,12 @@ impl<M: Send + 'static> Cx<'_, M> {
     /// Puts text on the clipboard.
     pub fn copy(&mut self, text: impl Into<String>) {
         self.wishes.push(Wish::Copy(Carried::text(text.into())));
+    }
+
+    /// Offers private text only while the app holds it. Subscribe to Topic::Lock to withdraw it on lock.
+    pub fn copy_private(&mut self, text: &Arc<zeroize::Zeroizing<String>>) {
+        self.wishes
+            .push(Wish::CopyPrivate(PrivateText(Arc::downgrade(text))));
     }
 
     /// Puts files or something else on the clipboard, such as [`Carried::taken`].

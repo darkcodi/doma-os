@@ -456,6 +456,14 @@ impl Shell {
                 self.fulfill(request);
             }
         }
+        if self
+            .clipboard
+            .private
+            .as_ref()
+            .is_some_and(|text| text.expired())
+        {
+            self.forget_private();
+        }
         self.follow_lock();
         let ids: Vec<WinId> = self.shown.iter().map(|shown| shown.id).collect();
         let mut painted = false;
@@ -487,7 +495,12 @@ impl Shell {
             Request::Changed(id) => self.changed(id),
             Request::Resize(id) => self.resize(id),
             Request::Cursor(id, cursor) => self.set_cursor(id, cursor),
-            Request::Copy(carried) => self.copy(carried),
+            Request::Copy(carried) => self.copy(carried, None),
+            Request::CopyPrivate(text) => self.copy(
+                crate::Carried::text("").also("x-kde-passwordManagerHint", "secret"),
+                Some(text),
+            ),
+            Request::ForgetPrivate => self.forget_private(),
             Request::OfferMarked(text) => self.offer_marked(text),
             Request::Ring(id) => {
                 if let (Some(bell), Some(at)) = (&self.bell, self.shown(id)) {

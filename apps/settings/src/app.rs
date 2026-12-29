@@ -3,12 +3,17 @@
 use crate::frame::{Frame, Msg};
 use crate::page::{self, AnyPage, Wish};
 use crate::pages::display;
+use crate::pages::users::{
+    Users,
+    recovery::{RECOVERY, Step},
+};
 use crate::panel::{self, ITEMS, Opens, State, Typed, Where};
 use crate::places;
 use crate::service::Service;
 use crate::view::panel::{ADDRESS, FOUND, LIST, SHEET, WORDS};
 use crate::view::{panel as shown, parts};
 use crate::words::Clock;
+use doma_desktop::{ToCompositor, Topic};
 use doma_toolkit::{
     App, AppInfo, Cx, Event, Key, KeyPress, Look, MenuItem, Mods, Start, Value, View, ViewCx, What,
     WindowSpec, alert, button,
@@ -39,6 +44,9 @@ impl ControlPanel {
         start: Start,
         cx: &mut Cx<Msg>,
     ) -> ControlPanel {
+        cx.desktop(ToCompositor::Watch {
+            what: vec![Topic::Lock],
+        });
         let saved = start.saved.as_ref().map(display::brought_along);
         let saved = saved.as_ref();
         let mut app = ControlPanel {
@@ -462,6 +470,15 @@ impl App for ControlPanel {
             self.state.front = event.window.clone();
         }
         match (event.id.as_str(), &event.what) {
+            (crate::view::recovery::COPY, What::Activate) if event.window == RECOVERY => {
+                if let Some(Step::Words { words }) = self
+                    .frame
+                    .page::<Users>()
+                    .and_then(|page| page.recovery.step())
+                {
+                    cx.copy_private(words);
+                }
+            }
             (parts::CHANGES, What::Activate) => self.follow(Opens::App("changes"), cx),
             ("settings.about", What::Activate) => self.follow(Opens::App("about"), cx),
             (parts::TRY_AGAIN, What::Activate) => {

@@ -149,6 +149,8 @@ Some files and passwords should be there again after a new installation and are 
 
 **Each installation makes a key of its own,** so a new one can't read your secrets at first. Your **recovery key** opens them: 24 words that you make in Control Panel, under **Users and Passwords**, and type in once, in the installer or later. The key of the installation before is then worth nothing. Store the words away from your computer.
 
+**Copy to clipboard** copies all 24 words in order, separated by spaces. Switch to your password manager and paste them there. Doma gives up its copy when you leave the words, cancel or lock the session. A newer copy stays. To check what you saved, copy the words back from your password manager and paste them once in the next step.
+
 If a computer was lost or stolen, change the passwords as well, because it could already read them.
 
 **Some things are better left out of the repository:**

@@ -6,6 +6,7 @@ use crate::page::{Cx, Latest};
 use crate::service::Fault;
 use doma_bus::types::{Access, Secrets};
 use doma_secrets::RecoveryKey;
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
 /// The window of the steps.
@@ -21,7 +22,7 @@ pub enum Step {
     Making,
     /// To write down.
     Words {
-        words: Zeroizing<String>,
+        words: Arc<Zeroizing<String>>,
     },
     /// Typed back, so that a mistake shows now and not when the key is needed.
     Repeat {
@@ -143,7 +144,7 @@ impl Recovery {
             }
             Some(Step::Words { words }) => {
                 self.step = Some(Step::Repeat {
-                    words,
+                    words: Arc::unwrap_or_clone(words),
                     typed: Zeroizing::default(),
                     problem: None,
                     busy: false,
@@ -192,7 +193,9 @@ impl Recovery {
         self.step = match self.step.take() {
             Some(Step::Repeat {
                 words, busy: false, ..
-            }) => Some(Step::Words { words }),
+            }) => Some(Step::Words {
+                words: Arc::new(words),
+            }),
             other => other,
         };
     }
@@ -244,7 +247,9 @@ impl Recovery {
             Msg::Secrets(asked, Ok(secrets)) if self.reads.is(asked) => self.secrets = secrets,
             Msg::Made(number, words) => {
                 if self.steps.is(number) && matches!(self.step, Some(Step::Making)) {
-                    self.step = Some(Step::Words { words });
+                    self.step = Some(Step::Words {
+                        words: Arc::new(words),
+                    });
                 }
             }
             Msg::Read(number, result) if self.steps.is(number) => match result {

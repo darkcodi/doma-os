@@ -39,6 +39,7 @@ pub struct Harness<A: App> {
     canvases: Vec<(WinId, Size, Vec<u8>)>,
     bell: Arc<Bell>,
     clipboard: String,
+    private: Option<crate::app::PrivateText>,
     /// What is selected, for the middle button.
     marked: Option<String>,
     /// How often a window wanted to be seen.
@@ -176,6 +177,7 @@ impl<A: App> Harness<A> {
             canvases: Vec::new(),
             bell,
             clipboard: String::new(),
+            private: None,
             marked: None,
             rings: 0,
             moves: 0,
@@ -198,6 +200,9 @@ impl<A: App> Harness<A> {
     pub fn settle(&mut self) {
         for _ in 0..100 {
             self.host.settle();
+            if self.private.as_ref().is_some_and(|text| text.expired()) {
+                self.fulfill(Request::ForgetPrivate);
+            }
             let requests = self.host.take_requests();
             if !requests.is_empty() {
                 // What was asked for can change the app, such as a text from the clipboard. A picture of the state
@@ -348,12 +353,28 @@ impl<A: App> Harness<A> {
                 }
             }
             Request::Copy(carried) => {
+                self.private = None;
                 let text = carried.data("STRING").unwrap_or_default();
                 self.clipboard = String::from_utf8_lossy(&text).into_owned();
                 let files = carried.data(crate::collections::FILES).is_some();
                 self.copied = Some(carried.clone());
                 self.files = files.then_some(carried);
                 self.holds(true);
+            }
+            Request::CopyPrivate(text) => {
+                self.clipboard = text
+                    .read()
+                    .map_or_else(String::new, |words| words.to_string());
+                self.private = Some(text);
+                self.files = None;
+                self.copied = None;
+                self.holds(true);
+            }
+            Request::ForgetPrivate => {
+                if self.private.take().is_some() {
+                    zeroize::Zeroize::zeroize(&mut self.clipboard);
+                    self.holds(false);
+                }
             }
             Request::PasteFiles => {
                 let kind = crate::collections::TAKES[0];
@@ -1035,6 +1056,8 @@ impl<A: App> Harness<A> {
 
     /// Another program copies or cuts these files.
     pub fn others_take(&mut self, files: &[std::path::PathBuf], cut: bool) {
+        self.private = None;
+        self.clipboard.clear();
         let carried = Carried::taken(files, cut);
         self.files = Some(carried.clone());
         self.copied = Some(carried);
@@ -1044,6 +1067,10 @@ impl<A: App> Harness<A> {
 
     /// Another program copies this, such as a picture.
     pub fn others_copy(&mut self, carried: Carried) {
+        self.private = None;
+        self.clipboard = carried.data("STRING").map_or_else(String::new, |text| {
+            String::from_utf8_lossy(&text).into_owned()
+        });
         self.copied = Some(carried);
         self.files = None;
         self.holds(false);

@@ -40,6 +40,7 @@ const MOST_OTHERS: u64 = 256 * 1024 * 1024;
 pub(super) struct Clipboard {
     /// What this app copied. Dropping the source would empty the clipboard.
     pub own: Option<(CopyPasteSource, Carried)>,
+    pub private: Option<crate::app::PrivateText>,
     /// What is selected here, for the middle button.
     pub marked: Option<(PrimarySelectionSource, Carried)>,
     pasted: Sender<Pasted>,
@@ -51,6 +52,7 @@ impl Default for Clipboard {
         let (pasted, arriving) = channel();
         Clipboard {
             own: None,
+            private: None,
             marked: None,
             pasted,
             arriving: Some(arriving),
@@ -78,7 +80,7 @@ impl Clipboard {
 }
 
 impl Shell {
-    pub(super) fn copy(&mut self, carried: Carried) {
+    pub(super) fn copy(&mut self, carried: Carried, private: Option<crate::app::PrivateText>) {
         let (Some(manager), Some(seat), Some(serial)) = (&self.copying, &self.seat, self.serial)
         else {
             tracing::warn!("There is no clipboard, or nobody has clicked anything yet.");
@@ -88,6 +90,15 @@ impl Shell {
         let source = manager.create_copy_paste_source(&self.qh, carried.kinds());
         source.set_selection(device, serial);
         self.clipboard.own = Some((source, carried));
+        self.clipboard.private = private;
+    }
+
+    pub(super) fn forget_private(&mut self) {
+        if self.clipboard.private.take().is_some() {
+            // Destroy just our source. Setting an empty selection could erase a newer copy.
+            self.clipboard.own = None;
+            self.clipboard_changed();
+        }
     }
 
     pub(super) fn offer_marked(&mut self, text: String) {
@@ -167,8 +178,9 @@ impl Shell {
         let found = forms.iter().copied().find_map(|form| {
             if let Some(own) = own {
                 let (reading, writing) = rustix::pipe::pipe().ok()?;
-                let data = own.data(form)?;
-                std::thread::spawn(move || write_all(WritePipe::from(writing), &data));
+                if !self.send_copy(own, form, WritePipe::from(writing)) {
+                    return None;
+                }
                 return Some((ReadPipe::from(reading), form));
             }
             let offer = offer.as_ref()?;
@@ -204,11 +216,33 @@ impl Shell {
     }
 
     /// Another program pastes what this one copied.
-    pub(super) fn give(&self, form: &str, pipe: WritePipe) {
-        let own = self.clipboard.own.as_ref();
-        if let Some(data) = own.and_then(|(_, carried)| carried.data(form)) {
-            std::thread::spawn(move || write_all(pipe, &data));
+    pub(super) fn give(
+        &self,
+        source: &wayland_client::protocol::wl_data_source::WlDataSource,
+        form: &str,
+        pipe: WritePipe,
+    ) {
+        if let Some((ours, carried)) = &self.clipboard.own
+            && ours.inner() == source
+        {
+            self.send_copy(carried, form, pipe);
         }
+    }
+
+    fn send_copy(&self, carried: &Carried, form: &str, pipe: WritePipe) -> bool {
+        if let Some(private) = &self.clipboard.private
+            && TEXT.contains(&form)
+        {
+            let Some(text) = private.read() else {
+                return false;
+            };
+            std::thread::spawn(move || write_all(pipe, text.as_bytes()));
+        } else if let Some(data) = carried.data(form) {
+            std::thread::spawn(move || write_all(pipe, &data));
+        } else {
+            return false;
+        }
+        true
     }
 }
 

@@ -2285,6 +2285,7 @@ dependencies = [
  "wayland-protocols",
  "xkbcommon 0.8.0",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]

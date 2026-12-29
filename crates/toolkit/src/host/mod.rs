@@ -55,6 +55,8 @@ pub(crate) enum Request {
     Resize(WinId),
     Cursor(WinId, Cursor),
     Copy(Carried),
+    CopyPrivate(crate::app::PrivateText),
+    ForgetPrivate,
     /// Something was selected, for the middle button.
     OfferMarked(String),
     /// This window wants to be seen.
@@ -583,6 +585,7 @@ impl Host {
             match wish {
                 Wanted::After { time, token } => self.alarm(time, Alarm::App(token)),
                 Wanted::Copy(carried) => self.requests.push(Request::Copy(carried)),
+                Wanted::CopyPrivate(text) => self.requests.push(Request::CopyPrivate(text)),
                 Wanted::OfferMarked(text) => self.requests.push(Request::OfferMarked(text)),
                 Wanted::Sound(event) => self.requests.push(Request::Sound(event)),
                 Wanted::MoveWindow(window) => {

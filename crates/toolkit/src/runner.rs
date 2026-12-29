@@ -25,6 +25,7 @@ pub(crate) enum Wanted {
         token: u64,
     },
     Copy(Carried),
+    CopyPrivate(crate::app::PrivateText),
     OfferMarked(String),
     Ring(String),
     MoveWindow(String),
@@ -163,6 +164,7 @@ impl<A: App> Runner<A> {
                     Wanted::After { time, token }
                 }
                 Wish::Copy(carried) => Wanted::Copy(carried),
+                Wish::CopyPrivate(text) => Wanted::CopyPrivate(text),
                 Wish::OfferMarked(text) => Wanted::OfferMarked(text),
                 Wish::Ring(window) => Wanted::Ring(window),
                 Wish::MoveWindow(window) => Wanted::MoveWindow(window),
