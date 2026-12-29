@@ -464,7 +464,8 @@ impl TextEngine {
         ];
         let mut features = Vec::new();
         if style.family == Family::Ui {
-            // No letters are joined, at any scale: in the bold font, the joined "fi" is as thin as in the other one.
+            // No letters are joined, at any scale: from 12 pixels on, the bold font has no joined "fi" in pixels, and a smooth
+            // one would stand out between pixel letters.
             features.push(FontFeature::new(Tag::new(b"liga"), 0));
         }
         if style.even_digits {

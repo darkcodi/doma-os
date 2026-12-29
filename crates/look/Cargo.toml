@@ -29,3 +29,8 @@ tempfile.workspace = true
 [[example]]
 name = "repair_nine"
 test = true
+
+# The same for the joined letters in `assets/fonts/tahomabd.ttf`.
+[[example]]
+name = "repair_joined"
+test = true
