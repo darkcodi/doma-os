@@ -1,0 +1,182 @@
+//! The only process outside each sandbox is Bubblewrap. Stop that exact child and
+//! the private PID namespace goes with it. Never signal by a name.
+
+use crate::{Cancellation, Span};
+use anyhow::{Context, Result};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::Errno;
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use rustix::time::{ClockId, clock_gettime};
+use std::io::{self, Read};
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::Instant;
+
+pub(crate) fn clock_ms() -> u64 {
+    let now = clock_gettime(ClockId::Monotonic);
+    now.tv_sec as u64 * 1000 + now.tv_nsec as u64 / 1_000_000
+}
+
+pub(crate) fn elapsed_ms(start: Instant) -> u64 {
+    start.elapsed().as_millis() as u64
+}
+
+fn resources(usage: &libc::rusage) -> (u64, u64) {
+    let time = |t: libc::timeval| t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64;
+    (
+        (time(usage.ru_utime) + time(usage.ru_stime)) / 1000,
+        usage.ru_maxrss.max(0) as u64,
+    )
+}
+
+/// Called *inside* the job's private supervisor, once Cargo and any cache
+/// daemon have been reaped. Linux includes their own reaped descendants.
+/// In the server process this would also count children of unrelated jobs.
+pub(crate) fn children() -> io::Result<(u64, u64)> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage initializes the writable buffer on success.
+    if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: getrusage succeeded.
+    Ok(resources(unsafe { usage.assume_init_ref() }))
+}
+
+pub(crate) fn measure(child: &mut Child, mut span: Span, start: Instant) -> Result<Span> {
+    let mut status = 0;
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    loop {
+        // SAFETY: child is still ours to reap. Both outputs are writable and wait4
+        // initializes them on a successful blocking wait for this child's exact PID.
+        let waited = unsafe { libc::wait4(child.id() as _, &mut status, 0, usage.as_mut_ptr()) };
+        if waited > 0 {
+            break;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error.into());
+        }
+    }
+    // SAFETY: wait4 succeeded above.
+    let usage = unsafe { usage.assume_init() };
+    span.elapsed_ms = elapsed_ms(start);
+    (span.cpu_ms, span.peak_kib) = resources(&usage);
+    let status = ExitStatus::from_raw(status);
+    span.status = status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
+    Ok(span)
+}
+
+pub(crate) fn run(
+    command: &mut Command,
+    stop: &Cancellation,
+    span: Span,
+    mut line: impl FnMut(bool, Vec<u8>, Option<u64>) -> Result<()>,
+) -> Result<Span> {
+    if stop.cancelled() {
+        return Ok(Span {
+            status: 130,
+            ..span
+        });
+    }
+    let start = Instant::now();
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Could not start the isolated build. Check that Bubblewrap is installed.")?;
+    let streamed = follow(&mut child, stop, &mut line);
+    if streamed.is_err() || stop.cancelled() {
+        let _ = child.kill();
+    }
+    let mut measured = measure(&mut child, span, start)?;
+    streamed?;
+    if stop.cancelled() {
+        measured.status = 130;
+    }
+    Ok(measured)
+}
+
+fn follow(
+    child: &mut Child,
+    stop: &Cancellation,
+    line: &mut impl FnMut(bool, Vec<u8>, Option<u64>) -> Result<()>,
+) -> Result<()> {
+    let mut out = child.stdout.take();
+    let mut err = child.stderr.take();
+    let mut pending = [Vec::new(), Vec::new()];
+    let mut test_started = None;
+    let ended = pidfd_open(Pid::from_child(child), PidfdFlags::empty())?;
+    let mut running = true;
+    let mut bytes = [0; 16 * 1024];
+    while running || out.is_some() || err.is_some() {
+        let mut fds = vec![PollFd::new(stop.fd()?, PollFlags::IN)];
+        if let Some(fd) = &out {
+            fds.push(PollFd::new(fd, PollFlags::IN));
+        }
+        if let Some(fd) = &err {
+            fds.push(PollFd::new(fd, PollFlags::IN));
+        }
+        if running {
+            fds.push(PollFd::new(&ended, PollFlags::IN));
+        }
+        match poll(&mut fds, None) {
+            Err(Errno::INTR) => continue,
+            result => result?,
+        };
+        if stop.cancelled() {
+            return Ok(());
+        }
+        let mut ready = fds.iter().skip(1).map(|fd| !fd.revents().is_empty());
+        let stdout = out.is_some() && ready.next().unwrap();
+        let stderr = err.is_some() && ready.next().unwrap();
+        if running && ready.next().unwrap() {
+            running = false;
+        }
+        drop(fds);
+
+        for (index, readable) in [stdout, stderr].into_iter().enumerate() {
+            if !readable {
+                continue;
+            }
+            let stream: &mut dyn Read = if index == 0 {
+                out.as_mut().unwrap()
+            } else {
+                err.as_mut().unwrap()
+            };
+            let size = match stream.read(&mut bytes) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            let tail = &mut pending[index];
+            if size == 0 {
+                if !tail.is_empty() {
+                    line(index == 1, std::mem::take(tail), None)?;
+                }
+                if index == 0 {
+                    out = None;
+                } else {
+                    err = None;
+                }
+            }
+            for part in bytes[..size].split_inclusive(|b| *b == b'\n') {
+                tail.extend_from_slice(part);
+                if part.ends_with(b"\n") || tail.len() >= 8 * 1024 * 1024 {
+                    let measured = if index == 0 {
+                        test_started.take().map(elapsed_ms)
+                    } else {
+                        None
+                    };
+                    line(index == 1, std::mem::take(tail), measured)?;
+                } else if index == 0 && tail.starts_with(b"test ") && tail.ends_with(b" ... ") {
+                    // Serial libtest flushes the name before entering the test. Never
+                    // infer an individual duration from the order of parallel results.
+                    test_started = Some(Instant::now());
+                }
+            }
+        }
+    }
+    Ok(())
+}

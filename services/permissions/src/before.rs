@@ -64,7 +64,8 @@ fn is_from_before(places: &Places) -> bool {
         let is_system = name.starts_with("system") || name.ends_with("-system");
         let system = link.path();
         // One that has been cleared away says nothing.
-        is_system && system.join("doma/setup.json").exists() && !system.join(SERVICE).exists()
+        let has_doma = ["doma", "sw/bin/doma-compositor"].map(|place| system.join(place).exists());
+        is_system && has_doma.contains(&true) && !system.join(SERVICE).exists()
     })
 }
 

@@ -41,6 +41,8 @@ pub struct Outside {
     /// Programs that the owner has refused in this run, or before it. The one outside isn't offered in their place.
     refused: Mutex<HashSet<String>>,
     brought: Mutex<Brought>,
+    /// One after the other. Otherwise somebody would find the folder of a package before anything is in it.
+    bringing: tokio::sync::Mutex<()>,
     /// What the app sees as `/`.
     root: Mutex<Option<Arc<OwnedFd>>>,
     serving: Mutex<Option<AbortHandle>>,
@@ -100,9 +102,14 @@ impl Outside {
 
         let inside = extras.program(&stub);
         let (list, cache) = (path.clone(), room.runtime.join("doma/outside"));
-        let folder =
-            tokio::task::spawn_blocking(move || folder::links(&list, &cache, &inside)).await??;
+        let folder = tokio::task::spawn_blocking(move || {
+            folder::links(&list, &kinds::data(), &cache, &inside)
+        })
+        .await??;
         let place = Path::new(INSIDE).join("outside");
+        // `XDG_DATA_DIRS` ends there.
+        let apps = Path::new(INSIDE).join("share/applications");
+        extras.read(folder.join("share/applications"), apps);
         extras.read(folder, &place);
         extras.path.push(place.join("first"));
         extras.path_last.push(place.join("last"));
@@ -130,13 +137,13 @@ impl Outside {
                 Box::pin(async move { open_outside(&bus, &app, &files, &token).await })
             }),
             places: vec![
-                (room.runtime.clone(), room.own_runtime.clone()),
                 ("/nix/store".into(), "/nix/store".into()),
                 ("/run/media".into(), "/run/media".into()),
             ],
             home: room.home.clone(),
             own_home: room.own_home.clone(),
             copies: room.runtime.join("doma/opened"),
+            copied: Default::default(),
         };
         let all = room.closure.own.iter().chain(&room.closure.system);
         let desk = Desk {
@@ -168,7 +175,7 @@ impl Outside {
     }
 
     /// Whether a program was brought into the room, and under which name the owner has allowed it, if it is one of those.
-    pub(crate) fn brought(&self, real: &Path, called: &Path) -> Option<Option<String>> {
+    pub fn brought(&self, real: &Path, called: &Path) -> Option<Option<String>> {
         let brought = lock(&self.brought);
         let names = brought.programs.get(real);
         let is_there =
@@ -304,6 +311,7 @@ impl Desk {
         let real = program.canonicalize()?;
         let view = std::fs::read_link(format!("/proc/{pid}/ns/mnt"))?;
         let done = (view, program.to_owned());
+        let _alone = state.bringing.lock().await;
         let is_done = lock(&state.brought).views.contains(&done);
         if !is_done {
             let wanted = program.to_owned();

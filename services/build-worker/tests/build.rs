@@ -1,0 +1,480 @@
+//! These are real builds in isolated namespaces. The test never exposes its own
+//! Cargo home, Git state, session bus, display, or credentials to the worker.
+
+use anyhow::{Result, ensure};
+use doma_build_engine::{Cancellation, Config, Engine, Event, Job, Outcome};
+use std::fs;
+use std::path::Path;
+use tempfile::TempDir;
+
+struct Fixture {
+    dir: TempDir,
+    engine: Engine,
+}
+
+impl Fixture {
+    fn new() -> Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let engine = Engine::new(
+            dir.path().join("state"),
+            Config {
+                worker: Some(env!("CARGO_BIN_EXE_doma-build-worker").into()),
+                processors: 2,
+                parallel: 2,
+                ..Config::default()
+            },
+        )?;
+        Ok(Self { dir, engine })
+    }
+
+    fn project(&self, name: &str, source: &str) -> Result<Job> {
+        let base = self.dir.path().canonicalize()?.join(name);
+        let workspace = base.join("workspace");
+        fs::create_dir_all(workspace.join("src"))?;
+        fs::write(
+            workspace.join("Cargo.toml"),
+            format!("[package]\nname = '{name}'\nversion = '0.1.0'\nedition='2024'\n"),
+        )?;
+        fs::write(workspace.join("src/main.rs"), source)?;
+        Ok(Job {
+            workspace,
+            target: base.join("target"),
+            args: vec!["build".into(), "--offline".into()],
+            ..Job::default()
+        })
+    }
+
+    fn run(&self, job: &Job, status: i32) -> Result<(Outcome, String, String)> {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let outcome = self.engine.run(job, &Cancellation::default(), |event| {
+            match event {
+                Event::Stdout(bytes) => out.extend(bytes),
+                Event::Stderr(bytes) => err.extend(bytes),
+                Event::Stage(_) => {}
+            }
+            Ok(())
+        })?;
+        let out = String::from_utf8_lossy(&out).into_owned();
+        let err = String::from_utf8_lossy(&err).into_owned();
+        ensure!(
+            outcome.report.status == status,
+            "wanted {status}, got {}\n{err}\n{out}",
+            outcome.report.status
+        );
+        Ok((outcome, out, err))
+    }
+}
+
+#[test]
+fn real_build_returns_the_binary_and_lock_file_and_reuses_a_warm_target() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("first", "fn main() { println!(\"hello\"); }")?;
+    let (first, stdout, _) = fixture.run(&job, 0)?;
+    assert!(stdout.is_empty(), "{stdout}");
+    assert_eq!(first.locks.len(), 1);
+    assert_eq!(first.locks[0].relative, Path::new("Cargo.lock"));
+    assert!(!job.workspace.join("Cargo.lock").exists());
+    assert_eq!(first.artifacts.len(), 1);
+    let artifact = &first.artifacts[0];
+    assert!(artifact.executable);
+    assert_eq!(artifact.relative, Path::new("debug/first"));
+    assert!(job.target.join(&artifact.relative).is_file());
+    assert!(
+        first
+            .report
+            .spans
+            .iter()
+            .any(|span| span.kind == "rustc" && span.name == "first"),
+        "{:?}",
+        first.report
+    );
+    assert!(
+        first.report.spans.iter().any(|span| span.kind == "link"),
+        "{:?}",
+        first.report
+    );
+    fs::write(job.workspace.join("Cargo.lock"), &first.locks[0].contents)?;
+    job.args.push("--message-format=json".into());
+    let (second, json, _) = fixture.run(&job, 0)?;
+    assert!(
+        second
+            .report
+            .units
+            .iter()
+            .any(|unit| unit.name == "first" && unit.fresh),
+        "{:?}",
+        second.report
+    );
+    assert_eq!(second.artifacts.len(), 1);
+    for line in json.lines() {
+        let _: serde_json::Value = serde_json::from_str(line)?;
+    }
+    assert!(json.contains("/target/debug/first"), "{json}");
+    let (same, _, _) = fixture.run(&job, 0)?;
+    assert!(same.report.fetch_reused);
+    assert!(!same.report.spans.iter().any(|s| s.kind == "fetch"));
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='first'\nversion='0.1.1'\nedition='2024'\n",
+    )?;
+    let (changed, _, _) = fixture.run(&job, 0)?;
+    assert!(!changed.report.fetch_reused);
+    assert!(changed.report.spans.iter().any(|s| s.kind == "fetch"));
+    fs::write(
+        job.workspace.join("src/main.rs"),
+        "fn main() { unknown(); }",
+    )?;
+    job.args.pop();
+    job.args.push("--message-format=short".into());
+    let (third, out, err) = fixture.run(&job, 101)?;
+    assert!(err.contains("unknown") && out.is_empty(), "{err}\n{out}");
+    assert!(third.artifacts.is_empty());
+    assert!(
+        fs::read_dir(fixture.dir.path().join("state/scratch"))?
+            .next()
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn test_runs_on_the_server_and_reports_results_with_suite_resources() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "second",
+        r#"
+        fn main() {}
+        #[test] fn works() { assert_eq!(std::env::var("HOME").unwrap(), "/home/build"); }
+        #[test] fn fails() { panic!("from the server"); }
+        #[test] #[ignore] fn skipped() {}
+    "#,
+    )?;
+    job.args[0] = "test".into();
+    let (run, out, err) = fixture.run(&job, 101)?;
+    assert!(out.contains("from the server"), "{err}\n{out}");
+    assert_eq!(run.report.tests.len(), 3, "{:?}", run.report);
+    let suite = &run.report.suites[0];
+    assert_eq!((suite.passed, suite.failed, suite.ignored), (1, 1, 1));
+    assert!(
+        run.report
+            .spans
+            .iter()
+            .any(|s| s.kind == "test" && s.status == 101 && s.peak_kib > 0),
+        "{:?}",
+        run.report
+    );
+    assert!(run.artifacts.is_empty());
+    job.args
+        .extend(["--".into(), "works".into(), "--exact".into()]);
+    let (filtered, _, _) = fixture.run(&job, 0)?;
+    assert_eq!(filtered.report.tests.len(), 1);
+    assert_eq!(filtered.report.suites[0].filtered, 2);
+    Ok(())
+}
+
+#[test]
+fn a_build_script_only_sees_its_own_files_and_cannot_rewrite_the_snapshot() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let job = fixture.project("private", "fn main() {}")?;
+    let private = fixture.dir.path().canonicalize()?.join("outside");
+    fs::write(&private, "a private file")?;
+    // Assertions in build.rs execute inside the sandbox. Malicious output links must
+    // never become local files, even if the same path exists on the server.
+    fs::write(
+        job.workspace.join("build.rs"),
+        format!(
+            r#"
+        fn main() {{
+            assert!(std::fs::read({private:?}).is_err());
+            assert!(std::fs::write("/cache/forged-compiler-output", "forged").is_err());
+            assert!(std::fs::write("/cache-control/forge", "forged").is_err());
+            for name in ["DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "SSH_AUTH_SOCK", "CARGO_REGISTRY_TOKEN"] {{
+                assert!(std::env::var_os(name).is_none());
+            }}
+            let net = std::fs::read_to_string("/proc/net/dev").unwrap();
+            assert!(net.lines().skip(2).all(|line| line.trim_start().starts_with("lo:")));
+            std::fs::write("a-new-file", "this cannot reach the snapshot").unwrap();
+            std::fs::write("Cargo.toml", "this cannot change the next build").unwrap();
+        }}
+    "#
+        ),
+    )?;
+    let (result, _, _) = fixture.run(&job, 0)?;
+    assert!(
+        result
+            .artifacts
+            .iter()
+            .all(|a| a.relative == Path::new("debug/private"))
+    );
+    assert!(!job.workspace.join("a-new-file").exists());
+    assert!(fs::read_to_string(job.workspace.join("Cargo.toml"))?.contains("[package]"));
+    assert_eq!(fs::read_to_string(private)?, "a private file");
+    Ok(())
+}
+
+#[test]
+fn cancellation_stops_the_test_and_its_children_without_waiting_for_more_output() -> Result<()> {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "cancel",
+        r#"
+        fn main() {}
+        #[test] fn until_cancelled() {
+            println!("ready to cancel");
+            std::thread::park();
+        }
+    "#,
+    )?;
+    job.args = ["test", "--offline", "--", "--nocapture"]
+        .map(String::from)
+        .into();
+    let stop = Cancellation::default();
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| -> Result<()> {
+        let waiting = scope.spawn(|| {
+            fixture.engine.run(&job, &stop, |event| {
+                if let Event::Stdout(bytes) = event
+                    && String::from_utf8_lossy(&bytes).contains("ready to cancel")
+                {
+                    let _ = tx.try_send(());
+                }
+                Ok(())
+            })
+        });
+        let ready = rx.recv_timeout(Duration::from_secs(30));
+        stop.cancel();
+        let outcome = waiting.join().unwrap()?;
+        ready?;
+        assert!(outcome.report.cancelled);
+        assert_eq!(outcome.report.status, 130);
+        assert!(outcome.artifacts.is_empty());
+        Ok(())
+    })
+}
+
+#[test]
+fn check_and_clippy_use_the_same_toolchain_but_do_not_return_intermediates() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("library", "fn main() {}")?;
+    for command in ["check", "clippy"] {
+        job.args[0] = command.into();
+        let (checked, _, _) = fixture.run(&job, 0)?;
+        assert!(checked.artifacts.is_empty());
+        assert!(!checked.report.toolchain.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_worktrees_cannot_overwrite_each_others_binaries() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let left = fixture.project(
+        "left",
+        r#"fn main() { println!("from the first worktree"); }"#,
+    )?;
+    let right = fixture.project(
+        "right",
+        r#"fn main() { println!("from the second worktree"); }"#,
+    )?;
+    fs::copy(
+        left.workspace.join("Cargo.toml"),
+        right.workspace.join("Cargo.toml"),
+    )?;
+    std::thread::scope(|scope| -> Result<()> {
+        let first = scope.spawn(|| fixture.run(&left, 0));
+        let second = scope.spawn(|| fixture.run(&right, 0));
+        let (one, _, _) = first.join().unwrap()?;
+        let (two, _, _) = second.join().unwrap()?;
+        assert_eq!(one.artifacts[0].relative, two.artifacts[0].relative);
+        let file = &one.artifacts[0].relative;
+        assert_ne!(
+            fs::read(left.target.join(file))?,
+            fs::read(right.target.join(file))?
+        );
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the server's sccache package"]
+fn completed_dependencies_are_shared_without_sharing_a_writable_target() -> Result<()> {
+    let fixture = Fixture::new()?;
+    for name in ["one", "two"] {
+        let mut job = fixture.project(name, "fn main() { assert_eq!(shared::number(), 42); }")?;
+        fs::write(
+            job.workspace.join("Cargo.toml"),
+            format!(
+                "[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nshared={{path='shared'}}\n"
+            ),
+        )?;
+        fs::create_dir_all(job.workspace.join("shared/src"))?;
+        fs::write(
+            job.workspace.join("shared/Cargo.toml"),
+            "[package]\nname='shared'\nversion='0.1.0'\nedition='2024'\n",
+        )?;
+        fs::write(
+            job.workspace.join("shared/src/lib.rs"),
+            "pub fn number() -> i32 { 42 }",
+        )?;
+        job.env.insert("CARGO_INCREMENTAL".into(), "0".into());
+        let (result, _, _) = fixture.run(&job, 0)?;
+        eprintln!(
+            "{name} {} ms, hits {}, misses {}",
+            result.report.elapsed_ms, result.report.cache_hits, result.report.cache_misses
+        );
+        assert!(!result.report.cpu_incomplete, "{:?}", result.report);
+        let cargo = result
+            .report
+            .spans
+            .iter()
+            .find(|s| s.kind == "cargo")
+            .unwrap();
+        let mut compilers = result.report.spans.iter().filter(|s| s.kind == "rustc");
+        assert!(cargo.cpu_ms >= compilers.clone().map(|s| s.cpu_ms).sum::<u64>());
+        assert!(compilers.all(|s| s.peak_kib <= cargo.peak_kib));
+        if name == "one" {
+            assert_eq!(result.report.cache_misses, 1, "{:?}", result.report);
+        } else {
+            assert_eq!(result.report.cache_hits, 1, "{:?}", result.report);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires access to crates.io"]
+fn a_new_project_downloads_its_dependencies_before_going_offline() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "online",
+        r#"fn main() { assert_eq!(itoa::Buffer::new().format(12), "12"); }"#,
+    )?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='online'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nitoa='1'\n",
+    )?;
+    job.args = vec!["build".into()];
+    let (first, _, _) = fixture.run(&job, 0)?;
+    assert!(
+        first
+            .report
+            .downloads
+            .iter()
+            .any(|name| name.starts_with("itoa ")),
+        "{:?}",
+        first.report
+    );
+    fs::write(job.workspace.join("Cargo.lock"), &first.locks[0].contents)?;
+    job.args.push("--offline".into());
+    let (warm, _, _) = fixture.run(&job, 0)?;
+    assert!(warm.report.downloads.is_empty());
+    assert!(warm.report.units.iter().all(|unit| unit.fresh));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires cargo-nextest"]
+fn nextest_returns_individual_timings_for_parallel_cases() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "timed",
+        r#"
+        fn main() {}
+        #[test] fn one() { assert_eq!(2 + 2, 4); }
+        #[test] fn two() { assert!(std::env::var("HOME").is_ok()); }
+    "#,
+    )?;
+    job.args = ["nextest", "run", "--offline"].map(String::from).into();
+    let (result, out, err) = fixture.run(&job, 0)?;
+    assert_eq!(
+        result.report.tests.len(),
+        2,
+        "{out}\n{err}\n{:?}",
+        result.report
+    );
+    assert!(
+        result
+            .report
+            .tests
+            .iter()
+            .all(|test| test.elapsed_ms.is_some() && test.result == "passed")
+    );
+    assert!(
+        out.trim().is_empty() && err.contains("PASS"),
+        "{out}\n{err}"
+    );
+    assert_eq!(result.report.suites[0].passed, 2);
+    assert!(
+        !result.report.suites[0].name.is_empty(),
+        "{:?}",
+        result.report.suites
+    );
+    job.args.push("--message-format=libtest-json-plus".into());
+    let (_, json, _) = fixture.run(&job, 0)?;
+    assert!(json.contains("\"exec_time\""), "{json}");
+    Ok(())
+}
+
+#[test]
+fn serial_libtest_times_a_case_when_the_name_is_flushed_before_the_result() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "serial",
+        r#"
+        fn main() {}
+        #[test] fn compiler_version() {
+            let version = std::process::Command::new("rustc").arg("-vV").output().unwrap();
+            assert!(version.status.success());
+        }
+    "#,
+    )?;
+    job.args = ["test", "--offline", "--", "--test-threads=1"]
+        .map(String::from)
+        .into();
+    let (result, out, _) = fixture.run(&job, 0)?;
+    let test = &result.report.tests[0];
+    assert!(
+        test.observed && test.elapsed_ms.is_some(),
+        "{test:?}\n{out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn cargo_usage_covers_its_compiler_linker_and_test_without_counting_them_twice() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "usage",
+        r#"
+        fn main() {}
+        #[test] fn works() {
+            let data = vec![42u8; 16 * 1024 * 1024];
+            assert_eq!(std::hint::black_box(&data).iter().copied().max(), Some(42));
+        }
+        "#,
+    )?;
+    job.args[0] = "test".into();
+    let (outcome, _, _) = fixture.run(&job, 0)?;
+    let report = outcome.report;
+    assert!(!report.cpu_incomplete);
+    let span = |kind| report.spans.iter().find(|s| s.kind == kind).unwrap();
+    let cargo = span("cargo");
+    let fetch = span("fetch");
+    let compiler = span("rustc");
+    let linker = span("link");
+    let test = span("test");
+    eprintln!("Measured process tree: {:#?}", report.spans);
+    assert!(fetch.cpu_ms > 0 && fetch.peak_kib > 0);
+    assert!(compiler.cpu_ms > 0 && linker.cpu_ms > 0);
+    assert!(compiler.cpu_ms >= linker.cpu_ms);
+    assert!(cargo.cpu_ms >= compiler.cpu_ms + test.cpu_ms);
+    assert!(cargo.peak_kib >= compiler.peak_kib.max(test.peak_kib));
+    assert_eq!(report.cpu_ms, fetch.cpu_ms + cargo.cpu_ms);
+    assert_eq!(report.peak_kib, fetch.peak_kib.max(cargo.peak_kib));
+    assert_eq!(report.fetch_ms, fetch.elapsed_ms);
+    assert_eq!(report.build_ms, cargo.elapsed_ms);
+    Ok(())
+}

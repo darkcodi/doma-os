@@ -1,0 +1,393 @@
+//! A small front door for normal Cargo commands. All unsupported subcommands
+//! go through the existing Cargo installation, with their original arguments.
+
+use crate::source::{Source, as_toml};
+use crate::state::State;
+use anyhow::{Context, Result, bail, ensure};
+use std::collections::BTreeMap;
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::IsTerminal;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub(crate) struct Call {
+    pub(crate) args: Vec<String>,
+    pub(crate) display: Vec<String>,
+    pub(crate) toolchain: Option<String>,
+    pub(crate) manifest: Option<PathBuf>,
+    pub(crate) target: Option<PathBuf>,
+    pub(crate) run: Option<Vec<OsString>>,
+}
+
+fn command(args: &[OsString]) -> Option<usize> {
+    let mut index = usize::from(
+        args.first()
+            .is_some_and(|s| s.as_encoded_bytes().starts_with(b"+")),
+    );
+    while let Some(arg) = args.get(index) {
+        match arg.to_str()? {
+            "--color" | "--config" | "-Z" => index += 2,
+            value if value.starts_with('-') => index += 1,
+            "build" | "b" | "test" | "t" | "check" | "c" | "clippy" | "run" | "r" => {
+                return Some(index);
+            }
+            "nextest" if args.get(index + 1).is_some_and(|s| s == "run" || s == "r") => {
+                return Some(index);
+            }
+            _ => break,
+        }
+    }
+    None
+}
+
+fn run_end(args: &[OsString], mut index: usize) -> usize {
+    while let Some(arg) = args.get(index) {
+        match arg.to_str() {
+            Some("--") => break,
+            Some(
+                "-p" | "--package" | "--bin" | "--example" | "--target" | "--target-dir"
+                | "--manifest-path" | "-F" | "--features" | "--profile" | "--color"
+                | "--message-format" | "-j" | "--jobs" | "--config" | "-Z",
+            ) => index += 2,
+            Some(arg) if arg.starts_with('-') => index += 1,
+            _ => break,
+        }
+    }
+    index.min(args.len())
+}
+
+fn option(args: &[String], name: &str) -> Option<String> {
+    for (i, arg) in args.iter().take_while(|s| *s != "--").enumerate() {
+        if let Some(value) = arg.strip_prefix(name).and_then(|s| s.strip_prefix('=')) {
+            return Some(value.into());
+        }
+        if arg == name {
+            return args.get(i + 1).cloned();
+        }
+    }
+    None
+}
+
+impl Call {
+    fn parse(mut original: Vec<OsString>, mut index: usize) -> Result<Self> {
+        let mut toolchain = None;
+        if original[0].as_encoded_bytes().starts_with(b"+") {
+            toolchain = Some(
+                original
+                    .remove(0)
+                    .to_str()
+                    .context("Invalid Rust toolchain")?[1..]
+                    .to_owned(),
+            );
+            index -= 1;
+        }
+        let run = if original[index] == "run" || original[index] == "r" {
+            let mut tail = original.split_off(run_end(&original, index + 1));
+            if tail.first().is_some_and(|s| s == "--") {
+                tail.remove(0);
+            }
+            Some(tail)
+        } else {
+            None
+        };
+        let display: Vec<_> = original
+            .into_iter()
+            .map(|s| {
+                s.into_string()
+                    .map_err(|_| anyhow::anyhow!("A Cargo argument is not valid text."))
+            })
+            .collect::<Result<_>>()?;
+        let mut args = Vec::with_capacity(display.len());
+        let mut target = None;
+        let mut manifest = None;
+        let mut i = 0;
+        while i < display.len() {
+            let arg = &display[i];
+            if arg == "--" {
+                args.extend_from_slice(&display[i..]);
+                break;
+            } else if i == index && run.is_some() {
+                args.push("build".to_owned());
+            } else {
+                let (key, inline) = arg
+                    .split_once('=')
+                    .map_or((arg.as_str(), None), |(name, v)| (name, Some(v)));
+                match key {
+                    "--target-dir" | "--manifest-path" => {
+                        let value = match inline {
+                            Some(v) => v,
+                            None => {
+                                i += 1;
+                                display.get(i).context("A Cargo path is missing.")?
+                            }
+                        };
+                        ensure!(!value.is_empty(), "A Cargo path is missing.");
+                        if key == "--target-dir" {
+                            ensure!(
+                                target.replace(PathBuf::from(value)).is_none(),
+                                "Two target folders were specified."
+                            );
+                        } else {
+                            ensure!(
+                                manifest.replace(PathBuf::from(value)).is_none(),
+                                "Two Cargo manifests were specified."
+                            );
+                        }
+                    }
+                    _ => args.push(arg.clone()),
+                }
+            }
+            i += 1;
+        }
+        Ok(Self {
+            args,
+            display,
+            toolchain,
+            manifest,
+            target,
+            run,
+        })
+    }
+
+    pub(crate) fn prepare(&mut self, source: &Source) -> Result<()> {
+        if self.run.is_some()
+            && option(&self.args, "--bin").is_none()
+            && option(&self.args, "--example").is_none()
+        {
+            let package = option(&self.args, "-p")
+                .or_else(|| option(&self.args, "--package"))
+                .or_else(|| {
+                    self.args.iter().find_map(|a| {
+                        a.strip_prefix("-p")
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
+                    })
+                });
+            let mut manifest = source.manifest.clone();
+            if let Some(name) = package {
+                let name = name.split('@').next().unwrap_or(&name);
+                if let Some(found) = source.files.keys().find(|p| {
+                    p.ends_with("Cargo.toml")
+                        && as_toml(&source.base.join(p)).is_some_and(|t| {
+                            t.get("package")
+                                .and_then(|p| p.get("name"))
+                                .and_then(toml::Value::as_str)
+                                == Some(name)
+                        })
+                }) {
+                    manifest = found.clone();
+                }
+            }
+            if let Some(doc) = as_toml(&source.base.join(&manifest))
+                && let Some(default) = doc
+                    .get("package")
+                    .and_then(|p| p.get("default-run"))
+                    .and_then(toml::Value::as_str)
+            {
+                self.args.push(format!("--bin={default}"));
+            }
+        }
+        if self.manifest.is_some() {
+            let index = self
+                .args
+                .iter()
+                .position(|arg| arg == "--")
+                .unwrap_or(self.args.len());
+            self.args.insert(
+                index,
+                format!("--manifest-path=/workspace/{}", source.manifest.display()),
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn environment() -> BTreeMap<String, String> {
+    let mut variables: BTreeMap<_, _> = env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .filter(|(k, _)| match k.as_str() {
+            "RUSTFLAGS"
+            | "CARGO_ENCODED_RUSTFLAGS"
+            | "RUSTDOCFLAGS"
+            | "CARGO_ENCODED_RUSTDOCFLAGS"
+            | "CARGO_BUILD_TARGET"
+            | "CARGO_TERM_COLOR"
+            | "CARGO_INCREMENTAL"
+            | "RUST_BACKTRACE" => true,
+            // A task's local Cargo has no network. The PC still needs to
+            // fetch pinned dependencies before its own offline build.
+            "CARGO_NET_OFFLINE" => env::var_os(crate::TASK_CHANNEL).is_none(),
+            "RUST_TEST_THREADS" => env::var_os("DOMA_QUEUE_PLACE").is_none(),
+            name => {
+                name.starts_with("CARGO_PROFILE_")
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            }
+        })
+        .collect();
+    if std::io::stderr().is_terminal() && env::var_os("NO_COLOR").is_none() {
+        variables
+            .entry("CARGO_TERM_COLOR".to_owned())
+            .or_insert_with(|| "always".into());
+    }
+    variables
+}
+
+fn local(args: &[OsString]) -> Result<i32> {
+    let me = fs::metadata(env::current_exe()?)?;
+    let explicit = env::var_os("DOMA_LOCAL_CARGO").map(PathBuf::from);
+    let path = env::var_os("PATH").unwrap_or_default();
+    for binary in explicit
+        .into_iter()
+        .chain(env::split_paths(&path).map(|dir| dir.join("cargo")))
+    {
+        let Ok(meta) = binary.metadata() else {
+            continue;
+        };
+        if !meta.is_file()
+            || meta.mode() & 0o111 == 0
+            || (meta.dev(), meta.ino()) == (me.dev(), me.ino())
+        {
+            continue;
+        }
+        // Preserve the final name, which may be rustup's Cargo proxy.
+        return Err(Command::new(&binary).args(args).exec())
+            .with_context(|| format!("Cannot start {}", binary.display()));
+    }
+    bail!("No local Cargo installation was found. Install Cargo or set DOMA_LOCAL_CARGO.")
+}
+
+pub(crate) fn execute(target: &Path, binaries: &[PathBuf], args: &[OsString]) -> Result<i32> {
+    let [entry] = binaries else {
+        bail!("Cargo could not choose a program. Specify --bin or --example.");
+    };
+    let program = target.join(entry);
+    let folder = program.parent().context("The program has no folder.")?;
+    let old = env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+    let mut libraries = vec![folder.join("deps"), folder.to_owned()];
+    if folder.ends_with("examples")
+        && let Some(parent) = folder.parent()
+    {
+        libraries.push(parent.join("deps"));
+    }
+    if !old.is_empty() {
+        libraries.extend(env::split_paths(&old));
+    }
+    let error = Command::new(&program)
+        .args(args)
+        .env("LD_LIBRARY_PATH", env::join_paths(libraries)?)
+        .exec();
+    Err(error).with_context(|| format!("Cannot run {} on this computer", program.display()))
+}
+
+fn on(name: &str) -> bool {
+    env::var_os(name).as_deref() == Some(OsStr::new("1"))
+}
+
+/// The local queue asks the same parser as the launcher. Don't let a command
+/// like `cargo fmt` or an unrelated Cargo plugin skip local scheduling.
+pub fn builds_remotely(args: &[OsString]) -> bool {
+    command(args).is_some()
+        && !args
+            .iter()
+            .take_while(|s| *s != "--")
+            .any(|s| s == "--help" || s == "-h")
+}
+
+/// True for a remote build. Used by the local queue so the PC can allocate its
+/// own CPU and memory budget. A malformed configuration must not enable a local
+/// build by accident.
+pub fn active(state: &State) -> Result<bool> {
+    Ok(!on("DOMA_BUILD_LOCAL")
+        && (on("DOMA_BUILD_REMOTE")
+            || env::var_os(crate::TASK_CHANNEL).is_some()
+            || state.remote()?.is_some()))
+}
+
+/// Front door installed under the name cargo. Arguments exclude argv[0].
+pub fn launch(args: Vec<OsString>) -> Result<i32> {
+    let Some(index) = command(&args) else {
+        return local(&args);
+    };
+    if on("DOMA_BUILD_LOCAL") || !builds_remotely(&args) {
+        return local(&args);
+    }
+    let state = State::discover()?;
+    let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
+        crate::client::Route::Task(path.into())
+    } else if let Some(server) = state.remote()? {
+        crate::client::Route::Direct(server)
+    } else {
+        ensure!(!on("DOMA_BUILD_REMOTE"), "Add a remote build server first.");
+        return local(&args);
+    };
+    let mut call = Call::parse(args, index)?;
+    call.toolchain = call.toolchain.or_else(|| env::var("RUSTUP_TOOLCHAIN").ok());
+    call.target = call.target.or_else(|| {
+        env::var_os("CARGO_TARGET_DIR")
+            .or_else(|| env::var_os("CARGO_BUILD_TARGET_DIR"))
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+    });
+    crate::client::build(&state, &destination, call)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launcher_keeps_local_and_remote_arguments_separate() -> Result<()> {
+        let args = [
+            "+nightly",
+            "--color",
+            "never",
+            "run",
+            "--bin",
+            "demo",
+            "--target-dir",
+            "out",
+            "--",
+            "--target-dir",
+            "input",
+        ]
+        .map(OsString::from)
+        .to_vec();
+        let call = Call::parse(args.clone(), command(&args).unwrap())?;
+        assert_eq!(call.toolchain.as_deref(), Some("nightly"));
+        assert_eq!(call.args, ["--color", "never", "build", "--bin", "demo"]);
+        assert_eq!(call.target.as_deref(), Some(Path::new("out")));
+        assert_eq!(
+            call.run.unwrap(),
+            ["--target-dir", "input"].map(OsString::from)
+        );
+        assert_eq!(command(&["fmt".into(), "build".into()]), None);
+        let call = Call::parse(
+            ["test", "--target-dir=build", "--", "--target-dir", "keep"]
+                .map(OsString::from)
+                .to_vec(),
+            0,
+        )?;
+        assert_eq!(call.args, ["test", "--", "--target-dir", "keep"]);
+        Ok(())
+    }
+
+    #[test]
+    fn nextest_runs_on_the_server_but_its_other_commands_stay_local() -> Result<()> {
+        for verb in ["run", "r"] {
+            let args = ["nextest", verb, "--target-dir=tests", "-p", "demo"]
+                .map(OsString::from)
+                .to_vec();
+            let call = Call::parse(args.clone(), command(&args).unwrap())?;
+            assert_eq!(call.args, ["nextest", verb, "-p", "demo"]);
+            assert!(call.run.is_none());
+        }
+        assert!(command(&["nextest".into(), "list".into()]).is_none());
+        Ok(())
+    }
+}

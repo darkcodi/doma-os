@@ -4,15 +4,20 @@ use super::window::{Extra, app_icon};
 use crate::disk::transfer::{Question, Side};
 use crate::home::name_of;
 use crate::model::{
-    Alert, COMPUTER, Explorer, Include, Locked, OpenWith, Show, Unlock, Window, Work, WorkKind,
+    Alert, COMPUTER, Explorer, Include, Locked, OpenWith, Right, Show, Unlock, Window, Work,
+    WorkKind,
 };
 use crate::words::{self, Now};
+use doma_permission_windows::words as rights;
 use doma_toolkit::*;
 
 /// The programs in **Open With**.
 pub const OPENERS: &str = "open-with.list";
 /// How wide progress is.
 pub const PROGRESS: f32 = 360.0;
+
+/// The app in the small window behind **Add…** on the tab **Apps**.
+pub const RIGHT_APP: &str = "right.app";
 
 /// The button that `Return` uses while a field has the keyboard.
 pub fn main_button(field: &str) -> &'static str {
@@ -26,6 +31,7 @@ pub fn main_button(field: &str) -> &'static str {
 pub fn window(files: &Explorer, window: &Window, extra: &Extra, cx: &ViewCx) -> View {
     match &window.what {
         Show::OpenWith(question) => open_with(question, extra, cx),
+        Show::Right(question) => right(question, cx),
         Show::Alert(alert) => message(alert, cx),
         Show::Include(include) => include_view(include, cx),
         Show::Unlock(unlock) => unlock_view(unlock, cx),
@@ -182,6 +188,43 @@ fn open_with(question: &OpenWith, extra: &Extra, cx: &ViewCx) -> View {
         ]),
     ])
     .padding(12.0)
+}
+
+/// What an app may do with the folder of a sheet.
+fn right(question: &Right, cx: &ViewCx) -> View {
+    let app = match (&question.changes, question.apps.first()) {
+        (Some(_), Some((_, name))) => label("right.name", name.as_str()).cut_middle(),
+        _ => {
+            let names = question.apps.iter().map(|(_, name)| name.as_str());
+            drop_down(RIGHT_APP, question.chosen, names)
+                .unchosen("Choose an app")
+                .width(Len::Part(1.0))
+        }
+    };
+    let mays = rights::mays(true).iter().enumerate().map(|(at, may)| {
+        let id = format!("right.answer.{at}");
+        radio(id, rights::may(*may), at == question.answer)
+    });
+    let mays = radios("right.answer", "May", mays).gap(4.0);
+    let problem = question.problem.as_deref();
+    let problem = problem.map(|why| paragraph(why).id("right.problem").ink(Paint::Warn));
+    let foot = row([
+        spacer(),
+        button("right.ok", "OK")
+            .on_return()
+            .enabled(question.chosen.is_some()),
+        button("right.cancel", "Cancel").on_escape(),
+    ])
+    .gap(cx.look().size.button.between)
+    .rigid();
+    let lines = form([
+        line("App:", app),
+        line(text("May:").align_self(Align::Start), mays),
+    ])
+    .label_width(Track::Fit);
+    column([lines].into_iter().chain(problem).chain([foot]))
+        .gap(12.0)
+        .padding(12.0)
 }
 
 fn unlock_view(unlock: &Unlock, _: &ViewCx) -> View {

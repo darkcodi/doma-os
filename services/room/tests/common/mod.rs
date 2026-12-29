@@ -91,7 +91,18 @@ const CONFIG: &str = r#"<busconfig><type>session</type><listen>unix:path=PLACE/b
 </busconfig>"#;
 
 impl Computer {
-    pub async fn new() -> Computer {
+    /// `None`, and a line that says so, where no room can be made: in a build of Nix, and in some containers.
+    pub async fn new() -> Option<Computer> {
+        let devices = ["/dev/net/tun", "/dev/fuse", "/nix/var/nix"];
+        let missing = devices.iter().find(|path| !Path::new(path).exists());
+        let namespaces = std::process::Command::new("unshare")
+            .args(["--user", "--net", "true"])
+            .stderr(Stdio::null())
+            .status();
+        if missing.is_some() || !namespaces.is_ok_and(|status| status.success()) {
+            eprintln!("skipped: no rooms can be made here ({missing:?})");
+            return None;
+        }
         doma_log::start("debug");
         let folder = Temporary::new();
         let path = folder.path().to_owned();
@@ -112,12 +123,12 @@ impl Computer {
             .build()
             .await
             .unwrap();
-        Computer {
+        Some(Computer {
             folder,
             bus,
             said,
             _service: service,
-        }
+        })
     }
 
     pub fn home(&self) -> PathBuf {
@@ -202,7 +213,7 @@ pub fn examples() -> PathBuf {
     let folder = room.parent().unwrap().join("examples");
     assert!(
         folder.join("probe").is_file(),
-        "cargo test builds the examples, too, unless it is told which test to run: add --example probe"
+        "first: cargo build -p doma-room --example probe"
     );
     folder
 }

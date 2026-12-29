@@ -2067,6 +2067,17 @@ mod notices {
     }
 
     #[test]
+    fn mail_and_build_monitor_shortcuts_need_no_extra_software() {
+        let folder = Folder::new(&[(
+            "doma.toml",
+            &format!(
+                "{TOP}[[shortcut]]\nkeys = \"Super+M\"\nopen = \"mail\"\n[[shortcut]]\nkeys = \"Super+B\"\nopen = \"builds\"\n"
+            ),
+        )]);
+        assert!(notices(&folder, None).is_empty());
+    }
+
+    #[test]
     fn worth_knowing_and_never_in_the_way() {
         let folder = Folder::new(&[
             (

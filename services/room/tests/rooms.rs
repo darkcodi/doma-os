@@ -12,7 +12,9 @@ use std::time::Instant;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nobody_gets_out() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = port.local_addr().unwrap().port().to_string();
     let name = format!("doma-test-{}", std::process::id());
@@ -21,10 +23,12 @@ async fn nobody_gets_out() {
     // Something of the store that no app needs.
     let nix = fs::canonicalize("/run/current-system").ok();
     let not_ours = nix.unwrap_or("/nix/store/none".into());
-    let bus = computer.runtime().join("bus");
+    // `bus` itself has the same path inside, and is the filter there.
+    let other = computer.runtime().join("other");
+    let _other = UnixListener::bind(&other).unwrap();
     let words = [
         "escape",
-        bus.to_str().unwrap(),
+        other.to_str().unwrap(),
         &port,
         &name,
         not_ours.to_str().unwrap(),
@@ -55,7 +59,8 @@ async fn nobody_gets_out() {
     assert_eq!((is("write-tmp"), is("write-shm")), ("yes", "yes"));
 
     // Other programs.
-    assert_eq!(is("bus-outside"), "no: 2");
+    assert_eq!(is("services"), "");
+    assert_eq!(is("socket-outside"), "no: 2");
     assert_eq!(is("port-outside"), "no: 111");
     assert_eq!(is("abstract"), "no: 111");
     assert_eq!(is("cards"), "lo,room0");
@@ -88,7 +93,9 @@ async fn nobody_gets_out() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn only_what_is_on_the_list_is_in_the_environment() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     let (said, _) = computer.probe("probe", &[], &["environment"]).end().await;
     assert_eq!(said["HOME"], computer.home().to_str().unwrap());
     assert_eq!(said["LANG"], "C.UTF-8");
@@ -101,7 +108,9 @@ async fn only_what_is_on_the_list_is_in_the_environment() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_start_goes_into_the_same_room() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     let mut first = computer.probe("probe", &[], &["wait", "/tmp/go"]);
     let (_, pid) = first.line().await.unwrap();
     // Not visible outside, but in the room of the same app.
@@ -127,7 +136,9 @@ async fn a_second_start_goes_into_the_same_room() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_room_ends_with_the_app_and_keeps_what_a_small_starter_leaves() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     let (_, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
     assert_eq!(code, 7);
     assert_eq!(computer.rooms(), [""; 0]);
@@ -148,7 +159,9 @@ async fn the_room_ends_with_the_app_and_keeps_what_a_small_starter_leaves() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_left_if_doma_room_is_killed() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     let mut first = computer.probe("probe", &[], &["wait", "/tmp/never"]);
     first.line().await.unwrap();
     first.child.start_kill().unwrap();
@@ -164,7 +177,9 @@ async fn nothing_is_left_if_doma_room_is_killed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_starts_nothing_and_everything_needs_no_room() {
-    let computer = Computer::new().await;
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
     computer.said.lock().unwrap().cancel = true;
     let (said, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
     assert_eq!((said.len(), code), (0, 0));

@@ -928,7 +928,8 @@ fn a_button_shows_and_minimizes_its_window() {
             does(4, WindowAction::Minimize),
             ToCompositor::WindowMenu {
                 id: 1,
-                pinned: Some(true)
+                pinned: Some(true),
+                properties: true,
             },
             ToCompositor::ToggleDesktop,
         ]
@@ -2523,7 +2524,8 @@ fn taskbar_pins_from_programs_and_windows_keep_windows_separate() {
         desk.app.told_desktop,
         [ToCompositor::WindowMenu {
             id: 3,
-            pinned: Some(false)
+            pinned: Some(false),
+            properties: true,
         }]
     );
     desk.says(ToProgram::PinApp {

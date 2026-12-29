@@ -26,6 +26,8 @@ pub enum Opens {
     Place(&'static str, &'static str),
     /// An app of its own.
     App(&'static str),
+    /// Open an app directly at one of its own settings.
+    AppAt(&'static str, &'static str),
 }
 
 impl Item {
@@ -57,10 +59,22 @@ const fn item(
 /// Everything in Control Panel, by name.
 pub const ITEMS: &[Item] = &[
     item(
+        ("permissions", "App Permissions", "permissions"),
+        Opens::Page("permissions"),
+        "What each app may reach: the internet, your folders, the camera and more.",
+        &["privacy", "sandbox", "firewall", "app access", "isolation"],
+    ),
+    item(
         ("bluetooth", "Bluetooth", "bluetooth"),
         Opens::Page("bluetooth"),
         "Headphones, mice and other devices without a cable.",
         &["add hardware", "mouse", "wireless headphones"],
+    ),
+    item(
+        ("build-server", "Build server", "builds"),
+        Opens::AppAt("builds", "--settings"),
+        "Build Rust projects here for another computer, or have it build yours.",
+        &["add remote build server", "rust", "cargo", "build monitor"],
     ),
     item(
         ("time", "Date and time", "time"),
@@ -287,11 +301,25 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Date, region and accounts", &["time", "region", "users"]),
     (
         "Software and changes",
-        &["updates", "git", "history", "software", "changes"],
+        &[
+            "permissions",
+            "updates",
+            "git",
+            "history",
+            "software",
+            "changes",
+        ],
     ),
     (
         "System and maintenance",
-        &["events", "power", "services", "storage", "system"],
+        &[
+            "build-server",
+            "events",
+            "power",
+            "services",
+            "storage",
+            "system",
+        ],
     ),
 ];
 
@@ -574,7 +602,7 @@ mod tests {
             );
         }
         let there = |opens: &Opens| match *opens {
-            App(app) => ITEMS.iter().any(|item| item.opens == App(app)),
+            App(_) | Opens::AppAt(_, _) => ITEMS.iter().any(|item| item.opens == *opens),
             Page(page) => places::page_name(page).is_some(),
             At(page, place) => PLACES.iter().any(|p| (p.page, p.place) == (page, place)),
         };
@@ -606,6 +634,9 @@ mod tests {
         };
         assert_eq!(first("add or remove programs"), Some("Software"));
         assert_eq!(first("Printers"), Some("Printers"));
+        for words in ["cargo", "rust", "remote build", "add remote build server"] {
+            assert_eq!(first(words), Some("Build server"), "{words}");
+        }
         assert_eq!(first("wallpaper"), Some("Wallpaper"));
         for word in ["appearance", "displays", "lock screen", "themes"] {
             assert_eq!(first(word), Some("Display Properties"), "{word}");

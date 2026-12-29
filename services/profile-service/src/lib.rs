@@ -32,6 +32,7 @@ pub mod bus;
 pub mod caller;
 pub mod changes;
 pub mod desktop;
+pub mod downloads;
 pub mod error;
 pub mod folders;
 pub mod included;

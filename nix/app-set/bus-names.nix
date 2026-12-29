@@ -2,6 +2,8 @@
 [
   "org.freedesktop.Notifications"
   "org.freedesktop.impl.portal.desktop.doma"
+  "os.doma.Ask"
   "os.doma.Confirm"
+  "os.doma.Permissions"
   "os.doma.Profile"
 ]

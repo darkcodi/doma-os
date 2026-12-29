@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 pub const STORE: &str = "/nix/store";
 
@@ -50,17 +50,21 @@ pub fn closure_of(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
         }
     }
     let cache = cache();
-    // Nix takes some time to start, so all that are missing are asked for at once.
-    let found = std::thread::scope(|scope| {
-        let cache = cache.as_deref();
-        let asked: Vec<_> = roots
-            .iter()
-            .map(|root| scope.spawn(move || of_one(root, cache)))
-            .collect();
-        let all = asked.into_iter().map(|one| one.join().unwrap());
-        all.collect::<Result<Vec<_>>>()
-    })?;
-    let all: BTreeSet<PathBuf> = found.into_iter().flatten().collect();
+    let mut all: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut asked = Vec::new();
+    for root in roots {
+        let kept = cache
+            .as_ref()
+            .map(|cache| cache.join(root.file_name().unwrap_or_default()));
+        match kept.as_deref().and_then(|file| kept_list(&root, file)) {
+            Some(list) => all.extend(list),
+            // Nix takes some time to start, so all that are missing are asked for at once.
+            None => asked.push((ask(&root)?, root, kept)),
+        }
+    }
+    for (asked, root, kept) in asked {
+        all.extend(answer(asked, &root, kept.as_deref())?);
+    }
     Ok(all.into_iter().collect())
 }
 
@@ -72,23 +76,33 @@ fn cache() -> Option<PathBuf> {
     Some(cache.join("doma/closures"))
 }
 
-fn of_one(root: &Path, cache: Option<&Path>) -> Result<Vec<PathBuf>> {
-    let kept = cache.map(|cache| cache.join(root.file_name().unwrap_or_default()));
-    if let Some(list) = kept.as_ref().and_then(|file| fs::read_to_string(file).ok()) {
-        let list = parse(&list);
-        // After a power cut, the file can be empty. And somebody may have cleared the store.
-        if list.iter().any(|path| path == root)
-            && list.iter().all(|path| path.exists() || path.is_symlink())
-        {
-            return Ok(list);
-        }
+fn kept_list(root: &Path, file: &Path) -> Option<Vec<PathBuf>> {
+    let list = parse(&fs::read_to_string(file).ok()?);
+    // After a power cut, the file can be empty. And somebody may have cleared the store.
+    let is_there = |path: &PathBuf| path.exists() || path.is_symlink();
+    (list.iter().any(|path| path == root) && list.iter().all(is_there)).then_some(list)
+}
+
+fn ask(root: &Path) -> Result<Child> {
+    let mut command = Command::new(crate::tool("nix-store"));
+    // Nix would look into its files itself if it could write there, and on a virtual screen it seems so.
+    if Path::new("/nix/var/nix/daemon-socket/socket").exists() {
+        command.env("NIX_REMOTE", "daemon");
     }
-    let asked = Command::new(crate::tool("nix-store"))
+    command
         .arg("--query")
         .arg("--requisites")
         .arg(root)
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Nix can't be asked what the app needs.")
+}
+
+fn answer(asked: Child, root: &Path, keep_in: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let asked = asked
+        .wait_with_output()
         .context("Nix can't be asked what the app needs.")?;
     if !asked.status.success() {
         let why = String::from_utf8_lossy(&asked.stderr);
@@ -103,9 +117,9 @@ fn of_one(root: &Path, cache: Option<&Path>) -> Result<Vec<PathBuf>> {
     if !list.iter().any(|path| path == root) {
         bail!("Nix doesn't know what {} needs.", root.display());
     }
-    if let Some(file) = kept {
+    if let Some(file) = keep_in {
         // Without the list, it only takes longer.
-        if let Err(why) = keep(&file, &text) {
+        if let Err(why) = keep(file, &text) {
             tracing::debug!("{} can't be written: {why}", file.display());
         }
     }

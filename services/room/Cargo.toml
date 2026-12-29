@@ -21,12 +21,14 @@ workspace = true
 anyhow.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
+doma-desktop.workspace = true
 doma-log.workspace = true
 doma-permissions.workspace = true
 doma-room-files.workspace = true
 doma-room-net.workspace = true
 futures-util = "0.3"
 libc.workspace = true
+pipewire = "0.10"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -34,10 +36,7 @@ sha2.workspace = true
 hex.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
-wayland-client.workspace = true
-wayland-protocols.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-

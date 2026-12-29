@@ -136,9 +136,8 @@ fn pick_up(paths: &[PathBuf]) -> io::Result<Vec<Tree>> {
     let mut answer = vec![0; paths.len() * 4];
     answer[..4].copy_from_slice(&first);
     from_child.read_exact(&mut answer[4..])?;
-    let numbers = answer
-        .chunks_exact(4)
-        .map(|number| i32::from_ne_bytes(number.try_into().unwrap()));
+    let (numbers, _) = answer.as_chunks::<4>();
+    let numbers = numbers.iter().copied().map(i32::from_ne_bytes);
     let trees = paths.iter().zip(numbers).map(|(path, number)| {
         if number == 0 {
             return std::fs::read_link(path).map(Tree::Link);
