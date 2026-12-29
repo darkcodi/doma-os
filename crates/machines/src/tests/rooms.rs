@@ -172,10 +172,17 @@ fn opens_in_a_room(name: &str) {
     press("meta_l-q");
 }
 
-/// The next start asks as the first one did.
+/// The next start asks as the first one did. The owner does that in the properties of the app: the answers are in the profile, too, so
+/// it isn't enough that their file here goes.
 fn forget(app: &str) {
-    machine().succeed(format!("rm {ANSWERS}/{app}.json"));
-    in_session("systemctl --user restart doma-permission-service.service");
+    in_session(format!(
+        "busctl --user call {SESSION} Open sass settings 1 'doma:settings/app/{app}?permissions' ''"
+    ));
+    click("settings", id("settings.app.forget"));
+    click("settings", id("settings.app.ok"));
+    wait_until(SOON, "the properties of the app stay", || {
+        !apps(&windows()).contains(&"settings".into())
+    });
 }
 
 pub fn test() {
