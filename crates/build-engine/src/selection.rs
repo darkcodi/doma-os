@@ -465,6 +465,35 @@ mod tests {
     }
 
     #[test]
+    fn doma_keeps_simd_dependencies_on_llvm_when_the_lockfile_changes() -> Result<()> {
+        let workspace = fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))?;
+        let job = Job {
+            target: workspace.join("target"),
+            workspace,
+            args: vec!["test".into(), "-p".into(), "doma-toolkit".into()],
+            ..Default::default()
+        };
+        let project = ToolProject::inspect(&job, "", "", false)?;
+        let selection = Selection::new(&job, &Request::parse(&job)?, &project, true)?;
+        let config: toml::Value = toml::from_str(&selection.cargo_config()?)?;
+        let dev = &config["profile"]["dev"];
+        assert_eq!(dev["codegen-backend"].as_str(), Some("cranelift"));
+        for name in ["vello_cpu", "vello_common", "curve25519-dalek"] {
+            let package = project.packages.iter().find(|p| p.name == name).unwrap();
+            assert_eq!(
+                dev["package"]
+                    .get(&package.id)
+                    .and_then(|p| p.get("codegen-backend"))
+                    .and_then(toml::Value::as_str),
+                Some("llvm"),
+                "Check the SIMD override in Cargo.toml for {}",
+                package.id
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn commands_override_packages_which_override_projects_and_defaults() -> Result<()> {
         let root = tempfile::tempdir()?;
         fs::write(
