@@ -318,14 +318,15 @@ pub fn builds_remotely(args: &[OsString]) -> bool {
         .any(|s| s == "--help" || s == "-h")
 }
 
-/// True for a remote build. Used by the local queue so the PC can allocate its
+/// True for a managed build. Used by the local queue so the service can allocate its
 /// own CPU and memory budget. A malformed configuration must not enable a local
 /// build by accident.
 pub fn active(state: &State) -> Result<bool> {
     Ok(!on("DOMA_BUILD_LOCAL")
         && (on("DOMA_BUILD_REMOTE")
             || env::var_os(crate::TASK_CHANNEL).is_some()
-            || state.remote()?.is_some()))
+            || state.mode()? == crate::BuildMode::Local
+            || state.selected_remote()?.is_some()))
 }
 
 /// Front door installed under the name cargo. Arguments exclude argv[0].
@@ -355,7 +356,9 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     let state = State::discover()?;
     let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
         crate::client::Route::Task(path.into())
-    } else if let Some(server) = state.remote()? {
+    } else if state.mode()? == crate::BuildMode::Local {
+        crate::client::Route::Local
+    } else if let Some(server) = state.selected_remote()? {
         crate::client::Route::Direct(server)
     } else {
         ensure!(!on("DOMA_BUILD_REMOTE"), "Add a remote build server first.");

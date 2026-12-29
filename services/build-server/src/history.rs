@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::Shutdown;
+use std::os::fd::AsFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -57,7 +58,6 @@ pub struct Record {
     pub owner_start: Option<u64>,
 }
 
-const KEEP: usize = 300;
 const MAX_LOG: u64 = 16 * 1024 * 1024;
 const LOG_END: &[u8] = b"\nThis log reached 16 MB.\n";
 
@@ -165,8 +165,12 @@ impl State {
         Ok(())
     }
 
-    fn trim_history(&self) -> Result<()> {
+    pub(crate) fn trim_history(&self) -> Result<()> {
+        let keep = self.settings()?.limits.history;
         let history = self.history_dir();
+        if !history.try_exists()? {
+            return Ok(());
+        }
         // Most runs don't reach the limit. Avoid opening every report on the
         // build path, even when each one describes thousands of tests.
         let mut entries = Vec::new();
@@ -177,9 +181,9 @@ impl State {
                 entries.push((item.metadata()?.modified()?, path));
             }
         }
-        if entries.len() > KEEP {
+        if entries.len() > keep {
             entries.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
-            for (_, path) in entries.into_iter().skip(KEEP) {
+            for (_, path) in entries.into_iter().skip(keep) {
                 let record: Record = serde_json::from_reader(File::open(&path)?)?;
                 if record.status.is_some() || record.owner_start != start_time(record.owner_pid) {
                     remove(&path.with_extension("log"))?;
@@ -208,13 +212,13 @@ impl Watch {
     pub(crate) fn start(
         state: &State,
         id: &str,
-        socket: &TcpStream,
+        socket: &impl AsFd,
         stop: Cancellation,
         side: Side,
     ) -> Result<Self> {
         let listener = UnixListener::bind_addr(&channel(&state.history_dir(), id)?)?;
         let (finish, done) = UnixStream::pair()?;
-        let peer = socket.try_clone()?;
+        let peer = socket.as_fd().try_clone_to_owned()?;
         let thread = thread::Builder::new()
             .name("cancel-build".into())
             .spawn(move || {
@@ -249,10 +253,13 @@ impl Watch {
                 stop.cancel();
                 // A monitor on the PC can still tell the laptop that the
                 // operation was cancelled. A laptop only needs to hang up.
-                let _ = peer.shutdown(match side {
-                    Side::Laptop => Shutdown::Both,
-                    Side::Server => Shutdown::Read,
-                });
+                let _ = rustix::net::shutdown(
+                    &peer,
+                    match side {
+                        Side::Laptop => rustix::net::Shutdown::Both,
+                        Side::Server => rustix::net::Shutdown::Read,
+                    },
+                );
             })?;
         Ok(Self {
             finish,
@@ -379,7 +386,7 @@ impl Drop for Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
 
     #[test]
     fn the_monitor_only_opens_bounded_regular_log_files() -> Result<()> {

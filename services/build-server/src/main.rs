@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use doma_build_engine::Config;
-use doma_build_server::{PORT, Service, State};
+use doma_build_server::{BuildMode, PORT, Service, State};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, bind, listen, socket_with, sockopt};
 use std::io::Write;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener};
@@ -9,7 +9,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixDatagram};
 
 #[derive(Parser)]
-#[command(about = "Build Rust projects on another Doma computer")]
+#[command(about = "Build Rust projects on this or another Doma computer")]
 struct Cli {
     #[command(subcommand)]
     action: Action,
@@ -30,7 +30,11 @@ enum Action {
         mold: bool,
     },
     /// Start the server and keep it enabled across sign-ins.
-    Enable,
+    Enable {
+        /// Also accept jobs from paired computers on the network.
+        #[arg(long)]
+        incoming: bool,
+    },
     /// Stop the server and leave it off.
     Disable,
     /// Pair by IP address and one-time code, including on Tailscale.
@@ -45,7 +49,7 @@ enum Action {
     Disconnect,
     /// Say which computer handles builds.
     Status,
-    /// Exit successfully only if commands should go to another computer.
+    /// Exit successfully only if the build server should handle this command.
     Active {
         /// If supplied after --, check that Cargo invocation too.
         #[arg(last = true)]
@@ -100,26 +104,50 @@ fn main() -> Result<()> {
             processors,
             mold,
         } => {
+            let settings = state.settings()?;
+            anyhow::ensure!(
+                listen.is_some() || settings.serving(),
+                "Build server is disabled."
+            );
+            let local = if listen.is_none() {
+                Some(state.local_listener()?)
+            } else {
+                None
+            };
             let service = Service::new(
                 state,
                 Config {
-                    parallel,
+                    parallel: if parallel == 0 {
+                        settings.limits.parallel
+                    } else {
+                        parallel
+                    },
                     processors,
                     mold,
                     ..Config::default()
                 },
             )?;
             let listener = match listen {
-                Some(address) => TcpListener::bind(address)?,
-                None => both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
-                    .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
+                Some(address) => Some(TcpListener::bind(address)?),
+                None if settings.incoming => Some(
+                    both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
+                        .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
+                ),
+                None => None,
             };
-            println!("{}", listener.local_addr()?);
+            if let Some(listener) = &listener {
+                println!("{}", listener.local_addr()?);
+            }
             std::io::stdout().flush()?;
             ready().context("Cannot tell the service manager the build server is ready")?;
-            service.serve(listener)?;
+            service.serve_on(listener, local)?;
         }
-        Action::Enable => state.set_enabled(true)?,
+        Action::Enable { incoming } => {
+            let mut settings = state.settings()?;
+            settings.enabled = true;
+            settings.incoming |= incoming;
+            state.set_settings(&settings)?;
+        }
         Action::Disable => state.set_enabled(false)?,
         Action::Connect { address, code } => {
             let server = state.connect(&address, Some(&code))?;
@@ -132,9 +160,21 @@ fn main() -> Result<()> {
                 "Build server is {}.",
                 if state.enabled() { "enabled" } else { "off" }
             );
-            match state.remote()? {
-                Some(server) => println!("Remote builds on {} ({}).", server.name, server.address),
-                None => println!("Builds run on this computer."),
+            let settings = state.settings()?;
+            match settings.mode {
+                BuildMode::Remote if settings.enabled => {
+                    let server = state
+                        .remote()?
+                        .context("Add a remote build server first.")?;
+                    println!("Remote builds on {} ({}).", server.name, server.address);
+                }
+                BuildMode::Local if settings.enabled => {
+                    println!("Builds use the local build server.")
+                }
+                _ => println!("Cargo runs normally on this computer."),
+            }
+            if settings.enabled && settings.incoming {
+                println!("Paired computers can send builds here.");
             }
         }
         Action::Active { args } => {

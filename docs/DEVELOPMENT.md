@@ -24,11 +24,13 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 ## Building Rust on another computer
 
-With Doma on both computers, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects. You can keep using your terminal, editor or coding agent.
+**On one computer**, open **Control Panel > System and maintenance > Build server**. Turn on **Enable build server**. The first time, **Use the local build server on this computer** is selected. This gives Cargo commands from your terminal, editor or coding agent the same queue, cache and Build Monitor reports as remote jobs. It opens no network port. Choose **Run Cargo normally on this computer** to bypass the server for your own builds.
 
-1. On the PC, open **Control Panel > System and maintenance > Build server**. Tick **Build server**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
+**With Doma on two computers**, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects.
+
+1. On the PC enable **Build server** and **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the PC choose **Get a code**. On the laptop open **Build server** in Control Panel and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
+3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Use a remote build server**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
 
 ![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
 
@@ -49,12 +51,12 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 **If it doesn't work**
 
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
-- To use the laptop once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To return to local builds, choose **Remove** under **Remote build server**. To stop accepting jobs, clear **Build server** on the PC.
+- To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose a local mode. **Remove** forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
 - If an agent builds locally, check `command -v cargo` in its shell. Doma puts its launcher first in the session and its own `nix develop` shell. Calling another Cargo by absolute path or replacing `PATH` can bypass it. `doma-build-server status` shows the chosen computer.
 - Use matching Linux targets. The PC needs a compatible Rust toolchain and the project's native libraries. The laptop needs the libraries the returned program uses. The server rejects `target-cpu=native` in compiler flags because the laptop may lack the PC's instructions.
 - Builds that read Git history, ignored files or private dependencies may need local mode. The same goes for tests that need the network or the laptop's devices. See [what the build can reach](SECURITY.md#the-build-server).
 
-On the command line, run `doma-build-server code` on the PC and `doma-build-server connect 100.101.102.103 --code CODE` on the laptop, substituting the address and code. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
+On the command line, run `doma-build-server enable --incoming` and `doma-build-server code` on the PC and `doma-build-server connect 100.101.102.103 --code CODE` on the laptop, substituting the address and code. `doma-build-server history` lists jobs as JSON. Use the ID on that computer with `doma-build-server report ID`, `doma-build-server log ID` or `doma-build-server cancel ID`.
 
 ### Choosing build tools
 
