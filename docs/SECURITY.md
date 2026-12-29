@@ -77,7 +77,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
-- Allowing an app more than it may do on this computer now
+- Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 

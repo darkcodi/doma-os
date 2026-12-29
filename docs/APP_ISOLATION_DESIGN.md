@@ -105,10 +105,10 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 - **Changed only here:** the profile gets it. The permission service tells the profile service, and nobody waits for that. The profile service also compares both when it starts.
 - **Changed only in the profile:** what allows less always comes here. What allows more comes only if the change happened while the profile service ran, with **Get changes**, **Undo** or an edit by hand. A change that it finds at its start can come from an older Doma that went back in History, and then the answer from here goes back into the profile.
 - **Changed in both:** the one that allows less.
-- **Nothing known here,** as after a new installation: the profile.
+- **Nothing known here,** as after a new installation or if somebody has deleted a file: what both agreed on last.
+- **A file that is broken or gone** gives no app more and takes no refusal away, on either side. Of what is left in it, only what allows less counts.
 
-The profile service (`services/profile-service/src/answers.rs`) reads the files of the apps and never writes one. It leaves what has to come here in `.arriving.json`, and the permission service takes that before it answers anybody. `.in-profile.json` is what both sides had when they last agreed. Every file is replaced whole, and each step can be done again after a crash.
-
+The profile service (`services/profile-service/src/answers.rs`) reads the files of the apps and never writes one. It leaves what has to come here in `.arriving.json`, and the permission service takes that before it answers anybody. `.in-profile.json` is what both sides had when they last agreed. Every file is replaced whole, and a crash after any step can lose a yes that was on its way and never a no.
 
 - **Only Control Panel and Explorer may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
 - **Exactness decides:** the longest path, and the address that names it most exactly. Of two equal ones, the no.

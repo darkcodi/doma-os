@@ -195,8 +195,8 @@ app.blender.internet = "ask"
 - **Each line is one answer,** so a diff says what has changed. **Your changes** and History say it in words: *What Blender may do: ~/Pictures Read*. The name that Doma suggests for a version has only the app in it, and no path or address.
 - **It is a file and no part of `doma.toml`,** because an older Doma refuses keys that it doesn't know. One without this file commits and pushes it like any other, and doesn't follow it.
 - **An answer counts before it is in here.** If the profile can't be written, it gets the answer later.
-- **You can edit it by hand** while you are signed in, and that counts at once.
-- **A line that Doma can't read allows nothing.** If you set up a computer again, that app has no answers, and the others keep theirs. The same goes for a file that is a link.
+- **You can edit it by hand** while you are signed in, and that counts at once. To take an answer away, take its line out. If you delete the whole file, Doma writes it again.
+- **What Doma can't read gives no app more.** If a line about an app is wrong, only what refuses that app something still counts. If the file isn't TOML, that goes for all of them. Then Doma writes it anew with what counts on this computer. A link in its place, or a file of more than 1 MB, says nothing.
 - **Apps from before isolation aren't in here,** because nobody has answered that. Neither are files that you chose in a dialog.
 
 ## Folders to keep

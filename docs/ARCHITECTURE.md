@@ -529,7 +529,7 @@ When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md
 4. If a folder isn't kept there any more, go on keeping it here. Otherwise its files would be cleared away.
 5. Apply the settings that need no build, get the new apps, and build the rest. What was built then waits in **Your changes** like any other change.
 
-With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, or when a restart is needed.
+With `automatic = true` under `[changes]` in the profile, it takes these steps without a click and activates the result. No window has that setting. It then waits for you only when both changed the same setting or file, when an app would be [allowed more](PROFILES.md#what-each-app-may-do) than now, or when a restart is needed.
 
 A push that finds newer versions in the repository offers to get them first. It never overwrites them.
 
@@ -681,7 +681,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |
 | An answer can't be written into the profile | It counts all the same. Doma tries again with the next answer, at the next look at **Your changes** and at the next sign-in |
-| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
+| The answers for an app can't be read | It may do nothing, and its next start asks as the first one did. What you had refused it stays refused. The broken file stays beside the new one. If it was the file for all apps, the camera and the microphone are off |
 | The program that holds a room is cut off, or is missing in a build | The app ends with it, or doesn't start. Nothing of it runs without its room |
 | The lock screen crashes or hangs | The session stays covered, and another one is started. That it hangs is noticed 10 seconds after somebody pressed a key |
 | The program for the picture that comes when nobody is there crashes | The session stays covered. A movement opens it only if no password is needed yet |
