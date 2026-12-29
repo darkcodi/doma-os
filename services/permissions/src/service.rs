@@ -1,0 +1,654 @@
+//! Runs of apps, first starts, and changes. The questions are in `line.rs`.
+
+use crate::line::Open;
+use crate::places::Places;
+use crate::runs::{self, Run, Runs, new_id, now};
+use crate::store::{Store, is_app};
+use crate::{balloon, bus};
+use doma_bus::{AskProxy, Error, PERMISSIONS};
+use doma_permissions::{
+    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Request, Source, Start, Started,
+    Verdict, written,
+};
+use futures_util::StreamExt;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio::sync::{Notify, watch};
+use zbus::names::{OwnedUniqueName, UniqueName};
+
+/// How long things take. Tests have less patience.
+#[derive(Debug, Clone, Copy)]
+pub struct Pace {
+    /// After this, a question is a no that nobody remembers.
+    pub question: Duration,
+    /// So long after its start, an app without a window counts as seen.
+    pub young: Duration,
+    /// So long after the last app has ended, this service ends itself.
+    pub linger: Duration,
+}
+
+impl Default for Pace {
+    fn default() -> Pace {
+        Pace {
+            question: Duration::from_secs(5 * 60),
+            young: Duration::from_secs(60),
+            linger: Duration::from_secs(10),
+        }
+    }
+}
+
+/// What comes of the window of a first start: whether the app starts. Everybody who waits for it hears it.
+type First = Arc<watch::Sender<Option<Result<bool, String>>>>;
+
+pub(crate) struct State {
+    pub store: Store,
+    pub runs: Runs,
+    pub line: Vec<Open>,
+    firsts: HashMap<String, First>,
+    /// Calls that are being answered.
+    calls: usize,
+}
+
+pub struct Service {
+    pub places: Places,
+    pub pace: Pace,
+    pub bus: zbus::Connection,
+    /// Which bus this is. Names of rooms are only good on one.
+    bus_id: String,
+    state: Mutex<State>,
+    /// Rings when the line may have something to do.
+    pub(crate) matter: Notify,
+    /// Goes up with everything that happens, for [`Service::over`].
+    activity: watch::Sender<u64>,
+}
+
+/// For whom a program asks.
+#[derive(Debug, Clone)]
+pub struct Whose {
+    pub app: String,
+    /// `None`: the portal asks, and names the app.
+    pub run: Option<String>,
+}
+
+/// As long as this is there, the service stays.
+pub struct Busy(Arc<Service>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.state().calls -= 1;
+        self.0.activity.send_modify(|count| *count += 1);
+    }
+}
+
+impl Service {
+    /// Reads the answers. Nothing is written yet, and nobody can ask.
+    pub async fn new(places: Places, pace: Pace, bus: zbus::Connection) -> zbus::Result<Arc<Self>> {
+        let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
+        let bus_id = dbus.get_id().await?.to_string();
+        let mut runs = runs::load(&places, &bus_id);
+        for (id, run) in std::mem::take(&mut runs) {
+            let sender = UniqueName::try_from(run.sender.clone())?;
+            if dbus.name_has_owner(sender.into()).await.unwrap_or(false) {
+                runs.insert(id, run);
+            }
+        }
+        let mut store = Store::load(&places);
+        // What was allowed until an app is closed is over, also if nobody was there to see it close.
+        for mut app in store.apps() {
+            if !runs.values().any(|run| run.app == app.app) && app.close() {
+                store.put(app);
+            }
+        }
+        Ok(Arc::new(Service {
+            places,
+            pace,
+            bus,
+            bus_id,
+            state: Mutex::new(State {
+                store,
+                runs,
+                line: Vec::new(),
+                firsts: HashMap::new(),
+                calls: 0,
+            }),
+            matter: Notify::new(),
+            activity: watch::Sender::new(0),
+        }))
+    }
+
+    /// Now this is the one service, and may write.
+    pub fn begin(self: &Arc<Self>) {
+        let mut state = self.state();
+        state.store.write();
+        for (id, run) in &state.runs {
+            if let Ok(sender) = OwnedUniqueName::try_from(run.sender.clone()) {
+                self.watch_run(id.clone(), sender);
+            }
+        }
+    }
+
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn busy(self: &Arc<Self>) -> Busy {
+        self.state().calls += 1;
+        self.activity.send_modify(|count| *count += 1);
+        Busy(Arc::clone(self))
+    }
+
+    /// Returns once nobody needs this service any more.
+    pub async fn over(&self) {
+        let mut activity = self.activity.subscribe();
+        loop {
+            activity.borrow_and_update();
+            let is_idle = {
+                let state = self.state();
+                state.calls == 0 && state.runs.is_empty()
+            };
+            if !is_idle {
+                let _ = activity.changed().await;
+                continue;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(self.pace.linger) => return,
+                _ = activity.changed() => {}
+            }
+        }
+    }
+
+    /// The last thing it does. **Last used** may not be on the disk yet.
+    pub fn end(&self) {
+        self.state().store.write();
+    }
+
+    /// Tells every window and room that this app has other answers now. Empty: what counts for all of them.
+    pub(crate) fn tell(&self, app: &str) {
+        let (bus, app) = (self.bus.clone(), app.to_owned());
+        tokio::spawn(async move {
+            let Ok(emitter) = zbus::object_server::SignalEmitter::new(&bus, PERMISSIONS.path)
+            else {
+                return;
+            };
+            if let Err(error) = bus::Interface::permissions_changed(&emitter, app).await {
+                tracing::warn!("Nobody hears about new answers: {error}");
+            }
+        });
+    }
+
+    // ---- What there is ----
+
+    pub fn apps(&self) -> Vec<App> {
+        self.state().store.apps()
+    }
+
+    pub fn app(&self, app: &str) -> Result<App, Error> {
+        checked(app)?;
+        Ok(self.state().store.app(app))
+    }
+
+    pub fn everywhere(&self) -> Everywhere {
+        self.state().store.everywhere().clone()
+    }
+
+    // ---- What the owner changes ----
+
+    pub fn change(&self, app: &str, changes: &[Change]) -> Result<bool, Error> {
+        checked(app)?;
+        let changes = changes.iter().map(|change| self.in_short(change));
+        let changes: Vec<Change> = changes.collect();
+        let mut state = self.state();
+        let before = state.store.app(app);
+        let mut new = before.clone();
+        new.apply(&changes).map_err(Error::Refused)?;
+        new.date_noes(now());
+        let runs = state.runs.values().any(|run| run.app == app);
+        let restarts = runs && before.needs_restart(&new);
+        let decided = new.decided;
+        if state.store.put(new) {
+            state.store.write();
+            self.tell(app);
+        }
+        // The owner has decided in another window, so the one of the first start isn't needed any more.
+        if let Some(first) = state.firsts.get(app).filter(|_| decided) {
+            first.send_replace(Some(Ok(true)));
+        }
+        self.settle(&mut state, Some(app));
+        Ok(restarts)
+    }
+
+    pub fn set_everywhere(&self, everywhere: Everywhere) -> Result<(), Error> {
+        let folders = everywhere.closed_folders.iter();
+        let closed_folders = folders.map(|folder| self.path_in_short(folder)).collect();
+        let everywhere = Everywhere {
+            closed_folders,
+            ..everywhere
+        };
+        let everywhere = everywhere.checked().map_err(Error::Refused)?;
+        let mut state = self.state();
+        if *state.store.everywhere() != everywhere {
+            state.store.put_everywhere(everywhere);
+            state.store.write();
+            self.tell("");
+            self.settle(&mut state, None);
+        }
+        Ok(())
+    }
+
+    /// `~/Pictures` for `/home/amber/Pictures`. What is no path stays as it is, and is refused by the rules.
+    fn path_in_short(&self, path: &str) -> String {
+        written(path.as_ref(), &self.places.home).unwrap_or_else(|| path.into())
+    }
+
+    fn file_in_short(&self, file: &FileRule) -> FileRule {
+        FileRule {
+            path: self.path_in_short(&file.path),
+            ..file.clone()
+        }
+    }
+
+    fn in_short(&self, change: &Change) -> Change {
+        match change {
+            Change::File { file } => Change::File {
+                file: self.file_in_short(file),
+            },
+            Change::RemoveFile { path } => Change::RemoveFile {
+                path: self.path_in_short(path),
+            },
+            other => other.clone(),
+        }
+    }
+
+    pub(crate) fn request_in_short(&self, request: Request) -> Option<Request> {
+        let request = match request {
+            Request::File {
+                path,
+                is_folder,
+                change,
+            } => Request::File {
+                path: self.path_in_short(&path),
+                is_folder,
+                change,
+            },
+            other => other,
+        };
+        request.tidy()
+    }
+
+    // ---- Runs ----
+
+    /// An app is about to start in this room. Waits for the window of the first start, if it is one.
+    pub async fn start(
+        self: &Arc<Self>,
+        sender: &UniqueName<'_>,
+        pid: Option<u32>,
+        start: Start,
+    ) -> Result<Started, Error> {
+        checked(&start.app)?;
+        let mut gone = std::pin::pin!(gone(&self.bus, sender.to_owned()));
+        let is_decided = {
+            let mut state = self.state();
+            let mut app = state.store.app(&start.app);
+            for (known, new) in [(&mut app.name, &start.name), (&mut app.icon, &start.icon)] {
+                if !new.is_empty() {
+                    known.clone_from(new);
+                }
+            }
+            if app.decided || app.everything {
+                app.last_opened = Some(now());
+            }
+            let is_decided = app.decided || app.everything;
+            state.store.put(app);
+            is_decided
+        };
+        if !is_decided {
+            let starts = tokio::select! {
+                starts = self.first_start(&start) => starts?,
+                () = &mut gone => return Err(Error::Failed("The room has ended.".into())),
+            };
+            if !starts {
+                let state = self.state();
+                return Ok(Started {
+                    start: false,
+                    run: String::new(),
+                    app: state.store.app(&start.app),
+                    everywhere: state.store.everywhere().clone(),
+                });
+            }
+        }
+        let id = new_id().map_err(|error| Error::Failed(format!("No run can begin: {error}.")))?;
+        let mut state = self.state();
+        let mut app = state.store.app(&start.app);
+        app.last_opened = Some(now());
+        if !app.everything {
+            self.takes_files(&mut app, state.store.everywhere(), &start.files);
+        }
+        app.date_noes(now());
+        let has_more = app.files != state.store.app(&start.app).files;
+        state.store.put(app.clone());
+        if has_more {
+            state.store.write();
+            self.tell(&start.app);
+        }
+        state.runs.insert(
+            id.clone(),
+            Run {
+                app: start.app.clone(),
+                sender: sender.to_string(),
+                pid,
+                started: now(),
+                before: app.clone(),
+                told: Default::default(),
+            },
+        );
+        runs::save(&self.places, &self.bus_id, &state.runs);
+        self.watch_run(id.clone(), sender.to_owned().into());
+        Ok(Started {
+            start: true,
+            run: id,
+            app,
+            everywhere: state.store.everywhere().clone(),
+        })
+    }
+
+    /// Files that the owner opens with the app are chosen for it.
+    fn takes_files(&self, app: &mut App, everywhere: &Everywhere, files: &[String]) {
+        let there = files.iter().filter_map(|path| {
+            let path = self.path_in_short(path);
+            let on_disk = match path.strip_prefix('~') {
+                Some(rest) => self.places.home.join(rest.trim_start_matches('/')),
+                None => path.clone().into(),
+            };
+            // An address of the internet is none.
+            let about = on_disk.is_absolute().then(|| on_disk.metadata().ok())??;
+            Some(FileRule {
+                path,
+                may: May::ReadAndChange,
+                is_folder: about.is_dir(),
+                last_used: Some(now()),
+                until_closed: false,
+            })
+        });
+        let there: Vec<FileRule> = there.collect();
+        if let Err(problem) = app.chosen(everywhere, &there) {
+            tracing::warn!("{} doesn't get everything it opens: {problem}", app.app);
+        }
+    }
+
+    /// Whether the owner lets it start. Two starts at once have one window.
+    async fn first_start(self: &Arc<Self>, start: &Start) -> Result<bool, Error> {
+        let mut answered = {
+            let mut state = self.state();
+            match state.firsts.get(&start.app) {
+                // One that is answered is about to go.
+                Some(first) if first.borrow().is_none() => first.subscribe(),
+                _ => {
+                    let first: First = Arc::new(watch::Sender::new(None));
+                    let answered = first.subscribe();
+                    state.firsts.insert(start.app.clone(), Arc::clone(&first));
+                    let app = state.store.app(&start.app);
+                    // What somebody has chosen in Control Panel before the first start goes before what the app's source says.
+                    let levels = Kind::ALL.map(|kind| {
+                        let known = app.levels.get(&kind).or(start.at_first.get(&kind));
+                        (kind, known.copied().unwrap_or(kind.at_first()))
+                    });
+                    let window = FirstStart {
+                        app: start.app.clone(),
+                        name: shown_name(&app),
+                        icon: app.icon,
+                        source: Source::of(&start.app),
+                        levels: levels.into(),
+                        start: false,
+                    };
+                    tokio::spawn(Arc::clone(self).show_first_start(window, first));
+                    answered
+                }
+            }
+        };
+        let answer = answered.wait_for(Option::is_some).await;
+        let answer = answer.ok().and_then(|answer| answer.clone());
+        match answer {
+            Some(Ok(starts)) => Ok(starts),
+            Some(Err(problem)) => Err(Error::Unavailable(problem)),
+            None => Ok(false),
+        }
+    }
+
+    async fn show_first_start(self: Arc<Self>, window: FirstStart, first: First) {
+        let _busy = self.busy();
+        let app = window.app.clone();
+        let asked = self.ask_first_start(&window);
+        let mut asked = std::pin::pin!(asked);
+        let answer = loop {
+            tokio::select! {
+                answer = &mut asked => break Some(answer),
+                // Nobody waits any more: the rooms have ended, or have heard it from elsewhere.
+                () = first.closed() => {
+                    let mut state = self.state();
+                    if first.receiver_count() == 0 {
+                        remove_first(&mut state, &app, &first);
+                        break None;
+                    }
+                }
+            }
+        };
+        let Some(answer) = answer else {
+            self.gone(&app).await;
+            return;
+        };
+        let answer = answer.map(|answer| {
+            if answer.start {
+                let mut state = self.state();
+                let mut known = state.store.app(&app);
+                known.first_start(&answer.levels);
+                known.date_noes(now());
+                state.store.put(known);
+                state.store.write();
+                self.tell(&app);
+            }
+            answer.start
+        });
+        remove_first(&mut self.state(), &app, &first);
+        first.send_replace(Some(answer));
+    }
+
+    async fn ask_first_start(&self, window: &FirstStart) -> Result<FirstStart, String> {
+        let asked = async {
+            let ask = AskProxy::new(&self.bus).await?;
+            let window = serde_json::to_string(window).unwrap_or_default();
+            ask.first_start(&window).await
+        };
+        let answer = asked.await.map_err(|error| {
+            tracing::error!("The window of the first start doesn't come: {error}");
+            format!(
+                "Doma can't ask you what {} may do, so it doesn't start. Try it again.",
+                window.name
+            )
+        })?;
+        // Whatever can't be read allows nothing.
+        Ok(serde_json::from_str(&answer).unwrap_or_default())
+    }
+
+    /// Takes the windows of an app away.
+    pub(crate) async fn gone(&self, app: &str) {
+        if let Ok(ask) = AskProxy::new(&self.bus).await
+            && let Err(error) = ask.gone(app).await
+        {
+            tracing::debug!("No window goes away: {error}");
+        }
+    }
+
+    fn watch_run(self: &Arc<Self>, id: String, sender: OwnedUniqueName) {
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            gone(&service.bus, sender.into_inner()).await;
+            service.run_ended(&id);
+        });
+    }
+
+    fn run_ended(&self, id: &str) {
+        let mut state = self.state();
+        let Some(run) = state.runs.remove(id) else {
+            return;
+        };
+        runs::save(&self.places, &self.bus_id, &state.runs);
+        let is_last = !state.runs.values().any(|other| other.app == run.app);
+        state.line.retain_mut(|open| {
+            let goes =
+                |of: &Option<String>| of.as_deref() == Some(id) || is_last && open.app == run.app;
+            open.waiting.retain(|(of, _)| !goes(of));
+            let stays = !open.waiting.is_empty();
+            if !stays {
+                open.over.notify_one();
+            }
+            stays
+        });
+        if is_last {
+            let mut app = state.store.app(&run.app);
+            if app.close() {
+                app.date_noes(now());
+                state.store.put(app);
+                self.tell(&run.app);
+            }
+            state.store.write();
+        }
+        self.matter.notify_one();
+        self.activity.send_modify(|count| *count += 1);
+    }
+
+    /// For whom this caller asks. `is_portal` is only looked up if it matters.
+    pub async fn whose(
+        &self,
+        sender: &UniqueName<'_>,
+        run: &str,
+        is_portal: impl Future<Output = bool>,
+    ) -> Result<Whose, Error> {
+        if let Some(known) = self.state().runs.get(run)
+            && known.sender == sender.as_str()
+        {
+            return Ok(Whose {
+                app: known.app.clone(),
+                run: Some(run.into()),
+            });
+        }
+        if is_portal.await {
+            checked(run)?;
+            return Ok(Whose {
+                app: run.into(),
+                run: None,
+            });
+        }
+        Err(Error::Denied(
+            "Only the room that an app runs in asks for it.".into(),
+        ))
+    }
+
+    // ---- What an app does ----
+
+    pub fn chosen(&self, whose: &Whose, files: &[FileRule]) -> Result<(), Error> {
+        let mut state = self.state();
+        let mut app = state.store.app(&whose.app);
+        if app.everything {
+            return Ok(());
+        }
+        let files: Vec<_> = files.iter().map(|file| self.file_in_short(file)).collect();
+        let done = app.chosen(state.store.everywhere(), &files);
+        app.date_noes(now());
+        if state.store.put(app) {
+            state.store.write();
+            self.tell(&whose.app);
+        }
+        self.settle(&mut state, Some(&whose.app));
+        done.map_err(Error::Refused)
+    }
+
+    /// Notes what was used, and says so if something failed because of an old no.
+    pub fn used(&self, whose: &Whose, requests: Vec<Request>) {
+        let mut state = self.state();
+        let mut app = state.store.app(&whose.app);
+        for request in requests {
+            let Some(request) = self.request_in_short(request) else {
+                continue;
+            };
+            match app.verdict(state.store.everywhere(), &request) {
+                Verdict::No => self.refused(&mut state, whose, &request),
+                Verdict::Ask => {}
+                Verdict::Yes | Verdict::EmptyFolder => _ = app.used(&request, now()),
+            }
+        }
+        // It comes to the disk when the app is closed, or together with something else.
+        state.store.put(app);
+    }
+
+    /// An app has failed. If the reason is older than this run, the owner may have forgotten about it.
+    pub(crate) fn refused(&self, state: &mut State, whose: &Whose, request: &Request) {
+        let State { store, runs, .. } = state;
+        let run = match &whose.run {
+            Some(id) => runs.get_mut(id),
+            None => runs.values_mut().find(|run| run.app == whose.app),
+        };
+        let Some(run) = run else { return };
+        let Some(refusal) = run.before.refusal(store.everywhere(), request) else {
+            return;
+        };
+        if !run.told.insert(refusal.rule.clone()) {
+            return;
+        }
+        let app = store.app(&whose.app);
+        let (bus, kind) = (self.bus.clone(), request.kind());
+        tokio::spawn(async move {
+            balloon::show(&bus, &app.app, &shown_name(&app), kind, &refusal).await;
+        });
+    }
+}
+
+fn remove_first(state: &mut State, app: &str, first: &First) {
+    if state
+        .firsts
+        .get(app)
+        .is_some_and(|known| Arc::ptr_eq(known, first))
+    {
+        state.firsts.remove(app);
+    }
+}
+
+/// An app that has never said its name is called by its ID.
+pub(crate) fn shown_name(app: &App) -> String {
+    let name = if app.name.is_empty() {
+        &app.app
+    } else {
+        &app.name
+    };
+    name.chars().filter(|c| !c.is_control()).take(80).collect()
+}
+
+fn checked(app: &str) -> Result<(), Error> {
+    match is_app(app) {
+        true => Ok(()),
+        false => Err(Error::Refused("This is no app.".into())),
+    }
+}
+
+/// Returns once this connection to the bus is gone.
+async fn gone(bus: &zbus::Connection, name: UniqueName<'_>) {
+    let look = async {
+        let dbus = zbus::fdo::DBusProxy::new(bus).await?;
+        let mut changes = dbus
+            .receive_name_owner_changed_with_args(&[(0, name.as_str())])
+            .await?;
+        // It may have been gone before.
+        if !dbus.name_has_owner(name.to_owned().into()).await? {
+            return Ok(());
+        }
+        while let Some(change) = changes.next().await {
+            if change.args()?.new_owner().is_none() {
+                break;
+            }
+        }
+        zbus::Result::Ok(())
+    };
+    if let Err(error) = look.await {
+        tracing::warn!("Nobody says when {name} ends: {error}");
+    }
+}

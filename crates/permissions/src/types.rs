@@ -173,6 +173,8 @@ pub struct App {
     pub only_read: Vec<FileRule>,
     /// What the owner has said no to, by what it is a part of: a folder, a site, a program. A second no there counts for all of it.
     pub noes: BTreeMap<String, String>,
+    /// When the owner said each no, in seconds since 1970. See [`App::date_noes`].
+    pub said_no: BTreeMap<String, i64>,
     /// When it was opened last. Seconds since 1970.
     pub last_opened: Option<i64>,
 }
