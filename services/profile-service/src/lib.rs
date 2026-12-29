@@ -34,6 +34,7 @@ pub mod changes;
 pub mod desktop;
 pub mod downloads;
 pub mod error;
+pub mod flathub;
 pub mod folders;
 pub mod included;
 pub mod jobs;

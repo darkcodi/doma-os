@@ -2308,6 +2308,7 @@ version = "0.2.5"
 dependencies = [
  "doma-beside",
  "doma-bus",
+ "doma-downloads",
  "doma-look",
  "doma-profile",
  "doma-toolkit",

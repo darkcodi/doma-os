@@ -19,11 +19,18 @@ let
           pkgs:
           defaultFhsEnvArgs.targetPkgs pkgs
           ++ (with pkgs; [
+            ayatana-ido
             libappindicator-gtk3
+            libayatana-appindicator
+            libayatana-indicator
+            libdbusmenu
             libdecor
+            libepoxy
             libnotify
             libxkbcommon
             nss
+            # The windows of Tauri, which many small apps are made with.
+            webkitgtk_4_1
             wayland
           ]);
       }

@@ -257,6 +257,11 @@ pub trait Profile {
     fn add_download(&self, file: &str) -> zbus::Result<String>;
     /// Takes such an app away with everything it kept. The caller has asked the owner.
     fn remove_download(&self, id: &str) -> zbus::Result<()>;
+    /// Asks Flathub for the present version of an app, by its ID there, and puts it into the profile. Returns a job ID. From then on it is
+    /// like every other app of the profile.
+    fn install_from_flathub(&self, id: &str) -> zbus::Result<String>;
+    /// Fetches the list of all apps of Flathub, and makes a catalog of it: `~/.cache/doma/flathub/catalog.bin`. Returns a job ID.
+    fn read_flathub(&self) -> zbus::Result<String>;
     /// Gets the usual Linux that these apps need, if it isn't there yet. Returns a job ID. The job ends with `{"path": …}`.
     fn get_usual_linux(&self) -> zbus::Result<String>;
     /// Which computers have which app. Returns a map from the app's name in nixpkgs to the names of its computers.
