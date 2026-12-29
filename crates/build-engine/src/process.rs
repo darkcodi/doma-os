@@ -122,8 +122,20 @@ fn follow(
         if running {
             fds.push(PollFd::new(&ended, PollFlags::IN));
         }
-        match poll(&mut fds, None) {
+        // Once the sandbox has exited, drain everything already written, then
+        // stop. A duplicate pipe writer outside the job can delay EOF even
+        // though there are no processes left inside the sandbox.
+        let now = rustix::time::Timespec::default();
+        match poll(&mut fds, (!running).then_some(&now)) {
             Err(Errno::INTR) => continue,
+            Ok(0) => {
+                for (index, tail) in pending.into_iter().enumerate() {
+                    if !tail.is_empty() {
+                        line(index == 1, tail, None)?;
+                    }
+                }
+                return Ok(());
+            }
             result => result?,
         };
         if stop.cancelled() {
@@ -179,4 +191,48 @@ fn follow(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn build_time_ends_at_child_exit_even_if_someone_keeps_the_pipe_open() -> Result<()> {
+        let mut child = Command::new("true")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // Keep a writer open as if an unrelated process had inherited it.
+        let pipe = child.stdout.as_ref().unwrap().as_raw_fd();
+        let mut writer = File::options()
+            .write(true)
+            .open(format!("/proc/self/fd/{pipe}"))?;
+        writer.write_all(b"one line\ntail without newline")?;
+        let stop = Cancellation::default();
+        let mut output = Vec::new();
+        let (done, wait) = mpsc::channel();
+        let finished = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let result = follow(&mut child, &stop, &mut |_, bytes, _| {
+                    output.push(bytes);
+                    Ok(())
+                });
+                let _ = done.send(result);
+            });
+            let finished = wait.recv_timeout(Duration::from_secs(5));
+            stop.cancel();
+            drop(writer);
+            finished
+        });
+        child.wait()?;
+        finished.context("Build waited for an unrelated pipe writer")??;
+        assert_eq!(output, [b"one line\n".as_slice(), b"tail without newline"]);
+        Ok(())
+    }
 }
