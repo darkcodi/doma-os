@@ -24,8 +24,8 @@ use std::os::unix::net::UnixStream as Socket;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream, unix::OwnedWriteHalf};
 use tokio::signal::unix::{SignalKind, signal};
@@ -162,6 +162,7 @@ impl Owner {
 
 /// Runs the app until it ends. The number is what this program ends with.
 pub async fn run(wanted: Wanted) -> Result<i32> {
+    begun();
     let owner = Owner::look()?;
     let rooms = owner.runtime.join("doma/rooms");
     DirBuilder::new()
@@ -298,6 +299,7 @@ async fn first(
         bail!("Its program doesn't start: {problem}.");
     }
     let found = looking.await??;
+    tracing::debug!(after = ?begun(), "it may start, and what it needs is known");
     let gate = RoomGate::new(
         service,
         started.run.clone(),
@@ -373,6 +375,12 @@ fn at_first(wanted: &Wanted) -> BTreeMap<Kind, Level> {
         .then_some((Kind::Internet, Level::Yes))
         .into_iter()
         .collect()
+}
+
+/// The time since this program was started.
+fn begun() -> Duration {
+    static BEGUN: OnceLock<Instant> = OnceLock::new();
+    BEGUN.get_or_init(Instant::now).elapsed()
 }
 
 /// What is known about an app without asking anybody.
@@ -467,6 +475,7 @@ impl Opening {
             let sound = sound::open(&room, &mut extras).await?;
             let programs = Arc::new(programs::open(&room, &mut extras).await?);
             parts = Some((bus, screen, x11, sound, programs));
+            tracing::debug!(after = ?begun(), "everything around the room is there");
         }
         let programs = parts.as_ref().map(|(.., programs)| programs.clone());
 
@@ -496,6 +505,7 @@ impl Opening {
         let (mut child, stage, to_room) = start_stage(&us, &order)?;
         let made = tokio::time::timeout(MADE_WITHIN, make(stage));
         let (stage, made, mut descriptors) = made.await.context("The kernel doesn't answer.")??;
+        tracing::debug!(after = ?begun(), "its network and its part of the store are there");
         let mut net = None;
         if made.network {
             let options = doma_room_net::Options::default();
@@ -513,11 +523,7 @@ impl Opening {
             let folders = doma_room_files::Folders {
                 home: room.home.clone(),
                 own: room.own_home.clone(),
-                others: ["/run/media", "/media", "/mnt"]
-                    .map(PathBuf::from)
-                    .into_iter()
-                    .filter(|p| p.is_dir())
-                    .collect(),
+                others: others(&room.runtime),
             };
             places = folders.places(&files_at);
             let everywhere = room.everywhere.clone();
@@ -572,7 +578,7 @@ impl Opening {
         tokio::time::timeout(MADE_WITHIN, ready)
             .await
             .context("The kernel takes too long to make its room.")??;
-        tracing::info!("the room of {} is open", room.app);
+        tracing::info!(after = ?begun(), "the room of {} is open", room.app);
 
         let mut changes = gate.answers();
         let mut terminate = signal(SignalKind::terminate())?;
@@ -599,6 +605,19 @@ impl Opening {
         drop((net, served, parts));
         Ok(code)
     }
+}
+
+/// Places of the owner outside of Home that the app sees through Doma, too.
+fn others(runtime: &Path) -> Vec<PathBuf> {
+    // What one app opens in another one is here for a while, see `outside/links.rs`.
+    let opened = runtime.join("doma/opened");
+    let _ = DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&opened);
+    let places = ["/run/media", "/media", "/mnt"].map(PathBuf::from);
+    let all = places.into_iter().chain([opened]);
+    all.filter(|place| place.is_dir()).collect()
 }
 
 /// The app's whole environment.

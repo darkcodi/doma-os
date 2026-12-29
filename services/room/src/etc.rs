@@ -33,8 +33,10 @@ const LOCALES: &str = "/run/current-system/sw/lib/locale/locale-archive";
 pub struct System {
     /// A link in the room, and what it leads to in the store.
     pub links: Vec<(PathBuf, PathBuf)>,
-    /// Folders that show at another place in the room.
+    /// Folders that show in the room, often at another place.
     pub folders: Vec<(PathBuf, PathBuf)>,
+    /// What links in those folders lead to in the store.
+    behind: Vec<PathBuf>,
     pub locales: Option<PathBuf>,
 }
 
@@ -50,8 +52,16 @@ impl System {
         let mut system = System {
             links: links.collect(),
             folders: Vec::new(),
+            behind: Vec::new(),
             locales: real(LOCALES),
         };
+        // On a virtual screen, some of them are folders and not links.
+        for path in LINKS.iter().map(Path::new) {
+            if path.is_dir() && !system.links.iter().any(|(at, _)| at == path) {
+                system.folders.push((path.into(), path.into()));
+                behind(path, 0, &mut system.behind);
+            }
+        }
         let share = Path::new(crate::INSIDE).join("share");
         // The pointers of Doma, and the theme that all others are based on.
         for theme in ["default", "doma"] {
@@ -70,7 +80,20 @@ impl System {
     /// The parts of the store that this needs.
     pub fn store(&self) -> Vec<PathBuf> {
         let links = self.links.iter().map(|(_, to)| to.clone());
-        links.chain(self.locales.clone()).collect()
+        let behind = self.behind.iter().cloned();
+        links.chain(self.locales.clone()).chain(behind).collect()
+    }
+}
+
+/// Where the links in a folder lead to in the store.
+fn behind(folder: &Path, depth: u32, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        match path.canonicalize() {
+            Ok(real) if crate::store::item(&real).is_some() => found.push(real),
+            Ok(real) if real.is_dir() && depth < 4 => behind(&path, depth + 1, found),
+            _ => {}
+        }
     }
 }
 
@@ -133,6 +156,14 @@ pub fn write(at: &Path, person: &Person, machine: &str, system: &System) -> Resu
         if let Ok(name) = link.strip_prefix("/etc") {
             symlink(to, at.join(name)).with_context(problem)?;
         }
+    }
+    // A place for each folder that is put over this one later.
+    let places = system
+        .folders
+        .iter()
+        .filter_map(|(_, to)| to.strip_prefix("/etc").ok());
+    for place in places {
+        fs::create_dir_all(at.join(place)).with_context(problem)?;
     }
     // Its name says where the computer is, and programs read it out of the link.
     if let Ok(zone) = fs::read_link("/etc/localtime")
