@@ -141,6 +141,8 @@ let
     openssh
     (lib.getBin pipewire)
     util-linux
+    (lib.getBin wireplumber)
+    xdg-dbus-proxy
   ];
   # Nix builds in a folder with next to nothing around it, but Doma's sandboxes and scripts are made for a computer with a
   # `/usr` and time zones. So the tests get a sandbox of their own with both, inside the one of Nix.
@@ -308,6 +310,8 @@ let
   onDemand = {
     "os.doma.Profile" = "doma-profile-service";
     "os.doma.Confirm" = "doma-confirm";
+    "os.doma.Permissions" = "doma-permission-service";
+    "os.doma.Ask" = "doma-ask";
     "org.freedesktop.Notifications" = "doma-notifications";
     "org.freedesktop.impl.portal.desktop.doma" = "doma-portal";
   };

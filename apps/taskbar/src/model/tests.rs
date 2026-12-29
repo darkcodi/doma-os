@@ -318,8 +318,37 @@ fn a_button_has_the_menu_of_its_window() {
     assert_eq!(bar.window_of("taskbar.window.x"), None);
     assert_eq!(
         one(bar.act(Act::WindowMenu(2))).1,
-        Order::WindowMenu(2, Some(true))
+        Order::WindowMenu {
+            id: 2,
+            pinned: Some(true),
+            properties: false
+        }
     );
+}
+
+#[test]
+fn the_properties_of_an_app_are_in_every_menu_about_it() {
+    let mut bar = bar();
+    let opens = |order| {
+        let Order::Open { app, files } = order else {
+            panic!("{order:?}")
+        };
+        assert_eq!(app, "settings");
+        files
+    };
+    let start = one(bar.choose(&Menu::Start, "menu.firefox.properties")).1;
+    assert_eq!(opens(start), ["doma:settings/app/firefox"]);
+    let pin = Menu::Pin("firefox".into());
+    let pin = one(bar.choose(&pin, "pin.firefox.properties")).1;
+    assert_eq!(opens(pin), ["doma:settings/app/firefox"]);
+    bar.hear(News::Window(window(7, "firefox", "Doma")));
+    let button = one(bar.hear(News::AppProperties(7))).1;
+    assert_eq!(opens(button), ["doma:settings/app/firefox"]);
+    // Doma's own have none.
+    let menu = bar.menu(&Menu::Pin("explorer".into()));
+    assert!(Entry::find(&menu, "pin.explorer.properties").is_none());
+    bar.hear(News::Window(window(8, "explorer", "Home")));
+    assert!(bar.hear(News::AppProperties(8)).is_empty());
 }
 
 #[test]
@@ -1372,7 +1401,14 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
     };
     assert_eq!(
         about(&bar, "menu.firefox"),
-        ["Open", "Unpin from taskbar", "-", "Move to"]
+        [
+            "Open",
+            "Unpin from taskbar",
+            "-",
+            "Move to",
+            "-",
+            "Properties"
+        ]
     );
     assert_eq!(
         to(&bar, "firefox"),
@@ -2154,14 +2190,22 @@ fn taskbar_pins_only_known_launchers_and_remembers_the_desktop_file_id() {
         bar.hear(News::Window(window(3, app, "Notepad")));
         assert_eq!(
             one(bar.act(Act::WindowMenu(3))).1,
-            Order::WindowMenu(3, None)
+            Order::WindowMenu {
+                id: 3,
+                pinned: None,
+                properties: app == "helper"
+            }
         );
         assert!(bar.hear(News::PinWindow(3, true)).is_empty());
     }
     bar.hear(News::Window(window(3, "Wordsmith", "Notes")));
     assert_eq!(
         one(bar.act(Act::WindowMenu(3))).1,
-        Order::WindowMenu(3, Some(false))
+        Order::WindowMenu {
+            id: 3,
+            pinned: Some(false),
+            properties: true
+        }
     );
     let (ticket, order) = one(bar.hear(News::PinWindow(3, true)));
     let Order::Apply(changes) = order else {

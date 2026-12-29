@@ -17,7 +17,20 @@ pub struct Places {
     pub home: PathBuf,
     /// Where the lists can be that say which app somebody has chosen for what, see [`doma_bus::handler::LISTS`].
     pub settings: Vec<PathBuf>,
+    /// Doma's own programs and apps. `None`: nobody has said where they are, and no app gets a room.
+    pub build: Option<PathBuf>,
+    /// The part of `data` that belongs to the system. Its apps are a part of it, see `crates/profile/src/needs-system.txt`.
+    pub system: PathBuf,
 }
+
+/// Where the system has its programs, and `share` with their desktop files.
+pub const SYSTEM: &str = "/run/current-system/sw";
+/// Downloads and Flathub, below the home folder, by the start of their IDs. Only Doma writes there, so nothing else can call itself
+/// one of them.
+const SOURCES: [(&str, &str); 2] = [
+    ("download.", ".local/share/doma/downloads"),
+    ("flathub.", ".local/share/doma/flathub"),
+];
 
 impl Places {
     pub fn from_environment(get: impl Fn(&str) -> Option<OsString>, home: &Path) -> Self {
@@ -35,6 +48,7 @@ impl Places {
             .next()
             .unwrap_or_else(|| home.join(".local/share"));
         let mut data = vec![own];
+        data.extend(SOURCES.map(|(_, folder)| home.join(folder)));
         let shared = list(get("XDG_DATA_DIRS"));
         if shared.is_empty() {
             data.extend(["/usr/local/share".into(), "/usr/share".into()]);
@@ -52,6 +66,8 @@ impl Places {
                 .chain(list(get("XDG_CONFIG_DIRS")))
                 .chain(["/etc/xdg".into()])
                 .collect(),
+            build: None,
+            system: SYSTEM.into(),
         }
     }
 
@@ -72,6 +88,20 @@ impl Places {
         }
     }
 
+    /// Whether a program that nothing else is known about runs in a room of its own: one from the Nix store that is neither Doma's nor
+    /// a part of the system. What the owner has put somewhere else is their own work.
+    fn needs_room(&self, program: &Path) -> bool {
+        self.build.is_some()
+            && !program.starts_with(&self.system)
+            && !self.is_domas(program)
+            && package_of(program).is_some()
+    }
+
+    fn is_domas(&self, program: &Path) -> bool {
+        let in_build = |build: &PathBuf| program.starts_with(build);
+        self.build.as_ref().is_some_and(in_build) || doma_beside::in_build(program).is_some()
+    }
+
     /// Expands `~/`, which is how Doma's programs write paths in the home folder.
     pub fn expand(&self, file: &str) -> OsString {
         match file.strip_prefix("~/") {
@@ -88,6 +118,73 @@ pub struct Launch {
     pub program: PathBuf,
     pub arguments: Vec<OsString>,
     pub folder: Option<PathBuf>,
+    /// The ID of its desktop file. `None` if it has none.
+    pub id: Option<String>,
+    /// It runs in a room of its own, see [`InRoom::through`]. `None`: an app of Doma's own, a part of the system, something that the
+    /// owner has made, or what runs in a terminal.
+    pub room: Option<InRoom>,
+}
+
+/// What `doma-room` has to know about an app.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InRoom {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    /// The package that the desktop file is from.
+    pub package: Option<PathBuf>,
+    /// What the owner opens with it.
+    pub files: Vec<PathBuf>,
+    /// `X-Doma-Root` and `X-Doma-App-Dir`
+    pub root: Option<PathBuf>,
+    pub app_dir: Option<PathBuf>,
+}
+
+impl InRoom {
+    /// The same program, started by `doma-room`.
+    pub fn through(
+        &self,
+        doma_room: PathBuf,
+        program: PathBuf,
+        arguments: Vec<OsString>,
+    ) -> (PathBuf, Vec<OsString>) {
+        let mut all: Vec<OsString> = vec!["run".into()];
+        let texts = [
+            ("--app", &self.id),
+            ("--name", &self.name),
+            ("--icon", &self.icon),
+        ];
+        for (option, text) in texts {
+            if !text.is_empty() {
+                all.extend([option.into(), text.into()]);
+            }
+        }
+        let source = source_of(&self.id);
+        all.extend(["--source".into(), source.into()]);
+        let files = self.files.iter().map(|file| ("--file", file));
+        let paths = [
+            ("--package", &self.package),
+            ("--root", &self.root),
+            ("--app-dir", &self.app_dir),
+        ];
+        let paths = paths
+            .into_iter()
+            .filter_map(|(option, path)| Some((option, path.as_ref()?)));
+        for (option, path) in paths.chain(files) {
+            all.extend([option.into(), path.into()]);
+        }
+        all.extend(["--".into(), program.into()]);
+        all.extend(arguments);
+        (doma_room, all)
+    }
+}
+
+fn source_of(id: &str) -> &'static str {
+    match id.split('.').next() {
+        Some("flathub") => "flathub",
+        Some("download") => "download",
+        _ => "nixpkgs",
+    }
 }
 
 /// Finds out how to start `app` with these files. More than one result means that the app takes one file at a time.
@@ -103,47 +200,97 @@ pub fn find(app: &str, files: &[String], places: &Places) -> Result<Vec<Launch>,
     let wanted = doma_bus::handler::desktop_id(app);
     let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_lowercase();
     let found = entries
-        .get(app)
-        .or_else(|| entries.get(wanted))
+        .get_key_value(app)
+        .or_else(|| entries.get_key_value(wanted))
         .or_else(|| {
             entries
                 .iter()
                 .find(|(id, _)| last(id) == wanted.to_lowercase())
-                .map(|(_, entry)| entry)
         })
         .or_else(|| {
-            let runs = |entry: &&Entry| {
+            let runs = |entry: &Entry| {
                 let program = split(&entry.exec).ok()?.into_iter().next()?;
                 Some(Path::new(&program).file_name()? == OsStr::new(wanted))
             };
             // One that shows in Search is the app itself. The others are helpers, such as for opening an address.
-            let mut same: Vec<&Entry> =
-                entries.values().filter(|e| runs(e) == Some(true)).collect();
-            same.sort_by_key(|entry| entry.no_display);
+            let mut same: Vec<(&String, &Entry)> = entries
+                .iter()
+                .filter(|(_, entry)| runs(entry) == Some(true))
+                .collect();
+            same.sort_by_key(|(_, entry)| entry.no_display);
             same.into_iter().next()
         });
     let files: Vec<OsString> = files.iter().map(|file| places.expand(file)).collect();
     match found {
         // No terminal takes a folder as a file. It starts in it instead.
-        Some(entry) if entry.is_terminal && files.len() == 1 && Path::new(&files[0]).is_dir() => {
-            let mut launches = entry.launch(app, &[], places)?;
+        Some((id, entry))
+            if entry.is_terminal && files.len() == 1 && Path::new(&files[0]).is_dir() =>
+        {
+            let mut launches = entry.launch(app, id, &[], places)?;
             for launch in &mut launches {
                 launch.folder = Some(PathBuf::from(&files[0]));
             }
             Ok(launches)
         }
-        Some(entry) => entry.launch(app, &files, places),
+        Some((id, entry)) => entry.launch(app, id, &files, places),
         None => places
             .program(wanted)
             .map(|program| {
+                // It has no desktop file, so its own name is all that it is known by.
+                let room = places.needs_room(&program).then(|| InRoom {
+                    id: wanted.to_owned(),
+                    name: wanted.to_owned(),
+                    files: paths(&files),
+                    ..InRoom::default()
+                });
                 vec![Launch {
                     program,
                     arguments: files,
                     folder: None,
+                    id: None,
+                    room,
                 }]
             })
             .ok_or_else(missing),
     }
+}
+
+/// The package in the Nix store that a file is from. The way there leads through sets of links, which aren't packages of anybody.
+fn package_of(file: &Path) -> Option<PathBuf> {
+    const STORE: &str = "/nix/store";
+    let mut at = file.to_owned();
+    // As many as the kernel follows.
+    for _ in 0..40 {
+        let folder = at.parent()?.canonicalize().ok()?;
+        at = folder.join(at.file_name()?);
+        let item = at
+            .strip_prefix(STORE)
+            .ok()
+            .and_then(|rest| rest.components().next());
+        if let Some(item) = item.map(|item| Path::new(STORE).join(item))
+            && !is_set(&item)
+        {
+            return Some(item);
+        }
+        at = folder.join(at.read_link().ok()?);
+    }
+    None
+}
+
+/// The same rule as in `services/room/src/store.rs`.
+fn is_set(item: &Path) -> bool {
+    let name = item.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.split_once('-').map_or("", |(_, name)| name);
+    matches!(
+        name,
+        "system-path" | "etc" | "doma-apps" | "home-manager-path" | "user-environment" | "profile"
+    ) || item.join("doma/parts.json").exists()
+}
+
+/// Those that are files and not addresses.
+fn paths(files: &[OsString]) -> Vec<PathBuf> {
+    let files = files.iter().map(PathBuf::from);
+    files.filter(|file| file.is_absolute()).collect()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -161,6 +308,9 @@ struct Entry {
     /// Kinds of files, and of addresses as `x-scheme-handler/mailto`.
     handles: Vec<String>,
     no_display: bool,
+    /// `X-Doma-Root` and `X-Doma-App-Dir`, for downloads.
+    root: Option<PathBuf>,
+    app_dir: Option<PathBuf>,
 }
 
 /// By its program, because another calculator can have the same last part in its ID.
@@ -258,8 +408,12 @@ fn chosen(list: &str, kind: &str, entries: &BTreeMap<String, Entry>) -> Option<S
 /// Every app by the ID of its desktop file, without `.desktop`.
 fn entries(places: &Places) -> BTreeMap<String, Entry> {
     let mut found: BTreeMap<String, Option<Entry>> = BTreeMap::new();
-    for folder in &places.data {
-        let folder = folder.join("applications");
+    for data in &places.data {
+        let is_source = SOURCES
+            .iter()
+            .any(|(_, from)| places.home.join(from) == *data);
+        let from_source = is_source.then(|| data.clone());
+        let folder = data.join("applications");
         let mut files = Vec::new();
         list(&folder, 0, &mut files);
         for path in files {
@@ -272,9 +426,15 @@ fn entries(places: &Places) -> BTreeMap<String, Entry> {
             else {
                 continue;
             };
+            let id = id.replace('/', "-");
+            let source = SOURCES.iter().find(|(start, _)| id.starts_with(start));
+            if source.map(|(_, from)| places.home.join(from)) != from_source {
+                tracing::warn!("{} calls itself something that it isn't", path.display());
+                continue;
+            }
             // The first one counts, even if it says that the app is hidden.
             found
-                .entry(id.replace('/', "-"))
+                .entry(id)
                 .or_insert_with(|| Entry::read(&path, places));
         }
     }
@@ -342,11 +502,19 @@ impl Entry {
                 }
                 "MimeType" => entry.handles = parts(value),
                 "Hidden" if value == "true" => return None,
+                "X-Doma-Root" => entry.root = Some(unescape(value).into()),
+                "X-Doma-App-Dir" => entry.app_dir = Some(unescape(value).into()),
                 "TryExec" => {
                     places.program(&unescape(value))?;
                 }
                 _ => {}
             }
+        }
+        let is_source = SOURCES
+            .iter()
+            .any(|(_, from)| path.starts_with(places.home.join(from)));
+        if !is_source {
+            (entry.root, entry.app_dir) = (None, None);
         }
         (is_app && !entry.exec.is_empty()).then_some(entry)
     }
@@ -354,6 +522,7 @@ impl Entry {
     fn launch(
         &self,
         app: &str,
+        id: &str,
         files: &[OsString],
         places: &Places,
     ) -> Result<Vec<Launch>, String> {
@@ -376,24 +545,68 @@ impl Entry {
                 let mut words = self.fill_in(&words, files).into_iter();
                 let first = words.next().ok_or_else(broken)?;
                 let first = first.to_str().ok_or_else(broken)?;
-                let program = places.program(first).ok_or_else(|| {
-                    format!("\"{app}\" can't be opened, because the program {first} is missing.")
-                })?;
+                let program = match &self.root {
+                    // It is only there in the room.
+                    Some(_) => PathBuf::from(first),
+                    None => places.program(first).ok_or_else(|| {
+                        format!(
+                            "\"{app}\" can't be opened, because the program {first} is missing."
+                        )
+                    })?,
+                };
+                let room = self.needs_room(id, &program, places).then(|| InRoom {
+                    id: id.to_owned(),
+                    name: self.name.clone(),
+                    icon: self.icon.clone().unwrap_or_default(),
+                    package: package_of(&self.path),
+                    files: paths(files),
+                    root: self.root.clone(),
+                    app_dir: self.app_dir.clone(),
+                });
                 let mut launch = Launch {
                     program,
                     arguments: words.collect(),
                     folder: self.folder.clone().filter(|folder| folder.is_dir()),
+                    id: Some(id.to_owned()),
+                    room,
                 };
                 if self.terminal {
                     let terminal = places.program("xdg-terminal-exec").ok_or_else(|| {
                         format!("\"{app}\" runs in a terminal, and there is none to open it in.")
                     })?;
+                    // A download can't run without its room, so that goes into the terminal.
+                    let room = launch.room.take().zip(places.build.as_ref());
+                    if let Some((room, build)) = room.filter(|_| self.is_source(id)) {
+                        let doma_room = build.join("bin/doma-room");
+                        (launch.program, launch.arguments) =
+                            room.through(doma_room, launch.program, launch.arguments);
+                    }
                     launch.arguments.insert(0, launch.program.into());
                     launch.program = terminal;
                 }
                 Ok(launch)
             })
             .collect()
+    }
+
+    fn is_source(&self, id: &str) -> bool {
+        SOURCES.iter().any(|(start, _)| id.starts_with(start))
+    }
+
+    /// Whether this app runs in a room of its own.
+    fn needs_room(&self, id: &str, program: &Path, places: &Places) -> bool {
+        let Some(build) = &places.build else {
+            return false;
+        };
+        // The desktop file decides, because what it starts can be `env` or a shell, which are a part of the system.
+        self.is_source(id)
+            || !self.path.starts_with(build)
+                && !self.path.starts_with(&places.system)
+                && match package_of(&self.path) {
+                    Some(_) => !places.is_domas(program),
+                    // The owner has written it.
+                    None => places.needs_room(program),
+                }
     }
 
     /// Replaces the codes such as `%U`.
@@ -544,6 +757,8 @@ mod tests {
             programs: vec![root.join("bin")],
             home: "/home/ada".into(),
             settings: vec![root.join("settings")],
+            build: None,
+            system: SYSTEM.into(),
         };
         Installed { folder, places }
     }

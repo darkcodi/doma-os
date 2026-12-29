@@ -89,8 +89,8 @@ impl State {
         popup.set_location(beside(cursor, size, crate::displays::geometry(output)) - corner);
     }
 
-    /// Nobody but the lock screen gets a key while the session is covered.
-    pub(super) fn take_keys_from_input_method(&mut self) {
+    /// Nobody but the lock screen gets a key while the session is covered, and nobody but a question while there is one.
+    pub(crate) fn take_keys_from_input_method(&mut self) {
         let keyboard = self.seat.keyboard().clone();
         if keyboard.with_grab(|_, grab| grab.is::<InputMethodKeyboardGrab>()) == Some(true) {
             keyboard.unset_grab(self);
@@ -128,7 +128,11 @@ impl State {
 
     fn is_input_method(&self, client: Option<Client>) -> bool {
         let input_method = self.seat.handle().input_method().client();
-        client.is_some() && client == input_method && !self.is_covered()
+        client.is_some()
+            && client == input_method
+            && !self.is_covered()
+            // Whoever sends keys could say yes to itself.
+            && !self.is_asking()
     }
 }
 

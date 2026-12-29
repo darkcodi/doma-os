@@ -15,6 +15,7 @@ use std::{
 
 use common::{
     app::{App, Notes, Seen},
+    part::{Layer, Part, Spot},
     *,
 };
 use doma_compositor::{
@@ -1066,6 +1067,43 @@ fn the_pointer_is_shared_only_if_it_was_asked_for() {
     assert!(without == session.picture("HEADLESS-1"));
     assert!(with != without);
     assert!(with == session.panel("HEADLESS-1"));
+}
+
+/// Whoever sends keys could say yes to itself, also if it is the input method.
+#[test]
+fn keys_of_a_program_never_answer_a_question() {
+    let session = Session::start("800x600");
+    let mut writer = input_method(&session);
+    let mut app = session.app();
+    app.window("Letter", (200, 150), WHITE);
+    writes(&mut app);
+    waits_for(&mut writer.app, "write");
+    let _grab = writer.method.grab_keyboard(writer.app.handle(), ());
+    let keyboards: ZwpVirtualKeyboardManagerV1 = writer.app.bind();
+    let keyboard = keyboards.create_virtual_keyboard(writer.app.seat(), writer.app.handle(), ());
+    let nothing = std::fs::File::open("/dev/null").unwrap();
+    keyboard.keymap(0, nothing.as_fd(), 0);
+    writer.app.roundtrip();
+
+    let mut doma = Part::connect(&session.shell_socket());
+    let spot = Spot::new(Layer::Overlay, (300, 200)).with_all_keys();
+    doma.layer("ask", spot, WHITE);
+    doma.until("the question has the keyboard", |doma| {
+        doma.saw(&Seen::KeyboardEnter("ask".into()))
+    });
+    doma.take();
+    keyboard.key(1, keys::B, 1);
+    keyboard.key(2, keys::B, 0);
+    writer.app.roundtrip();
+    // The real keyboard writes there, and not through the input method, which listened a moment ago.
+    writer.app.take();
+    session.tap(keys::A);
+    doma.until("a real key arrives", |doma| {
+        doma.saw(&Seen::Key(keys::A, true))
+    });
+    assert!(!doma.saw(&Seen::Key(keys::B, true)));
+    writer.app.roundtrip();
+    assert_eq!(after(&writer.app, "key "), None);
 }
 
 #[test]

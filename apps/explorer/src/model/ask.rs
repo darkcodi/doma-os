@@ -8,7 +8,7 @@ use crate::disk::read::Entry;
 use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
-use crate::model::{Fullness, Openers};
+use crate::model::{Answers, Fullness, Openers, Rights};
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_profile::{Change, Setup};
 use std::ffi::OsString;
@@ -209,6 +209,13 @@ pub enum Ask {
         path: String,
         turn: u64,
     },
+    /// All apps with what they may do.
+    Apps {
+        turn: u64,
+    },
+    ChangeApps(Box<Rights>),
+    /// Ends an app and opens it again.
+    RestartApp(String),
     BringBack {
         path: String,
         version: String,
@@ -446,6 +453,14 @@ pub enum News {
         turn: u64,
         result: Result<Vec<FileVersion>, Sentence>,
     },
+    Apps {
+        turn: u64,
+        result: Result<Box<Answers>, Sentence>,
+    },
+    /// Some app may do something else now.
+    RightsChanged,
+    /// These run and have to be started again for all of it to count: IDs and names.
+    AppsChanged(Result<Vec<(String, String)>, Sentence>),
     BroughtBack {
         path: String,
         result: Result<String, Sentence>,

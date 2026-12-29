@@ -163,3 +163,6 @@ name = "Café"
 
 [changes]
 automatic = true
+
+[software.flathub]
+"org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

@@ -9,6 +9,7 @@ use doma_bus::types::{
     Applied, Job, JobState, News, Pending, PendingState, Status, Uncommitted, Update, Updates,
     Version,
 };
+use doma_downloads::Download;
 use doma_profile::{Activation, Change, Computers, Difference, Setup, activation_of, app_title};
 use doma_toolkit::Cx;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -213,6 +214,8 @@ pub struct FakeDoma {
     pub knows_no_set: bool,
     pub status: Status,
     pub updates: Updates,
+    /// The apps that came as a file.
+    pub downloads: Vec<Download>,
     /// Temporary folders with new files in them.
     pub at_risk: Vec<String>,
     /// What is activated only starts with the computer.
@@ -255,6 +258,7 @@ impl FakeDoma {
                 ..Status::default()
             },
             updates: FakeDoma::ten_updates(),
+            downloads: Vec::new(),
             at_risk: Vec::new(),
             needs_restart: false,
             installs: None,
@@ -319,6 +323,7 @@ impl FakeDoma {
         State {
             setup: self.setup.clone(),
             status: self.status.clone(),
+            downloads: self.downloads.clone(),
         }
     }
 
@@ -381,6 +386,16 @@ impl FakeDoma {
                 self.news.push(Told::Changed);
                 Ok(Reply::Done)
             }
+            Ask::InstallFromFlathub(id) => {
+                let commit = "a".repeat(64);
+                self.setup.software.flathub.insert(id.clone(), commit);
+                Ok(self.over("apps", Some(id)))
+            }
+            Ask::ReadFlathub => Ok(self.over("list", None)),
+            Ask::RemoveDownload(id) => {
+                self.downloads.retain(|download| download.id != *id);
+                Ok(Reply::Done)
+            }
             Ask::KeepVersion => {
                 self.status.visiting = None;
                 Ok(Reply::Done)
@@ -396,6 +411,19 @@ impl FakeDoma {
             Ask::Open(_) | Ask::OpenAt(..) | Ask::OpenPage(_) | Ask::Leave(_) => Ok(Reply::Done),
             Ask::Updates => Ok(Reply::Updates(Box::new(self.updates.clone()))),
         }
+    }
+
+    /// A job that has ended already.
+    fn over(&mut self, kind: &str, about: Option<&str>) -> Reply {
+        let id = self.begin(kind, about).id;
+        let job = self
+            .jobs
+            .entry(id)
+            .and_modify(|job| job.state = JobState::Done);
+        Reply::Job(Box::new(
+            job.or_insert_with(|| unreachable!("it was made above"))
+                .clone(),
+        ))
     }
 
     pub fn job(&mut self, kind: &str) -> Reply {
@@ -500,6 +528,12 @@ impl FakeDoma {
 
     /// Makes a change, and says when it takes effect.
     fn change(&mut self, change: &Change) -> Activation {
+        if let Change::Unset { key, .. } = change
+            && let Some(id) = key.strip_prefix("software.flathub.")
+        {
+            self.setup.software.flathub.remove(id);
+            return Activation::Live;
+        }
         let (app, computers, add) = match change {
             Change::AddApp { app, computers } => (app, computers, true),
             Change::RemoveApp { app, computers } => (app, computers, false),

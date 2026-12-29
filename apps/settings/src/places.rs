@@ -18,6 +18,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("shortcuts", "Shortcuts"),
     ("storage", "Storage"),
     ("users", "Users and Passwords"),
+    ("permissions", "App Permissions"),
     ("git", "Git"),
     ("region", "Regional Options"),
 ];
@@ -29,6 +30,10 @@ const MOVED: &[(&str, &str, &str)] = &[
     ("displays", "display", "settings"),
     ("computers", "users", "recovery-key"),
 ];
+
+/// The properties of a single app: `doma:settings/app/firefox`, and `doma:settings/app/firefox?internet` for one of the tabs. Nobody can
+/// search for them, because they are behind the app.
+pub const APP: &str = "app";
 
 /// Something that a person may look for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -647,6 +652,40 @@ pub const PLACES: &[Place] = &[
         "Your picture",
         &["picture", "account picture", "avatar", "photo", "user"],
     ),
+    place(
+        "permissions",
+        "",
+        "App Permissions",
+        &[
+            "permission",
+            "allow",
+            "isolation",
+            "sandbox",
+            "privacy",
+            "who can read",
+            "internet access",
+            "firewall",
+            "block",
+        ],
+    ),
+    place(
+        "permissions",
+        "folders",
+        "Which apps can reach a folder",
+        &["permissions", "privacy", "secret", "folder access"],
+    ),
+    place(
+        "permissions",
+        "camera",
+        "Which apps may use the camera",
+        &["permissions", "privacy", "webcam", "turn off the camera"],
+    ),
+    place(
+        "permissions",
+        "microphone",
+        "Which apps may use the microphone",
+        &["permissions", "privacy", "turn off the microphone"],
+    ),
     place("git", "", "Git", &["repository", "push", "commit"]),
     place(
         "git",
@@ -667,6 +706,9 @@ pub fn read(address: &str) -> Option<(String, Option<String>)> {
     } else {
         address
     };
+    if let Some(app) = address.strip_prefix("doma:settings/app/") {
+        return (!app.is_empty()).then(|| (APP.to_owned(), Some(app.to_owned())));
+    }
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
     let mut parts = rest.trim_matches('/').splitn(2, '/');
     let page = parts.next().unwrap_or_default();

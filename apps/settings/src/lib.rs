@@ -9,6 +9,7 @@ pub mod bus;
 pub mod chooser;
 pub mod desk;
 pub mod disk;
+pub mod faces;
 pub mod folders;
 pub mod frame;
 pub mod gallery;

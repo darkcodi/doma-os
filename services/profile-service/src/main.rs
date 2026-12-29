@@ -42,6 +42,14 @@ enum Instead {
 }
 
 fn main() -> ExitCode {
+    // This program once more, which only unpacks a stranger's file.
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments
+        .next()
+        .is_some_and(|first| first == doma_downloads::HELPER)
+    {
+        return doma_downloads::help(arguments);
+    }
     let line = Line::parse();
     doma_log::start("info");
     match serve(line) {

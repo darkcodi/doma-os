@@ -317,6 +317,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "shortcuts" => all.shortcuts,
         "storage" => all.storage,
         "users" => all.users,
+        "permissions" => all.permissions,
         _ => all.git,
     };
     let [across, down] = look.size.panel.sheet;
@@ -339,11 +340,19 @@ pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
     let content = content.gap(cx.look().size.settings.gap).grow();
     // That everything is committed is normal, and needs no words here.
     let uncommitted = parts::uncommitted(desk).filter(|_| !page.stands_alone());
+    let more = page.foot(desk);
+    // A window with several buttons has the room of a dialog around it.
+    let is_dialog = !more.is_empty();
     let foot = row(uncommitted
         .into_iter()
+        .chain(more)
         .chain([spacer(), button("settings.sheet.close", "Close")]))
+    .gap(cx.look().size.button.between)
     .align(Align::Center);
-    let [above, beside] = cx.look().size.sheet.around;
+    let [above, beside] = match is_dialog {
+        true => [12.0, 12.0],
+        false => cx.look().size.sheet.around,
+    };
     let content = match names {
         [] if page.stands_alone() => content,
         // As much room as on a tab, without the edge of one.
