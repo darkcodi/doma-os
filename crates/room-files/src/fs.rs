@@ -66,6 +66,8 @@ pub struct Fs {
     pub gid: u32,
     pub gate: Arc<dyn Gate>,
     everywhere: RwLock<Everywhere>,
+    /// The closed folders themselves, because their disk can also be mounted somewhere else.
+    shut: RwLock<HashSet<Identity>>,
     usual: HashSet<OsString>,
     pub nodes: Mutex<Nodes>,
     /// Where the app has made files in this run beside one that it may change: what is there, and that one. By their places, because
@@ -107,6 +109,7 @@ impl Fs {
             gid: rustix::process::getegid().as_raw(),
             gate,
             everywhere: RwLock::default(),
+            shut: RwLock::default(),
             usual: usual(&folders.home),
             nodes: Mutex::new(Nodes::new(folders.others.len())),
             made: Mutex::default(),
@@ -120,33 +123,42 @@ impl Fs {
     }
 
     pub fn everywhere(&self, now: Everywhere) {
-        let now = self.with_real_folders(now);
+        let (now, shut) = self.with_real_folders(now);
+        *self.shut.write().unwrap() = shut;
         *self.everywhere.write().unwrap() = now;
     }
 
     /// If the way to a closed folder goes over a link, the folder that it leads to is closed, too. The app would find it there.
-    fn with_real_folders(&self, mut all: Everywhere) -> Everywhere {
+    fn with_real_folders(&self, mut all: Everywhere) -> (Everywhere, HashSet<Identity>) {
+        let mut shut = HashSet::new();
         let here = |open: &OwnedFd| {
             let path = rustix::fs::readlink(disk::path_of(open), Vec::new()).ok()?;
             Some(PathBuf::from(OsStr::from_bytes(path.as_bytes())))
         };
         let home = here(&self.home).unwrap_or_else(|| self.folders.home.clone());
-        let real = |folder: &String| {
+        let mut real = |folder: &String| {
             let flags = OFlags::PATH | OFlags::CLOEXEC;
             let open = match folder.strip_prefix("~/") {
                 Some(rel) => rustix::fs::openat(&self.home, rel, flags, Mode::empty()),
                 None => rustix::fs::open(folder.as_str(), flags, Mode::empty()),
             };
-            let path = here(&open.ok()?)?;
+            let open = open.ok()?;
+            shut.extend(disk::stat(&open, OsStr::new("")).map(|stat| stat.id));
+            let path = here(&open)?;
             let path = match path.strip_prefix(&home) {
                 Ok(rel) => self.folders.home.join(rel),
                 Err(_) => path,
             };
             written(&path, &self.folders.home).filter(|path| path != folder)
         };
-        let more: Vec<String> = all.closed_folders.iter().filter_map(real).collect();
+        let more: Vec<String> = all.closed_folders.iter().filter_map(&mut real).collect();
         all.closed_folders.extend(more);
-        all
+        (all, shut)
+    }
+
+    /// Whether this is a closed folder, by whatever way somebody has come to it.
+    pub fn is_shut(&self, stat: &Stat) -> bool {
+        self.shut.read().unwrap().contains(&stat.id)
     }
 
     // Places
@@ -538,6 +550,9 @@ impl Fs {
             Err(Errno::NOENT | Errno::NOTDIR) => return Ok(None),
             Err(error) => return Err(error),
         };
+        if self.is_shut(&stat) {
+            return Ok(None);
+        }
         if !self.is_exact(open, place.name())? {
             return Ok(None);
         }
@@ -618,8 +633,10 @@ impl Fs {
             let flags = OFlags::RDONLY | OFlags::DIRECTORY;
             let open = self.open(place, flags, Mode::empty())?;
             let dev = disk::stat(&open, OsStr::new(""))?.id.dev;
+            let shut = self.shut.read().unwrap().clone();
             for (name, ino, kind) in disk::names(open)? {
-                if keep(&name) {
+                let is_shut = shut.iter().any(|id| (id.dev, id.ino) == (dev, ino));
+                if keep(&name) && !is_shut {
                     let number = self.number(dev, ino);
                     all.push(Listed { name, number, kind });
                 }

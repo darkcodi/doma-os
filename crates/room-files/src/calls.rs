@@ -699,7 +699,11 @@ impl Files {
     /// Brings a file of the app over to the owner's. The two can be on different disks, so it is a copy, which is there in one step
     /// and whole. Until then, the old one stays.
     fn carry(&self, source: &Found, place: &Place, replaces: bool) -> Result<Identity, Stop> {
-        let from = self.fs.open(&source.place, OFlags::RDONLY, Mode::empty())?;
+        let from = self.fs.open(
+            &source.place,
+            OFlags::RDONLY | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?;
         if disk::stat(&from, OsStr::new(""))?.id != source.stat.id {
             return Err(Errno::STALE.into());
         }
@@ -983,6 +987,7 @@ impl Files {
                     (b"." | b"..", ..) => None,
                     (_, Some(folder), Some(side)) => disk::stat(folder, &line.name)
                         .ok()
+                        .filter(|stat| !self.fs.is_shut(stat))
                         .map(|stat| self.tell(node, &line.name, side, &stat, true, out)),
                     _ => (self.fs.child(a, &spot, &line.name, folder.as_ref()).ok())
                         .map(|found| self.entry(node, &line.name, &found, out)),

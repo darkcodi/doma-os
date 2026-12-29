@@ -224,3 +224,35 @@ fn a_new_file_at_the_top_of_home_is_the_owners() {
         assert_eq!(w.gate.asked(), NONE);
     });
 }
+
+/// The disk that Home is on can be mounted at a second place, and with it every closed folder.
+#[test]
+fn a_closed_folder_has_no_second_way() {
+    if let Some(base) = std::env::var_os("DOMA_TEST_WORLD") {
+        let (home, second) = (
+            Path::new(&base).join("home"),
+            Path::new(&base).join("usb/disk/home"),
+        );
+        fs::create_dir_all(home.join("Private")).unwrap();
+        fs::write(home.join("Private/key"), "secret").unwrap();
+        fs::create_dir_all(&second).unwrap();
+        let flags = rustix::mount::MountFlags::BIND;
+        let none: Option<&std::ffi::CStr> = None;
+        rustix::mount::mount(&home, &second, "", flags, none).unwrap();
+    }
+    world("a_closed_folder_has_no_second_way", |w| {
+        w.gate.level(Level::Yes);
+        let second = w.drive.join("disk/home");
+        assert_eq!(text(second.join("Private/key")), "secret");
+        w.close("~/Private");
+        soon(|| errno(File::open(second.join("Private/key"))) == libc::ENOENT);
+        // Also after a listing has told the kernel every name.
+        assert!(!names(&second).contains(&"Private".into()));
+        assert_eq!(text(second.join("Pictures/sea.png")), "blue");
+        assert_eq!(errno(File::open(second.join("Private/key"))), libc::ENOENT);
+        assert_eq!(
+            errno(fs::symlink_metadata(second.join("Private"))),
+            libc::ENOENT
+        );
+    });
+}
