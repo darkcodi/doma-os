@@ -8,6 +8,7 @@
 mod auth;
 mod files;
 mod history;
+mod source;
 mod state;
 mod store;
 mod wire;

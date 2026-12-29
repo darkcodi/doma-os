@@ -1,0 +1,485 @@
+//! Discover a workspace without running any of its code. Git tells us which
+//! paths belong to a checkout. The bytes on disk, never the index or a patch,
+//! are what a build sees. The same code also handles projects without Git.
+
+use crate::files::{self, Index, Item, Manifest};
+use crate::state::State;
+use anyhow::{Context, Result, bail, ensure};
+use std::collections::BTreeSet;
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Output};
+use walkdir::WalkDir;
+
+#[derive(Debug)]
+pub(crate) struct Source {
+    /// Common ancestor of the selected roots, never recursively enumerated
+    /// just because there is a sibling path dependency.
+    pub(crate) base: PathBuf,
+    pub(crate) working: PathBuf,
+    pub(crate) manifest: PathBuf,
+    pub(crate) target: PathBuf,
+    pub(crate) key: String,
+    pub(crate) project: String,
+    pub(crate) branch: String,
+    pub(crate) commit: String,
+    pub(crate) files: Manifest,
+    pub(crate) bytes: u64,
+    pub(crate) toolchain: Option<String>,
+}
+
+pub(crate) fn as_toml(path: &Path) -> Option<toml::Value> {
+    let info = path.symlink_metadata().ok()?;
+    if !info.is_file() || info.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    toml::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+fn workspace(manifest: &Path) -> PathBuf {
+    let here = manifest.parent().unwrap();
+    if let Some(other) = as_toml(manifest)
+        .as_ref()
+        .and_then(|m| m.get("package"))
+        .and_then(|m| m.get("workspace"))
+        .and_then(toml::Value::as_str)
+        .and_then(|relative| here.join(relative).canonicalize().ok())
+    {
+        return other;
+    }
+    here.ancestors()
+        .find(|dir| as_toml(&dir.join("Cargo.toml")).is_some_and(|m| m.get("workspace").is_some()))
+        .unwrap_or(here)
+        .to_owned()
+}
+
+fn toolchain(root: &Path) -> Option<String> {
+    for folder in root.ancestors() {
+        for file in ["rust-toolchain.toml", "rust-toolchain"] {
+            let path = folder.join(file);
+            if let Some(name) = as_toml(&path)
+                .as_ref()
+                .and_then(|t| t.get("toolchain"))
+                .and_then(|t| t.get("channel"))
+                .and_then(toml::Value::as_str)
+            {
+                return Some(name.to_owned());
+            }
+            if file == "rust-toolchain"
+                && path
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() < 128)
+                && let Ok(name) = fs::read_to_string(path)
+            {
+                return Some(name.trim().to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn default_target(cwd: &Path, workspace: &Path) -> PathBuf {
+    for dir in cwd.ancestors() {
+        for name in ["config", "config.toml"] {
+            let path = dir.join(".cargo").join(name);
+            if let Some(value) = as_toml(&path)
+                .as_ref()
+                .and_then(|m| m.get("build"))
+                .and_then(|build| build.get("target-dir"))
+                .and_then(toml::Value::as_str)
+            {
+                return dir.join(value);
+            }
+        }
+    }
+    workspace.join("target")
+}
+
+fn git(root: &Path, args: &[&str]) -> std::io::Result<Output> {
+    Command::new("git")
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-C"])
+        .arg(root)
+        .args(args)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+}
+
+fn git_text(root: &Path, args: &[&str]) -> Option<String> {
+    let output = git(root, args).ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn skip(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    matches!(
+        &*name,
+        ".git"
+            | ".hg"
+            | ".svn"
+            | ".direnv"
+            | ".cache"
+            | ".codex"
+            | ".claude"
+            | ".ssh"
+            | ".aws"
+            | ".gnupg"
+            | ".netrc"
+            | ".npmrc"
+            | ".env"
+            | "credentials.toml"
+            | "credentials"
+            | "id_rsa"
+            | "id_ed25519"
+            | "id_ecdsa"
+            | "target"
+            | "result"
+    ) || name.starts_with(".env.") && name != ".env.example"
+        || name.ends_with(".pem")
+        || name.ends_with(".key")
+        || name.starts_with("result-")
+}
+
+fn visible(path: &Path) -> bool {
+    path.components()
+        .all(|part| matches!(part,Component::Normal(s) if !skip(s)))
+}
+
+fn paths(root: &Path, target: &Path) -> Result<Vec<PathBuf>> {
+    let mut names = BTreeSet::new();
+    let tracked = git(
+        root,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    );
+    if let Ok(output) = tracked
+        && output.status.success()
+    {
+        for entry in output.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+            let name = PathBuf::from(OsString::from_vec(entry.to_vec()));
+            if !visible(&name) {
+                continue;
+            }
+            let full = root.join(name);
+            if full.starts_with(target) {
+                continue;
+            }
+            match full.symlink_metadata() {
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+                Ok(m) if m.is_dir() => {
+                    // Git reports an initialized submodule as one directory.
+                    if full.join(".git").exists() {
+                        names.extend(paths(&full, target)?);
+                    }
+                }
+                Ok(_) => {
+                    names.insert(full);
+                }
+            }
+        }
+    } else {
+        ensure!(
+            !root.join(".git").exists(),
+            "Git could not list the project files."
+        );
+        for entry in WalkDir::new(root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|e| e.depth() == 0 || (!skip(e.file_name()) && e.path() != target))
+        {
+            let entry = entry?;
+            if !entry.file_type().is_dir() {
+                names.insert(entry.into_path());
+            }
+        }
+    }
+    Ok(names.into_iter().collect())
+}
+
+/// Follow Cargo's relative path dependencies to neighboring projects. A source
+/// cannot request an arbitrary absolute path or broaden the upload to $HOME.
+fn dependency_paths(doc: &toml::Value, result: &mut Vec<PathBuf>) {
+    let Some(table) = doc.as_table() else { return };
+    for (name, child) in table {
+        if matches!(
+            name.as_str(),
+            "dependencies" | "dev-dependencies" | "build-dependencies" | "replace"
+        ) && let Some(entries) = child.as_table()
+        {
+            for spec in entries.values() {
+                if let Some(dir) = spec.get("path").and_then(toml::Value::as_str) {
+                    result.push(dir.into());
+                }
+            }
+        }
+        if matches!(name.as_str(), "target" | "patch") {
+            if let Some(entries) = child.as_table() {
+                for spec in entries.values() {
+                    if name == "patch" {
+                        if let Some(specs) = spec.as_table() {
+                            for dependency in specs.values() {
+                                if let Some(dir) =
+                                    dependency.get("path").and_then(toml::Value::as_str)
+                                {
+                                    result.push(dir.into());
+                                }
+                            }
+                        }
+                    } else {
+                        dependency_paths(spec, result);
+                    }
+                }
+            }
+        } else if name == "workspace" {
+            dependency_paths(child, result);
+        }
+    }
+}
+
+fn sibling_roots(root: &Path, initial: &[PathBuf]) -> Result<BTreeSet<PathBuf>> {
+    let parent = root
+        .parent()
+        .context("A project cannot be the root of a disk.")?;
+    let mut siblings = BTreeSet::new();
+    for file in initial
+        .iter()
+        .filter(|p| p.file_name().is_some_and(|f| f == "Cargo.toml"))
+    {
+        let relative = file.strip_prefix(root)?;
+        let Ok(mut manifest) = files::open(&File::open(root)?, relative) else {
+            continue;
+        };
+        let mut data = String::new();
+        if manifest.metadata()?.len() > 4 * 1024 * 1024
+            || manifest.read_to_string(&mut data).is_err()
+        {
+            continue;
+        }
+        let Ok(doc) = toml::from_str(&data) else {
+            continue;
+        };
+        let mut dependencies = Vec::new();
+        dependency_paths(&doc, &mut dependencies);
+        for dependency in dependencies {
+            let Ok(path) = file.parent().unwrap().join(&dependency).canonicalize() else {
+                continue;
+            };
+            if path.starts_with(root) {
+                continue;
+            }
+            ensure!(
+                dependency.is_relative()
+                    && path.starts_with(parent)
+                    && path != parent
+                    && visible(path.strip_prefix(parent)?)
+                    && path.join("Cargo.toml").is_file(),
+                "The path dependency {} is outside this project's folder. Keep related projects together.",
+                dependency.display()
+            );
+            siblings.insert(path);
+        }
+    }
+    Ok(siblings)
+}
+
+impl Source {
+    pub(crate) fn scan(
+        state: &State,
+        cwd: &Path,
+        manifest: Option<&Path>,
+        target: Option<&Path>,
+    ) -> Result<Self> {
+        let cwd = cwd.canonicalize()?;
+        let manifest = match manifest {
+            Some(path) => cwd
+                .join(path)
+                .canonicalize()
+                .context("Cannot find the Cargo manifest.")?,
+            None => cwd
+                .ancestors()
+                .map(|dir| dir.join("Cargo.toml"))
+                .find(|p| p.is_file())
+                .context("No Cargo.toml in this folder or its parents.")?,
+        };
+        let workspace = workspace(&manifest);
+        let home = env::var_os("HOME").map(PathBuf::from);
+        let checkout = git_text(&workspace, &["rev-parse", "--show-toplevel"])
+            .map(PathBuf::from)
+            .filter(|path| path.parent().is_some() && home.as_deref() != Some(path));
+        let root = checkout.as_deref().unwrap_or(&workspace);
+        ensure!(
+            root.parent().is_some() && home.as_deref() != Some(root),
+            "Choose a project folder inside your home folder."
+        );
+        ensure!(
+            manifest.starts_with(root),
+            "The manifest is outside the workspace."
+        );
+        let target = target
+            .map(|t| cwd.join(t))
+            .unwrap_or_else(|| default_target(&cwd, &workspace));
+        let target = target.canonicalize().unwrap_or(target);
+        ensure!(
+            !root.starts_with(&target),
+            "The target directory would replace the source."
+        );
+        let key = files::digest(root.as_os_str().as_encoded_bytes())?;
+        let first = paths(root, &target)?;
+        let mut roots = sibling_roots(root, &first)?;
+        let mut base = root.to_owned();
+        let mut included = BTreeSet::from([base.clone()]);
+        let mut names: BTreeSet<PathBuf> = first.into_iter().collect();
+        // Library projects often ignore Cargo.lock. Cargo still uses it, in
+        // particular for a locked or offline build.
+        let lockfile = workspace.join("Cargo.lock");
+        if lockfile.is_file() {
+            names.insert(lockfile);
+        }
+        while let Some(other) = roots.pop_first() {
+            if included.iter().any(|r| other.starts_with(r)) {
+                continue;
+            }
+            ensure!(
+                included.len() < 128 && other.starts_with(root.parent().unwrap()),
+                "The workspace references too many unrelated projects."
+            );
+            base = root.parent().unwrap().to_owned();
+            let extra = paths(&other, &target)?;
+            roots.extend(sibling_roots(&other, &extra)?);
+            names.extend(extra);
+            included.insert(other);
+        }
+        ensure!(
+            names.len() <= files::MAX_FILES,
+            "Too many files in this project."
+        );
+        let mut files = Manifest::new();
+        let directory = File::open(&base)?;
+        let mut index = Index::load(&state.cache.join("index").join(&key), &base)?;
+        for name in names {
+            let path = name.strip_prefix(&base)?;
+            let info = name.symlink_metadata()?;
+            if info.is_symlink() {
+                files.insert(path.into(), Item::Link(fs::read_link(&name)?));
+            } else if info.is_file() {
+                files.insert(path.into(), index.file(&directory, path)?);
+            } else {
+                bail!("{} is not a regular file.", name.display());
+            }
+        }
+        let manifest = manifest.strip_prefix(&base)?.to_owned();
+        ensure!(
+            files.contains_key(&manifest),
+            "The Cargo manifest is excluded from this build."
+        );
+        let bytes = files::validate(&files, true)?;
+        index.save()?;
+        let working = if cwd.starts_with(root) {
+            cwd.strip_prefix(&base)?.to_owned()
+        } else {
+            manifest.parent().unwrap().to_owned()
+        };
+        let project = workspace
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let branch = git_text(root, &["branch", "--show-current"]).unwrap_or_default();
+        let commit = git_text(root, &["rev-parse", "--verify", "HEAD"]).unwrap_or_default();
+        Ok(Self {
+            base,
+            working,
+            manifest,
+            target,
+            key,
+            project,
+            branch,
+            commit,
+            files,
+            bytes,
+            toolchain: toolchain(&cwd),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dirty_worktrees_send_todays_bytes_but_not_secrets_or_ignored_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let dir = tmp.path().join("project");
+        fs::create_dir_all(dir.join("src"))?;
+        let run = |args: &[&str]| {
+            let output = git(&dir, args).unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        run(&["init", "-q"]);
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname='work'\nversion='1.0.0'",
+        )?;
+        fs::write(dir.join("src/main.rs"), "staged")?;
+        fs::write(dir.join("gone"), "gone")?;
+        fs::write(dir.join(".env"), "secret")?;
+        fs::write(dir.join(".gitignore"), "ignored\n")?;
+        run(&["add", "."]);
+        fs::write(dir.join("src/main.rs"), "unstaged")?;
+        fs::write(dir.join("src/new.rs"), "new")?;
+        fs::write(dir.join("ignored"), "ignore")?;
+        fs::remove_file(dir.join("gone"))?;
+        let scan = Source::scan(&state, &dir.join("src"), None, None)?;
+        assert_eq!(scan.working, Path::new("src"));
+        assert_eq!(scan.files.len(), 4);
+        assert!(scan.files.contains_key(Path::new("src/new.rs")));
+        let Item::File { hash, .. } = &scan.files[Path::new("src/main.rs")] else {
+            panic!()
+        };
+        assert_eq!(hash, &files::digest(&b"unstaged"[..])?);
+        assert_eq!(scan.files, Source::scan(&state, &dir, None, None)?.files);
+        Ok(())
+    }
+
+    #[test]
+    fn sibling_dependency_does_not_include_other_siblings_or_home() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        for name in ["app", "lib", "other"] {
+            fs::create_dir(tmp.path().join(name))?;
+            fs::write(tmp.path().join(name).join("Cargo.toml"), "[package]")?;
+        }
+        let app = tmp.path().join("app");
+        fs::write(
+            app.join("Cargo.toml"),
+            "[dependencies]\nlib={path='../lib'}",
+        )?;
+        let scan = Source::scan(&state, &app, None, None)?;
+        assert_eq!(scan.base, tmp.path());
+        assert_eq!(scan.working, Path::new("app"));
+        assert_eq!(scan.files.len(), 2);
+        assert!(scan.files.contains_key(Path::new("lib/Cargo.toml")));
+        Ok(())
+    }
+}
