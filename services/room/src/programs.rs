@@ -41,7 +41,7 @@ pub struct Rules {
     pub starter: Option<PathBuf>,
     /// Files in the app's packages that Doma's program for links covers.
     pub openers: Vec<PathBuf>,
-    /// The packages of the app.
+    /// What came with the app: its packages, and other folders, as the room sees them.
     pub own: Vec<PathBuf>,
     /// Where to note what was refused, see [`covers::note`].
     pub notes: Option<PathBuf>,
@@ -49,15 +49,20 @@ pub struct Rules {
 
 /// Before the room is made. Adds the programs that stand in for others to [`Extras::path`], and the socket that they talk to.
 pub async fn open(room: &Arc<Room>, extras: &mut Extras) -> Result<Programs> {
-    let own = room.closure.own.clone();
     let notes = room.own_home.with_file_name("refused-programs");
     let refused = covers::refused(&room.answers);
     let main = room.program.clone();
-    let list = (own.clone(), refused.clone(), notes.clone());
-    let (hidden, openers) = tokio::task::spawn_blocking(move || {
-        let (own, refused, notes) = list;
-        let hidden = covers::find(&refused, &main, &own, &notes);
-        (hidden, covers::openers(&own))
+    let list = (room.clone(), refused.clone(), notes.clone());
+    let (hidden, openers, own) = tokio::task::spawn_blocking(move || {
+        let (room, refused, notes) = list;
+        let roots = covers::roots(&room.closure.own, &room.trees, &room.app);
+        let hidden = covers::find(&refused, &main, &roots, &notes);
+        let openers = covers::openers(&roots);
+        (
+            hidden,
+            openers,
+            roots.into_iter().map(|root| root.inside).collect(),
+        )
     })
     .await?;
     if !hidden.is_empty() {

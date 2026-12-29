@@ -310,7 +310,12 @@ async fn what_has_no_is_not_there_at_the_next_start() {
     let mut app = Bubble::new(&gate, &["bash", "jq"]);
     let jq = program("jq");
     let refused = ["jq".to_owned()].into();
-    let hidden = covers::find(&refused, &program("bash"), &app.own, Path::new("/none"));
+    let hidden = covers::find(
+        &refused,
+        &program("bash"),
+        &covers::roots(&app.own, &[], "film"),
+        Path::new("/none"),
+    );
     assert_eq!(hidden, std::slice::from_ref(&jq));
     let nothing = app.folder.path().join("nothing");
     std::fs::write(&nothing, "").unwrap();
