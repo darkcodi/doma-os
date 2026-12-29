@@ -404,6 +404,42 @@ fn three_windows(session: &Session) -> App {
 }
 
 #[test]
+fn alt_tab_returns_the_keyboard_to_the_dialog_that_was_in_use() {
+    let session = Session::start("800x600");
+    let mut other = session.app();
+    other.window("Other", (100, 100), BLUE);
+    let mut app = session.app();
+    app.window("Project", (400, 300), RED);
+    session.put("Project", 100, 100);
+    // XWayland presents even some modal dialogs as ordinary windows with a parent.
+    app.prepare_window("Settings", (200, 100), GREEN);
+    app.toplevel("Settings")
+        .set_parent(Some(app.toplevel("Project")));
+    app.show_window("Settings");
+    let switch = || {
+        session.input(key_down(keys::ALT));
+        session.tap(keys::TAB);
+        session.input(key_up(keys::ALT));
+    };
+    switch();
+    assert_eq!(active(&session).as_deref(), Some("Other"));
+    app.roundtrip();
+    app.take();
+    switch();
+    session.tap(keys::A);
+    app.until("the key arrives", |app| keys_seen(app).len() == 2);
+    assert!(app.saw(&Seen::KeyboardEnter("Settings".into())));
+    assert!(!app.saw(&Seen::KeyboardEnter("Project".into())));
+
+    // An explicit click on the parent still works for a dialog that lets it be used.
+    session.click(120.0, 120.0);
+    assert_eq!(active(&session).as_deref(), Some("Project"));
+    switch();
+    switch();
+    assert_eq!(active(&session).as_deref(), Some("Project"));
+}
+
+#[test]
 fn alt_tab_goes_through_the_windows_until_alt_is_up() {
     let session = Session::start("800x600");
     let mut app = three_windows(&session);

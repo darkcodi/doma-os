@@ -140,7 +140,7 @@ impl State {
         self.cancel_window_switch();
         if let Some(window) = chosen {
             self.focused_layer = None;
-            self.activate_window(window);
+            self.activate_window(self.windows.wm.switch_target(window));
         }
     }
 

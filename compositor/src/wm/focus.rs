@@ -127,6 +127,19 @@ impl Wm {
         windows.into_iter().map(|(id, _)| id).collect()
     }
 
+    /// The switcher shows one entry for a window and its dialogs. Go back to the one that had the keyboard.
+    /// XWayland can give a dialog a parent without telling us the parent can't be used.
+    pub(crate) fn switch_target(&self, root: WindowId) -> WindowId {
+        let first = self.past_modals(root);
+        self.windows
+            .values()
+            .filter(|window| {
+                window.here && self.lineage(window.id).any(|parent| parent.id == first)
+            })
+            .max_by_key(|window| window.used)
+            .map_or(first, |window| window.id)
+    }
+
     /// All windows and their dialogs, the one used last comes first.
     pub fn all_by_use(&self) -> Vec<WindowId> {
         let mut windows: Vec<_> = self
