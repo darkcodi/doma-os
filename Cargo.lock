@@ -1814,6 +1814,8 @@ dependencies = [
  "doma-explorer",
  "doma-log",
  "doma-look",
+ "doma-permissions",
+ "doma-processes",
  "doma-profile",
  "doma-screens",
  "doma-toolkit",

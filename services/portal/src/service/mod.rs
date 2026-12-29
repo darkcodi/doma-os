@@ -34,6 +34,7 @@ use crate::{
     apps,
     cast::Places,
     dialogs::{self, Answer, Asking, Request},
+    rooms::{self, Finder},
 };
 
 /// The name on the bus.
@@ -91,6 +92,8 @@ impl Owner for Windows {
 pub struct Portal {
     pub(crate) owner: Arc<dyn Owner>,
     pub(crate) places: Places,
+    /// Knows the apps in rooms.
+    pub(crate) rooms: Finder,
     /// Counts what is going on. The program ends a while after it was 0 for the last time.
     busy: Arc<watch::Sender<usize>>,
 }
@@ -110,8 +113,20 @@ impl Portal {
         Portal {
             owner: Arc::new(owner),
             places,
+            rooms: rooms::finder(),
             busy: Arc::new(watch::Sender::new(0)),
         }
+    }
+
+    /// Another way to find out which app a process belongs to, for tests.
+    pub fn with_rooms(mut self, rooms: Finder) -> Portal {
+        self.rooms = rooms;
+        self
+    }
+
+    /// The app in a room that has made this request.
+    pub(crate) async fn room(&self, bus: &zbus::Connection, handle: &str) -> Option<String> {
+        rooms::behind(bus, handle, &self.rooms).await
     }
 
     pub(crate) fn busy(&self) -> Busy {

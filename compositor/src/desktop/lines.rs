@@ -56,6 +56,8 @@ pub(super) struct Lines {
     frames: Vec<FrameWish>,
     /// The lock screen has just answered, see `alive.rs`.
     lock_screen_lives: bool,
+    /// Rooms have decided about the clipboard.
+    clipboard: Vec<(String, bool)>,
     /// The shortcuts that lock the session, by their ID.
     locks: BTreeSet<String>,
     /// Those that also count behind the lock screen, by their keys.
@@ -74,6 +76,8 @@ struct Program {
     app: String,
     pid: u32,
     watches: BTreeSet<Topic>,
+    /// The app in a room for which it answers.
+    guards: Option<String>,
 }
 
 /// A question that was passed on to the program behind a window.
@@ -92,6 +96,11 @@ enum What {
         request: u64,
     },
     Run(String),
+    /// Whether the app of this room may read what others have copied. The answer goes to the clipboard.
+    Clipboard {
+        app: String,
+        by_hand: bool,
+    },
     /// Whether the lock screen still answers. What it says doesn't matter.
     LockScreen,
 }
@@ -250,6 +259,10 @@ impl Lines {
                 value: None,
             },
             What::LockScreen => ToProgram::Counts { request },
+            What::Clipboard { by_hand, .. } => ToProgram::WantsClipboard {
+                request,
+                by_hand: *by_hand,
+            },
         });
         self.asked.insert(
             (first, request),
@@ -270,12 +283,23 @@ impl Lines {
         self.ask(Vec::from_iter(found), String::new(), What::LockScreen)
     }
 
+    /// Asks the room of an app whether it may read what others have copied. Returns whether there is one.
+    pub fn ask_for_clipboard(&mut self, app: &str, by_hand: bool) -> bool {
+        let guards = |program: &Program| program.guards.as_deref() == Some(app);
+        // Several, if the app runs more than once. Any of them knows.
+        let found = self.programs.iter().filter(|(_, program)| guards(program));
+        let found: Vec<_> = found.map(|(id, _)| *id).collect();
+        let app = app.to_owned();
+        self.ask(found, String::new(), What::Clipboard { app, by_hand })
+    }
+
     /// Nobody could answer.
     fn give_up(&mut self, what: What) {
         match what {
             // An app that describes nothing has no commands, and that is an answer.
             What::Commands { by, request } => self.answer(by, request, Ok(Commands::default())),
             What::Run(command) => tracing::warn!("Nobody knows the command \"{command}\"."),
+            What::Clipboard { app, .. } => self.clipboard.push((app, false)),
             // It is gone, and that is noticed elsewhere.
             What::LockScreen => {}
         }
@@ -291,6 +315,7 @@ impl Lines {
             return None;
         }
         match (done.into_result(), what) {
+            (result, What::Clipboard { app, .. }) => self.clipboard.push((app, result.is_ok())),
             (Ok(list), What::Commands { by, request }) => self.answer(by, request, Ok(list)),
             (Ok(_), What::Run(_)) => {}
             (Err(refusal), what)
@@ -387,10 +412,18 @@ impl State {
                     if self.desktop.lines.programs.contains_key(&id) {
                         crate::screen::program_went(self, id);
                         self.desktop.lines.forget(id);
+                        self.tell_clipboard();
                         self.desktop.lines.news = true;
                     }
                 }
             }
+        }
+    }
+
+    /// Passes on what rooms have decided.
+    fn tell_clipboard(&mut self) {
+        for (app, yes) in std::mem::take(&mut self.desktop.lines.clipboard) {
+            self.clipboard_answered(&app, yes);
         }
     }
 
@@ -425,11 +458,17 @@ impl State {
                     self.redraw_all();
                 }
             }
+            ToCompositor::GuardClipboard { app } => {
+                if let Some(program) = lines.programs.get_mut(&id) {
+                    program.guards = Some(app);
+                }
+            }
             ToCompositor::Tree { window, root } => crate::screen::tree(self, id, window, root),
             ToCompositor::Done(done) => {
                 if let Some(done) = lines.answered(id, done) {
                     crate::screen::done(self, id, done);
                 }
+                self.tell_clipboard();
                 if std::mem::take(&mut self.desktop.lines.lock_screen_lives) {
                     self.lock_screen_lives();
                 }
@@ -651,6 +690,7 @@ impl State {
             app: app.clone(),
             pid,
             watches: BTreeSet::new(),
+            guards: None,
         };
         lines.programs.insert(id, program);
         lines.send(
