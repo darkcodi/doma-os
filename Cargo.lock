@@ -1647,6 +1647,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-mail"
+version = "0.2.5"
+dependencies = [
+ "doma-bus",
+ "doma-mail-core",
+ "doma-toolkit",
+ "jiff",
+ "serde_json",
+ "tokio",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
 name = "doma-mail-core"
 version = "0.2.5"
 dependencies = [

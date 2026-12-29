@@ -1,0 +1,851 @@
+//! The real window, with answers from the mail worker supplied one by one.
+//! `DOMA_PICTURES=folder` keeps the pictures of the windows for review.
+
+use super::{APP, app::Window, worker::*};
+use doma_mail_core::{Draft, Error, Header, Id, Inbox, Message, Sent};
+use doma_toolkit::{Harness, Sender};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc, time::Duration};
+
+const HOME: &str = "sasha.volkov@gmail.com";
+const WORK: &str = "sasha.at.work@gmail.com";
+const FIRST: &str = "mail.letter.42.100";
+
+struct Desk {
+    app: Harness<Window>,
+    requests: mpsc::Receiver<Request>,
+    tell: Sender<Msg>,
+}
+
+fn letters(address: &str) -> Inbox {
+    let samples = [
+        ("Vera Morozova", "Saturday at the lake", true),
+        ("Dmitri Kuznetsov", "Re: The first few pages", false),
+        ("Train tickets", "Your tickets to Helsinki", true),
+        ("Nina Petrova", "The keys are with Paul", true),
+        ("Doma project", "Notes from our meeting", false),
+        ("Elias Berg", "Some ideas for the cover", false),
+        ("Ava Robinson", "Coffee on Tuesday?", true),
+        ("City Library", "Two books are ready for you", false),
+        ("Sofia Russo", "Fwd: Summer concert dates", false),
+        ("Ben Wilson", "Re: Workshop photos", true),
+        ("North Coast", "A parcel is waiting for you", false),
+        ("Eva Jones", "Dinner with everybody", false),
+        ("Sam Parker", "A new map of the town", false),
+    ];
+    let messages = samples
+        .into_iter()
+        .enumerate()
+        .map(|(at, (name, subject, unread))| {
+            let from = format!("{}@example.org", name.to_lowercase().replace(' ', "."));
+            Header {
+                id: Id {
+                    account: address.to_string(),
+                    validity: 42,
+                    uid: 100 - at as u32,
+                },
+                sender: name.into(),
+                from,
+                subject: subject.into(),
+                date: 1_797_856_800 - at as i64 * 29863,
+                unread,
+            }
+        })
+        .collect();
+    Inbox {
+        messages,
+        total: 103,
+    }
+}
+
+fn example(id: &Id) -> Letter {
+    let header = letters(&id.account)
+        .messages
+        .into_iter()
+        .find(|header| header.id == *id)
+        .unwrap();
+    Letter::new(Message {
+        reply_to: header.from.clone(), header,
+        body: "Hi Sasha,\n\nThe forecast finally looks good for Saturday. Shall we take the early train and spend the day at the lake?\n\nThe 8:40 gets in just before ten. We can walk from the station to the old boathouse, take the ferry across and have lunch on the other side. I found a little bakery by the pier that opens at eleven.\n\nI'll bring tea and a blanket. Could you bring your camera? The light on the way back should be lovely.\n\nLet me know which train suits you and I'll get the tickets.\n\nVera".into(),
+        ..Message::default()
+    })
+}
+
+impl Desk {
+    fn start() -> Self {
+        let (send, requests) = mpsc::channel();
+        let cell = Rc::new(RefCell::new(None));
+        let share = cell.clone();
+        let app = Harness::new(APP, move |start, cx| {
+            *share.borrow_mut() = Some(cx.sender());
+            Window::with(start, send.clone())
+        });
+        let desk = Self {
+            app,
+            requests,
+            tell: cell.take().unwrap(),
+        };
+        assert!(matches!(desk.next(), Request::Open));
+        desk
+    }
+
+    fn open(accounts: &[&str], google: bool) -> Self {
+        let mut desk = Self::start();
+        desk.done(News::Open(Ok((
+            accounts.iter().map(|x| x.to_string()).collect(),
+            google,
+        ))));
+        desk
+    }
+
+    fn inbox() -> Self {
+        let mut desk = Self::open(&[HOME, WORK], false);
+        let Request::Inbox {
+            address,
+            ticket,
+            limit,
+            ..
+        } = desk.next()
+        else {
+            panic!()
+        };
+        assert_eq!(address, HOME);
+        assert_eq!(limit, 50);
+        desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+        desk.deliver();
+        desk
+    }
+
+    fn deliver(&mut self) {
+        let Request::Preview(id) = self.next() else {
+            panic!("no preview")
+        };
+        let letter = example(&id);
+        self.done(News::Preview(id, Ok(letter)));
+    }
+
+    fn next(&self) -> Request {
+        self.requests.try_recv().expect("no pending command")
+    }
+
+    fn idle(&self) {
+        assert!(matches!(
+            self.requests.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+    }
+
+    fn done(&mut self, news: News) {
+        self.tell.send(Msg::Done(news));
+        self.app.settle();
+    }
+
+    fn picture(&mut self, name: &str) {
+        if let Some(root) = std::env::var_os("DOMA_PICTURES") {
+            self.app
+                .save_picture(PathBuf::from(root).join(format!("mail-{name}.png")))
+                .unwrap();
+        }
+    }
+
+    fn reply(&mut self, text: &str, conflict: Option<&str>) {
+        self.app.click("mail.reply");
+        let Request::Draft(parent) = self.next() else {
+            panic!("no request for a draft")
+        };
+        assert_eq!(parent.header.id.account, HOME);
+        self.done(News::Draft(Ok(Editing {
+            draft: Draft {
+                text: text.to_string(),
+                conflict: conflict.map(str::to_string),
+            },
+            offline: false,
+        })));
+    }
+}
+
+#[test]
+fn trouble_opening_accounts_or_the_network_does_not_make_an_empty_inbox() {
+    let mut desk = Desk::start();
+    assert!(desk.app.has("mail.opening"));
+    desk.done(News::Open(Err(Error::Storage)));
+    assert!(desk.app.has("mail.failed"));
+    desk.picture("storage");
+    desk.app.click("mail.retry-open");
+    assert!(matches!(desk.next(), Request::Open));
+    desk.done(News::Open(Ok((vec![HOME.into()], false))));
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.app.resize("main", 532.0, 256.0);
+    desk.done(News::Inbox(ticket, Err(Error::SignIn)));
+    assert_eq!(
+        desk.app.node("mail.warning").name,
+        Error::SignIn.to_string()
+    );
+    desk.app.click("mail.reconnect");
+    assert_eq!(desk.app.node("mail.address").value.as_deref(), Some(HOME));
+    desk.app.press("Escape");
+    desk.app.click("mail.dismiss");
+    assert_ne!(desk.app.node("mail.empty.what").name, "Your inbox is empty");
+    desk.app.press("F5");
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    desk.deliver();
+    assert!(desk.app.has("mail.body"));
+    assert!(!desk.app.has("mail.warning"));
+}
+
+#[test]
+fn preview_keeps_messages_unread_and_replies_use_the_same_account() {
+    let mut desk = Desk::inbox();
+    desk.picture("inbox");
+    assert_eq!(desk.app.node("mail.subject").name, "Saturday at the lake");
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    assert!(
+        desk.app
+            .node("mail.body")
+            .value
+            .unwrap()
+            .contains("Hi Sasha")
+    );
+    desk.idle();
+    desk.reply(
+        "Hi Vera,\n\nThe early train sounds great. I'll bring the camera.\n\nSasha",
+        None,
+    );
+    desk.picture("reply");
+    assert_eq!(desk.app.node("mail.sender").name, HOME);
+    assert_eq!(
+        desk.app.node("mail.recipient").name,
+        "vera.morozova@example.org"
+    );
+}
+
+#[test]
+fn login_hides_the_password_and_passes_it_only_to_the_worker() {
+    let mut desk = Desk::open(&[], false);
+    desk.picture("sign-in");
+    desk.app.click("mail.address");
+    desk.app.type_text(HOME);
+    desk.app.click("mail.password");
+    desk.app.type_text("abcd efgh ijkl mnop");
+    assert_eq!(
+        desk.app.node("mail.password").value.as_deref(),
+        Some("hidden")
+    );
+    assert!(!desk.app.saved().to_string().contains("abcd"));
+    desk.app.click("mail.sign-in");
+    let Request::Add(address, Some(password)) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(address, HOME);
+    assert_eq!(*password, "abcd efgh ijkl mnop");
+    desk.done(News::Added(Ok(address)));
+    assert!(matches!(desk.next(), Request::Inbox { .. }));
+}
+
+#[test]
+fn selecting_another_account_clears_everything_even_if_the_uid_is_the_same() {
+    let mut desk = Desk::inbox();
+    desk.app.click("mail.letter.42.99");
+    let Request::Preview(old) = desk.next() else {
+        panic!()
+    };
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.1");
+    assert_eq!(desk.app.node("mail.account").value.as_deref(), Some(WORK));
+    assert!(!desk.app.has(FIRST));
+    assert!(!desk.app.has("mail.body"));
+    desk.done(News::Preview(old.clone(), Ok(example(&old))));
+    assert!(!desk.app.has("mail.body"));
+    let Request::Inbox {
+        address,
+        ticket,
+        cached,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert!(cached);
+    assert_eq!(address, WORK);
+    let mut second = letters(WORK);
+    second.messages[0].subject = "Quarterly results".into();
+    desk.done(News::Inbox(ticket, Ok(second)));
+    let Request::Preview(new) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(new.account, WORK);
+    desk.done(News::Preview(new.clone(), Ok(example(&new))));
+    assert_eq!(desk.app.node("mail.subject").name, "Quarterly results");
+    assert_eq!(desk.app.saved()["app"]["account"], 1);
+    desk.app.press("Ctrl+R");
+    let Request::Draft(letter) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(letter.header.id.account, WORK);
+}
+
+#[test]
+fn picking_another_message_while_waiting_opens_only_the_last_one() {
+    let mut desk = Desk::inbox();
+    desk.app.press("Down");
+    let Request::Preview(before) = desk.next() else {
+        panic!()
+    };
+    desk.app.press("Down");
+    desk.app.press("Down");
+    desk.done(News::Preview(before.clone(), Ok(example(&before))));
+    assert!(desk.app.has("mail.loading"));
+    let Request::Preview(now) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(now.uid, 97);
+    desk.done(News::Preview(now.clone(), Err(Error::Offline)));
+    assert!(!desk.app.has("mail.reply-error"));
+    assert!(desk.app.node("mail.reply").disabled);
+    desk.picture("cant-read");
+    desk.app.click("mail.retry-read");
+    desk.deliver();
+    assert_eq!(desk.app.node("mail.subject").name, "The keys are with Paul");
+    desk.idle();
+}
+
+#[test]
+fn refresh_does_not_drop_a_preview_waiting_for_its_turn() {
+    let mut desk = Desk::inbox();
+    desk.app.press("Down");
+    let Request::Preview(previous) = desk.next() else {
+        panic!()
+    };
+    desk.app.press("Down");
+    desk.app.press("F5");
+    desk.done(News::Preview(previous.clone(), Ok(example(&previous))));
+    desk.deliver();
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    assert_eq!(
+        desk.app.node("mail.subject").name,
+        "Your tickets to Helsinki"
+    );
+    assert!(desk.app.has("mail.body"));
+    desk.idle();
+}
+
+#[test]
+fn marks_and_moves_only_the_chosen_letter_after_gmail_accepts() {
+    let mut desk = Desk::inbox();
+    desk.app.press("Ctrl+Q");
+    let Request::Change(id, Action::Read) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(id.uid, 100);
+    assert!(desk.app.node("mail.mark").disabled);
+    desk.done(News::Change(id.clone(), Action::Read, Err(Error::Offline)));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    assert!(!desk.app.node("mail.mark").disabled);
+    desk.app.click("mail.mark");
+    assert!(matches!(desk.next(), Request::Change(_, Action::Read)));
+    desk.done(News::Change(id.clone(), Action::Read, Ok(())));
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Read"));
+    assert!(desk.app.node("mail.mark").disabled);
+    assert!(desk.app.node("mail.unread").name.starts_with("4 unread"));
+    desk.app.click("mail.spam");
+    assert!(matches!(desk.next(), Request::Change(_, Action::Spam)));
+    desk.done(News::Change(id.clone(), Action::Spam, Err(Error::Rejected)));
+    assert!(desk.app.has(FIRST));
+    desk.app.click("mail.spam");
+    assert!(matches!(desk.next(), Request::Change(_, Action::Spam)));
+    desk.done(News::Change(id, Action::Spam, Ok(())));
+    desk.deliver();
+    assert!(!desk.app.has(FIRST));
+    assert_eq!(
+        desk.app.node("mail.subject").name,
+        "Re: The first few pages"
+    );
+    desk.app.press("Delete");
+    let Request::Change(next, Action::Trash) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(next.uid, 99);
+    desk.done(News::Change(next, Action::Trash, Ok(())));
+    desk.deliver();
+    assert_eq!(
+        desk.app.node("mail.subject").name,
+        "Your tickets to Helsinki"
+    );
+}
+
+#[test]
+fn refreshing_keeps_the_selected_message_and_can_fetch_an_older_page() {
+    let mut desk = Desk::inbox();
+    desk.app.click("mail.letter.42.98");
+    desk.deliver();
+    desk.app.press("F5");
+    let Request::Inbox {
+        ticket,
+        cached: false,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    let mut refreshed = letters(HOME);
+    refreshed.messages.remove(0);
+    desk.done(News::Inbox(ticket, Ok(refreshed)));
+    assert_eq!(
+        desk.app.node("mail.subject").name,
+        "Your tickets to Helsinki"
+    );
+    assert!(desk.app.node("mail.letter.42.98").selected);
+    desk.idle();
+    desk.app.click("mail.older");
+    let Request::Inbox { ticket, limit, .. } = desk.next() else {
+        panic!()
+    };
+    assert_eq!(limit, 100);
+    let mut all = letters(HOME);
+    all.total = all.messages.len();
+    desk.done(News::Inbox(ticket, Ok(all)));
+    assert!(!desk.app.has("mail.older"));
+    assert!(desk.app.node("mail.letter.42.98").selected);
+}
+
+#[test]
+fn cached_headers_are_available_during_a_refresh_and_after_going_offline() {
+    let mut desk = Desk::open(&[HOME], false);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.tell.send(Msg::Cached(ticket, letters(HOME)));
+    desk.app.settle();
+    assert!(desk.app.has(FIRST));
+    desk.done(News::Inbox(ticket, Err(Error::Offline)));
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Preview(id.clone(), Ok(example(&id))));
+    assert!(desk.app.has("mail.warning"));
+    assert!(desk.app.has("mail.body"));
+    desk.picture("offline");
+    desk.app.click("mail.dismiss");
+    desk.app.press("Ctrl+R");
+    assert!(matches!(desk.next(), Request::Draft(_)));
+    desk.done(News::Draft(Ok(Editing {
+        draft: Draft::default(),
+        offline: true,
+    })));
+    assert!(desk.app.node("mail.draft").name.contains("Offline"));
+    desk.app.type_text("Hello");
+    desk.app.close("reply");
+    let Request::Write {
+        revision,
+        how: Write::Here,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(revision, Write::Here, Ok(Receipt::Here)));
+    let Request::Write {
+        revision,
+        text,
+        how: Write::Close,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(text.as_ref(), "Hello");
+    desk.done(News::Written(
+        revision,
+        Write::Close,
+        Ok(Receipt::HereOnly(Error::Offline)),
+    ));
+    assert_eq!(desk.app.active_window(), "main");
+    assert!(
+        desk.app
+            .node("mail.warning")
+            .name
+            .contains("saved on this computer")
+    );
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    desk.app.pass(Duration::from_secs(30));
+    desk.idle();
+}
+
+#[test]
+fn closing_mail_waits_for_the_last_edit_and_a_failed_save_keeps_the_text() {
+    let mut desk = Desk::inbox();
+    desk.reply("", None);
+    let text = "A change before closing Mail";
+    desk.app.type_text(text);
+    let Request::Write {
+        revision,
+        how: Write::Here,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.app.close("main");
+    desk.app.close("reply");
+    assert!(!desk.app.has_quit());
+    desk.done(News::Written(revision, Write::Here, Ok(Receipt::Here)));
+    let Request::Write {
+        revision,
+        text: latest,
+        how: Write::Close,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(latest.as_ref(), text);
+    desk.done(News::Written(revision, Write::Close, Err(Error::Storage)));
+    assert!(!desk.app.has_quit());
+    assert_eq!(desk.app.node("mail.edit").value.as_deref(), Some(text));
+    assert!(desk.app.has("mail.reply-error"));
+    desk.app.close("main");
+    assert!(!desk.app.has_quit());
+    let Request::Write {
+        revision,
+        text: latest,
+        how: Write::Close,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(latest.as_ref(), text);
+    desk.done(News::Written(
+        revision,
+        Write::Close,
+        Ok(Receipt::HereOnly(Error::Offline)),
+    ));
+    assert!(desk.app.has_quit());
+    desk.idle();
+}
+
+#[test]
+fn a_close_during_submission_waits_for_gmail_and_never_sends_twice() {
+    let mut desk = Desk::inbox();
+    desk.reply("Yes", None);
+    desk.app.click("mail.send");
+    let Request::Write {
+        revision,
+        how: Write::Send,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.app.close("main");
+    desk.app.close("reply");
+    desk.app.press("Ctrl+Return");
+    assert!(!desk.app.has_quit());
+    desk.done(News::Written(revision, Write::Send, Err(Error::Refused)));
+    assert!(!desk.app.has_quit());
+    assert_eq!(desk.app.node("mail.edit").value.as_deref(), Some("Yes"));
+    desk.idle();
+    desk.app.click("mail.send");
+    let Request::Write {
+        revision,
+        how: Write::Send,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(
+        revision,
+        Write::Send,
+        Ok(Receipt::Sent(Sent {
+            warning: Some("The draft might still be in Gmail.".into()),
+        })),
+    ));
+    assert_eq!(desk.app.active_window(), "main");
+    assert!(
+        desk.app
+            .node("mail.warning")
+            .name
+            .starts_with("Reply sent.")
+    );
+    desk.app.pass(Duration::from_secs(30));
+    desk.idle();
+}
+
+#[test]
+fn a_real_reply_saves_the_latest_edit_and_only_sends_once() {
+    let mut desk = Desk::inbox();
+    desk.reply("", None);
+    assert!(desk.app.node("mail.send").disabled);
+    assert_eq!(
+        desk.app.node("mail.original").name,
+        "Re: Saturday at the lake"
+    );
+    desk.app.type_text("Looks good!\nSasha");
+    let Request::Write {
+        revision,
+        how: Write::Here,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(revision, Write::Here, Ok(Receipt::Here)));
+    let Request::Write {
+        revision,
+        text,
+        how: Write::Here,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(text.as_ref(), "Looks good!\nSasha");
+    desk.done(News::Written(revision, Write::Here, Ok(Receipt::Here)));
+    desk.app.pass(Duration::from_secs(5));
+    let Request::Write {
+        revision,
+        how: Write::Sync,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(revision, Write::Sync, Ok(Receipt::Synced)));
+    assert_eq!(desk.app.node("mail.draft").name, "Draft saved in Gmail");
+    desk.app.press("Ctrl+Return");
+    let Request::Write {
+        revision,
+        text,
+        letter,
+        how: Write::Send,
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(text.as_ref(), "Looks good!\nSasha");
+    assert_eq!(letter.header.id.account, HOME);
+    assert!(desk.app.node("mail.send").disabled);
+    desk.app.press("Ctrl+Return");
+    desk.app.click("mail.send");
+    desk.done(News::Written(
+        revision,
+        Write::Send,
+        Ok(Receipt::Sent(Sent::default())),
+    ));
+    assert_eq!(desk.app.node("mail.status").name, "Reply sent");
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Read"));
+    assert!(desk.app.node("mail.mark").disabled);
+    desk.app.pass(Duration::from_secs(30));
+    desk.idle();
+}
+
+#[test]
+fn both_drafts_can_be_compared_and_neither_goes_without_send() {
+    let mut desk = Desk::inbox();
+    desk.reply("I can make the 8:40.", Some("I'll take a later train."));
+    desk.picture("conflict");
+    desk.app.resize("reply", 414.0, 256.0);
+    assert!(desk.app.has("mail.mine") && desk.app.has("mail.theirs"));
+    assert!(!desk.app.has("mail.send"));
+    desk.app.click("mail.google");
+    assert!(matches!(desk.next(), Request::Choose(_, true)));
+    desk.done(News::Draft(Err(Error::Storage)));
+    assert!(desk.app.has("mail.reply-error"));
+    assert!(desk.app.has("mail.mine") && desk.app.has("mail.theirs"));
+    desk.app.click("mail.google");
+    assert!(matches!(desk.next(), Request::Choose(_, true)));
+    desk.done(News::Draft(Ok(Editing {
+        draft: Draft {
+            text: "I'll take a later train.".into(),
+            conflict: None,
+        },
+        offline: false,
+    })));
+    assert_eq!(
+        desk.app.node("mail.edit").value.as_deref(),
+        Some("I'll take a later train.")
+    );
+    desk.app.click("mail.send");
+    let Request::Write {
+        revision,
+        how: Write::Send,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    desk.done(News::Written(revision, Write::Send, Err(Error::Conflict)));
+    assert!(matches!(desk.next(), Request::Draft(_)));
+    desk.done(News::Draft(Ok(Editing {
+        draft: Draft {
+            text: "I'll take a later train.".into(),
+            conflict: Some("Still coming?".into()),
+        },
+        offline: false,
+    })));
+    assert!(desk.app.has("mail.conflict"));
+    desk.app.press("Escape");
+    assert!(desk.app.node(FIRST).value.unwrap().starts_with("Unread"));
+    desk.idle();
+}
+
+#[test]
+fn refused_send_leaves_text_and_an_uncertain_send_is_never_retried() {
+    let mut desk = Desk::inbox();
+    desk.reply("See you then.", None);
+    for error in [Error::Refused, Error::Unconfirmed] {
+        desk.app.click("mail.send");
+        let Request::Write {
+            revision,
+            how: Write::Send,
+            ..
+        } = desk.next()
+        else {
+            panic!()
+        };
+        desk.done(News::Written(revision, Write::Send, Err(error.clone())));
+        assert_eq!(desk.app.node("mail.reply-error").name, error.to_string());
+        assert_eq!(
+            desk.app.node("mail.edit").value.as_deref(),
+            Some("See you then.")
+        );
+        assert_eq!(
+            desk.app.node("mail.send").disabled,
+            error == Error::Unconfirmed
+        );
+        desk.app.pass(Duration::from_secs(10));
+        desk.idle();
+    }
+}
+
+#[test]
+fn add_replace_and_remove_accounts_without_disturbing_another_inbox() {
+    let mut desk = Desk::inbox();
+    desk.app.click("mail.file");
+    desk.app.click("mail.add");
+    assert_eq!(desk.app.active_window(), "login");
+    desk.app.press("Escape");
+    desk.app.click("mail.file");
+    desk.app.click("mail.again");
+    assert_eq!(desk.app.node("mail.address").value.as_deref(), Some(HOME));
+    assert!(desk.app.node("mail.address").disabled);
+    desk.app.press("Escape");
+    desk.app.click("mail.file");
+    desk.app.click("mail.remove");
+    desk.picture("remove");
+    desk.app.click("mail.confirm-remove");
+    assert!(matches!(desk.next(), Request::Remove(s) if s == HOME));
+    desk.done(News::Removed(Err(Error::Keyring)));
+    assert!(
+        desk.app
+            .node("mail.removal.more")
+            .name
+            .contains("passwords")
+    );
+    desk.app.click("mail.confirm-remove");
+    assert!(matches!(desk.next(), Request::Remove(s) if s == HOME));
+    desk.done(News::Removed(Ok(())));
+    let Request::Inbox {
+        address, ticket, ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(address, WORK);
+    assert!(!desk.app.has(FIRST));
+    desk.done(News::Inbox(ticket, Ok(Inbox::default())));
+    desk.picture("empty");
+    assert_eq!(desk.app.node("mail.empty.what").name, "Your inbox is empty");
+}
+
+#[test]
+fn a_google_login_uses_the_browser_and_can_switch_to_an_app_password() {
+    let mut desk = Desk::open(&[], true);
+    desk.picture("google");
+    desk.app.type_text(HOME);
+    desk.app.press("Return");
+    assert!(matches!(desk.next(), Request::Add(address, None) if address == HOME));
+    desk.done(News::Added(Err(Error::SignIn.to_string())));
+    assert!(desk.app.has("mail.account-error"));
+    desk.app.click("mail.use-other");
+    assert!(desk.app.has("mail.password"));
+    assert_eq!(desk.app.node("mail.address").value.as_deref(), Some(HOME));
+    desk.app.click("mail.passwords");
+    assert!(matches!(desk.next(), Request::PasswordPage));
+    desk.done(News::PasswordPage(false));
+    desk.picture("browser-error");
+    desk.app.press("Escape");
+    desk.picture("welcome");
+    desk.app.click("mail.start");
+    assert_eq!(desk.app.active_window(), "login");
+}
+
+#[test]
+fn a_long_message_scrolls_and_new_mail_starts_at_the_top_at_each_scale() {
+    let mut desk = Desk::open(&[HOME], false);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    let mut inbox = letters(HOME);
+    let h = &mut inbox.messages[0];
+    h.subject = "A long subject: 東京からのお知らせ, with a proposal for tomorrow".repeat(5);
+    h.sender = "An unusual name with an extremely long address".repeat(3);
+    let header = h.clone();
+    let id = header.id.clone();
+    desk.done(News::Inbox(ticket, Ok(inbox)));
+    assert!(matches!(desk.next(), Request::Preview(_)));
+    let message = Message {
+        header,
+        body: format!(
+            "At the beginning.\n{}The end.",
+            "A delivery of books for the library.\n".repeat(1500)
+        ),
+        attachments: vec!["a long filename for the attachment to this note.pdf".repeat(6)],
+        ..Message::default()
+    };
+    desk.done(News::Preview(id, Ok(Letter::new(message))));
+    assert!(desk.app.node("mail.reply").disabled);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        desk.app.set_scale(scale);
+        desk.app.resize("main", 1310.0, 634.0);
+        if scale == 1.0 {
+            desk.picture("wide");
+        }
+        desk.app.scroll("mail.body", 100_000.0);
+        desk.app.resize("main", 532.0, 256.0);
+        desk.app.scroll("mail.body", -100_000.0);
+    }
+    desk.picture("small");
+    desk.app.click("mail.letter.42.99");
+    desk.deliver();
+    assert!(
+        desk.app
+            .node("mail.body")
+            .value
+            .as_deref()
+            .unwrap()
+            .starts_with("Hi Sasha")
+    );
+    desk.app.click("mail.body");
+    desk.app.press("Ctrl+A");
+    desk.app.press("Ctrl+C");
+    assert!(desk.app.clipboard().contains("The forecast"));
+    desk.app.type_text("No changes");
+    assert!(
+        desk.app
+            .node("mail.body")
+            .value
+            .as_deref()
+            .unwrap()
+            .starts_with("Hi Sasha")
+    );
+    desk.idle();
+}
