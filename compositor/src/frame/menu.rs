@@ -19,6 +19,8 @@ pub enum Choice {
     Minimize,
     Maximize,
     Pin(bool),
+    /// What the app may do. Control Panel shows it.
+    Properties,
     Close,
 }
 
@@ -33,6 +35,7 @@ impl Choice {
             Choice::Maximize => "Maximize",
             Choice::Pin(true) => "Pin to taskbar",
             Choice::Pin(false) => "Unpin from taskbar",
+            Choice::Properties => "Properties",
             Choice::Close => "Close",
         }
     }
@@ -58,6 +61,7 @@ impl Choice {
             Choice::Maximize => 'x',
             Choice::Pin(true) => 'p',
             Choice::Pin(false) => 'u',
+            Choice::Properties => 'i',
             Choice::Close => 'c',
         }
     }
@@ -106,6 +110,7 @@ impl Menu {
         dress: &Dress,
         minimized: bool,
         pinned: Option<bool>,
+        properties: bool,
         style: &Style,
         pen: &mut Pen,
     ) -> Menu {
@@ -124,11 +129,17 @@ impl Menu {
             .filter(|(choice, _)| !dress.dialog || *choice == Choice::Move)
             .filter(|(choice, _)| dress.can_go || *choice != Choice::Go)
             .map(|(choice, off)| (Some(choice), off));
-        let pin = pinned
+        // What a button in the taskbar offers besides, below a line of its own.
+        let pin = pinned.map(|was| Choice::Pin(!was));
+        let more: Vec<Choice> = pin
             .into_iter()
-            .flat_map(|was| [(None, true), (Some(Choice::Pin(!was)), false)]);
+            .chain(properties.then_some(Choice::Properties))
+            .collect();
+        let line = (!more.is_empty()).then_some((None, true));
+        let more = more.into_iter().map(|choice| (Some(choice), false));
         let choices = some
-            .chain(pin)
+            .chain(line)
+            .chain(more)
             .chain([(None, true), (Some(Choice::Close), false)]);
 
         let sizes = &style.look.size.menu;

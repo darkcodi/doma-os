@@ -247,7 +247,14 @@ fn nobody_reaches_this_computer() {
         let services = std::net::TcpListener::bind("[::]:80").unwrap();
         services.set_nonblocking(true).unwrap();
         assert!(w.look_up("me.example").is_ok());
-        for own in [OWN, OWN6, "::ffff:127.0.0.1", "0.0.0.0", "64:ff9b::7f00:1"] {
+        for own in [
+            OWN,
+            OWN6,
+            "100.100.100.100",
+            "::ffff:127.0.0.1",
+            "0.0.0.0",
+            "64:ff9b::7f00:1",
+        ] {
             // The kernel of the room keeps some of them for itself.
             if own.starts_with("::ffff") || own == "0.0.0.0" {
                 assert!(w.connect(at(own, 80)).join().unwrap().is_err());

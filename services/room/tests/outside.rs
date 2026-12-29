@@ -73,6 +73,7 @@ fn app(gate: &Arc<TestGate>) -> (Bubble, Opened) {
         home: at("home"),
         own_home: at("own"),
         copies: at("copies"),
+        copied: Default::default(),
     };
     let desk = Desk {
         state: Arc::downgrade(&app.outside),
@@ -86,7 +87,7 @@ fn app(gate: &Arc<TestGate>) -> (Bubble, Opened) {
     let listener = UnixListener::bind(at("open.sock")).unwrap();
     app.outside.serve(listener, desk);
     let stub = Path::new("/run/doma-room/programs/doma-outside");
-    let stubs = folder::links(&bubble::path(), &at("cache"), stub).unwrap();
+    let stubs = folder::links(&bubble::path(), &[], &at("cache"), stub).unwrap();
     let pictures = at("home/Pictures");
     let binds = [
         (env!("CARGO_BIN_EXE_doma-outside").into(), stub.into()),

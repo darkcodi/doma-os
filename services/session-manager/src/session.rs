@@ -531,6 +531,10 @@ async fn session(
     // Programs that the bus or systemd starts have to find the same apps and files as all others.
     for name in ["PATH", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS"] {
         if let Some(value) = get(name).and_then(|value| value.into_string().ok()) {
+            let value = match name {
+                "XDG_DATA_DIRS" => with_other_sources(value, get("HOME")),
+                _ => value,
+            };
             variables.insert(name.into(), value);
         }
     }
@@ -871,6 +875,25 @@ fn follow<S: Clone + Send + Sync + 'static>(
             }
         }
     });
+}
+
+/// The folders in which a session looks for apps, and behind them those with apps from Flathub and from files. Nobody else names
+/// these, so the Start menu, Search and everybody else find them here.
+fn with_other_sources(folders: String, home: Option<OsString>) -> String {
+    let Some(home) = home.map(PathBuf::from).filter(|home| home.is_absolute()) else {
+        return folders;
+    };
+    let mut all: Vec<PathBuf> = std::env::split_paths(&folders).collect();
+    for (_, folder) in crate::apps::SOURCES {
+        let folder = home.join(folder);
+        if !all.contains(&folder) {
+            all.push(folder);
+        }
+    }
+    let joined = std::env::join_paths(all).ok();
+    joined
+        .and_then(|all| all.into_string().ok())
+        .unwrap_or(folders)
 }
 
 async fn tell_surroundings(mut shared: Shared, mut tasks: mpsc::UnboundedReceiver<Tell>) {

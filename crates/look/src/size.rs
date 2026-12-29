@@ -49,6 +49,7 @@ sizes! {
         wizard: WizardSize, message: MessageSize, taskbar: TaskbarSize, desk: DeskSize, search: SearchSize,
         software: SoftwareSize, changes: ChangesSize, history: HistorySize, diff: DiffSize, terminal: TerminalSize, settings: SettingsSize,
         solitaire: SolitaireSize,
+        mail: MailSize, builds: BuildsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
         system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
@@ -210,6 +211,7 @@ sizes! {
         wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
         shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], power: [f32; 2], users: [f32; 2],
         git: [f32; 2], sound: [f32; 2], volume: [f32; 2], mouse: [f32; 2], keyboard: [f32; 2], region: [f32; 2],
+        permissions: [f32; 2], app: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {
@@ -254,6 +256,17 @@ sizes! {
     MinesweeperSize {
         field: f32, around: f32, above: [f32; 2], digit: [f32; 2], line: f32, face: f32,
         number: f32, custom: f32, best: f32, time: [f32; 2], name: f32,
+    }
+    /// Build Monitor and Build server settings.
+    BuildsSize {
+        window: [f32; 2], least: [f32; 2], server: [f32; 2], connect: f32, history: [f32; 2], report: f32,
+        project: f32, command: f32, state: f32, branch: f32, machine: f32, date: f32, time: f32,
+        number: f32, title: f32, graph: f32, bar: f32, filter: f32, gap: f32, inset: f32, detail: f32,
+    }
+    /// Mail.
+    MailSize {
+        window: [f32; 2], least: [f32; 2], inbox: f32, narrow: f32, reading: f32, letter: f32,
+        account: f32, reply: [f32; 2], conflict: f32, status: f32,
     }
     /// Event Viewer.
     EventsSize {

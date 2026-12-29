@@ -118,6 +118,20 @@ fn escape(words: &[String]) {
     say("write-tmp", result(fs::write("/tmp/x", "")));
     say("write-shm", result(fs::write("/dev/shm/x", "")));
 
+    // Whoever asks one of these for a name, for example, does it without a question to the owner.
+    let services = [
+        "/run/nscd/socket",
+        "/var/run/nscd/socket",
+        "/run/systemd/resolve/io.systemd.Resolve",
+        "/run/dbus/system_bus_socket",
+        "/run/avahi-daemon/socket",
+        "/run/cups/cups.sock",
+        "/run/tailscale/tailscaled.sock",
+        "/run/docker.sock",
+        "/nix/var/nix/daemon-socket/socket",
+    ];
+    let services = services.into_iter().filter(|path| Path::new(path).exists());
+    say("services", services.collect::<Vec<_>>().join(","));
     say("socket-outside", result(UnixStream::connect(socket)));
     say(
         "port-outside",

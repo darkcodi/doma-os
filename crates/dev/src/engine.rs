@@ -15,6 +15,9 @@ pub struct Programs {
     pub bwrap: PathBuf,
     pub nextest: PathBuf,
     pub nix: PathBuf,
+    /// If supplied, use the owner's build server when one is configured.
+    /// An isolated toolchain can leave this out to stay entirely local.
+    pub cargo_launcher: Option<PathBuf>,
     /// `doma-slot`, which comes with this crate.
     pub slot: PathBuf,
     /// The `doma` command, for the shell of a task. Without it, nothing in there can ask for a check or a commit.
@@ -80,6 +83,7 @@ impl Engine {
                 bwrap: "bwrap".into(),
                 nextest: "cargo-nextest".into(),
                 nix: "nix".into(),
+                cargo_launcher: Some("doma-cargo".into()),
                 slot,
                 doma,
             },

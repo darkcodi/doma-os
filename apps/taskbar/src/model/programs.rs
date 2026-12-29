@@ -340,7 +340,10 @@ mod tests {
                 "Games: chess, Minesweeper, Solitaire, Steam"
             ]
         );
-        assert!(all[2].starts_with("System apps: Calculator, "), "{all:?}");
+        assert!(
+            all[2].starts_with("System apps: Build Monitor, Calculator, "),
+            "{all:?}"
+        );
         assert_eq!(all.len(), 3);
     }
 

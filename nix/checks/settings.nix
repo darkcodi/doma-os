@@ -92,6 +92,7 @@ let
   place = config: config.environment.etc."profiles/per-user/amber".source;
   link = "/nix/var/nix/profiles/per-user/amber/profile";
   made = config: import config.doma.recorded."make-apps.nix";
+  makers = config: { inherit (config.doma.recorded) "make-apps.nix" "make-parts.nix"; };
   plan = set: builtins.unsafeDiscardStringContext set.drvPath;
   folders = lib.genAttrs [ "amber" "apart" ] (
     name: (fromFolder (./folders + "/${name}")).nixosConfigurations
@@ -304,8 +305,8 @@ let
     };
     # Or each new wallpaper would seem to need new sets, and an app would seem to need a new system.
     the-maker-only-changes-with-nixpkgs = {
-      expr = folders.apart.doma.config.doma.recorded."make-apps.nix";
-      expected = folders.amber.doma.config.doma.recorded."make-apps.nix";
+      expr = makers folders.apart.doma.config;
+      expected = makers folders.amber.doma.config;
     };
     # Otherwise nobody could tell whether the system of an installation has the passwords of today.
     a-system-says-which-passwords-it-has = {
@@ -1036,6 +1037,51 @@ let
           ]).config.doma.owner;
       expected = true;
     };
+    cargo-in-the-session = {
+      expr =
+        let
+          bin = "/run/current-system/doma/cargo/bin";
+          pam = plain.environment.etc."pam/environment".text;
+        in
+        [
+          (lib.hasInfix "${bin}:@{HOME}/.nix-profile/bin" pam)
+          (lib.hasInfix "${bin}:$HOME/.nix-profile/bin" plain.system.build.setEnvironment.text)
+          (plain.doma.recorded."cargo/bin/cargo" == "${plain.doma.package}/bin/doma-cargo")
+        ];
+      expected = [
+        true
+        true
+        true
+      ];
+    };
+    build-server-is-opt-in = {
+      expr =
+        let
+          unit = plain.systemd.user.services.doma-build-server;
+        in
+        [
+          unit.unitConfig.ConditionUser
+          unit.unitConfig.ConditionPathExists
+          unit.wantedBy
+          unit.partOf
+          unit.environment.DOMA_BUILD_CACHE
+          (unit.environment.DOMA_BUILD_WORKER == "${plain.doma.package}/bin/doma-build-worker")
+          (lib.hasSuffix "--out-link %S/doma/builds/tools" unit.serviceConfig.ExecStartPre)
+          (lib.hasSuffix "/bin/doma-build-server serve" unit.serviceConfig.ExecStart)
+          (lib.elem 42173 plain.networking.firewall.allowedTCPPorts)
+        ];
+      expected = [
+        "amber"
+        "%S/doma/builds/enabled"
+        [ "doma-session.target" ]
+        [ "doma-session.target" ]
+        "%S/doma/builds/cache"
+        true
+        true
+        true
+        false
+      ];
+    };
     who-goes-first = {
       expr = [
         plain.systemd.user.slices.session.sliceConfig.CPUWeight
@@ -1636,13 +1682,18 @@ let
         true
         [
           "apps"
+          "cargo/bin/cargo"
           "flake.lock"
           "hardware.json"
           "make-apps.nix"
+          "make-parts.nix"
           "needs-system.txt"
           "passwords.json"
+          "room-alsa"
+          "room-tools"
           "setup.json"
           "snapshot.json"
+          "vm"
         ]
         true
       ];

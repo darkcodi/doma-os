@@ -23,6 +23,10 @@
     ./arrival.nix
     ./boot.nix
     ./boot-menu.nix
+    (import ./build-server.nix {
+      inherit own;
+      source = inputs.self.outPath;
+    })
     ./clipboard.nix
     ./clock.nix
     ./dbus.nix
@@ -47,6 +51,7 @@
     ./splash.nix
     ./storage.nix
     ./store.nix
+    ./vm.nix
   ];
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};

@@ -9,6 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 /// Folders of the system, for reading. Links among them stay links.
 const SYSTEM: &[&str] = &[
@@ -44,6 +45,8 @@ pub(crate) struct Sandbox {
     network: bool,
     terminal: bool,
     folder: PathBuf,
+    /// Kept alive in every copy until the last task program has ended.
+    builds: Option<Arc<doma_build_server::TaskChannel>>,
 }
 
 impl Sandbox {
@@ -55,6 +58,7 @@ impl Sandbox {
             network: false,
             terminal: false,
             folder: "/".into(),
+            builds: None,
         };
         for path in SYSTEM {
             match fs::read_link(path) {
@@ -124,6 +128,22 @@ impl Sandbox {
         self
     }
 
+    /// Only the task socket and launcher go inside, never the pairing files.
+    pub(crate) fn remote(
+        mut self,
+        launcher: &Path,
+        channel: doma_build_server::TaskChannel,
+    ) -> Self {
+        const SOCKET: &str = "/doma/build/socket";
+        self = self
+            .read(&channel.path(), SOCKET)
+            .read(launcher, format!("{PROGRAMS}/cargo"))
+            .set(doma_build_server::TASK_CHANNEL, SOCKET)
+            .set("DOMA_BUILD_CACHE", format!("{TARGET}/.build-client"));
+        self.builds = Some(Arc::new(channel));
+        self
+    }
+
     /// The program inside, with everything around it. Its processes end together with this one.
     pub(crate) fn command<S: AsRef<OsStr>>(
         &self,
@@ -149,6 +169,14 @@ impl Sandbox {
             command.arg("--setenv").arg(name).arg(value);
         }
         command.arg("--chdir").arg(&self.folder).arg("--");
+        // Checks invoke cargo-nextest with its plugin prefix (nextest run …).
+        // Through the task launcher it goes to the PC just like Cargo's tests.
+        let program = program.as_ref();
+        let program = if self.builds.is_some() && program == "cargo-nextest" {
+            OsStr::new("cargo")
+        } else {
+            program
+        };
         command.arg(program).args(args);
         command
     }

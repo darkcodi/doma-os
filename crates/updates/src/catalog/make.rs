@@ -67,6 +67,9 @@ pub struct Listing {
     pub picture: String,
     pub words: String,
     pub has_window: bool,
+    /// Only of apps from Flathub. For the others, nixpkgs says it.
+    pub version: String,
+    pub unfree: bool,
 }
 
 /// By name in nixpkgs.
@@ -175,6 +178,7 @@ impl Maker {
                 picture,
                 words,
                 has_window: app.has_window == Some(true),
+                ..Listing::default()
             };
             Some((app.name, listing))
         };
@@ -672,9 +676,13 @@ lenient!(Platforms {
 
 /// Reads AppStream data, plain or packed with gzip, and adds what it says to `listings`.
 ///
-/// Its package names have to be those of nixpkgs. They are in the
+/// Its package names have to be those of nixpkgs, unless it is [`flathub`]. They are in the
 /// [data for NixOS](https://github.com/snowfallorg/nixos-appstream-data), which `nix/catalog` uses.
 pub fn read_appstream(data: impl Read, listings: &mut Listings) -> Result<(), Error> {
+    read_appstream_of(data, Names::Nixpkgs, listings)
+}
+
+fn read_appstream_of(data: impl Read, names: Names, listings: &mut Listings) -> Result<(), Error> {
     let mut data = BufReader::with_capacity(64 * 1024, data);
     let packed = data
         .fill_buf()
@@ -682,10 +690,36 @@ pub fn read_appstream(data: impl Read, listings: &mut Listings) -> Result<(), Er
         .starts_with(&[0x1f, 0x8b]);
     if packed {
         let data = flate2::bufread::MultiGzDecoder::new(data);
-        components(BufReader::new(data), listings)
+        components(BufReader::new(data), names, listings)
     } else {
-        components(data, listings)
+        components(data, names, listings)
     }
+}
+
+/// The catalog of Flathub, from the AppStream data that it has for its apps. Their names are the IDs there. `time` is when the data was
+/// made, in seconds since 1970.
+pub fn flathub(data: impl Read, time: i64) -> Result<Vec<u8>, Error> {
+    let mut listings = Listings::new();
+    read_appstream_of(data, Names::Flathub, &mut listings)?;
+    let mut draft = Draft::default();
+    for (name, listing) in listings {
+        let package = Package {
+            name,
+            version: listing.version.clone(),
+            unfree: listing.unfree,
+            ..Package::default()
+        };
+        draft.add(&entry(package, None, Some(&listing)));
+    }
+    draft.finish("", time).map_err(Error::TooLong)
+}
+
+/// Which of its names an app goes by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    Nixpkgs,
+    /// The ID in `app/org.gimp.GIMP/x86_64/stable`.
+    Flathub,
 }
 
 /// One app on its way. Only texts without a language count: they are the original ones, in English.
@@ -712,7 +746,7 @@ pub(crate) fn push_entity(text: &mut String, entity: &BytesRef) {
     }
 }
 
-fn components(data: impl BufRead, listings: &mut Listings) -> Result<(), Error> {
+fn components(data: impl BufRead, names: Names, listings: &mut Listings) -> Result<(), Error> {
     let mut reader = quick_xml::Reader::from_reader(data);
     let mut buffer = Vec::new();
     // The elements around the present one, inside of a component.
@@ -736,6 +770,12 @@ fn components(data: impl BufRead, listings: &mut Listings) -> Result<(), Error> 
                     skip = None;
                     continue;
                 }
+                if name == "release"
+                    && let Some(now) = &mut component
+                    && now.listing.version.is_empty()
+                {
+                    now.listing.version = clean(&attribute(&element, "version"), 40);
+                }
                 // A stressed word is a part of its paragraph.
                 if !in_paragraph(&path) {
                     text.clear();
@@ -746,6 +786,14 @@ fn components(data: impl BufRead, listings: &mut Listings) -> Result<(), Error> 
                     skip = Some(path.len());
                 }
                 facts = (attribute(&element, "type"), attribute(&element, "width"));
+            }
+            Event::Empty(element) => {
+                if element.local_name().as_ref() == b"release"
+                    && let Some(now) = &mut component
+                    && now.listing.version.is_empty()
+                {
+                    now.listing.version = clean(&attribute(&element, "version"), 40);
+                }
             }
             Event::Text(part) if component.is_some() && skip.is_none() => {
                 text.push_str(&String::from_utf8_lossy(&part));
@@ -765,7 +813,7 @@ fn components(data: impl BufRead, listings: &mut Listings) -> Result<(), Error> 
                     continue;
                 }
                 if skip.is_none() {
-                    now.hear(&path, &facts, &text);
+                    now.hear(names, &path, &facts, &text);
                 }
                 if skip == Some(path.len()) {
                     skip = None;
@@ -793,7 +841,13 @@ fn attribute(element: &BytesStart, name: &str) -> String {
 }
 
 impl Component {
-    fn hear(&mut self, path: &[String], (kind, width): &(String, String), text: &str) {
+    fn hear(
+        &mut self,
+        names: Names,
+        path: &[String],
+        (kind, width): &(String, String),
+        text: &str,
+    ) {
         let path: Vec<&str> = path.iter().map(String::as_str).collect();
         let listing = &mut self.listing;
         // The first one counts, wherever there are several.
@@ -803,7 +857,15 @@ impl Component {
             }
         };
         match path[..] {
-            ["pkgname"] => set(&mut self.package, clean(text, 200)),
+            ["pkgname"] if names == Names::Nixpkgs => set(&mut self.package, clean(text, 200)),
+            // Only what nearly everybody gets, and nothing for trying out.
+            ["bundle"] if names == Names::Flathub => {
+                let parts: Vec<&str> = text.trim().split('/').collect();
+                if let ["app", id, _, "stable"] = parts[..] {
+                    set(&mut self.package, clean(id, 200));
+                }
+            }
+            ["project_license"] => listing.unfree = text.contains("proprietary"),
             ["name"] => set(&mut listing.title, clean(text, 60)),
             ["summary"] => set(&mut listing.summary, summary(text)),
             ["description", "p"] => set(&mut listing.about, clean(text, ABOUT)),

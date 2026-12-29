@@ -1,0 +1,32 @@
+[package]
+name = "doma-downloads"
+description = "Apps from downloaded files: AppImage, .deb and .rpm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# All of them are Rust alone, as in doma-archives: nothing in here runs code in C on a file from a stranger. So `backhand` gets
+# its decoders from here, and none of its own but gzip.
+[dependencies]
+backhand = { version = "0.25", default-features = false, features = ["gzip"] }
+doma-archives.workspace = true
+flate2 = "1.1"
+hex.workspace = true
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "optimization", "xz"] }
+rustix.workspace = true
+ruzstd = "0.9"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# To make files of each kind.
+lzma-rust2 = { version = "0.27", default-features = false, features = ["encoder", "std", "xz"] }

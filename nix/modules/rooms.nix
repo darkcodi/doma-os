@@ -1,5 +1,5 @@
 # What `doma-room` needs to run an app in a room of its own (docs/APP_ISOLATION_DESIGN.md). Nothing of it runs as root.
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 {
   # A room has a network of its own, and the owner's folders in there are shown by a program. Both are asked for by somebody without
   # rights, who can't load anything.
@@ -16,6 +16,8 @@
       pkgs.xdg-dbus-proxy
       # Older apps only know X. Each of them gets a server of its own.
       pkgs.xwayland-satellite
+      # `pipewire-pulse`, of the same version as the server that it talks to.
+      config.services.pipewire.package
     ];
     pathsToLink = [ "/bin" ];
   };

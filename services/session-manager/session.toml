@@ -104,6 +104,14 @@ name = "about"
 program = "doma-about"
 
 [[app]]
+name = "builds"
+program = "doma-builds"
+
+[[app]]
+name = "mail"
+program = "doma-mail"
+
+[[app]]
 name = "calculator"
 program = "doma-calculator"
 

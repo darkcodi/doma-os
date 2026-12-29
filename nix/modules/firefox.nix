@@ -45,7 +45,7 @@ in
   ) policies;
 
   # Nobody can say whether there is a Firefox: it can come with Home Manager, from a flake or from Mozilla. So these are always
-  # there. At rest they are two folders that the kernel has an eye on.
+  # there. At rest they are four folders that the kernel has an eye on.
   systemd.user.paths.doma-firefox-look = {
     description = "Notices new profiles of Firefox";
     wantedBy = [ "doma-session.target" ];
@@ -54,6 +54,9 @@ in
     pathConfig.PathChanged = [
       "%E/mozilla/firefox"
       "%h/.mozilla/firefox"
+      # The home folder that it has when it is isolated.
+      "%h/.local/share/doma/rooms/firefox/home/.config/mozilla/firefox"
+      "%h/.local/share/doma/rooms/firefox/home/.mozilla/firefox"
     ];
   };
   systemd.user.services.doma-firefox-look = {

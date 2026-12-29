@@ -27,7 +27,7 @@ pub struct Places {
 pub const SYSTEM: &str = "/run/current-system/sw";
 /// Downloads and Flathub, below the home folder, by the start of their IDs. Only Doma writes there, so nothing else can call itself
 /// one of them.
-const SOURCES: [(&str, &str); 2] = [
+pub(crate) const SOURCES: [(&str, &str); 2] = [
     ("download.", ".local/share/doma/downloads"),
     ("flathub.", ".local/share/doma/flathub"),
 ];
@@ -353,7 +353,7 @@ impl Kind {
     }
 }
 
-/// The app of this kind: the one that somebody has chosen, else the first that shows in menus. The calculator is Doma's own.
+/// Prefer the chosen app, then Doma Mail for the Mail key, then a visible app. The calculator is always Doma's own.
 /// `None` if there is no such app.
 pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
     if kind == Kind::Calculator {
@@ -380,7 +380,12 @@ pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
             .filter(|(_, entry)| fits(entry) && !entry.no_display);
         fitting.next().map(|(id, _)| id.clone())
     };
-    chosen.or_else(shown)
+    chosen
+        .or_else(|| {
+            // Mail reads an inbox and replies. It cannot handle a mailto link.
+            (kind == Kind::Mail && places.program("doma-mail").is_some()).then(|| "mail".into())
+        })
+        .or_else(shown)
 }
 
 /// The first installed app that a `mimeapps.list` has for this.
@@ -817,6 +822,18 @@ mod tests {
     }
 
     #[test]
+    fn the_mail_key_opens_the_inbox_unless_somebody_chose_another_app() {
+        let other = entry("other") + "MimeType=x-scheme-handler/mailto;\n";
+        let programs = ["doma-mail", "other"];
+        let installed = install(&programs, &[("shared/applications/other.desktop", &other)]);
+        let key = || of_kind(Kind::Mail, &installed.places);
+        assert_eq!(key().as_deref(), Some("mail"));
+        let chosen = BTreeMap::from([(doma_bus::handler::MAIL.into(), "other".into())]);
+        crate::openers::write(&installed.places.settings[0], &chosen).unwrap();
+        assert_eq!(key().as_deref(), Some("other"));
+    }
+
+    #[test]
     fn a_terminal_opens_a_folder_by_starting_in_it() {
         let terminal = entry("foot --maximized") + "Categories=System;TerminalEmulator;\n";
         let installed = install(
@@ -1004,6 +1021,133 @@ mod tests {
         ] {
             let e = find(app, &[], &installed.places).unwrap_err();
             assert!(e.contains(says), "{e}");
+        }
+    }
+
+    /// Where each app runs: `room`, or nothing.
+    fn room_of(installed: &Installed, app: &str, files: &[&str]) -> Option<InRoom> {
+        let files: Vec<_> = files.iter().map(|f| f.to_string()).collect();
+        find(app, &files, &installed.places).unwrap().remove(0).room
+    }
+
+    #[test]
+    fn downloads_run_in_a_room_and_nothing_else_can_call_itself_one() {
+        let download = entry("/usr/bin/free %F") + "Icon=free\nX-Doma-Root=/r\nX-Doma-App-Dir=/d\n";
+        let mut installed = install(
+            &["a", "xdg-terminal-exec"],
+            &[
+                (
+                    "home/.local/share/doma/downloads/applications/download.free.0123.desktop",
+                    &download,
+                ),
+                (
+                    "home/.local/share/doma/flathub/applications/flathub.org.x.Y.desktop",
+                    &entry("a"),
+                ),
+                (
+                    "home/.local/share/doma/flathub/applications/flathub.org.x.Top.desktop",
+                    &(entry("a") + "Terminal=true\n"),
+                ),
+                // Somebody else's files.
+                (
+                    "shared/applications/download.other.0123.desktop",
+                    &entry("a"),
+                ),
+                (
+                    "shared/applications/one.desktop",
+                    &(entry("a") + "X-Doma-Root=/\n"),
+                ),
+                (
+                    "home/.local/share/doma/downloads/applications/two.desktop",
+                    &entry("a"),
+                ),
+                ("build/share/applications/terminal.desktop", &entry("a")),
+            ],
+        );
+        let root = installed.folder.path().to_owned();
+        let places = &mut installed.places;
+        places.home = root.join("home");
+        places
+            .data
+            .extend(SOURCES.map(|(_, folder)| root.join("home").join(folder)));
+        places.data.push(root.join("build/share"));
+        places.build = Some(root.join("build"));
+
+        let room = room_of(&installed, "download.free.0123", &["/tmp/a", "https://x"]).unwrap();
+        assert_eq!(room.files, [PathBuf::from("/tmp/a")]);
+        assert_eq!(
+            (room.root.clone(), room.app_dir.clone()),
+            (Some("/r".into()), Some("/d".into()))
+        );
+        let (program, words) = room.through(
+            "/b/doma-room".into(),
+            "/usr/bin/free".into(),
+            vec!["x".into()],
+        );
+        assert_eq!(program, Path::new("/b/doma-room"));
+        let words: Vec<_> = words.iter().map(|word| word.to_str().unwrap()).collect();
+        assert_eq!(
+            words.join(" "),
+            "run --app download.free.0123 --name An App --icon free --source download --root /r --app-dir /d --file /tmp/a \
+             -- /usr/bin/free x"
+        );
+        assert_eq!(
+            room_of(&installed, "flathub.org.x.Y", &[]).unwrap().id,
+            "flathub.org.x.Y"
+        );
+        // The room is in the terminal, and not around it.
+        let top = find("flathub.org.x.Top", &[], &installed.places)
+            .unwrap()
+            .remove(0);
+        assert_eq!(top.room, None);
+        assert_eq!(
+            top.arguments[0],
+            root.join("build/bin/doma-room").as_os_str()
+        );
+
+        for gone in ["download.other.0123", "two"] {
+            assert!(find(gone, &[], &installed.places).is_err(), "{gone}");
+        }
+        // What the owner has made, and Doma's own.
+        for app in ["one", "terminal"] {
+            assert_eq!(room_of(&installed, app, &[]), None, "{app}");
+        }
+    }
+
+    #[test]
+    fn apps_from_the_store_run_in_a_room_unless_they_are_a_part_of_the_system() {
+        // On NixOS, this is a program in the store. Elsewhere there is nothing to try.
+        let Ok(shell) = std::fs::canonicalize("/bin/sh") else {
+            return;
+        };
+        if package_of(&shell).is_none() {
+            return;
+        }
+        let exec = shell.to_str().unwrap();
+        let mut installed = install(
+            &[],
+            &[
+                ("shared/applications/one.desktop", &entry(exec)),
+                ("system/share/applications/two.desktop", &entry(exec)),
+                (
+                    "shared/applications/three.desktop",
+                    &(entry(exec) + "Terminal=true\n"),
+                ),
+            ],
+        );
+        let root = installed.folder.path().to_owned();
+        std::os::unix::fs::symlink(&shell, root.join("bin/xdg-terminal-exec")).unwrap();
+        installed.places.data.push(root.join("system/share"));
+        installed.places.system = root.join("system");
+        assert_eq!(
+            room_of(&installed, "one", &[]),
+            None,
+            "this build has no rooms"
+        );
+        installed.places.build = Some(root.join("build"));
+        assert_eq!(room_of(&installed, "one", &[]).unwrap().id, "one");
+        for app in ["two", "three"] {
+            assert_eq!(room_of(&installed, app, &[]), None, "{app}");
         }
     }
 

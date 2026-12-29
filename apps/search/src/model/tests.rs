@@ -126,6 +126,33 @@ fn a_tab_of_system_properties_is_found_by_what_it_is_for() {
 }
 
 #[test]
+fn mail_build_monitor_and_its_settings_open_at_the_right_place() {
+    for (words, app, name, args) in [
+        ("gmail", "mail", "Mail", vec![]),
+        ("inbox", "mail", "Mail", vec![]),
+        ("cargo", "builds", "Build Monitor", vec![]),
+        ("build monitor", "builds", "Build Monitor", vec![]),
+        (
+            "build server",
+            "builds",
+            "Build Monitor",
+            vec!["doma:builds/settings"],
+        ),
+        (
+            "add remote build server",
+            "builds",
+            "Build Monitor",
+            vec!["doma:builds/settings"],
+        ),
+    ] {
+        let mut desktop = Desktop::new();
+        desktop.search_for(words);
+        desktop.press("Return");
+        assert_eq!(desktop.done, [opened(app, &args, name)], "{words}");
+    }
+}
+
+#[test]
 fn an_app_that_isnt_installed_is_never_mentioned() {
     let mut desktop = Desktop::new();
     for typed in ["inkscape", "inksc", "vlc", "libreoffice", "vector drawing"] {

@@ -10,11 +10,13 @@ use doma_permissions::{Asking, Gate, Request, Verdict};
 use doma_room_net::netlink::{self, Message, Netlink};
 use doma_room_net::{Medium, Options, Running, inside};
 use rustix::fd::{AsFd, OwnedFd};
+use rustix::process::Signal;
 use rustix::thread::{UnshareFlags, move_into_link_name_space, unshare_unsafe};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex};
@@ -73,7 +75,15 @@ pub fn world(name: &str, test: impl FnOnce(World)) {
 
 fn unshare_command() -> Command {
     let mut command = Command::new("unshare");
-    command.args(["--user", "--map-root-user", "--net", "--kill-child"]);
+    command.args(["--user", "--map-root-user", "--net"]);
+    // It ends with the test, also if that is killed.
+    let end = || {
+        Ok(rustix::process::set_parent_process_death_signal(Some(
+            Signal::KILL,
+        ))?)
+    };
+    // SAFETY: one system call, which needs no memory and no lock.
+    unsafe { command.pre_exec(end) };
     command
 }
 

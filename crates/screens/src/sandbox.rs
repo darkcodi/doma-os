@@ -40,7 +40,6 @@ const SYSTEM: &[&str] = &[
     "/run/opengl-driver",
     // Which paths in the store belong together. `doma-room` asks for it.
     "/nix/var/nix/daemon-socket",
-    "/nix/var/nix/db",
 ];
 /// Links to `/usr` on most distributions, folders on others.
 const ROOTS: &[&str] = &["/bin", "/sbin", "/lib", "/lib32", "/lib64"];

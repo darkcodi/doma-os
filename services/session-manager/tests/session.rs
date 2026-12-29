@@ -2343,6 +2343,10 @@ async fn a_virtual_screen_has_everything_of_its_own() {
         let list = |name: &str| std::env::split_paths(&part.env(name)).collect::<Vec<_>>();
         let first = [apps.join("profile/share"), screen.join("system/sw/share")];
         assert_eq!(list("XDG_DATA_DIRS")[..2], first);
+        // Apps from Flathub and from files are found by everybody, too.
+        let doma = screen.join("home/.local/share/doma");
+        let last = [doma.join("downloads"), doma.join("flathub")];
+        assert!(list("XDG_DATA_DIRS").ends_with(&last));
         assert_eq!(list("PATH").last(), Some(&apps.join("profile/bin")));
         let bus = part.env("DBUS_SESSION_BUS_ADDRESS");
         assert!(bus.contains("a%20screen/bus.sock"), "{bus}");

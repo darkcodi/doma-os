@@ -246,14 +246,24 @@ fn folders_for_programs(all: &mut Arguments, room: &Room, tree: &Tree) {
     if let Some(own) = own("opt") {
         all.read(own, "/opt");
     }
-    for name in ["bin", "sbin", "lib", "lib64", "lib32"] {
+    for name in ["bin", "sbin", "lib", "lib64", "lib32", "libexec"] {
         if root.join("usr").join(name).exists() {
-            all.link(Path::new("usr").join(name), Path::new("/").join(name));
-        } else if root.join(name).exists() {
-            all.read(root.join(name), Path::new("/").join(name));
+            all.link(Path::new("/usr").join(name), Path::new("/").join(name));
         }
     }
+    // Programs from nixpkgs look for the list of libraries in the package of the C library, and not in `/etc`, where it is for all
+    // others. So it shows there, too.
+    if let Ok(settings) = fs::read_link(root.join("ld-etc")) {
+        all.folder("--tmpfs", &settings);
+        for name in LIBRARIES {
+            all.link(Path::new("/etc").join(name), settings.join(name));
+        }
+        all.folder("--remount-ro", &settings);
+    }
 }
+
+/// Where a program finds its libraries, in the `etc` of [`Tree::root`].
+pub const LIBRARIES: [&str; 2] = ["ld.so.cache", "ld.so.conf"];
 
 /// Folders of the app that go into its home as they are.
 fn dot_folders(own_home: &Path) -> BTreeSet<OsString> {
@@ -284,7 +294,7 @@ fn devices(room: &Room) -> Vec<PathBuf> {
 /// the computer.
 fn graphics(all: &mut Arguments) {
     all.folder("--dir", "/sys");
-    all.read("/sys/devices/system/cpu", "/sys/devices/system/cpu");
+    all.try_same("--ro-bind-try", "/sys/devices/system/cpu");
     let mut cards = BTreeSet::new();
     for node in fs::read_dir("/dev/dri").into_iter().flatten().flatten() {
         let Ok(about) = node.metadata() else { continue };

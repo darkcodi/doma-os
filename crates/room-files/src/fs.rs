@@ -38,7 +38,7 @@ pub type Answers = [(Request, Verdict)];
 pub struct Found {
     pub place: Place,
     pub stat: Stat,
-    /// The app may know more of it than that it is there.
+    /// The app may read it, or it is its own. Then the kernel may remember it for a moment.
     pub shown: bool,
 }
 
@@ -227,15 +227,33 @@ impl Fs {
         }
     }
 
+    /// What the answers say, without a note that anything was used or refused.
     pub fn look(&self, answers: &Answers, place: &Place, is_folder: bool, change: bool) -> Verdict {
-        if place.side != Side::Owner {
-            return Verdict::Yes;
+        match place.side {
+            Side::Owner => self.peek(answers, &self.request(place, is_folder, change)),
+            _ => Verdict::Yes,
         }
-        let request = self.request(place, is_folder, change);
-        match answers.iter().find(|(asked, _)| *asked == request) {
+    }
+
+    fn peek(&self, answers: &Answers, request: &Request) -> Verdict {
+        match answers.iter().find(|(asked, _)| asked == request) {
             Some((_, verdict)) => *verdict,
-            None => self.gate.look(&request),
+            None => self.gate.peek(request),
         }
+    }
+
+    /// The app has really used a right, or a no has stopped it. **Last used** and the balloon about an old no come from this.
+    fn note(&self, answers: &Answers, request: &Request) {
+        if !answers.iter().any(|(asked, _)| asked == request) {
+            self.gate.look(request);
+        }
+    }
+
+    /// Whether the app may read everything in this folder, whatever its name is. Saves a look for each file.
+    pub fn all_open(&self, answers: &Answers, place: &Place) -> bool {
+        place.side != Side::Owner
+            || (self.look(answers, place, true, false) == Verdict::Yes
+                && self.gate.closed_inside(&self.words(place, true).0) == Some(false))
     }
 
     /// Whether a folder is still the owner's or still an empty one. If not, `ESTALE` lets the kernel look at the names again.
@@ -265,13 +283,20 @@ impl Fs {
         if self.closed(place) {
             return Err(Errno::NOENT.into());
         }
-        match self.look(answers, place, stat.is_folder(), change) {
-            Verdict::Yes => Ok(()),
+        let request = self.request(place, stat.is_folder(), change);
+        match self.peek(answers, &request) {
+            Verdict::Yes => {
+                self.note(answers, &request);
+                Ok(())
+            }
             // The kernel looks at the name again, and finds the empty one.
             Verdict::EmptyFolder => Err(Errno::STALE.into()),
             _ if self.has_made(answers, &stat.id).is_some() => Ok(()),
-            Verdict::No => Err(Errno::ACCESS.into()),
-            Verdict::Ask => Err(Stop::Ask(self.request(place, stat.is_folder(), change))),
+            Verdict::Ask => Err(Stop::Ask(request)),
+            Verdict::No => {
+                self.note(answers, &request);
+                Err(Errno::ACCESS.into())
+            }
         }
     }
 
@@ -290,19 +315,24 @@ impl Fs {
         if self.closed(place) {
             return Err(Errno::ACCESS.into());
         }
-        let verdict = self.look(answers, place, is_folder, true);
+        let request = self.request(place, is_folder, true);
+        let verdict = self.peek(answers, &request);
         match verdict {
-            Verdict::Yes => return Ok(None),
+            Verdict::Yes => {
+                self.note(answers, &request);
+                return Ok(None);
+            }
             Verdict::EmptyFolder => return Err(Errno::STALE.into()),
             _ => {}
         }
         if !is_folder && let Some(beside) = self.beside(answers, place, folder) {
             return Ok(Some(beside));
         }
-        match verdict {
-            Verdict::Ask => Err(Stop::Ask(self.request(place, is_folder, true))),
-            _ => Err(Errno::ACCESS.into()),
+        if verdict == Verdict::Ask {
+            return Err(Stop::Ask(request));
         }
+        self.note(answers, &request);
+        Err(Errno::ACCESS.into())
     }
 
     /// Programs save by writing a new file beside the old one and renaming it. So whoever may change a file may make one beside it, if
@@ -358,12 +388,16 @@ impl Fs {
         }
     }
 
-    /// Whether the app may know the size and the times of a file: it may read it, has made it, or has it open.
+    /// Whether a file is one that the app may read, has made, or has open.
     pub fn shown(&self, answers: &Answers, place: &Place, stat: &Stat) -> bool {
         place.side != Side::Owner
             || self.look(answers, place, stat.is_folder(), false) == Verdict::Yes
-            || self.in_use.lock().unwrap().contains_key(&stat.id)
-            || self.has_made(answers, &stat.id).is_some()
+            || self.is_its_own(answers, &stat.id)
+    }
+
+    /// It has this file open, or has made it.
+    fn is_its_own(&self, answers: &Answers, id: &Identity) -> bool {
+        self.in_use.lock().unwrap().contains_key(id) || self.has_made(answers, id).is_some()
     }
 
     // Names
@@ -418,7 +452,10 @@ impl Fs {
         {
             return Ok(None);
         }
-        if self.closed(&place) {
+        let mut request = self.request(&place, false, false);
+        if let Request::File { path, .. } = &request
+            && self.everywhere.read().unwrap().closes(path)
+        {
             return Ok(None);
         }
         let around;
@@ -437,7 +474,10 @@ impl Fs {
         if place.space > 0 && !self.is_exact(open, place.name())? {
             return Ok(None);
         }
-        let verdict = self.look(answers, &place, stat.is_folder(), false);
+        if let Request::File { is_folder, .. } = &mut request {
+            *is_folder |= stat.is_folder();
+        }
+        let verdict = self.peek(answers, &request);
         if verdict == Verdict::EmptyFolder {
             // If the folder around it is an empty one, too, then the app still has the owner's in its hand.
             let around = place.parent().filter(|p| !p.rel.as_os_str().is_empty());
@@ -449,7 +489,7 @@ impl Fs {
                 false => Ok(None),
             };
         }
-        let shown = verdict == Verdict::Yes || self.shown(answers, &place, &stat);
+        let shown = verdict == Verdict::Yes || self.is_its_own(answers, &stat.id);
         Ok(Some(Found { place, stat, shown }))
     }
 
@@ -526,20 +566,10 @@ impl Fs {
                 if self.closed(place) {
                     return Err(Errno::NOENT.into());
                 }
-                let everything = match self.right(answers, place, &stat, false) {
-                    Ok(()) => true,
-                    Err(Stop::Error(Errno::ACCESS)) => false,
-                    Err(other) => return Err(other),
-                };
-                let result = read(place, &|name| {
-                    let child = place.join(name);
-                    !self.closed(&child) && (everything || self.is_allowed(answers, &child))
-                });
-                match result {
-                    // The owner himself can't read it. After a no, the app doesn't hear that.
-                    Err(_) if !everything => {}
-                    result => result?,
-                }
+                // A listing is whole or an error, also if something in the folder is allowed: whoever makes a copy the same as this one
+                // would delete there what is missing here.
+                self.right(answers, place, &stat, false)?;
+                read(place, &|name| !self.closed(&place.join(name)))?;
             }
             Spot::In(place) => read(place, &|_| true)?,
             Spot::Home => {

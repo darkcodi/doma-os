@@ -122,6 +122,9 @@ pub struct Place<'a> {
     look: (u64, u64),
     block: Vec<u8>,
     now: i64,
+    /// It is a part of a whole system, as in a package: a link that begins with a slash leads to something in here, and a single
+    /// folder at the top stays where it is.
+    is_system: bool,
 }
 
 impl<'a> Place<'a> {
@@ -148,7 +151,14 @@ impl<'a> Place<'a> {
             look: (0, 0),
             block: vec![0; BLOCK],
             now: now.map_or(0, |now| now.as_secs().try_into().unwrap_or(i64::MAX)),
+            is_system: false,
         })
+    }
+
+    /// What comes now are the files of a package. See `is_system`.
+    pub fn of_a_system(mut self) -> Self {
+        self.is_system = true;
+        self
     }
 
     /// Whether so much fits, going by what an archive says about itself.
@@ -251,6 +261,12 @@ impl<'a> Place<'a> {
                 if !is_path {
                     return Err(No::Leave("it is a link that leads nowhere"));
                 }
+                let to = match to.strip_prefix(b"/") {
+                    Some(inside) if self.is_system => {
+                        [&b"../".repeat(above.len())[..], inside].concat()
+                    }
+                    _ => to,
+                };
                 self.links.push((parts, to));
             }
             What::Twin(of) => {
@@ -480,7 +496,10 @@ impl<'a> Place<'a> {
         made: &[(PathBuf, Vec<u8>)],
     ) -> Result<HashSet<PathBuf>, Error> {
         // A single folder at the top is all that will be left of this place.
-        let top = self.only_folder()?;
+        let top = match self.is_system {
+            true => None,
+            false => self.only_folder()?,
+        };
         let around = match &top {
             Some(top) => beneath(self.root.as_fd(), top)?,
             None => self.root.try_clone()?,

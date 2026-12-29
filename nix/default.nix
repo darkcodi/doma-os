@@ -218,12 +218,19 @@ in
       default = build.doma;
       deps-release = build.releaseDeps;
       deps-dev = build.devDeps;
+      build-server-tools = import ./build-tools.nix {
+        inherit system;
+        inherit (own) nixpkgs crane;
+      };
 
       # A list of everything that a computer with Doma needs and that takes a compiler, for `nix/programs.sh`. If only one of
       # them is missing there, every computer downloads a compiler for it. So none of them depends on the packages of a
       # profile, and whatever else a system takes from Doma is at cache.nixos.org or needs no compiler. (NixOS itself always
       # makes two starters for Perl on the spot, and gets gcc for them.)
       finished = pkgs.writeText "doma-finished" (toString build.finished);
+
+      # What the machine of **Open in VM** is made of, for its test: `DOMA_VM_GUEST=$(nix build --print-out-paths --no-link .#vm-guest)`.
+      vm-guest = import ./vm-guest { inherit pkgs; };
 
       # A machine to look around in: `nix run .#vm`. The account is amber, and so is the password. Its disk is the file
       # doma.qcow2 in the folder it is started from.
@@ -320,6 +327,12 @@ in
       dbus = import ./checks/dbus.nix {
         pkgs = pkgsFor.${system};
         inherit fromFolderWith;
+      };
+      build-server = import ./checks/build-server.nix {
+        pkgs = pkgsFor.${system};
+        tools = inputs.self.packages.${system}.build-server-tools;
+        launcher = buildFor.${system}.programs.doma-build-server;
+        inherit (inputs.self.devShells.${system}.default) shellHook;
       };
       app-set = import ./checks/app-set.nix {
         pkgs = pkgsFor.${system};

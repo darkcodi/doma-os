@@ -5,6 +5,7 @@
 
 use doma_bus::types::{Applied, Job, JobState, Status, Updates};
 use doma_bus::{ProfileProxy, SessionProxy, handler};
+use doma_downloads::Download;
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
@@ -31,6 +32,12 @@ pub enum Ask {
     Job(String),
     /// Makes the version on a visit the current one.
     KeepVersion,
+    /// Asks Flathub for this app, by its ID there, and puts it into the profile.
+    InstallFromFlathub(String),
+    /// Fetches the list of the apps of Flathub.
+    ReadFlathub,
+    /// Takes an app away that came as a file, with everything it kept.
+    RemoveDownload(String),
     /// Starts one of the installed apps or of Doma's own, or shows it.
     Open(String),
     /// What the last look for updates found.
@@ -65,6 +72,8 @@ pub enum Reply {
 pub struct State {
     pub setup: Setup,
     pub status: Status,
+    /// The apps that came as a file.
+    pub downloads: Vec<Download>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -298,6 +307,15 @@ impl Services {
                 profile.undo(change).await?;
                 Reply::Done
             }
+            Ask::InstallFromFlathub(id) => {
+                self.started("apps", profile.install_from_flathub(id))
+                    .await?
+            }
+            Ask::ReadFlathub => self.started("list", profile.read_flathub()).await?,
+            Ask::RemoveDownload(id) => {
+                profile.remove_download(id).await?;
+                Reply::Done
+            }
             Ask::Cancel(job) => {
                 profile.cancel(job).await?;
                 Reply::Done
@@ -315,10 +333,20 @@ impl Services {
     }
 
     async fn state(&self) -> Result<State, Trouble> {
-        let (setup, status) = tokio::join!(self.profile.setup(), self.profile.status());
+        let profile = &self.profile;
+        let (setup, status, downloads) =
+            tokio::join!(profile.setup(), profile.status(), profile.downloads());
         let setup: Setup = read(&setup?)?;
         let status: Status = read(&status?)?;
-        Ok(State { setup, status })
+        // A service from before there were any doesn't know the question.
+        let downloads = downloads
+            .ok()
+            .and_then(|list| serde_json::from_str(&list).ok());
+        Ok(State {
+            setup,
+            status,
+            downloads: downloads.unwrap_or_default(),
+        })
     }
 
     /// Starts work, then looks at it once: a job that ended at once has sent its last signal already.

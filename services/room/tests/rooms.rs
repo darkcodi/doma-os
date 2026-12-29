@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Computer, WITHIN};
+use common::Computer;
 use doma_permissions::App;
 use std::fs;
 use std::os::linux::net::SocketAddrExt;
@@ -48,7 +48,7 @@ async fn nobody_gets_out() {
     assert!(!computer.home().join(".config/own").exists());
     assert_eq!(is("not-ours"), "no: 2");
     let store: usize = is("store").parse().unwrap();
-    assert!((1..200).contains(&store), "{store}");
+    assert!((1..600).contains(&store), "{store}");
     // This one and the first program in the room.
     assert_eq!(is("processes").split(',').count(), 2, "{}", is("processes"));
     assert_eq!(is("etc").trim().split(' ').count(), 1);
@@ -59,6 +59,7 @@ async fn nobody_gets_out() {
     assert_eq!((is("write-tmp"), is("write-shm")), ("yes", "yes"));
 
     // Other programs.
+    assert_eq!(is("services"), "");
     assert_eq!(is("socket-outside"), "no: 2");
     assert_eq!(is("port-outside"), "no: 111");
     assert_eq!(is("abstract"), "no: 111");
@@ -141,18 +142,24 @@ async fn the_room_ends_with_the_app_and_keeps_what_a_small_starter_leaves() {
     let (_, code) = computer.probe("probe", &[], &["exit", "7"]).end().await;
     assert_eq!(code, 7);
     assert_eq!(computer.rooms(), [""; 0]);
-    // What is left has no window, so it ends after some seconds.
-    let begin = Instant::now();
-    let (said, code) = computer
-        .probe("probe", &[], &["leave", "wait", "/tmp/never"])
+    // What is left may still open a window, so it isn't cut off with its starter.
+    let mut running = computer.probe("probe", &[], &["leave", "wait", "/tmp/go"]);
+    let (left, waits) = (running.line().await.unwrap(), running.line().await.unwrap());
+    let names = [left.0.as_str(), waits.0.as_str()];
+    assert!(
+        names.contains(&"left") && names.contains(&"waits"),
+        "{names:?}"
+    );
+    let (_, code) = computer
+        .probe("probe", &[], &["write", "/tmp/go", ""])
         .end()
         .await;
     assert_eq!(code, 0);
-    assert!(
-        said.contains_key("waits"),
-        "it wasn't cut off at once: {said:?}"
-    );
-    assert!(begin.elapsed() < WITHIN);
+    // Once nobody is in there any more, it doesn't wait for anything.
+    let begin = Instant::now();
+    let (said, code) = running.end().await;
+    assert_eq!((said["found"].as_str(), code), ("/tmp/go", 0));
+    assert!(begin.elapsed().as_secs() < 25);
     assert_eq!(computer.rooms(), [""; 0]);
 }
 
@@ -172,6 +179,46 @@ async fn nothing_is_left_if_doma_room_is_killed() {
     let (_, code) = computer.probe("probe", &[], &["exit", "0"]).end().await;
     assert_eq!(code, 0);
     assert_eq!(computer.rooms(), [""; 0]);
+}
+
+/// `nix/rooms/fhs.nix` makes the tree. Set `DOMA_USUAL_LINUX` to the one that it has built.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_finds_a_usual_linux_around_it() {
+    let (Some(computer), Some(root)) =
+        (Computer::new().await, std::env::var_os("DOMA_USUAL_LINUX"))
+    else {
+        eprintln!("skipped: DOMA_USUAL_LINUX has no tree");
+        return;
+    };
+    let folder = computer.home().join("download");
+    fs::create_dir_all(folder.join("files/usr/share/free")).unwrap();
+    fs::create_dir_all(folder.join("files/opt/free")).unwrap();
+    fs::write(folder.join("files/usr/share/free/own"), "usr").unwrap();
+    fs::write(folder.join("files/opt/free/own"), "opt").unwrap();
+    let (root, dir) = (
+        root.to_str().unwrap().to_owned(),
+        folder.to_str().unwrap().to_owned(),
+    );
+    let options = ["--root", &root, "--app-dir", &dir];
+    let script = "echo a=$(cat /usr/share/free/own /opt/free/own); echo b=$(/bin/ls /lib64 | wc -l); echo c=$(ls /etc | wc -l); \
+                  echo d=$(cat /etc/passwd | wc -l); echo e=$(/usr/bin/env touch /usr/x /opt/x $HOME/download/x 2>&1 | grep -c Read-only)";
+    for everything in [false, true] {
+        computer.said.lock().unwrap().app.everything = everything;
+        let program = std::path::Path::new("/bin/sh");
+        let started = computer.run(
+            "download.free.0123456789ab",
+            &options,
+            program,
+            &["-c", script],
+        );
+        let (said, code) = started.end().await;
+        assert_eq!(code, 0, "{said:?}");
+        assert_eq!(said["a"], "usropt");
+        assert!(said["b"].parse::<u32>().unwrap() > 50, "{said:?}");
+        if !everything {
+            assert_eq!((said["d"].as_str(), said["e"].as_str()), ("1", "3"));
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

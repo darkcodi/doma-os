@@ -24,8 +24,8 @@ use std::os::unix::net::UnixStream as Socket;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream, unix::OwnedWriteHalf};
 use tokio::signal::unix::{SignalKind, signal};
@@ -33,8 +33,10 @@ use tokio::sync::mpsc;
 
 /// How long the kernel may take to make a room. Nobody is asked anything meanwhile.
 const MADE_WITHIN: Duration = Duration::from_secs(30);
-/// What an app leaves behind may take so long to open a window, for example because the app starts itself again.
+/// What a program leaves behind has so long to open a window, for example because the app starts itself again.
 const LEFT_BEHIND: Duration = Duration::from_secs(5);
+/// A program that ends so soon was only there to start the app, which can take a while on a slow computer.
+const STARTER: Duration = Duration::from_secs(30);
 
 /// The command line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -102,13 +104,24 @@ impl Wanted {
         Ok(wanted)
     }
 
+    /// The program in its package. `None`: it isn't from the store, or is only there in the room.
+    fn in_package(&self) -> Option<PathBuf> {
+        let is_outside = self.root.is_none();
+        is_outside
+            .then(|| store::program_in_package(&self.program))
+            .flatten()
+    }
+
     fn package(&self) -> Option<PathBuf> {
         let package = self.package.as_deref().and_then(store::item);
-        package.or_else(|| store::item(&store::program_in_package(&self.program)?))
+        package.or_else(|| store::item(&self.in_package()?))
     }
 
     fn tree(&self) -> Tree {
-        Tree { root: self.root.clone(), app: self.app_dir.clone() }
+        Tree {
+            root: self.root.clone(),
+            app: self.app_dir.clone(),
+        }
     }
 
     fn source(&self) -> Source {
@@ -159,6 +172,7 @@ impl Owner {
 
 /// Runs the app until it ends. The number is what this program ends with.
 pub async fn run(wanted: Wanted) -> Result<i32> {
+    begun();
     let owner = Owner::look()?;
     let rooms = owner.runtime.join("doma/rooms");
     DirBuilder::new()
@@ -213,7 +227,7 @@ async fn lock_or_join(folder: &Path, wanted: &Wanted) -> Result<Option<Turn>> {
 /// `None`: the room ended before it could take this one.
 async fn join(mut socket: UnixStream, wanted: &Wanted) -> Result<Option<i32>> {
     let join = Join {
-        program: store::program_in_package(&wanted.program).unwrap_or(wanted.program.clone()),
+        program: wanted.in_package().unwrap_or(wanted.program.clone()),
         arguments: wanted.arguments.clone(),
         environment: etc::taken(std::env::vars_os()),
         folder: std::env::current_dir().unwrap_or_else(|_| "/".into()),
@@ -295,6 +309,7 @@ async fn first(
         bail!("Its program doesn't start: {problem}.");
     }
     let found = looking.await??;
+    tracing::debug!(after = ?begun(), "it may start, and what it needs is known");
     let gate = RoomGate::new(
         service,
         started.run.clone(),
@@ -372,6 +387,12 @@ fn at_first(wanted: &Wanted) -> BTreeMap<Kind, Level> {
         .collect()
 }
 
+/// The time since this program was started.
+fn begun() -> Duration {
+    static BEGUN: OnceLock<Instant> = OnceLock::new();
+    BEGUN.get_or_init(Instant::now).elapsed()
+}
+
 /// What is known about an app without asking anybody.
 struct Found {
     program: PathBuf,
@@ -380,7 +401,7 @@ struct Found {
 }
 
 fn look(wanted: &Wanted) -> Result<Found> {
-    let program = store::program_in_package(&wanted.program);
+    let program = wanted.in_package();
     let system = System::look();
     let package = wanted.package();
     let own = match &package {
@@ -445,6 +466,9 @@ impl Opening {
             &machine,
             &found.system,
         )?;
+        if let Some(root) = &tree.root {
+            etc::add_tree(&room.folder.join("etc"), root)?;
+        }
 
         // Each part ends when its value goes, at the end of this function.
         let mut extras = Extras::default();
@@ -464,6 +488,7 @@ impl Opening {
             let sound = sound::open(&room, &mut extras).await?;
             let programs = Arc::new(programs::open(&room, &mut extras).await?);
             parts = Some((bus, screen, x11, sound, programs));
+            tracing::debug!(after = ?begun(), "everything around the room is there");
         }
         let programs = parts.as_ref().map(|(.., programs)| programs.clone());
 
@@ -493,6 +518,7 @@ impl Opening {
         let (mut child, stage, to_room) = start_stage(&us, &order)?;
         let made = tokio::time::timeout(MADE_WITHIN, make(stage));
         let (stage, made, mut descriptors) = made.await.context("The kernel doesn't answer.")??;
+        tracing::debug!(after = ?begun(), "its network and its part of the store are there");
         let mut net = None;
         if made.network {
             let options = doma_room_net::Options::default();
@@ -510,11 +536,7 @@ impl Opening {
             let folders = doma_room_files::Folders {
                 home: room.home.clone(),
                 own: room.own_home.clone(),
-                others: ["/run/media", "/media", "/mnt"]
-                    .map(PathBuf::from)
-                    .into_iter()
-                    .filter(|p| p.is_dir())
-                    .collect(),
+                others: others(&room.runtime),
             };
             places = folders.places(&files_at);
             let everywhere = room.everywhere.clone();
@@ -569,7 +591,7 @@ impl Opening {
         tokio::time::timeout(MADE_WITHIN, ready)
             .await
             .context("The kernel takes too long to make its room.")??;
-        tracing::info!("the room of {} is open", room.app);
+        tracing::info!(after = ?begun(), "the room of {} is open", room.app);
 
         let mut changes = gate.answers();
         let mut terminate = signal(SignalKind::terminate())?;
@@ -598,6 +620,22 @@ impl Opening {
     }
 }
 
+/// Programs that aren't from Nix don't know where the graphics drivers are.
+const DRIVERS: &str = "/run/opengl-driver/lib";
+
+/// Places of the owner outside of Home that the app sees through Doma, too.
+fn others(runtime: &Path) -> Vec<PathBuf> {
+    // What one app opens in another one is here for a while, see `outside/links.rs`.
+    let opened = runtime.join("doma/opened");
+    let _ = DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&opened);
+    let places = ["/run/media", "/media", "/mnt"].map(PathBuf::from);
+    let all = places.into_iter().chain([opened]);
+    all.filter(|place| place.is_dir()).collect()
+}
+
 /// The app's whole environment.
 fn environment(
     owner: &Owner,
@@ -609,9 +647,15 @@ fn environment(
 ) -> BTreeMap<String, OsString> {
     if !isolated {
         let all = std::env::vars_os();
-        return all
+        let mut all: BTreeMap<String, OsString> = all
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
             .collect();
+        if tree.root.is_some() {
+            let before = all.get("LD_LIBRARY_PATH").cloned().unwrap_or_default();
+            let both = [OsStr::new(DRIVERS), &before].join(OsStr::new(":"));
+            all.insert("LD_LIBRARY_PATH".into(), both);
+        }
+        return all;
     }
     let mut all = etc::taken(std::env::vars_os());
     all.extend(etc::environment(&owner.person, &owner.runtime, system));
@@ -623,8 +667,7 @@ fn environment(
     let data = share
         .into_iter()
         .chain(usr)
-        .chain([Path::new(INSIDE).join("share")])
-        .chain(extras.data_last.iter().cloned());
+        .chain([Path::new(INSIDE).join("share")]);
     all.insert(
         "XDG_DATA_DIRS".into(),
         std::env::join_paths(data).unwrap_or_default(),
@@ -642,6 +685,10 @@ fn environment(
         "PATH".into(),
         std::env::join_paths(path).unwrap_or_default(),
     );
+    if tree.root.is_some() {
+        // Its programs know nothing of Nix, and so not where the graphics drivers are.
+        all.insert("LD_LIBRARY_PATH".into(), DRIVERS.into());
+    }
     if room.source == Source::Flathub {
         let user = room.home.join(bubble::FLATHUB);
         all.insert("FLATPAK_USER_DIR".into(), user.into());
@@ -759,6 +806,8 @@ struct Watch {
     code: Option<i32>,
     joined: mpsc::UnboundedReceiver<(Join, UnixStream)>,
     joining: mpsc::UnboundedSender<(Join, UnixStream)>,
+    /// When the last program was started.
+    last: Instant,
     /// When to look whether what is left has a window.
     look_at: Option<tokio::time::Instant>,
 }
@@ -795,6 +844,7 @@ impl Watch {
             code: None,
             joined,
             joining,
+            last: Instant::now(),
             look_at: None,
         })
     }
@@ -892,7 +942,9 @@ impl Watch {
         // Some apps are started by a small program that ends at once, and some start themselves again. What is left without any
         // window is of no use to anybody.
         if self.running.is_empty() {
-            self.look_at = Some(tokio::time::Instant::now() + LEFT_BEHIND);
+            let is_starter = self.last.elapsed() < STARTER;
+            let patience = if is_starter { STARTER } else { LEFT_BEHIND };
+            self.look_at = Some(tokio::time::Instant::now() + patience);
         }
         false
     }
@@ -919,8 +971,8 @@ impl Watch {
             }
         }
         // After an update, the new version isn't in this room. The old one takes the files.
-        let is_here =
-            store::item(&join.program).is_some_and(|item| self.room.closure.own.contains(&item));
+        let own = &self.room.closure.own;
+        let is_here = store::item(&join.program).is_none_or(|item| own.contains(&item));
         let mut environment = self.pattern.environment.clone();
         environment.extend(join.environment);
         let start = Start {
@@ -937,6 +989,7 @@ impl Watch {
         };
         self.next += 1;
         self.look_at = None;
+        self.last = Instant::now();
         self.running.insert(start.id, Some(socket));
         self.tell(&ToRoom::Start(start)).await
     }
