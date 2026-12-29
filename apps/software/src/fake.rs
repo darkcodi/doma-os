@@ -681,6 +681,11 @@ impl FakeDoma {
             ("look-for-updates", JobState::Done) => {
                 self.updates.checked = Some("2026-12-24T14:05:00Z".into());
             }
+            // They are there at once, and the system stays as it is.
+            ("update", JobState::Done) if self.only_flathub_is_newer() => {
+                self.updates.list.clear();
+                self.installs = None;
+            }
             ("update", JobState::Done) => {
                 self.updates.list.clear();
                 let known = self.installs.take();
@@ -721,6 +726,11 @@ impl FakeDoma {
         }
         self.jobs.insert(job.id.clone(), job.clone());
         self.news.push(Told::JobChanged(Box::new(job)));
+    }
+
+    fn only_flathub_is_newer(&self) -> bool {
+        let mut list = self.updates.list.iter();
+        list.all(|update| update.name.starts_with("flathub."))
     }
 
     /// Someone goes to an earlier version in History.

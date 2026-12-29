@@ -7,14 +7,16 @@ use super::nix;
 use crate::apps::{self, Exactly};
 use crate::builds::{self, Running};
 use crate::caller::Caller;
+use crate::flathub;
 use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result, sets};
 use doma_bus::types::{Pending, PendingState, Prepared, Update, Updates};
-use doma_profile::is_official_build;
+use doma_profile::{Change, is_official_build};
 use doma_snapshot::{Build, DOMA_SOURCE, Manifest, Snapshot};
 use doma_updates::Catalog;
+use doma_updates::flathub::{Newer, Newest};
 use doma_updates::updates::trial::{self, Bench};
 use doma_updates::updates::{self, Error, Found, Inside, Internet, Now as Versions, Watch};
 use futures_util::StreamExt;
@@ -266,6 +268,13 @@ pub async fn known(service: &Arc<Service>) -> Result<Updates> {
             found.shown(present.build(), present.lock.as_deref())
         });
         shown.from_folder = present.folder.is_some();
+        let newest = flathub::newest(service, &present.loaded);
+        shown.notes = newest.notes();
+        if !newest.list.is_empty() {
+            shown.list.extend(newest.lines());
+            // Nobody knows the size of theirs before.
+            shown.at_least = shown.at_least.or(shown.download.take());
+        }
         Ok(shown)
     };
     service.apart(known).await
@@ -298,14 +307,24 @@ async fn look_and(service: &Arc<Service>, tell: bool) -> Result<String> {
                 let world = Internet::new("git".into(), nix, places.state.clone());
                 updates::look(&present.versions(), at, &folders(places), &world, &watch)?
             };
-            Ok((found.list.len(), found.is_worth_telling(before.as_ref())))
+            let is_new = found.is_worth_telling(before.as_ref());
+            Ok((found.list.len(), is_new, found.folder_snapshot.is_some()))
         });
-        let (count, is_new) = handle.unless_cancelled(looking).await?;
+        let looked = handle.unless_cancelled(looking).await;
+        // Flathub is asked as well if somebody else has a bad day. But what is new in a folder is said at once, and without a network
+        // nobody answers.
+        let (more, is_more) = match &looked {
+            Ok((_, _, true)) => (flathub::count(&service)?, false),
+            Err(failure) if failure.is_cancelled() || failure.code == "not-reachable" => (0, false),
+            _ => flathub::look_for_newer(&service, &handle).await?,
+        };
         service.tell(News::Status);
-        if tell && is_new {
-            tell_the_owner(&service, count).await;
+        let (count, is_new, _) = looked?;
+        // Several of these apps get a new version each week, so only the first of them is worth a balloon.
+        if tell && (is_new || is_more && count == 0) {
+            tell_the_owner(&service, count + more).await;
         }
-        Ok(json!({"updates": count}))
+        Ok(json!({"updates": count + more}))
     }))
 }
 
@@ -526,8 +545,10 @@ async fn get(
     let order = Order::new("update", "Getting the new versions").about("update");
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
-        let mut found = handle.unless_cancelled(service.apart(wanted)).await?;
-        if let Some(snapshot) = found.folder_snapshot.clone() {
+        let (mut found, newest) = handle.unless_cancelled(service.apart(wanted)).await?;
+        if let Some(found) = &mut found
+            && let Some(snapshot) = found.folder_snapshot.clone()
+        {
             let Some(known) = known else {
                 return Err(Failure::refused(
                     "Install the changes from the folder in Doma Update.",
@@ -553,25 +574,33 @@ async fn get(
                 json!({"needs-restart": false})
             };
             let folders = folders(&service.places);
-            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&found)) {
+            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(found)) {
                 found.folder_snapshot = None;
                 found.list.clear();
                 found.save(&folders)?;
             }
+            // The new Doma runs. Whatever is wrong with an app from Flathub is said by itself.
+            let (apps, _) = flathub::fetch(&service, &handle, newest).await?;
+            if !apps.is_empty() {
+                let its = apps.clone();
+                let writing =
+                    service.apart(move |service| write(service, None, &its, None, source));
+                writing.await?;
+                flathub::arrive(&service, &apps).await;
+            }
             service.tell(News::Status);
             return Ok(switched);
         }
-        if found.needs_test() {
+        if let Some(untested) = found.take_if(|found| found.needs_test()) {
             let nix = nix::nix(&service.places)?;
-            let present;
-            (found, present) = prepare(&service, &nix, found, &handle).await?;
-            let result = test(&service, &nix, &found, &present, &handle).await;
+            let (mut tried, present) = prepare(&service, &nix, untested, &handle).await?;
+            let result = test(&service, &nix, &tried, &present, &handle).await;
             handle.check()?;
-            trial::note(&mut found, &result);
+            trial::note(&mut tried, &result);
             // Another look may have found something else in the meantime.
             let folders = folders(&service.places);
-            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&found)) {
-                found.save(&folders)?;
+            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&tried)) {
+                tried.save(&folders)?;
             }
             service.tell(News::Status);
             match result {
@@ -582,18 +611,31 @@ async fn get(
                 }
                 Err(error) => return Err(error.into()),
             }
+            found = Some(tried);
         }
-        let ready = match found.snapshot() {
+        let (apps, trouble) = flathub::fetch(&service, &handle, newest).await?;
+        service.tell(News::Status);
+        if let (None, true, Some(trouble)) = (&found, apps.is_empty(), trouble) {
+            // There was nothing else.
+            return Err(trouble);
+        }
+        let is_system = found.is_some();
+        let ready = match found.as_ref().and_then(Found::snapshot) {
             Some(snapshot) => make_ready(&service, snapshot, &handle).await?,
             None => None,
         };
         handle.keeps_going("Doma is writing the new versions into your profile.")?;
-        let writing = service.apart(move |service| write(service, &found, ready, source));
+        let its = apps.clone();
+        let writing =
+            service.apart(move |service| write(service, found.as_ref(), &its, ready, source));
         let files = writing.await?;
+        if !apps.is_empty() {
+            flathub::arrive(&service, &apps).await;
+        }
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
         service.tell(News::Status);
         let mut result = json!({"files": files});
-        if let Some(known) = known
+        if let Some(known) = known.filter(|_| is_system)
             && let Some(job) = go_on(&service, &known).await
         {
             result["activate"] = json!(job);
@@ -629,19 +671,26 @@ async fn go_on(service: &Arc<Service>, known: &[String]) -> Option<String> {
         .ok()
 }
 
-/// What the owner wants, if it can be had.
-fn wanted(service: &Arc<Service>) -> Result<Found> {
+/// What the owner wants, if it can be had: new versions of Doma and what it is made of, and those of apps from Flathub. Never neither.
+fn wanted(service: &Arc<Service>) -> Result<(Option<Found>, Newest)> {
     let writer = service.write()?;
     // Also refuses on a visit, and while the profile has a mistake in it.
     let loaded = writer.loaded()?;
     // Without NixOS underneath, this notes down which versions are running before they change.
     builds::not_active(&service.places, &loaded)?;
     let present = Present::of(service)?;
+    let newest = flathub::newest(service, &loaded);
     let found = Found::load(&folders(&service.places)).ok_or_else(|| {
         Failure::refused("Doma hasn't looked for updates yet. Look for them first.")
-    })?;
-    found.can_be_taken(present.build(), present.lock.as_deref())?;
-    Ok(found)
+    });
+    let found = found.and_then(|found| {
+        found.can_be_taken(present.build(), present.lock.as_deref())?;
+        Ok(found)
+    });
+    match found {
+        Err(failure) if newest.list.is_empty() => Err(failure),
+        found => Ok((found.ok(), newest)),
+    }
 }
 
 /// Downloads what the new versions are made of, unless that is here already.
@@ -702,24 +751,38 @@ async fn make_ready(
     }))
 }
 
-/// Writes the tested versions into the profile. Returns the files that have changed.
+/// Writes the tested versions into the profile, and those of the apps from Flathub that have arrived. Returns the files that have changed.
 fn write(
     service: &Arc<Service>,
-    found: &Found,
+    found: Option<&Found>,
+    apps: &[Newer],
     ready: Option<Ready>,
     source: Option<crate::automatic::Window>,
 ) -> Result<Vec<String>> {
     let writer = service.write()?;
-    writer.loaded()?;
+    let loaded = writer.loaded()?;
     let present = Present::of(service)?;
-    let proposal = found.proposal(present.build(), present.lock.as_deref())?;
+    let proposal = found.map(|found| found.proposal(present.build(), present.lock.as_deref()));
+    let proposal = proposal.transpose()?;
+    let apps = flathub::changes(service, &loaded, apps);
     let click = crate::automatic::begin(service, source);
-    let files = proposal.write(&service.places.active())?;
+    let profile = service.places.active();
+    let files = match &proposal {
+        Some(proposal) => proposal.write(&profile, &apps)?,
+        None => updates::write_changes(&profile, &apps)?,
+    };
     writer.reload();
     if let (Some(click), Ok(loaded)) = (click, writer.loaded()) {
-        click.finish(service, &loaded, vec!["build".into(), "lock".into()]);
+        let apps = apps.into_iter().filter_map(|change| match change {
+            Change::Set { key, .. } => Some(key),
+            _ => None,
+        });
+        let keys = ["build".into(), "lock".into()].into_iter().chain(apps);
+        click.finish(service, &loaded, keys.collect());
     }
-    settle(&service.places);
+    if proposal.is_some() {
+        settle(&service.places);
+    }
     drop(writer);
     if let Some(ready) = ready {
         // If something else has changed since, the system that was tried out isn't the one that is wanted now.

@@ -231,7 +231,7 @@ async fn freeze(
     let (wanted, _kept) = Wanted::while_kept().map_err(Error::io(bench.state))?;
     let work = tokio::task::spawn_blocking(move || {
         lay_out(&profile, &copy)?;
-        proposal.write(&copy)?;
+        proposal.write(&copy, &[])?;
         let computers = Profile::load(&copy, None)
             .map(|profile| profile.computers())
             .map_err(|error| Error::Failed(error.to_string()))?;

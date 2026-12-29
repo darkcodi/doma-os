@@ -305,6 +305,86 @@ fn one_click_does_everything() {
     assert_eq!((world.times(steps), world.times(installs)), (0, 1));
 }
 
+fn clocks() -> doma_bus::types::Update {
+    doma_bus::types::Update {
+        name: "flathub.org.gnome.clocks".into(),
+        title: "Clocks".into(),
+        from: "50.0".into(),
+        to: "51.0".into(),
+        text: Some("New version from Flathub.".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn apps_from_flathub_are_new_without_the_system() {
+    let mut doma = FakeDoma::new();
+    // This one waits for something else.
+    steam(&mut doma);
+    doma.updates.list = vec![clocks()];
+    doma.updates.download = None;
+    let mut world = World::new(doma);
+    assert_eq!(
+        world.says(),
+        (
+            Phase::Ready,
+            "1 update is ready".into(),
+            said(&["How much there is to download shows once it begins."])
+        )
+    );
+    let row = &world.window().rows[0];
+    assert_eq!(
+        (&*row.title, &*row.versions, &*row.about),
+        ("Clocks", "50.0 → 51.0", "New version from Flathub.")
+    );
+    world.press(Button::Install);
+    world.progress("job-1", 40, "Downloading, Clocks from Flathub");
+    let window = world.window();
+    assert_eq!(
+        (window.phase, &*window.under[0], window.can_stop),
+        (Phase::Downloading, "Clocks from Flathub", true)
+    );
+    world.finish("job-1", JobState::Done, None);
+    assert_eq!(
+        world.says(),
+        (
+            Phase::Done,
+            "The updates are installed".into(),
+            said(&["Nothing was closed. Apps are new when you open them again."])
+        )
+    );
+    assert_eq!(world.window().rows.len(), 1);
+}
+
+#[test]
+fn what_flathub_didnt_say_is_said() {
+    let note = "Flathub didn't answer, so there may be newer versions of its apps.";
+    let mut world = World::found(|updates| updates.notes = vec![note.into()]);
+    assert_eq!(world.window().under.last().unwrap(), note);
+    world.press(Button::Install);
+    world.finish("job-1", JobState::Done, None);
+    world.finish("job-2", JobState::Done, None);
+    let (phase, _, under) = world.says();
+    assert_eq!((phase, &*under[1]), (Phase::Done, note));
+
+    let world = World::found(|updates| {
+        updates.list.clear();
+        updates.notes = vec![note.into()];
+    });
+    let (phase, _, under) = world.says();
+    assert_eq!(phase, Phase::Nothing);
+    assert_eq!(under, ["Nothing newer was found.", note]);
+
+    let world = World::found(|updates| {
+        updates.list.iter_mut().for_each(|one| one.tested = true);
+        updates.list.push(clocks());
+    });
+    assert_eq!(
+        world.window().under[0],
+        "Only the apps from Flathub are left to download."
+    );
+}
+
 #[test]
 fn a_restart_is_one_more_click_and_loses_nothing_unseen() {
     let mut doma = FakeDoma::new();
