@@ -1,7 +1,7 @@
 //! Message data is untrusted. Decode text only and construct fresh, typed
-//! headers for a single recipient rather than copying any headers verbatim.
+//! headers from the visible recipients in the reply window.
 
-use crate::{Error, Header, Id, Message, Result};
+use crate::{Error, Header, Id, Message, Recipients, Result};
 use lettre::message::{Mailbox, header};
 use mail_parser::{HeaderName, MessageParser, MimeHeaders};
 
@@ -130,6 +130,7 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         header,
         body,
         reply_to,
+        addresses: Recipients::parse(&mail).unwrap_or_default(),
         message_id,
         references,
         attachments,
@@ -148,12 +149,17 @@ impl Message {
             && draft.in_reply_to().as_text() == Some(self.message_id.as_str())
     }
 
+    #[cfg(test)]
     pub(crate) fn draft_text(&self, bytes: &[u8]) -> Result<String> {
+        self.draft_parts(bytes).map(|(text, _)| text)
+    }
+
+    pub(crate) fn draft_parts(&self, bytes: &[u8]) -> Result<(String, Recipients)> {
         let draft = MessageParser::default()
             .parse(bytes)
             .ok_or(Error::Message)?;
-        // A reply has fixed From and To fields. Never silently change the
-        // identity chosen in Gmail or drop part of an existing draft.
+        // Never change the sending identity or drop hidden recipients,
+        // attachments or other unsupported parts of an existing draft.
         let only = |field, expected: &str| {
             let mut fields = draft.header_values(field);
             let Some(list) = fields.next().and_then(|value| value.as_address()) else {
@@ -168,10 +174,8 @@ impl Message {
                 && fields.next().is_none()
         };
         if !self.belongs(bytes)
-            || !only(HeaderName::To, &self.reply_to)
             || (draft.header(HeaderName::From).is_some()
                 && !only(HeaderName::From, &self.header.id.account))
-            || draft.header(HeaderName::Cc).is_some()
             || draft.header(HeaderName::Bcc).is_some()
             || draft.subject().is_some_and(|s| s != self.reply_subject())
             || draft.attachment_count() != 0
@@ -179,10 +183,14 @@ impl Message {
         {
             return Err(Error::Complex);
         }
-        Ok(draft
+        let recipients = Recipients::parse(&draft)?
+            .checked()
+            .map_err(|_| Error::Complex)?;
+        let text = draft
             .body_text(0)
             .ok_or(Error::Complex)?
-            .replace("\r\n", "\n"))
+            .replace("\r\n", "\n");
+        Ok((text, recipients))
     }
 
     /// What to show above the editor and send as the subject, even when
@@ -202,6 +210,18 @@ impl Message {
     }
 
     pub(crate) fn reply(&self, text: &str, draft: bool) -> Result<lettre::Message> {
+        if self.reply_to.parse::<lettre::Address>().is_err() {
+            return Err(Error::Recipient);
+        }
+        self.reply_to_people(text, draft, &self.recipients(false))
+    }
+
+    pub(crate) fn reply_to_people(
+        &self,
+        text: &str,
+        draft: bool,
+        people: &Recipients,
+    ) -> Result<lettre::Message> {
         if text.len() > MAX_REPLY {
             return Err(Error::TooLarge);
         }
@@ -209,14 +229,25 @@ impl Message {
             return Err(Error::Empty);
         }
         let from = self.header.id.account.parse().map_err(|_| Error::Address)?;
-        let to = self.reply_to.parse().map_err(|_| Error::Recipient)?;
+        let people = people.checked()?;
         let mut reply = lettre::Message::builder()
             .from(Mailbox::new(None, from))
-            .to(Mailbox::new(None, to))
             .message_id(None)
             .subject(self.reply_subject())
             .header(header::ContentType::TEXT_PLAIN)
             .header(header::ContentTransferEncoding::Base64);
+        for email in people.to.split(", ") {
+            reply = reply.to(Mailbox::new(
+                None,
+                email.parse().map_err(|_| Error::Recipient)?,
+            ));
+        }
+        for email in people.cc.split(", ").filter(|v| !v.is_empty()) {
+            reply = reply.cc(Mailbox::new(
+                None,
+                email.parse().map_err(|_| Error::Recipient)?,
+            ));
+        }
         if identifier(&self.message_id) {
             let parent = format!("<{}>", self.message_id);
             let mut refs = parent.clone();

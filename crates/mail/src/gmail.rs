@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 mod idle;
 pub(crate) use idle::Watch;
+mod undo;
+pub(crate) use undo::Moved;
 
 const WAIT: Duration = Duration::from_secs(25);
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
@@ -168,6 +170,8 @@ pub(crate) struct Stamp {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Copy {
     pub(crate) text: String,
+    #[serde(default)]
+    pub(crate) recipients: Option<crate::Recipients>,
     pub(crate) stamp: Option<Stamp>,
 }
 
@@ -330,7 +334,7 @@ impl Gmail {
         )
     }
 
-    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<()> {
+    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<Option<Moved>> {
         self.check(id)?;
         let uid = id.uid.to_string();
         match action {
@@ -349,17 +353,10 @@ impl Gmail {
                 }
             }
             Change::Spam | Change::Trash => {
-                let folders = self.folders()?;
-                let target = if matches!(action, Change::Spam) {
-                    &folders.junk
-                } else {
-                    &folders.trash
-                };
-                let name = target.clone().ok_or(Error::Rejected)?;
-                self.session.uid_mv(uid, name)?;
+                return self.move_out(id, action).map(Some);
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn draft(&mut self, original: &Message) -> Result<Copy> {
@@ -394,9 +391,11 @@ impl Gmail {
                 if mail.size.is_some_and(|size| size as usize > MAX_DRAFT) {
                     return Err(Error::TooLarge);
                 }
-                let text = original.draft_text(mail.body().ok_or(Error::Message)?)?;
+                let (text, recipients) =
+                    original.draft_parts(mail.body().ok_or(Error::Message)?)?;
                 return Ok(Copy {
                     text,
+                    recipients: Some(recipients),
                     stamp: Some(Stamp { uid, validity }),
                 });
             }

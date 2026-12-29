@@ -18,6 +18,7 @@ pub struct Mail {
     accounts: Vec<String>,
     sessions: HashMap<String, Gmail>,
     watch: Option<(String, gmail::Watch)>,
+    moved: HashMap<String, gmail::Moved>,
     recent: VecDeque<Message>,
     pub(crate) conflicts: HashMap<Id, gmail::Copy>,
 }
@@ -34,6 +35,7 @@ impl Mail {
             passwords,
             sessions: HashMap::new(),
             watch: None,
+            moved: HashMap::new(),
             recent: VecDeque::new(),
             conflicts: HashMap::new(),
         })
@@ -106,6 +108,7 @@ impl Mail {
             self.stop_listening();
         }
         self.sessions.remove(address);
+        self.moved.remove(address);
         self.recent.retain(|m| m.header.id.account != address);
         self.conflicts.retain(|id, _| id.account != address);
         self.storage.erase(address)?;
@@ -233,6 +236,19 @@ impl Mail {
         self.change(id, Change::Trash)
     }
 
+    /// Recheck the last move in this account before touching the mailbox.
+    pub fn undo(&mut self, id: &Id) -> Result<()> {
+        let moved = self
+            .moved
+            .get(&id.account)
+            .filter(|m| m.original == *id)
+            .cloned()
+            .ok_or(Error::Changed)?;
+        self.update(&id.account, |session| session.undo(&moved))?;
+        self.moved.remove(&id.account);
+        Ok(())
+    }
+
     /// An interrupted write may have succeeded. Drop the connection so
     /// the next action can check Gmail again, without replaying this one.
     pub(crate) fn update<T>(
@@ -254,7 +270,9 @@ impl Mail {
             // original here until the reply is safe in Gmail Drafts.
             self.sync_draft(&original)?;
         }
-        self.update(&id.account, |s| s.change(id, action))?;
+        if let Some(moved) = self.update(&id.account, |s| s.change(id, action))? {
+            self.moved.insert(id.account.clone(), moved);
+        }
         self.recent.retain_mut(|msg| {
             if msg.header.id == *id {
                 msg.header.unread = false;

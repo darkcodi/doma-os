@@ -940,11 +940,11 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 - If you've already set up [browser sign-in](SECURITY.md#mail), **Use Google in the browser** lets you use that instead.
 - If you changed your Google password, make a fresh app password and choose **File > Sign in again…**. Some work and school accounts and some security settings [don't allow app passwords](https://support.google.com/accounts/answer/185833?hl=en).
 
-**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. Open Gmail to get it back, open an attachment or start a new message.
+**Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. **Undo Spam** or **Undo Trash** (`Ctrl+Z`) in the status bar brings back the last message moved before you switch accounts or close Mail.
 
-**Reply** (`Ctrl+R`) uses the account that received the message. Check the **To** line, especially on a mailing list. **Send** (`Ctrl+Enter`) marks the original as read once Gmail accepts the reply. If the connection broke during sending and Mail couldn't tell you whether it went through, check **Sent** in Gmail before trying again.
+**Reply** (`Ctrl+R`) uses the account that received the message. The arrow beside it offers **Reply all** (`Ctrl+Shift+R`), which includes the other visible recipients. Check **To** and **Cc**, especially on a mailing list. You can change either line. Separate addresses with commas. **Send** (`Ctrl+Enter`) marks the original as read once Gmail accepts the reply. If the connection broke during sending and Mail couldn't tell you whether it went through, check **Sent** in Gmail before trying again.
 
-**Finish later.** Close the reply. Mail saves your changes here and in Gmail Drafts. On the other computer, choose the same account, open the message and choose **Reply**. If you edited both copies, Mail shows them side by side so you can choose which one to keep.
+**Finish later.** Close the reply. Mail saves your changes here and in Gmail Drafts. On the other computer, choose the same account, open the message and choose **Reply**. The saved addresses and text come back together. If you edited both copies, Mail shows them side by side so you can choose which one to keep. An incomplete address stays on this computer until you finish it.
 
 If you're offline, you can keep writing. Open the reply again when you're connected. Before you choose **File > Remove account…**, make sure any drafts you want have reached Gmail. Removing the account leaves Gmail alone and discards any drafts saved only here.
 

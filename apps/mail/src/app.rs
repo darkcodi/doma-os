@@ -61,6 +61,7 @@ pub struct Window {
     pub fetching: bool,
     pub fetch_error: Option<Error>,
     pub changing: Option<Action>,
+    pub moved: Option<(Id, Action)>,
     pub note: Option<String>,
     pub warning: Option<String>,
     pub dialog: Option<Dialog>,
@@ -96,6 +97,7 @@ impl Window {
             fetching: false,
             fetch_error: None,
             changing: None,
+            moved: None,
             note: None,
             warning: None,
             dialog: None,
@@ -150,6 +152,7 @@ impl Window {
     }
 
     fn switch(&mut self, index: usize, cx: &mut Cx<Msg>) {
+        self.moved = None;
         self.account = if index < self.accounts.len() {
             index
         } else {
@@ -250,6 +253,15 @@ impl Window {
     }
 
     pub fn changed(&mut self, id: &Id, action: Action, cx: &mut Cx<Msg>) {
+        if action == Action::Undo {
+            self.moved = None;
+            self.note = Some("Moved back to Inbox".into());
+            self.check_pending = true;
+            return;
+        }
+        if matches!(action, Action::Spam | Action::Trash) {
+            self.moved = Some((id.clone(), action));
+        }
         let Some(index) = self.inbox.messages.iter().position(|h| &h.id == id) else {
             return;
         };
@@ -397,7 +409,16 @@ impl Window {
             "mail.mark" => self.change(Action::Read),
             "mail.spam" => self.change(Action::Spam),
             "mail.trash" => self.change(Action::Trash),
-            "mail.reply" if self.can_reply() => self.begin_reply(),
+            "mail.undo" if self.changing.is_none() => {
+                if let Some((id, _)) = self.moved.clone() {
+                    self.changing = Some(Action::Undo);
+                    self.warning = None;
+                    self.ask(Request::Change(id, Action::Undo));
+                }
+            }
+            "mail.reply" | "mail.reply-all" if self.can_reply() => {
+                self.begin_reply(id == "mail.reply-all")
+            }
             _ => {}
         }
     }
@@ -501,6 +522,10 @@ impl Window {
                 self.changing = None;
                 match result {
                     Ok(()) => self.changed(&id, action, cx),
+                    Err(Error::Changed) if action == Action::Undo => {
+                        self.moved = None;
+                        self.warning = Some("The message is no longer there. Check Gmail.".into());
+                    }
                     Err(e) => self.warning = Some(e.to_string()),
                 }
             }
@@ -601,8 +626,12 @@ impl App for Window {
         (list == view::LIST).then(|| self.inbox.messages.iter().position(|h| h.subject == name))?
     }
 
-    fn menu(&self, _: &str, _: &str) -> Vec<MenuItem> {
-        view::actions(self)
+    fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
+        if id == "mail.reply" {
+            view::replies(self).into()
+        } else {
+            view::actions(self)
+        }
     }
 
     fn save(&self) -> serde_json::Value {

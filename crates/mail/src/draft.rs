@@ -3,7 +3,7 @@
 //! overwrite one another without the user choosing which copy to keep.
 
 use crate::{
-    Draft, Error, Id, Mail, Message, Result, Sent,
+    Draft, Error, Id, Mail, Message, Recipients, Result, Sent,
     gmail::{Change, Copy, Stamp},
     storage,
 };
@@ -49,9 +49,16 @@ impl Mail {
     }
 
     fn saved(&self, id: &Id) -> Result<Option<Saved>> {
-        let saved: Option<Saved> = storage::read(&self.path(id)?)?;
+        let mut saved: Option<Saved> = storage::read(&self.path(id)?)?;
         if saved.as_ref().is_some_and(|s| s.original.header.id != *id) {
             return Err(Error::Storage);
+        }
+        // Older drafts had just one fixed recipient.
+        if let Some(saved) = &mut saved
+            && saved.draft.recipients.is_none()
+            && !saved.draft.text.is_empty()
+        {
+            saved.draft.recipients = Some(saved.original.recipients(false));
         }
         Ok(saved)
     }
@@ -66,7 +73,10 @@ impl Mail {
 
     fn keep(&self, saved: &Saved) -> Result<()> {
         let id = &saved.original.header.id;
-        if saved.draft.stamp.is_none() && saved.draft.text.is_empty() {
+        if saved.draft.stamp.is_none()
+            && saved.draft.text.is_empty()
+            && saved.draft.recipients.is_none()
+        {
             return self.clear(id);
         }
         storage::write(&self.path(id)?, saved)
@@ -97,29 +107,57 @@ impl Mail {
     }
 
     pub fn local_draft(&self, message: &Message) -> Result<String> {
-        Ok(self
+        Ok(self.local_reply(message)?.text)
+    }
+
+    pub fn local_reply(&self, message: &Message) -> Result<Draft> {
+        let copy = self
             .saved(&message.header.id)?
-            .map(|s| s.draft.text)
-            .unwrap_or_default())
+            .map(|s| s.draft)
+            .unwrap_or_default();
+        Ok(Draft {
+            text: copy.text,
+            recipients: copy.recipients,
+            ..Draft::default()
+        })
     }
 
     /// Durable before a network request. Saving an empty edit records the
     /// intent to clear the specific draft that was being edited.
     pub fn remember(&self, message: &Message, text: &str) -> Result<()> {
-        self.stage(message, text, false)
+        self.remember_reply(message, text, &message.recipients(false))
     }
 
-    fn stage(&self, message: &Message, text: &str, sending: bool) -> Result<()> {
-        if text.len() > crate::message::MAX_REPLY {
+    pub fn remember_reply(&self, message: &Message, text: &str, people: &Recipients) -> Result<()> {
+        self.stage(message, text, people, false)
+    }
+
+    fn stage(
+        &self,
+        message: &Message,
+        text: &str,
+        people: &Recipients,
+        sending: bool,
+    ) -> Result<()> {
+        if text.len() > crate::message::MAX_REPLY || people.to.len() + people.cc.len() > 256 * 1024
+        {
             return Err(Error::TooLarge);
         }
+        // Preserve partially typed addresses locally. A network operation
+        // requires a fully validated list before submission or APPEND.
+        let recipients = if text.is_empty() && *people == message.recipients(false) {
+            None
+        } else {
+            Some(people.checked().unwrap_or_else(|_| people.clone()))
+        };
         let mut edit = self
             .saved(&message.header.id)?
             .unwrap_or_else(|| Saved::new(message, Copy::default(), true));
-        if !sending && edit.draft.text == text {
+        if !sending && edit.draft.text == text && edit.draft.recipients == recipients {
             return Ok(());
         }
         edit.draft.text = text.to_owned();
+        edit.draft.recipients = recipients;
         edit.changed = true;
         self.keep(&edit)
     }
@@ -137,10 +175,15 @@ impl Mail {
             if saved.draft == remote && !saved.changed {
                 return Ok(Draft {
                     text: remote.text,
-                    conflict: None,
+                    recipients: remote.recipients,
+                    ..Draft::default()
                 });
             }
-            if saved.changed && saved.draft.text.is_empty() && saved.draft.stamp == remote.stamp {
+            if saved.changed
+                && saved.draft.text.is_empty()
+                && saved.draft.recipients.is_none()
+                && saved.draft.stamp == remote.stamp
+            {
                 // An offline deletion has no text to prompt a later autosave.
                 // Only remove the very draft the user erased.
                 if let Some(stamp) = remote.stamp {
@@ -149,7 +192,10 @@ impl Mail {
                 self.clear(id)?;
                 return Ok(Draft::default());
             }
-            if saved.changed && saved.draft.text != remote.text {
+            if saved.changed
+                && (saved.draft.text != remote.text || saved.draft.recipients != remote.recipients)
+            {
+                let other_recipients = remote.recipients.clone();
                 let conflict = if saved.draft.stamp != remote.stamp {
                     let text = remote.text.clone();
                     self.conflicts.insert(id.clone(), remote);
@@ -159,7 +205,9 @@ impl Mail {
                 };
                 return Ok(Draft {
                     text: saved.draft.text,
+                    recipients: saved.draft.recipients,
                     conflict,
+                    other_recipients,
                 });
             }
             if saved.changed {
@@ -171,7 +219,8 @@ impl Mail {
         self.confirmed(message, remote.clone(), previous)?;
         Ok(Draft {
             text: remote.text,
-            conflict: None,
+            recipients: remote.recipients,
+            ..Draft::default()
         })
     }
 
@@ -181,7 +230,9 @@ impl Mail {
         let id = &message.header.id;
         let mut remote = self.conflicts.get(id).cloned().ok_or(Error::Conflict)?;
         if !use_google {
-            remote.text = self.local_draft(message)?;
+            let local = self.local_reply(message)?;
+            remote.text = local.text;
+            remote.recipients = local.recipients;
         }
         self.keep(&Saved::new(message, remote, !use_google))?;
         self.conflicts.remove(id);
@@ -206,7 +257,11 @@ impl Mail {
         };
         let mut next = saved.draft;
         let previous = next.stamp.take();
-        let bytes = message.reply(&next.text, true)?.formatted();
+        let bytes = match &next.recipients {
+            Some(people) => message.reply_to_people(&next.text, true, people)?,
+            None => message.reply(&next.text, true)?,
+        }
+        .formatted();
         next.stamp = Some(self.update(&id.account, |s| s.append(&bytes))?);
         self.confirmed(message, next, previous)
     }
@@ -214,11 +269,20 @@ impl Mail {
     /// An accepted SMTP transaction is the point of no return. A later
     /// housekeeping problem is a warning, never an invitation to resend.
     pub fn send(&mut self, message: &Message, text: &str) -> Result<Sent> {
+        self.send_reply(message, text, &message.recipients(false))
+    }
+
+    pub fn send_reply(
+        &mut self,
+        message: &Message,
+        text: &str,
+        people: &Recipients,
+    ) -> Result<Sent> {
         let id = &message.header.id;
-        let reply = message.reply(text, false)?;
+        let reply = message.reply_to_people(text, false, people)?;
         // Sending is an edit even when nothing was typed after reopening a
         // saved draft. Another computer may have changed it in the meantime.
-        self.stage(message, text, true)?;
+        self.stage(message, text, people, true)?;
         if self.draft(message)?.conflict.is_some() {
             return Err(Error::Conflict);
         }
