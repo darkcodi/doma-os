@@ -101,9 +101,19 @@ fn on_the_pc() {{
 "#
             ),
         );
+        // Neither an ignored file nor an unselected private file is in the
+        // frozen source. Selecting one explicitly must not silently drop it.
+        write(&task.worktree.join("local.secret"), "ignored");
+        write(&task.worktree.join(".env"), "private");
         let checked = project.check(&task, &[schema], &[broken]);
         assert!(checked.passed, "{checked:?}");
-        assert_eq!(checked.left_out, [format!("{broken} (excluded)")]);
+        assert!(checked.left_out.contains(&format!("{broken} (excluded)")));
+        assert!(
+            checked
+                .left_out
+                .iter()
+                .any(|file| file.starts_with(".env "))
+        );
         assert!(checked.tests.passed > 0);
         assert_eq!(project.owner_state(), before);
         let results = laptop.history().unwrap();
@@ -121,6 +131,22 @@ fn on_the_pc() {{
                     .is_some_and(|r| r.tests.iter().any(|t| t.name == "on_the_pc"))),
             "{results:?}"
         );
+        let error = project
+            .engine
+            .check(
+                &task,
+                &common::options(&[schema, ".env"], &[broken]),
+                &mut |_| {},
+                &Cancel::new(),
+            )
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(".env is excluded from remote builds"),
+            "{error}"
+        );
+        assert_eq!(laptop.history().unwrap().len(), results.len());
         // A returned executable runs in the original task. Its own Cargo
         // commands still go to the PC, and it sees no pairing credentials.
         let key = home.join("laptop/identity");

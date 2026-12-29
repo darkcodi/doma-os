@@ -235,6 +235,31 @@ pub fn open_app(name: &str) {
     }
 }
 
+/// Every row in the window of the first start of an app.
+pub const RIGHTS: [&str; 7] = [
+    "internet",
+    "home",
+    "folders",
+    "programs",
+    "screen",
+    "camera",
+    "microphone",
+];
+
+/// Says that an app may do everything, in the window of its first start. It runs as every app did before there were rooms.
+pub fn allow_everything() {
+    for right in RIGHTS {
+        click("ask", id(format!("ask.{right}.yes")));
+    }
+    click("ask", id("ask.start"));
+}
+
+/// The same as [`open_app`] for one that wasn't opened on this computer yet, in a test that isn't about what apps may do.
+pub fn open_new_app(name: &str) {
+    open_app(name);
+    allow_everything();
+}
+
 /// Finds an app in Software and clicks **Install**. The window stays open.
 pub fn install_app(name: &str) -> Instant {
     open_app("software");

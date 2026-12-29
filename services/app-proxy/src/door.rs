@@ -44,7 +44,8 @@ impl Door {
         let _ = std::fs::remove_file(&path);
         let socket = socket.context("The way to the desktop can't be used.")?;
         listener.set_nonblocking(true)?;
-        let (closes, stays_open) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
+        let (closes, stays_open) = std::io::pipe()?;
+        let (closes, stays_open) = (OwnedFd::from(closes), OwnedFd::from(stays_open));
         std::thread::Builder::new()
             .name("door".into())
             .spawn(move || tell_each_compositor(&compositor, &app, &listener, &closes))?;

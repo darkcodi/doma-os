@@ -81,17 +81,53 @@ pub(crate) fn find(files: &Path, kind: Kind, mut found: Found) -> Result<Found, 
     ]);
     found.version = short(&found.version, 40);
     found.comment = short(&entry.comment, 200);
-    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
-    let categories = entry
-        .categories
-        .split(';')
-        .filter(|name| !name.is_empty() && name.chars().all(is_name));
-    found.categories = categories.take(20).map(String::from).collect();
+    found.categories = categories(&entry.categories);
     found.window = short(&entry.window, 100);
     found.terminal = entry.terminal;
     found.command = command;
     found.icon = icon(files, &entry.icon);
     Ok(found)
+}
+
+/// What an entry says that somebody else has written, for one of Doma's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub title: String,
+    pub comment: String,
+    /// With a semicolon after each.
+    pub categories: String,
+    pub window: String,
+    /// The words of its command.
+    pub command: Vec<String>,
+}
+
+/// Reads the entry at `path` in `files`. `None` if it isn't there, or leads out.
+pub fn shown(files: &Path, path: &str) -> Option<Shown> {
+    let (place, name) = path.rsplit_once('/')?;
+    let entry = read_all(files, place)
+        .into_iter()
+        .find(|entry| entry.file == name)?;
+    Some(Shown {
+        title: short(&entry.name, 60),
+        comment: short(&entry.comment, 200),
+        categories: categories(&entry.categories)
+            .into_iter()
+            .map(|name| name + ";")
+            .collect(),
+        window: short(&entry.window, 100),
+        command: words(&entry.exec),
+    })
+}
+
+fn categories(said: &str) -> Vec<String> {
+    let is_name = |name: &&str| {
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    said.split(';')
+        .filter(is_name)
+        .take(20)
+        .map(String::from)
+        .collect()
 }
 
 /// One line of plain letters.
