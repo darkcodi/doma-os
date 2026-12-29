@@ -484,6 +484,8 @@ Up to version 0.2.3, a system had all apps in it. Such a system has no maker, an
 
 You can change your repository without Doma, for example on GitHub, or bring back an older version there. Doma looks for new versions when you sign in, when the computer wakes up and when you open **Your changes**.
 
+On a shared branch, if only other computers have pushed and those changes leave this computer's folder untouched, Doma can bring them in without activating anything. A competing push can be retried after that. The branch advances without a forced push. A change to this computer's installation ID stops the old installation taking over the new one.
+
 When you choose **Get changes**, Doma takes these steps ([proposed](DECISIONS.md#filled-in-by-these-docs)):
 
 1. Fetch the new commits.

@@ -65,7 +65,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
-**Host.** The computer, as its setup sees it. A folder under `hosts/` with its name, such as `thinkpad`, has its hardware. Some profiles still [hold several](PROFILES.md#one-setup-for-one-computer).
+**Host.** The computer whose [setup](PROFILES.md#one-setup-for-one-computer) is in a folder such as `hosts/thinkpad/`. Each computer has one of its own.
 
 **Included file.** A file from your home folder that is in your repository, encrypted or not.
 

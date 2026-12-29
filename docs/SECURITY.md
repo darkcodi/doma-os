@@ -147,7 +147,7 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 Some files and passwords should be there again after a new installation and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and nobody else can read them.
 
-**Each installation makes a key of its own,** so a new one can't read your secrets at first. Your **recovery key** opens them: 24 words that you make in Control Panel, under **Users and Passwords**, and type in once, in the installer or later. The key of the installation before is then worth nothing. Store the words away from your computer.
+**Each installation makes a key of its own,** so a new one can't read your secrets at first. Your **recovery key** opens them: 24 words that you make in Control Panel, under **Users and Passwords**, and type in once, in the installer or later. The new key protects future copies. An old key may still open earlier versions. Each setup has its own `secrets/keys.toml` and recovery words. Everybody with access to the repository can read every unencrypted file, including earlier versions, on every computer. Store the words away from your computer.
 
 **Copy to clipboard** copies all 24 words in order, separated by spaces. Switch to your password manager and paste them there. Doma gives up its copy when you leave the words, cancel or lock the session. A newer copy stays. To check what you saved, copy the words back from your password manager and paste them once in the next step.
 

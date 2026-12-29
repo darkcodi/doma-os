@@ -49,15 +49,16 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 ## What is in the repository
 
 ```text
-doma.toml                       your setup
-flake.lock                      exact versions of every input, including the Doma build
-*.toml                          optional parts, imported by doma.toml
-assets/                         the wallpaper and other files the profile needs
-home/                           files you included from your home folder
-secrets/                        encrypted files and passwords
-hosts/thinkpad/doma.toml        only in some setups, see "One setup for one computer"
-hosts/thinkpad/hardware.toml    its disks, displays and drivers
-hosts/thinkpad/...              its own assets/, home/ and secrets/, if it has any
+hosts/thinkpad/
+    doma.toml         apps and settings
+    *.toml            optional imports
+    hardware.toml     disks, displays and drivers
+    flake.lock        versions of all inputs, including Doma
+    installation      identifies this installation
+    assets/           wallpaper, photos and other files the setup needs
+    home/             included files
+    secrets/          encrypted files and passwords, and public keys in keys.toml
+hosts/desktop/        the other computer's own set of files
 ```
 
 There is no Nix code in here. Doma generates the small flake that reads a profile, so it [never comes from someone else](DECISIONS.md#no-code-in-a-profile).
@@ -68,7 +69,7 @@ A single `doma.toml` without a lock file uses the versions that its Doma build w
 
 Each network that you include in Control Panel has its own `[[wifi]]` table and one encrypted file. For example, `name = "Campus"` and `password = "wifi-campus"` point to `secrets/wifi-campus.age`. If the table also says `account = true`, that file holds the user name and the password together for PEAP with MSCHAPv2. Neither goes into the text of the profile. A shared Wi-Fi password keeps its old format.
 
-To remove just Campus by hand, go to your profile folder, usually `~/.config/doma`.
+To remove just Campus by hand, go to your profile folder, for example `~/.config/doma/hosts/thinkpad`.
 
 1. Open `nano doma.toml`. If the network is in an imported file, open that file instead. Find the `[[wifi]]` table with `name = "Campus"` and note what its `password` entry says.
 2. Delete that whole table, including its `[[wifi]]` line. Save the file.
@@ -78,18 +79,15 @@ This removes the sign-in from the current profile. Earlier commits keep their en
 
 ## One setup for one computer
 
-A setup is for one computer. Whoever has two gives each a repository of its own, and neither can change the other's setup or read its secrets.
+One private repository can hold all your computers, each with its own setup on the same branch. Each folder under `hosts/` is a complete profile. Nothing at the root supplies defaults. Paths in the rest of this page start in the folder for your computer.
 
-- **Everything counts for this computer.** Nothing in Doma asks where a setting belongs, and all of it is in `doma.toml`.
-- **The computer has a name,** which is also its hostname. You choose it when you install Doma, and can change it in System Properties.
-- **A new installation takes the place of the computer in the setup.** If you install Doma from your own repository, on the same computer or on another one, it gets the name, the apps and the settings, and puts its own hardware and its own [key for the secrets](SECURITY.md#secrets) where those of the one before were.
-- **If the one before still runs,** it can't push any more: your repository has a version that it doesn't have. It doesn't take that version over either, because the disks in it are those of the other computer. Give it a repository of its own.
+- **On a new computer**, choose a name that is still free. Its initial apps and settings come from the installation drive.
+- **To replace a computer**, choose its name in the installer. Only that setup gets the new hardware and installation ID. Use that computer's recovery key for its encrypted files.
+- **On the disk**, `~/.local/state/doma/local.toml` records the name and installation ID. A different ID, a missing folder or a name collision stops Doma from writing into somebody else's setup.
+- **In History and Your changes** you see your computer's setup. A push includes earlier commits on the whole branch. Doma can take in changes to other computers without applying their settings here.
+- **Every clone contains all the files and history.** A Git login that can push can change any of them by hand. Encrypt anything another computer should be unable to read.
 
-**The files still know several computers.** Up to version 0.2.2, one profile could hold all computers of a person: what they had in common in `doma.toml`, and what was different in `hosts/<name>/doma.toml`. The format is the same as before, so every setup goes on to work, and an older Doma can read what this one writes. A later version will take it apart. Until then:
-
-- A profile that Doma 0.1.0 made has a folder for its one computer. It stays there.
-- A profile with several computers goes on to work on each of them. A change goes into the files of the computer you are at, and the others keep theirs. **Your changes** says which computer something is for, and `doma profile check` checks all of them.
-- When the files are put together, lists add up, and any other setting in a computer's own files replaces the shared one.
+Earlier profiles with `doma.toml` at the root still use their original format, including any shared settings. Doma never converts an existing repository automatically. Keep using it with that format until you have prepared a separate checkout and matched the local name and installation ID. Older versions of Doma need the old layout.
 
 ## What comes from where
 
@@ -162,7 +160,7 @@ The third setting controls [getting changes from your repository](ARCHITECTURE.m
 
 ### A photo of your own
 
-The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. In a profile that still has several computers, `hosts/<name>/assets/account-photo.png` is that of one of them. No line in `doma.toml` names it.
+The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. No line in `doma.toml` names it.
 
 - **An older Doma still opens the profile.** It refuses values that it doesn't know, so there is none. `picture` keeps the drawing that was chosen before, and an older Doma shows that.
 - **It is small.** Doma keeps only the square in its middle, 256 by 256 pixels or less, which is enough for any display. The photo that you chose stays where it is. When and where it was taken isn't in the copy.
@@ -536,7 +534,7 @@ imports = ["shortcuts.toml"]
 ```
 
 - Imported files and assets are looked up relative to the file that names them.
-- Lists from several files are joined. Any other setting may appear in only one file, so there is no order to remember. The files of [a computer](#one-setup-for-one-computer) under `hosts/` are the exception.
+- Lists from several files are joined. Any other setting may appear in only one file, so there is no order to remember.
 - A click changes the file that already holds the setting. New settings go into `doma.toml`.
 
 Doma refuses a profile when an input is missing, when imports form a cycle, or when a path leaves the source root, including through a symbolic link. This happens before anything on your computer changes.
@@ -554,7 +552,7 @@ Branches are pinned to a commit and downloaded files to a hash of their content.
 
 When you choose a Doma build from a folder, Doma remembers its path on this computer beside the snapshot. A review that opens again after a restart still points to that folder, even if another folder holds the same files. The path stays out of the profile and the snapshot itself.
 
-Included files aren't part of a snapshot, because they don't change the system. They come with the repository. A snapshot is always for one computer: what all have in common and what is different on this one, already put together. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
+Included files aren't part of a snapshot, because they don't change the system. They come with the repository. A snapshot is always for one computer: only that computer's settings, assets and pinned versions. The hardware settings stay outside. A system generation is a snapshot plus the hardware settings of the computer it runs on, and you approve both together.
 
 ## How Doma edits a profile
 

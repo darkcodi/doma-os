@@ -10,7 +10,7 @@ Whatever you committed and pushed is in your [private repository](PROFILES.md): 
 
 1. Install Doma, on the same computer or on another one, and choose **your own profile repository** where the installer asks what to start with. [Installing](#installing) has the steps.
 2. Add the SSH key that the installer shows to your Git host, and enter the address of the repository.
-3. Type the recovery key. It opens passwords and encrypted files. Without it, everything else comes back, and Doma works without the secrets until something opens them.
+3. Select **Replace a computer in my repository**, choose its name and type its recovery key. It opens passwords and encrypted files. Without it, everything else comes back, and Doma works without the secrets until something opens them.
 
 **Have you installed Doma already?** On a computer that has no profile yet, **Get your setup back** in the window **Getting started** does the same after the first sign-in. **Restore…** asks for the address, shows what comes back and where it is from, and begins once you say so.
 
@@ -123,7 +123,7 @@ The other Linux loads the whole image into memory, closes all programs and hands
 
 The installer is a wizard: one question on each page, with **Back**, **Next** and **Cancel**. It starts from the profile on the drive. It can also start from your own profile repository: connect to a network, add the new computer's SSH key to your Git host and choose a revision. Your secrets are in there too, encrypted.
 
-With your own repository, this computer [takes the place](PROFILES.md#one-setup-for-one-computer) of the one in it, and the installer says which one that is. It gets the name, the apps and the settings, also after a reinstall. If the repository holds several computers from before, it asks whose place this one takes.
+In your own repository, you can [set up a new computer or replace one](PROFILES.md#one-setup-for-one-computer). **Set up a new computer** is selected first. Give it an unused name to start with the desktop on the drive. **Replace a computer in my repository** opens the list of existing computers. A replacement gets the name, apps, settings and included files from the selected folder. The other folders keep their hardware, files and keys.
 
 1. Check that the hardware is supported.
 2. Verify everything on the drive. In lightweight mode, download and verify the missing parts first.
