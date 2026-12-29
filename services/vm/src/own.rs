@@ -8,6 +8,13 @@ use rustix::fs::FlockOperation;
 
 const LOCK: &str = "lock";
 
+/// Doma's folder for this program on the disk. Nothing in it is kept when the computer starts again.
+pub fn cache() -> io::Result<PathBuf> {
+    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
+    let cache = cache.or_else(|| Some(std::env::home_dir()?.join(".cache")));
+    Ok(cache.ok_or(io::ErrorKind::NotFound)?.join("doma/vm"))
+}
+
 /// As long as this is there, the folder belongs to somebody.
 #[derive(Debug)]
 pub struct Own {

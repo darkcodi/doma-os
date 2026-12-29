@@ -48,9 +48,10 @@ pub async fn program(
         .flatten()
 }
 
-/// Whether the owner has clicked in it. A room and the portal only pass on what apps want.
+/// Whether the owner changes answers in it: Control Panel, and the tab **Apps** of a folder. No other program of Doma has a reason to, and
+/// some of them do what others tell them.
 pub fn is_window(program: &str) -> bool {
-    ![ROOM, PORTAL].contains(&program)
+    ["doma-settings", "doma-explorer"].contains(&program)
 }
 
 /// The name of a program if it is one of those in `programs`, which can also have links to them. A program that runs is known by where

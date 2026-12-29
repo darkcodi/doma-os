@@ -1,7 +1,7 @@
 # Apps that ask, on a computer that had an older Doma until a moment ago (`crates/machines/src/tests/rooms.rs`).
 #
-# `machine` starts with a Doma that knows no rooms, and with one app. The next version has this source, and one more app. `web` is
-# the router at home, which gives out addresses and knows names, and behind it is a small internet: one address with a page.
+# `machine` starts with a Doma that knows no rooms, and with one app. The next version has this source, and two more apps. `web`
+# is the router at home, which gives out addresses and knows names, and behind it is a small internet: one address with a page.
 {
   pkgs,
   desktop,
@@ -53,6 +53,7 @@ in
       specialisation.next.configuration.doma = {
         package = lib.mkOverride 40 now;
         setup = lib.mkOverride 40 (with-apps [
+          "galculator"
           "hello"
           "probe"
           "veteran"

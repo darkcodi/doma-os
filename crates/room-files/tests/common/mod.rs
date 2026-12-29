@@ -264,6 +264,10 @@ impl Gate for Owner {
         verdict
     }
 
+    fn has_line(&self, path: &str) -> bool {
+        self.state.lock().unwrap().app.has_line(path)
+    }
+
     fn closed_inside(&self, folder: &str) -> Option<bool> {
         let state = self.state.lock().unwrap();
         Some(state.app.has_closed_inside(&state.everywhere, folder))

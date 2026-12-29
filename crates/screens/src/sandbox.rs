@@ -37,12 +37,18 @@ const SYSTEM: &[&str] = &[
     "/usr",
     "/nix/store",
     "/run/current-system",
-    "/run/opengl-driver",
     // Which paths in the store belong together. `doma-room` asks for it.
     "/nix/var/nix/daemon-socket",
 ];
-/// Links to `/usr` on most distributions, folders on others.
-const ROOTS: &[&str] = &["/bin", "/sbin", "/lib", "/lib32", "/lib64"];
+/// Links to `/usr` on most distributions, folders on others. The drivers of NixOS are a link, too, and `doma-room` follows it.
+const ROOTS: &[&str] = &[
+    "/bin",
+    "/sbin",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/run/opengl-driver",
+];
 /// What is in `/etc` for every program, and nothing about this computer or its owner.
 const SETTINGS: &[&str] = &[
     "alternatives",
@@ -169,6 +175,9 @@ impl Sandbox {
                 s("/etc/resolv.conf"),
                 s("/etc/resolv.conf"),
             ]);
+            // On NixOS, the certificates in `/etc/ssl` are links to these.
+            let certificates = "/etc/static/ssl";
+            add(&[s("--ro-bind-try"), s(certificates), s(certificates)]);
         }
         for (file, place) in &rooms.instead {
             add(&[s("--ro-bind"), file.as_os_str(), place.as_os_str()]);

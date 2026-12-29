@@ -461,6 +461,11 @@ impl Permissions {
         self.told.send((app.into(), changes.into())).unwrap();
         false
     }
+    #[zbus(signal)]
+    async fn permissions_changed(
+        emitter: &zbus::object_server::SignalEmitter<'_>,
+        app: &str,
+    ) -> zbus::Result<()>;
 }
 
 /// The permission service, and what it hears.
@@ -550,20 +555,21 @@ async fn the_permission_service_decides_about_the_camera_for_an_app_in_a_room() 
     let desk = Desk::in_rooms(&["300x200"]).await;
     let (_service, heard) = permissions(&desk, &[Verdict::Yes, Verdict::No]).await;
     let app = connect(&desk.address).await;
-    for (token, code) in [("a", 0), ("b", 1)] {
+    for (token, yes) in [("a", true), ("b", false)] {
         let options: Given = HashMap::from([("icon", Variant::from("camera-web-symbolic"))]);
         let handle = handle("request", &app, token);
         let body = (
             handle,
-            "",
+            "org.example.Room",
             "",
             "Allow Apps to Use the Camera?",
             "",
             "",
             options,
         );
-        let reply = desk.call("Access", "AccessDialog", &body).await.unwrap();
-        assert_eq!(reply.0, code);
+        let reply = desk.call("Access", "AccessDialog", &body).await;
+        // xdg-desktop-portal would remember any other no for good.
+        assert_eq!(reply.is_ok_and(|reply| reply.0 == 0), yes);
         let asked = heard.try_recv().unwrap();
         assert_eq!(
             asked,
@@ -1241,6 +1247,94 @@ async fn a_shared_display_arrives_in_the_call() {
     assert_eq!(reply.0, 0);
     assert!(desk.owner.questions().is_empty());
     assert_ne!(streams(&reply)[0].0, shared[0].0);
+}
+
+#[tokio::test]
+async fn an_app_in_a_room_records_the_screen_as_the_owner_has_decided() {
+    use doma_permissions::{App, Kind, Level};
+    let mut desk = Desk::in_rooms(&["300x200"]).await;
+    start_pipewire(&mut desk);
+    let (service, heard) = permissions(&desk, &[]).await;
+    let server = service.object_server();
+    let service = server
+        .interface::<_, Permissions>(doma_bus::PERMISSIONS.path)
+        .await
+        .unwrap();
+    let decide = async |level| {
+        let mut app = App::default();
+        app.levels.insert(Kind::Screen, level);
+        *service.get().await.app.lock().unwrap() = app;
+    };
+    let app = connect(&desk.address).await;
+    let wish = || HashMap::from([("types", Variant::from(3_u32))]);
+    let session = |token: &str| {
+        let handle = handle("session", &app, token);
+        let name = handle
+            .as_str()
+            .strip_prefix("/org/freedesktop/portal/desktop/");
+        name.unwrap().to_owned()
+    };
+    // What it was told besides that the app wanted it.
+    let changes = || {
+        let told = heard.try_iter().map(|(_, what)| what);
+        told.filter(|what| what.contains("change"))
+            .collect::<Vec<_>>()
+    };
+
+    decide(Level::No).await;
+    desk.session(&session("no"), wish()).await;
+    assert_eq!(desk.start(&session("no")).await.0, 1);
+    assert!(desk.owner.questions().is_empty(), "nobody is asked again");
+
+    decide(Level::Ask).await;
+    for always in [false, true] {
+        let name = session(if always { "always" } else { "once" });
+        desk.session(&name, wish()).await;
+        desk.owner.says(share(&["screen-HEADLESS-1"], always));
+        assert_eq!(desk.start(&name).await.0, 0);
+        let asked = desk.owner.questions();
+        let [Request::Share(asked)] = asked.as_slice() else {
+            panic!("another question: {asked:?}");
+        };
+        assert!(asked.always && !asked.remember);
+        let yes = r#"[{"change":"level","kind":"screen","level":"yes"}]"#;
+        assert_eq!(changes(), if always { vec![yes] } else { vec![] });
+    }
+
+    decide(Level::Yes).await;
+    desk.session(&session("yes"), wish()).await;
+    let reply = desk.start(&session("yes")).await;
+    assert_eq!(reply.0, 0);
+    assert_eq!(
+        streams(&reply)[0].1["size"],
+        Variant::from((300, 200)).try_to_owned().unwrap(),
+        "the whole screen"
+    );
+    assert!(desk.owner.questions().is_empty());
+
+    // The owner changes the answer while the app records.
+    let name = session("yes");
+    let ends = zbus::Proxy::new(
+        &desk.frontend,
+        NAME,
+        path(&name),
+        "org.freedesktop.impl.portal.Session",
+    )
+    .await
+    .unwrap();
+    let mut ends = ends.receive_signal("Closed").await.unwrap();
+    decide(Level::No).await;
+    Permissions::permissions_changed(service.signal_emitter(), "org.example.Room")
+        .await
+        .unwrap();
+    in_time(ends.next()).await.expect("the recording ends");
+
+    // Pictures go the same way, whatever xdg-desktop-portal remembers.
+    decide(Level::No).await;
+    let checked: Given = HashMap::from([("permission_store_checked", Variant::from(true))]);
+    let body = (handle("request", &app, "p"), "", "", checked);
+    let reply = desk.call("Screenshot", "Screenshot", &body).await.unwrap();
+    assert_eq!(reply.0, 1);
 }
 
 #[tokio::test]

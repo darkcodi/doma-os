@@ -5,7 +5,7 @@ use crate::queue::{LEVELS, Open, ROWS, What};
 use crate::sheet::{Exactly, Sheet, Tick};
 use crate::words::{self, breakable};
 use doma_toolkit::*;
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 /// What is inside of the frame, in every window.
 const WIDTH: f32 = 430.0;
@@ -64,6 +64,21 @@ pub fn window(key: impl Into<String>) -> WindowSpec {
     WindowSpec::bar(key, bar, Extent::FitHeight(WIDTH + FRAME))
 }
 
+/// Hears every click in a question that can't be answered yet, also on a button that is off. Somebody who clicks away in a game goes on
+/// clicking when a question comes up below the pointer.
+#[derive(Debug, Clone, PartialEq)]
+struct Clicks;
+
+impl Control for Clicks {
+    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
+        let is_click = matches!(input, Input::Press { .. });
+        if is_click {
+            cx.tell(doma_toolkit::What::Part(0));
+        }
+        is_click
+    }
+}
+
 /// An icon, what is asked, and buttons at the lower right, in a frame like that of a window.
 fn ask(
     title: &str,
@@ -72,6 +87,7 @@ fn ask(
     body: Vec<View>,
     buttons: Vec<View>,
     height: f32,
+    ready: bool,
 ) -> View {
     let mut words = vec![
         paragraph(breakable(head))
@@ -80,7 +96,7 @@ fn ask(
             .strong(),
     ];
     words.extend(body);
-    let inside = column([
+    let mut inside = column([
         row([picture.show(32.0), column(words).gap(9.0).grow()])
             .gap(14.0)
             .align(Align::Start)
@@ -90,6 +106,10 @@ fn ask(
     .gap(12.0)
     .padding(12.0)
     .min_height(height);
+    if !ready {
+        inside.control = Some(Rc::new(Clicks));
+        inside = inside.id("ask.sheet");
+    }
     let mut window = framed("app", title, inside).closes(CLOSE);
     if let Some(small) = window
         .children
@@ -141,6 +161,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                 body,
                 buttons.collect(),
                 height,
+                ready,
             )
         }
         What::FirstStart(first) => {
@@ -172,6 +193,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                     button("ask.cancel", "Cancel").enabled(ready),
                 ],
                 FIRST_START,
+                ready,
             )
         }
     }
@@ -195,6 +217,7 @@ pub fn open_in_vm(file: &str, internet: bool, ready: bool) -> View {
             button("vm.cancel", "Cancel").enabled(ready),
         ],
         OPEN_IN_VM,
+        ready,
     )
 }
 

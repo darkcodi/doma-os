@@ -488,3 +488,14 @@ async fn each_room_has_an_x_server_of_its_own_that_starts_when_it_is_needed() {
     );
     drop(servers);
 }
+
+#[test]
+fn a_window_from_a_machine_says_so_and_no_app_can_hide_it() {
+    let session = start();
+    let mut machine = App::connect(&room(&session, "vm.free-converter"));
+    machine.window("Converter", (200, 200), GREEN);
+    session.window("Converter (VM)");
+    let mut app = App::connect(&room(&session, "blender"));
+    app.window("Blender", (200, 200), RED);
+    session.window("Blender");
+}

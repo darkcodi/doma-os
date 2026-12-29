@@ -149,6 +149,15 @@ fn hints(toplevel: &ToplevelSurface) -> Hints {
     }
 }
 
+/// Behind the title of every window from a machine of **Open in VM**, whatever the app in there calls itself.
+const MACHINE: &str = " (VM)";
+
+/// Whether the window comes out of such a machine. Its sandbox says so, and not the app.
+fn is_in_a_machine(surface: &WlSurface) -> bool {
+    let room = surface.client().and_then(|client| clients::room(&client));
+    room.is_some_and(|room| room.starts_with("vm."))
+}
+
 /// Title and app ID, as far as the app has said them.
 fn names(toplevel: &ToplevelSurface) -> (String, String) {
     with_states(toplevel.wl_surface(), |states| {
@@ -156,8 +165,12 @@ fn names(toplevel: &ToplevelSurface) -> (String, String) {
         let Some(role) = data.and_then(|data| data.lock().ok()) else {
             return Default::default();
         };
+        let title = role.title.clone().unwrap_or_default();
         (
-            role.title.clone().unwrap_or_default(),
+            match is_in_a_machine(toplevel.wl_surface()) {
+                true => format!("{title}{MACHINE}"),
+                false => title,
+            },
             role.app_id.clone().unwrap_or_default(),
         )
     })

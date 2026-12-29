@@ -14,6 +14,7 @@ use rustix::fs::{
 use rustix::io::Errno;
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -249,6 +250,11 @@ impl Files {
             Err(error) => {
                 let handle = self.an_open_one(node).ok_or(error)?;
                 let file = handle.file.as_ref().ok_or(error)?;
+                // Nobody knows where it is now, and so not what the answers say. To change it is only for who could write into it.
+                let writes = rustix::fs::fcntl_getfl(file)? & OFlags::RWMODE != OFlags::RDONLY;
+                if change && handle.id.is_some() && !writes {
+                    return Err(Errno::ACCESS.into());
+                }
                 let file = rustix::io::fcntl_dupfd_cloexec(file, 0)?;
                 let stat = disk::stat(&file, OsStr::new(""))?;
                 Ok((path_of(&file), file, stat))
@@ -463,7 +469,7 @@ impl Files {
         match self.fs.child(a, &spot, name, None) {
             Ok(_) => Err(Errno::EXIST),
             Err(Errno::NOENT) => match spot {
-                Spot::Home => Ok(home(Side::Own).join(name)),
+                Spot::Home => Ok(self.fs.new_at_home(a, name)),
                 Spot::In(place) => Ok(place.join(name)),
                 _ => Err(Errno::PERM),
             },
@@ -481,7 +487,7 @@ impl Files {
     ) -> Result<u64, Errno> {
         let stat = self.fs.stat(&place)?;
         if beside.is_some() {
-            self.fs.made(stat.id, beside);
+            self.fs.made(&place, stat.id, beside);
         }
         let name = place.name().to_owned();
         let shown = true;
@@ -571,7 +577,7 @@ impl Files {
         })?;
         let stat = disk::stat(&file, OsStr::new(""))?;
         if beside.is_some() {
-            self.fs.made(stat.id, beside);
+            self.fs.made(&place, stat.id, beside);
         }
         let id = (place.side == Side::Owner).then_some(stat.id);
         let shown = true;
@@ -599,9 +605,7 @@ impl Files {
         };
         rustix::fs::unlinkat(self.fs.around(&found.place)?, name, flags)?;
         self.fs.nodes.lock().unwrap().leave(folder, name);
-        if found.stat.nlink <= 1 {
-            self.fs.made(found.stat.id, None);
-        }
+        self.fs.made(&found.place, found.stat.id, None);
         Ok(())
     }
 
@@ -624,13 +628,19 @@ impl Files {
             None if exchange => return Err(Errno::NOENT.into()),
             _ => {}
         }
-        let place = match (&target, spot) {
+        let place = match (&target, &spot) {
             (Some(found), _) => found.place.clone(),
-            (None, Spot::Home) => home(Side::Own).join(new),
+            (None, Spot::Home) => self.fs.new_at_home(a, new),
             (None, Spot::In(place)) => place.join(new),
             _ => return Err(Errno::PERM.into()),
         };
-        if source.place.side != place.side {
+        // A new file that takes the place of the owner's at the top of Home, where new files are the app's own.
+        let saves = (source.place.side, place.side) == (Side::Own, Side::Owner)
+            && spot == Spot::Home
+            && !exchange
+            && source.stat.is_file()
+            && target.as_ref().is_none_or(|found| found.stat.is_file());
+        if source.place.side != place.side && !saves {
             return Err(Errno::XDEV.into());
         }
         // First everything that may be a question.
@@ -638,13 +648,20 @@ impl Files {
         let beside = match &target {
             Some(found) => {
                 self.fs.right(a, &found.place, &found.stat, true)?;
-                self.fs.has_made(a, &found.stat.id)
+                self.fs.has_made(a, &found.place, &found.stat.id)
             }
             None => {
                 let is_folder = source.stat.is_folder();
                 self.fs.right_to_make(a, &place, to, is_folder)?
             }
         };
+        if saves {
+            let id = self.carry(&source, &place, target.is_some())?;
+            let mut nodes = self.fs.nodes.lock().unwrap();
+            nodes.rename((from, old), (to, new), false);
+            nodes.becomes(to, new, Side::Owner, id);
+            return Ok(());
+        }
         let _alone = self.fs.moving.write().unwrap();
         if place.side == Side::Owner {
             self.can_move(&source, &place, a)?;
@@ -668,10 +685,58 @@ impl Files {
         nodes.rename((from, old), (to, new), exchange);
         drop(nodes);
         // It is as good as the file whose place it has taken. The right for that one counts from now on.
-        if place.side == Side::Owner && !source.stat.is_folder() {
-            self.fs.made(source.stat.id, beside);
+        if place.side == Side::Owner {
+            let before = self.fs.has_made(a, &source.place, &source.stat.id);
+            self.fs.made(&source.place, source.stat.id, None);
+            self.fs.made(&place, source.stat.id, beside);
+            if let Some(found) = target.filter(|_| exchange) {
+                self.fs.made(&source.place, found.stat.id, before);
+            }
         }
         Ok(())
+    }
+
+    /// Brings a file of the app over to the owner's. The two can be on different disks, so it is a copy, which is there in one step
+    /// and whole. Until then, the old one stays.
+    fn carry(&self, source: &Found, place: &Place, replaces: bool) -> Result<Identity, Stop> {
+        let from = self.fs.open(
+            &source.place,
+            OFlags::RDONLY | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?;
+        if disk::stat(&from, OsStr::new(""))?.id != source.stat.id {
+            return Err(Errno::STALE.into());
+        }
+        let folder = place.parent().ok_or(Errno::BUSY)?;
+        let mode = Mode::from_raw_mode(harmless(source.stat.mode, false));
+        let copy = self
+            .fs
+            .open(&folder, OFlags::WRONLY | OFlags::TMPFILE, mode);
+        // Programs know what to do then.
+        let copy = copy.map_err(|_| Errno::XDEV)?;
+        let (mut from, mut copy) = (File::from(from), File::from(copy));
+        std::io::copy(&mut from, &mut copy).map_err(error_of)?;
+        rustix::fs::fchmod(&copy, mode)?;
+        copy.sync_all().map_err(error_of)?;
+        let (folder, open) = (self.fs.around(place)?, path_of(&copy));
+        let link = |name: &OsStr| {
+            let follow = AtFlags::SYMLINK_FOLLOW;
+            rustix::fs::linkat(rustix::fs::CWD, open.as_str(), &folder, name, follow)
+        };
+        if replaces {
+            let number = self.next.fetch_add(1, Ordering::Relaxed);
+            let between = format!(".doma-{}-{number}.part", std::process::id());
+            link(OsStr::new(&between))?;
+            let put = rustix::fs::renameat(&folder, between.as_str(), &folder, place.name());
+            put.inspect_err(|_| {
+                let _ = rustix::fs::unlinkat(&folder, between.as_str(), AtFlags::empty());
+            })?;
+        } else {
+            link(place.name())?;
+        }
+        let own = self.fs.around(&source.place)?;
+        rustix::fs::unlinkat(own, source.place.name(), AtFlags::empty())?;
+        Ok(disk::stat(&copy, OsStr::new(""))?.id)
     }
 
     fn can_move(&self, what: &Found, to: &Place, a: &Answers) -> Result<(), Errno> {
@@ -699,7 +764,7 @@ impl Files {
         let mut beside = None;
         if from.side == Side::Owner {
             self.fs.right(a, &from, &stat, true)?;
-            if self.fs.has_made(a, &stat.id).is_some() {
+            if self.fs.has_made(a, &from, &stat.id).is_some() {
                 beside = self.fs.right_to_make(a, &place, folder, false)?;
             } else if !self.one_right_for_both(&from, &place, a) {
                 return Err(Errno::PERM.into());
@@ -922,6 +987,7 @@ impl Files {
                     (b"." | b"..", ..) => None,
                     (_, Some(folder), Some(side)) => disk::stat(folder, &line.name)
                         .ok()
+                        .filter(|stat| !self.fs.is_shut(stat))
                         .map(|stat| self.tell(node, &line.name, side, &stat, true, out)),
                     _ => (self.fs.child(a, &spot, &line.name, folder.as_ref()).ok())
                         .map(|found| self.entry(node, &line.name, &found, out)),
@@ -973,7 +1039,7 @@ impl Files {
         }
         if mask.contains(Access::WRITE_OK)
             && self.fs.look(a, &place, stat.is_folder(), true) == Verdict::No
-            && self.fs.has_made(a, &stat.id).is_none()
+            && self.fs.has_made(a, &place, &stat.id).is_none()
         {
             return Err(Errno::ACCESS.into());
         }
@@ -1084,6 +1150,10 @@ impl Files {
         }
         self.locks.set(file, handle.node, owner, lock, flags, waits)
     }
+}
+
+fn error_of(error: std::io::Error) -> Errno {
+    Errno::from_io_error(&error).unwrap_or(Errno::IO)
 }
 
 /// What of the flags counts for the file on the disk. The kernel has done the rest.
