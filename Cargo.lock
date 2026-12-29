@@ -2473,6 +2473,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-vm"
+version = "0.2.5"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tracing",
+]
+
+[[package]]
+name = "doma-vm-app"
+version = "0.2.5"
+dependencies = [
+ "clap",
+ "doma-beside",
+ "doma-log",
+ "doma-vm",
+ "libc",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+]
+
+[[package]]
 name = "doma-watcher"
 version = "0.2.5"
 dependencies = [

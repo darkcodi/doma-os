@@ -1,0 +1,216 @@
+//! The command that runs the machine: crosvm in a sandbox that has nothing but what the machine is made of.
+//!
+//! Two walls stand around the app. The first one is the machine with a kernel of its own. If the app gets out of that, it is in
+//! crosvm, and that runs in a sandbox of bubblewrap: without the owner's files, without a network, without other programs, and
+//! without the desktop's own socket. **Nothing of the owner may ever be added here.**
+
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::os::fd::RawFd;
+use std::path::Path;
+use std::process::Command;
+
+use crate::{Guest, SHARED};
+
+/// Where the sandbox has what the machine may read.
+const INSIDE: &str = "/shared";
+const KERNEL: &str = "/kernel";
+const PARCEL: &str = "/parcel";
+const DOOR: &str = "/door";
+
+/// How the kernel starts quickly. Nothing is attached that has to be looked for: no serial ports, no timers to try out.
+const QUICKLY: &str = "quiet 8250.nr_uarts=0 tsc=reliable no_timer_check cryptomgr.notests random.trust_cpu=on reboot=k panic=-1";
+
+#[derive(Debug)]
+pub struct Machine<'a> {
+    pub guest: &'a Guest,
+    /// The folder of the app, which the machine has as `/app`.
+    pub app: Option<&'a Path>,
+    /// What the kernel starts with, see [`crate::Parcel`].
+    pub parcel: &'a Path,
+    /// The socket for the windows. It has to be one of a security context, so that the desktop knows whose windows these are.
+    pub wayland: &'a Path,
+    /// In MiB. The computer only gives what the machine really uses.
+    pub memory: u64,
+    pub processors: usize,
+    /// The other end of the cable. Without it, the machine has no network at all.
+    pub network: Option<RawFd>,
+}
+
+impl Machine<'_> {
+    pub fn command(&self) -> io::Result<Command> {
+        let mut command = Command::new(&self.guest.bwrap);
+        command.args(self.sandbox()?);
+        command.arg("--").arg(&self.guest.crosvm).args(self.crosvm());
+        command.env_clear();
+        Ok(command)
+    }
+
+    fn sandbox(&self) -> io::Result<Vec<OsString>> {
+        let mut all = Arguments::default();
+        all.add(["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
+        all.add(["--hostname", "vm", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+        all.add(["--dev-bind", "/dev/kvm", "/dev/kvm"]);
+        for path in Guest::list(&self.guest.outside)? {
+            all.read(&path, &path);
+        }
+        let below = |path: &Path| {
+            Path::new(INSIDE).join(path.strip_prefix("/").unwrap_or(path))
+        };
+        for path in Guest::list(&self.guest.closure)? {
+            all.read(&path, &below(&path));
+        }
+        if let Some(app) = self.app {
+            all.read(app, &below(Path::new("/app")));
+        }
+        all.read(&self.guest.kernel, Path::new(KERNEL));
+        all.read(self.parcel, Path::new(PARCEL));
+        all.add([OsStr::new("--bind"), self.wayland.as_os_str(), OsStr::new(DOOR)]);
+        all.add(["--remount-ro", "/", "--chdir", "/"]);
+        Ok(all.0)
+    }
+
+    fn crosvm(&self) -> Vec<OsString> {
+        let mut all = Arguments::default();
+        all.add(["--no-syslog", "--log-level", "warn", "run", "--disable-sandbox"]);
+        all.add(["--no-usb", "--no-rtc", "--no-balloon"]);
+        all.add(["--cpus", &self.processors.to_string()]);
+        all.add(["--mem", &format!("size={}", self.memory)]);
+        all.add(["--serial", "type=stdout,hardware=virtio-console,num=1"]);
+        // Nothing changes while the machine runs, so it may remember everything it has read.
+        let shared = format!("{INSIDE}:{SHARED}:type=fs:cache=always:timeout=3600:posix_acl=false");
+        all.add(["--shared-dir", &shared]);
+        all.add(["--gpu", "backend=2d,context-types=cross-domain"]);
+        all.add(["--wayland-sock", DOOR]);
+        if let Some(cable) = self.network {
+            all.add(["--net", &format!("tap-fd={cable}")]);
+        }
+        all.add(["--initrd", PARCEL, "--params", QUICKLY, KERNEL]);
+        all.0
+    }
+}
+
+#[derive(Default)]
+struct Arguments(Vec<OsString>);
+
+impl Arguments {
+    fn add<const N: usize, W: AsRef<OsStr>>(&mut self, words: [W; N]) {
+        self.0.extend(words.map(|word| word.as_ref().to_owned()));
+    }
+
+    fn read(&mut self, from: &Path, to: &Path) {
+        self.add([OsStr::new("--ro-bind"), from.as_os_str(), to.as_os_str()]);
+    }
+}
+
+/// How much memory the machine may use, in MiB, on a computer with this much in all and this much left. `None` if that isn't enough.
+pub fn memory(all: u64, left: u64) -> Option<u64> {
+    const LEAST: u64 = 1024;
+    let most = (all / 2).min(4096);
+    let fits = most.min(left.saturating_sub(512));
+    (fits >= LEAST).then_some(fits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn guest(folder: &Path) -> Guest {
+        let list = |name: &str, paths: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, paths).unwrap();
+            path
+        };
+        Guest {
+            crosvm: "/nix/store/a-crosvm/bin/crosvm".into(),
+            bwrap: "/nix/store/b-bwrap/bin/bwrap".into(),
+            kernel: "/nix/store/k-kernel/vmlinux".into(),
+            modules: vec![],
+            network_modules: vec![],
+            proxy: "/nix/store/p-proxy/bin/proxy".into(),
+            xwayland: "/nix/store/x-xwayland/bin/Xwayland".into(),
+            tree: "/nix/store/t-tree".into(),
+            env: Default::default(),
+            links: Default::default(),
+            closure: list("inside", "/nix/store/p-proxy\n/nix/store/t-tree\n"),
+            outside: list("outside", "/nix/store/a-crosvm\n"),
+        }
+    }
+
+    fn words(network: Option<RawFd>) -> Vec<String> {
+        let folder = tempfile::tempdir().unwrap();
+        let machine = Machine {
+            guest: &guest(folder.path()),
+            app: Some(Path::new("/tmp/app")),
+            parcel: Path::new("/tmp/parcel"),
+            wayland: Path::new("/tmp/socket"),
+            memory: 2048,
+            processors: 2,
+            network,
+        };
+        let command = machine.command().unwrap();
+        command.get_args().map(|word| word.to_string_lossy().into_owned()).collect()
+    }
+
+    fn has(words: &[String], wanted: &[&str]) -> bool {
+        words.windows(wanted.len()).any(|there| there == wanted)
+    }
+
+    #[test]
+    fn the_machine_reads_only_what_it_is_made_of_and_the_app() {
+        let words = words(None);
+        assert!(has(&words, &["--ro-bind", "/nix/store/t-tree", "/shared/nix/store/t-tree"]));
+        assert!(has(&words, &["--ro-bind", "/tmp/app", "/shared/app"]));
+        assert!(has(&words, &["--ro-bind", "/nix/store/a-crosvm", "/nix/store/a-crosvm"]));
+        // The program that runs it isn't for the machine itself.
+        assert!(!words.contains(&"/shared/nix/store/a-crosvm".to_owned()));
+        let writable: Vec<_> = words.windows(3).filter(|w| w[0] == "--bind").collect();
+        assert_eq!(writable, [["--bind", "/tmp/socket", "/door"]]);
+        let devices: Vec<_> = words.windows(3).filter(|w| w[0].starts_with("--dev-bind")).collect();
+        assert_eq!(devices, [["--dev-bind", "/dev/kvm", "/dev/kvm"]]);
+    }
+
+    #[test]
+    fn nothing_of_the_owner_is_ever_in_it() {
+        for words in [words(None), words(Some(9))] {
+            for part in ["/home", "/root", "/run/", "/persistent", "/etc", "bus", "pipewire"] {
+                assert!(!words.iter().any(|word| word.contains(part)), "{part} in {words:?}");
+            }
+            assert!(words.contains(&"--unshare-all".to_owned()));
+            assert!(!words.contains(&"--share-net".to_owned()));
+            // The whole store says which programs somebody has.
+            assert!(!has(&words, &["--ro-bind", "/nix/store"]));
+        }
+    }
+
+    #[test]
+    fn the_environment_of_the_desktop_stays_outside() {
+        let folder = tempfile::tempdir().unwrap();
+        let guest = guest(folder.path());
+        let machine = Machine {
+            guest: &guest,
+            app: None,
+            parcel: Path::new("/tmp/parcel"),
+            wayland: Path::new("/tmp/socket"),
+            memory: 2048,
+            processors: 2,
+            network: None,
+        };
+        assert_eq!(machine.command().unwrap().get_envs().count(), 0);
+    }
+
+    #[test]
+    fn there_is_no_network_unless_somebody_wants_one() {
+        assert!(!words(None).contains(&"--net".to_owned()));
+        assert!(has(&words(Some(9)), &["--net", "tap-fd=9"]));
+    }
+
+    #[test]
+    fn a_small_computer_gives_less_and_a_full_one_nothing() {
+        assert_eq!(memory(64_000, 50_000), Some(4096));
+        assert_eq!(memory(8000, 6000), Some(4000));
+        assert_eq!(memory(8000, 2000), Some(1488));
+        assert_eq!(memory(8000, 1200), None);
+        assert_eq!(memory(1500, 1400), None);
+    }
+}
