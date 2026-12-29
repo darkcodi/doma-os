@@ -338,6 +338,22 @@ fn parent(root: &File, path: &Path, create: bool) -> Result<File> {
     Ok(folder)
 }
 
+/// Keep the sandbox's writable target private. Export only Cargo's finished
+/// artifacts, using a copy-on-write clone where the filesystem supports it.
+pub(crate) fn install_local(root: &File, name: &Path, mut source: File) -> Result<()> {
+    let folder = parent(root, name, true)?;
+    let path = PathBuf::from(format!("/proc/self/fd/{}", folder.as_raw_fd()));
+    let mut temp = NamedTempFile::new_in(&path)?;
+    if rustix::fs::ioctl_ficlone(temp.as_file(), &source).is_err() {
+        io::copy(&mut source, temp.as_file_mut())?;
+    }
+    let execute = source.metadata()?.mode() & 0o111 != 0;
+    temp.as_file()
+        .set_permissions(Permissions::from_mode(if execute { 0o755 } else { 0o644 }))?;
+    temp.persist(path.join(name.file_name().unwrap()))?;
+    Ok(())
+}
+
 pub(crate) fn install(
     root: &File,
     name: &Path,

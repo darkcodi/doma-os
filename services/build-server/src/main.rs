@@ -9,7 +9,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixDatagram};
 
 #[derive(Parser)]
-#[command(about = "Build Rust projects on another Doma computer")]
+#[command(about = "Build Rust projects on this or another Doma computer")]
 struct Cli {
     #[command(subcommand)]
     action: Action,
@@ -49,7 +49,7 @@ enum Action {
     Disconnect,
     /// Say which computer handles builds.
     Status,
-    /// Exit successfully only if commands should go to another computer.
+    /// Exit successfully only if the build server should handle this command.
     Active {
         /// If supplied after --, check that Cargo invocation too.
         #[arg(last = true)]
@@ -104,24 +104,43 @@ fn main() -> Result<()> {
             processors,
             mold,
         } => {
+            let settings = state.settings()?;
+            anyhow::ensure!(
+                listen.is_some() || settings.serving(),
+                "Build server is disabled."
+            );
+            let local = if listen.is_none() {
+                Some(state.local_listener()?)
+            } else {
+                None
+            };
             let service = Service::new(
                 state,
                 Config {
-                    parallel,
+                    parallel: if parallel == 0 {
+                        settings.limits.parallel
+                    } else {
+                        parallel
+                    },
                     processors,
                     mold,
                     ..Config::default()
                 },
             )?;
             let listener = match listen {
-                Some(address) => TcpListener::bind(address)?,
-                None => both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
-                    .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
+                Some(address) => Some(TcpListener::bind(address)?),
+                None if settings.incoming => Some(
+                    both_families(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, PORT, 0, 0))
+                        .or_else(|_| TcpListener::bind(("0.0.0.0", PORT)))?,
+                ),
+                None => None,
             };
-            println!("{}", listener.local_addr()?);
+            if let Some(listener) = &listener {
+                println!("{}", listener.local_addr()?);
+            }
             std::io::stdout().flush()?;
             ready().context("Cannot tell the service manager the build server is ready")?;
-            service.serve(listener)?;
+            service.serve_on(listener, local)?;
         }
         Action::Enable { incoming } => {
             let mut settings = state.settings()?;
