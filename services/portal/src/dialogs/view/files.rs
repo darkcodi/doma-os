@@ -29,7 +29,7 @@ pub struct Files {
     /// As the list reported it last. It knows where `Shift` goes on from.
     selection: Selection,
     columns: Columns,
-    /// The owner has had time to see what this is about. See [`FilesRequest::careful`].
+    /// The owner has had time to see what this is about. See [`FilesRequest::room`].
     ready: bool,
     /// Somebody still types or clicks as if this window weren't there.
     busy: bool,
@@ -78,7 +78,7 @@ fn columns(sort: Sort, backwards: bool) -> Columns {
 impl Files {
     pub fn new(request: FilesRequest, around: &Around, cx: &mut Cx<Msg>) -> Files {
         let app = request.asking.id.clone();
-        let ready = !request.careful;
+        let ready = !request.room;
         if !ready {
             cx.after(LOOK_FIRST, Msg::Ready);
         }
@@ -562,9 +562,14 @@ impl Files {
             ]));
         }
         lines.extend(choices(&chooser.choices, ids::choice, LABELS));
+        let accept = button(ids::ACCEPT, chooser.accept_label());
+        // Somebody who is typing somewhere else gives no folder away.
+        let accept = match chooser.gives_folder() {
+            true => accept,
+            false => accept.on_return(),
+        };
         let ends = column([
-            button(ids::ACCEPT, chooser.accept_label())
-                .on_return()
+            accept
                 .min_width(BUTTON)
                 .enabled(chooser.can_accept() && self.ready),
             button(ids::CANCEL, "Cancel").min_width(BUTTON).on_escape(),

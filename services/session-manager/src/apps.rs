@@ -125,6 +125,25 @@ pub struct Launch {
     pub room: Option<InRoom>,
 }
 
+impl Launch {
+    /// The same in its room, if it needs one. Without the program for that, this build has no rooms at all, and apps start as they
+    /// always did. Only what a stranger has made never starts then.
+    pub fn in_room(mut self, doma_room: &Path) -> Result<Launch, String> {
+        let Some(room) = self.room.take() else {
+            return Ok(self);
+        };
+        if doma_room.is_file() {
+            (self.program, self.arguments) =
+                room.through(doma_room.to_owned(), self.program, self.arguments);
+        } else if is_source(&room.id) {
+            return Err(
+                "It runs only in a room of its own, and this version of Doma has none.".into(),
+            );
+        }
+        Ok(self)
+    }
+}
+
 /// What `doma-room` has to know about an app.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct InRoom {
@@ -177,6 +196,11 @@ impl InRoom {
         all.extend(arguments);
         (doma_room, all)
     }
+}
+
+/// Whether this is a download or from Flathub.
+fn is_source(id: &str) -> bool {
+    SOURCES.iter().any(|(start, _)| id.starts_with(start))
 }
 
 fn source_of(id: &str) -> &'static str {
@@ -576,7 +600,7 @@ impl Entry {
                     })?;
                     // A download can't run without its room, so that goes into the terminal.
                     let room = launch.room.take().zip(places.build.as_ref());
-                    if let Some((room, build)) = room.filter(|_| self.is_source(id)) {
+                    if let Some((room, build)) = room.filter(|_| is_source(id)) {
                         let doma_room = build.join("bin/doma-room");
                         (launch.program, launch.arguments) =
                             room.through(doma_room, launch.program, launch.arguments);
@@ -589,24 +613,22 @@ impl Entry {
             .collect()
     }
 
-    fn is_source(&self, id: &str) -> bool {
-        SOURCES.iter().any(|(start, _)| id.starts_with(start))
-    }
-
     /// Whether this app runs in a room of its own.
     fn needs_room(&self, id: &str, program: &Path, places: &Places) -> bool {
+        if is_source(id) {
+            return true;
+        }
         let Some(build) = &places.build else {
             return false;
         };
         // The desktop file decides, because what it starts can be `env` or a shell, which are a part of the system.
-        self.is_source(id)
-            || !self.path.starts_with(build)
-                && !self.path.starts_with(&places.system)
-                && match package_of(&self.path) {
-                    Some(_) => !places.is_domas(program),
-                    // The owner has written it.
-                    None => places.needs_room(program),
-                }
+        !self.path.starts_with(build)
+            && !self.path.starts_with(&places.system)
+            && match package_of(&self.path) {
+                Some(_) => !places.is_domas(program),
+                // The owner has written it.
+                None => places.needs_room(program),
+            }
     }
 
     /// Replaces the codes such as `%U`.
@@ -615,11 +637,16 @@ impl Entry {
         let mut took_files = false;
         for word in words {
             match word.as_str() {
-                "%f" | "%u" => {
+                "%f" | "%F" => {
+                    took_files = true;
+                    let most = if word == "%f" { 1 } else { files.len() };
+                    filled.extend(files.iter().take(most).map(|file| to_path(file)));
+                }
+                "%u" => {
                     took_files = true;
                     filled.extend(files.first().cloned());
                 }
-                "%F" | "%U" => {
+                "%U" => {
                     took_files = true;
                     filled.extend(files.iter().cloned());
                 }
@@ -709,6 +736,25 @@ fn split(exec: &str) -> Result<Vec<String>, ()> {
         return Err(());
     }
     Ok(words)
+}
+
+/// The path behind the address of a file on this computer. Everything else stays as it is.
+fn to_path(file: &OsStr) -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let read = || {
+        let rest = file.to_str()?.strip_prefix("file://")?;
+        let mut bytes = Vec::new();
+        let mut letters = rest.starts_with('/').then(|| rest.bytes())?;
+        while let Some(letter) = letters.next() {
+            let mut digit = || char::from(letters.next()?).to_digit(16);
+            bytes.push(match letter {
+                b'%' => (digit()? * 16 + digit()?) as u8,
+                letter => letter,
+            });
+        }
+        (!bytes.contains(&0)).then(|| OsString::from_vec(bytes))
+    };
+    read().unwrap_or_else(|| file.to_owned())
 }
 
 /// A file as the address that `org.freedesktop.Application` expects. Addresses stay as they are.
@@ -1075,6 +1121,24 @@ mod tests {
 
         let room = room_of(&installed, "download.free.0123", &["/tmp/a", "https://x"]).unwrap();
         assert_eq!(room.files, [PathBuf::from("/tmp/a")]);
+        // No stranger's program starts out here, whatever is missing.
+        let doma_room = root.join("build/bin/doma-room");
+        let start = |app: &str, places: &Places| {
+            let launch = find(app, &[], places).unwrap().remove(0);
+            launch.in_room(&doma_room)
+        };
+        for build in [Some(root.join("build")), None] {
+            installed.places.build = build;
+            for app in ["download.free.0123", "flathub.org.x.Y"] {
+                assert!(start(app, &installed.places).is_err(), "{app}");
+            }
+            assert!(start("one", &installed.places).is_ok());
+        }
+        installed.places.build = Some(root.join("build"));
+        std::fs::create_dir_all(root.join("build/bin")).unwrap();
+        std::fs::write(&doma_room, "").unwrap();
+        let launch = start("download.free.0123", &installed.places).unwrap();
+        assert_eq!((launch.program, launch.room), (doma_room.clone(), None));
         assert_eq!(
             (room.root.clone(), room.app_dir.clone()),
             (Some("/r".into()), Some("/d".into()))
@@ -1161,6 +1225,27 @@ mod tests {
 
     #[test]
     fn addresses() {
+        let installed = install(
+            &["a"],
+            &[
+                ("own/applications/one.desktop", &entry("a %f")),
+                ("own/applications/all.desktop", &entry("a %F")),
+                ("own/applications/net.desktop", &entry("a %U")),
+            ],
+        );
+        // An app in a room opens a file with itself in this way. It is no file that the owner has chosen.
+        let file = "file:///home/ada/a%20b%231.txt";
+        for (app, wanted) in [
+            ("one", "/home/ada/a b#1.txt"),
+            ("all", "/home/ada/a b#1.txt"),
+            ("net", file),
+        ] {
+            assert_eq!(installed.command(app, &[file]), ["a", wanted]);
+        }
+        assert_eq!(paths(&[file.into(), "/a".into()]), [PathBuf::from("/a")]);
+        for odd in ["https://x/%20", "file://other/x", "file:///%zz", "file:x"] {
+            assert_eq!(installed.command("one", &[odd]), ["a", odd]);
+        }
         assert_eq!(
             to_address(OsStr::new("/home/ada/a b#1.txt")),
             "file:///home/ada/a%20b%231.txt"

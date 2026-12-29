@@ -36,7 +36,7 @@ pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 4] {
     let config = config.filter(|folder| folder.is_absolute());
     let config = config.unwrap_or_else(|| home.join(".config"));
     // Isolated, it has a home folder of its own (`services/room`).
-    let own = home.join(".local/share/doma/rooms/firefox/home");
+    let own = home.join(profiles::ROOM);
     [
         config.join("mozilla/firefox"),
         home.join(".mozilla/firefox"),

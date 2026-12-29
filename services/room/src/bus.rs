@@ -36,7 +36,6 @@ const PORTALS: &[&str] = &[
     "Secret",
     "Session",
     "Settings",
-    "Trash",
 ];
 /// Names that belong to the desktop, whatever an app says that it is called.
 const RESERVED: &[&str] = &[

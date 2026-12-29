@@ -285,7 +285,18 @@ let
       manifest = lib.importTOML (crate + "/Cargo.toml");
       package = manifest.package.name;
       # Without a list, Cargo makes one program of `src/main.rs`.
-      bins = manifest.bin or [ { name = package; } ];
+      listed = manifest.bin or [ { name = package; } ];
+      # And one of each file in `src/bin`, also if there is a list that doesn't name it.
+      inBin = lib.optionalAttrs (builtins.pathExists (crate + "/src/bin")) (
+        builtins.readDir (crate + "/src/bin")
+      );
+      others = lib.filter (bin: !lib.any (one: one.name == bin.name) listed) (
+        map (file: {
+          name = lib.removeSuffix ".rs" file;
+          path = "src/bin/${file}";
+        }) (lib.attrNames (lib.filterAttrs (file: _: lib.hasSuffix ".rs" file) inBin))
+      );
+      bins = listed ++ others;
       # An empty program would end at once, and the session would take that for a part that works.
       isWritten =
         bin:
