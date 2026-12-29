@@ -206,12 +206,28 @@ impl Mail {
         self.change(id, Change::Trash)
     }
 
-    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<()> {
-        if let Err(error) = self.session(&id.account)?.change(id, action) {
-            self.sessions.remove(&id.account);
-            return Err(error);
+    /// An interrupted write may have succeeded. Drop the connection so
+    /// the next action can check Gmail again, without replaying this one.
+    pub(crate) fn update<T>(
+        &mut self,
+        address: &str,
+        request: impl FnOnce(&mut Gmail) -> Result<T>,
+    ) -> Result<T> {
+        let result = request(self.session(address)?);
+        if result.is_err() {
+            self.sessions.remove(address);
         }
+        result
+    }
+
+    pub(crate) fn change(&mut self, id: &Id, action: Change) -> Result<()> {
         let remove = matches!(action, Change::Spam | Change::Trash);
+        if remove && let Some(original) = self.original(id)? {
+            // A local reply can only be reopened from the inbox. Leave its
+            // original here until the reply is safe in Gmail Drafts.
+            self.sync_draft(&original)?;
+        }
+        self.update(&id.account, |s| s.change(id, action))?;
         self.recent.retain_mut(|msg| {
             if msg.header.id == *id {
                 msg.header.unread = false;

@@ -174,9 +174,18 @@ fn with_mail(
     client: impl FnOnce(&mut Mail),
     smtp: Option<u16>,
 ) {
-    let host = listener();
     let temp = tempfile::tempdir().unwrap();
     let mut mail = local(temp.path(), &oo7::Secret::random().unwrap());
+    connected(&mut mail, server, client, smtp);
+}
+
+fn connected(
+    mail: &mut Mail,
+    server: impl FnOnce(&mut Peer) + Send,
+    client: impl FnOnce(&mut Mail),
+    smtp: Option<u16>,
+) {
+    let host = listener();
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let mut incoming = Peer::accept(&host);
@@ -191,7 +200,7 @@ fn with_mail(
             gmail,
         )
         .unwrap();
-        client(&mut mail);
+        client(mail);
     });
 }
 
@@ -344,6 +353,130 @@ fn a_draft_survives_offline_restarts_and_both_editors_keep_their_copy_on_conflic
         assert_eq!(offline.accounts(), [OTHER]);
         assert!(!store.folder(USER).exists());
     });
+}
+
+#[test]
+fn replacing_a_draft_retries_only_the_unfinished_cleanup_even_after_another_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let key = oo7::Secret::random().unwrap();
+    let msg = original();
+    let old = msg.reply("Friday", true).unwrap().formatted();
+    let next = msg.reply("Monday", true).unwrap().formatted();
+    connected(
+        &mut local(temp.path(), &key),
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(10, &old);
+            peer.inbox(1);
+            peer.draft(10, &old);
+            assert_eq!(msg.draft_text(&peer.append(11)).unwrap(), "Monday");
+            peer.drafts(2);
+            let tag = peer.command(r"UID STORE 10 +FLAGS.SILENT (\Deleted)");
+            peer.say(&format!("{tag} NO try again\r\n"));
+        },
+        |mail| {
+            assert_eq!(mail.draft(&msg).unwrap().text, "Friday");
+            mail.remember(&msg, "Monday").unwrap();
+            assert_eq!(mail.sync_draft(&msg), Err(Error::Rejected));
+            mail.remember(&msg, "Monday at noon").unwrap();
+        },
+        None,
+    );
+    connected(
+        &mut local(temp.path(), &key),
+        |peer| {
+            peer.folders();
+            peer.delete_draft(10);
+            peer.inbox(1);
+            peer.draft(11, &next);
+            assert_eq!(msg.draft_text(&peer.append(12)).unwrap(), "Monday at noon");
+            peer.delete_draft(11);
+        },
+        |mail| {
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Monday at noon");
+            mail.sync_draft(&msg).unwrap();
+            mail.sync_draft(&msg).unwrap();
+            mail.remember(&msg, "").unwrap();
+        },
+        None,
+    );
+    connected(
+        &mut local(temp.path(), &key),
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            let last = msg.reply("Monday at noon", true).unwrap().formatted();
+            peer.draft(12, &last);
+            peer.delete_draft(12);
+        },
+        |mail| {
+            // Reopening an empty editor after an offline erase starts no
+            // autosave. The deletion must have reached Gmail already.
+            assert_eq!(mail.draft(&msg).unwrap(), crate::Draft::default());
+            assert!(mail.original(&msg.header.id).unwrap().is_none());
+        },
+        None,
+    );
+}
+
+#[test]
+fn moving_the_original_waits_until_an_offline_reply_is_safe_in_gmail() {
+    with_mail(
+        |peer| {
+            let other = original()
+                .reply("Other computer", true)
+                .unwrap()
+                .formatted();
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(10, &other);
+            // The conflict stops the move. After choosing the local copy,
+            // the draft is saved before moving the original.
+            peer.inbox(1);
+            peer.draft(10, &other);
+            assert_eq!(
+                original().draft_text(&peer.append(11)).unwrap(),
+                "Local reply"
+            );
+            peer.delete_draft(10);
+            peer.inbox(1);
+            peer.answer("UID MOVE 103 \"[Gmail]/Indesirables\"", "* 1 EXPUNGE\r\n");
+        },
+        |mail| {
+            let msg = original();
+            mail.remember(&msg, "Local reply").unwrap();
+            assert_eq!(mail.trash(&id()), Err(Error::Conflict));
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Local reply");
+            mail.choose_draft(&msg, false).unwrap();
+            mail.spam(&id()).unwrap();
+        },
+        None,
+    );
+}
+
+#[test]
+fn losing_the_append_confirmation_does_not_append_twice_or_leave_a_stale_reply() {
+    with_mail(
+        |peer| {
+            peer.inbox(1);
+            peer.folders();
+            peer.draft(7, &original().reply("Earlier", true).unwrap().formatted());
+            peer.inbox(1);
+            peer.draft(8, &original().reply("Latest", true).unwrap().formatted());
+            peer.delete_draft(7);
+        },
+        |mail| {
+            let msg = original();
+            assert_eq!(mail.draft(&msg).unwrap().text, "Earlier");
+            mail.remember(&msg, "Latest").unwrap();
+            // Gmail has APPENDed the replacement but the disk still has
+            // the old stamp, as after a lost APPENDUID response.
+            mail.sync_draft(&msg).unwrap();
+            assert_eq!(mail.local_draft(&msg).unwrap(), "Latest");
+        },
+        None,
+    );
 }
 
 fn smtp(server: &TcpListener, accept: bool) {
