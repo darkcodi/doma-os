@@ -228,7 +228,8 @@ impl Mail {
         if self.clear(id).is_err() {
             warnings.push("Mail couldn't remove the local draft.");
         }
-        if self.change(id, Change::Answered).is_err() {
+        let read_failed = self.change(id, Change::Answered).is_err();
+        if read_failed {
             warnings.push("Mail couldn't mark the original as read.");
         }
         if let Some(stamp) = saved.draft.stamp
@@ -237,6 +238,7 @@ impl Mail {
             warnings.push("The draft might still be in Gmail.");
         }
         Ok(Sent {
+            read_failed,
             warning: (!warnings.is_empty()).then(|| warnings.join(" ")),
         })
     }
