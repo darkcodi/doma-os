@@ -41,7 +41,7 @@ flowchart LR
 
 If the permission service can't be reached, or if the build has no `doma-room`, the app doesn't start. It never runs free because something is missing. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
 
-IDs say where an app is from, so that a download can't take over the answers of another app: `firefox` for nixpkgs, which is the name of the desktop file, `flathub.<id>`, and `download.<name>.<32 digits of its SHA-256>`.
+IDs say where an app is from, so that a download can't take over the answers of another app: `firefox` for nixpkgs, which is the name of the desktop file, `flathub.<id>`, and `download.<name>.<32 digits of its SHA-256>`. The name can be cut at 40 characters, and the digits never are. Whoever wants to start something in a room that is open has to say its whole ID.
 
 ## The room
 
