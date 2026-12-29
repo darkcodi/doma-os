@@ -201,7 +201,7 @@ sizes! {
     }
     /// Control Panel.
     PanelSize {
-        least: [f32; 2], pane_least: f32, also_least: f32, category: f32, icon_gap: f32, cells: [f32; 2], body: [f32; 4], below_heading: f32, task: f32, item: f32,
+        least: [f32; 2], pane_least: f32, also_least: f32,
         sheet: [f32; 2], address: f32,
     }
     /// The pages of Control Panel in windows of their own.

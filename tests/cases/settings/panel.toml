@@ -1,6 +1,6 @@
-# docs/DESIGN.md, "Control Panel": categories lead to tasks, the icons are behind them, and each page has a window of its own.
+# docs/DESIGN.md, "Control Panel". A double-click on a grouped icon opens its own window.
 schema = 1
-title = "Control Panel from a category to a page, and to all icons"
+title = "Control Panel opens Date and time and Git from their groups"
 fixture = "studio"
 
 [[step]]
@@ -9,26 +9,22 @@ command = ["settings"]
 wait-ready = true
 
 [[step]]
-do = "click"
-target = { id = "settings.category.time" }
+do = "open"
+target = { id = "settings.page.time" }
 
 [[step]]
 do = "click"
-target = { name = "Choose another time zone", role = "link" }
+target = { id = "settings.sheet.1" }
 
 [[step]]
 do = "wait"
 target = { id = "settings.time.find" }
-until = { focused = true }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "press"
 keys = "Escape"
-
-[[step]]
-do = "click"
-target = { id = "settings.view.classic" }
 
 [[step]]
 do = "open"

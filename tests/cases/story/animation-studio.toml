@@ -124,15 +124,11 @@ target = { id = "menu.settings" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.category.devices" }
+target = { id = "settings.page.shortcuts" }
 timeout-ms = 30000
 
 [[step]]
-do = "click"
-target = { id = "settings.category.devices" }
-
-[[step]]
-do = "click"
+do = "open"
 target = { id = "settings.page.shortcuts" }
 
 [[step]]
@@ -217,16 +213,8 @@ do = "click"
 target = { id = "settings.sheet.close" }
 
 [[step]]
-do = "click"
-target = { id = "settings.up" }
-
-[[step]]
-do = "click"
-target = { id = "settings.category.appearance" }
-
-[[step]]
-do = "click"
-target = { id = "settings.task.0" }
+do = "open"
+target = { id = "settings.page.display" }
 
 [[step]]
 do = "wait"

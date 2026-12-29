@@ -1,4 +1,4 @@
-//! Control Panel with the toolkit: the window with the categories or the icons, and each page in a window of its own.
+//! Control Panel with the toolkit: the window with the icons, and each page in a window of its own.
 
 use crate::frame::{Frame, Msg};
 use crate::page::{self, AnyPage, Wish};
@@ -26,7 +26,7 @@ pub const APP: AppInfo = AppInfo {
     name: panel::HOME,
 };
 
-/// The window with the categories or the icons. The window of a page has the key of the page.
+/// The window with the icons. The window of a page has the key of the page.
 pub const MAIN: &str = "main";
 /// The question that comes before a change while an earlier version is in place.
 const KEEP_FIRST: &str = "keep-first";
@@ -170,9 +170,6 @@ impl ControlPanel {
             Opens::Page(page) => self.open_page(page, None, cx),
             Opens::Place(page, place) => self.open_page(page, Some(place), cx),
             Opens::App(app) => self.act(cx, |frame, cx| frame.open_app(app, Vec::new(), cx)),
-            Opens::Tab(app, address) => self.act(cx, |frame, cx| {
-                frame.open_app(app, vec![address.into()], cx)
-            }),
         }
     }
 
@@ -187,9 +184,8 @@ impl ControlPanel {
     /// The window shows something else now, or was asked to.
     fn arrived(&mut self, cx: &mut Cx<Msg>) {
         match self.state.at {
-            Where::Home if self.state.classic => cx.focus(MAIN, LIST),
+            Where::Home => cx.focus(MAIN, LIST),
             Where::Search => cx.focus(MAIN, WORDS),
-            _ => {}
         }
     }
 
@@ -223,19 +219,18 @@ impl ControlPanel {
     }
 
     fn show_as(&mut self, view: &str, cx: &mut Cx<Msg>) {
-        match view {
-            "category" | "classic" => {
-                self.state.classic = view == "classic";
-                self.go(Where::Home, cx);
-            }
-            view => {
-                let found = panel::Shape::ALL.into_iter().find(|(_, id, _)| *id == view);
-                if let Some((shape, ..)) = found {
-                    self.state.shape = shape;
-                }
-                self.arrived(cx);
+        if let Some((shape, ..)) = panel::Shape::ALL.into_iter().find(|(_, id, _)| *id == view) {
+            self.state.shape = shape;
+            self.arrived(cx);
+            if let Some(at) = self.state.row() {
+                cx.reveal(MAIN, LIST, at);
             }
         }
+    }
+
+    fn search_for(&mut self, words: String) {
+        self.state.words = words;
+        self.state.hit = (!self.state.hits().is_empty()).then_some(0);
     }
 
     fn go_to_typed(&mut self, cx: &mut Cx<Msg>) {
@@ -251,30 +246,31 @@ impl ControlPanel {
                 });
             }
             Typed::Words(words) => {
-                self.state.words = words;
+                self.search_for(words);
                 self.go(Where::Search, cx);
             }
         }
     }
 
-    /// Something in the window with the categories or the icons.
+    /// Something in the window with the icons.
     fn main_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
         match (event.id.as_str(), &event.what) {
             ("", What::Close) | ("settings.close", What::Activate) => self.close(MAIN, cx),
             ("", What::Key(press)) => self.key(press, cx),
             (LIST, What::Select(selection)) => {
-                let item = selection.single().and_then(|at| ITEMS.get(at));
+                let item = selection.single().and_then(|at| self.state.items().get(at));
                 self.state.selected = item.map(|item| item.key.to_owned());
             }
             (LIST, What::Typed(typed)) => {
-                let found = typed.find(self.state.row(), ITEMS.len(), |at| ITEMS[at].name);
+                let items = self.state.items();
+                let found = typed.find(self.state.row(), items.len(), |at| items[at].name);
                 if let Some(at) = found {
-                    self.state.selected = Some(ITEMS[at].key.to_owned());
+                    self.state.selected = Some(items[at].key.to_owned());
                     cx.reveal(MAIN, LIST, at);
                 }
             }
             (LIST, What::Open(at)) => {
-                if let Some(item) = ITEMS.get(*at) {
+                if let Some(item) = self.state.items().get(*at) {
                     self.follow(item.opens, cx);
                 }
             }
@@ -282,8 +278,7 @@ impl ControlPanel {
             (FOUND, What::Select(selection)) => self.state.hit = selection.single(),
             (FOUND, What::Open(at)) => self.open_hit(*at, cx),
             (WORDS, What::Change(Value::Text(words))) => {
-                self.state.words = words.clone();
-                self.state.hit = (!self.state.hits().is_empty()).then_some(0);
+                self.search_for(words.clone());
             }
             (WORDS, What::Submit) => {
                 if let Some(at) = self.state.hit {
@@ -322,9 +317,7 @@ impl ControlPanel {
             (id, What::Activate) => {
                 if let Some(view) = id.strip_prefix("settings.view.") {
                     self.show_as(view, cx);
-                } else if let Some(category) = shown::category_named(id) {
-                    self.go(Where::Category(category.key.to_owned()), cx);
-                } else if let Some(opens) = shown::leads_to(&self.state, id) {
+                } else if let Some(opens) = shown::leads_to(id) {
                     self.state.typed = None;
                     self.follow(opens, cx);
                 }
@@ -432,12 +425,11 @@ impl App for ControlPanel {
     fn windows(&self) -> Vec<WindowSpec> {
         let look = Look::built_in();
         let main = self.state.open.then(|| {
-            let (title, icon) = self.state.title();
             let [width, height] = look.size.open.control_panel;
             let [least_width, least_height] = look.size.panel.least;
-            WindowSpec::new(MAIN, title, width, height)
+            WindowSpec::new(MAIN, panel::HOME, width, height)
                 .min_size(least_width, least_height)
-                .icon(icon)
+                .icon("settings")
         });
         let sheets = self.frame.shown().map(|page| self.sheet(page));
         let mut windows: Vec<WindowSpec> = main.into_iter().chain(sheets).collect();
@@ -517,7 +509,9 @@ impl App for ControlPanel {
     fn row_of(&self, window: &str, list: &str, name: &str) -> Option<usize> {
         if window == MAIN {
             let has_it = list == LIST;
-            return ITEMS
+            return self
+                .state
+                .items()
                 .iter()
                 .position(|item| item.name == name)
                 .filter(|_| has_it);

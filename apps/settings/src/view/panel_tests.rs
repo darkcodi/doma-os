@@ -1,8 +1,8 @@
-//! Clicks and types through Control Panel itself: the categories, the icons, the search, and the window around a page.
+//! Clicks and types through Control Panel itself: the groups of icons, the search, and the window around a page.
 
 use super::tests::Screen;
 use crate::app::MAIN;
-use crate::panel::{CATEGORIES, ITEMS, Opens};
+use crate::panel::{GROUPS, ITEMS, Opens};
 use crate::service::Fault;
 use crate::testing::Fake;
 use crate::view::panel::ADDRESS;
@@ -18,45 +18,30 @@ impl Screen {
         let windows = self.app.windows();
         windows.iter().map(|window| window.key.clone()).collect()
     }
-
-    fn classic(&mut self) {
-        self.click("settings.view.classic");
-    }
 }
 
 #[test]
-fn it_begins_with_categories_which_lead_to_tasks() {
+fn classic_view_opens_with_all_five_groups() {
     let mut screen = open("");
     assert_eq!(screen.app.windows()[0].title, "Control Panel");
     screen.picture("panel");
-    for category in CATEGORIES {
-        screen.click(&format!("settings.category.{}", category.key));
-        assert_eq!(screen.app.windows()[0].title, category.name);
-        screen.picture(&format!("panel-{}", category.key));
-        screen.press("Alt+Left");
+    assert!(!screen.app.has("settings.view.category"));
+    for (at, (name, _)) in GROUPS.iter().enumerate() {
+        assert_eq!(screen.name(&format!("settings.pages.group.{at}")), *name);
     }
-    // The picture of a category leads there, too.
-    screen.click("settings.category.time.icon");
-    screen.click("settings.task.1");
+    screen.click("settings.page.time");
+    assert_eq!(screen.keys(), [MAIN]);
+    screen.press("Return");
     assert_eq!(screen.keys(), [MAIN, "time"]);
-    assert!(screen.app.node("settings.sheet.1").selected);
-    assert!(screen.app.node("settings.time.find").focused);
+    screen.click("settings.sheet.1");
     screen.click("settings.sheet.close");
-    // The next time, it begins with its first tab again.
-    screen.click("settings.task.0");
+    screen.press("Return");
     assert!(screen.app.node("settings.sheet.0").selected);
-    screen.press("Alt+W");
-    screen.press("Backspace");
-    assert!(screen.app.has("settings.category.time"));
 }
 
 #[test]
 fn every_icon_opens_a_window_of_its_own() {
     let mut screen = open("");
-    screen.classic();
-    screen.picture("classic");
-    // High enough for all of them. In a new window, the last ones are below its edge.
-    screen.app.resize(MAIN, 752.0, 700.0);
     for item in ITEMS {
         screen.app.activate_window(MAIN);
         screen.app.double_click(&item.id());
@@ -67,7 +52,7 @@ fn every_icon_opens_a_window_of_its_own() {
                 screen.picture(&format!("sheet-{}", item.key));
                 screen.press("Escape");
             }
-            Opens::App(app) | Opens::Tab(app, _) => {
+            Opens::App(app) => {
                 assert_eq!(*screen.opened().last().unwrap(), format!("{app} "));
             }
         }
@@ -80,13 +65,15 @@ fn every_icon_opens_a_window_of_its_own() {
 #[test]
 fn the_icons_show_in_four_ways_and_with_the_keyboard() {
     let mut screen = open("");
-    screen.classic();
+    screen.click("settings.page.git");
     for view in ["details", "list", "small-icons", "large-icons"] {
         screen.click("settings.views");
         screen.click(&format!("settings.view.{view}"));
         screen.picture(&format!("classic-{view}"));
+        assert!(screen.app.node("settings.page.git").selected, "{view}");
     }
     assert!(screen.app.node("settings.pages").focused);
+    screen.press("Home");
     screen.press("G");
     assert!(screen.app.node("settings.page.git").selected);
     screen.press("Return");
@@ -96,7 +83,6 @@ fn the_icons_show_in_four_ways_and_with_the_keyboard() {
     // As small as it gets.
     screen.app.resize(MAIN, 404.0, 200.0);
     screen.picture("classic-small");
-    screen.click("settings.back");
     screen.press("Alt+F");
     screen.picture("search-small");
 }
@@ -120,9 +106,11 @@ fn an_address_opens_only_its_page() {
 #[test]
 fn what_was_open_comes_back_after_a_restart_and_only_the_view_after_closing() {
     let mut screen = open("");
-    screen.classic();
     screen.go("git");
     screen.go("storage");
+    screen.app.activate_window(MAIN);
+    screen.click("settings.views");
+    screen.click("settings.view.details");
     screen.app.restart();
     screen.app.wait();
     assert_eq!(screen.keys(), [MAIN, "git", "storage"]);
@@ -134,9 +122,10 @@ fn what_was_open_comes_back_after_a_restart_and_only_the_view_after_closing() {
     screen.app.restart();
     screen.app.wait();
     assert_eq!(screen.keys(), [MAIN]);
-    assert!(screen.app.has("settings.page.git"), "still in Classic View");
-    screen.click("settings.view.category");
-    assert!(screen.app.has("settings.category.time"));
+    assert!(screen.app.has("settings.page.git"));
+    assert!(!screen.app.has("settings.pages.group.0"));
+    screen.click("settings.views");
+    assert_eq!(screen.app.node("settings.view.details").checked, Some(true));
 }
 
 #[test]
@@ -169,7 +158,7 @@ fn a_search_finds_places_and_opens_them() {
     screen.fill("settings.search.words", "nothing of this kind");
     screen.picture("found-nothing");
     screen.click("settings.search.close");
-    assert!(screen.app.has("settings.category.time"));
+    assert!(screen.app.has("settings.page.time"));
 }
 
 #[test]
@@ -180,8 +169,13 @@ fn an_address_that_is_typed_leads_there() {
         screen.fill("settings.address", address);
         screen.press("Return");
     };
+    go(&mut screen, "options");
+    screen.click("settings.found.1");
     go(&mut screen, "programs");
-    assert_eq!(screen.value("settings.address"), "Control Panel/Programs");
+    assert_eq!(screen.value("settings.search.words"), "programs");
+    assert!(screen.app.node("settings.found.0").selected);
+    screen.press("Alt+Left");
+    assert!(screen.app.has("settings.page.display"));
     go(&mut screen, "Control Panel/wi-fi");
     go(&mut screen, "~/Projects");
     assert_eq!(screen.keys(), [MAIN, "wifi"]);
@@ -191,7 +185,6 @@ fn an_address_that_is_typed_leads_there() {
 #[test]
 fn an_app_that_doesnt_open_is_told_where_the_click_was() {
     let mut screen = open("");
-    screen.classic();
     screen
         .fake
         .fail("open", Fault::new("Doma Update isn't part of this build."));

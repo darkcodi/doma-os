@@ -330,32 +330,16 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 ### Control Panel
 
-Whoever has used Windows XP knows their way around: categories first, all icons behind them, and a small window for each thing that can be set.
+[Control Panel](../design/control-panel.png) opens in **Classic View**. All the large icons share one window, under five headings.
 
-```text
-┌────────────────────────────────────────────────────────────────────┐
-│ Control Panel                                                _ □ × │
-├────────────────────────────────────────────────────────────────────┤
-│ File  View  Tools  Help                                            │
-│ < Back   >   ^  |  Search  |  Views                                │
-│ Address  Control Panel                                 [ Go ]      │
-├──────────────────────────┬─────────────────────────────────────────┤
-│ Control Panel            │ Pick a category                         │
-│                          │                                         │
-│ Switch to Classic View   │ (o) Appearance and   (o) Printers and   │
-│                          │     Displays             Other Devices  │
-│                          │ (o) Network and      (o) Users          │
-│                          │     Internet             and Git        │
-│ See also                 │ (o) Programs         (o) Date and Time  │
-│ Doma Update              │ (o) Performance and  (o) Changes and    │
-│ Your changes             │     Maintenance          History        │
-├──────────────────────────┴─────────────────────────────────────────┤
-│ 8 categories                                │ 2 changes are not c… │
-└────────────────────────────────────────────────────────────────────┘
-```
+- **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
+- **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
+- **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
+- **Software and changes** has Doma Update, Git, History, Software and Your changes.
+- **System and maintenance** has Event Viewer, Power Options, Services, Storage and System Properties.
 
-- **Category View** comes first. A category has tasks in plain words, such as **Change the wallpaper** or **Choose another time zone**, and its icons below them. A click on a task opens the right place.
-- **Classic View** shows all icons at once, by name. A double-click opens one. **Switch to Classic View** and the way back are at the left, and Control Panel opens the next time as you left it.
+A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
+
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
 - **What is an app of its own** and still belongs here has an icon, too: Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services.

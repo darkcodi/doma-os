@@ -19,15 +19,11 @@ target = { id = "menu.settings" }
 
 [[step]]
 do = "wait"
-target = { id = "settings.category.devices" }
+target = { id = "settings.page.shortcuts" }
 timeout-ms = 20000
 
 [[step]]
-do = "click"
-target = { id = "settings.category.devices" }
-
-[[step]]
-do = "click"
+do = "open"
 target = { id = "settings.page.shortcuts" }
 
 [[step]]

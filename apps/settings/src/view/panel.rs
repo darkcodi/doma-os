@@ -4,13 +4,12 @@
 use super::parts;
 use crate::desk::Desk;
 use crate::page::AnyPage;
-use crate::panel::{self, CATEGORIES, Category, ITEMS, Item, Opens, Shape, State, Where};
+use crate::panel::{self, GROUPS, ITEMS, Item, Opens, Shape, State, Where};
 use doma_toolkit::{
-    Align, Column, Columns, Control, Cursor, GroupBox, IconView, Icons, Input, InputCx, Kit, Len,
-    List, Look, Menu, MenuItem, Part, Selection, Track, Type, View, ViewCx, What, address_bar,
-    button, click, column, gap, grid, icon, icon_cell, label, link, menu_bar_with_logo, named,
-    paragraph, row, scroll, side_pane, spacer, stack, status_bar, tabs, text, text_field, tool,
-    tool_bar, tool_line,
+    Align, Column, Columns, Control, Group, GroupBox, IconView, Icons, Kit, Len, List, Look, Menu,
+    MenuItem, Part, Selection, Type, View, ViewCx, address_bar, button, column, icon_cell, label,
+    link, menu_bar_with_logo, named, paragraph, row, scroll, side_pane, spacer, stack, status_bar,
+    tabs, text, text_field, tool, tool_bar, tool_line,
 };
 use std::rc::Rc;
 
@@ -22,64 +21,14 @@ pub const WORDS: &str = "settings.search.words";
 /// The tabs of a page in a window of its own.
 pub const SHEET: &str = "settings.sheet";
 
-/// A picture that does what the words beside it do. The keyboard only stops at the words.
-#[derive(Debug, PartialEq)]
-struct Beside;
-
-impl Control for Beside {
-    fn input(&self, input: &Input, cx: &mut InputCx) -> bool {
-        click(input, cx, |cx| cx.tell(What::Activate))
-    }
-
-    fn cursor(&self) -> Cursor {
-        Cursor::Pointer
-    }
-}
-
-/// The end of the ID of such a picture. The rest is that of the words.
-const PICTURE: &str = ".icon";
-
-/// The ID of a picture without that.
-fn of_words(id: &str) -> &str {
-    id.strip_suffix(PICTURE).unwrap_or(id)
-}
-
-fn picture(id: &str, icon_: &str, size: f32, name: &str) -> View {
-    let mut picture = row([icon(icon_, size)]).rigid();
-    picture.control = Some(Rc::new(Beside));
-    picture
-        .id(format!("{id}{PICTURE}"))
-        .role(Kit::Image)
-        .name(name)
-}
-
-/// An icon with a link beside it, and maybe a line below that. All of it leads to the same.
-fn leads(id: String, icon: &str, size: f32, name: &str, about: &str, cx: &ViewCx) -> View {
-    let picture = picture(&id, icon, size, name);
-    let below = (!about.is_empty()).then(|| text(about).soft());
-    row([
-        picture,
-        column([link(id, name)].into_iter().chain(below)).min_width(0.0),
-    ])
-    .align(Align::Center)
-    .gap(cx.look().size.panel.icon_gap)
-    .min_width(0.0)
-}
-
-/// The window with the categories or the icons.
+/// The window with the icons.
 pub fn main(state: &State, desk: &Desk, cx: &ViewCx) -> View {
-    let (name, picture) = state.title();
     // The field is in there. Otherwise, a narrow window has no room for it.
     let has_pane =
         state.at == Where::Search || cx.window_size().0 >= cx.look().size.panel.pane_least;
     let content = match &state.at {
         Where::Search => found(state, cx),
-        Where::Category(key) => match panel::category_of(key) {
-            Some(category) => self::category(category, cx),
-            None => View::new(),
-        },
-        Where::Home if state.classic => icons(state, cx),
-        Where::Home => categories(cx),
+        Where::Home => icons(state, cx),
     };
     let [above, beside] = cx.look().size.settings.padding;
     let trouble = parts::trouble(desk).map(|line| line.paddings(above, beside, above, beside));
@@ -92,14 +41,14 @@ pub fn main(state: &State, desk: &Desk, cx: &ViewCx) -> View {
         [
             menu_bar_with_logo(menus(state)),
             tools(state),
-            address_bar(ADDRESS, picture, state.address()),
+            address_bar(ADDRESS, "settings", state.address()),
             row(has_pane.then(|| pane(state, cx)))
                 .child(content)
                 .surface(Part::Sunk)
                 .align(Align::Stretch)
                 .min_height(0.0)
                 .grow()
-                .name(name),
+                .name(panel::HOME),
         ]
         .into_iter()
         .chain(trouble)
@@ -117,9 +66,7 @@ fn status(state: &State) -> String {
             1 => "1 result".into(),
             count => format!("{count} results"),
         },
-        Where::Category(_) => "Pick a task or an icon".into(),
-        Where::Home if state.classic => format!("{} items", ITEMS.len()),
-        Where::Home => format!("{} categories", CATEGORIES.len()),
+        Where::Home => format!("{} items", ITEMS.len()),
     }
 }
 
@@ -135,9 +82,6 @@ fn menus(state: &State) -> Vec<Menu> {
     ];
     let mut view = views(state);
     view.extend([
-        MenuItem::line(),
-        MenuItem::new("settings.view.category", "Category View").chosen(!state.classic),
-        MenuItem::new("settings.view.classic", "Classic View").chosen(state.classic),
         MenuItem::line(),
         MenuItem::submenu(
             "settings.go",
@@ -168,7 +112,7 @@ fn menus(state: &State) -> Vec<Menu> {
     ]
 }
 
-/// The menu of a control in the window with the categories or the icons.
+/// The menu of a control in the window with the icons.
 pub fn menu(state: &State, id: &str) -> Vec<MenuItem> {
     match id {
         "settings.views" => views(state),
@@ -233,29 +177,16 @@ fn pane(state: &State, cx: &ViewCx) -> View {
         let pane = side_pane("settings.pane", "search", "Search", about, also);
         return scrolled("search", pane, cx);
     }
-    let (id, words) = match state.classic {
-        true => ("settings.view.category", "Switch to Category View"),
-        false => ("settings.view.classic", "Switch to Classic View"),
-    };
-    let change = row([icon("settings", 16.0), link(id, words)])
-        .align(Align::Center)
-        .gap(5.0);
-    let mut about = vec![change, gap(14.0)];
-    if state.by_category() {
-        about.push(paragraph(
-            "What this computer does, and how it looks. Pick a category at the right.",
-        ));
-    } else if state.has_icons() {
-        match state.chosen() {
-            Some(item) => about.extend([
-                // It says the same as the icon, so it is no second thing by that name.
-                paragraph(item.name)
-                    .text(Type::Strong)
-                    .role(doma_toolkit::Role::None),
-                paragraph(item.about),
-            ]),
-            None => about.push(paragraph("Select an item to see what it is for.")),
-        }
+    let mut about = Vec::new();
+    match state.chosen() {
+        Some(item) => about.extend([
+            // It says the same as the icon, so it is no second thing by that name.
+            paragraph(item.name)
+                .text(Type::Strong)
+                .role(doma_toolkit::Role::None),
+            paragraph(item.about),
+        ]),
+        None => about.push(paragraph("Select an item to see what it is for.")),
     }
     // In a low window, the words are worth more than the ways to other places.
     let others = cx.window_size().1 >= cx.look().size.panel.also_least;
@@ -278,81 +209,8 @@ fn scrolled(id: &str, pane: View, cx: &ViewCx) -> View {
         .rigid()
 }
 
-/// All of them in two columns.
-fn categories(cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.panel;
-    let cells = CATEGORIES.iter().map(|category| {
-        let id = format!("settings.category.{}", category.key);
-        leads(
-            id,
-            category.icon,
-            sizes.category,
-            category.name,
-            category.about,
-            cx,
-        )
-    });
-    let two = cx.window_size().0 >= sizes.pane_least;
-    let columns = vec![Track::Share(1.0, 0.0.into()); if two { 2 } else { 1 }];
-    body(
-        "settings.categories",
-        [
-            text("Pick a category")
-                .text(Type::Heading)
-                .role(Kit::Heading),
-            grid(columns, cells)
-                .gap(sizes.cells[0])
-                .line_gap(sizes.cells[1])
-                .margins(sizes.below_heading, 0.0, 0.0, 0.0),
-        ],
-        cx,
-    )
-}
-
-/// One of them: links for what one may want to do, and the icons.
-fn category(category: &Category, cx: &ViewCx) -> View {
-    let sizes = &cx.look().size.panel;
-    let title = row([
-        icon(category.icon, 32.0),
-        text(category.name)
-            .text(Type::Heading)
-            .role(Kit::Heading)
-            .min_width(0.0),
-    ])
-    .align(Align::Center)
-    .gap(sizes.icon_gap);
-    let tasks = category.tasks.iter().enumerate().map(|(at, (words, _))| {
-        let id = format!("settings.task.{at}");
-        row([picture(&id, "go", 16.0, words), link(id, *words)])
-            .align(Align::Center)
-            .gap(7.0)
-    });
-    let items = category
-        .items
-        .iter()
-        .filter_map(|key| panel::item_of(key))
-        .map(|item| leads(item.id(), item.icon, 32.0, item.name, "", cx).width(sizes.item));
-    let heading = |words: &str| text(words).text(Type::Title).role(Kit::Heading);
-    body(
-        "settings.category",
-        [
-            title,
-            heading("Pick a task").margins(sizes.below_heading, 0.0, 8.0, 0.0),
-            column(tasks).gap(sizes.task),
-            heading("or pick an icon").margins(22.0, 0.0, 10.0, 0.0),
-            row(items).wrap().line_gap(8.0),
-        ],
-        cx,
-    )
-}
-
-fn body(id: &str, parts: impl IntoIterator<Item = View>, cx: &ViewCx) -> View {
-    let [top, right, bottom, left] = cx.look().size.panel.body;
-    let whole = column(parts).paddings(top, right, bottom, left);
-    scroll(id, whole).bar_when_needed().grow()
-}
-
 fn icons(state: &State, cx: &ViewCx) -> View {
+    let items = state.items();
     let selection = Selection::maybe(state.row());
     let of = |view: View, item: &Item| {
         view.id(item.id())
@@ -367,13 +225,13 @@ fn icons(state: &State, cx: &ViewCx) -> View {
                 Column::new("about", "What it is for", 400.0).unsorted(),
             ])
             .fit(cx, LIST);
-            let list = List::new(LIST, ITEMS.len())
+            let list = List::new(LIST, items.len())
                 .name(panel::HOME)
                 .columns(&columns)
                 .selection(&selection)
                 .typing();
             list.show(cx, |at| {
-                let item = &ITEMS[at];
+                let item = &items[at];
                 let cells = [named(item.icon, item.name, false), text(item.about)];
                 of(columns.row(cx, cells), item)
             })
@@ -384,13 +242,22 @@ fn icons(state: &State, cx: &ViewCx) -> View {
                 Shape::List => IconView::List,
                 _ => IconView::Large,
             };
-            let icons = Icons::new(LIST, ITEMS.len())
+            let icons = Icons::new(LIST, items.len())
                 .name(panel::HOME)
                 .view(view)
                 .selection(&selection)
                 .typing();
+            let icons = if view == IconView::Large {
+                icons.groups(
+                    GROUPS
+                        .iter()
+                        .map(|(name, keys)| Group::titled(*name, keys.len())),
+                )
+            } else {
+                icons
+            };
             icons.show(cx, |at| {
-                let item = &ITEMS[at];
+                let item = &items[at];
                 let cell = match view {
                     IconView::Large => icon_cell(item.icon, item.name, false, cx),
                     _ => named(item.icon, item.name, false),
@@ -489,17 +356,7 @@ pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
 }
 
 /// Where a link or an icon leads.
-pub fn leads_to(state: &State, id: &str) -> Option<Opens> {
-    let id = of_words(id);
-    if let Some(at) = id.strip_prefix("settings.task.") {
-        let Where::Category(key) = &state.at else {
-            return None;
-        };
-        let task = panel::category_of(key)?
-            .tasks
-            .get(at.parse::<usize>().ok()?)?;
-        return Some(task.1);
-    }
+pub fn leads_to(id: &str) -> Option<Opens> {
     let item = match id.strip_prefix("settings.also.") {
         Some(app) => panel::item_of(app),
         None if id == "settings.changes.menu" => panel::item_of("changes"),
@@ -520,9 +377,4 @@ fn pages_that_fit(state: &State) -> Vec<MenuItem> {
     fitting
         .map(|item| MenuItem::new(item.id(), item.name).icon(item.icon))
         .collect()
-}
-
-/// The category that a link or its picture stands for.
-pub fn category_named(id: &str) -> Option<&'static Category> {
-    panel::category_of(of_words(id).strip_prefix("settings.category.")?)
 }

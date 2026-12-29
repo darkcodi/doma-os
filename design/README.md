@@ -8,9 +8,9 @@ The colors, edges, sizes, icons and fonts that Doma's programs use are in [`crat
 
 ![The Start menu](menu.png)
 
-![Control Panel, with its categories](control-panel.png)
+![Control Panel with five groups of large icons](control-panel.png)
 
-![All of its icons, and two pages in windows of their own](pages.png)
+![Two pages in windows of their own in an earlier version](pages.png)
 
 The windows for app permissions are chosen and not built yet. [App isolation](../docs/APP_ISOLATION.md#the-windows) says what each does.
 
@@ -62,10 +62,10 @@ It works in one window: Back, Forward, Up, menu bar File, Edit, View, Tools, Hel
 - Tool bar: Back, Forward, Up, line, Search, Folders, line, Copy, Move, Delete, Undo, line, Views. Text only beside Back, Search and Folders. Colorful when usable, grey and embossed when not. Address row: "Address", a field with icon and place, a drop button, "Go".
 - Status bar: "13 items (4 temporary)", free space, and a small icon with "This computer".
 
-## Control Panel, after Windows XP
-Its order is that of XP, and its look is Explorer's: the same bars, side pane and status bar, no colors of its own and nothing round.
-- **Category View**: "Pick a category" in 18 px bold, then two columns of icons of 48 with a link and a line in #404040 beside each. In a category: "Pick a task" and links with the green arrow of "Go" before them, "or pick an icon" and icons of 32 with a link beside them.
-- **Classic View**: the large icons of Explorer, by name, six in a row.
+## Control Panel
+Control Panel has the same bars, side pane and status bar as Explorer.
+- **Classic View** opens with large icons under five headings in small bold letters. Each group starts a new row. The icons wrap as the window narrows and the whole list scrolls together.
+- **Small icons**, **List** and **Details** show the items by name. Changing the view keeps the selection.
 - **The window of a page** is a property sheet: only the button to close in its title, tabs, the page on the raised sheet, and "Close" at the lower right. It is never higher than 473, so that it fits on 1920 × 1080 at a scale of 200%.
 
 ## Icons: one hand

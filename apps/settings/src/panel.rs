@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// Something with an icon in Control Panel.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Item {
     pub key: &'static str,
     pub name: &'static str,
@@ -26,8 +26,6 @@ pub enum Opens {
     Place(&'static str, &'static str),
     /// An app of its own.
     App(&'static str),
-    /// A tab of another app, by its address: `doma:system/name`.
-    Tab(&'static str, &'static str),
 }
 
 impl Item {
@@ -276,169 +274,59 @@ pub fn item_of(key: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|item| item.key == key)
 }
 
-/// Items that belong together, for somebody who knows what to do and not what it is called.
-#[derive(Debug, PartialEq)]
-pub struct Category {
-    pub key: &'static str,
-    pub name: &'static str,
-    pub icon: &'static str,
-    pub about: &'static str,
-    pub items: &'static [&'static str],
-    /// The words of a link, and where it leads.
-    pub tasks: &'static [(&'static str, Opens)],
-}
-
-use Opens::{App, Page, Place as At, Tab};
-
-/// In rows of two.
-pub const CATEGORIES: &[Category] = &[
-    Category {
-        key: "appearance",
-        name: "Appearance and Displays",
-        icon: "appearance",
-        about: "The wallpaper and your screens",
-        items: &["display"],
-        tasks: &[
-            ("Change the wallpaper", At("display", "wallpaper")),
-            ("Choose a screen saver", At("display", "screen-saver")),
-            (
-                "Change the resolution or the scale",
-                At("display", "settings"),
-            ),
-            ("Arrange several displays", At("display", "settings")),
-            ("Switch the night light on", At("display", "night-light")),
-        ],
-    },
-    Category {
-        key: "devices",
-        name: "Printers and Other Devices",
-        icon: "print",
-        about: "Keyboard, mouse and sound",
-        items: &[
-            "bluetooth",
-            "devices",
-            "keyboard",
-            "mouse",
-            "printers",
-            "shortcuts",
-            "sound",
-        ],
-        tasks: &[
-            ("Make the pointer faster or slower", At("mouse", "speed")),
-            ("Connect a Bluetooth device", Page("bluetooth")),
-            ("Change the volume of an app", Page("volume")),
-            ("Add a printer", App("printers")),
-            ("Add a keyboard layout", At("keyboard", "add")),
-            ("See which keys do what", Page("shortcuts")),
-        ],
-    },
-    Category {
-        key: "network",
-        name: "Network and Internet",
-        icon: "internet",
-        about: "Wi-Fi and your private network",
-        items: &["tailscale", "wifi"],
-        tasks: &[
-            ("Connect to a Wi-Fi network", Page("wifi")),
-            ("Reach your devices from everywhere", Page("tailscale")),
-            (
-                "Go to the internet through another device",
-                At("tailscale", "exit-node"),
-            ),
-        ],
-    },
-    Category {
-        key: "users",
-        name: "Users and Git",
-        icon: "users",
-        about: "Your name, passwords and repository",
-        items: &["git", "users"],
-        tasks: &[
-            ("Change your password", At("users", "password")),
-            ("Choose a picture for yourself", At("users", "picture")),
-            ("Write down the recovery key", At("users", "recovery-key")),
-            ("Choose where your profile is kept", At("git", "private")),
-        ],
-    },
-    Category {
-        key: "programs",
-        name: "Programs",
-        icon: "software",
-        about: "Install, remove and update apps",
-        items: &["software", "updates"],
-        tasks: &[
-            ("Install or remove an app", App("software")),
-            ("Look for newer versions", App("updates")),
-        ],
-    },
-    Category {
-        key: "time",
-        name: "Date and Time",
-        icon: "time",
-        about: "Time zone, language and formats",
-        items: &["time", "region"],
-        tasks: &[
-            ("Change the date and the time", Page("time")),
-            ("Choose another time zone", At("time", "zone")),
-            ("Set the time from the internet", At("time", "automatic")),
-            ("Choose the language of your apps", At("region", "language")),
-            ("Choose how numbers and dates look", At("region", "formats")),
-        ],
-    },
-    Category {
-        key: "maintenance",
-        name: "Performance and Maintenance",
-        icon: "maintenance",
-        about: "Power, disk space and services",
-        items: &["events", "power", "services", "storage", "system"],
-        tasks: &[
-            ("See what this computer is", App("about")),
-            (
-                "Give this computer another name",
-                Tab("about", "doma:system/name"),
-            ),
-            ("Choose when this computer sleeps", At("power", "sleep")),
-            (
-                "Choose what the power button does",
-                At("power", "power-button"),
-            ),
-            ("See what takes up the disk", Page("storage")),
-            (
-                "Choose how long temporary files stay",
-                At("storage", "cleared"),
-            ),
-            (
-                "Bring back what was cleared away",
-                At("storage", "show-cleared"),
-            ),
-            ("See what runs in the background", App("services")),
-            ("Find out what went wrong", App("events")),
-        ],
-    },
-    Category {
-        key: "changes",
-        name: "Changes and History",
-        icon: "history",
-        about: "Commit, push and go back",
-        items: &["history", "changes"],
-        tasks: &[
-            ("Commit and push your changes", App("changes")),
-            ("Go back to an earlier version", App("history")),
-        ],
-    },
+/// The large icons, in reading order under their headings. The other views and the address list stay alphabetical.
+pub const GROUPS: &[(&str, &[&str])] = &[
+    (
+        "Display, sound and input",
+        &["display", "keyboard", "mouse", "shortcuts", "sound"],
+    ),
+    (
+        "Devices and connections",
+        &["bluetooth", "devices", "printers", "tailscale", "wifi"],
+    ),
+    ("Date, region and accounts", &["time", "region", "users"]),
+    (
+        "Software and changes",
+        &["updates", "git", "history", "software", "changes"],
+    ),
+    (
+        "System and maintenance",
+        &["events", "power", "services", "storage", "system"],
+    ),
 ];
 
-pub fn category_of(key: &str) -> Option<&'static Category> {
-    CATEGORIES.iter().find(|category| category.key == key)
+static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {
+    GROUPS
+        .iter()
+        .flat_map(|(_, keys)| keys.iter().map(|key| *item_of(key).expect("known icon")))
+        .collect()
+});
+
+/// A window saved before the groups could be inside a category. Its icons are now on the home page.
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum SavedPlace {
+    Home,
+    Category(serde::de::IgnoredAny),
+    Search,
+}
+
+impl From<SavedPlace> for Where {
+    fn from(saved: SavedPlace) -> Self {
+        match saved {
+            SavedPlace::Home | SavedPlace::Category(_) => Self::Home,
+            SavedPlace::Search => Self::Search,
+        }
+    }
 }
 
 /// Where one is in the window.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[serde(from = "SavedPlace")]
 pub enum Where {
     #[default]
     Home,
-    Category(String),
     Search,
 }
 
@@ -480,8 +368,6 @@ pub struct State {
     pub at: Where,
     pub back: Vec<Where>,
     pub forward: Vec<Where>,
-    /// **Classic View**: the icons instead of the categories.
-    pub classic: bool,
     pub shape: Shape,
     /// The key of the item that is selected.
     pub selected: Option<String>,
@@ -502,13 +388,20 @@ pub const HOME: &str = "Control Panel";
 
 impl State {
     pub fn restored(saved: Option<&Value>) -> Option<State> {
-        State::deserialize(saved?.get("window")?).ok()
+        let mut state = State::deserialize(saved?.get("window")?).ok()?;
+        // Several former categories in a row now lead to the same place.
+        for history in [&mut state.back, &mut state.forward] {
+            history.dedup();
+            if history.last() == Some(&state.at) {
+                history.pop();
+            }
+        }
+        Some(state)
     }
 
     /// What is left when the last window has closed: only how the icons show.
     pub fn next_time(&self) -> State {
         State {
-            classic: self.classic,
             shape: self.shape,
             ..State::default()
         }
@@ -543,20 +436,22 @@ impl State {
         true
     }
 
-    /// Whether the categories show, and not the icons.
-    pub fn by_category(&self) -> bool {
-        self.at == Where::Home && !self.classic
+    pub fn items(&self) -> &'static [Item] {
+        match self.shape {
+            Shape::Large => &GROUPED,
+            _ => ITEMS,
+        }
     }
 
     /// Whether the icons show.
     pub fn has_icons(&self) -> bool {
-        self.at == Where::Home && self.classic
+        self.at == Where::Home
     }
 
     /// The row of the item that is selected.
     pub fn row(&self) -> Option<usize> {
         let selected = self.selected.as_deref()?;
-        ITEMS.iter().position(|item| item.key == selected)
+        self.items().iter().position(|item| item.key == selected)
     }
 
     /// The tab in front of a page.
@@ -568,21 +463,8 @@ impl State {
         item_of(self.selected.as_deref()?)
     }
 
-    /// What the window is about: its name and its icon.
-    pub fn title(&self) -> (&'static str, &'static str) {
-        match &self.at {
-            Where::Category(key) => category_of(key).map(|one| (one.name, one.icon)),
-            Where::Home | Where::Search => None,
-        }
-        .unwrap_or((HOME, "settings"))
-    }
-
     pub fn address(&self) -> String {
-        match (&self.typed, self.title().0) {
-            (Some(typed), _) => typed.clone(),
-            (None, HOME) => HOME.into(),
-            (None, name) => format!("{HOME}/{name}"),
-        }
+        self.typed.clone().unwrap_or_else(|| HOME.into())
     }
 
     /// What the words of the search lead to: whole pages and apps first, and then places on a page.
@@ -669,9 +551,6 @@ pub fn typed(text: &str) -> Typed {
     if let Some(item) = ITEMS.iter().find(|item| same(item.name)) {
         return Typed::Opens(item.opens);
     }
-    if let Some(category) = CATEGORIES.iter().find(|category| same(category.name)) {
-        return Typed::To(Where::Category(category.key.into()));
-    }
     match places::read(name) {
         Some((page, place)) => Typed::Address(page, place),
         None => Typed::Words(name.into()),
@@ -681,6 +560,7 @@ pub fn typed(text: &str) -> Typed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Opens::{App, Page, Place as At};
     use std::collections::BTreeSet;
 
     #[test]
@@ -694,23 +574,19 @@ mod tests {
             );
         }
         let there = |opens: &Opens| match *opens {
-            App(app) | Tab(app, _) => ITEMS.iter().any(|item| item.opens == App(app)),
+            App(app) => ITEMS.iter().any(|item| item.opens == App(app)),
             Page(page) => places::page_name(page).is_some(),
             At(page, place) => PLACES.iter().any(|p| (p.page, p.place) == (page, place)),
         };
-        let tasks = CATEGORIES.iter().flat_map(|category| category.tasks);
-        for (words, opens) in tasks {
-            assert!(there(opens), "{words}");
-        }
         for item in ITEMS {
             assert!(there(&item.opens), "{}", item.name);
         }
     }
 
     #[test]
-    fn everything_is_in_one_category_and_by_name() {
+    fn every_icon_is_in_one_group_and_the_address_list_is_alphabetical() {
         let all: BTreeSet<&str> = ITEMS.iter().map(|item| item.key).collect();
-        let sorted: Vec<&str> = CATEGORIES.iter().flat_map(|c| c.items).copied().collect();
+        let sorted: Vec<&str> = GROUPED.iter().map(|item| item.key).collect();
         assert_eq!(sorted.len(), all.len());
         assert_eq!(sorted.into_iter().collect::<BTreeSet<_>>(), all);
         let mut names: Vec<String> = ITEMS.iter().map(|item| item.name.to_lowercase()).collect();
@@ -790,10 +666,7 @@ mod tests {
             let expected = Typed::Address("display".into(), Some(tab.into()));
             assert_eq!(typed(old), expected);
         }
-        assert_eq!(
-            typed("Programs"),
-            Typed::To(Where::Category("programs".into()))
-        );
+        assert_eq!(typed("Programs"), Typed::Words("Programs".into()));
         assert_eq!(typed("~/Projects"), Typed::Folder("~/Projects".into()));
         assert_eq!(
             typed("doma:settings/time/zone"),
@@ -802,15 +675,42 @@ mod tests {
     }
 
     #[test]
+    fn old_categories_become_home_without_losing_search_or_the_open_pages() {
+        let saved = serde_json::json!({"window": {
+            "classic": false, "open": true, "shape": "details",
+            "at": {"category":"devices"}, "back":["home", "search", "home"],
+            "forward":["search", {"category":"time"}, "home"],
+            "words": "printer", "tabs":{"display":2}, "selected":"mouse"
+        }});
+        let mut state = State::restored(Some(&saved)).unwrap();
+        assert!(state.open && state.has_icons());
+        assert_eq!(state.shape, Shape::Details);
+        assert_eq!(state.tab("display"), 2);
+        assert_eq!(state.chosen(), item_of("mouse"));
+        assert_eq!(state.forward, [Where::Search]);
+        assert!(state.go_back());
+        assert_eq!(state.at, Where::Search);
+        assert_eq!(state.words, "printer");
+        assert!(state.go_forward());
+        assert_eq!(state.at, Where::Home);
+        assert!(
+            serde_json::to_value(state)
+                .unwrap()
+                .get("classic")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn back_and_forward_lead_through_the_places() {
         let mut state = State::default();
-        assert!(state.go(Where::Category("time".into())));
-        assert!(!state.go(Where::Category("time".into())));
-        assert_eq!(state.address(), "Control Panel/Date and Time");
+        assert!(state.go(Where::Search));
+        assert!(!state.go(Where::Search));
+        assert_eq!(state.address(), HOME);
         assert!(state.go_back());
         assert_eq!(state.at, Where::Home);
         assert!(!state.go_back());
         assert!(state.go_forward());
-        assert_eq!(state.title(), ("Date and Time", "time"));
+        assert_eq!(state.at, Where::Search);
     }
 }

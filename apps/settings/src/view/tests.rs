@@ -160,9 +160,6 @@ impl Screen {
     /// Opens a page as a person does, with its icon in Control Panel.
     pub fn go(&mut self, page: &str) {
         self.app.activate_window(MAIN);
-        if !self.app.has("settings.pages") {
-            self.app.click("settings.view.classic");
-        }
         self.app.double_click(&format!("settings.page.{page}"));
     }
 
@@ -222,7 +219,7 @@ impl Screen {
         assert!(largest <= 2, "{name} is out of date by {largest}");
         // The laptop of 1920 × 1080 has this much room at 200%, between the taskbar and the title.
         let (_, height) = self.app.size_of(&window);
-        assert!(height <= 473.0, "{name} is {height} high");
+        assert!(window == MAIN || height <= 473.0, "{name} is {height} high");
         if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
             let path = PathBuf::from(folder).join(format!("{name}.png"));
             self.app.save_picture(path).unwrap();

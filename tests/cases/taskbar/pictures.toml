@@ -64,7 +64,7 @@ keys = "XF86Tools"
 
 [[step]]
 do = "wait"
-target = { window = "settings", id = "settings.category.time" }
+target = { window = "settings", id = "settings.page.display" }
 timeout-ms = 20000
 
 # All windows, and the one before is chosen already.
