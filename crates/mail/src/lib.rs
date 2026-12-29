@@ -2,8 +2,10 @@
 //! Mail worker, away from the window's event loop. Messages are always text.
 //! Fetching one, or beginning a reply, never sets its read flag.
 
+mod google;
 mod message;
 mod storage;
+pub use google::{Cancel, Google};
 
 use serde::{Deserialize, Serialize};
 
