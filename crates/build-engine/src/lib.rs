@@ -71,6 +71,7 @@ pub struct Job {
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
     pub toolchain: Option<String>,
+    pub explicit_toolchain: bool,
     pub interactive: bool,
     pub permissions: Permissions,
 }

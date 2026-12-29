@@ -200,6 +200,31 @@ impl Selection {
                 insert_package(&mut packages, id, *b);
             }
         }
+        // A stable +toolchain is an explicit constraint, even when the
+        // workspace normally prefers a separate nightly backend.
+        if request
+            .channel
+            .as_deref()
+            .is_some_and(|c| !c.starts_with("nightly"))
+            && (job.explicit_toolchain || backend_source == "default" && manifest.backend.is_none())
+        {
+            if job.explicit_toolchain {
+                ensure!(
+                    !matches!(
+                        one.backend,
+                        Some(Backend::Cranelift | Backend::CraneliftWorkspace)
+                    ) && !one.packages.values().any(|b| *b == Backend::Cranelift),
+                    "Cranelift requires a nightly toolchain. Remove the explicit stable toolchain or choose --doma-backend=llvm."
+                );
+            }
+            if matches!(backend, Backend::Cranelift | Backend::CraneliftWorkspace) {
+                backend = Backend::Llvm;
+                backend_source = "toolchain";
+            }
+            if job.explicit_toolchain {
+                packages.clear();
+            }
+        }
         if request.custom_linker {
             ensure!(
                 one.linker
@@ -295,7 +320,7 @@ impl Selection {
             let compiler = Tools::cranelift(channel);
             match compiler {
                 Ok(tools) => tools,
-                Err(error) if self.prefer => {
+                Err(error) if self.prefer || request.overrides.query => {
                     emit(Event::Stderr(
                         format!("Doma: {error} Using LLVM for this development build.\n")
                             .into_bytes(),
@@ -314,14 +339,17 @@ impl Selection {
             self.linker = Linker::Project;
             self.linker_source = "mold unavailable";
         }
-        report.linker_version = match self.linker {
-            Linker::Mold => Tools::version_of(&tools.mold).context(
-                "Install mold on the build computer or retry with --doma-linker=project.",
-            )?,
-            Linker::Wild => Tools::version_of(&tools.wild).context(
-                "Install Wild on the build computer or retry with --doma-linker=project.",
-            )?,
-            Linker::Project => String::new(),
+        let linker_version = match self.linker {
+            Linker::Mold => Tools::version_of(&tools.mold)
+                .context("Install mold on the build computer or retry with --doma-linker=project."),
+            Linker::Wild => Tools::version_of(&tools.wild)
+                .context("Install Wild on the build computer or retry with --doma-linker=project."),
+            Linker::Project => Ok(String::new()),
+        };
+        report.linker_version = if request.overrides.query {
+            linker_version.unwrap_or_else(|_| "unavailable".into())
+        } else {
+            linker_version?
         };
         report.linker = match self.linker {
             Linker::Project if request.custom_linker => "Project linker".into(),
@@ -353,13 +381,8 @@ impl Selection {
         );
         let flags = "--doma-backend=llvm|cranelift|cranelift-workspace|project  --doma-linker=mold|wild|project  --doma-package-backend=PACKAGE=llvm|cranelift";
         if !request.overrides.query {
-            let hint = if self.cranelift() {
-                " · Retry with cargo --doma-backend=llvm …"
-            } else {
-                ""
-            };
             return Ok(Event::Stderr(
-                format!("{summary}{hint} · cargo --doma-help\n").into_bytes(),
+                format!("{summary} · cargo --doma-help\n").into_bytes(),
             ));
         }
         let cranelift = if self.cranelift() {
@@ -462,6 +485,14 @@ mod tests {
         assert_eq!(mixed.backend, Backend::Cranelift);
         assert_eq!(mixed.packages["safe"], Backend::Llvm);
         assert_eq!(mixed.linker, Linker::Wild);
+        job.explicit_toolchain = true;
+        job.toolchain = Some("stable".into());
+        assert!(!select(&job)?.cranelift());
+        job.args.insert(0, "--doma-backend=cranelift".into());
+        assert!(select(&job).is_err());
+        job.args.remove(0);
+        job.explicit_toolchain = false;
+        job.toolchain = None;
         let profile: toml::Value = toml::from_str(&mixed.cargo_config()?)?;
         assert_eq!(
             profile["profile"]["dev"]["package"]["safe"]["codegen-backend"].as_str(),
