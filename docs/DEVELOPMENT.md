@@ -30,7 +30,7 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 1. On the PC enable **Build server** and **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Use a remote build server**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
+3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
 
 ![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
 

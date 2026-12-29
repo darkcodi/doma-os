@@ -1,87 +1,156 @@
-//! Control Panel opens this property sheet on its own. The monitor can also
-//! bring it up in front of its report. The same actions work from either place.
+//! Control Panel and Build Monitor open the same property sheet.
 
-use crate::Monitor;
-use doma_build_server::PORT;
+use crate::{Monitor, Settings};
+use doma_build_server::{BuildMode, PORT};
 use doma_toolkit::*;
 
-pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
-    let settings = &app.options;
-    let gap = cx.look().size.builds.gap;
-    let busy = app.busy.is_some() || !app.ready || app.reader.is_none();
-    let mut here = vec![
-        check_box("builds.enable", "Build server", settings.enabled)
-            .first_focus()
-            .disabled(busy),
-        paragraph(
-            "Let your other computers build Rust projects and run tests here while you’re signed in.",
-        ),
-    ];
-    if let Some(code) = &settings.invitation {
-        here.push(
-            row([
-                text("One-time code").rigid(),
-                text_field("builds.invitation", code.as_str())
-                    .name("One-time code")
-                    .read_only()
-                    .grow(),
-            ])
-            .gap(gap)
-            .align(Align::Center),
-        );
-        here.push(text("Use this code within 10 minutes.").soft());
-    } else {
-        here.push(
-            row([
-                text("For connections outside Tailscale").cut_end().grow(),
-                button("builds.invite", "Get a code").disabled(!settings.enabled || busy),
-            ])
-            .gap(gap)
-            .align(Align::Center),
-        );
+impl Settings {
+    pub(super) fn can_connect(&self) -> bool {
+        !self.address.trim().is_empty() && !self.code.trim().is_empty()
     }
-    let mut away = vec![];
-    if let Some(problem) = &settings.warning {
-        away.push(paragraph(problem).ink(Paint::No));
-    } else if let Some(server) = &settings.remote {
+
+    pub(super) fn destination(&self) -> String {
+        match self.host.mode {
+            _ if !self.host.enabled => "Build server off".into(),
+            BuildMode::Local => "Local build server".into(),
+            BuildMode::Normal => "Normal Cargo".into(),
+            BuildMode::Remote => self.remote.as_ref().map_or_else(
+                || "Remote server unavailable".into(),
+                |r| format!("Remote builds on {}", r.name),
+            ),
+        }
+    }
+}
+
+fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
+    let settings = &app.options;
+    let host = &settings.host;
+    let sizes = &cx.look().size;
+    let gap = sizes.builds.gap;
+    let indent = sizes.check.round + sizes.check.gap + 16.0 + gap;
+    let disabled = !host.enabled || busy;
+    let choice = |id: &str, glyph: &str, words: &str, mode| {
+        radio_with(
+            id,
+            words,
+            row([icon(glyph, 16.0), text(words)])
+                .align(Align::Center)
+                .gap(gap),
+            host.mode == mode,
+        )
+    };
+    let direct = choice(
+        "builds.direct",
+        "terminal",
+        "Run Cargo normally on this computer",
+        BuildMode::Normal,
+    );
+    let local = column([
+        choice(
+            "builds.local",
+            "builds",
+            "Use the local build server on this computer",
+            BuildMode::Local,
+        ),
+        text("Reuse compiled code and see timings in Build Monitor.")
+            .margins(0.0, 0.0, 0.0, indent),
+    ])
+    .gap(sizes.check.top);
+    let remote = choice(
+        "builds.remote",
+        "computers",
+        "Use a remote build server",
+        BuildMode::Remote,
+    )
+    .disabled(settings.remote.is_none());
+    let pair = if let Some(server) = &settings.remote {
         let address = if server.address.port() == PORT {
             server.address.ip().to_string()
         } else {
             server.address.to_string()
         };
-        let name = format!("{}  ({address})", server.name);
-        away.push(
-            row([
-                icon("computers", 16.0),
-                label("builds.server", &name)
-                    .strong()
-                    .tooltip(&name)
-                    .cut_end()
-                    .grow(),
-            ])
-            .align(Align::Center)
-            .gap(gap),
-        );
-        away.push(paragraph(
-            "If this computer can’t reach the server, Cargo stops after a few seconds.",
-        ));
+        let saved = format!("{}  ({address})", server.name);
+        let inactive = host.mode != BuildMode::Remote;
+        row([
+            label("builds.server", &saved)
+                .tooltip(&saved)
+                .cut_end()
+                .grow(),
+            button("builds.remove", "Remove").disabled(inactive),
+            button("builds.add-server", "Change server…").disabled(inactive),
+        ])
+        .align(Align::Center)
+        .gap(gap)
     } else {
-        away.push(paragraph("Send Rust builds to another computer. Cargo brings the results back here and runs tests on the server."));
+        row([
+            text("No server has been added.").grow(),
+            button("builds.add-server", "Add remote build server…"),
+        ])
+        .align(Align::Center)
+        .gap(gap)
+    };
+    let away = column([remote, pair.margins(0.0, 0.0, 0.0, indent)]);
+    let my_jobs = group(
+        "builds.jobs",
+        "My Cargo builds and tests",
+        [radios(
+            "builds.route",
+            "Run builds and tests",
+            [direct, local, away],
+        )
+        .gap(gap)],
+    )
+    .disabled(disabled);
+    let pairing = if let Some(code) = &settings.invitation {
+        row([
+            text("One-time code").rigid(),
+            text_field("builds.invitation", code.as_str())
+                .name("One-time code")
+                .read_only()
+                .grow(),
+            text("Valid for 10 minutes").rigid(),
+        ])
+    } else {
+        row([
+            text("Each new computer needs a one-time code.").grow(),
+            button("builds.invite", "Get a code").disabled(!host.incoming),
+        ])
+    };
+    let other_jobs = group(
+        "builds.incoming",
+        "Builds from other computers",
+        [
+            check_box(
+                "builds.enable",
+                "Allow other computers to build and run tests here",
+                host.incoming,
+            ),
+            pairing.align(Align::Center).gap(gap).margins(
+                0.0,
+                0.0,
+                0.0,
+                sizes.check.size + sizes.check.gap,
+            ),
+        ],
+    )
+    .gap(sizes.check.top)
+    .disabled(disabled);
+    let head = check_box("builds.master", "Enable build server", host.enabled)
+        .first_focus()
+        .disabled(busy);
+    let mut groups = vec![head, my_jobs, other_jobs];
+    if let Some(problem) = &settings.warning {
+        groups.push(paragraph(problem).ink(Paint::No));
     }
-    let mut commands = vec![];
-    if settings.remote.is_some() || settings.warning.is_some() {
-        commands.push(button("builds.remove", "Remove").disabled(busy));
-    }
-    commands.push(button("builds.add-server", "Add remote build server…").disabled(busy));
-    away.push(buttons(commands));
-    let mut groups = vec![
-        group("builds.local", "This computer", here).gap(gap),
-        group("builds.remote", "Remote build server", away).gap(gap),
-    ];
     if let Some(note) = app.busy {
         groups.push(label("builds.wait", note));
     }
-    let content = scroll("builds.server-scroll", column(groups).gap(gap)).bar_when_needed();
+    scroll("builds.server-scroll", column(groups).gap(gap)).bar_when_needed()
+}
+
+pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
+    let busy = app.busy.is_some() || !app.ready || app.reader.is_none();
+    let content = general(app, cx, busy);
     let mut footer = vec![];
     if !app.main {
         footer.push(button("builds.monitor", "Build Monitor").disabled(busy));
@@ -107,11 +176,11 @@ pub(crate) fn add(app: &Monitor) -> View {
         paragraph(
             "On the same Tailscale account, enter the other computer’s Tailscale IP address.",
         ),
-        text("One-time code (outside Tailscale)"),
+        text("One-time code"),
         password_field("builds.code", app.options.code.as_str())
             .name("One-time code")
             .disabled(busy),
-        paragraph("For a local network, choose Get a code on the build server and enter it here."),
+        paragraph("Choose Get a code on the build server. Enter the code here within 10 minutes."),
     ];
     if busy {
         form.push(text("Connecting…"));
@@ -123,7 +192,7 @@ pub(crate) fn add(app: &Monitor) -> View {
             button("builds.back", "Cancel").on_escape().disabled(busy),
             button("builds.connect", "Connect")
                 .on_return()
-                .disabled(busy || app.options.address.trim().is_empty()),
+                .disabled(busy || !app.options.can_connect()),
         ],
     )
 }

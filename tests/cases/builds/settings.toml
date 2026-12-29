@@ -1,7 +1,7 @@
-# Open the settings through the session manager. The test never enables a
-# listener or connects to the address.
+# This session has no build service manager. Exercise the initial disabled
+# state here. The window harness connects to a private server with a real code.
 schema = 1
-title = "Control Panel leads to the IP address of a remote build server"
+title = "Control Panel opens Build server with local and remote builds turned off"
 fixture = "studio"
 
 [[step]]
@@ -15,26 +15,12 @@ target = { id = "settings.item.build-server" }
 
 [[step]]
 do = "wait"
-target = { id = "builds.add-server" }
+target = { id = "builds.master" }
 until = { disabled = false }
 timeout-ms = 20000
 
-[[step]]
-do = "click"
-target = { id = "builds.add-server" }
-
-[[step]]
-do = "wait"
-target = { id = "builds.ip" }
-until = { focused = true }
-timeout-ms = 10000
-
-[[step]]
-do = "type"
-text = "100.78.42.12"
-
 [[expect]]
 do = "wait"
-target = { id = "builds.ip" }
-until = { value = "100.78.42.12" }
+target = { id = "builds.add-server" }
+until = { disabled = true }
 timeout-ms = 10000

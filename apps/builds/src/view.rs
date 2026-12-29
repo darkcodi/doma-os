@@ -145,18 +145,7 @@ fn footer(app: &Monitor, cx: &ViewCx) -> View {
                 format!("{total} builds")
             }
         });
-    let destination = app
-        .options
-        .remote
-        .as_ref()
-        .map(|r| format!("Remote builds on {}", r.name))
-        .unwrap_or_else(|| {
-            if app.options.enabled {
-                "Build server on".into()
-            } else {
-                "Local builds".into()
-            }
-        });
+    let destination = app.options.destination();
     status_bar([
         label("builds.count", &pending).tooltip(&pending).cut_end(),
         label("builds.running", format!("{active} running")).width(s.machine),
@@ -173,18 +162,18 @@ pub(crate) fn main(app: &Monitor, cx: &ViewCx) -> View {
     if app.records.is_empty() {
         let blank = if !app.ready {
             empty("builds.empty", "Opening build history…", "")
-        } else if app.options.enabled || app.options.remote.is_some() {
+        } else if app.options.host.enabled {
             empty(
                 "builds.empty",
                 "No builds yet",
-                "Run cargo build or cargo test on a connected computer. The results appear here.",
+                "Run cargo build or cargo test through this server. The results appear here.",
             )
         } else {
             let parts = vec![
                 spacer().grow(),
                 icon("builds",32.0),
-                text("Build Rust projects on another computer").strong(),
-                paragraph("Turn on Build server on the faster computer, then add its IP address on the computer you work from.").text_center().max_width(s.server[0]),
+                text("Build Rust projects").strong(),
+                paragraph("Enable Build server to follow builds and tests on this computer or on a remote server.").text_center().max_width(s.server[0]),
                 button("builds.setup","Build server…").first_focus(),
                 spacer().grow(),
             ];
