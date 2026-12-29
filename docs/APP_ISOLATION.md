@@ -2,7 +2,7 @@
 
 On a phone, an app can't read your photos until you allow it. On most computers, every app that you start can read everything that you can. In Doma, an app from outside Doma runs in a room of its own, and has to ask for what is yours.
 
-**It was built in the night of 29 December 2026,** for version 0.3.0. [Status](STATUS.md#apps-that-ask) says what was seen working and what nobody has tried. The owner decided [what an app may do](#what-the-owner-decided) and chose [the main windows](#the-windows) on 28 December. Other windows were [built after the closest picture](#windows-without-an-approved-picture), and the owner hasn't seen them yet.
+**It was built in the night of 29 December 2026,** for version 0.3.0. [Status](STATUS.md#apps-that-ask) says what was seen working and what nobody has tried. The owner decided [what an app may do](#what-the-owner-decided) and chose [the main windows](#the-windows) on 28 December. Other windows were [built after the closest picture](#windows-without-an-approved-picture), and the owner has approved some of them since.
 
 This page says what you see and what you can rely on. [How it works inside](APP_ISOLATION_DESIGN.md) is for whoever changes it, and [every option that was shown](APP_ISOLATION_OPTIONS.md) is kept, too.
 
@@ -50,6 +50,12 @@ On 28 December 2026:
 - **An app that brings a file for the system** waits for the build, as the app layer does it already.
 - **Software has only Install and Remove,** no Try.
 - **A history of what apps did to files** is [planned](FILE_HISTORY.md), and not for the nearest releases.
+
+On 29 December 2026, after it was built:
+
+- **Apps from before stay as they are,** and every app that is installed from now on is isolated, also from nixpkgs.
+- **The answers belong into the profile,** so that a new computer knows them and History shows each change. This is being built.
+- **The question about an address** asks how far a yes goes, **everything behind a question goes dark,** and **Allow** is the default for the camera and the microphone.
 
 What the agent decided while it was built is marked as such in [Decisions](DECISIONS.md#app-isolation).
 
@@ -182,7 +188,7 @@ It comes when you open a downloaded app.
 
 ## Windows without an approved picture
 
-**The agent built these on 29 December 2026 while the owner slept. He hasn't seen them yet.** Each follows the closest picture that he was shown. The pictures here are what Doma draws, with made-up names.
+**The agent built these on 29 December 2026 while the owner slept.** On the same day the owner chose those for an internet address, a device at home, the camera and the microphone. The others haven't been agreed to yet. Each follows the closest picture that the owner was shown. The pictures here are what Doma draws, with made-up names.
 
 | Case | Built after | As it was built |
 | --- | --- | --- |

@@ -134,7 +134,7 @@ When an app wants something of yours that you haven't decided about, it waits, a
 - **The buttons are grey for 0.7 seconds.** If somebody was typing or clicking when it came, they are grey until 1.5 seconds have passed without that. So a key or a click that was meant for something else is no answer.
 - **`Return` takes the smallest yes,** such as **Only this file**. For a link it takes **Don't open**. `Esc` and the × close the window, and the app gets a no for this one time.
 
-([Proposed](DECISIONS.md#app-isolation), but for the three questions that the owner chose)
+([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
 
 ### Keys with a picture
 

@@ -227,7 +227,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 
 ## What the owner has to decide
 
-- Is what the agent [decided about app isolation](DECISIONS.md#app-isolation) right, and are the [windows without an approved picture](APP_ISOLATION.md#windows-without-an-approved-picture)?
+- Is the rest of what the agent [decided about app isolation](DECISIONS.md#app-isolation) right, and are the [windows without an approved picture](APP_ISOLATION.md#windows-without-an-approved-picture)?
 - After how long does an agent stop seeing a window that you share with it?
 - Are these words right: "Doma couldn't check whether this is an official release"? Such builds come first in a review and aren't blocked.
 - The approved design doesn't show every window and icon. The others follow its rules, such as the installer, the welcome window and icons for devices. Are they right?
