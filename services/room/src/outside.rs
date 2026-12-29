@@ -252,8 +252,14 @@ impl Desk {
                 token,
             } => {
                 let root = self.root_of(pid);
+                let room = self
+                    .state
+                    .upgrade()
+                    .and_then(|state| lock(&state.root).clone());
                 let links = self.links.clone();
-                let opened = links.open(&with, &folder, &target, &token, root).await;
+                let opened = links
+                    .open(&with, &folder, &target, &token, root, room)
+                    .await;
                 match opened {
                     Ok(()) => Reply::Done,
                     Err(why) => Reply::No(why),
