@@ -86,7 +86,7 @@ impl Files {
             op::FLUSH => self.flush(b),
             op::RELEASE | op::RELEASEDIR => self.release(b),
             op::FSYNC | op::FSYNCDIR => self.fsync(h.node, b),
-            op::OPENDIR => self.opendir(h.node, out),
+            op::OPENDIR => self.opendir(h.node, a, out),
             op::READDIR => self.readdir(h.node, b, a, false, out),
             op::READDIRPLUS => self.readdir(h.node, b, a, true, out),
             op::STATFS => self.statfs(h.node, out),
@@ -165,8 +165,8 @@ impl Files {
     fn seconds(side: Side, shown: bool) -> u64 {
         match (side, shown) {
             (_, false) => 0,
-            (Side::Owner, true) => OWNERS,
-            _ => OWN,
+            (Side::Own, true) => OWN,
+            _ => OWNERS,
         }
     }
 
@@ -219,7 +219,10 @@ impl Files {
     /// Opens what this number stands for, and nothing that has taken its name.
     fn reach(&self, node: u64, place: &Place, flags: OFlags) -> Result<(OwnedFd, Stat), Errno> {
         // `NONBLOCK`, or a pipe that somebody has put there would hold us.
-        let flags = flags | OFlags::NONBLOCK;
+        let flags = match flags.contains(OFlags::PATH) {
+            true => flags,
+            false => flags | OFlags::NONBLOCK,
+        };
         let open = self.fs.open(place, flags, Mode::empty());
         let open = open.map_err(|e| match e {
             Errno::LOOP | Errno::NOENT | Errno::NOTDIR | Errno::NXIO => Errno::STALE,
@@ -732,6 +735,7 @@ impl Files {
     fn open(&self, node: u64, flags: u32, a: &Answers, out: &mut Answer) -> Done {
         let how = OFlags::from_bits_retain(flags);
         let (place, stat) = self.known(node)?;
+        self.fs.still(a, &place)?;
         self.may_open(&place, &stat, how, a)?;
         let (file, stat) = self.reach(node, &place, kept(how))?;
         if !stat.is_file() {
@@ -855,8 +859,10 @@ impl Files {
 
     // Folders
 
-    fn opendir(&self, node: u64, out: &mut Answer) -> Done {
-        self.spot(node)?;
+    fn opendir(&self, node: u64, a: &Answers, out: &mut Answer) -> Done {
+        if let Spot::In(place) = self.spot(node)? {
+            self.fs.still(a, &place)?;
+        }
         out.u64s([self.opened(node, None, None)]);
         out.u32s([0, 0]);
         Ok(())
