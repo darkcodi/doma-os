@@ -1039,6 +1039,21 @@ fn the_volume_follows_the_hand() {
 }
 
 #[test]
+fn a_desktop_can_turn_on_night_light_without_a_brightness_slider() {
+    let mut desk = Desk::new();
+    desk.hear(News::Night(Night::Off));
+    desk.orders();
+    desk.app.click("tray.night-light");
+    assert!(!desk.app.has("tray.brightness.level"));
+    desk.app.click("tray.night-light.warmer");
+    assert!(matches!(desk.orders().as_slice(), [Order::Apply(_)]));
+    assert_eq!(
+        desk.app.node("tray.night-light").value.as_deref(),
+        Some("Warmer")
+    );
+}
+
+#[test]
 fn the_brightness_follows_the_hand_and_the_wheel() {
     let mut desk = laptop();
     desk.hear(News::Night(Night::Off));

@@ -550,7 +550,7 @@ fn menus_of_things_that_are_gone_say_so() {
         lines(&bar.menu(&Menu::Bluetooth))[0],
         "(Bluetooth isn't running.)"
     );
-    assert_eq!(lines(&bar.menu(&Menu::Night))[0], "Off (off)");
+    assert_eq!(lines(&bar.menu(&Menu::Night))[1], "Off (off)");
     assert!(bar.act(Act::Wish(Wish::Night(Night::Warm))).len() == 1);
 }
 
@@ -647,6 +647,22 @@ fn keys_for_the_brightness_go_all_the_way_in_steps() {
 }
 
 #[test]
+fn night_light_keeps_its_color_without_a_backlight() {
+    let mut bar = bar();
+    for (night, icon) in [
+        (Night::Off, "tray-sun-2"),
+        (Night::Warm, "tray-moon-2"),
+        (Night::Warmer, "tray-moon-2"),
+    ] {
+        bar.hear(News::Night(night));
+        let light = sign(&bar, "tray.night-light").unwrap();
+        assert!(light.on);
+        assert_eq!(light.icon, icon);
+        assert_eq!(light.value, night.name());
+    }
+}
+
+#[test]
 fn a_laptop_has_the_brightness_above_the_night_light() {
     let mut bar = bar();
     let sign = |bar: &Taskbar| {
@@ -655,7 +671,7 @@ fn a_laptop_has_the_brightness_above_the_night_light() {
         sign.map(|sign| format!("{} {} {}", sign.icon, sign.name, sign.value))
     };
     bar.hear(News::Night(Night::Off));
-    assert_eq!(sign(&bar).unwrap(), "tray-moon-2 Night light Off");
+    assert_eq!(sign(&bar).unwrap(), "tray-sun-2 Night light Off");
     bar.hear(News::Brightness(Some(80)));
     assert_eq!(sign(&bar).unwrap(), "tray-sun-3 Brightness 80%");
     assert_eq!(
@@ -781,7 +797,14 @@ fn night_light_is_a_change_of_the_profile() {
     let mut bar = bar();
     assert_eq!(
         lines(&bar.menu(&Menu::Night)),
-        ["Off", "[x] Warm", "Warmer", "-", "Display settings…"]
+        [
+            "(Night light)",
+            "Off",
+            "[x] Warm",
+            "Warmer",
+            "-",
+            "Display settings…"
+        ]
     );
     // Its hours are on that tab of Display Properties.
     let (_, order) = one(bar.choose(&Menu::Night, "tray.night-light.settings"));
@@ -797,9 +820,9 @@ fn night_light_is_a_change_of_the_profile() {
         serde_json::to_value(&changes).unwrap(),
         json!([{"do": "set", "key": "night-light.on", "value": false, "computers": "all"}])
     );
-    assert_eq!(lines(&bar.menu(&Menu::Night))[0], "[x] Off");
+    assert_eq!(lines(&bar.menu(&Menu::Night))[1], "[x] Off");
     bar.hear(News::Answer(ticket, no("doma.toml:7: …")));
-    assert_eq!(lines(&bar.menu(&Menu::Night))[1], "[x] Warm");
+    assert_eq!(lines(&bar.menu(&Menu::Night))[2], "[x] Warm");
     assert!(
         bar.choose(&Menu::Night, "tray.night-light.warm").is_empty(),
         "nothing would change"

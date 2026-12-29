@@ -15,12 +15,12 @@ target = { window = "taskbar", id = "tray.night-light" }
 
 [[step]]
 do = "wait"
-target = { window = "taskbar", id = "tray.night-light.warmer" }
+target = { id = "tray.night-light.warmer" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { window = "taskbar", id = "tray.night-light.warmer" }
+target = { id = "tray.night-light.warmer" }
 
 [[step]]
 do = "wait"

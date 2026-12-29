@@ -717,17 +717,14 @@ pub fn signs(system: &System) -> Vec<Sign> {
         });
     }
     let night = system.night.unwrap_or(Night::Off);
+    let icons = match night {
+        Night::Off => ["tray-sun-1", "tray-sun-2", "tray-sun-3"],
+        Night::Warm | Night::Warmer => ["tray-moon-1", "tray-moon-2", "tray-moon-3"],
+    };
     if let Some(percent) = system.brightness {
-        // One sign for the light of the screen: a sun with more and longer rays, or a fuller moon, the brighter it is.
-        let (icons, value) = match night {
-            Night::Off => (
-                ["tray-sun-1", "tray-sun-2", "tray-sun-3"],
-                format!("{percent}%"),
-            ),
-            night => (
-                ["tray-moon-1", "tray-moon-2", "tray-moon-3"],
-                format!("{percent}%, night light {}", super::uncapital(night.name())),
-            ),
+        let value = match night {
+            Night::Off => format!("{percent}%"),
+            night => format!("{percent}%, night light {}", super::uncapital(night.name())),
         };
         let icon = in_thirds(percent, icons);
         signs.push(Sign {
@@ -737,8 +734,8 @@ pub fn signs(system: &System) -> Vec<Sign> {
     } else if system.night.is_some() {
         let value = night.name().to_owned();
         signs.push(Sign {
-            on: night != Night::Off,
-            ..sign("tray.night-light", "tray-moon-2", "Night light", value)
+            opens: Opens::Panel,
+            ..sign("tray.night-light", icons[1], "Night light", value)
         });
     }
     if let Some(battery) = &system.battery {

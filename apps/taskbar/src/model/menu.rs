@@ -584,9 +584,9 @@ impl Taskbar {
             entries.extend([
                 Entry::slider("tray.brightness.level", "Brightness", level),
                 Entry::separator(),
-                Entry::only(Kind::Heading, "Night light"),
             ]);
         }
+        entries.push(Entry::only(Kind::Heading, "Night light"));
         entries.extend(Night::ALL.into_iter().map(|night| {
             Entry::new(
                 format!("tray.night-light.{}", night.name().to_lowercase()),
