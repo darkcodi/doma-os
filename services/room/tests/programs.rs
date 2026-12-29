@@ -311,7 +311,7 @@ async fn what_has_no_is_not_there_at_the_next_start() {
     let jq = program("jq");
     let refused = ["jq".to_owned()].into();
     let hidden = covers::find(&refused, &program("bash"), &app.own, Path::new("/none"));
-    assert_eq!(hidden, [jq.clone()]);
+    assert_eq!(hidden, std::slice::from_ref(&jq));
     let nothing = app.folder.path().join("nothing");
     std::fs::write(&nothing, "").unwrap();
     app.binds.push((nothing, jq.clone()));
