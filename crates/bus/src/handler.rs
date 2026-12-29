@@ -12,6 +12,11 @@ pub const MAIL: &str = "x-scheme-handler/mailto";
 /// programs and people write the second. Every folder for settings can have both.
 pub const LISTS: [&str; 2] = ["doma-mimeapps.list", "mimeapps.list"];
 
+/// The file extension comes off once. The ID itself can end in `.desktop`, as in `org.telegram.desktop`.
+pub fn desktop_id(file: &str) -> &str {
+    file.strip_suffix(".desktop").unwrap_or(file)
+}
+
 /// The usual app for a kind of file, where nobody has chosen another one. One line for each kind, or for a whole group of
 /// them, and the first line that fits counts. An app that isn't installed is passed over, and without a line, it is the
 /// first app that says it can.
@@ -48,7 +53,7 @@ fn terminal_in(settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
     let mut ids = ids.map(|line| line.split(':').next().unwrap_or(line));
     let is_there = |id: &&str| apps.iter().any(|folder| folder.join(id).is_file());
     let id = ids.find(is_there)?;
-    Some(id.trim_end_matches(".desktop").to_owned())
+    Some(desktop_id(id).to_owned())
 }
 
 /// Where people choose apps, and where apps are.
@@ -79,9 +84,7 @@ fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String>
             let (key, value) = line.split_once('=')?;
             (key.trim() == kind).then(|| value.to_owned())
         })?;
-        let mut ids = line
-            .split(';')
-            .map(|id| id.trim().trim_end_matches(".desktop"));
+        let mut ids = line.split(';').map(|id| desktop_id(id.trim()));
         ids.find(|id| handlers.contains_key(*id)).map(str::to_owned)
     });
     // One that is hidden from menus is a helper. It is better than nothing.
@@ -159,6 +162,28 @@ mod tests {
         let list = "[Default Applications]\nx-scheme-handler/https=firefox.desktop\n";
         std::fs::write(at("config/doma-mimeapps.list"), list).unwrap();
         assert_eq!(find_in(WEB, &settings, &apps).as_deref(), Some("firefox"));
+    }
+
+    #[test]
+    fn an_id_ending_in_desktop_survives_handler_selection() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = [folder.path().to_owned()];
+        for name in ["another.desktop", "org.telegram.desktop.desktop"] {
+            std::fs::write(
+                folder.path().join(name),
+                "[Desktop Entry]\nMimeType=x-scheme-handler/tg;\n",
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            folder.path().join("mimeapps.list"),
+            "[Default Applications]\nx-scheme-handler/tg=org.telegram.desktop.desktop\n",
+        )
+        .unwrap();
+        assert_eq!(
+            find_in("x-scheme-handler/tg", &files, &files).as_deref(),
+            Some("org.telegram.desktop")
+        );
     }
 
     #[test]

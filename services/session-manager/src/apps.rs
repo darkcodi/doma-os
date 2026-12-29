@@ -100,10 +100,11 @@ pub fn find(app: &str, files: &[String], places: &Places) -> Result<Vec<Launch>,
         return Err(missing());
     }
     let entries = entries(places);
-    let wanted = app.strip_suffix(".desktop").unwrap_or(app);
+    let wanted = doma_bus::handler::desktop_id(app);
     let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_lowercase();
     let found = entries
-        .get(wanted)
+        .get(app)
+        .or_else(|| entries.get(wanted))
         .or_else(|| {
             entries
                 .iter()
@@ -244,7 +245,7 @@ fn chosen(list: &str, kind: &str, entries: &BTreeMap<String, Entry>) -> Option<S
         .filter_map(|line| line.split_once('='))
         .filter(|(key, _)| key.trim() == kind)
         .flat_map(|(_, apps)| apps.split(';'))
-        .map(|app| app.trim().trim_end_matches(".desktop"))
+        .map(|app| doma_bus::handler::desktop_id(app.trim()))
         .find(|app| entries.contains_key(*app))
         .map(str::to_owned)
 }
@@ -620,6 +621,32 @@ mod tests {
         // Any other app gets the folder itself.
         assert_eq!(open("code").arguments, [folder.as_os_str()]);
         assert_eq!(open("code").folder, None);
+    }
+
+    #[test]
+    fn an_id_ending_in_desktop_survives_launch_and_default_selection() {
+        let installed = install(
+            &["Telegram", "other"],
+            &[
+                (
+                    "shared/applications/org.telegram.desktop.desktop",
+                    &(entry("Telegram -- %U") + "TryExec=Telegram\n"),
+                ),
+                ("shared/applications/org.telegram.desktop", &entry("other")),
+            ],
+        );
+        let id = "org.telegram.desktop";
+        let list = "[Default Applications]\nx-scheme-handler/tg=org.telegram.desktop.desktop\n";
+        let apps = entries(&installed.places);
+        assert_eq!(
+            chosen(list, "x-scheme-handler/tg", &apps).as_deref(),
+            Some(id)
+        );
+        assert_eq!(installed.command(id, &[]), ["Telegram", "--"]);
+        assert_eq!(
+            installed.command("org.telegram.desktop.desktop", &["tg://test"]),
+            ["Telegram", "--", "tg://test"]
+        );
     }
 
     #[test]
