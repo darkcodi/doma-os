@@ -4,11 +4,12 @@
 
 mod outside;
 mod report;
+mod resources;
 mod settings;
 mod table;
 mod view;
 
-use doma_build_server::{BuildMode, Record, Server, Settings as Host, State};
+use doma_build_server::{BuildMode, Record, Server, Settings as Host, State, ToolProject};
 use doma_toolkit::*;
 use notify::RecommendedWatcher;
 use outside::{Action, Done, Reader, Updates};
@@ -39,6 +40,9 @@ enum News {
 #[derive(Default)]
 struct Settings {
     host: Host,
+    page: usize,
+    projects: Vec<ToolProject>,
+    resources: resources::Resources,
     remote: Option<Server>,
     connect: bool,
     address: String,
@@ -134,7 +138,7 @@ impl Monitor {
             } else {
                 None
             };
-            reader.read(output, cx);
+            reader.read(output, self.settings, cx);
         }
     }
 
@@ -222,6 +226,9 @@ impl Monitor {
     }
 
     fn apply(&mut self, updates: Updates, cx: &mut Cx<Message>) {
+        if let Some(projects) = updates.catalog {
+            self.options.projects = projects;
+        }
         if let Some((host, remote)) = updates.settings {
             self.options.host = host;
             if !self.options.host.enabled || !self.options.host.incoming {
@@ -327,6 +334,7 @@ impl Monitor {
         self.busy = None;
         match done {
             Ok(Done::Applied(host)) => {
+                self.options.resources.saved(host.limits);
                 if !host.enabled || !host.incoming {
                     self.options.invitation = None;
                 }
@@ -369,6 +377,10 @@ impl Monitor {
             cx.raise(SETTINGS);
         } else {
             self.settings = true;
+            if let Some(reader) = &self.reader {
+                reader.pending.catalog();
+                self.read(cx);
+            }
         }
     }
 
@@ -395,6 +407,8 @@ impl Monitor {
     fn settings_event(&mut self, event: Event, cx: &mut Cx<Message>) {
         let options = &mut self.options;
         match (event.id.as_str(), event.what) {
+            ("builds.properties", What::Change(Value::Choice(page))) => options.page = page,
+            (id, what) if id.starts_with("limits.") => self.resource_event(id, what, cx),
             ("builds.master", What::Change(Value::Bool(on))) => {
                 let mut host = options.host.clone();
                 host.enabled = on;

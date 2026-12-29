@@ -150,7 +150,12 @@ fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
 
 pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
     let busy = app.busy.is_some() || !app.ready || app.reader.is_none();
-    let content = general(app, cx, busy);
+    let settings = &app.options;
+    let content = match settings.page {
+        1 => settings.resources.limits(app, cx).disabled(busy),
+        2 => settings.resources.permissions(app, cx).disabled(busy),
+        _ => general(app, cx, busy),
+    };
     let mut footer = vec![];
     if !app.main {
         footer.push(button("builds.monitor", "Build Monitor").disabled(busy));
@@ -161,7 +166,13 @@ pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
             .on_return()
             .disabled(app.busy.is_some()),
     );
-    sheet("builds.properties", 0, ["General"], content, footer)
+    sheet(
+        "builds.properties",
+        settings.page,
+        ["General", "Limits", "Permissions"],
+        content,
+        footer,
+    )
 }
 
 pub(crate) fn add(app: &Monitor) -> View {
