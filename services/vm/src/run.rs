@@ -7,11 +7,12 @@ use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
-use doma_room_net::inside::{ADDRESS4, GATEWAY4, PREFIX4};
-use doma_vm::{Guest, Inside, Machine, Network, Parcel};
+use doma_room_net::inside::{ADDRESS4, ADDRESS6, GATEWAY4, GATEWAY6, PREFIX4, PREFIX6};
+use doma_vm::{Guest, Inside, Machine, Network, Parcel, closure_of};
 
-use crate::cable;
+use crate::cable::{self, Cable};
 use crate::desk::Door;
 
 /// Why nothing runs. Each is a whole sentence for the owner.
@@ -23,9 +24,14 @@ pub struct Wish {
     pub name: String,
     /// The app's folder, which is `/app` inside.
     pub app: Option<PathBuf>,
+    /// The app is a package with `usr` and `opt`, and not a folder with everything of its own.
+    pub is_package: bool,
+    /// The usual Linux around apps from elsewhere, see `nix/rooms/fhs.nix`.
+    pub tree: PathBuf,
     pub command: Vec<String>,
     pub env: BTreeMap<String, String>,
-    pub internet: bool,
+    /// With one, the machine has the internet.
+    pub cable: Option<Cable>,
     /// Prints what the app says.
     pub loud: bool,
     /// Prints what the kernel says, too.
@@ -33,80 +39,127 @@ pub struct Wish {
     pub params: String,
 }
 
-/// Runs an app in a machine, and comes back when the machine is off.
-pub fn run(wish: &Wish) -> Result<(), Sentence> {
+/// Nobody has done much in an app until then.
+const QUICKLY: Duration = Duration::from_secs(5);
+
+/// How an app has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    Fine,
+    /// With an error, before anybody could have done anything in it.
+    Quickly,
+}
+
+/// Says why this computer can't run any machine right now, if it can't.
+pub fn can_run() -> Result<(), Sentence> {
     let can_run = fs::File::options().read(true).write(true).open("/dev/kvm");
     can_run.map_err(|e| {
         tracing::warn!("/dev/kvm: {e}");
         "This computer can't run a VM. Virtualization may be turned off in its firmware."
     })?;
-    let memory = memory().ok_or("There isn't enough free memory for a VM. Close some apps and try again.")?;
+    memory().map(drop)
+}
+
+/// Runs an app in a machine, and comes back when the machine is off.
+pub fn run(wish: Wish) -> Result<Ended, Sentence> {
+    can_run()?;
+    let memory = memory()?;
+    let name = wish.name.clone();
     start(wish, memory).map_err(|e| {
-        tracing::error!("The machine for {} didn't run: {e}", wish.name);
-        "The VM didn't start.".into()
+        tracing::error!("The machine for {name} didn't run: {e}");
+        "The VM ended because of an error.".into()
     })
 }
 
-fn start(wish: &Wish, memory: u64) -> io::Result<()> {
+fn start(mut wish: Wish, memory: u64) -> io::Result<Ended> {
     let guest = guest()?;
-    // This has to be the first thing, before anything starts a thread.
-    let cable = if wish.internet { Some(cable::lay()?) } else { None };
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()));
     let folder = tempfile::Builder::new().prefix("doma-vm-").tempdir_in(runtime)?;
     let door = Door::open(&folder.path().join("wayland"), &format!("vm.{}", wish.name))?;
     let parcel = folder.path().join("parcel");
-    fs::write(&parcel, pack(&guest, wish, memory)?)?;
+    fs::write(&parcel, pack(&guest, &wish, memory)?)?;
 
-    let device = cable.as_ref().map(|(device, _)| device.as_raw_fd());
+    // The tree, and what a command from the store itself needs. The latter is only for tests.
+    let mut roots = Vec::from_iter(in_store(&wish.tree));
+    roots.extend(wish.command.iter().filter_map(|word| in_store(Path::new(word))));
+    let usr = |folder: &Path| Some(folder.join("usr")).filter(|usr| usr.is_dir());
+    let own = wish.app.as_deref().filter(|_| wish.is_package).and_then(usr);
+    let usual = usr(&wish.tree);
+    let store = closure_of(&roots)?;
+    let cable = wish.cable.take();
     let machine = Machine {
         guest: &guest,
+        store: &store,
         app: wish.app.as_deref(),
+        usr: usual.as_deref().zip(own.as_deref()),
         parcel: &parcel,
         wayland: &door.socket,
         memory,
         processors: std::thread::available_parallelism().map_or(1, |all| all.get().min(4)),
-        network: device,
+        network: cable.as_ref().map(|cable| cable.device.as_raw_fd()),
         kernel_talks: wish.kernel_talks,
         params: &wish.params,
     };
     let mut command = machine.command()?;
-    if let Some(device) = device {
-        // SAFETY: one call that is allowed between fork and exec, about a descriptor that is open.
-        unsafe { command.pre_exec(move || cable::keep(device)) };
+    let mut frames = None;
+    if let Some(Cable { device, frames: ours, place }) = cable {
+        frames = Some(ours);
+        // SAFETY: only calls that are allowed between fork and exec, about descriptors that this closure owns.
+        unsafe {
+            command.pre_exec(move || {
+                place.enter()?;
+                cable::keep(device.as_raw_fd())
+            })
+        };
     }
     tracing::debug!("crosvm starts");
-    let mut running = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let _internet = match cable {
-        Some((_, frames)) => Some(cable::connect(frames)?),
-        None => None,
-    };
+    let mut running = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    // From here on, only crosvm has the device, so the cable ends with it.
+    drop(command);
+    let _internet = frames.map(cable::connect).transpose()?;
+
+    let mut started = None;
+    let mut code = None;
     let console = running.stdout.take().into_iter().flat_map(|out| BufReader::new(out).split(b'\n'));
     for line in console.map_while(Result::ok) {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end();
-        match line.strip_prefix("doma-vm-init: ") {
-            Some(said) => tracing::info!("In the machine: {said}"),
-            None if wish.loud || wish.kernel_talks => eprintln!("{line}"),
-            None => {}
+        let Some(said) = line.strip_prefix(doma_vm::SAYS) else {
+            if wish.loud || wish.kernel_talks {
+                eprintln!("{line}");
+            }
+            continue;
+        };
+        tracing::info!("In the machine: {said}");
+        if said.starts_with(doma_vm::STARTS) {
+            started = Some(Instant::now());
         }
+        code = code.or_else(|| said.strip_prefix(doma_vm::ENDED)?.trim().parse::<i32>().ok());
     }
     let status = running.wait()?;
-    match status.success() {
-        true => Ok(()),
-        false => Err(io::Error::other(format!("crosvm ended with {status}"))),
+    match (started, code) {
+        (Some(started), Some(code)) if code != 0 && started.elapsed() < QUICKLY => Ok(Ended::Quickly),
+        (Some(_), Some(_)) => Ok(Ended::Fine),
+        (Some(_), None) => Err(io::Error::other(format!("crosvm ended with {status} while the app ran"))),
+        (None, _) => Err(io::Error::other(format!("crosvm ended with {status} before the app"))),
     }
+}
+
+/// The path in the Nix store that something is in, `/nix/store/<hash>-<name>`.
+fn in_store(path: &Path) -> Option<PathBuf> {
+    let mut parts = path.strip_prefix("/nix/store").ok()?.components();
+    Some(Path::new("/nix/store").join(parts.next()?))
 }
 
 /// What the machine is made of.
 fn guest() -> io::Result<Guest> {
     let named = std::env::var_os("DOMA_VM_GUEST").map(PathBuf::from);
     let package = named.unwrap_or_else(|| "/etc/doma/vm".into());
-    Guest::read(&package).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", package.display())))
+    Guest::read(&package)
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", package.display())))
 }
 
+/// What the kernel starts with: the first program with its libraries, the parts of the kernel, and what to do.
 fn pack(guest: &Guest, wish: &Wish, memory: u64) -> io::Result<Vec<u8>> {
     let mut parcel = Parcel::default();
     parcel.add_null();
@@ -116,7 +169,7 @@ fn pack(guest: &Guest, wish: &Wish, memory: u64) -> io::Result<Vec<u8>> {
         parcel.add_file(&to.to_string_lossy(), &file)?;
     }
     let mut modules = Vec::new();
-    let network = guest.network_modules.iter().filter(|_| wish.internet);
+    let network = guest.network_modules.iter().filter(|_| wish.cable.is_some());
     for module in guest.modules.iter().chain(network) {
         let name = module.file_name().unwrap_or_default().to_string_lossy();
         // Both lists begin with the same ones, with a number in front that is the place in the list.
@@ -132,17 +185,19 @@ fn pack(guest: &Guest, wish: &Wish, memory: u64) -> io::Result<Vec<u8>> {
     let inside = Inside {
         modules,
         command: wish.command.clone(),
-        folder: None,
         env,
         proxy: text(&guest.proxy),
         xwayland: Some(text(&guest.xwayland)),
-        tree: text(&guest.tree),
+        tree: text(&wish.tree),
+        is_package: wish.is_package,
         links: guest.links.clone(),
         files: memory / 2,
-        network: wish.internet.then_some(Network {
-            address: ADDRESS4,
-            prefix: PREFIX4,
-            gateway: GATEWAY4,
+        network: wish.cable.as_ref().map(|_| Network {
+            addresses: vec![
+                (ADDRESS4.into(), PREFIX4, GATEWAY4.into()),
+                (ADDRESS6.into(), PREFIX6, GATEWAY6.into()),
+            ],
+            mtu: cable::MTU,
         }),
         loud: wish.loud,
     };
@@ -150,11 +205,13 @@ fn pack(guest: &Guest, wish: &Wish, memory: u64) -> io::Result<Vec<u8>> {
     Ok(parcel.finish())
 }
 
-fn memory() -> Option<u64> {
-    let text = fs::read_to_string("/proc/meminfo").ok()?;
+fn memory() -> Result<u64, Sentence> {
+    let why = "There isn't enough free memory for a VM. Close some apps and try again.";
+    let text = fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let read = |name: &str| {
         let line = text.lines().find_map(|line| line.strip_prefix(name))?;
         Some(line.trim().trim_end_matches(" kB").parse::<u64>().ok()? / 1024)
     };
-    doma_vm::memory(read("MemTotal:")?, read("MemAvailable:")?)
+    let memory = || doma_vm::memory(read("MemTotal:")?, read("MemAvailable:")?);
+    memory().ok_or_else(|| why.into())
 }

@@ -11,7 +11,7 @@ mod machine;
 mod parcel;
 
 pub use elf::with_libraries;
-pub use guest::Guest;
-pub use inside::{FILE, Inside, Network, SHARED, USER};
+pub use guest::{Guest, closure_of};
+pub use inside::{ENDED, FILE, Inside, Network, SAYS, SHARED, STARTS, USER};
 pub use machine::{Machine, memory};
 pub use parcel::Parcel;

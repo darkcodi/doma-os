@@ -67,6 +67,8 @@ pub(crate) struct Surroundings {
     pub(crate) toolchain: String,
     /// `x86_64-unknown-linux-gnu`
     pub(crate) target: String,
+    /// Only the trusted coordinator ever sees this selection.
+    pub(crate) remote: Option<doma_build_server::Destination>,
 }
 
 /// What a sandbox is for.
@@ -174,6 +176,11 @@ impl Surroundings {
             variables,
             toolchain: String::new(),
             target: String::new(),
+            remote: match programs.cargo_launcher {
+                Some(_) => doma_build_server::Destination::configured()
+                    .map_err(|error| Error::Unavailable(format!("{error:#}")))?,
+                None => None,
+            },
         };
         // `rustc` may be a doorway to several toolchains. It picks the one that the source names.
         let mut sandbox = looking.inside(programs, &Room::reading(source));
@@ -226,6 +233,11 @@ impl Surroundings {
         let versions = versions.collect::<Vec<_>>().join("\n");
         let variables = serde_json::to_vec(&looking.variables).unwrap_or_default();
         looking.toolchain = format!("{versions}\nenvironment: {}", crate::hash(&[&variables]));
+        if let Some(destination) = &looking.remote {
+            looking
+                .toolchain
+                .push_str(&format!("\nbuild server: {}", destination.identity()));
+        }
         looking.target = host;
         looking.cargo = home("CARGO_HOME", ".cargo");
         Ok(looking)
@@ -319,6 +331,21 @@ impl Surroundings {
             if which(Path::new(name), &self.path).is_some() {
                 sandbox = sandbox.read(&slots.stand_in(), format!("{COMPILERS}/{name}"));
             }
+        }
+        if let (Some(remote), Some(name)) = (&self.remote, &programs.cargo_launcher) {
+            // Find an installed launcher, never one supplied by an untrusted
+            // task's development environment.
+            let path = std::env::var("PATH").unwrap_or_default();
+            let launcher = which(name, &path)
+                .or_else(|| which(Path::new("cargo"), &path)?.canonicalize().ok()
+                    .filter(|p| p.ends_with("doma-cargo")))
+                .ok_or_else(|| Error::Unavailable(
+                    "The remote build launcher is missing. Install doma-cargo, or use DOMA_BUILD_LOCAL=1.".into()
+                ))?;
+            let channel = remote.channel(room.source, urgent).map_err(|error| {
+                Error::Unavailable(format!("Cannot start the build channel: {error:#}"))
+            })?;
+            sandbox = sandbox.remote(&launcher, channel);
         }
         Ok(sandbox)
     }

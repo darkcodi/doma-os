@@ -211,6 +211,7 @@ impl Frame {
                     cx.ask(async move { Msg::Opened(answer.await) });
                 }
                 Wish::Report(fault) => self.desk.report(fault),
+                Wish::Go(address) => self.open(&[address], cx),
                 Wish::Focus { window, id } => cx.focus_in(real(window), id),
                 Wish::Menu { window, id } => cx.wish(Wish::Menu {
                     window: real(window),
@@ -268,6 +269,7 @@ impl Frame {
         if let Some(at) = self.find(key) {
             self.with(at, cx, |page, desk, cx| page.event(event, desk, cx));
         }
+        self.hide_empty();
     }
 
     pub fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
@@ -295,6 +297,17 @@ impl Frame {
             }
         }
         self.close_if_done();
+        self.hide_empty();
+    }
+
+    /// A page without a window of its own is over with the last of its others.
+    fn hide_empty(&mut self) {
+        let empty = |at: &usize| {
+            let page = &self.pages[*at];
+            !page.has_window() && page.windows(&self.desk).is_empty()
+        };
+        let over: Vec<usize> = self.shown.iter().copied().filter(empty).collect();
+        over.into_iter().for_each(|at| self.hide(at));
     }
 
     /// The person wants the window of a page closed. What was typed is saved first, and what was clicked is written, so the

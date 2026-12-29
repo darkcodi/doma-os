@@ -4,10 +4,11 @@
 //! crosvm, and that runs in a sandbox of bubblewrap: without the owner's files, without a network, without other programs, and
 //! without the desktop's own socket. **Nothing of the owner may ever be added here.**
 
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::fd::RawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::{Guest, SHARED};
@@ -25,8 +26,12 @@ const QUICKLY: &str = "tsc=reliable no_timer_check cryptomgr.notests random.trus
 #[derive(Debug)]
 pub struct Machine<'a> {
     pub guest: &'a Guest,
+    /// More of the Nix store that the machine may read: the tree with everything it needs.
+    pub store: &'a [PathBuf],
     /// The folder of the app, which the machine has as `/app`.
     pub app: Option<&'a Path>,
+    /// The `usr` of the usual Linux and that of a package, which is put above it.
+    pub usr: Option<(&'a Path, &'a Path)>,
     /// What the kernel starts with, see [`crate::Parcel`].
     pub parcel: &'a Path,
     /// The socket for the windows. It has to be one of a security context, so that the desktop knows whose windows these are.
@@ -53,7 +58,12 @@ impl Machine<'_> {
 
     fn sandbox(&self) -> io::Result<Vec<OsString>> {
         let mut all = Arguments::default();
-        all.add(["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
+        all.add(["--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try"]);
+        // With a network, it is in a namespace already that has nothing but the cable.
+        if self.network.is_none() {
+            all.add(["--unshare-net"]);
+        }
+        all.add(["--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
         all.add(["--hostname", "vm", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/empty"]);
         // Its sandboxes for the devices want these to be there. What is in them only matters with a graphics card.
         all.add(["--dir", "/sys/dev/char", "--dir", "/sys/devices", "--dir", "/dev/dri"]);
@@ -68,11 +78,18 @@ impl Machine<'_> {
         let below = |path: &Path| {
             Path::new(INSIDE).join(path.strip_prefix("/").unwrap_or(path))
         };
-        for path in Guest::list(&self.guest.closure)? {
-            all.read(&path, &below(&path));
+        let inside = Guest::list(&self.guest.closure)?;
+        let inside: BTreeSet<&PathBuf> = inside.iter().chain(self.store).collect();
+        for path in inside {
+            all.read(path, &below(path));
         }
         if let Some(app) = self.app {
             all.read(app, &below(Path::new("/app")));
+        }
+        if let Some((usual, own)) = self.usr {
+            all.add([OsStr::new("--overlay-src"), usual.as_os_str()]);
+            all.add([OsStr::new("--overlay-src"), own.as_os_str()]);
+            all.add([OsStr::new("--ro-overlay"), below(Path::new("/usr")).as_os_str()]);
         }
         all.read(&self.guest.kernel, Path::new(KERNEL));
         all.read(self.parcel, Path::new(PARCEL));
@@ -146,10 +163,9 @@ mod tests {
             network_modules: vec![],
             proxy: "/nix/store/p-proxy/bin/proxy".into(),
             xwayland: "/nix/store/x-xwayland/bin/Xwayland".into(),
-            tree: "/nix/store/t-tree".into(),
             env: Default::default(),
             links: Default::default(),
-            closure: list("inside", "/nix/store/p-proxy\n/nix/store/t-tree\n"),
+            closure: list("inside", "/nix/store/p-proxy\n"),
             outside: list("outside", "/nix/store/a-crosvm\n"),
         }
     }
@@ -158,6 +174,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let machine = Machine {
             guest: &guest(folder.path()),
+            store: &["/nix/store/t-tree".into(), "/nix/store/p-proxy".into()],
+            usr: Some((Path::new("/nix/store/t-tree/usr"), Path::new("/tmp/app/usr"))),
             app: Some(Path::new("/tmp/app")),
             parcel: Path::new("/tmp/parcel"),
             wayland: Path::new("/tmp/socket"),
@@ -190,13 +208,24 @@ mod tests {
     }
 
     #[test]
+    fn a_package_lies_above_the_usual_linux() {
+        let words = words(None);
+        let (usual, own) = ("/nix/store/t-tree/usr", "/tmp/app/usr");
+        let wanted = ["--overlay-src", usual, "--overlay-src", own, "--ro-overlay", "/shared/usr"];
+        assert!(has(&words, &wanted));
+        let twice = words.iter().filter(|word| *word == "/shared/nix/store/p-proxy").count();
+        assert_eq!(twice, 1);
+    }
+
+    #[test]
     fn nothing_of_the_owner_is_ever_in_it() {
         for words in [words(None), words(Some(9))] {
             for part in ["/home", "/root", "/run/", "/persistent", "/etc", "bus", "pipewire"] {
                 assert!(!words.iter().any(|word| word.contains(part)), "{part} in {words:?}");
             }
-            assert!(words.contains(&"--unshare-all".to_owned()));
-            assert!(!words.contains(&"--share-net".to_owned()));
+            for wall in ["--unshare-user", "--unshare-pid", "--unshare-ipc"] {
+                assert!(words.contains(&wall.to_owned()));
+            }
             // The whole store says which programs somebody has.
             assert!(!has(&words, &["--ro-bind", "/nix/store"]));
         }
@@ -208,6 +237,8 @@ mod tests {
         let guest = guest(folder.path());
         let machine = Machine {
             guest: &guest,
+            store: &[],
+            usr: None,
             app: None,
             parcel: Path::new("/tmp/parcel"),
             wayland: Path::new("/tmp/socket"),
@@ -223,6 +254,7 @@ mod tests {
     #[test]
     fn there_is_no_network_unless_somebody_wants_one() {
         assert!(!words(None).contains(&"--net".to_owned()));
+        assert!(words(None).contains(&"--unshare-net".to_owned()));
         assert!(has(&words(Some(9)), &["--net", "tap-fd=9"]));
     }
 

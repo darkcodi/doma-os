@@ -55,6 +55,12 @@ impl Taskbar {
         self.launcher(&app.id).map(|app| app.id)
     }
 
+    /// The page of Control Panel about what the app of a window may do.
+    pub(super) fn app_page(&self, window: u64) -> Option<String> {
+        let app = self.apps.find(&self.windows.get(window)?.app)?;
+        super::menu::app_page(&app)
+    }
+
     fn launcher(&self, id: &str) -> Option<App> {
         Catalog::own_apps()
             .find(|app| app.id == id)

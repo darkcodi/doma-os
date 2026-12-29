@@ -48,6 +48,8 @@ const OWN_APPS: &[&str] = &[
     "history",
     "search",
     "about",
+    "builds",
+    "mail",
     "calculator",
     "notepad",
     "paint",

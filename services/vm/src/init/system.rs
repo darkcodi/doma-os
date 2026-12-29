@@ -5,7 +5,7 @@ use std::fs::{self, DirBuilder, File, Permissions};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt, chown, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use doma_vm::{Inside, SHARED, USER};
 use rustix::mount::{MountFlags, mount, mount_bind_recursive, mount_move, mount_remount};
@@ -71,7 +71,7 @@ pub fn new_root(inside: &Inside) -> io::Result<()> {
         symlink(to, new(link))?;
     }
     if !inside.tree.is_empty() {
-        usual_folders(Path::new(&inside.tree), &new)?;
+        usual_folders(inside, &new)?;
     }
     for at in ["/dev", "/proc", "/sys"] {
         mount_move(at, new(at))?;
@@ -105,23 +105,39 @@ pub fn new_root(inside: &Inside) -> io::Result<()> {
 }
 
 /// What programs from elsewhere look for at the top: `/usr`, `/lib64`, `/etc/fonts` and so on. `nix/rooms/fhs.nix` makes the tree.
-fn usual_folders(tree: &Path, new: &dyn Fn(&str) -> String) -> io::Result<()> {
+fn usual_folders(inside: &Inside, new: &dyn Fn(&str) -> String) -> io::Result<()> {
+    let tree = Path::new(&inside.tree);
     let below = |path: &Path| Path::new(NEW).join(path.strip_prefix("/").unwrap_or(path));
     // From here, the paths of the store are below the new root.
     let names = |folder: &Path| -> io::Result<Vec<String>> {
         let all = fs::read_dir(below(folder))?;
         all.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned())).collect()
     };
-    for name in names(tree)? {
-        if !["etc", "ld-etc", "nix-support"].contains(&&*name) && !fs::exists(new(&format!("/{name}")))? {
-            symlink(tree.join(&name), new(&format!("/{name}")))?;
+    // Whatever is there already wins: what `doma-vm` wants, then the package, then the usual Linux.
+    let link = |to: PathBuf, at: String| match fs::symlink_metadata(new(&at)) {
+        Ok(_) => Ok(()),
+        Err(_) => symlink(to, new(&at)),
+    };
+    if fs::exists(new("/shared/usr"))? {
+        link("/shared/usr".into(), "/usr".into())?;
+    }
+    if inside.is_package {
+        for name in names(Path::new("/app/etc")).unwrap_or_default() {
+            link(Path::new("/app/etc").join(&name), format!("/etc/{name}"))?;
+        }
+        for name in names(Path::new("/app"))? {
+            if !["usr", "etc", "bin", "sbin", "lib", "lib64", "tmp", "home"].contains(&&*name) {
+                link(Path::new("/app").join(&name), format!("/{name}"))?;
+            }
         }
     }
-    if !fs::exists(below(&tree.join("etc")))? {
-        return Ok(());
+    for name in names(&tree.join("etc")).unwrap_or_default() {
+        link(tree.join("etc").join(&name), format!("/etc/{name}"))?;
     }
-    for name in names(&tree.join("etc"))? {
-        symlink(tree.join("etc").join(&name), new(&format!("/etc/{name}")))?;
+    for name in names(tree)? {
+        if !["etc", "ld-etc", "nix-support"].contains(&&*name) {
+            link(tree.join(&name), format!("/{name}"))?;
+        }
     }
     // The programs of nixpkgs look for the list of all libraries beside their own linker.
     if let Ok(linker) = fs::read_link(below(&tree.join("ld-etc"))) {
@@ -158,7 +174,6 @@ fn who_is_here() -> io::Result<()> {
     write("/etc/passwd", &format!("root:x:0:0::/:/bin/sh\nuser:x:{USER}:{USER}::{HOME}:/bin/sh\n"))?;
     write("/etc/group", &format!("root:x:0:\nuser:x:{USER}:\n"))?;
     write("/etc/hosts", "127.0.0.1 localhost vm\n::1 localhost vm\n")?;
-    write("/etc/nsswitch.conf", "passwd: files\ngroup: files\nhosts: files dns\n")?;
     write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;
     rustix::system::sethostname(b"vm")?;
     for at in [HOME, RUNTIME] {

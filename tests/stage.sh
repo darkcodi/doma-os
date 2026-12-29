@@ -38,10 +38,14 @@ cd "$repository"
 # can come first again, e.g. when a caller sets PATH. Keep the queue's choice
 # for the build and both generators, even if settings change along the way.
 builder=cargo
-if [ -z "${DOMA_BUILD_CHANNEL:-}" ] && [ "${DOMA_BUILD_LOCAL:-}" != 1 ] &&
-  { [ "${DOMA_BUILD_REMOTE:-}" = 1 ] || { command -v doma-build-server >/dev/null && doma-build-server active; }; }; then
-  builder=doma-cargo
-  export DOMA_BUILD_REMOTE=1
+if [ -z "${DOMA_BUILD_CHANNEL:-}" ] && [ "${DOMA_BUILD_LOCAL:-}" != 1 ]; then
+  if [ "${DOMA_BUILD_REMOTE:-}" = 1 ] || { command -v doma-build-server >/dev/null && doma-build-server active; }; then
+    command -v doma-cargo >/dev/null || { echo "Remote builds need doma-cargo." >&2; exit 101; }
+    builder=doma-cargo
+    export DOMA_BUILD_REMOTE=1
+  elif [ "$?" != 1 ]; then
+    exit 101
+  fi
 fi
 
 # --- What there is to build ---------------------------------------------------------------------------------------------

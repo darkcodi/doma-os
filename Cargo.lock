@@ -1468,6 +1468,7 @@ dependencies = [
 name = "doma-dev"
 version = "0.2.5"
 dependencies = [
+ "doma-build-server",
  "globset",
  "hex",
  "jiff",
@@ -1563,8 +1564,11 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-downloads",
  "doma-hardware",
  "doma-look",
+ "doma-permission-windows",
+ "doma-permissions",
  "doma-picture-reader",
  "doma-pictures",
  "doma-platform",
@@ -2274,6 +2278,7 @@ dependencies = [
  "futures-util",
  "hex",
  "libc",
+ "pipewire",
  "rustix 1.1.7",
  "serde",
  "serde_json",
@@ -2439,6 +2444,8 @@ dependencies = [
  "doma-layouts",
  "doma-lock",
  "doma-look",
+ "doma-permission-windows",
+ "doma-permissions",
  "doma-picture-reader",
  "doma-pictures",
  "doma-platform",
@@ -2446,6 +2453,7 @@ dependencies = [
  "doma-profile",
  "doma-screens",
  "doma-secrets",
+ "doma-taskbar",
  "doma-toolkit",
  "futures-util",
  "image",
@@ -2809,17 +2817,23 @@ version = "0.2.5"
 dependencies = [
  "clap",
  "doma-beside",
+ "doma-bus",
+ "doma-downloads",
  "doma-log",
  "doma-permissions",
  "doma-room-net",
  "doma-vm",
+ "futures-util",
  "libc",
  "rustix 1.1.7",
+ "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]

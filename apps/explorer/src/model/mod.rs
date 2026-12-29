@@ -19,6 +19,7 @@ mod lists;
 mod menus;
 mod openers;
 mod properties;
+mod reach;
 mod repo;
 mod saved;
 mod send;
@@ -40,7 +41,8 @@ pub use keep::{Keeping, Phase};
 pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
 pub use openers::{AppIcon, OpenWith, Opener, Openers};
-pub use properties::{Earlier, Of, One, Properties, Tick, Ticks};
+pub use properties::{Earlier, Of, One, Properties, Tab, Tick, Ticks};
+pub use reach::{Answers, Known, Reach, Reaches, Right, Rights};
 pub use repo::Include;
 pub use saved::{Saved, SavedWork};
 pub use work::{Job as Work, WorkKind};
@@ -85,6 +87,8 @@ pub enum Show {
     Choose(Choose),
     /// Which app opens some files.
     OpenWith(OpenWith),
+    /// What an app may do with a folder.
+    Right(Right),
     Include(Box<Include>),
     Alert(Alert),
     Unlock(Unlock),
@@ -293,6 +297,8 @@ impl Explorer {
             Show::Properties(properties) => self.title_of_properties(properties),
             Show::Choose(choose) => choose.title(),
             Show::OpenWith(_) => "Open With".into(),
+            Show::Right(right) if right.changes.is_some() => "Change".into(),
+            Show::Right(_) => "Add".into(),
             Show::Include(include) => format!("Include {}", include.name()),
             Show::Alert(alert) => alert.title.clone(),
             Show::Unlock(unlock) => match unlock.what {
@@ -699,6 +705,7 @@ impl Explorer {
             Show::Choose(_) => self.click_choose(key, id),
             Show::OpenWith(_) => self.click_open_with(key, id),
             Show::Properties(_) => self.click_properties(key, id),
+            Show::Right(_) => self.click_right(key, id),
             Show::Include(_) => self.click_include(key, id),
             Show::Alert(_) => self.click_alert(key, id),
             Show::Unlock(_) => self.click_unlock(key, id),
@@ -1214,6 +1221,9 @@ impl Explorer {
                 }
             }
             News::Versions { turn, result } => self.has_versions(turn, result),
+            News::Apps { turn, result } => self.know_apps(turn, result),
+            News::RightsChanged => self.rights_changed(),
+            News::AppsChanged(result) => self.apps_changed(result),
             News::BroughtBack { path, result } => self.has_brought_back(&path, result),
             News::VersionThere { path, result } => self.has_version(&path, result),
             News::Space { turn, all, free } => self.has_space(turn, all, free),

@@ -18,6 +18,8 @@ pub(super) enum Then {
     Erase(Vec<Trashed>),
     EraseCleared(Vec<String>),
     EraseFiles(Vec<PathBuf>),
+    /// This app.
+    Restart(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +164,7 @@ impl Explorer {
                 self.set_files(&paths, include, include.then_some(true));
             }
             Then::Software => self.ask(Ask::Software),
+            Then::Restart(app) => self.ask(Ask::RestartApp(app)),
             Then::Trash(paths) => self.throw_away(parent.as_deref(), paths),
             Then::Extract(archive) => self.extract_from_now_on(archive, parent.as_deref()),
             Then::Erase(items) => self.erase(items),

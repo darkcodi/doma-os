@@ -5,6 +5,7 @@
 //! reads and writes the frames on its other side. **The namespace leads nowhere,** so whatever the machine sends ends in that socket,
 //! and `doma_room_net` decides about it.
 
+use std::fs::{self, File};
 use std::io::{self, IoSlice, IoSliceMut};
 use std::mem::{MaybeUninit, size_of, zeroed};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -19,16 +20,54 @@ use rustix::net::{
 };
 
 const NAME: &[u8] = b"vm0";
+/// The largest packet, as on every other Ethernet.
+pub const MTU: u16 = 1500;
 
-/// The end for crosvm, and the one for us. Has to be called while this program has one thread.
-pub fn lay() -> io::Result<(OwnedFd, OwnedFd)> {
+#[derive(Debug)]
+pub struct Cable {
+    /// The end for crosvm.
+    pub device: OwnedFd,
+    /// And ours.
+    pub frames: OwnedFd,
+    pub place: Place,
+}
+
+/// The namespaces of the device, because crosvm looks it up by its name. Whoever is in there finds this one device and nothing else.
+#[derive(Debug)]
+pub struct Place {
+    user: OwnedFd,
+    network: OwnedFd,
+}
+
+impl Place {
+    fn here() -> io::Result<Place> {
+        let user = File::open("/proc/self/ns/user")?.into();
+        let network = File::open("/proc/self/ns/net")?.into();
+        Ok(Place { user, network })
+    }
+
+    /// Goes there, for the program that this process is about to become. Only makes calls that are allowed between fork and exec.
+    pub fn enter(&self) -> io::Result<()> {
+        for (place, kind) in [
+            (&self.user, libc::CLONE_NEWUSER),
+            (&self.network, libc::CLONE_NEWNET),
+        ] {
+            // SAFETY: no pointers.
+            check(unsafe { libc::setns(place.as_raw_fd(), kind) })?;
+        }
+        Ok(())
+    }
+}
+
+/// Has to be called while this program has one thread, so before anything else.
+pub fn lay() -> io::Result<Cable> {
     let (ours, theirs) = UnixStream::pair()?;
     // SAFETY: there is only one thread, so the copy may do everything.
     match unsafe { libc::fork() } {
         -1 => Err(io::Error::last_os_error()),
         0 => {
             drop(ours);
-            let said = made().and_then(|(device, frames)| send(&theirs, &device, &frames));
+            let said = made().and_then(|cable| send(&theirs, &cable));
             if let Err(e) = &said {
                 eprintln!("A machine gets no network: {e}");
             }
@@ -45,12 +84,19 @@ pub fn lay() -> io::Result<(OwnedFd, OwnedFd)> {
     }
 }
 
-fn made() -> io::Result<(OwnedFd, OwnedFd)> {
+fn made() -> io::Result<Cable> {
+    let user = rustix::process::getuid().as_raw();
+    let group = rustix::process::getgid().as_raw();
     // SAFETY: no pointers, and there is only one thread.
     check(unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) })?;
+    // Whoever goes there later still owns the same files.
+    fs::write("/proc/self/setgroups", "deny")?;
+    fs::write("/proc/self/uid_map", format!("{user} {user} 1"))?;
+    fs::write("/proc/self/gid_map", format!("{group} {group} 1"))?;
     // Otherwise the kernel says things on the cable that nobody wants to know. Without IPv6 it isn't there, and quiet anyway.
-    let _ = std::fs::write("/proc/sys/net/ipv6/conf/default/disable_ipv6", "1");
-    let device = std::fs::File::options().read(true).write(true).open("/dev/net/tun")?;
+    let _ = fs::write("/proc/sys/net/ipv6/conf/default/disable_ipv6", "1");
+
+    let device = File::options().read(true).write(true).open("/dev/net/tun")?;
     // SAFETY: all zeros is an empty request.
     let mut request: libc::ifreq = unsafe { zeroed() };
     for (to, from) in request.ifr_name.iter_mut().zip(NAME) {
@@ -58,21 +104,20 @@ fn made() -> io::Result<(OwnedFd, OwnedFd)> {
     }
     request.ifr_ifru.ifru_flags =
         (libc::IFF_TAP | libc::IFF_NO_PI | libc::IFF_VNET_HDR) as libc::c_short;
-    // SAFETY: the kernel reads and writes a request of this kind.
-    check(unsafe { libc::ioctl(device.as_raw_fd(), libc::TUNSETIFF as libc::Ioctl, &mut request) })?;
+    ask(&device, libc::TUNSETIFF as libc::Ioctl, &mut request)?;
 
     // SAFETY: a new socket, which nobody else has.
     let frames = unsafe {
         let kind = libc::SOCK_RAW | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
         OwnedFd::from_raw_fd(check(libc::socket(libc::AF_PACKET, kind, 0))?)
     };
-    let ask = |what: libc::Ioctl, request: &mut libc::ifreq| {
-        // SAFETY: as above.
-        check(unsafe { libc::ioctl(frames.as_raw_fd(), what, request) })
-    };
-    ask(libc::SIOCGIFINDEX as libc::Ioctl, &mut request)?;
+    ask(&frames, libc::SIOCGIFINDEX as libc::Ioctl, &mut request)?;
     // SAFETY: the kernel has just written this one.
     let number = unsafe { request.ifr_ifru.ifru_ifindex };
+    // Before the socket is bound, or it begins by saying that the network is down.
+    request.ifr_ifru.ifru_flags = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
+    ask(&frames, libc::SIOCSIFFLAGS as libc::Ioctl, &mut request)?;
+
     // SAFETY: all zeros is an empty address.
     let mut place: libc::sockaddr_ll = unsafe { zeroed() };
     place.sll_family = libc::AF_PACKET as u16;
@@ -83,7 +128,7 @@ fn made() -> io::Result<(OwnedFd, OwnedFd)> {
         let length = size_of::<libc::sockaddr_ll>() as libc::socklen_t;
         libc::bind(frames.as_raw_fd(), (&raw const place).cast(), length)
     })?;
-    // What we or the kernel send ourselves isn't for us.
+    // What we send ourselves isn't for us.
     let yes: libc::c_int = 1;
     const PACKET_IGNORE_OUTGOING: libc::c_int = 23;
     // SAFETY: the option is a number.
@@ -92,26 +137,30 @@ fn made() -> io::Result<(OwnedFd, OwnedFd)> {
         let (socket, value) = (frames.as_raw_fd(), (&raw const yes).cast());
         libc::setsockopt(socket, libc::SOL_PACKET, PACKET_IGNORE_OUTGOING, value, length)
     })?;
-    request.ifr_ifru.ifru_flags = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
-    ask(libc::SIOCSIFFLAGS as libc::Ioctl, &mut request)?;
-    Ok((device.into(), frames))
+    Ok(Cable { device: device.into(), frames, place: Place::here()? })
+}
+
+fn ask(of: &impl AsRawFd, what: libc::Ioctl, request: &mut libc::ifreq) -> io::Result<()> {
+    // SAFETY: the kernel reads and writes a request of this kind for each of the calls above.
+    check(unsafe { libc::ioctl(of.as_raw_fd(), what, request) }).map(drop)
 }
 
 fn check(result: libc::c_int) -> io::Result<libc::c_int> {
     if result < 0 { Err(io::Error::last_os_error()) } else { Ok(result) }
 }
 
-fn send(to: &UnixStream, device: &OwnedFd, frames: &OwnedFd) -> io::Result<()> {
-    let ends = [device.as_fd(), frames.as_fd()];
-    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+fn send(to: &UnixStream, cable: &Cable) -> io::Result<()> {
+    let Cable { device, frames, place } = cable;
+    let ends = [device, frames, &place.user, &place.network].map(AsFd::as_fd);
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut more = SendAncillaryBuffer::new(&mut space);
     more.push(SendAncillaryMessage::ScmRights(&ends));
     sendmsg(to, &[IoSlice::new(b"!")], &mut more, SendFlags::empty())?;
     Ok(())
 }
 
-fn receive(from: &UnixStream) -> io::Result<(OwnedFd, OwnedFd)> {
-    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(2))];
+fn receive(from: &UnixStream) -> io::Result<Cable> {
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(4))];
     let mut more = RecvAncillaryBuffer::new(&mut space);
     let mut word = [0];
     recvmsg(from, &mut [IoSliceMut::new(&mut word)], &mut more, RecvFlags::CMSG_CLOEXEC)?;
@@ -120,10 +169,15 @@ fn receive(from: &UnixStream) -> io::Result<(OwnedFd, OwnedFd)> {
         _ => None,
     });
     let mut ends = ends.next().into_iter().flatten();
-    match (ends.next(), ends.next()) {
-        (Some(device), Some(frames)) => Ok((device, frames)),
-        _ => Err(io::Error::other("the network of the machine couldn't be made")),
-    }
+    let mut next = || {
+        let gone = || io::Error::other("the network of the machine couldn't be made");
+        ends.next().ok_or_else(gone)
+    };
+    Ok(Cable {
+        device: next()?,
+        frames: next()?,
+        place: Place { user: next()?, network: next()? },
+    })
 }
 
 /// Lets the next program have it. For between fork and exec.
