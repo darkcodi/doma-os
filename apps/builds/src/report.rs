@@ -94,6 +94,24 @@ pub fn counts(r: &Report) -> (usize, usize) {
     (r.units.len() - fresh, fresh)
 }
 
+/// Linux reports the highest resident set size of one process. Processes
+/// needn't reach their peaks at the same time.
+pub fn peak_kib(r: &Report) -> u64 {
+    r.spans
+        .iter()
+        .fold(r.peak_kib, |peak, s| peak.max(s.peak_kib))
+}
+
+/// Some older reports only measured the outer launcher. A process using more
+/// CPU than the entire job means the total is incomplete. Nested spans (for
+/// example a compile and its linker) cannot safely be added together.
+pub fn cpu_ms(r: &Report) -> Option<u64> {
+    r.spans
+        .iter()
+        .all(|s| s.cpu_ms <= r.cpu_ms)
+        .then_some(r.cpu_ms)
+}
+
 pub fn totals(r: &Report) -> Suite {
     let mut totals = Suite::default();
     if r.suites.is_empty() {
@@ -241,12 +259,14 @@ pub fn compare(old: &Record, new: &Record) -> Vec<Difference> {
         new.transfer.downloaded_bytes,
     );
     if let (Some(a), Some(b)) = (&old.report, &new.report) {
-        add("CPU time", Time, a.cpu_ms, b.cpu_ms);
+        if let (Some(first), Some(second)) = (cpu_ms(a), cpu_ms(b)) {
+            add("CPU time", Time, first, second);
+        }
         add(
-            "Peak memory",
+            "Peak memory per process",
             Bytes,
-            a.peak_kib.saturating_mul(1024),
-            b.peak_kib.saturating_mul(1024),
+            peak_kib(a).saturating_mul(1024),
+            peak_kib(b).saturating_mul(1024),
         );
         add(
             "Targets built",
@@ -338,6 +358,33 @@ mod tests {
             command(&["test".into(), "--".into(), "Alex's name".into(), "".into()]),
             "cargo test -- 'Alex'\\''s name' ''"
         );
+    }
+
+    #[test]
+    fn a_launcher_can_report_less_work_than_its_children() {
+        let mut r = Report {
+            cpu_ms: 2,
+            peak_kib: 52_000,
+            spans: vec![
+                Span {
+                    kind: "rustc".into(),
+                    cpu_ms: 263,
+                    peak_kib: 176_000,
+                    ..Span::default()
+                },
+                Span {
+                    kind: "link".into(),
+                    cpu_ms: 146,
+                    peak_kib: 30_000,
+                    ..Span::default()
+                },
+            ],
+            ..Report::default()
+        };
+        assert_eq!(peak_kib(&r), 176_000);
+        assert_eq!(cpu_ms(&r), None);
+        r.cpu_ms = 300;
+        assert_eq!(cpu_ms(&r), Some(300));
     }
 
     #[test]
