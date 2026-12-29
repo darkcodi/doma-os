@@ -983,9 +983,15 @@ fn many_windows_get_narrower_buttons_and_then_a_menu() {
         let bounds = desk.app.node(&format!("taskbar.window.{n}")).bounds;
         (bounds.width, bounds.x + bounds.width)
     };
-    assert!((80.0..=93.0).contains(&wide(&desk, 0).0));
     let tray = desk.app.node("taskbar.changes").bounds.x;
     assert!(wide(&desk, 11).1 <= tray - 5.0);
+    // Leave 5 pixels inside the tray and a 3-pixel gap after each button.
+    let start = desk.app.node("taskbar.window.0").bounds.x;
+    let expected = (tray - 5.0 - start) / 12.0 - 3.0;
+    for n in 0..12 {
+        let width = wide(&desk, n).0;
+        assert!((width - expected).abs() < 1.0, "{n}: {width} vs {expected}");
+    }
 
     desk.says(many(60));
     desk.save("too-many");
