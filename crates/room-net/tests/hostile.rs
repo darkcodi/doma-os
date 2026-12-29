@@ -169,3 +169,74 @@ fn nonsense_in_packets() {
 fn nonsense_in_frames() {
     throw(Medium::Ethernet);
 }
+
+/// Somebody who knows the numbers of a connection, and does everything wrong that is possible.
+#[test]
+fn nonsense_in_a_connection() {
+    let kind = SocketType::SEQPACKET;
+    let (room, ours) = socketpair(AddressFamily::UNIX, kind, SocketFlags::CLOEXEC, None).unwrap();
+    let options = Options {
+        name_servers: Some(vec![at("127.0.0.1", 1)]),
+        names_of_this_computer: Some(Arc::new(|_| Vec::new())),
+    };
+    let gate = Arc::new(Owner::default());
+    gate.rule("internet", No);
+    let _net = doma_room_net::run(ours, Medium::Ip, gate, options).unwrap();
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let mut buffer = vec![0; 70000];
+    // The name server of the room takes connections without a question.
+    let to = [203, 0, 113, 10];
+    let segment = |port: u16, numbers: [u32; 2], flags: u8, window: u16, data: &[u8]| {
+        let mut tcp = port.to_be_bytes().to_vec();
+        tcp.extend([0, 53]);
+        numbers.iter().for_each(|n| tcp.extend(n.to_be_bytes()));
+        tcp.extend([if flags & 2 == 2 { 6 << 4 } else { 5 << 4 }, flags]);
+        tcp.extend(window.to_be_bytes());
+        tcp.extend([0; 4]);
+        if flags & 2 == 2 {
+            tcp.extend([3, 3, 14, 0]);
+        }
+        tcp.extend(data);
+        packet(6, to, &tcp)
+    };
+    let query = common::question("site.example", 1);
+    let query = [&(query.len() as u16).to_be_bytes()[..], &query].concat();
+    for port in 1000..1400u16 {
+        let mut ours = (dice.roll(1 << 32)) as u32;
+        send(
+            &room,
+            &segment(port, [ours, 0], 2, 1000, &[]),
+            SendFlags::empty(),
+        )
+        .unwrap();
+        ours = ours.wrapping_add(1);
+        // Others may still get something. This one gets its answer first of all, or the test waits forever.
+        let theirs = loop {
+            let (_, length) = recv(&room, &mut buffer[..], RecvFlags::empty()).unwrap();
+            assert!(length > 0, "it has ended");
+            let tcp = &buffer[20..length];
+            if tcp[2..4] == port.to_be_bytes() && tcp[13] == 18 {
+                break u32::from_be_bytes(tcp[4..8].try_into().unwrap()).wrapping_add(1);
+            }
+        };
+        for _ in 0..100 {
+            let near = |dice: &mut Dice| {
+                [0, 0, 0, 1, u32::MAX, 5, 60000, 200_000, u32::MAX / 2][dice.roll(9)]
+            };
+            let sequence = ours.wrapping_add(near(&mut dice));
+            let acknowledged = theirs
+                .wrapping_add(near(&mut dice))
+                .wrapping_add(dice.roll(3) as u32 * 50);
+            let most = if dice.roll(9) == 0 { 10 } else { 5 };
+            let flags = [16, 16, 16, 16, 24, 17, 18, 0, 20, 63][dice.roll(most)];
+            let window = [0, 1, 40, 1000, 65535][dice.roll(5)];
+            let data = &query[..[0, 1, query.len(), query.len()][dice.roll(4)]];
+            let bytes = segment(port, [sequence, acknowledged], flags, window, data);
+            send(&room, &bytes, SendFlags::empty()).expect("it has ended");
+            if sequence == ours && dice.roll(2) == 0 {
+                ours = ours.wrapping_add(data.len() as u32);
+            }
+            while recv(&room, &mut buffer[..], RecvFlags::DONTWAIT).is_ok_and(|(_, l)| l > 0) {}
+        }
+    }
+}

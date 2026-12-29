@@ -394,3 +394,26 @@ fn it_ends_with_the_room() {
         });
     });
 }
+
+#[test]
+fn it_says_when_the_room_is_gone() {
+    world("it_says_when_the_room_is_gone", |mut w| {
+        w.open();
+        w.room.run(|| {
+            use doma_room_net::netlink::{Message, Netlink};
+            let index = doma_room_net::inside::index_of("room0").unwrap();
+            // `RTM_DELLINK`
+            let message = Message::new(17).head(&[&[0; 4], &index.to_ne_bytes(), &[0; 8]]);
+            Netlink::open().unwrap().change(message).unwrap();
+        });
+        let mut net = w.net.take().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let ended = async { tokio::time::timeout(DEADLINE, net.ended()).await };
+        runtime
+            .block_on(ended)
+            .expect("nobody says that the room is gone");
+    });
+}
