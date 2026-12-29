@@ -132,3 +132,19 @@ fn a_file_that_has_moved_is_not_changed() {
         own.set_len(5).unwrap();
     });
 }
+
+/// A closed folder that the owner reaches through a link is closed where it is.
+#[test]
+fn a_link_to_a_folder_closes_the_folder() {
+    world("a_link_to_a_folder_closes_the_folder", |w| {
+        w.gate.level(Level::Yes);
+        std::os::unix::fs::symlink("Secret", w.owner.join("Musik/way")).unwrap();
+        fs::rename(w.owner.join("Musik/way"), w.owner.join("way")).unwrap();
+        assert_eq!(text(w.home.join("Secret/key")), "secret");
+        w.close("~/way");
+        soon(|| errno(File::open(w.home.join("Secret/key"))) == libc::ENOENT);
+        assert_eq!(errno(File::open(w.home.join("Secret/key"))), libc::ENOENT);
+        assert!(!names(&w.home).contains(&"Secret".into()));
+        assert_eq!(w.gate.asked(), NONE);
+    });
+}

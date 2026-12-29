@@ -4,7 +4,7 @@ use crate::Folders;
 use crate::disk::{self, Identity, Stat, beneath};
 use crate::links;
 use crate::nodes::{Nodes, Place, Side, Spot};
-use doma_permissions::{Everywhere, Gate, Request, Verdict, written};
+use doma_permissions::{App, Everywhere, Gate, Request, Verdict, written};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 use std::collections::{HashMap, HashSet};
@@ -98,7 +98,7 @@ impl Fs {
         };
         let home = open(&folders.home)?;
         let home_dev = disk::stat(&home, OsStr::new(""))?.id.dev;
-        Ok(Fs {
+        let fs = Fs {
             home_dev,
             own: open(&folders.own)?,
             empty: open(&empty)?,
@@ -106,7 +106,7 @@ impl Fs {
             uid: rustix::process::geteuid().as_raw(),
             gid: rustix::process::getegid().as_raw(),
             gate,
-            everywhere: RwLock::new(everywhere),
+            everywhere: RwLock::default(),
             usual: usual(&folders.home),
             nodes: Mutex::new(Nodes::new(folders.others.len())),
             made: Mutex::default(),
@@ -114,11 +114,39 @@ impl Fs {
             exact: Mutex::default(),
             moving: RwLock::default(),
             folders,
-        })
+        };
+        fs.everywhere(everywhere);
+        Ok(fs)
     }
 
     pub fn everywhere(&self, now: Everywhere) {
+        let now = self.with_real_folders(now);
         *self.everywhere.write().unwrap() = now;
+    }
+
+    /// If the way to a closed folder goes over a link, the folder that it leads to is closed, too. The app would find it there.
+    fn with_real_folders(&self, mut all: Everywhere) -> Everywhere {
+        let here = |open: &OwnedFd| {
+            let path = rustix::fs::readlink(disk::path_of(open), Vec::new()).ok()?;
+            Some(PathBuf::from(OsStr::from_bytes(path.as_bytes())))
+        };
+        let home = here(&self.home).unwrap_or_else(|| self.folders.home.clone());
+        let real = |folder: &String| {
+            let flags = OFlags::PATH | OFlags::CLOEXEC;
+            let open = match folder.strip_prefix("~/") {
+                Some(rel) => rustix::fs::openat(&self.home, rel, flags, Mode::empty()),
+                None => rustix::fs::open(folder.as_str(), flags, Mode::empty()),
+            };
+            let path = here(&open.ok()?)?;
+            let path = match path.strip_prefix(&home) {
+                Ok(rel) => self.folders.home.join(rel),
+                Err(_) => path,
+            };
+            written(&path, &self.folders.home).filter(|path| path != folder)
+        };
+        let more: Vec<String> = all.closed_folders.iter().filter_map(real).collect();
+        all.closed_folders.extend(more);
+        all
     }
 
     // Places
@@ -250,11 +278,22 @@ impl Fs {
         }
     }
 
+    /// Whether something in this folder is more closed than the folder itself. `None`: nobody knows.
+    fn closed_inside(&self, place: &Place) -> Option<bool> {
+        let folder = self.words(place, true).0;
+        // The gate doesn't know what is behind a link.
+        let ours = App::default().has_closed_inside(&self.everywhere.read().unwrap(), &folder);
+        match ours {
+            true => Some(true),
+            false => self.gate.closed_inside(&folder),
+        }
+    }
+
     /// Whether the app may read everything in this folder, whatever its name is. Saves a look for each file.
     pub fn all_open(&self, answers: &Answers, place: &Place) -> bool {
         place.side != Side::Owner
             || (self.look(answers, place, true, false) == Verdict::Yes
-                && self.gate.closed_inside(&self.words(place, true).0) == Some(false))
+                && self.closed_inside(place) == Some(false))
     }
 
     /// Whether a folder is still the owner's or still an empty one. If not, `ESTALE` lets the kernel look at the names again.
@@ -630,7 +669,7 @@ impl Fs {
         /// More than this isn't looked at. Programs then copy, and each file is looked at by itself.
         const MOST: usize = 200_000;
         const MOST_WITH_RULES: usize = 20_000;
-        let known = self.gate.closed_inside(&self.words(from, true).0);
+        let known = self.closed_inside(from);
         if known == Some(true) {
             return Err(Errno::BUSY);
         }
