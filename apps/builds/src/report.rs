@@ -106,6 +106,9 @@ pub fn peak_kib(r: &Report) -> u64 {
 /// CPU than the entire job means the total is incomplete. Nested spans (for
 /// example a compile and its linker) cannot safely be added together.
 pub fn cpu_ms(r: &Report) -> Option<u64> {
+    if r.cpu_incomplete {
+        return None;
+    }
     r.spans
         .iter()
         .all(|s| s.cpu_ms <= r.cpu_ms)
@@ -385,6 +388,8 @@ mod tests {
         assert_eq!(cpu_ms(&r), None);
         r.cpu_ms = 300;
         assert_eq!(cpu_ms(&r), Some(300));
+        r.cpu_incomplete = true;
+        assert_eq!(cpu_ms(&r), None);
     }
 
     #[test]
