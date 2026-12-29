@@ -433,7 +433,7 @@ fn files_and_programs_that_are_none_are_refused() {
 }
 
 #[test]
-fn an_app_starts_again_when_it_loses_a_right() {
+fn an_app_starts_again_when_it_loses_a_right_or_gets_the_camera() {
     let mut app = with(
         &[("*.blender.org", true)],
         &[("~/Pictures", May::ReadAndChange), ("~/Work", May::Read)],
@@ -447,6 +447,8 @@ fn an_app_starts_again_when_it_loses_a_right() {
     };
     let level = |kind, level| Change::Level { kind, level };
     let gives = [
+        level(Kind::Microphone, Level::Yes),
+        level(Kind::Camera, Level::Ask),
         level(Kind::Internet, Level::Yes),
         level(Kind::Folders, Level::No),
         Change::File {
@@ -466,6 +468,8 @@ fn an_app_starts_again_when_it_loses_a_right() {
         assert!(!restarts(std::slice::from_ref(change)), "{change:?}");
     }
     let takes = [
+        // Nobody can put it into a room that is there already.
+        level(Kind::Camera, Level::Yes),
         level(Kind::Screen, Level::Ask),
         Change::File {
             file: line("~/Pictures", May::Read),

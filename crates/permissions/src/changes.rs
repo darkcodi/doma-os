@@ -158,11 +158,14 @@ impl App {
         });
     }
 
-    /// Whether an app that runs has to be started again for these answers to count, because it may hold something that it has no right
-    /// to any more: an open file, a connection, a program. `self` is how it was.
+    /// Whether an app that runs has to be started again for these answers to count. It may hold something that it has no right to any
+    /// more: an open file, a connection, a program. And a camera is only there for an app that may use it from its start on. `self` is
+    /// how it was.
     pub fn needs_restart(&self, new: &App) -> bool {
+        let cameras = [self, new].map(|app| app.level(Kind::Camera) == Level::Yes);
         // With everything, it runs without a room, and nothing can put one around it later.
         self.everything != new.everything
+            || cameras == [false, true]
             || self.samples().chain(new.samples()).any(|request| {
                 let of = |app: &App| app.verdict(&Everywhere::default(), &request);
                 of(self) == Verdict::Yes && of(new) != Verdict::Yes
