@@ -29,6 +29,8 @@ pub(super) enum Key {
     Window(String),
     /// The lock screen or the greeter on this display. It has no key on the Wayland side.
     Cover(String),
+    /// The question what an app may do. All of them have the same name on the Wayland side, and there is one at a time.
+    Question,
 }
 
 /// How well a program's trees are known to be what it shows.
@@ -332,6 +334,11 @@ impl Program {
     fn tree_of(&self, key: &Key) -> Option<(&String, &Arc<Node>)> {
         match key {
             Key::Window(key) => self.trees.get_key_value(key),
+            // `ask-9` and `ask-10`: the last one. Those before it are over, but no program says so.
+            Key::Question => {
+                let numbered = self.trees.iter();
+                numbered.max_by(|(one, _), (other, _)| (one.len(), one).cmp(&(other.len(), other)))
+            }
             // `lock@DP-1`, or a program that has only one.
             Key::Cover(display) => self
                 .trees
@@ -442,6 +449,26 @@ mod tests {
         apps.done(files, yes(5), |_| [1].into(), never);
         assert_eq!(said(&apps), Said::Tree(tree, false));
         assert_eq!(apps.to_ask(&[(1, FILES)]), [files]);
+    }
+
+    /// Each question has a key of its own, so that a click on the last one can't reach the next.
+    #[test]
+    fn a_question_is_found_whatever_its_key_is() {
+        let mut ids = Ids::new();
+        let (mut apps, ask) = (Apps::default(), ids.next());
+        apps.came(ask, FILES, "ask");
+        assert_eq!(
+            apps.said(Some(FILES), 1, &Key::Question),
+            Said::Tree(None, false)
+        );
+        for (key, app) in [("ask-9", "Krita"), ("ask-10", "GIMP")] {
+            apps.tree(ask, key.into(), node(app), |_| BTreeSet::new());
+        }
+        let tree = Some(Arc::new(node("GIMP")));
+        assert_eq!(
+            apps.said(Some(FILES), 1, &Key::Question),
+            Said::Tree(tree, false)
+        );
     }
 
     #[test]

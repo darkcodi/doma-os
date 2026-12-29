@@ -9,7 +9,7 @@ fn sheet(request: Request) -> Sheet {
         icon: String::new(),
         request,
     };
-    Sheet::new(&question, Some("/home/ana"))
+    Sheet::new(&question, Some("/home/ana")).unwrap()
 }
 
 fn file(path: &str, is_folder: bool, change: bool) -> Sheet {

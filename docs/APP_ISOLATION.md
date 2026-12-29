@@ -23,10 +23,10 @@ This page says what you see and what you can rely on. [How it works inside](APP_
 | An app from nixpkgs that you install from now on | Yes |
 | [An app from Flathub, and a downloaded file](#where-apps-come-from) | Yes, from the first day |
 | [An app from before](#apps-from-before) | No, until you want it |
-| An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before |
+| An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub or from a file expects another system around it, so it keeps a room, but with all of your files and no questions |
 | [An app that is a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), such as Steam and 1Password | No, because it needs that part |
 | Doma's own apps | No. They are a part of Doma |
-| Terminal, and everything that you start in it | No. What you type there runs as you |
+| Terminal, and everything that you start in it | No. What you type there runs as you. An app from nixpkgs that opens in Terminal, such as `htop`, is a part of that |
 | A program of your own that you have put into the Start menu | No, if it isn't from the Nix store |
 
 What isn't isolated can read and change all of your files, also those with the answers. So isolation protects you from the apps in rooms, and not from a harmful program that you start in Terminal.
@@ -175,7 +175,7 @@ It comes when you open a downloaded app.
 
 | Control | What it does | At the start |
 | --- | --- | --- |
-| **With internet** | The machine gets a network | Off |
+| **With internet** | The machine gets the internet, but no device at home | Off |
 | **Open in VM** | Runs it in the machine. It is the default button | |
 | **Open without VM** | Runs it as an isolated app on your computer | |
 | **Cancel** | Nothing runs | |
@@ -206,9 +206,11 @@ It comes when you open a downloaded app.
 
 ## Rules for the questions
 
-- **Nobody can fake them.** Doma draws them above everything, and no app can cover them or click in them. The buttons wait 0.7 seconds, and longer while you still type, so that you don't hit one by accident.
+- **Nobody can fake them.** Doma draws them above everything, and no app can cover them or click in them. The buttons wait 0.7 seconds, and longer while you still type or click, so that you don't hit one by accident. The window of **File › Open** waits in the same way.
+- **A stranger says where it is from.** An app calls itself whatever its maker likes. So a downloaded one has *(downloaded)* behind its name in each question, and one from Flathub *(from Flathub)* if it is called like another app or like Doma.
 - **One question at a time,** and only from an app that you can see. The question of a hidden app waits until you look at its window.
 - **A second no counts for more.** Say no to a second file in the same folder, and it is a no for the folder. It is the same with a second address of one site, a second address that is only a number, and a second device at home. Then nobody asks again.
+- **After three noes in a row, an app has to wait** with its next question: a minute, then two, then four, and at most about an hour. A yes ends that, and so does a change in its properties. An app with many questions lets the others have their turn.
 - **A question ends after 5 minutes.** The app gets a no that nobody remembers, so the next try is a question again. Closing the window with the × is the same. Whoever closes it twice has said no until the app is closed.
 - **You hear about an old no.** If an app fails because of one, a balloon says so once for each run of the app.
 
@@ -242,9 +244,15 @@ It can't see the name of your computer, other programs that run, your Wi-Fi, the
 
 ## In a VM
 
-Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. It has to be small and start in less than a second.
+Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. **Open in VM** runs a downloaded app in a small one, and nothing of yours is in it.
 
-**That looks realistic.** On 28 December 2026, QEMU with the normal kernel of Fedora took 0.7 seconds on the owner's computer from the command until the first program had run and the machine was off again. There was no window and no app in it yet. The owner agreed to crosvm as the program that runs the machine, because it can show the windows of its apps among yours and use the graphics card. How quickly crosvm opens a real app has to be measured first. [The comparison](APP_ISOLATION_OPTIONS.md#6-which-program-runs-the-small-vm) has the other programs.
+- **Its windows stand among yours,** with *(VM)* behind the title. No app in there can hide that.
+- **It has no file of yours,** and nothing else of the computer: no device at home, no other program, no sound and no camera. It gets what you have copied only when you press the keys for pasting.
+- **When you close the app, all of it is gone,** also what you have saved in there.
+- **With internet** is a choice for this one time.
+- **It asks nothing.** There is nothing to ask for.
+
+**It isn't quite as fast as the owner wished.** The app itself starts after 0.6 seconds at best, but [its window takes longer](PERFORMANCE.md#what-the-vm-costs): 1.5 seconds for a small one, and 12 for a large one. The machine has no graphics card, so games are slow. It needs a processor with virtualization, and that has to be on in the firmware. Otherwise a balloon says so.
 
 ## What it can't do
 
@@ -255,6 +263,7 @@ Isolated apps still share one Linux kernel with everything else, and a mistake i
 
 These things don't work for an app in a room. **Allow everything** brings all but the last one back:
 
+- **Gamepads, and programs for 32 bits.**
 - **Finding devices at home by itself,** such as a Chromecast or a printer that isn't set up in Doma. An address like `printer.local` works after a yes.
 - **Connections from outside,** for example when an app hosts a game or shares files.
 - **Reaching this computer itself,** such as a web server that you run in Terminal.
@@ -272,9 +281,34 @@ These things don't work for an app in a room. **Allow everything** brings all bu
 | The [AUR](https://aur.archlinux.org/) | No | Build scripts by anybody, which nobody reviews. Nami [tried the 275 most used](https://namios.dev/docs/nami/aur), and 38 couldn't be built |
 | Homebrew | No | Its apps with windows are for the Mac |
 
-Everything is pinned by a hash, so that two computers get the same. But a hash doesn't bring back a file that its maker has deleted. For downloads, Doma should be able to keep a copy.
+The owner agreed to these sources on 27 December 2026.
 
-**Flathub alone isn't enough.** This is what its 100 most popular apps were allowed on 27 December 2026:
+### From Flathub
+
+![Software finds Clocks on Flathub](images/app-isolation/built-software.png)
+
+**Software also finds apps from Flathub, and says so beside them.** It shows only those that nixpkgs doesn't have. The first search fetches Flathub's list, which takes about 120 MB on the disk. After that, a search fetches it once a day at most, and never over a connection that costs money.
+
+- **Install** and **Remove** work as with every other app. The first one also gets the program `flatpak`.
+- **The app and its exact version are in [your profile](PROFILES.md#an-example),** so another computer gets the same one. If Flathub doesn't have that version any more, Doma says so.
+- **It asks like every other app.** What Flathub allows it doesn't count here. Flatpak's own sandbox runs inside of the room, and the room is the wall.
+
+### From a file
+
+**A double-click on an AppImage, a `.deb` or a `.rpm`** asks first whether to [open it in a VM](#open-in-vm). Doma knows such a file by what is in it, and not by its name. **Open without VM** unpacks it, puts it into the Start menu and opens it in a room.
+
+- **Nothing of it runs outside of its room,** and its install scripts never run.
+- **The first one takes a while.** Such apps expect the libraries of a usual Linux, and Doma gets those once. They take 1.5 GB.
+- **Doma keeps a copy of the file,** because its maker can delete it. It is in `~/.local/share/doma/downloads`.
+- **It isn't in your profile,** so another computer doesn't get it.
+- **A newer version is another app.** Doma doesn't look for one. If you open a newer file yourself, it asks anew and begins with an empty home folder.
+- **Remove** in Software takes the app away, with its settings and Doma's copy of the file. Your files stay.
+
+Nobody vouches for such a file. That is what the room and the VM are for.
+
+### Why Flathub alone isn't enough
+
+This is what its 100 most popular apps were allowed on 27 December 2026:
 
 | They may | Apps |
 | --- | --- |
@@ -284,4 +318,4 @@ Everything is pinned by a hash, so that two computers get the same. But a hash d
 | Use none of your folders | 26 |
 | Start programs outside of their sandbox, counted separately | 14 |
 
-These lists are still a good start: they say whether an app needs the network, sound or other devices. Doma can use them for the same apps from nixpkgs.
+These lists also say whether an app needs the network, sound or other devices. Doma doesn't use them yet.

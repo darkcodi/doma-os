@@ -63,7 +63,7 @@ pub enum Source {
     Nixpkgs,
     /// `flathub.org.gimp.GIMP`
     Flathub,
-    /// An AppImage, a `.deb` or a `.rpm`: `download.<name>.<first 12 digits of its SHA-256>`
+    /// An AppImage, a `.deb` or a `.rpm`: `download.<name>.<first 32 digits of its SHA-256>`
     Download,
 }
 
@@ -242,7 +242,8 @@ pub enum Change {
         program: String,
         from: From,
     },
-    /// **Allow everything**, or not any more.
+    /// **Allow everything**, or not any more. Then the answers from before count again, and an app that has none is asked about at its
+    /// next start.
     Everything {
         on: bool,
     },

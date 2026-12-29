@@ -80,10 +80,11 @@ pub enum What {
 }
 
 impl Open {
-    fn new(ticket: Ticket, asked: Asked, home: Option<&str>) -> Open {
+    /// `None` if this is nothing to ask here.
+    fn new(ticket: Ticket, asked: Asked, home: Option<&str>) -> Option<Open> {
         let what = match asked {
             Asked::Question(question) => {
-                let sheet = Box::new(Sheet::new(&question, home));
+                let sheet = Box::new(Sheet::new(&question, home)?);
                 let picks = sheet.picks();
                 What::Question {
                     question,
@@ -98,7 +99,7 @@ impl Open {
                 What::FirstStart(first)
             }
         };
-        Open { ticket, what }
+        Some(Open { ticket, what })
     }
 
     fn asked(&self) -> Asked {
@@ -174,13 +175,15 @@ impl Queue {
         }
     }
 
-    /// Another question. `false` if too many wait already.
+    /// Another question. `false` if too many wait already, or if it is none for this window.
     #[must_use]
     pub fn ask(&mut self, ticket: Ticket, asked: Asked) -> bool {
         if self.waiting.len() >= MOST {
             return false;
         }
-        let open = Open::new(ticket, asked, self.home.as_deref());
+        let Some(open) = Open::new(ticket, asked, self.home.as_deref()) else {
+            return false;
+        };
         self.waiting.push_back(open);
         true
     }
@@ -244,6 +247,17 @@ mod tests {
             icon: String::new(),
             request: Request::Camera,
         })
+    }
+
+    #[test]
+    fn the_portal_asks_about_the_screen_and_nobody_here() {
+        let mut asked = camera("obs");
+        if let Asked::Question(question) = &mut asked {
+            question.request = Request::Screen;
+        }
+        let mut queue = Queue::default();
+        assert!(!queue.ask(0, asked));
+        assert!(queue.is_empty());
     }
 
     #[test]

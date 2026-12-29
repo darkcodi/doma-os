@@ -173,7 +173,10 @@ fn layers(state: &State, next: &Cell<u64>) -> Vec<Listed> {
             all.push(Listed {
                 id: number(&surface, next),
                 pid: pid_of(&surface),
-                key: Key::Window(layer.namespace().to_owned()),
+                key: match crate::desktop::is_ask(&layer) {
+                    true => Key::Question,
+                    false => Key::Window(layer.namespace().to_owned()),
+                },
                 place,
                 what: What::Layer(layer.clone(), shown.contains(&surface), output.name()),
                 surface,
@@ -318,7 +321,7 @@ impl Desk<'_> {
                 let app = name.unwrap_or("lock").to_owned();
                 let display = match &listed.key {
                     Key::Cover(display) => Some(display.clone()),
-                    Key::Window(_) => None,
+                    Key::Window(_) | Key::Question => None,
                 };
                 Window {
                     title: title(&app),

@@ -59,6 +59,9 @@ const REFUSED: &[libc::c_long] = &[
     libc::SYS_migrate_pages,
 ];
 
+/// `open_tree` and `mount_setattr` in one, since Linux 6.15. The crate doesn't have its number yet.
+const OPEN_TREE_ATTR: libc::c_long = 467;
+
 /// These look like a kernel that is too old to have them, so that programs take the older way.
 const UNKNOWN: &[libc::c_long] = &[
     libc::SYS_io_uring_setup,
@@ -72,6 +75,7 @@ const UNKNOWN: &[libc::c_long] = &[
     libc::SYS_fsmount,
     libc::SYS_fspick,
     libc::SYS_mount_setattr,
+    OPEN_TREE_ATTR,
 ];
 
 /// Families of sockets: those for this computer and the internet. Bluetooth, among others, doesn't care about the room's own network.
@@ -234,6 +238,8 @@ mod tests {
         for call in UNKNOWN {
             assert_eq!(ask64(*call, &[]), fail(libc::ENOSYS), "{call}");
         }
+        // Newer calls that do the same as those above.
+        assert_eq!(ask64(467, &[]), fail(libc::ENOSYS));
         // The same calls with the numbers of x32, and with those of 32 bits.
         assert_eq!(
             ask(ARCHITECTURE, X32 | libc::SYS_bpf as u32, &[]),

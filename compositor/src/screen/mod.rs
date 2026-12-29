@@ -346,7 +346,7 @@ pub(crate) fn tree(state: &mut State, id: ProgramId, window: String, root: Node)
                 .filter(|listed| listed.pid == Some(pid))
                 .filter_map(|listed| match listed.key {
                     apps::Key::Window(key) => Some(key),
-                    apps::Key::Cover(_) => None,
+                    apps::Key::Cover(_) | apps::Key::Question => None,
                 })
                 .collect()
         };

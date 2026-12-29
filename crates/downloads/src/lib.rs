@@ -8,10 +8,10 @@
 //!
 //! | In `~/.local/share/doma/downloads` | |
 //! | --- | --- |
-//! | `<name>.<12 digits>/files` | What was in it. An AppImage as it is, a package as if `files` were `/` |
-//! | `<name>.<12 digits>/original/` | The file itself, because its maker can delete it |
-//! | `<name>.<12 digits>/download.json` | [`Download`] |
-//! | `applications/download.<name>.<12 digits>.desktop` | The entry for the Start menu |
+//! | `<name>.<digits>/files` | What was in it. An AppImage as it is, a package as if `files` were `/` |
+//! | `<name>.<digits>/original/` | The file itself, because its maker can delete it |
+//! | `<name>.<digits>/download.json` | [`Download`] |
+//! | `applications/download.<name>.<digits>.desktop` | The entry for the Start menu |
 //! | `.system` | A link to the usual Linux around these apps, which keeps it from being cleared away. See `nix/rooms/fhs.nix` |
 
 mod deb;
@@ -114,7 +114,7 @@ pub struct Found {
 /// An app that came as a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Download {
-    /// `download.<name>.<first 12 digits of its SHA-256>`
+    /// `download.<name>.<first 32 digits of its SHA-256>`. The name is short, and the digits are always whole.
     pub id: String,
     pub kind: Kind,
     pub title: String,
@@ -191,6 +191,9 @@ const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The beginning of the name of a folder that isn't complete yet, or that is on its way out.
 const UNFINISHED: &str = ".new-";
 const ABOUT: &str = "download.json";
+/// So much of the SHA-256 is in the ID. Whoever could make another file with the same one would get the answers and the home of its app,
+/// and with this many digits nobody finds one.
+const DIGITS: usize = 32;
 
 impl Downloads {
     /// `home` is the home folder.
@@ -290,7 +293,7 @@ impl Downloads {
             std::os::unix::fs::PermissionsExt::from_mode(0o400),
         )?;
         let sha256 = hash(&original, is_stopped)?;
-        let digits = &sha256[..12];
+
         if let Some(there) = self.list().into_iter().find(|there| there.sha256 == sha256) {
             self.write_entry(&there, None)?;
             return Ok(there);
@@ -298,8 +301,7 @@ impl Downloads {
         let files = new.path().join("files");
         fs::create_dir(&files)?;
         let found = helper::run(&original, &files, program, tell, is_stopped)?;
-        let short = plain_name(&found.package);
-        let id = format!("download.{short}.{digits}");
+        let id = id_of(&found.package, &sha256);
         let folder = self.of(&id).ok_or(Error::Damaged)?;
         let icon = found.icon.as_ref().and_then(|icon| {
             // One without an ending is a PNG or an SVG all the same. The desktop goes by the ending.
@@ -474,6 +476,11 @@ fn remove_if_there(done: std::io::Result<()>) -> Result<(), Error> {
     }
 }
 
+/// Only the name is ever cut off, and never the digits.
+fn id_of(package: &str, sha256: &str) -> String {
+    format!("download.{}.{}", plain_name(package), &sha256[..DIGITS])
+}
+
 /// `my-app` for `My App`. Never empty.
 fn plain_name(name: &str) -> String {
     let letters = name.chars().map(|c| match c.is_ascii_alphanumeric() {
@@ -500,6 +507,26 @@ fn hash(file: &Path, is_stopped: &dyn Fn() -> bool) -> Result<String, Error> {
         match file.read(&mut block)? {
             0 => return Ok(hex::encode(hash.finalize())),
             read => hash.update(&block[..read]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_name_is_cut_off_and_the_digits_never() {
+        let sha256 = "0123456789abcdef".repeat(4);
+        let digits = "0123456789abcdef".repeat(2);
+        assert_eq!(
+            id_of("Free Converter", &sha256),
+            format!("download.free-converter.{digits}")
+        );
+        for name in ["x".repeat(5000), "a ".repeat(300), "ä".repeat(300)] {
+            let id = id_of(&name, &sha256);
+            assert!(id.len() <= "download.".len() + 40 + 1 + 32, "{id}");
+            assert!(id.ends_with(&format!(".{digits}")), "{id}");
         }
     }
 }
