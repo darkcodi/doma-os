@@ -317,6 +317,28 @@ fn home_looks_like_the_mock() {
 }
 
 #[test]
+fn the_house_goes_home_and_back_returns_to_the_previous_place() {
+    let mut s = home("house");
+    s.app.double_click("explorer.item.Projects");
+    s.app.wait();
+    assert_eq!(s.app.node("explorer.home").name, "Home");
+    s.click("explorer.home");
+    assert_eq!(s.app.windows()[0].title, "Home");
+    s.click("explorer.back");
+    assert_eq!(s.app.windows()[0].title, "Projects");
+
+    s.click("explorer.up");
+    s.click("explorer.up");
+    assert_eq!(s.app.windows()[0].title, "My Computer");
+    s.app.resize("~", 404.0, 200.0);
+    s.app.wait();
+    s.click("explorer.home");
+    assert_eq!(s.app.windows()[0].title, "Home");
+    s.click("explorer.back");
+    assert_eq!(s.app.windows()[0].title, "My Computer");
+}
+
+#[test]
 fn every_place_has_the_same_window() {
     let mut s = home("places");
     s.app.double_click("explorer.item.Projects");

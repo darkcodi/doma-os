@@ -657,6 +657,7 @@ top = 1
 padding = 3
 gap = 4                   # from the icon to the words
 words-right = 2
+explorer-labels = 430     # below this width Explorer shows Folders as an icon alone
 drop = 5                  # the small triangle
 drop-left = 4
 drop-right = 1

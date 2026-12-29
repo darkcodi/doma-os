@@ -81,6 +81,7 @@ sizes! {
     ToolSize {
         bar: f32, line: f32, grip_room: f32, grip: f32, grip_left: f32, grip_inset: f32, height: f32, top: f32,
         padding: f32, gap: f32, words_right: f32, drop: f32, drop_left: f32, drop_right: f32, separator: f32,
+        explorer_labels: f32,
         separator_side: f32, address: f32,
     }
     /// Buttons.

@@ -131,7 +131,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
                 })
                 .chain([Menu::help("explorer")]),
         ),
-        tools(files, shown, &place),
+        tools(files, shown, &place, cx),
         address_bar(
             ADDRESS,
             files.icon_of_place(&place),
@@ -162,7 +162,7 @@ pub fn window(files: &Explorer, shown: &Window, extra: &Extra, cx: &ViewCx) -> V
     ])
 }
 
-fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
+fn tools(files: &Explorer, shown: &Window, place: &Place, cx: &ViewCx) -> View {
     let frame = files.frame(&shown.key);
     let (undo, can_undo) = files.undo_words();
     let none = match &shown.what {
@@ -170,6 +170,13 @@ fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
         _ => true,
     };
     let searches = frame.search.is_some();
+    // Keep every tool within reach at the smallest window size.
+    let folders = tool("explorer.folders", "folders");
+    let folders = if cx.window_size().0 < cx.look().size.tool.explorer_labels {
+        folders.tip("Folders")
+    } else {
+        folders.words("Folders")
+    };
     tool_bar([
         tool("explorer.back", "back")
             .words("Back")
@@ -181,13 +188,12 @@ fn tools(files: &Explorer, shown: &Window, place: &Place) -> View {
         tool("explorer.up", "up")
             .tip("Up")
             .disabled(files.above(place).is_none()),
+        tool("explorer.home", "home").tip("Home"),
         tool_line(),
         tool("explorer.search", "search")
             .words("Search")
             .on(searches),
-        tool("explorer.folders", "folders")
-            .words("Folders")
-            .on(frame.tree && !searches),
+        folders.on(frame.tree && !searches),
         tool_line(),
         tool("explorer.copy-to", "copy")
             .tip("Copy to")
