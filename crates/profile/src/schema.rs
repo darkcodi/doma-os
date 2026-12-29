@@ -782,6 +782,13 @@ fn current() -> Schema {
                         of: Box::new(list(text(Format::MailAddress))),
                     },
                 ),
+                may_have(
+                    "pictures",
+                    Kind::Map {
+                        keys: Format::MailAddress,
+                        of: Box::new(list(text(Format::MailAddress))),
+                    },
+                ),
             ]),
         )
         .sensitive(),
@@ -2248,6 +2255,9 @@ mod tests {
                 "away-on-battery.password",
                 "power.lid",
                 "power-on-battery.lid",
+                "mail",
+                "build-server",
+                "build-tools",
                 "services.tailscale-incoming",
                 "network.open-ports",
                 "network.dns",

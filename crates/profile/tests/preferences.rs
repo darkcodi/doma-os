@@ -23,7 +23,7 @@ fn mail_and_build_choices_round_trip_but_credentials_and_bad_limits_do_not() {
     for change in [
         set(
             "mail",
-            json!({"accounts":["z@example.org","a@example.org"],"selected":"a@example.org","width":349.25,"render":{"a@example.org":["friend@host.com"]}}),
+            json!({"accounts":["z@example.org","a@example.org"],"selected":"a@example.org","width":349.25,"render":{"a@example.org":["friend@host.com"]},"pictures":{"z@example.org":["news@host.com"]}}),
         ),
         set(
             "build-monitor",
@@ -49,6 +49,8 @@ fn mail_and_build_choices_round_trip_but_credentials_and_bad_limits_do_not() {
     let mail = setup.mail.unwrap();
     assert_eq!(mail.accounts, ["z@example.org", "a@example.org"]);
     assert_eq!(mail.render["a@example.org"], ["friend@host.com"]);
+    assert_eq!(mail.pictures["z@example.org"], ["news@host.com"]);
+    assert!(!mail.pictures.contains_key("a@example.org"));
     assert_eq!(mail.selected.as_deref(), Some("a@example.org"));
     assert_eq!(mail.width, Some(349.25));
     let server = setup.build_server.unwrap();
@@ -68,6 +70,10 @@ fn mail_and_build_choices_round_trip_but_credentials_and_bad_limits_do_not() {
     for change in [
         set("mail", json!({"password":"secret"})),
         set("mail", json!({"accounts":["not an address"]})),
+        set(
+            "mail",
+            json!({"pictures":{"a@example.org":["*.example.org"]}}),
+        ),
         set("build-server", json!({"key":"secret"})),
         set("build-server", json!({"remote":"hostname:443"})),
         set("build-server", json!({"limits":{"cpu-percent":101}})),

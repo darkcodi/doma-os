@@ -4,10 +4,11 @@
 //! time and [view] draws the windows. Only [worker] talks to Gmail or the disk.
 
 mod app;
+mod fetch;
 mod preferences;
 mod render;
 #[doc(hidden)]
-pub use render::render_at;
+pub use render::{render_at, render_with_pictures};
 mod reply;
 #[cfg(test)]
 mod tests;

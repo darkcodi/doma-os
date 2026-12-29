@@ -155,7 +155,7 @@ A clean root would forget your password at every boot. Its hash is therefore kep
 
 ### Mail and Rust builds
 
-**Mail** keeps the account addresses in order, the selected address, the divider and the senders whose mail you choose to render for each account under `[mail]`. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. The keyring keeps sign-ins. On a new computer, sign in again. Messages, attachments and drafts never go into the profile.
+**Mail** keeps the account addresses in order, the selected address and the divider under `[mail]`. Under `[mail.pictures]`, each receiving account has a list of sender addresses for automatic picture downloads. An older `[mail.render]` list only concerned offline formatting. It never grants a download. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. The keyring keeps sign-ins. On a new computer, sign in again. Messages, picture URLs, attachments and drafts never go into the profile.
 
 **Build Monitor** keeps column widths and order, the pane divider and log wrapping in `[build-monitor]`. **Build server** keeps its mode, incoming switch, remote destination, limits and project permissions in `[build-server]`. The compiler and linker choices for the computer, its projects and their packages are in `[build-tools]`. The repository contains no connection keys. On a restored computer, pair again with the saved address. Until then a command aimed at that computer stops.
 

@@ -1,207 +1,172 @@
-//! A deliberately small vocabulary of HTML. No browser, stylesheet,
-//! subresource loader or scripting runtime. All drawing happens in the child.
+//! The only code that draws formatted mail. Runs after the helper drops its
+//! rights. Use Doma's own text engine, built-in fonts and decoded pixels.
 
-use doma_look::LookPlace;
-use doma_toolkit::{
-    Canvas, Drawn, Look, Op, Paint, Painter, Point, Rect, Region, Size, Span, TextEngine, TextSpec,
-    Type,
+use super::{
+    Images,
+    body::{self, Block, Slot},
 };
-use html5gum::{DefaultEmitter, Token, Tokenizer};
+use doma_look::{Icons, LookPlace};
+use doma_toolkit::{
+    Canvas, Drawn, IconState, Look, Op, Paint, Painter, Point, Rect, Region, Size, TextAlign,
+    TextEngine, TextSpec, Type, resize,
+};
+use std::sync::Arc;
 
-#[derive(Default)]
-struct Body {
-    words: String,
-    spans: Vec<Span>,
-    space: bool,
-    heading: bool,
-    strong: bool,
-    code: bool,
-    pre: bool,
-    quote: bool,
-    link: Option<String>,
+struct Page {
+    look: &'static Look,
+    engine: TextEngine,
+    icons: Icons,
+    ops: Vec<Op>,
+    width: i32,
+    y: i32,
 }
 
-impl Body {
-    fn line(&mut self, paragraph: bool) {
-        self.space = false;
-        if self.words.is_empty() {
-            return;
-        }
-        if !self.words.ends_with('\n') {
-            self.words.push('\n');
-        }
-        if paragraph && !self.words.ends_with("\n\n") {
-            self.words.push('\n');
-        }
+impl Page {
+    fn text(&mut self, spec: &TextSpec, at: Point, color: Paint) -> i32 {
+        let text = self.engine.layout(spec, self.look, 1.0);
+        let height = text.size().height;
+        self.ops.push(Op::Text {
+            text,
+            at,
+            ink: self.look.color(color),
+            tones: [Paint::Link, Paint::InkSoft]
+                .map(|paint| (paint, self.look.color(paint)))
+                .to_vec(),
+        });
+        height
     }
 
-    fn add(&mut self, part: &str) {
-        let start = self.words.len();
-        for c in part.chars() {
-            if c.is_whitespace() && !self.pre {
-                self.space = true;
-                continue;
-            }
-            if (c.is_control() && c != '\n' && c != '\t')
-                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-            {
-                continue;
-            }
-            if self.space && !self.words.is_empty() && !self.words.ends_with('\n') {
-                self.words.push(' ');
-            }
-            self.space = false;
-            self.words.push(c);
+    fn image(&mut self, slot: &Slot, images: &Images, left: i32, space: i32) -> i32 {
+        let gap = self.look.size.unit.round() as i32;
+        let picture = images.get(&slot.url);
+        let target = slot
+            .width
+            .or_else(|| picture.map(|p| p.width as i32))
+            .unwrap_or(space);
+        let width = target.clamp(1, space);
+        let x = left
+            + match slot.align {
+                TextAlign::Start => 0,
+                TextAlign::Center => (space - width) / 2,
+                TextAlign::End => space - width,
+            };
+        if let Some(picture) = picture {
+            // Keep the aspect ratio. Never allocate a bitmap larger than
+            // the decoded source for a sender-supplied size.
+            let width = width.min(picture.width as i32);
+            let height = (picture.height as i32 * width / picture.width as i32).max(1);
+            let size = Size::new(width, height);
+            let scaled = if width == picture.width as i32 {
+                picture.clone()
+            } else {
+                resize(picture, size)
+            };
+            self.ops.push(Op::Picture {
+                picture: Arc::new(scaled),
+                rect: Rect::new(x, self.y, width, height),
+                opacity: 1.0,
+            });
+            return height;
         }
-        let style = if self.heading {
-            Some(Type::Title)
-        } else if self.code || self.pre {
-            Some(Type::Mono)
-        } else if self.strong {
-            Some(Type::Strong)
-        } else {
-            None
-        };
-        let ink = if self.link.is_some() {
-            Some(Paint::Link)
-        } else if self.quote {
-            Some(Paint::InkSoft)
-        } else {
-            None
-        };
-        if self.words.len() > start && (style.is_some() || ink.is_some()) {
-            self.spans.push(Span {
-                range: start..self.words.len(),
-                style,
-                ink,
-                underline: self.link.is_some(),
+        let side = self.look.size.icon_small;
+        let icon = side as i32;
+        let height = self.look.text(Type::Body).line as i32 * 3;
+        self.ops.push(Op::Outline {
+            rect: Rect::new(x, self.y, width, height),
+            width: 1,
+            radius: 0.0,
+            color: self.look.color(Paint::Face),
+        });
+        if width >= icon + 2 * gap {
+            self.ops.push(Op::Picture {
+                picture: self.icons.icon("image", side, 1.0, IconState::default()),
+                rect: Rect::new(x + gap, self.y + gap, icon, icon),
+                opacity: 1.0,
             });
         }
+        let text_width = width - 3 * gap - icon;
+        if !slot.alt.is_empty() && text_width >= icon {
+            let spec = TextSpec::new(slot.alt.as_str(), Type::Body).within(text_width);
+            self.text(
+                &spec,
+                Point::new(x + icon + 2 * gap, self.y + gap),
+                Paint::InkSoft,
+            );
+        }
+        height
     }
-}
 
-fn layout(html: &str, width: i32) -> Option<TextSpec> {
-    let mut emitter = DefaultEmitter::<()>::default();
-    emitter.naively_switch_states(true);
-    let mut body = Body::default();
-    let mut skip = None;
-    for item in Tokenizer::new_with_emitter(html, emitter) {
-        match item.ok()? {
-            Token::StartTag(tag) if skip.is_none() => match tag.name.as_ref() {
-                b"head" | b"style" | b"script" | b"title" | b"template" | b"svg" | b"iframe"
-                | b"object" => {
-                    if !tag.self_closing {
-                        skip = Some(tag.name);
-                    }
-                }
-                b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" => {
-                    body.line(true);
-                    body.heading = true;
-                }
-                b"p" => body.line(true),
-                b"div" | b"tr" | b"br" | b"hr" => body.line(false),
-                b"td" => body.space = true,
-                b"strong" | b"b" | b"em" | b"th" => body.strong = true,
-                b"pre" => {
-                    body.line(true);
-                    body.pre = true;
-                }
-                b"code" => body.code = true,
-                b"blockquote" => {
-                    body.line(true);
-                    body.quote = true;
-                    body.add("› ");
-                }
-                b"li" => {
-                    body.line(false);
-                    body.add("• ");
-                }
-                b"a" => {
-                    body.link = tag
-                        .attributes
-                        .get(b"href".as_slice())
-                        .and_then(|href| doma_mail_core::destination(href))
-                }
-                b"img" => {
-                    if let Some(alt) = tag.attributes.get(b"alt".as_slice()) {
-                        body.add(&String::from_utf8_lossy(alt));
-                    }
-                }
-                _ => {}
-            },
-            Token::EndTag(tag) if skip.is_some() => {
-                if skip.as_ref() == Some(&tag.name) {
-                    skip = None;
-                }
+    fn compose(&mut self, blocks: Vec<Block>, images: &Images) -> Option<()> {
+        let gap = self.look.size.unit.round().max(1.0) as i32 * 2;
+        let mut blocks = blocks.into_iter().peekable();
+        while let Some(block) = blocks.next() {
+            if self.y > 0 {
+                self.y += gap;
             }
-            Token::EndTag(tag) => match tag.name.as_ref() {
-                b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" => {
-                    body.heading = false;
-                    body.line(false);
+            self.y += match block {
+                Block::Words(text) => {
+                    self.text(&text.wrapped(self.width), Point::new(0, self.y), Paint::Ink)
                 }
-                b"p" => body.line(true),
-                b"div" | b"tr" | b"li" => body.line(false),
-                b"strong" | b"b" | b"em" | b"th" => body.strong = false,
-                b"pre" => {
-                    body.pre = false;
-                    body.line(true);
-                }
-                b"code" => body.code = false,
-                b"blockquote" => {
-                    body.quote = false;
-                    body.line(true);
-                }
-                b"a" => {
-                    if let Some(url) = body.link.take()
-                        && !body.words.ends_with(&url)
+                Block::Image(slot) => {
+                    let row = slot.row;
+                    let mut slots = vec![slot];
+                    // A table row of pictures keeps its columns. Long rows
+                    // wrap before a column is too small for a picture.
+                    while row.is_some()
+                        && slots.len() < (self.width / (gap * 8)).max(1) as usize
+                        && matches!(blocks.peek(), Some(Block::Image(next)) if next.row == row)
                     {
-                        body.add(&format!(" <{url}>"));
+                        let Some(Block::Image(next)) = blocks.next() else {
+                            unreachable!()
+                        };
+                        slots.push(next);
                     }
+                    let column = (self.width + gap) / slots.len() as i32;
+                    slots
+                        .iter()
+                        .enumerate()
+                        .map(|(i, slot)| self.image(slot, images, i as i32 * column, column - gap))
+                        .max()?
                 }
-                _ => {}
-            },
-            Token::String(data) if skip.is_none() => body.add(&String::from_utf8_lossy(&data)),
-            _ => {}
+            };
+            if self.y > super::HEIGHT as i32
+                || self.width as usize * self.y as usize * 4 > super::OUTPUT
+            {
+                return None;
+            }
         }
-        if body.spans.len() > 4096 || body.words.len() > 256 * 1024 {
-            return None;
-        }
+        Some(())
     }
-    if body.words.trim().is_empty() {
-        return None;
-    }
-    let mut spec = TextSpec::new(body.words, Type::Body).wrapped(width);
-    spec.spans = body.spans;
-    Some(spec)
 }
 
-pub(super) fn draw(html: &str, width: u32) -> Option<Vec<u8>> {
+pub(super) fn draw(html: &str, width: u32, images: &Images) -> Option<Vec<u8>> {
     let look = Look::built_in();
-    let spec = layout(html, width as i32)?;
-    let mut engine = TextEngine::new(&LookPlace::built_in(), look).ok()?;
-    let text = engine.layout(&spec, look, 1.0);
-    let height = u32::try_from(text.size().height).ok()?;
+    let place = LookPlace::built_in();
+    let mut page = Page {
+        look,
+        engine: TextEngine::new(&place, look).ok()?,
+        icons: Icons::new(look, &place),
+        ops: Vec::new(),
+        width: width as i32,
+        y: 0,
+    };
+    page.compose(body::blocks(html, page.width)?, images)?;
+    let height = page.y as u32;
     let count = width as usize * height as usize * 4;
-    if height == 0 || height > super::HEIGHT || count > super::OUTPUT {
+    if height == 0 || count > super::OUTPUT {
         return None;
     }
+    let mut ops = page.ops;
+    ops.insert(
+        0,
+        Op::Fill {
+            rect: Rect::new(0, 0, width as i32, height as i32),
+            color: look.color(Paint::Doc),
+        },
+    );
     let size = Size::new(width as i32, height as i32);
     let whole = Rect::from_size(size);
     let mut pixels = vec![0; count];
-    let ops = vec![
-        Op::Fill {
-            rect: whole,
-            color: look.color(Paint::Doc),
-        },
-        Op::Text {
-            text,
-            at: Point::new(0, 0),
-            ink: look.color(Paint::Ink),
-            tones: [Paint::Link, Paint::InkSoft]
-                .map(|paint| (paint, look.color(paint)))
-                .to_vec(),
-        },
-    ];
     let list = [Drawn {
         key: 1,
         clip: whole,

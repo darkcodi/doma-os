@@ -14,6 +14,7 @@ use std::{
     sync::{Arc, mpsc},
 };
 use zeroize::Zeroizing;
+pub(crate) mod pictures;
 
 const PAGE: usize = 50;
 const CHECK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -39,6 +40,7 @@ impl Drop for Login {
 }
 
 pub enum Dialog {
+    Pictures { remember: bool },
     Login(Login),
     Remove { busy: bool, error: Option<String> },
     Reply(Reply),
@@ -49,11 +51,12 @@ pub struct Preview {
     pub body: Rc<Paper>,
     pub attachment: usize,
     pub opening: bool,
-    pub rendering: bool,
+    pub pictures: pictures::Pictures,
     pub rendered: Option<Arc<Picture>>,
 }
 
 pub struct Window {
+    pub downloads: Option<mpsc::Sender<pictures::Download>>,
     pub prefs: Preferences,
     pub outbox: Outbox,
     pub ready: bool,
@@ -89,6 +92,7 @@ pub struct Window {
 impl Window {
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> Self {
         let mut window = Self::start(start, worker::connect(cx.sender()));
+        window.downloads = Some(pictures::connect(cx.sender()));
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
             window.prefs.following = true;
             preferences::follow(cx);
@@ -108,6 +112,7 @@ impl Window {
     pub fn start(start: Start, send: mpsc::Sender<Request>) -> Self {
         let saved = start.saved.unwrap_or_default();
         Self {
+            downloads: None,
             prefs: Preferences::default(),
             outbox: Outbox::new(send),
             ready: false,
@@ -266,6 +271,9 @@ impl Window {
     }
 
     fn select(&mut self, at: Option<usize>) {
+        if matches!(self.dialog, Some(Dialog::Pictures { .. })) {
+            self.dialog = None;
+        }
         self.selected = at.filter(|i| *i < self.inbox.messages.len());
         self.preview = None;
         self.preview_error = None;
@@ -413,25 +421,6 @@ impl Window {
         }
     }
 
-    pub fn render(&mut self) {
-        let Some(preview) = &mut self.preview else {
-            return;
-        };
-        if preview.rendered.take().is_some() || preview.rendering {
-            return;
-        }
-        let Some(html) = preview.message.html.clone() else {
-            return;
-        };
-        let size = &Look::built_in().size;
-        let pane = (self.window_width - self.width - size.pane.divider).max(size.mail.reading);
-        let width = (pane - size.scroll.width - size.unit * 5.0).clamp(128., 4096.) as u32;
-        preview.rendering = true;
-        let id = preview.message.header.id.clone();
-        self.warning = None;
-        self.ask(Request::Render(id, html, width));
-    }
-
     fn command(&mut self, id: &str, cx: &mut Cx<Msg>) {
         match id {
             "mail.close" => self.quit(cx),
@@ -455,8 +444,12 @@ impl Window {
                 }
             }
             "mail.retry-read" => self.select(self.selected),
-            "mail.render" | "mail.once" => self.render(),
-            "mail.always" => self.toggle_sender(cx),
+            "mail.once" => self.show_formatting(),
+            "pictures.get" => self.request_pictures(),
+            "pictures.retry" => self.retry_pictures(),
+            "pictures.cancel" => self.cancel_pictures(),
+            "pictures.always" if self.always() => self.remember_pictures(false, cx),
+            "pictures.always" => self.request_pictures(),
             "mail.open-attachment" => {
                 if let Some(preview) = self.preview.as_mut()
                     && !preview.opening
@@ -591,29 +584,15 @@ impl Window {
                             body,
                             attachment: 0,
                             opening: false,
-                            rendering: false,
+                            pictures: Default::default(),
                             rendered: None,
                         });
-                        if self.always() {
-                            self.render();
-                        }
+                        self.draw_message();
                     }
                     Err(e) => self.preview_error = Some(e),
                 }
             }
-            News::Rendered(id, result) => {
-                if let Some(preview) = self
-                    .preview
-                    .as_mut()
-                    .filter(|p| p.message.header.id == id && p.rendering)
-                {
-                    preview.rendering = false;
-                    match result {
-                        Ok(picture) => preview.rendered = Some(Arc::new(picture)),
-                        Err(error) => self.warning = Some(error.to_string()),
-                    }
-                }
-            }
+            News::Rendered(ticket, result) => self.formatted(ticket, result),
             News::Attachment(id, result) => {
                 let current = self.preview.as_mut().filter(|p| p.message.header.id == id);
                 if let Some(preview) = current {
@@ -650,6 +629,7 @@ impl Window {
 impl Window {
     fn handle_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match event.window.as_str() {
+            view::PICTURES => return self.picture_dialog(event, cx),
             view::LOGIN => return self.sign_in(event, cx),
             view::REMOVE => return self.remove(event),
             view::REPLY => return self.reply_event(event, cx),
@@ -717,7 +697,16 @@ impl App for Window {
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
-            Msg::Profile(settings) => self.prefs.receive(settings),
+            Msg::Picture(update) => self.downloaded(update),
+            Msg::Profile(settings) => {
+                self.prefs.receive(settings);
+                if self.prefs.changing() {
+                    self.cancel_pictures();
+                    if matches!(self.dialog, Some(Dialog::Pictures { .. })) {
+                        self.dialog = None;
+                    }
+                }
+            }
             Msg::ProfileUnavailable => {
                 // A temporary failure is never a reason to display accounts
                 // from an earlier profile on this computer.
@@ -767,8 +756,6 @@ impl App for Window {
     fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
         if id == "mail.reply" {
             view::replies(self).into()
-        } else if id == "mail.render" {
-            view::rendering(self)
         } else {
             view::actions(self)
         }

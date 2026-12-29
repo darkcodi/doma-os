@@ -12,8 +12,12 @@ pub struct MailSettings {
     pub selected: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<f32>,
-    /// Addresses whose messages should be rendered, by the receiving account.
+    /// Older profiles used this only for offline formatting. It never grants
+    /// permission to contact a site.
     pub render: BTreeMap<String, Vec<String>>,
+    /// Receiving account to exact sender addresses approved for downloads.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -14,6 +14,8 @@ pub const LIST: &str = "mail.list";
 pub const LOGIN: &str = "login";
 pub const REMOVE: &str = "remove";
 pub const REPLY: &str = "reply";
+pub const PICTURES: &str = "pictures";
+mod pictures;
 
 pub fn windows(app: &Window) -> Vec<WindowSpec> {
     let size = &Look::built_in().size.mail;
@@ -22,6 +24,7 @@ pub fn windows(app: &Window) -> Vec<WindowSpec> {
     let mut windows = vec![WindowSpec::new(MAIN, "Mail", w, h).min_size(min_w, min_h)];
     if let Some(dialog) = &app.dialog {
         windows.push(match dialog {
+            Dialog::Pictures { .. } => WindowSpec::dialog(PICTURES, "Mail", MAIN, size.account),
             Dialog::Login(login) => {
                 let title = if login.replacing {
                     "Sign in again"
@@ -49,6 +52,7 @@ pub fn windows(app: &Window) -> Vec<WindowSpec> {
 
 pub fn show(app: &Window, window: &str, cx: &ViewCx) -> View {
     match (window, &app.dialog) {
+        (PICTURES, Some(Dialog::Pictures { remember })) => pictures::confirm(app, *remember, cx),
         (LOGIN, Some(Dialog::Login(login))) => setup(login, app.google, cx),
         (REMOVE, Some(Dialog::Remove { busy, error })) => remove(app, *busy, error.as_deref()),
         (REPLY, Some(Dialog::Reply(reply))) => compose(reply, cx),
@@ -95,15 +99,22 @@ pub fn rendering(app: &Window) -> Vec<MenuItem> {
     let once = if preview.rendered.is_some() {
         "Show plain text"
     } else {
-        "Render this message"
+        "Show formatted message"
     };
-    let mut options = vec![MenuItem::new("mail.once", once).disabled(preview.rendering)];
-    if let Some(sender) = preview.message.render_sender() {
+    let mut options = vec![
+        MenuItem::new("mail.once", once)
+            .disabled(preview.rendered.is_none() && preview.pictures.rendering.is_some()),
+    ];
+    if let Some(sender) = preview.message.render_sender()
+        && app.always()
+    {
         options.push(MenuItem::line());
         options.push(
-            MenuItem::new("mail.always", format!("Always render from {sender}"))
-                .checked(app.always())
-                .enabled(app.prefs.current.is_some() && !preview.rendering),
+            MenuItem::new(
+                "pictures.always",
+                format!("Always get pictures from {sender}"),
+            )
+            .checked(true),
         );
     }
     options
@@ -485,28 +496,8 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
                 .align(Align::Center),
             );
         }
-        if preview.message.html.is_some() && preview.rendered.is_none() {
-            let caption = if preview.rendering {
-                "Rendering..."
-            } else {
-                "Render"
-            };
-            let from = preview.message.render_sender().map_or_else(
-                || "Formatted message".to_owned(),
-                |address| format!("Mail from {address}"),
-            );
-            extra.push(
-                row([
-                    text(&from).tooltip(from).cut_end().grow(),
-                    split_button("mail.render", caption)
-                        .disabled(preview.rendering)
-                        .rigid(),
-                ])
-                .align(Align::Center)
-                .gap(size.unit * 2.0)
-                .padding(size.unit)
-                .surface(Part::Tip),
-            );
+        if let Some(strip) = pictures::strip(&preview.pictures, cx) {
+            extra.push(strip);
         }
         if let Some(picture) = &preview.rendered {
             scroll(

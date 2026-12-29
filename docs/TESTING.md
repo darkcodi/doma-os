@@ -119,6 +119,8 @@ How controls describe themselves is part of [building the toolkit](DECISIONS.md#
 
 `tests/queue.sh cargo test -p doma-mail-core -p doma-mail` checks Gmail replies on private connections, IDLE notices, the five-minute check on a test clock, Undo across folders, a keyring of the test's own, recipient edits and drafts after a restart, and the windows at each scale. It also checks temporary attachment permissions and runs the real renderer with hostile HTML. The isolation test checks that the process loses inherited handles, files, sockets and the ability to start programs. The case `mail.start-menu` opens the first account dialog in a fresh home. None of these needs an account or sends mail to Google.
 
+The Mail harness checks the picture host list, per-account choices, cancellation, progress and retrying only failed pictures with a stand-in for downloads. The renderer tests use real isolated processes. The profile tests keep the old offline formatting list separate from the permission to contact picture hosts.
+
 ## Remote Rust builds
 
 In the development shell, check the engine, launcher and windows on a computer with Bubblewrap and unprivileged user namespaces. The commands inside the parentheses build locally even if you've paired the computer. The connection tests use private homes, their own keys and loopback.

@@ -1870,15 +1870,22 @@ dependencies = [
  "doma-bus",
  "doma-look",
  "doma-mail-core",
+ "doma-permissions",
+ "doma-picture-reader",
+ "doma-pictures",
  "doma-profile",
  "doma-toolkit",
  "html5gum",
  "jiff",
  "libc",
+ "nix",
  "rustix 1.1.7",
+ "rustls",
  "seccompiler",
  "serde_json",
  "tokio",
+ "ureq",
+ "url",
  "zbus",
  "zeroize",
 ]
@@ -4977,6 +4984,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

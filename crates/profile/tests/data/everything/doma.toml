@@ -166,3 +166,34 @@ automatic = true
 
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[mail]
+accounts = ["amber@example.org"]
+selected = "amber@example.org"
+width = 312.5
+render = {}
+pictures = { "amber@example.org" = ["news@example.org"] }
+
+[build-monitor]
+split = 260.5
+wrap = true
+columns = { widths = { elapsed = 95.5 }, sort = "elapsed", backwards = false }
+
+[build-server]
+enabled = true
+mode = "remote"
+incoming = false
+remote = "100.64.1.2:42173"
+limits = { parallel = 3, cpu-percent = 75, memory-percent = 50, history = 200, cache-gib = 8 }
+
+[build-server.projects.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+network = true
+kvm = false
+fuse = false
+
+[build-tools]
+defaults = { backend = "llvm", linker = "mold", packages = {} }
+
+[build-tools.projects.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+backend = "cranelift"
+packages = { "vello_cpu" = "llvm" }
