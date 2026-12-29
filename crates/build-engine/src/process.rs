@@ -173,9 +173,12 @@ fn follow(
                     err = None;
                 }
             }
-            for part in bytes[..size].split_inclusive(|b| *b == b'\n') {
+            // Cargo refreshes the progress line on stderr with a carriage return.
+            // The test harness on stdout still needs complete, newline-ended lines.
+            let ends = |b: &u8| *b == b'\n' || (index == 1 && *b == b'\r');
+            for part in bytes[..size].split_inclusive(ends) {
                 tail.extend_from_slice(part);
-                if part.ends_with(b"\n") || tail.len() >= 8 * 1024 * 1024 {
+                if part.last().is_some_and(ends) || tail.len() >= 8 * 1024 * 1024 {
                     let measured = if index == 0 {
                         test_started.take().map(elapsed_ms)
                     } else {

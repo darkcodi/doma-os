@@ -292,6 +292,10 @@ impl<'a> Sandbox<'a> {
         variable(&mut command, "DOMA_BUILD_ZERO", zero.to_string());
         variable(&mut command, "DOMA_BUILD_SLOTS", processors.to_string());
         variable(&mut command, "CARGO_BUILD_JOBS", threads.to_string());
+        // Ask Cargo itself for the numerator and denominator. The output reader
+        // removes just its temporary terminal line, keeping diagnostics intact.
+        variable(&mut command, "CARGO_TERM_PROGRESS_WHEN", "always");
+        variable(&mut command, "CARGO_TERM_PROGRESS_WIDTH", "100");
         variable(&mut command, "RUST_TEST_THREADS", threads.to_string());
         variable(&mut command, "RUSTC_WRAPPER", "/tools/worker");
         variable(&mut command, "DOMA_REAL_CC", &self.tools.cc);
