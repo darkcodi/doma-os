@@ -57,6 +57,12 @@ pub(crate) fn is_hidden(parts: &[&str]) -> bool {
     parts[0] == "~" && parts.get(1).is_some_and(|part| part.starts_with('.'))
 }
 
+/// What one app has opened in another: a copy that is gone when the owner signs out, see `services/room/src/outside/links.rs`.
+pub(crate) fn is_copy(path: &str) -> bool {
+    let parts = parts(path).unwrap_or_default();
+    matches!(parts[..], ["/", "run", "user", _, "doma", "opened", _, ..])
+}
+
 /// For a path that somebody has chosen. The error is a sentence for the owner.
 pub(crate) fn checked(path: &str) -> Result<String, String> {
     let tidy = tidy(path)
@@ -68,8 +74,9 @@ pub(crate) fn checked(path: &str) -> Result<String, String> {
                 shown(path)
             )
         })?;
-    let is_system =
-        SYSTEM.iter().any(|folder| covers(folder, &tidy)) && !covers("/run/media", &tidy);
+    let is_system = SYSTEM.iter().any(|folder| covers(folder, &tidy))
+        && !covers("/run/media", &tidy)
+        && !is_copy(&tidy);
     if is_system {
         return Err(format!(
             "\"{}\" belongs to the system and not to you. Apps get what they need of it by themselves.",

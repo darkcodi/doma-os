@@ -20,6 +20,12 @@ pub fn steps_up(target: &OsStr) -> usize {
 
 /// Whether a link in this folder of the owner leads only to what the app may read.
 pub fn stays_inside(fs: &Fs, answers: &Answers, folder: &Place, target: &OsStr) -> bool {
+    follows(fs, answers, folder, target, 0)
+}
+
+fn follows(fs: &Fs, answers: &Answers, folder: &Place, target: &OsStr, links: usize) -> bool {
+    /// As many as Linux goes over.
+    const MOST: usize = 40;
     let target = Path::new(target);
     let mut place = match target.is_absolute() {
         true => {
@@ -68,6 +74,13 @@ pub fn stays_inside(fs: &Fs, answers: &Answers, folder: &Place, target: &OsStr) 
     // Emacs says with such a link who has a file open. It leads nowhere.
     if stat.is_none() && place.parent().as_ref() == Some(folder) {
         return true;
+    }
+    // The owner has links, too, and those lead anywhere.
+    if stat.as_ref().is_some_and(disk::Stat::is_link) {
+        let next = fs.link(&place).ok().zip(place.parent());
+        return links < MOST
+            && next
+                .is_some_and(|(target, folder)| follows(fs, answers, &folder, &target, links + 1));
     }
     let is_folder = stat.as_ref().is_some_and(disk::Stat::is_folder);
     fs.look(answers, &place, is_folder, false) == Verdict::Yes
