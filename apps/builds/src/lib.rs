@@ -52,6 +52,7 @@ struct Settings {
     resources: resources::Resources,
     tools: tools::Tools,
     remote: Option<Server>,
+    preferred_remote: Option<std::net::SocketAddr>,
     connect: bool,
     address: String,
     code: String,
@@ -242,6 +243,7 @@ impl Monitor {
             self.options.update_catalog(projects, saved);
         }
         if let Some((host, remote)) = updates.settings {
+            self.options.preferred_remote = updates.preferred_remote;
             self.options.host = host;
             if !self.options.host.enabled || !self.options.host.incoming {
                 self.options.invitation = None;
@@ -354,6 +356,7 @@ impl Monitor {
                 self.options.host = host;
             }
             Ok(Done::Connected(server)) => {
+                self.options.preferred_remote = Some(server.address);
                 self.options.remote = Some(server);
                 self.options.host.mode = BuildMode::Remote;
                 self.options.host.enabled = true;
@@ -361,6 +364,7 @@ impl Monitor {
                 self.close_add();
             }
             Ok(Done::Disconnected) => {
+                self.options.preferred_remote = None;
                 self.options.remote = None;
                 if self.options.host.mode == BuildMode::Remote {
                     self.options.host.mode = BuildMode::Normal;
@@ -448,6 +452,11 @@ impl Monitor {
             ("builds.invite", What::Activate) => self.act(Action::Code, cx),
             ("builds.remove", What::Activate) => self.act(Action::Disconnect, cx),
             ("builds.add-server", What::Activate) => {
+                if options.remote.is_none()
+                    && let Some(address) = options.preferred_remote
+                {
+                    options.address = settings::address_text(address);
+                }
                 options.connect = true;
             }
             ("builds.monitor", What::Activate) => {
