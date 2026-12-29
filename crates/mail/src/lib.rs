@@ -62,6 +62,9 @@ pub struct Draft {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sent {
+    /// The inbox can still offer Mark as read if Gmail accepted the reply
+    /// but did not confirm updating the flags of the original.
+    pub read_failed: bool,
     /// A problem with the read flag or the draft after Gmail accepted the
     /// message. Sending it again would send two copies.
     pub warning: Option<String>,

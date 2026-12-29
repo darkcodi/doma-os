@@ -239,7 +239,9 @@ impl Window {
             Ok(Receipt::Sent(sent)) => {
                 let id = reply.letter.header.id.clone();
                 self.dialog = None;
-                self.changed(&id, Action::Read, cx);
+                if !sent.read_failed {
+                    self.changed(&id, Action::Read, cx);
+                }
                 self.note = Some("Reply sent".into());
                 self.warning = sent.warning.map(|w| format!("Reply sent. {w}"));
             }
