@@ -3145,6 +3145,7 @@ mod lines {
                 ToCompositor::WindowMenu {
                     id: two,
                     pinned: None,
+                    properties: false,
                 },
                 "One",
             ),

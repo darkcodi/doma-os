@@ -58,6 +58,9 @@ pub enum ToCompositor {
         /// A taskbar button can also offer to pin the app or remove its shortcut.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pinned: Option<bool>,
+        /// It can also lead to the properties of the app.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        properties: bool,
     },
     /// Asks the app of a window for a sign of life, as a click on it does. A [`ToProgram::WindowChanged`] says if there is none.
     AskForAnswer { id: u64 },
@@ -358,6 +361,10 @@ pub enum ToProgram {
         id: u64,
         pinned: bool,
     },
+    /// The same for **Properties**.
+    AppProperties {
+        id: u64,
+    },
     /// `Super` was tapped: pressed and released, and nothing else in between.
     Super,
     /// A shortcut was pressed. Only to the session manager.
@@ -465,6 +472,7 @@ impl ToProgram {
             | ToProgram::WindowClosed { .. }
             | ToProgram::WantsEnd { .. }
             | ToProgram::PinApp { .. }
+            | ToProgram::AppProperties { .. }
             | ToProgram::Seen { .. }
             | ToProgram::Super
             | ToProgram::FullScreen { .. }
