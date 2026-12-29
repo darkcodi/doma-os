@@ -193,9 +193,9 @@ When two apps see one window, each gets a row and its own button. When one app a
 
 **Quick Launch** is beside Start. **Show the desktop** stays first. Explorer, a browser and Terminal are pinned to begin with. Right-click an app in **Programs** or its window button and choose **Pin to taskbar**. Each app gets one shortcut. A click starts the app as it does in Programs.
 
-Drag a shortcut to move it. A line shows where it will go. Its right-click menu has **Move left**, **Move right** and **Unpin from taskbar**. Unpinning keeps the app and all its windows. **»** shows the shortcuts that don't fit, with the same menu on a right-click. Every display uses the [same order](PROFILES.md#the-taskbar).
+Drag a shortcut to move it. A line shows where it will go. Its right-click menu has **Move left**, **Move right**, **Unpin from taskbar**, **Open in Explorer** and **Properties**. Unpinning keeps the app and all its windows. **»** shows the shortcuts that don't fit, with the same menu on a right-click. Every display uses the [same order](PROFILES.md#the-taskbar).
 
-**What an app may do** is under **Properties**, the last entry of a right-click on the app in **Programs**, on its shortcut and on its button. It opens [the properties of the app](APP_ISOLATION.md#the-properties-of-an-app). Doma's own apps have none.
+**Where an app is and what it may do** is at the end of a right-click on the app in the Start menu, on its shortcut and on its button. **Open in Explorer** shows its program in its folder, and isn't there if nobody knows where that is. **Properties** opens [the properties of the app](APP_ISOLATION.md#the-properties-of-an-app), and is in the menu of a window's title, too. Every app has them, also Doma's own, and so does a window that belongs to nothing in the Start menu.
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
@@ -1122,6 +1122,8 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | App Permissions, may, allow | What an app from outside Doma can reach | Privileges, portals, policy |
 | Isolated | An app that has to ask for what is yours | Sandboxed, jailed, confined |
+| Open in Explorer | The folder opens, with this file selected | Open file location, reveal |
+| Program | The file that starts an app | Executable, binary, target |
 | Devices at home | Whatever is in the same network as the computer | LAN, local network |
 | Get changes | Fetch what is new in your repository, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |

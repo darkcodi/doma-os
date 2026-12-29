@@ -48,6 +48,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | The microphone is silent until there is a yes | The tests of `services/room`, with a real PipeWire |
 | Firefox 162, VSCodium 1.143, GIMP 3.2 and the game SuperTux open in rooms and work | By hand |
 | **Open in VM** shows an app from an AppImage or a `.deb` among the other windows, with and without the internet. Nothing of the owner is in the machine, and nothing of it stays | By hand, and `services/vm/tests/machine.rs` with the real machine |
+| [Every app has properties](APP_ISOLATION.md#the-properties-of-an-app) with the path of its program, and **Open in Explorer** selects that file: for Firefox, Doma Explorer and a window that nothing in the Start menu belongs to | By hand, on a virtual screen. The tests of the taskbar and Control Panel have made-up apps of each kind, and ones that lie |
 | Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
@@ -58,6 +59,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 **Nobody has tried:**
 
 - a day of work with it: how many questions come, and whether they are the right ones
+- **Properties** and **Open in Explorer** for a real app from Flathub, one from a file, and Steam
 - an app with many plugins, and a game that needs a fast graphics card
 - the VM on a computer with an Intel processor, and beside a real graphics card
 - a real `.rpm`, and a profile with an app from Flathub on a second computer
