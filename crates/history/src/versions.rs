@@ -468,26 +468,6 @@ impl Repository {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_domas_own_line_names_the_computer() {
-        assert_eq!(
-            said_by("Warmer night light\n\nDoma-Computer: thinkpad\n"),
-            ("Warmer night light", Some("thinkpad"))
-        );
-        assert_eq!(
-            said_by("A\n\nDoma-Computer: evil\n\nDoma-Computer: desktop"),
-            ("A\n\nDoma-Computer: evil", Some("desktop"))
-        );
-        assert_eq!(said_by("By hand\n"), ("By hand", None));
-        assert_eq!(said_by("Doma-Computer: x"), ("", Some("x")));
-        assert_eq!(said_by(""), ("", None));
-    }
-}
-
 impl Turn<'_> {
     fn author(&self) -> Result<GitAuthor> {
         let local = |key: &str| -> Result<String> {
@@ -568,5 +548,25 @@ impl Repository {
             let _ = fs::remove_file(&lock);
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_domas_own_line_names_the_computer() {
+        assert_eq!(
+            said_by("Warmer night light\n\nDoma-Computer: thinkpad\n"),
+            ("Warmer night light", Some("thinkpad"))
+        );
+        assert_eq!(
+            said_by("A\n\nDoma-Computer: evil\n\nDoma-Computer: desktop"),
+            ("A\n\nDoma-Computer: evil", Some("desktop"))
+        );
+        assert_eq!(said_by("By hand\n"), ("By hand", None));
+        assert_eq!(said_by("Doma-Computer: x"), ("", Some("x")));
+        assert_eq!(said_by(""), ("", None));
     }
 }
