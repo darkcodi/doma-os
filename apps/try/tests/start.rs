@@ -100,7 +100,8 @@ impl Set {
             places: self.places.clone(),
             image: self.image.clone(),
             stop: power.while_loading.clone().unwrap_or_default(),
-            patience: Duration::from_millis(1),
+            // Even an already ended session is reported by a new thread after the pipe closes.
+            patience: Duration::from_secs(10),
         }
     }
 
@@ -151,7 +152,8 @@ fn doma_starts_once_the_person_is_signed_out() {
 fn the_kernel_finds_the_image_and_then_its_own_archive() {
     let set = set();
     let power = Arc::new(Written::default());
-    set.say(&[set.order(), ToStart::Go(SIGNED_OUT)], &power);
+    let (done, said) = set.say(&[set.order(), ToStart::Go(SIGNED_OUT)], &power);
+    assert!(done, "{said:?}");
     let all = power.archive.lock().unwrap().clone();
     let mut at = 0;
     let mut found = Vec::new();
@@ -319,8 +321,12 @@ fn whatever_stops_after_loading_takes_doma_out_of_memory_again() {
         fails: Some("load"),
         ..Written::default()
     });
-    set.say(&go, &power);
-    assert!(set.note().unwrap().contains("couldn't load Doma"));
+    let (_, said) = set.say(&go, &power);
+    assert!(
+        set.note()
+            .is_some_and(|note| note.contains("couldn't load Doma")),
+        "{said:?}"
+    );
 }
 
 /// Both sides, over real pipes.
