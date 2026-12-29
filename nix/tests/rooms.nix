@@ -47,7 +47,6 @@ in
         setup = lib.mkForce (with-apps [
           "hello"
           "veteran"
-          "xterm"
         ]);
       };
       system.switch.enable = true;
@@ -56,6 +55,7 @@ in
         setup = lib.mkOverride 40 (with-apps [
           "galculator"
           "hello"
+          "oldtimer"
           "probe"
           "veteran"
         ]);
@@ -112,7 +112,7 @@ in
         path = [ pkgs.coreutils ];
         script = ''
           while IFS= read -r line && [ "$line" != $'\r' ]; do
-            case $line in Host:*) host=$line ;; esac
+            case $line in Host:*) host=''${line%$'\r'} ;; esac
           done
           printf 'HTTP/1.0 200 OK\r\n\r\nthe page of %s\n' "''${host#Host: }"
         '';

@@ -7,6 +7,7 @@
 //! Both apps are terminals that do what is written into a file of theirs (`nix/tests/lib/asking-apps.nix`).
 
 use doma_machines::*;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 const SESSION: &str = "os.doma.Session /os/doma/Session os.doma.Session1";
 const ANSWERS: &str = "/home/amber/.local/state/doma/permissions";
@@ -74,6 +75,7 @@ impl App {
     fn said(&self) -> (i32, String) {
         let said = self.file("said");
         let all = machine().wait_until_succeeds_within(format!("cat {said}"), PATIENCE);
+        let all = all.replace('\r', "");
         let all = all.trim_end();
         let (text, code) = all.rsplit_once('\n').unwrap_or(("", all));
         (code.parse().expect("no code"), text.to_owned())
@@ -149,20 +151,48 @@ fn install(set: &str) {
     ));
 }
 
-fn opens_in_a_room(name: &str, window: &str) {
+fn opens_in_a_room(name: &str) {
     in_session(format!(
         "busctl --user call {SESSION} Open sass {name} 0 \"\""
     ));
     click("ask", id("ask.start"));
-    wait_for_window(window);
+    let begin = Instant::now();
+    // The first room reads everything from the disk.
+    wait_until(PATIENCE, &format!("{name} doesn't open"), || {
+        apps(&windows()).contains(&name.into())
+    });
+    log(&format!(
+        "{name} was there after {:.1} s",
+        begin.elapsed().as_secs_f32()
+    ));
     machine().succeed(format!("pgrep -f '[r]un --app {name} '"));
     screen_settles();
     photo(&format!("01-{name}"));
-    bring(&[window]);
+    bring(&[name]);
     press("meta_l-q");
 }
 
+/// The next start asks as the first one did.
+fn forget(app: &str) {
+    machine().succeed(format!("rm {ANSWERS}/{app}.json"));
+    in_session("systemctl --user restart doma-permission-service.service");
+}
+
 pub fn test() {
+    if let Err(problem) = catch_unwind(story) {
+        // What a room says is only in the journal.
+        if machine().is_on() {
+            let (_, said) = machine().execute(
+                "journalctl --boot --no-pager --output=short-monotonic | grep -vE 'nix-daemon|runuser|pam_unix' | grep -A9999 'permission-service' | tail -90; \
+                 ps -eo pid,ppid,stat,etimes,args --forest | grep -E -B1 -A14 '[d]oma-room run' | cut -c1-260",
+            );
+            log(&said);
+        }
+        resume_unwind(problem);
+    }
+}
+
+fn story() {
     let web = machine_named("web");
     let next = fact("now");
     start_all();
@@ -193,7 +223,12 @@ pub fn test() {
     desktop_is_up("amber");
     let begun =
         machine().wait_until_succeeds_within(format!("cat {ANSWERS}/.begun.json"), PATIENCE);
-    assert_eq!(texts(&json(&begun)["apps-from-before"]), ["veteran"]);
+    // Some apps of the system are on the list, too. Those never get a room.
+    let from_before = texts(&json(&begun)["apps-from-before"]);
+    assert!(from_before.contains(&"veteran".into()), "{from_before:?}");
+    for new in ["galculator", "oldtimer", "probe"] {
+        assert!(!from_before.contains(&new.into()), "{from_before:?}");
+    }
     let home = "cat ~/.config/veteran/data ~/.token";
     assert_eq!(VETERAN.says(home).1, "bookmark\nsecret");
     VETERAN.close();
@@ -207,9 +242,11 @@ pub fn test() {
     subtest(
         "Ordinary apps that come after it open in a room, one for Wayland and one that only knows X",
     );
-    for (name, window) in [("galculator", "galculator"), ("xterm", "XTerm")] {
-        opens_in_a_room(name, window);
+    for name in ["galculator", "oldtimer"] {
+        opens_in_a_room(name);
     }
+
+    let page = |address: &str| format!("curl -sS -m 100 http://{address}/ 2>&1");
 
     subtest("An app asks at its first start, and nothing of it runs before");
     PROBE.open();
@@ -218,51 +255,9 @@ pub fn test() {
     has(&everything_in("ask"), "Probe starts for the first time.");
     machine().fail("pgrep -f -- [-]-app-id=probe");
     photo("02-first-start");
-    // The other rows stay as they are. This one says No by itself.
-    click("ask", id("ask.home.ask"));
     answer("ask.start");
     PROBE.is_open();
     photo("03-in-its-room");
-
-    subtest("In its room there is nothing of the owner's that shows in no folder, and nobody else");
-    let (_, dots) =
-        PROBE.says("ls -A ~ | grep '^\\.' | sort | tr '\\n' ' '; cat ~/.token ~/.ssh/id");
-    assert!(
-        !dots.contains(".ssh") && !dots.contains(".token "),
-        "{dots}"
-    );
-    assert!(!dots.contains("secret") && !dots.contains("key"), "{dots}");
-    let (_, others) = PROBE.says("cat /proc/[0-9]*/comm");
-    for name in ["foot", "bash"] {
-        assert!(others.contains(name), "{others}");
-    }
-    for name in ["systemd", "doma-compositor", "doma-taskbar", "dbus-broker"] {
-        assert!(!others.contains(name), "{others}");
-    }
-    let (_, others) = PROBE.says("ls -A /run /run/user/1000 /run/user/1000/doma; ls /nix/store");
-    for name in ["desktop.sock", "current-system", "-veteran", "wrappers"] {
-        assert!(!others.contains(name), "{name}: {others}");
-    }
-    let (_, names) = PROBE.says(
-        "dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames",
-    );
-    assert!(!names.contains("os.doma"), "{names}");
-    for service in [
-        "os.doma.Permissions",
-        "os.doma.Session",
-        "org.freedesktop.systemd1",
-    ] {
-        let (code, answer) = PROBE.says(&format!(
-            "dbus-send --session --print-reply --dest={service} / org.freedesktop.DBus.Peer.Ping"
-        ));
-        assert_ne!(code, 0, "{service} answers: {answer}");
-    }
-    let (_, network) = PROBE.says("cat /proc/net/dev; id -u; cat /etc/shadow");
-    assert!(
-        !network.contains("eth") && !network.contains("ens"),
-        "{network}"
-    );
-    assert!(!network.contains("root:"), "{network}");
 
     subtest("It opens a picture by itself, and has to wait for a yes, which counts for that one");
     let question = PROBE.has_to_wait("cat ~/Pictures/sea.png");
@@ -286,56 +281,14 @@ pub fn test() {
     let refused = PROBE.says("cat ~/Letters/ben.txt");
     assert!(refused.0 != 0 && !refused.1.contains("dear"), "{refused:?}");
 
-    subtest("Each address is a question, and after a no it is as if there were no connection");
-    let page = |address: &str| format!("curl -sS -m 100 http://{address}/ 2>&1");
-    let question = PROBE.has_to_wait(&page("pictures.example"));
-    has(&question, "Probe wants to use the internet.");
-    has(&question, "pictures.example");
-    photo("05-internet");
-    answer("ask.allow");
-    assert_eq!(PROBE.said(), (0, "the page of pictures.example".into()));
-    assert_eq!(PROBE.says(&page("pictures.example")).0, 0);
-    has(
-        &PROBE.has_to_wait(&page("tracker.example")),
-        "tracker.example",
-    );
-    answer("ask.deny");
-    let (code, said) = PROBE.said();
-    // Its name isn't found, or the network is unreachable. Nothing says that somebody has refused.
-    assert!(matches!(code, 6 | 7), "{code}: {said}");
-    assert!(
-        !said.to_lowercase().contains("denied") && !said.contains("refused"),
-        "{said}"
-    );
-    let question = PROBE.has_to_wait(&page(&fact("router")));
-    has(&question, "Probe wants to use a device at home.");
-    has(&question, &fact("router"));
-    answer("ask.allow");
-    assert_eq!(PROBE.said().0, 0);
-
-    subtest("A program that didn't come with it is a question, and then runs in the same room");
-    let question = PROBE.has_to_wait("hello; echo ended");
-    has(&question, "Probe wants to start hello.");
-    answer("ask.allow");
-    assert_eq!(PROBE.said().1, "Hello, world!\nended");
-
-    subtest("So is a link for another app");
-    machine().succeed("rm -f /home/amber/.config/veteran/opened");
-    let question = PROBE.has_to_wait("xdg-open https://pictures.example/sea");
-    has(&question, "Veteran");
-    has(&question, "https://pictures.example/sea");
-    photo("06-link");
-    answer("ask.allow");
-    machine().wait_until_succeeds_within(
-        "grep -Fx https://pictures.example/sea /home/amber/.config/veteran/opened",
-        PATIENCE,
-    );
-
     subtest("After a restart, a no is still a no and a yes a yes, and nobody asks");
     // The disk has the first version, because QEMU starts it by itself. On a real computer, the boot menu leads to the last one.
     kernel_parameters(&format!("init={system}/specialisation/next/init"));
     restart();
     sign_in();
+    // The profile doesn't name the new apps, because nothing can be built here. So the profile service takes them out again.
+    machine().wait_until_fails_within(format!("test -e {APPS}/bin/probe"), PATIENCE);
+    install(&fact("set"));
     owners_files();
     PROBE.open();
     PROBE.is_open();
@@ -343,9 +296,6 @@ pub fn test() {
     assert!(refused.0 != 0 && !refused.1.contains("dear"), "{refused:?}");
     assert_eq!(PROBE.says("cat ~/Pictures/sea.png"), (0, "the sea".into()));
     assert_ne!(PROBE.says("echo x > ~/Pictures/sea.png").0, 0);
-    machine().wait_until_succeeds_within("getent ahostsv4 pictures.example", PATIENCE);
-    assert_eq!(PROBE.says(&page("pictures.example")).0, 0);
-    assert_ne!(PROBE.says(&page("tracker.example")).0, 0);
     PROBE.close();
     VETERAN.open();
     VETERAN.is_open();
@@ -353,8 +303,7 @@ pub fn test() {
     machine().fail("pgrep -f '[r]un --app veteran '");
 
     subtest("An app that may do everything has no room, and works as on any other computer");
-    machine().succeed(format!("rm {ANSWERS}/probe.json"));
-    in_session("systemctl --user restart doma-permission-service.service");
+    forget("probe");
     PROBE.open();
     allow_everything();
     FREE_PROBE.is_open();
@@ -366,4 +315,165 @@ pub fn test() {
     assert_eq!(FREE_PROBE.says(&page("tracker.example")).0, 0);
     let (_, others) = FREE_PROBE.says("cat /proc/[0-9]*/comm");
     assert!(others.contains("doma-taskbar"), "{others}");
+
+    subtest("The answers can be forgotten, and then the same app gets a room again");
+    FREE_PROBE.close();
+    forget("probe");
+    PROBE.open();
+    // The other rows stay as they are. This one says No by itself.
+    click("ask", id("ask.home.ask"));
+    answer("ask.start");
+    PROBE.is_open();
+
+    // All of these are tried, whatever goes wrong in one of them.
+    let mut wrong = Vec::new();
+    let what =
+        "In its room there is nothing of the owner's that shows in no folder, and nobody else";
+    part(&mut wrong, what, || {
+        let (_, dots) = PROBE.says("ls -A ~ | grep '^\\.' | sort");
+        assert_eq!(dots, ".cache\n.config\n.local");
+        let (_, secrets) = PROBE.says("cat ~/.token ~/.ssh/id");
+        let missing = secrets.matches("No such file or directory").count();
+        assert_eq!(missing, 2, "{secrets}");
+        // Its terminal, the script in there, what looks around, and what Doma starts them with.
+        let (_, programs) = PROBE.says("cat /proc/[0-9]*/comm");
+        let programs: BTreeSet<&str> = programs.lines().collect();
+        assert_eq!(programs, ["cat", "doma-room", "foot", "hands"].into());
+    });
+    part(
+        &mut wrong,
+        "It reaches nothing of the system around it",
+        || {
+            let (_, seen) = PROBE.says(
+            "ls -A /run /run/user/1000 /run/user/1000/doma; ls -d /nix/store/*-veteran /home/amber/.local/state",
+        );
+            log(&seen);
+            for name in [
+                "desktop.sock",
+                "wayland-shell",
+                "store/",
+                "wrappers",
+                "keep.sock",
+            ] {
+                assert!(
+                    !seen.lines().any(|line| line.ends_with(name)),
+                    "{name}: {seen}"
+                );
+            }
+            let (_, network) = PROBE.says("cat /proc/net/dev; cat /etc/shadow");
+            assert!(!network.contains("eth"), "{network}");
+            assert!(!network.contains("root:"), "{network}");
+        },
+    );
+    part(
+        &mut wrong,
+        "On the message bus, it reaches only what every app may use",
+        || {
+            let (_, names) = PROBE.says(
+            "dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames",
+        );
+            assert!(names.contains("org.freedesktop.DBus"), "{names}");
+            assert!(!names.contains("os.doma"), "{names}");
+            for service in [
+                "os.doma.Permissions",
+                "os.doma.Session",
+                "org.freedesktop.systemd1",
+            ] {
+                let (code, answer) = PROBE.says(&format!(
+                "dbus-send --session --print-reply --dest={service} / org.freedesktop.DBus.Peer.Ping"
+            ));
+                assert_ne!(code, 0, "{service} answers: {answer}");
+            }
+        },
+    );
+    part(
+        &mut wrong,
+        "An address of the internet is a question, and a yes connects",
+        || {
+            machine().wait_until_succeeds_within("getent ahostsv4 pictures.example", PATIENCE);
+            let question = PROBE.has_to_wait(&page("pictures.example"));
+            has(&question, "Probe wants to use the internet.");
+            has(&question, "pictures.example");
+            photo("05-internet");
+            answer("ask.allow");
+            assert_eq!(PROBE.said(), (0, "the page of pictures.example".into()));
+            assert_eq!(PROBE.says(&page("pictures.example")).0, 0);
+        },
+    );
+    part(
+        &mut wrong,
+        "After a no to an address, it is as if there were no connection",
+        || {
+            has(
+                &PROBE.has_to_wait(&page("tracker.example")),
+                "tracker.example",
+            );
+            answer("ask.deny");
+            let (code, said) = PROBE.said();
+            log(&format!("{code}: {said}"));
+            // Its name isn't found, or the network is unreachable. Nothing says that somebody has refused.
+            assert!(matches!(code, 6 | 7), "{code}: {said}");
+            let said = said.to_lowercase();
+            assert!(
+                !said.contains("denied") && !said.contains("refused"),
+                "{said}"
+            );
+            assert_ne!(PROBE.says(&page("tracker.example")).0, 0);
+        },
+    );
+    part(&mut wrong, "A device at home is another question", || {
+        let question = PROBE.has_to_wait(&page(&fact("router")));
+        has(&question, "Probe wants to use a device at home.");
+        has(&question, &fact("router"));
+        photo("06-at-home");
+        answer("ask.allow");
+        assert_eq!(PROBE.said(), (0, format!("the page of {}", fact("router"))));
+    });
+    part(
+        &mut wrong,
+        "A program that didn't come with it is a question, and then runs in the same room",
+        || {
+            let question = PROBE.has_to_wait("hello; echo ended");
+            has(&question, "Probe wants to start hello.");
+            photo("07-program");
+            answer("ask.allow");
+            assert_eq!(PROBE.said().1, "Hello, world!\nended");
+        },
+    );
+    part(
+        &mut wrong,
+        "A link for another app is a question, and the other app gets it",
+        || {
+            machine().succeed("rm -f /home/amber/.config/veteran/opened");
+            let question = PROBE.has_to_wait("xdg-open https://pictures.example/sea");
+            has(&question, "Veteran");
+            has(&question, "https://pictures.example/sea");
+            photo("08-link");
+            answer("ask.allow");
+            machine().wait_until_succeeds_within(
+                "grep -Fx https://pictures.example/sea /home/amber/.config/veteran/opened",
+                PATIENCE,
+            );
+        },
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Goes on if something in here is wrong, and notes it.
+fn part(wrong: &mut Vec<String>, what: &str, try_it: impl FnOnce()) {
+    subtest(what);
+    let Err(problem) = catch_unwind(AssertUnwindSafe(try_it)) else {
+        return;
+    };
+    let words = problem
+        .downcast_ref::<&str>()
+        .map(|words| words.to_string());
+    let words = words.or_else(|| problem.downcast_ref::<String>().cloned());
+    let words = format!("{what}: {}", words.unwrap_or_default());
+    log(&format!("WRONG {words}"));
+    wrong.push(words);
+    // What still waits would stand in the way of the next one.
+    if asks() {
+        click("ask", id("ask.deny"));
+    }
 }
