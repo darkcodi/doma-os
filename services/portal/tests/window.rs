@@ -641,7 +641,7 @@ fn a_click_that_was_meant_for_a_game_allows_nothing() {
     let home = home();
     let request = AccessRequest {
         asking: Asking {
-            id: "download.firefox.0123456789ab".into(),
+            id: "download.firefox.0123456789abcdef0123456789abcdef".into(),
             ..firefox()
         },
         title: String::new(),

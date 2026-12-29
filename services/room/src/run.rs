@@ -137,6 +137,8 @@ impl Wanted {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct Join {
+    /// Rooms of two apps could have the same folder, because its name is short.
+    app: String,
     program: PathBuf,
     arguments: Vec<OsString>,
     environment: BTreeMap<String, OsString>,
@@ -231,6 +233,7 @@ async fn lock_or_join(folder: &Path, wanted: &Wanted) -> Result<Option<Turn>> {
 /// `None`: the room ended before it could take this one.
 async fn join(mut socket: UnixStream, wanted: &Wanted) -> Result<Option<i32>> {
     let join = Join {
+        app: wanted.app.clone(),
         program: wanted.in_package().unwrap_or(wanted.program.clone()),
         arguments: wanted.arguments.clone(),
         environment: etc::taken(std::env::vars_os()),
@@ -954,7 +957,16 @@ impl Watch {
         false
     }
 
-    async fn start(&mut self, join: Join, socket: UnixStream) -> Result<()> {
+    async fn start(&mut self, join: Join, mut socket: UnixStream) -> Result<()> {
+        if join.app != self.room.app {
+            tracing::error!("{:?} wanted into the room of {}", join.app, self.room.app);
+            let why = "the folder for its room belongs to another app that is open".into();
+            let mut line = Vec::new();
+            lines::send(&mut line, &FromRoom::Failed { id: self.next, why })?;
+            // It may have gone meanwhile.
+            let _ = socket.write_all(&line).await;
+            return Ok(());
+        }
         let home = &self.room.home;
         let files = join.files.iter().filter_map(|file| {
             Some(FileRule {

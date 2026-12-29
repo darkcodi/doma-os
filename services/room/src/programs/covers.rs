@@ -233,7 +233,11 @@ mod tests {
         let usual = [(disk.place("linux/usr"), PathBuf::from("/usr"))];
         disk.program("linux/usr/bin/curl");
         disk.program("linux/usr/bin/xdg-open");
-        let usual = roots(&[], &usual, "download.film.0123456789ab");
+        let usual = roots(
+            &[],
+            &usual,
+            "download.film.0123456789abcdef0123456789abcdef",
+        );
         let (refused, none) = (names(&["curl"]), disk.place("none"));
         assert_eq!(
             find(&refused, &main, &usual, &none),

@@ -63,7 +63,7 @@ pub enum Source {
     Nixpkgs,
     /// `flathub.org.gimp.GIMP`
     Flathub,
-    /// An AppImage, a `.deb` or a `.rpm`: `download.<name>.<first 12 digits of its SHA-256>`
+    /// An AppImage, a `.deb` or a `.rpm`: `download.<name>.<first 32 digits of its SHA-256>`
     Download,
 }
 
