@@ -723,7 +723,10 @@ async fn programs_that_the_source_does_not_name_are_compiled() {
     let hears_it = async {
         loop {
             let signal = in_time(progress.next()).await.expect("it says so");
-            if signal.args().unwrap().text() == "Compiling Doma, which takes long" {
+            if signal.args().unwrap().text()
+                == "Compiling Doma. 1 of 3 packages built. Building doma"
+            {
+                assert_eq!(*signal.args().unwrap().percent(), 33);
                 break compiles.lets_go();
             }
         }

@@ -56,6 +56,8 @@ case "$1 $2" in
     echo "$*" >>"$here/builds"
     case $last in *-doma-1.0.drv^out)
         [ ! -e "$here/compiles" ] || {
+            echo '@nix {"action":"start","id":3,"type":104}' >&2
+            echo '@nix {"action":"result","fields":[1,3,0,0],"id":3,"type":105}' >&2
             echo "@nix {\"action\":\"start\",\"fields\":[\"${last%^out}\"],\"id\":6,\"type\":105}" >&2
             wait_at compiles
         }

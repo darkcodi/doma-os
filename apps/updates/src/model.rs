@@ -672,6 +672,9 @@ impl Model {
             };
         }
         match self.work.going(LOCK) {
+            Some(Going::Working { text, .. }) if text.starts_with("Downloading") => {
+                return Phase::Downloading;
+            }
             Some(Going::Working { .. }) => return Phase::Installing,
             Some(Going::Waiting | Going::Built { .. }) if self.goes_on.is_some() => {
                 return Phase::Installing;
@@ -733,17 +736,43 @@ impl Model {
     pub fn window(&self, now: &ZonedDateTime) -> Window {
         let phase = self.phase();
         let going = self.work.going(LOCK);
-        let progress = match (phase, &self.update, &going) {
+        let mut progress = match (phase, &self.update, &going) {
             (Phase::Looking, ..) => {
                 let job = self.looking.as_ref().and_then(Option::as_ref);
                 Some(job.and_then(|job| job.percent))
             }
             (Phase::Downloading | Phase::Installing, Some(update), _) => Some(update.percent),
-            (Phase::Installing, None, Some(Going::Working { percent, .. })) => Some(*percent),
+            (
+                Phase::Downloading | Phase::Installing,
+                None,
+                Some(Going::Working { percent, .. }),
+            ) => Some(*percent),
             (Phase::Installing, ..) => Some(None),
             _ => None,
         };
         let is_full = self.is_full();
+        if phase == Phase::Downloading {
+            progress = progress.filter(Option::is_some);
+        }
+        let mut under = self.under(phase, going);
+        let mut title = self.title(phase);
+        // The helper sends readable sentences so older clients can still show them as one line.
+        if phase == Phase::Installing
+            && let Some(first) = under.first()
+            && first.starts_with("Compiling Doma")
+        {
+            title = "Compiling Doma".into();
+            let lines = first
+                .strip_prefix("Compiling Doma. ")
+                .unwrap_or("")
+                .trim_end_matches('.')
+                .split(". ")
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            under.splice(..1, lines);
+            progress = progress.filter(Option::is_some);
+        }
         Window {
             phase,
             sign: match phase {
@@ -753,9 +782,9 @@ impl Model {
                 Phase::LookFailed | Phase::Failed | Phase::BuildFailed => Sign::Error,
                 _ => Sign::Doma,
             },
-            title: self.title(phase),
+            title,
             progress,
-            under: self.under(phase, going),
+            under,
             link: match phase {
                 Phase::Unfinished => Some(Link::Compile),
                 Phase::Failed if is_full => Some(Link::Storage),
@@ -921,12 +950,22 @@ impl Model {
     }
 
     fn on_the_way(&self, going: Option<Going>) -> Vec<String> {
+        let details = |text: &str| {
+            let how_far = text.strip_prefix("Downloading, ").unwrap_or(text);
+            match how_far.split_once(". Downloading ") {
+                Some((bytes, package)) => vec![bytes.to_owned(), format!("Downloading {package}")],
+                None => vec![how_far.to_owned()],
+            }
+        };
         let Some(update) = &self.update else {
             // Nobody can stop it from here on.
             const SWITCHING: &str = "Switching to the new versions. Your windows stay open.";
             let text = match &going {
                 _ if self.arrived && self.work.service_trouble().is_some() => SWITCHING,
                 Some(Going::Working { text, .. }) if text == "Activating" => SWITCHING,
+                Some(Going::Working { text, .. }) if text.starts_with("Downloading") => {
+                    return details(text);
+                }
                 Some(Going::Working { text, .. }) if text != GETTING => {
                     return vec![format!("{text}.")];
                 }
@@ -937,12 +976,9 @@ impl Model {
         if self.stopping {
             return vec!["Stopping.".into()];
         }
-        let text = update.text.as_str();
-        let how_far = text.strip_prefix("Downloading, ").unwrap_or(text);
-        vec![
-            how_far.to_owned(),
-            "Go on working, or close this window. Stop is safe at any time.".into(),
-        ]
+        let mut lines = details(&update.text);
+        lines.push("Go on working, or close this window. Stop is safe at any time.".into());
+        lines
     }
 
     /// Changes of the owner that aren't active yet take effect together with the new versions.

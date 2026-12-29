@@ -535,7 +535,14 @@ impl Work {
         let build = build.filter(|_| pending.app_of_the_set().is_none());
         let running = build.filter(|job| !over(job));
         let building = |percent| Going::Working {
-            text: "Building".into(),
+            // Doma Update can continue a build with Finish after the update job has ended.
+            text: running
+                .filter(|job| {
+                    key == "lock"
+                        && (job.text.starts_with("Downloading")
+                            || job.text.starts_with("Compiling Doma"))
+                })
+                .map_or_else(|| "Building".into(), |job| job.text.clone()),
             percent,
         };
         Some(match state {

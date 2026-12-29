@@ -301,6 +301,8 @@ impl Helper {
             text: text.to_owned(),
             percent: None,
             downloaded: 0,
+            download_size: None,
+            retried: false,
         };
         tell(look("Working out what changes"));
         let number = self.next.fetch_add(1, Ordering::Relaxed);
@@ -763,7 +765,8 @@ impl Interface {
                 id.send_replace(prepared.to_owned());
             },
             |progress| {
-                now.send_replace(Some(progress));
+                let total = progress.download_size;
+                now.send_replace(Some(progress.for_update(0, total)));
             },
         );
         let tell = async {

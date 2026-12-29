@@ -331,3 +331,85 @@ fn questions_come_in_a_window_of_their_own() {
     window.click("alert.restart");
     assert_eq!(window.asked(|ask| *ask == Ask::Leave("restart".into())), 1);
 }
+
+#[test]
+fn compiling_doma_shows_packages_only_while_they_are_being_built() {
+    let mut window = Window::open(FakeDoma::new());
+    window.click("updates.install");
+    window.fake.doma(|doma| {
+        let job = doma.jobs.get_mut("job-1").unwrap();
+        job.percent = None;
+        job.text = "Compiling Doma. Building doma-explorer".into();
+        doma.news.push(Told::JobChanged(Box::new(job.clone())));
+    });
+    window.app.wait();
+    assert!(!window.app.has("updates.progress"));
+    assert_eq!(
+        window.app.node("updates.under").name,
+        "Building doma-explorer"
+    );
+    window.progress(
+        "job-1",
+        60,
+        "Compiling Doma. 18 of 30 packages built. Building doma-explorer and 2 more",
+    );
+    assert_eq!(window.title(), "Compiling Doma");
+    assert_eq!(
+        window.app.node("updates.progress").value.as_deref(),
+        Some("60 %")
+    );
+    assert_eq!(
+        window.app.node("updates.under").name,
+        "18 of 30 packages built"
+    );
+    assert_eq!(
+        window.app.node("updates.under.1").name,
+        "Building doma-explorer and 2 more"
+    );
+    window.picture("compiling");
+    window.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
+    assert_eq!(window.title(), "Downloading the updates");
+    assert_eq!(
+        window.app.node("updates.progress").value.as_deref(),
+        Some("40 %")
+    );
+    window.progress("job-1", 10, "Starting Firefox");
+    assert_eq!(window.title(), "Installing the updates");
+    assert_eq!(window.app.node("updates.under").name, "Starting Firefox");
+}
+
+#[test]
+fn downloads_show_received_bytes_and_packages_with_or_without_a_total() {
+    let mut window = Window::open(FakeDoma::new());
+    window.click("updates.install");
+    window.fake.doma(|doma| {
+        let job = doma.jobs.get_mut("job-1").unwrap();
+        job.percent = None;
+        job.text = "Downloading, 52 MB downloaded. Downloading doma-explorer and 2 more".into();
+        doma.news.push(Told::JobChanged(Box::new(job.clone())));
+    });
+    window.app.wait();
+    assert!(!window.app.has("updates.progress"));
+    assert_eq!(window.app.node("updates.under").name, "52 MB downloaded");
+    assert_eq!(
+        window.app.node("updates.under.1").name,
+        "Downloading doma-explorer and 2 more"
+    );
+    window.picture("receiving");
+    window.progress(
+        "job-1",
+        40,
+        "Downloading, 52 MB of 130 MB. Downloading doma-explorer and 2 more",
+    );
+    assert_eq!(window.title(), "Downloading the updates");
+    assert_eq!(
+        window.app.node("updates.progress").value.as_deref(),
+        Some("40 %")
+    );
+    assert_eq!(window.app.node("updates.under").name, "52 MB of 130 MB");
+    assert_eq!(
+        window.app.node("updates.under.1").name,
+        "Downloading doma-explorer and 2 more"
+    );
+    window.picture("receiving-known");
+}

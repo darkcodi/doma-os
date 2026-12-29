@@ -6,7 +6,7 @@
 //! library, or is gone, nothing changes.
 
 use super::run::command;
-use super::{Error, Inside, Proposal, Watch, inside, size, stop};
+use super::{Error, Inside, Proposal, Watch, inside, stop};
 use crate::Catalog;
 use doma_activation_helper::flake::{Apps, Flake, Machine};
 use doma_activation_helper::nix::{Nix, Progress};
@@ -85,22 +85,20 @@ struct Downloading<'a> {
 
 impl Downloading<'_> {
     fn next_run(&mut self) {
-        self.before += std::mem::take(&mut self.now);
+        self.before = self.before.saturating_add(std::mem::take(&mut self.now));
     }
 
-    fn say(&mut self, now: &Progress) {
-        self.now = self.now.max(now.downloaded);
-        let done = self.before + self.now;
-        match self.all.filter(|all| *all > 0) {
-            // Nix answers questions about packages with some bytes, too.
-            Some(all) if now.text.starts_with("Downloading") => {
-                let done = done.min(all);
-                let text = format!("Downloading, {} of {}", size(done), size(all));
-                let percent = (u128::from(done) * 100 / u128::from(all)) as u8;
-                self.watch.say(&text, Some(percent));
-            }
-            _ => self.watch.say(&now.text, now.percent),
+    fn say(&mut self, now: Progress) {
+        if now.retried {
+            self.all = None;
         }
+        self.now = now.downloaded;
+        let total = self
+            .all
+            .filter(|all| *all > 0)
+            .or_else(|| now.download_size.map(|all| self.before.saturating_add(all)));
+        let now = now.for_update(self.before, total);
+        self.watch.say(&now.text, now.percent);
     }
 }
 
@@ -137,7 +135,7 @@ pub async fn try_out(
     if !compile {
         let programs = bench
             .nix
-            .download_programs(&plan, |now| downloading.say(&now));
+            .download_programs(&plan, |now| downloading.say(now));
         if !programs.await.map_err(of_nix)? {
             return Err(Error::Unfinished);
         }
@@ -146,7 +144,7 @@ pub async fn try_out(
     downloading.next_run();
     let system = bench
         .nix
-        .build(&plan, Some(&keep_at), |now| downloading.say(&now))
+        .build(&plan, Some(&keep_at), |now| downloading.say(now))
         .await
         .map_err(of_nix)?;
     stop(watch)?;
@@ -156,7 +154,7 @@ pub async fn try_out(
             let keep_at = link_to_apps(bench.state);
             let built = bench
                 .nix
-                .build_set(set, Some(&keep_at), |now| downloading.say(&now));
+                .build_set(set, Some(&keep_at), |now| downloading.say(now));
             Some(built.await.map_err(of_nix)?)
         }
         None => None,
@@ -517,6 +515,7 @@ pub fn note(found: &mut super::Found, result: &Result<Tried, Error>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     const SAID_BY_SYSTEMD: &str = "Running as unit: run-u7.service; invocation ID: 2f\n\
         Finished with result: core-dump\nMain processes terminated with: code=dumped, status=11/SEGV\n";
@@ -539,5 +538,78 @@ mod tests {
         let missing =
             "x: error while loading shared libraries: libfoo.so.1: cannot open shared object file";
         assert_eq!(judge(ended(127), missing).unwrap_err(), missing);
+    }
+
+    #[test]
+    fn download_runs_add_bytes_without_carrying_over_build_progress() {
+        #[derive(Default)]
+        struct Last(Mutex<(String, Option<u8>)>);
+        impl Watch for Last {
+            fn say(&self, text: &str, percent: Option<u8>) {
+                *self.0.lock().unwrap() = (text.into(), percent);
+            }
+            fn is_cancelled(&self) -> bool {
+                false
+            }
+        }
+        let last = Last::default();
+        let mut getting = Downloading {
+            watch: &last,
+            all: Some(130_000_000),
+            before: 0,
+            now: 0,
+        };
+        let step = |text: &str, downloaded| Progress {
+            text: text.into(),
+            downloaded,
+            download_size: None,
+            retried: false,
+            percent: Some(75),
+        };
+        getting.say(step("Downloading doma-taskbar", 20_000_000));
+        getting.next_run();
+        getting.say(step("Downloading doma-explorer", 32_000_000));
+        assert_eq!(
+            *last.0.lock().unwrap(),
+            (
+                "Downloading, 52 MB of 130 MB. Downloading doma-explorer".into(),
+                Some(40)
+            )
+        );
+        getting.say(step("Compiling Doma. 3 of 4 packages built", 32_000_000));
+        assert_eq!(
+            *last.0.lock().unwrap(),
+            ("Compiling Doma. 3 of 4 packages built".into(), Some(75))
+        );
+        getting.all = None;
+        let mut live = step("Downloading doma-explorer", 32_000_000);
+        live.download_size = Some(110_000_000);
+        getting.say(live);
+        assert_eq!(last.0.lock().unwrap().1, Some(40));
+        getting.say(step("Downloading doma-settings", 36_000_000));
+        assert_eq!(
+            *last.0.lock().unwrap(),
+            (
+                "Downloading, 56 MB downloaded. Downloading doma-settings".into(),
+                None
+            )
+        );
+
+        getting.before = 0;
+        getting.all = Some(100_000_000);
+        getting.say(step("Downloading doma-explorer", 40_000_000));
+        let mut retry = step("Downloading doma-explorer", 60_000_000);
+        retry.retried = true;
+        getting.say(retry.clone());
+        assert_eq!(last.0.lock().unwrap().1, None);
+        retry.download_size = Some(100_000_000);
+        getting.say(retry);
+        assert_eq!(
+            *last.0.lock().unwrap(),
+            (
+                "Downloading, 60 MB of 100 MB. Downloading doma-explorer".into(),
+                Some(60)
+            )
+        );
     }
 }

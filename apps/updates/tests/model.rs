@@ -803,3 +803,56 @@ fn folder_updates_offer_one_install_and_explain_the_local_build() {
     world.press(Button::Install);
     assert_eq!(world.times(installs), 1);
 }
+
+#[test]
+fn finish_keeps_download_details_after_the_update_job_ends() {
+    let mut doma = FakeDoma::new();
+    steam(&mut doma);
+    let pending = &mut doma.status.pending[0];
+    pending.difference.key = "lock".into();
+    pending.difference.activation = doma_profile::Activation::Rebuild;
+    pending.state = doma_bus::types::PendingState::Waiting;
+    let mut world = World::new(doma);
+    assert_eq!(world.window().phase, Phase::Halfway);
+    world.press(Button::Finish);
+    let job = world
+        .doma
+        .jobs
+        .values_mut()
+        .find(|job| job.kind == "build")
+        .unwrap();
+    let id = job.id.clone();
+    job.percent = None;
+    job.text = "Downloading, 52 MB downloaded. Downloading doma-explorer and 2 more".into();
+    world
+        .doma
+        .news
+        .push(Told::JobChanged(Box::new(job.clone())));
+    world.settle();
+    let window = world.window();
+    assert_eq!(window.phase, Phase::Downloading);
+    assert_eq!(window.progress, None);
+    assert!(!window.can_stop);
+    assert_eq!(
+        window.under,
+        ["52 MB downloaded", "Downloading doma-explorer and 2 more"]
+    );
+    world.progress(
+        &id,
+        40,
+        "Downloading, 52 MB of 130 MB. Downloading doma-explorer",
+    );
+    let window = world.window();
+    assert_eq!(window.title, "Downloading the updates");
+    assert_eq!(window.progress, Some(Some(40)));
+    assert_eq!(
+        window.under,
+        ["52 MB of 130 MB", "Downloading doma-explorer"]
+    );
+    world.progress(
+        &id,
+        60,
+        "Compiling Doma. 18 of 30 packages built. Building doma-explorer",
+    );
+    assert_eq!(world.window().title, "Compiling Doma");
+}

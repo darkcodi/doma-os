@@ -609,11 +609,13 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 
 **Everything is said before the click,** and never as more certain than it is:
 
-- **How much there is to download.** If only Doma is newer, its size is known: *About 130 MB to download.* With new versions of apps, nobody knows the whole size before, so it says *More than 68 MB*. The exact number shows as soon as the download begins.
+- **How much there is to download.** If only Doma is newer, its size is known: *About 130 MB to download.* With new versions of apps, nobody knows the whole size before, so it says *More than 68 MB*. The bar shows how much has arrived out of the total as soon as it is known. Until then, only the amount received appears. Below that stands the first package on its way and how many others are coming with it.
 - **How it ends.** A new kernel needs a restart. In every other case, only the finished system can tell: *A restart may be needed at the end.*
 - **What comes along.** Changes of yours that aren't active yet take effect together with the update, and it names them. If you change something else while the update is on its way, nothing takes effect by itself. The window says *One step is left*, names your change, and waits for **Finish**.
 
 **Install does everything:** it downloads the new versions, builds them, tries them out on this computer, takes them into your profile and activates them. You can go on working, and also close the window, because the profile service does all of it. If no restart is needed, that was the only click, and your windows stay open. Otherwise the window offers **Restart now** and **Later**, and nothing changes until you restart. While Doma itself is replaced, the window is replaced as well, and comes back with how it ended.
+
+**Compiling Doma** has a bar of its own. It counts the packages built in this step, such as *18 of 30 packages built*. The number can change as more work turns up. Below it stands the first package still being built and how many others are being built alongside it. Until the total is known, only the words appear. Downloading and installing the system have their own progress.
 
 **Stop** is there until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time, and the window says how much that is.
 

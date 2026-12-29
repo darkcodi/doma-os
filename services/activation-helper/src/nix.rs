@@ -85,12 +85,11 @@ struct Order<'a> {
     keep_at: Option<&'a Path>,
     /// Compiles what a cache with finished programs has, if that can't be reached.
     or_compile: bool,
+    /// The separate run for Doma’s own programs, before building the system.
+    doma: bool,
     /// Somebody has clicked and waits for exactly this.
     awaited: bool,
 }
-
-/// Shown for as long as Doma itself is compiled, because its finished programs aren't there.
-const COMPILING: &str = "Compiling Doma, which takes long";
 
 /// How far a build has got.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +99,43 @@ pub struct Progress {
     pub percent: Option<u8>,
     /// What this run has downloaded up to now, in bytes.
     pub downloaded: u64,
+    /// Size of the download announced for this run, if Nix gave one.
+    pub download_size: Option<u64>,
+    /// A fresh attempt can have a different set of missing packages than the dry run.
+    pub retried: bool,
+}
+
+impl Progress {
+    /// Keep downloads in bytes even if Nix also reports a percentage by number of paths.
+    /// A trial may know the size of the whole update. The helper sees one run at a time.
+    pub fn for_update(mut self, before: u64, total: Option<u64>) -> Self {
+        if !self.text.starts_with("Downloading") {
+            return self;
+        }
+        let done = before.saturating_add(self.downloaded);
+        let size = |bytes: u64| match bytes {
+            ..1000 => format!("{bytes} B"),
+            ..1_000_000 => format!("{} KB", bytes / 1000),
+            ..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
+            _ => format!("{:.1} GB", bytes as f64 / 1e9),
+        };
+        let mut text = match total.filter(|all| *all > 0 && done <= *all) {
+            Some(all) => {
+                self.percent = Some((u128::from(done) * 100 / u128::from(all)) as u8);
+                format!("Downloading, {} of {}", size(done), size(all))
+            }
+            None => {
+                self.percent = None;
+                format!("Downloading, {} downloaded", size(done))
+            }
+        };
+        if self.text.starts_with("Downloading ") {
+            text.push_str(". ");
+            text.push_str(&self.text);
+        }
+        self.text = text;
+        self
+    }
 }
 
 impl Nix {
@@ -349,8 +385,14 @@ impl Nix {
         mut progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
         // Before anything is made with them.
-        self.get_programs(plan, programs, true, &mut progress)
-            .await?;
+        let mut received = 0;
+        let mut retried = false;
+        self.get_programs(plan, programs, true, |now| {
+            received = now.downloaded;
+            retried |= now.retried;
+            progress(now);
+        })
+        .await?;
         let order = Order {
             targets: vec![out_of(&plan.path)],
             programs,
@@ -358,7 +400,14 @@ impl Nix {
             or_compile: true,
             ..Order::default()
         };
-        let (finished, watch) = self.make(order, progress).await?;
+        let (finished, watch) = self
+            .make(order, |mut now| {
+                now.retried |= retried;
+                now.downloaded = now.downloaded.saturating_add(received);
+                now.download_size = now.download_size.map(|all| all.saturating_add(received));
+                progress(now);
+            })
+            .await?;
         if !finished.success {
             return Err(couldnt_build(&watch.what_went_wrong(&finished)));
         }
@@ -467,7 +516,7 @@ impl Nix {
             ..Order::default()
         };
         let (finished, watch) = self.make(order, |_| {}).await.ok()?;
-        finished.success.then_some(watch.to_download)
+        finished.success.then_some(watch.expected())
     }
 
     /// Downloads Doma's own programs for a system, and never compiles them. Returns whether they are there now. If not,
@@ -488,7 +537,7 @@ impl Nix {
         plan: &Plan,
         programs: Option<&Programs>,
         compile: bool,
-        mut progress: impl FnMut(Progress),
+        progress: impl FnMut(Progress),
     ) -> Result<bool> {
         let Some(listed) = &plan.listed else {
             return Ok(true);
@@ -498,6 +547,7 @@ impl Nix {
             options,
             programs: programs.filter(|_| listed.names_all()),
             or_compile: compile,
+            doma: true,
             ..Order::default()
         };
         let mut options = Vec::new();
@@ -518,17 +568,6 @@ impl Nix {
             }
             options.extend(["--max-jobs".into(), "0".into()]);
         }
-        let progress = |now: Progress| {
-            // The system is still to come, so nobody knows how far all of it is.
-            progress(Progress {
-                text: match now.text.starts_with(BUILDING) {
-                    true => COMPILING.into(),
-                    false => now.text,
-                },
-                percent: None,
-                downloaded: now.downloaded,
-            });
-        };
         let (finished, watch) = self.make(order(options), progress).await?;
         if !finished.success {
             if !compile && watch.errors.iter().any(|error| error.contains("max-jobs")) {
@@ -667,7 +706,7 @@ impl Nix {
         }
         arguments.extend(order.options);
         arguments.extend(order.targets);
-        let mut once = async |arguments| {
+        let mut once = async |arguments, retried: bool| {
             let job = Job {
                 what: "build",
                 program: self.places.nix.join("nix"),
@@ -675,15 +714,20 @@ impl Nix {
                 environment: self.environment(),
                 limits: self.limits_for(order.awaited),
             };
-            let mut watch = Watch::default();
+            let mut watch = Watch {
+                compilation: order.doma.then(Compilation::default),
+                ..Watch::default()
+            };
             let finished = self.run(job, |line| {
-                if let Some(now) = watch.line(line) {
+                if let Some(mut now) = watch.line(line) {
+                    // The retry starts its own byte count. A partial file may have been discarded.
+                    now.retried = retried;
                     progress(now);
                 }
             });
             finished.await.map(|finished| (finished, watch))
         };
-        let (mut finished, mut watch) = once(arguments.clone()).await?;
+        let (mut finished, mut watch) = once(arguments.clone(), false).await?;
         // GitHub is in trouble, or has heard enough questions for now. Nix gives up then, although it could compile. With
         // `--fallback` it goes on. That isn't there from the start, because it counts for every cache: after a moment
         // without a network, a browser would be compiled as well.
@@ -693,7 +737,7 @@ impl Nix {
         {
             arguments.insert(2, "--fallback".into());
             let before = std::mem::take(&mut watch.downloads);
-            (finished, watch) = once(arguments).await?;
+            (finished, watch) = once(arguments, true).await?;
             watch.downloads.extend(before);
         }
         Ok((finished, watch))
@@ -862,6 +906,9 @@ fn couldnt_build(why: &str) -> Error {
 /// Their numbers are the ones of Nix's `logging.hh`.
 #[derive(Default)]
 struct Watch {
+    compilation: Option<Compilation>,
+    /// Starts and stops of packages, independent of the byte counters.
+    active: Activities,
     /// Builds and downloads together: what is done and what is expected, by the number of the counter.
     counters: HashMap<u64, (u64, u64)>,
     text: String,
@@ -876,6 +923,8 @@ struct Watch {
     transfers: Transfers,
     /// What Nix says it is going to download, in bytes.
     to_download: u64,
+    /// Exact expected transfer bytes, before rounding for the human-readable announcement.
+    expected_bytes: Option<u64>,
 }
 
 /// The bytes that come over the network while Nix works, by its messages.
@@ -910,7 +959,7 @@ impl Transfers {
     }
 
     pub fn done(&self) -> u64 {
-        self.0.values().sum()
+        self.0.values().copied().fold(0, u64::saturating_add)
     }
 }
 
@@ -939,22 +988,100 @@ const START_BUILD: u64 = 105;
 const TRANSFER: u64 = 101;
 const LOG_LINE: u64 = 101;
 const COUNTER: u64 = 105;
+const EXPECTED: u64 = 106;
 const ALL_DOWNLOADS: u64 = 103;
 const ALL_BUILDS: u64 = 104;
 
+/// Only for the run that gets Doma's programs. A cache retry starts a fresh run.
+/// Nix counts completed builds separately from downloads. A stop alone can also mean a failure.
+#[derive(Default)]
+struct Compilation {
+    counter: Option<u64>,
+    counts: Option<(u64, u64)>,
+    started: bool,
+}
+
+#[derive(Default)]
+struct Activities(Vec<(u64, u64, String)>);
+
+impl Activities {
+    fn start(&mut self, id: u64, kind: u64, name: &str) {
+        self.stop(id);
+        self.0.push((id, kind, name.to_owned()));
+    }
+
+    fn stop(&mut self, id: u64) {
+        self.0.retain(|entry| entry.0 != id);
+    }
+
+    fn names(&self, kind: u64) -> Option<String> {
+        let mut names = self.0.iter().filter(|entry| entry.1 == kind);
+        let first = &names.next()?.2;
+        Some(match names.count() {
+            0 => first.clone(),
+            others => format!("{first} and {others} more"),
+        })
+    }
+}
+
+impl Compilation {
+    fn show(&self, active: &Activities) -> (String, Option<u8>) {
+        let mut text = String::from("Compiling Doma");
+        let percent = self.counts.map(|(done, all)| {
+            let unit = if all == 1 { "package" } else { "packages" };
+            text.push_str(&format!(". {done} of {all} {unit} built"));
+            (u128::from(done) * 100 / u128::from(all)) as u8
+        });
+        if let Some(names) = active.names(START_BUILD) {
+            text.push_str(&format!(". Building {names}"));
+        }
+        (text, percent)
+    }
+}
+
 impl Watch {
+    fn expected(&self) -> u64 {
+        self.expected_bytes.unwrap_or(self.to_download)
+    }
+
     /// Takes one line, and returns what to show if that has changed.
     fn line(&mut self, line: &str) -> Option<Progress> {
         let message: Value = serde_json::from_str(line.strip_prefix("@nix ")?).ok()?;
         let number = |value: &Value| value.as_u64();
         let kind = number(&message["type"]);
         let fields = &message["fields"];
-        let before = (self.text.clone(), self.percent, self.megabytes());
+        let before = (
+            self.text.clone(),
+            self.percent,
+            self.megabytes(),
+            self.expected(),
+        );
+        let action = message["action"].as_str()?;
+        // The expected size covers packages, not the requests asking which caches have them.
+        if action == "start" && kind == Some(TRANSFER) {
+            let url = fields[0]
+                .as_str()
+                .unwrap_or_default()
+                .split('?')
+                .next()
+                .unwrap_or_default();
+            if url.ends_with(".narinfo")
+                || url.ends_with("/nix-cache-info")
+                || !self.active.0.iter().any(|entry| entry.1 == START_DOWNLOAD)
+            {
+                return None;
+            }
+        }
         self.transfers.message(&message);
-        match message["action"].as_str()? {
+        match action {
             "start" => match kind? {
                 START_BUILD => {
-                    self.text = format!("{BUILDING}{}", name_of(fields[0].as_str()?)?);
+                    let name = name_of(fields[0].as_str()?)?;
+                    self.active
+                        .start(number(&message["id"])?, START_BUILD, name);
+                    if let Some(build) = &mut self.compilation {
+                        build.started = true;
+                    }
                 }
                 START_DOWNLOAD => {
                     let path = fields[0].as_str()?;
@@ -964,14 +1091,38 @@ impl Watch {
                     {
                         self.downloads.insert(path.into());
                     }
-                    self.text = format!("Downloading {}", name_of(path)?);
+                    let name = name_of(path)?;
+                    self.active
+                        .start(number(&message["id"])?, START_DOWNLOAD, name);
                 }
                 ALL_BUILDS | ALL_DOWNLOADS => {
-                    self.counters.insert(number(&message["id"])?, (0, 0));
+                    let id = number(&message["id"])?;
+                    if let Some(build) = &mut self.compilation {
+                        if kind == Some(ALL_BUILDS) {
+                            build.counter = Some(id);
+                            build.counts = None;
+                        }
+                    } else {
+                        self.counters.insert(id, (0, 0));
+                    }
                 }
                 _ => {}
             },
+            "stop" => {
+                let id = number(&message["id"])?;
+                self.active.stop(id);
+            }
             "result" => match kind? {
+                EXPECTED if number(&fields[0]) == Some(TRANSFER) => {
+                    self.expected_bytes = number(&fields[1]).filter(|bytes| *bytes > 0);
+                }
+                COUNTER if self.compilation.is_some() => {
+                    let build = self.compilation.as_mut()?;
+                    if build.counter == Some(number(&message["id"])?) {
+                        let (done, all) = (number(&fields[0])?, number(&fields[1])?);
+                        build.counts = (all > 0 && done <= all).then_some((done, all));
+                    }
+                }
                 // One of `transfers`.
                 COUNTER if !self.counters.contains_key(&number(&message["id"])?) => {}
                 COUNTER => {
@@ -1016,12 +1167,36 @@ impl Watch {
             }
             _ => {}
         }
-        let now = (self.text.clone(), self.percent, self.megabytes());
+        match (
+            self.active.0.last(),
+            self.compilation.as_ref().filter(|build| build.started),
+        ) {
+            (Some((_, START_DOWNLOAD, _)), _) => {
+                self.text = format!("Downloading {}", self.active.names(START_DOWNLOAD)?);
+                if self.compilation.is_some() {
+                    self.percent = None;
+                }
+            }
+            (_, Some(build)) => {
+                (self.text, self.percent) = build.show(&self.active);
+            }
+            (Some((_, _, name)), _) => self.text = format!("{BUILDING}{name}"),
+            (None, _) if self.text.starts_with("Downloading ") => self.text = "Downloading".into(),
+            (None, _) => {}
+        }
+        let now = (
+            self.text.clone(),
+            self.percent,
+            self.megabytes(),
+            self.expected(),
+        );
         let changed = before != now && !self.text.is_empty();
         changed.then(|| Progress {
             text: self.text.clone(),
             percent: self.percent,
             downloaded: self.transfers.done(),
+            download_size: (self.expected() > 0).then_some(self.expected()),
+            retried: false,
         })
     }
 
@@ -1063,12 +1238,109 @@ fn name_of(path: &str) -> Option<&str> {
     let version = (1..bytes.len())
         .find(|&at| bytes[at - 1] == b'-' && !bytes[at].is_ascii_alphabetic())
         .map_or(name, |at| &name[..at - 1]);
-    (!version.is_empty()).then_some(version)
+    (!version.is_empty()
+        && version.len() <= 80
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+-._?=".contains(&byte)))
+    .then_some(version)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn downloads_keep_the_bytes_and_only_the_names_still_active() {
+        for compilation in [None, Some(Compilation::default())] {
+            let mut watch = Watch {
+                compilation,
+                ..Watch::default()
+            };
+            let start = |id: u64, name: &str| {
+                format!(
+                    r#"@nix {{"action":"start","fields":["/nix/store/22frcg7gw20ixnxq1aa8mp41swhn8vyb-{name}-1.0"],"id":{id},"type":100}}"#
+                )
+            };
+            watch.line(&start(1, "doma-explorer"));
+            watch.line(&start(2, "doma-taskbar"));
+            watch.line(&start(3, "doma-settings"));
+            watch.line(r#"@nix {"action":"start","id":4,"type":101}"#);
+            let now = watch.line(r#"@nix {"action":"result","fields":[52000000,100000000,0,0],"id":4,"type":105}"#).unwrap();
+            let unknown = now.clone().for_update(0, None);
+            assert_eq!(
+                unknown.text,
+                "Downloading, 52 MB downloaded. Downloading doma-explorer and 2 more"
+            );
+            assert_eq!(unknown.percent, None);
+            let known = now.for_update(0, Some(130_000_000));
+            assert_eq!(
+                known.text,
+                "Downloading, 52 MB of 130 MB. Downloading doma-explorer and 2 more"
+            );
+            assert_eq!(known.percent, Some(40));
+            let next = watch.line(r#"@nix {"action":"stop","id":1}"#).unwrap();
+            assert_eq!(next.text, "Downloading doma-taskbar and 1 more");
+            watch.line(r#"@nix {"action":"stop","id":2}"#);
+            let last = watch.line(r#"@nix {"action":"stop","id":3}"#).unwrap();
+            assert_eq!(
+                last.for_update(0, Some(10)).text,
+                "Downloading, 52 MB downloaded"
+            );
+        }
+    }
+
+    #[test]
+    fn compiling_doma_counts_only_builds_and_tracks_active_packages() {
+        let mut watch = Watch {
+            compilation: Some(Compilation::default()),
+            ..Watch::default()
+        };
+        let start = |id: u64, name: &str| {
+            format!(
+                r#"@nix {{"action":"start","fields":["/nix/store/22frcg7gw20ixnxq1aa8mp41swhn8vyb-{name}-1.0.drv"],"id":{id},"type":105}}"#
+            )
+        };
+        watch.line(r#"@nix {"action":"start","id":3,"type":104}"#);
+        watch.line(r#"@nix {"action":"start","id":4,"type":103}"#);
+        let first = watch.line(&start(7, "doma-explorer")).unwrap();
+        assert_eq!(first.text, "Compiling Doma. Building doma-explorer");
+        assert_eq!(first.percent, None);
+        assert!(watch.line(&start(8, "bad\\nname")).is_none());
+        watch.line(&start(8, "doma-settings"));
+        watch.line(&start(9, "doma-taskbar"));
+        assert!(
+            watch
+                .line(r#"@nix {"action":"result","id":4,"fields":[50,50],"type":105}"#)
+                .is_none()
+        );
+        let progress = watch
+            .line(r#"@nix {"action":"result","id":3,"fields":[18,30,3,0],"type":105}"#)
+            .unwrap();
+        assert_eq!(
+            progress.text,
+            "Compiling Doma. 18 of 30 packages built. Building doma-explorer and 2 more"
+        );
+        assert_eq!(progress.percent, Some(60));
+        let download = watch.line(r#"@nix {"action":"start","fields":["/nix/store/22frcg7gw20ixnxq1aa8mp41swhn8vyb-blender-4.3.2"],"id":10,"type":100}"#).unwrap();
+        assert_eq!(download.text, "Downloading blender");
+        assert_eq!(download.percent, None);
+        watch.line(r#"@nix {"action":"stop","id":7}"#);
+        watch.line(r#"@nix {"action":"result","id":3,"fields":[18,36,2,0],"type":105}"#);
+        let resumed = watch.line(r#"@nix {"action":"stop","id":10}"#).unwrap();
+        assert_eq!(
+            resumed.text,
+            "Compiling Doma. 18 of 36 packages built. Building doma-settings and 1 more"
+        );
+        assert_eq!(resumed.percent, Some(50));
+        watch.line(r#"@nix {"action":"stop","id":8}"#);
+        watch.line(r#"@nix {"action":"stop","id":9}"#);
+        assert_eq!(watch.text, "Compiling Doma. 18 of 36 packages built");
+        let retry = watch.line(&start(11, "doma-explorer")).unwrap();
+        assert_eq!(
+            retry.text,
+            "Compiling Doma. 18 of 36 packages built. Building doma-explorer"
+        );
+    }
 
     /// What Nix 2.36 writes for a build of one thing, recorded in a container and shortened.
     const BUILD: &str = r#"@nix {"action":"start","id":1,"level":6,"parent":0,"text":"querying info about missing paths","type":0}
@@ -1109,7 +1381,12 @@ mod tests {
         }
         assert_eq!(watch.to_download, 1_258_291);
         assert!(!watch.would_build);
-        assert_eq!(last, 1_200_651);
+        assert_eq!(last, 1_200_000);
+        let exact = watch
+            .line(r#"@nix {"action":"result","fields":[101,1258000],"id":2,"type":106}"#)
+            .unwrap();
+        assert_eq!(exact.download_size, Some(1_258_000));
+        assert_eq!(exact.downloaded, 1_200_000);
         assert_eq!(
             announced("this path will be fetched (3 GiB download, 9 GiB unpacked):"),
             Some(3 << 30)
