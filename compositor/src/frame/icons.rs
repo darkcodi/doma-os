@@ -208,10 +208,16 @@ fn ask(
     answer.found.take()
 }
 
+/// As in the taskbar, `org.telegram.desktop` has the Telegram drawing. Keep the full name for files.
+fn drawing_name(name: &str) -> String {
+    let name = name.strip_suffix(".desktop").unwrap_or(name);
+    name.rsplit('.').next().unwrap_or(name).to_lowercase()
+}
+
 impl Files {
     /// The icon with this name: one of Doma's, or one from the icon theme.
     fn named(&self, name: &str, size: i32) -> Found {
-        let short = name.rsplit('.').next().unwrap_or(name).to_lowercase();
+        let short = drawing_name(name);
         if doma_look::icon_names().any(|icon| icon == short) {
             return Found::Own(short);
         }
@@ -220,7 +226,7 @@ impl Files {
     }
 
     fn of_app(&self, app: &str, size: i32) -> Found {
-        let last = app.rsplit('.').next().unwrap_or(app).to_lowercase();
+        let last = drawing_name(app);
         let found = self.named(&last, size);
         if !matches!(found, Found::Nothing) {
             return found;
@@ -358,6 +364,19 @@ fn sized(picture: &Picture, size: i32) -> Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telegram_gets_its_own_icon_instead_of_the_desktop() {
+        let files = Files {
+            size: 16.0,
+            data: Vec::new(),
+        };
+        let id = "org.telegram.desktop";
+        for icon in [files.of_app(id, 16), files.named(id, 16)] {
+            assert!(matches!(icon, Found::Own(name) if name == "telegram"));
+        }
+        assert!(matches!(files.of_app("desktop", 16), Found::Own(name) if name == "desktop"));
+    }
 
     #[test]
     fn an_app_that_was_installed_meanwhile_gets_its_own_icon() {
