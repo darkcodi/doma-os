@@ -23,7 +23,10 @@ impl Own {
         let folder = tempfile::Builder::new().tempdir_in(all)?.keep();
         let lock = File::create(folder.join(LOCK))?;
         rustix::fs::flock(&lock, FlockOperation::NonBlockingLockExclusive)?;
-        Ok(Own { folder, _lock: lock })
+        Ok(Own {
+            folder,
+            _lock: lock,
+        })
     }
 
     pub fn path(&self) -> &Path {

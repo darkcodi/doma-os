@@ -23,11 +23,17 @@ pub fn with_libraries(program: &Path) -> io::Result<BTreeSet<PathBuf>> {
             .collect();
         let mut next = Vec::from_iter(needs.linker.map(PathBuf::from));
         for name in &needs.libraries {
-            let there = folders.iter().map(|folder| folder.join(name)).find(|path| path.exists());
+            let there = folders
+                .iter()
+                .map(|folder| folder.join(name))
+                .find(|path| path.exists());
             // The linker is a library as well, and is there already.
             let there = there.or_else(|| found.iter().find(|path| path.ends_with(name)).cloned());
             next.push(there.ok_or_else(|| {
-                io::Error::other(format!("{} needs {name}, which isn't there", file.display()))
+                io::Error::other(format!(
+                    "{} needs {name}, which isn't there",
+                    file.display()
+                ))
             })?);
         }
         for path in next {
@@ -117,7 +123,11 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         let found = with_libraries(&me).unwrap();
         assert!(found.contains(&me));
-        let named = |part: &str| found.iter().any(|path| path.to_string_lossy().contains(part));
+        let named = |part: &str| {
+            found
+                .iter()
+                .any(|path| path.to_string_lossy().contains(part))
+        };
         assert!(named("ld-linux"), "{found:?}");
         assert!(named("libc.so"), "{found:?}");
     }
