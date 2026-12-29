@@ -131,7 +131,7 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 - **Everything behind it goes dark,** on every display, and nothing but the question gets keys and clicks. It stands in the middle of the display that you are using, and no app can cover it. An app that fills the screen could draw a picture of all this, but an answer there allows nothing. While a real question is open, the `Super` key does nothing.
 - **It looks like a window of the app that asks,** with its icon and its name in the title. The bold sentence says what the app wants. The address, the path or the command stands below that, word for word. A very long one scrolls.
-- **The buttons are grey for 0.7 seconds.** If somebody was typing or clicking when it came, they are grey until 1.5 seconds have passed without that. So a key or a click that was meant for something else is no answer.
+- **Everything that can be clicked is grey for 0.7 seconds,** the rows and boxes as well as the buttons. If somebody was typing or clicking when it came, it is grey until 1.5 seconds have passed without that. So a key or a click that was meant for something else is no answer.
 - **`Return` takes the smallest yes,** such as **Only this file**. For a link it takes **Don't open**. `Esc` and the × close the window, and the app gets a no for this one time.
 
 ([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
