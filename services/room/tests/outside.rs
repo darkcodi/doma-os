@@ -1,0 +1,384 @@
+//! Programs, links and files from outside of a room, with the real `doma-outside` in a real bubblewrap.
+
+mod bubble;
+
+use bubble::{Bubble, LONG, Questions, TestGate, gate, program, text};
+use doma_permissions::{From, Gate, Request, Verdict};
+use doma_room::outside::kinds::{About, Apps};
+use doma_room::outside::links::Links;
+use doma_room::outside::{Desk, folder, words};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tokio::net::UnixListener;
+
+type Opened = Arc<Mutex<Vec<(String, Vec<String>, String)>>>;
+
+struct TestApps;
+
+impl Apps for TestApps {
+    fn find(&self, kind: &str) -> Option<String> {
+        let app = match kind {
+            "x-scheme-handler/https" => "firefox",
+            "x-scheme-handler/self" => "film",
+            "x-scheme-handler/ssh" => "terminal",
+            "image/png" => "viewer",
+            "text/plain" => "notepad",
+            _ => return None,
+        };
+        Some(app.into())
+    }
+
+    fn about(&self, id: &str) -> Option<About> {
+        let name = match id {
+            "firefox" => "Firefox",
+            "film" => "Film",
+            "terminal" => "Terminal",
+            "viewer" => "Picture Viewer",
+            "notepad" => "Notepad",
+            _ => return None,
+        };
+        Some(About {
+            name: name.into(),
+            is_terminal: id == "terminal",
+        })
+    }
+
+    fn kind(&self, name: &str) -> Option<String> {
+        name.ends_with(".png").then(|| "image/png".into())
+    }
+}
+
+/// A room with `bash` and `coreutils`, and the stubs for everything in the `PATH` of whoever runs this.
+fn app(gate: &Arc<TestGate>) -> (Bubble, Opened) {
+    let mut app = Bubble::new(gate, &["bash", "true"]);
+    let at = |name: &str| app.folder.path().join(name);
+    for folder in ["own", "home/Pictures", "home/Secret"] {
+        std::fs::create_dir_all(at(folder)).unwrap();
+    }
+    let opened = Opened::default();
+    let links = Links {
+        app: "film".into(),
+        name: "Film".into(),
+        gate: gate.clone() as Arc<dyn Gate>,
+        apps: Arc::new(TestApps),
+        open: Arc::new({
+            let opened = opened.clone();
+            move |app, files, token| {
+                opened.lock().unwrap().push((app, files, token));
+                Box::pin(std::future::ready(Ok(())))
+            }
+        }),
+        places: Vec::new(),
+        home: at("home"),
+        own_home: at("own"),
+        copies: at("copies"),
+    };
+    let desk = Desk {
+        state: Arc::downgrade(&app.outside),
+        gate: gate.clone(),
+        name: "Film".into(),
+        path: bubble::path(),
+        bring: env!("CARGO_BIN_EXE_doma-room-bring").into(),
+        known: app.own.iter().cloned().collect(),
+        links: Arc::new(links),
+    };
+    let listener = UnixListener::bind(at("open.sock")).unwrap();
+    app.outside.serve(listener, desk);
+    let stub = Path::new("/run/doma-room/programs/doma-outside");
+    let stubs = folder::links(&bubble::path(), &at("cache"), stub).unwrap();
+    let pictures = at("home/Pictures");
+    let binds = [
+        (env!("CARGO_BIN_EXE_doma-outside").into(), stub.into()),
+        (stubs, "/run/doma-room/outside".into()),
+        (at("open.sock"), words::SOCKET.into()),
+        (pictures.clone(), pictures),
+    ];
+    let bin = bubble::package("true").join("bin");
+    let first = "/run/doma-room/outside/first";
+    let path = format!("{first}:{}:/run/doma-room/outside/last", bin.display());
+    app.binds.extend(binds);
+    app.set.push(("PATH".into(), path.into()));
+    (app, opened)
+}
+
+async fn yes(questions: &mut Questions, name: &str) -> String {
+    let question = questions.next().await;
+    let (program, from, command) = question.program();
+    assert_eq!((program, from), (name, From::YourApps));
+    let command = command.to_owned();
+    question.answer(Verdict::Yes);
+    command
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_from_outside_behaves_as_if_it_were_there() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("jq", Verdict::Ask)]);
+    let (mut app, _) = app(&gate);
+    app.set
+        .push(("LD_LIBRARY_PATH".into(), "/run/of-the-app".into()));
+    app.set.push(("KEPT".into(), "it".into()));
+    // Pipes on both sides, a folder of the room, what comes from the app and what doesn't, the exit status, and a pipe that ends early.
+    let script = r#"
+        mkdir sub; cd sub; echo '{"a": 1}' > file
+        cat file | jq -c '[.a, env.KEPT, env.LD_LIBRARY_PATH]' | tr 1 2
+        jq -e .none file; echo $?
+        jq -n 'range(1000000)' | head -1; echo ${PIPESTATUS[0]}
+        jq . missing 2>/dev/null; echo $?
+        "#;
+    let ask = async {
+        assert_eq!(
+            yes(&mut questions, "jq").await,
+            "jq -c '[.a, env.KEPT, env.LD_LIBRARY_PATH]'"
+        );
+        gate.answers
+            .lock()
+            .unwrap()
+            .insert("jq".into(), Verdict::Yes);
+    };
+    let (output, ()) = tokio::join!(app.sh(script), ask);
+    assert_eq!(
+        text(&output.stdout),
+        "[2,\"it\",null]\nnull\n1\n0\n141\n2",
+        "{output:?}"
+    );
+    questions.none();
+    let jq = program("jq");
+    assert!(
+        !app.own.contains(&bubble::package("jq")),
+        "{}",
+        jq.display()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_no_is_one_line_and_126() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("jq", Verdict::Ask), ("git", Verdict::No)]);
+    let (app, _) = app(&gate);
+    let script = "jq --version; echo $?; git --version; echo $?; ls /nix/store | grep -c -e -jq-";
+    let ask = async { questions.next().await.answer(Verdict::No) };
+    let (output, ()) = tokio::join!(app.sh(script), ask);
+    assert_eq!(text(&output.stdout), "126\n126\n0", "{output:?}");
+    let errors = text(&output.stderr);
+    assert_eq!(
+        errors,
+        "jq: Film may not start it.\ngit: Film may not start it."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_program_of_the_app_is_not_offered_from_outside() {
+    let (gate, mut questions) = gate(Verdict::Ask, &[("jq", Verdict::No)]);
+    let mut app = app(&gate).0;
+    app.rules.own.push(bubble::package("jq"));
+    app.binds
+        .push((bubble::package("jq"), bubble::package("jq")));
+    let script = format!(
+        "{} --version; jq --version; echo $?",
+        program("jq").display()
+    );
+    assert_eq!(text(&app.sh(&script).await.stdout), "126");
+    questions.none();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signals_and_the_question_end_with_whoever_waits() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("jq", Verdict::Ask)]);
+    let (mut app, _) = app(&gate);
+    let input = app.folder.path().join("input");
+    let (fifo, mode) = (
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+    );
+    rustix::fs::mknodat(rustix::fs::CWD, &input, fifo, mode, 0).unwrap();
+    app.binds.push((input.clone(), "/run/input".into()));
+    // `jq` waits for something to read. The first one ends before anybody has answered, the second one while it runs.
+    let script = "exec 5<>/run/input; mkfifo pipe; exec 6<>pipe; \
+        jq . <&6 & read -u 5; kill -KILL $!; \
+        jq . <&6 & read -u 5; kill -TERM $!; wait $!; echo $?";
+    let room = app.start(&program("bash"), &["-c", script]).await;
+    let next = || std::fs::write(&input, "\n").unwrap();
+    let first = questions.next().await;
+    next();
+    first.dropped().await;
+    questions.next().await.answer(Verdict::Yes);
+    let real = program("jq");
+    let brought = async {
+        while app.outside.brought(&real, &real).is_none() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(LONG, brought).await.unwrap();
+    next();
+    let output = tokio::task::spawn_blocking(move || room.output());
+    let output = tokio::time::timeout(LONG, output).await.unwrap();
+    let output = output.unwrap().unwrap();
+    assert_eq!(text(&output.stdout), "143", "{output:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_can_make_somebody_else_of_the_app_is_missing() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[]);
+    let (mut app, _) = app(&gate);
+    // Somebody who makes the link himself gets it neither.
+    let script = "sudo true; echo $?; for n in sudo doma-room no-such; do ln -s /run/doma-room/programs/doma-outside $n; ./$n; echo $?; done; \
+        /run/doma-room/programs/doma-outside; echo $?";
+    let output = app.sh(script).await;
+    assert_eq!(
+        text(&output.stdout),
+        "127\n127\n127\n127\n126",
+        "{output:?}"
+    );
+    // The descriptors of a stub can be closed. The program then has empty ones.
+    let output = app.sh("jq -n 1 <&- >&- 2>&-; echo $?").await;
+    assert_eq!(text(&output.stdout), "0", "{output:?}");
+    // Without the socket, nothing hangs.
+    app.binds.retain(|(_, to)| to != Path::new(words::SOCKET));
+    let output = app.sh("jq -n 1; echo $?").await;
+    assert_eq!(text(&output.stdout), "126", "{output:?}");
+    questions.none();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_at_once_are_brought_once() {
+    let (gate, _questions) = gate(Verdict::Yes, &[]);
+    let (app, _) = app(&gate);
+    let script =
+        "for i in {1..100}; do jq -n 1 & done | sort | uniq -c; git --version | cut -c 1-3";
+    let output = app.sh(script).await;
+    assert_eq!(
+        text(&output.stdout).trim_start(),
+        "100 1\ngit",
+        "{output:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nonsense_at_the_socket_ends_only_its_line() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (gate, _questions) = gate(Verdict::Yes, &[]);
+    let (app, _) = app(&gate);
+    let socket = app.folder.path().join("open.sock");
+    let long = u32::MAX.to_le_bytes();
+    for nonsense in [&long[..], b"\x03\0\0\0xyz", b"\x05\0\0\0start", b"\x01\0\0"] {
+        let mut line = tokio::net::UnixStream::connect(&socket).await.unwrap();
+        line.write_all(nonsense).await.unwrap();
+        line.shutdown().await.unwrap();
+        let mut answer = Vec::new();
+        // It may be closed before everything was read.
+        let _ = line.read_to_end(&mut answer).await;
+        assert_eq!(answer, b"");
+    }
+    assert_eq!(text(&app.sh("jq -n 1").await.stdout), "1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_opens_outside_after_a_yes() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("firefox", Verdict::Ask)]);
+    let (mut app, opened) = app(&gate);
+    app.set
+        .push(("XDG_ACTIVATION_TOKEN".into(), "token".into()));
+    let ask = async {
+        let question = questions.next().await;
+        let wanted = Request::Open {
+            with: "firefox".into(),
+            name: "Firefox".into(),
+            target: "https://a.example/?q=1".into(),
+        };
+        assert_eq!(question.request, wanted);
+        question.answer(Verdict::Yes);
+        questions.next().await.answer(Verdict::No);
+    };
+    let script = "xdg-open 'https://a.example/?q=1'; echo $?; gio open https://b.example; echo $?; \
+        xdg-open self:x; echo $?; gtk-launch notepad.desktop; echo $?";
+    let (output, ()) = tokio::join!(app.sh(script), ask);
+    assert_eq!(text(&output.stdout), "0\n4\n0\n0", "{output:?}");
+    assert_eq!(text(&output.stderr), "gio: Film may not open Firefox.");
+    let token = || "token".to_owned();
+    let wanted = [
+        (
+            "firefox".into(),
+            vec!["https://a.example/?q=1".into()],
+            token(),
+        ),
+        // The app itself is no question.
+        ("film".into(), vec!["self:x".into()], token()),
+        ("notepad".into(), vec![], token()),
+    ];
+    assert_eq!(*opened.lock().unwrap(), wanted);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn strange_links_are_refused_and_terminal_is_always_named() {
+    let (gate, mut questions) = gate(Verdict::Ask, &[("terminal", Verdict::Yes)]);
+    let (app, opened) = app(&gate);
+    let script = "for x in -x --help javascript:1 data:x file://b.example/x other:x ''; do xdg-open \"$x\"; echo -n $?; done; \
+        gtk-launch ../x; echo -n $?; gtk-launch none; echo -n $?";
+    let output = app.sh(script).await;
+    assert_eq!(text(&output.stdout), "444444444", "{output:?}");
+    questions.none();
+    assert!(opened.lock().unwrap().is_empty());
+    // A yes for Terminal some other time doesn't count.
+    let ask = async {
+        let question = questions.next().await;
+        let Request::Open { with, name, target } = &question.request else {
+            panic!("{:?}", question.request)
+        };
+        assert_eq!(
+            [with.as_str(), name, target],
+            ["terminal:ssh://a.example", "Terminal", "ssh://a.example"]
+        );
+        question.answer(Verdict::No);
+    };
+    tokio::join!(app.sh("xdg-open ssh://a.example"), ask);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_opens_only_if_the_app_may_read_it() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[]);
+    let (app, opened) = app(&gate);
+    let at = |name: &str| app.folder.path().join(name);
+    std::fs::write(at("home/Pictures/sea.png"), "x").unwrap();
+    std::fs::write(at("home/Secret/key"), "secret").unwrap();
+    std::fs::write(at("own/.key"), "secret").unwrap();
+    std::fs::set_permissions(
+        at("home/Pictures/sea.png"),
+        PermissionsExt::from_mode(0o644),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(at("home/Secret/key"), at("home/Pictures/link.png")).unwrap();
+    let home = at("home");
+    let script = format!(
+        "cd {0}/Pictures; xdg-open sea.png; echo $?; xdg-open file://$PWD/sea.png; echo $?; \
+         xdg-open link.png; echo $?; xdg-open {0}/Secret/key; echo $?; \
+         echo hello > /tmp/a.txt; xdg-open /tmp/a.txt; echo $?; xdg-open /dev/zero; echo $?; mkfifo /tmp/f; xdg-open /tmp/f; echo $?",
+        home.display()
+    );
+    let output = app.sh(&script).await;
+    assert_eq!(text(&output.stdout), "0\n0\n4\n4\n0\n4\n4", "{output:?}");
+    let opened = opened.lock().unwrap();
+    let sea = at("home/Pictures/sea.png").display().to_string();
+    let viewer = || ("viewer".to_owned(), vec![sea.clone()], String::new());
+    assert_eq!(opened[..2], [viewer(), viewer()]);
+    // What only the room has is copied.
+    let (app_id, files, _) = &opened[2];
+    assert_eq!(
+        (app_id.as_str(), files.len(), opened.len()),
+        ("notepad", 1, 3)
+    );
+    let copy = PathBuf::from(&files[0]);
+    assert!(copy.starts_with(at("copies")) && copy.ends_with("a.txt"));
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), "hello\n");
+    questions.none();
+}
+
+/// `cargo test --release -p doma-room --test outside -- --ignored --nocapture measure`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "prints numbers"]
+async fn measure() {
+    let (gate, _questions) = gate(Verdict::Yes, &[]);
+    let (app, _) = app(&gate);
+    let script = "t() { s=$EPOCHREALTIME; \"$@\" > /dev/null; e=$EPOCHREALTIME; echo \"$((${e/./} - ${s/./})) us: $*\"; }; \
+        t git --version; t git --version; t jq --version; t jq --version";
+    println!("{}", text(&app.sh(script).await.stdout));
+}
