@@ -40,6 +40,7 @@ use smithay::{
 
 use crate::{
     clients::is_part,
+    desktop::is_ask,
     picture::{Picture, PictureError},
     scene::{Item, View},
     seat::{Owner, Under},
@@ -47,7 +48,7 @@ use crate::{
     wm::WindowId,
 };
 
-/// The layer that asks the owner something, as it names itself.
+/// What asks the owner something, as it names itself.
 const QUESTION: &str = "confirm";
 
 /// The bytes a picture can be made of: red or blue first, with opacity or without.
@@ -183,7 +184,7 @@ impl State {
     /// Whether the owner is asked something in it. Such a window can't be picked, and freezes what is shared.
     pub(crate) fn is_question(&self, item: &Item) -> bool {
         match item {
-            Item::Layer { layer, .. } => layer.namespace() == QUESTION,
+            Item::Layer { layer, .. } => layer.namespace() == QUESTION || is_ask(layer),
             Item::Window(shown) => self.is_question_window(shown.id),
             Item::Cover { .. } | Item::Dragged { .. } => false,
         }

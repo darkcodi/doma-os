@@ -1089,10 +1089,15 @@ name = "doma-ask"
 version = "0.2.5"
 dependencies = [
  "doma-bus",
- "doma-log",
+ "doma-changes",
+ "doma-look",
  "doma-permissions",
+ "doma-taskbar",
  "doma-toolkit",
+ "futures-util",
+ "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "zbus",

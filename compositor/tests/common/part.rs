@@ -74,6 +74,14 @@ impl Spot {
         }
     }
 
+    /// It gets every key, and nobody else does.
+    pub fn with_all_keys(self) -> Spot {
+        Spot {
+            keys: KeyboardInteractivity::Exclusive,
+            ..self
+        }
+    }
+
     pub fn on(self, display: usize) -> Spot {
         Spot {
             display: Some(display),
