@@ -5,12 +5,18 @@ mod common;
 use common::{Computer, Listener, PROFILE, Prompt, error, git, in_time};
 use doma_bus::types::{Answer, JobState};
 use doma_bus::{PERMISSIONS, PermissionsProxy};
-use doma_permissions::{App, Change, FileRule, Kept, Kind, Level, May};
+use doma_history::Answers;
+use doma_permissions::{App, Change, FileRule, Kept, Kind, Level, Lines, May};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 
 const FILE: &str = "hosts/desktop/permissions.toml";
 const CLICK: &str = "DOMA_TEST_CLICK";
+
+/// So often the owner clicks a lot, and so often each time in each of three windows.
+const ROUNDS: usize = 6;
+const CLICKS: usize = 40;
 
 /// This program again, as Control Panel: the permission service knows its callers by the program that they run.
 #[test]
@@ -18,19 +24,17 @@ fn clicks() {
     let Ok(click) = std::env::var(CLICK) else {
         return;
     };
-    let (app, change): (String, String) = serde_json::from_str(&click).unwrap();
+    let (app, clicks): (String, Vec<String>) = serde_json::from_str(&click).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     runtime.block_on(async {
         let bus = zbus::Connection::session().await.unwrap();
-        let changed = PermissionsProxy::new(&bus)
-            .await
-            .unwrap()
-            .change(&app, &change)
-            .await;
-        changed.unwrap();
+        let service = PermissionsProxy::new(&bus).await.unwrap();
+        for changes in clicks {
+            service.change(&app, &changes).await.unwrap();
+        }
     });
     std::process::exit(0);
 }
@@ -154,7 +158,17 @@ impl Two {
 
     /// The owner clicks something in Control Panel.
     fn click(&self, app: &str, changes: &[Change]) -> Child {
-        let click = (app, serde_json::to_string(changes).unwrap());
+        self.click_all(app, vec![serde_json::to_string(changes).unwrap()])
+    }
+
+    /// The same with each of these in a click of its own, one right after the other.
+    fn click_one_by_one(&self, app: &str, clicks: &[Change]) -> Child {
+        let text = |click: &Change| serde_json::to_string(&[click]).unwrap();
+        self.click_all(app, clicks.iter().map(text).collect())
+    }
+
+    fn click_all(&self, app: &str, clicks: Vec<String>) -> Child {
+        let click = (app, clicks);
         let mut settings = self.program("doma-settings", std::env::current_exe().unwrap());
         settings
             .args(["clicks", "--exact"])
@@ -197,6 +211,20 @@ impl Two {
     async fn until_profile(&mut self, what: &str) {
         while !self.profile().contains(what) {
             self.listener.next().await;
+        }
+    }
+
+    /// Waits until the profile has these answers and no others, and checks that the permission service has them, too.
+    async fn until_both_say(&mut self, all: &BTreeMap<String, Lines>, when: &str) {
+        while Answers::read(&self.profile()).apps != *all {
+            self.listener.next().await;
+        }
+        for (app, lines) in all {
+            assert_eq!(self.counts(app).await, *lines, "{when}: {app}");
+        }
+        let answers = self.computer.home(".local/state/doma/permissions");
+        for name in [".arriving.json", ".taking.json"] {
+            assert!(!answers.join(name).exists(), "{when}: {name}");
         }
     }
 
@@ -409,4 +437,139 @@ async fn more_rights_never_come_without_a_click() {
     assert_eq!(status.incoming.len(), 1, "it waits in Your changes");
     assert_eq!(two.counts("blender").await[SECRET], "no");
     assert!(two.counts("krita").await.is_empty());
+}
+
+/// Numbers that look thrown, and are the same in each run.
+struct Dice(u64);
+
+impl Dice {
+    fn throw(&mut self, sides: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005);
+        self.0 = self.0.wrapping_add(1442695040888963407);
+        (self.0 >> 33) as usize % sides
+    }
+
+    fn click(&mut self) -> Change {
+        let kinds = [Kind::Internet, Kind::Home, Kind::Folders, Kind::Camera];
+        let levels = [Level::No, Level::Ask, Level::Yes];
+        match self.throw(8) {
+            0 => Change::Forget,
+            1 | 2 => secret([May::No, May::Read, May::ReadAndChange][self.throw(3)]),
+            3 => Change::DeviceAtHome {
+                address: doma_permissions::Address {
+                    address: "192.168.1.2".into(),
+                    allow: self.throw(2) == 0,
+                    last_used: None,
+                    until_closed: false,
+                },
+            },
+            _ => Change::Level {
+                kind: kinds[self.throw(kinds.len())],
+                level: levels[self.throw(levels.len())],
+            },
+        }
+    }
+}
+
+/// What a list of clicks says by itself: the last one about something counts, and nothing from before **Forget all answers**.
+fn as_clicked(clicks: &[Change]) -> Lines {
+    let mut lines = Lines::new();
+    for click in clicks {
+        let of = |level: &Level| ["no", "ask", "yes"][*level as usize];
+        let (name, value) = match click {
+            Change::Forget => {
+                lines.clear();
+                continue;
+            }
+            Change::File { file } => match file.may {
+                May::No => (SECRET.to_owned(), "no"),
+                May::Read => (SECRET.to_owned(), "read"),
+                _ => (SECRET.to_owned(), "read-and-change"),
+            },
+            Change::DeviceAtHome { address } => {
+                let answer = if address.allow { "yes" } else { "no" };
+                (format!("device {}", address.address), answer)
+            }
+            Change::Level { kind, level } => (format!("{kind:?}").to_lowercase(), of(level)),
+            _ => unreachable!("nobody clicks that here"),
+        };
+        lines.insert(name, value.to_owned());
+    }
+    lines
+}
+
+/// The owner clicks as fast as nobody can, in several windows, while others look at what isn't committed.
+#[tokio::test]
+async fn every_click_counts_however_fast_they_come() {
+    let mut two = Two::new().await;
+    let answers = two.computer.home(".local/state/doma/permissions");
+    // Apps that were only opened. With so many, each look takes a while, as on a slow computer, and clicks come in the middle of it.
+    std::fs::create_dir_all(&answers).unwrap();
+    for app in 0..1000 {
+        let file = answers.join(format!("download.other.{app:032}.json"));
+        std::fs::write(file, r#"{"last-opened":5}"#).unwrap();
+    }
+    let mut dice = Dice(7);
+    let mut clicked: BTreeMap<&str, Vec<Change>> = BTreeMap::new();
+    for round in 0..ROUNDS {
+        let mut hands = Vec::new();
+        for app in ["blender", "gimp", "krita"] {
+            let clicks: Vec<Change> = (0..CLICKS).map(|_| dice.click()).collect();
+            hands.push(two.click_one_by_one(app, &clicks));
+            clicked.entry(app).or_default().extend(clicks);
+        }
+        while hands
+            .iter_mut()
+            .any(|hand| hand.try_wait().unwrap().is_none())
+        {
+            two.computer.status().await;
+        }
+        for mut hand in hands {
+            assert!(hand.wait().unwrap().success());
+        }
+        let mut all = BTreeMap::new();
+        for (app, clicks) in &clicked {
+            let lines = as_clicked(clicks);
+            assert_eq!(two.counts(app).await, lines, "{round}: {app}, at once");
+            all.insert(app.to_string(), lines);
+        }
+        all.retain(|_, lines| !lines.is_empty());
+        two.until_both_say(&all, &round.to_string()).await;
+        for (app, clicks) in &clicked {
+            assert_eq!(two.counts(app).await, as_clicked(clicks), "{round}: {app}");
+        }
+    }
+}
+
+/// Something else has deleted the file of an app. The profile still has what was refused, and what is clicked after that counts.
+#[tokio::test]
+async fn a_deleted_file_gives_no_right_and_takes_no_click() {
+    let mut two = Two::new().await;
+    let file = two
+        .computer
+        .home(".local/state/doma/permissions/blender.json");
+    // Whether the permission service starts anew, and whether somebody compares both before the click.
+    for (starts, looks) in [(true, false), (true, true), (false, true), (false, false)] {
+        let when = format!("{starts} {looks}");
+        let both = |level: &str| {
+            let lines = [(SECRET, "no"), ("internet", level)];
+            let lines = lines.map(|(name, value)| (name.to_owned(), value.to_owned()));
+            BTreeMap::from([("blender".to_owned(), Lines::from(lines))])
+        };
+        two.clicks("blender", &[secret(May::No), internet(Level::No)]);
+        two.until_both_say(&both("no"), &when).await;
+        if starts {
+            two.permissions_end();
+        }
+        std::fs::remove_file(&file).unwrap();
+        if starts {
+            two.permissions_start().await;
+        }
+        if looks {
+            // There may be nothing to commit. It has compared both all the same.
+            let _ = in_time(two.computer.proxy().await.commit("", &[])).await;
+        }
+        two.clicks("blender", &[internet(Level::Yes)]);
+        two.until_both_say(&both("yes"), &when).await;
+    }
 }

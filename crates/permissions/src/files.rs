@@ -13,7 +13,8 @@
 //!    when it starts, or after something went wrong, can come from a crash, or from an older Doma that went back in History. Then the
 //!    answer from here goes back.
 //! 4. **Changed in both:** the one that allows less.
-//! 5. **Nothing known here,** as on a computer that was just set up again, or if somebody has deleted a file: what both agreed on last.
+//! 5. **Nothing known here,** as on a computer that was just set up again, or if somebody has deleted a file: what both agreed on last. A
+//!    file is only gone if its name leads nowhere. On Btrfs, one that is replaced right now can be missing in the list of its folder.
 //! 6. **A file in the profile that is gone or can't be read as a whole** takes nothing away and gives nothing: of what is left in it, only
 //!    what allows less counts. A file here that can't be read allows nothing, and what both had agreed to refuse stays refused.
 //!
@@ -100,17 +101,25 @@ impl Here {
             ..Here::default()
         };
         let begun: Begun = read(&folder.join(BEGUN)).unwrap_or_default();
-        let files = match folder.read_dir() {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(here),
-            files => files?,
-        };
-        for file in files {
-            let file = file?;
-            if let Some(id) = file.file_name().to_str().and_then(from_file_name) {
-                let app: Option<App> = read(&file.path());
-                let app = app.map(|app| app.known_as(&id, begun.apps_from_before.contains(&id)));
-                here.apps.insert(id, app);
-            }
+        let agreed: BTreeMap<String, Lines> = read(&folder.join(IN_PROFILE)).unwrap_or_default();
+        for id in apps(folder, &agreed)? {
+            let app = match std::fs::read(folder.join(file_name(&id))) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    Some(App::agreed(&id, &before_arrival(folder, &agreed, &id)))
+                }
+                text => text
+                    .ok()
+                    .and_then(|text| serde_json::from_slice(&text).ok()),
+            };
+            let app = app.map(|app: App| app.known_as(&id, begun.apps_from_before.contains(&id)));
+            here.apps.insert(id, app);
+        }
+        if here.everywhere.is_none()
+            && !folder.join(EVERYWHERE).exists()
+            && agreed.contains_key(ALL_APPS)
+        {
+            let lines = before_arrival(folder, &agreed, ALL_APPS);
+            here.everywhere = Some(Everywhere::default().take(&Lines::new(), &lines, true));
         }
         Ok(here)
     }
@@ -133,7 +142,40 @@ impl Here {
     }
 }
 
+/// The apps with a file here, and those that had an answer when both last agreed.
+pub fn apps(folder: &Path, agreed: &BTreeMap<String, Lines>) -> io::Result<BTreeSet<String>> {
+    let known = agreed.keys().filter(|id| is_app(id));
+    let mut ids: BTreeSet<String> = known.cloned().collect();
+    match folder.read_dir() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        files => {
+            for file in files? {
+                ids.extend(file?.file_name().to_str().and_then(from_file_name));
+            }
+        }
+    }
+    Ok(ids)
+}
+
+/// What both had agreed on last, without what of it is still on its way here.
+fn before_arrival(folder: &Path, agreed: &BTreeMap<String, Lines>, id: &str) -> Lines {
+    let mut lines = agreed.get(id).cloned().unwrap_or_default();
+    for name in [ARRIVING, TAKING] {
+        let arriving: Arriving = read(&folder.join(name)).unwrap_or_default();
+        if let Some(Arrival { was, then }) = arriving.0.get(id) {
+            lines.retain(|name, _| !then.contains_key(name));
+            lines.extend(was.clone());
+        }
+    }
+    lines
+}
+
 impl App {
+    /// One whose file is gone: what both had agreed on last.
+    pub fn agreed(id: &str, lines: &Lines) -> App {
+        App::new(id).take(&Lines::new(), lines, true)
+    }
+
     /// One that nobody has decided about.
     pub fn new(id: &str) -> App {
         App {

@@ -186,17 +186,12 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
     let mut arriving = Arriving::default();
     for id in ids {
         let is_unsure = profile.is_unsure(id);
-        let sides = |is_gone: bool| {
-            let before = before.as_ref().filter(|_| !is_unsure);
-            let before = before.map(|all| all.get(id).unwrap_or(&none));
-            let profile = profile.apps.get(id).unwrap_or(&none);
-            Sides {
-                // Somebody has deleted the file here. Then nothing is known here, and the profile still has what both have agreed on.
-                before: before.map(|before| if is_gone { &none } else { before }),
-                profile,
-                agreed: agreed || is_gone && before == Some(profile),
-                is_new_here: is_new_here && !is_unsure,
-            }
+        let both = before.as_ref().filter(|_| !is_unsure);
+        let sides = Sides {
+            before: both.map(|all| all.get(id).unwrap_or(&none)),
+            profile: profile.apps.get(id).unwrap_or(&none),
+            agreed,
+            is_new_here: is_new_here && !is_unsure,
         };
         let (now, coming, then) = if id == ALL_APPS {
             // Until the permission service has made a new one of it, nobody knows what it said.
@@ -210,7 +205,7 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
                 // It may have said so, and turning them on again is a click.
                 (all.camera_off, all.microphone_off) = (true, true);
             }
-            let then = sides(here.everywhere.is_none()).decide(&all);
+            let then = sides.decide(&all);
             let now = now.everywhere.clone().unwrap_or_default();
             (now.kept(), coming.kept(), then)
         } else {
@@ -223,8 +218,7 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
             };
             let now = now.apps.get(id).cloned().flatten();
             let now = now.map(|app| app.kept()).unwrap_or_default();
-            let is_gone = !here.apps.contains_key(id);
-            (now, app.kept(), sides(is_gone).decide(&app))
+            (now, app.kept(), sides.decide(&app))
         };
         if let Some(arrival) = arrival(&now, &coming, &then) {
             arriving.0.insert(id.into(), arrival);
@@ -736,11 +730,13 @@ mod tests {
         std::thread::scope(|scope| {
             // The owner goes back and forth. Nobody has changed the profile, so there is never anything to bring here.
             scope.spawn(|| {
-                let path = studio.state(&file_name("blender"));
+                let (path, new) = (studio.state(&file_name("blender")), studio.state(".new"));
                 while !is_over.load(std::sync::atomic::Ordering::Relaxed) {
                     for all in [NO, YES] {
                         let app = App::new("blender").with_lines(&lines(all)).unwrap();
-                        write_json(&path, &app).unwrap();
+                        // Without waiting for the disk, so that one is always about to come.
+                        std::fs::write(&new, serde_json::to_vec(&app).unwrap()).unwrap();
+                        std::fs::rename(&new, &path).unwrap();
                     }
                 }
             });
@@ -810,6 +806,20 @@ mod tests {
             is_whole(&studio, file);
             studio.takes();
         }
+        // While something is on its way, too: that comes, and nothing that was refused goes.
+        let more = all.replace("\"ask\"", "\"yes\"") + "app.gimp.camera = \"yes\"\n";
+        std::fs::write(studio.file(), &more).unwrap();
+        studio.settle().unwrap();
+        assert!(studio.state(ARRIVING).exists());
+        std::fs::remove_file(studio.state("blender.json")).unwrap();
+        for _ in 0..2 {
+            studio.settle().unwrap();
+            assert_eq!(studio.profile(), more);
+            studio.takes();
+        }
+        assert_eq!(studio.counts("blender")["folder ~/Secret"], "no");
+        assert_eq!(studio.counts("blender")["internet"], "yes");
+        assert_eq!(studio.counts("gimp")["camera"], "yes");
     }
 
     #[test]

@@ -105,7 +105,7 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 - **Changed only here:** the profile gets it. The permission service tells the profile service, and nobody waits for that. The profile service also compares both when it starts.
 - **Changed only in the profile:** what allows less always comes here. What allows more comes only if the change happened while the profile service ran, with **Get changes**, **Undo** or an edit by hand. A change that it finds at its start can come from an older Doma that went back in History, and then the answer from here goes back into the profile.
 - **Changed in both:** the one that allows less.
-- **Nothing known here,** as after a new installation or if somebody has deleted a file: what both agreed on last.
+- **Nothing known here,** as after a new installation or if somebody has deleted a file: what both agreed on last. The permission service takes that when it starts, so whatever is clicked after that is added to it. A file is only gone if its name leads nowhere: on Btrfs, one that is replaced right now can be missing in the list of its folder.
 - **A file that is broken or gone** gives no app more and takes no refusal away, on either side. Of what is left in it, only what allows less counts.
 
 The profile service (`services/profile-service/src/answers.rs`) reads the files of the apps and never writes one. It leaves what has to come here in `.arriving.json`, and the permission service takes that before it answers anybody. `.in-profile.json` is what both sides had when they last agreed. Every file is replaced whole, and a crash after any step can lose a yes that was on its way and never a no.

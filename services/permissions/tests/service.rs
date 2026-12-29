@@ -918,4 +918,15 @@ async fn an_answer_after_a_full_disk_stays_and_so_does_a_no_in_a_broken_file() {
     let everywhere = computer.proxy().await.everywhere().await.unwrap();
     let everywhere: Everywhere = serde_json::from_str(&everywhere).unwrap();
     assert!(everywhere.camera_off && everywhere.closes("~/Diary"));
+    computer.kill();
+
+    // Somebody has deleted both. Then all that the profile and this computer had agreed on counts, before anybody clicks.
+    for file in [&file, &computer.answers(EVERYWHERE)] {
+        fs::remove_file(file).unwrap();
+    }
+    computer.start(&[]).await;
+    assert_eq!(computer.app("blender").await.kept(), all["blender"]);
+    let everywhere = computer.proxy().await.everywhere().await.unwrap();
+    let everywhere: Everywhere = serde_json::from_str(&everywhere).unwrap();
+    assert!(!everywhere.camera_off && everywhere.closes("~/Diary"));
 }

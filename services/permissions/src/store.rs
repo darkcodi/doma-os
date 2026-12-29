@@ -7,7 +7,8 @@
 //! ```
 //!
 //! Each is written whole. One that can't be read is kept as `krita.json.unreadable`, and then the app is one that nobody has decided
-//! about: what is broken never allows anything. What it has refused is taken from [`IN_PROFILE`], so that stays refused.
+//! about: what is broken never allows anything. What it has refused is taken from [`IN_PROFILE`], so that stays refused. If one is gone,
+//! all of its answers are.
 
 use crate::before::Begun;
 use crate::places::{Places, write_whole};
@@ -20,8 +21,8 @@ use std::path::{Path, PathBuf};
 
 /// Which copy counts, here or in the profile, is in there, too.
 use doma_permissions::files::{
-    ALL_APPS, ARRIVING, Arrival, Arriving, BEGUN, EVERYWHERE, IN_PROFILE, TAKING, file_name,
-    from_file_name, read as read_there,
+    ALL_APPS, ARRIVING, Arrival, Arriving, BEGUN, EVERYWHERE, IN_PROFILE, TAKING, apps as ids,
+    file_name, read as read_there,
 };
 pub use doma_permissions::files::{escaped, is_app};
 
@@ -78,14 +79,21 @@ impl Store {
         };
         let mut due = BTreeSet::new();
         let mut apps = BTreeMap::new();
-        for file in folder.read_dir().into_iter().flatten().flatten() {
-            let name = file.file_name();
-            let Some(id) = name.to_str().and_then(from_file_name) else {
-                continue;
-            };
-            let app = match read::<App>(&file.path()) {
+        let mut has_begun = false;
+        let there = ids(&folder, &agreed).unwrap_or_else(|error| {
+            tracing::error!("\"{}\" can't be read: {error}", folder.display());
+            agreed.keys().filter(|id| is_app(id)).cloned().collect()
+        });
+        for id in there {
+            let file = read::<App>(&folder.join(file_name(&id)));
+            has_begun |= !matches!(file, Read::None);
+            let app = match file {
                 Read::Fine(app) => app,
-                _ => {
+                Read::None => {
+                    due.insert(id.clone());
+                    App::agreed(&id, agreed.get(&id).unwrap_or(&Lines::new()))
+                }
+                Read::Broken => {
                     due.insert(id.clone());
                     App::new(&id).take(&Lines::new(), &known(&id), false)
                 }
@@ -94,7 +102,13 @@ impl Store {
         }
         let everywhere = match read(&folder.join(EVERYWHERE)) {
             Read::Fine(everywhere) => everywhere,
-            Read::None => Everywhere::default(),
+            Read::None => match agreed.get(ALL_APPS) {
+                Some(lines) => {
+                    due.insert(EVERYWHERE.into());
+                    Everywhere::default().take(&Lines::new(), lines, true)
+                }
+                None => Everywhere::default(),
+            },
             // It may have said so, and turning them on again is a click.
             Read::Broken => {
                 due.insert(EVERYWHERE.into());
@@ -108,7 +122,7 @@ impl Store {
         };
         let begun = match read(&folder.join(BEGUN)) {
             Read::Fine(begun) => begun,
-            Read::None if apps.is_empty() => {
+            Read::None if !has_begun => {
                 due.insert(BEGUN.into());
                 Begun::now(places)
             }

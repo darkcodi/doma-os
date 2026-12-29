@@ -1,6 +1,6 @@
 //! The lasting answers as lines, and which copy of them wins.
 
-use doma_permissions::files::{ARRIVING, Arrival, Arriving, Here, file_name};
+use doma_permissions::files::{ARRIVING, Arrival, Arriving, Here, IN_PROFILE, file_name};
 use doma_permissions::{
     Answer, App, Change, Everywhere, FileRule, From, Kept, Kind, Level, Lines, May, Request,
     Verdict,
@@ -456,4 +456,32 @@ fn whatever_the_owner_clicks_comes_back_and_nothing_more() {
             }
         }
     }
+}
+
+/// Btrfs, which Doma installs on, can leave a file out of the list of its folder while it is replaced. That isn't one that somebody has
+/// deleted: the profile service would bring back what the owner has just changed.
+#[test]
+fn a_file_that_is_replaced_right_now_is_not_gone() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let app = serde_json::to_vec(&blender(&[("internet", "yes")])).unwrap();
+    let agreed = r#"{"blender":{"internet":"yes"}}"#;
+    std::fs::write(at(IN_PROFILE), agreed).unwrap();
+    std::fs::write(at(&file_name("blender")), &app).unwrap();
+    let is_over = std::sync::atomic::AtomicBool::new(false);
+    let order = std::sync::atomic::Ordering::Relaxed;
+    let gone = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_over.load(order) {
+                std::fs::write(at(".new"), &app).unwrap();
+                std::fs::rename(at(".new"), at(&file_name("blender"))).unwrap();
+            }
+        });
+        let looks = (0..5_000).map(|_| Here::read(folder.path()).unwrap());
+        let gone = looks.filter(|here| !matches!(here.apps.get("blender"), Some(Some(_))));
+        let gone = gone.count();
+        is_over.store(true, order);
+        gone
+    });
+    assert_eq!(gone, 0, "of 5000 looks");
 }
