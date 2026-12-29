@@ -411,11 +411,18 @@ async fn to_its_end(
 /// `before`: what another session manager has left to this one.
 async fn session(
     options: Options,
-    base: Environment,
+    mut base: Environment,
     machine: Machine,
     private_bus: Option<PrivateBus>,
     before: Option<Notes>,
 ) -> Result<()> {
+    // For every part and every app, and for what the bus starts.
+    let folders = base.get(OsStr::new("XDG_DATA_DIRS")).cloned();
+    if let Some(folders) = folders.and_then(|folders| folders.into_string().ok()) {
+        let home = base.get(OsStr::new("HOME")).cloned();
+        let folders = with_other_sources(folders, home);
+        base.insert("XDG_DATA_DIRS".into(), folders.into());
+    }
     let goes_on = before.is_some();
     let before = before.unwrap_or_default();
     let get = |name: &str| {
@@ -531,10 +538,6 @@ async fn session(
     // Programs that the bus or systemd starts have to find the same apps and files as all others.
     for name in ["PATH", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS"] {
         if let Some(value) = get(name).and_then(|value| value.into_string().ok()) {
-            let value = match name {
-                "XDG_DATA_DIRS" => with_other_sources(value, get("HOME")),
-                _ => value,
-            };
             variables.insert(name.into(), value);
         }
     }
