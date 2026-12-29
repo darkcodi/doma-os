@@ -16,10 +16,11 @@ use crate::{Guest, SHARED};
 const INSIDE: &str = "/shared";
 const KERNEL: &str = "/kernel";
 const PARCEL: &str = "/parcel";
-const DOOR: &str = "/door";
+/// In a folder of its own, because crosvm gives its graphics device the folder around it.
+const DOOR: &str = "/door/wayland";
 
 /// How the kernel starts quickly. Nothing is attached that has to be looked for: no serial ports, no timers to try out.
-const QUICKLY: &str = "quiet 8250.nr_uarts=0 tsc=reliable no_timer_check cryptomgr.notests random.trust_cpu=on reboot=k panic=-1";
+const QUICKLY: &str = "tsc=reliable no_timer_check cryptomgr.notests random.trust_cpu=on drm_kms_helper.fbdev_emulation=0 reboot=k panic=-1";
 
 #[derive(Debug)]
 pub struct Machine<'a> {
@@ -35,6 +36,8 @@ pub struct Machine<'a> {
     pub processors: usize,
     /// The other end of the cable. Without it, the machine has no network at all.
     pub network: Option<RawFd>,
+    /// The kernel says on a serial port what it does. Takes a second longer.
+    pub kernel_talks: bool,
 }
 
 impl Machine<'_> {
@@ -49,10 +52,16 @@ impl Machine<'_> {
     fn sandbox(&self) -> io::Result<Vec<OsString>> {
         let mut all = Arguments::default();
         all.add(["--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL"]);
-        all.add(["--hostname", "vm", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+        all.add(["--hostname", "vm", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/empty"]);
+        // Its sandboxes for the devices want these to be there. What is in them only matters with a graphics card.
+        all.add(["--dir", "/sys/dev/char", "--dir", "/sys/devices", "--dir", "/dev/dri"]);
         all.add(["--dev-bind", "/dev/kvm", "/dev/kvm"]);
         for path in Guest::list(&self.guest.outside)? {
             all.read(&path, &path);
+        }
+        // Without this, only the first user in the machine could look into them.
+        for folder in [INSIDE, "/shared/nix", "/shared/nix/store"] {
+            all.add(["--perms", "0755", "--dir", folder]);
         }
         let below = |path: &Path| {
             Path::new(INSIDE).join(path.strip_prefix("/").unwrap_or(path))
@@ -72,7 +81,7 @@ impl Machine<'_> {
 
     fn crosvm(&self) -> Vec<OsString> {
         let mut all = Arguments::default();
-        all.add(["--no-syslog", "--log-level", "warn", "run", "--disable-sandbox"]);
+        all.add(["--no-syslog", "--log-level", "warn", "run", "--pivot-root", "/empty"]);
         all.add(["--no-usb", "--no-rtc", "--no-balloon"]);
         all.add(["--cpus", &self.processors.to_string()]);
         all.add(["--mem", &format!("size={}", self.memory)]);
@@ -84,6 +93,12 @@ impl Machine<'_> {
         all.add(["--wayland-sock", DOOR]);
         if let Some(cable) = self.network {
             all.add(["--net", &format!("tap-fd={cable}")]);
+        }
+        if self.kernel_talks {
+            all.add(["--serial", "type=stdout,hardware=serial,num=1,console"]);
+            all.add(["--params", "ignore_loglevel"]);
+        } else {
+            all.add(["--params", "quiet 8250.nr_uarts=0"]);
         }
         all.add(["--initrd", PARCEL, "--params", QUICKLY, KERNEL]);
         all.0
@@ -147,6 +162,7 @@ mod tests {
             memory: 2048,
             processors: 2,
             network,
+            kernel_talks: false,
         };
         let command = machine.command().unwrap();
         command.get_args().map(|word| word.to_string_lossy().into_owned()).collect()
@@ -165,7 +181,7 @@ mod tests {
         // The program that runs it isn't for the machine itself.
         assert!(!words.contains(&"/shared/nix/store/a-crosvm".to_owned()));
         let writable: Vec<_> = words.windows(3).filter(|w| w[0] == "--bind").collect();
-        assert_eq!(writable, [["--bind", "/tmp/socket", "/door"]]);
+        assert_eq!(writable, [["--bind", "/tmp/socket", "/door/wayland"]]);
         let devices: Vec<_> = words.windows(3).filter(|w| w[0].starts_with("--dev-bind")).collect();
         assert_eq!(devices, [["--dev-bind", "/dev/kvm", "/dev/kvm"]]);
     }
@@ -195,6 +211,7 @@ mod tests {
             memory: 2048,
             processors: 2,
             network: None,
+            kernel_talks: false,
         };
         assert_eq!(machine.command().unwrap().get_envs().count(), 0);
     }

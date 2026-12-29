@@ -13,19 +13,33 @@ pub struct Parcel {
 
 const FOLDER: u32 = 0o040_755;
 const PROGRAM: u32 = 0o100_755;
+const NULL: u32 = 0o020_666;
 
 impl Parcel {
     /// A file with these contents. `path` has no `/` in front.
     pub fn add(&mut self, path: &str, contents: &[u8]) {
+        let path = self.around(path);
+        self.entry(path, PROGRAM, contents, (0, 0));
+    }
+
+    /// `/dev/null`. A program in Rust ends at once if nothing is open and this isn't there, and the kernel starts the first one like
+    /// that when it has no console.
+    pub fn add_null(&mut self) {
+        let path = self.around("dev/null");
+        self.entry(path, NULL, &[], (1, 3));
+    }
+
+    /// Adds the folders around a file, and says what its name is in here.
+    fn around<'a>(&mut self, path: &'a str) -> &'a str {
         let path = path.trim_start_matches('/');
         for (at, _) in path.match_indices('/') {
             let folder = &path[..at];
             if !self.folders.iter().any(|there| there == folder) {
                 self.folders.push(folder.to_owned());
-                self.entry(folder, FOLDER, &[]);
+                self.entry(folder, FOLDER, &[], (0, 0));
             }
         }
-        self.entry(path, PROGRAM, contents);
+        path
     }
 
     pub fn add_file(&mut self, path: &str, from: &Path) -> io::Result<()> {
@@ -34,11 +48,11 @@ impl Parcel {
     }
 
     pub fn finish(mut self) -> Vec<u8> {
-        self.entry("TRAILER!!!", 0, &[]);
+        self.entry("TRAILER!!!", 0, &[], (0, 0));
         self.bytes
     }
 
-    fn entry(&mut self, name: &str, mode: u32, contents: &[u8]) {
+    fn entry(&mut self, name: &str, mode: u32, contents: &[u8], device: (u32, u32)) {
         self.count += 1;
         let links = 1;
         let fields = [
@@ -51,8 +65,8 @@ impl Parcel {
             contents.len() as u32,
             0,
             0,
-            0,
-            0,
+            device.0,
+            device.1,
             name.len() as u32 + 1,
             0,
         ];

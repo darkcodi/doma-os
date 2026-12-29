@@ -2,6 +2,7 @@
 //!
 //! The windows of the app stand among the owner's. Nothing else of the owner is in the machine, and nothing of it stays.
 
+mod cable;
 mod desk;
 mod run;
 
@@ -24,6 +25,9 @@ enum What {
         /// Gives the machine a network that leads to the internet
         #[arg(long)]
         internet: bool,
+        /// Prints what the kernel says, too
+        #[arg(long)]
+        kernel_talks: bool,
         /// What the desktop knows it by
         #[arg(long, default_value = "test")]
         name: String,
@@ -37,8 +41,8 @@ enum What {
 
 fn main() -> ExitCode {
     doma_log::start("info");
-    let What::Run { internet, name, app, command } = Arguments::parse().what;
-    let wish = run::Wish { name, app, command, internet, loud: true, ..Default::default() };
+    let What::Run { internet, kernel_talks, name, app, command } = Arguments::parse().what;
+    let wish = run::Wish { name, app, command, internet, kernel_talks, loud: true, ..Default::default() };
     match run::run(&wish) {
         Ok(()) => ExitCode::SUCCESS,
         Err(sentence) => {

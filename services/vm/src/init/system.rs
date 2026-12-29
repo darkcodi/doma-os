@@ -142,9 +142,8 @@ fn devices() -> io::Result<()> {
     };
     for device in folder {
         let device = device?.path();
-        if device.to_string_lossy().contains("renderD") {
-            fs::set_permissions(&device, Permissions::from_mode(0o666))?;
-        }
+        // The proxy for the windows takes the whole card, and not only the part that draws.
+        fs::set_permissions(&device, Permissions::from_mode(0o666))?;
     }
     Ok(())
 }

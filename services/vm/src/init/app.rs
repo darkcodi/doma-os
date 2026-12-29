@@ -1,6 +1,5 @@
 //! The programs in the machine: the one that shows the windows outside, and the app.
 
-use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::linux::net::SocketAddrExt;
@@ -39,7 +38,7 @@ pub fn run(inside: &Inside) -> io::Result<()> {
 /// Every program in the machine is the user's, and none can become root.
 fn as_user<'a>(command: &'a mut Command, inside: &Inside) -> &'a mut Command {
     let output = || match inside.loud {
-        true => File::options().write(true).open("/dev/hvc0").map_or(Stdio::null(), Stdio::from),
+        true => crate::console().map_or(Stdio::null(), Stdio::from),
         false => Stdio::null(),
     };
     command

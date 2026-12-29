@@ -4,8 +4,10 @@
 {
   pkgs,
   lib ? pkgs.lib,
-  # What programs from elsewhere expect in `/usr` and `/lib64`.
+  # What programs from elsewhere expect in `/usr` and `/lib64`: `nix/rooms/fhs.nix`.
   tree,
+  # More programs that the machine can read, for tests.
+  more ? [ ],
 }:
 let
   inherit (pkgs.linuxPackages) kernel;
@@ -60,7 +62,7 @@ let
       xwayland = lib.getExe pkgs.xwayland;
     }
   );
-  closure = pkgs.closureInfo { rootPaths = [ inside ]; };
+  closure = pkgs.closureInfo { rootPaths = [ inside ] ++ more; };
   outside = pkgs.closureInfo { rootPaths = [ pkgs.crosvm ]; };
   # Unpacked, it starts a tenth of a second earlier than when it unpacks itself.
   vmlinux = pkgs.runCommand "vm-kernel" { nativeBuildInputs = [ pkgs.zstd ]; } ''

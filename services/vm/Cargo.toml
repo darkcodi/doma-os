@@ -23,9 +23,11 @@ workspace = true
 clap.workspace = true
 doma-beside.workspace = true
 doma-log.workspace = true
+doma-permissions.workspace = true
+doma-room-net.workspace = true
 doma-vm.workspace = true
 libc.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["termios"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tracing.workspace = true

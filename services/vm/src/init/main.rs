@@ -8,8 +8,11 @@ mod network;
 mod system;
 
 use std::fmt::Display;
+use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use doma_vm::Inside;
 
@@ -43,7 +46,20 @@ fn run() -> Result<(), String> {
 /// `doma-vm` reads this line from the console of the machine and logs it.
 fn say(what: &dyn Display) {
     let line = format!("doma-vm-init: {what}\n");
-    if std::fs::write("/dev/hvc0", &line).is_err() {
-        eprint!("{line}");
+    if let Some(mut console) = console() {
+        let _ = console.write_all(line.as_bytes());
+        // The machine may be turned off right after this.
+        let _ = rustix::termios::tcdrain(&console);
     }
+}
+
+/// It is there a moment after its driver, and only somebody who has something to say waits for it.
+fn console() -> Option<File> {
+    (0..100).find_map(|_| {
+        let open = File::options().write(true).open("/dev/hvc0").ok();
+        if open.is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        open
+    })
 }

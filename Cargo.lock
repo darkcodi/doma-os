@@ -2509,6 +2509,8 @@ dependencies = [
  "clap",
  "doma-beside",
  "doma-log",
+ "doma-permissions",
+ "doma-room-net",
  "doma-vm",
  "libc",
  "rustix 1.1.7",
