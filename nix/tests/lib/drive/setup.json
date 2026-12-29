@@ -19,6 +19,8 @@
   },
   "build": "1.0",
   "changes": {
+    "auto-commit": true,
+    "auto-push": true,
     "automatic": false
   },
   "files": {
