@@ -5,12 +5,20 @@
 mod common;
 
 use common::*;
-use doma_permissions::{Answer, Request, Verdict};
+use doma_permissions::{Answer, Change, Kind, Level, Request, Verdict};
 
 /// Not a test: what the made-up programs do.
 #[test]
 fn acts() {
     act();
+}
+
+fn read(path: &str) -> Request {
+    Request::File {
+        path: path.into(),
+        is_folder: false,
+        change: false,
+    }
 }
 
 fn link(target: &str) -> Request {
@@ -64,5 +72,53 @@ async fn a_yes_counts_only_for_the_link_that_was_shown() {
         assert_eq!(question.request, hidden, "it is a question of its own");
         click.send(once(false)).unwrap();
         assert_eq!(verdict(slipped_in).await, Verdict::No);
+    }
+}
+
+#[tokio::test]
+async fn after_three_noes_an_app_has_to_wait_and_the_others_dont() {
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    for app in ["krita", "blender"] {
+        computer.knows(app).await;
+    }
+    let (krita, blender) = (computer.room().await, computer.room().await);
+    let paints = krita.run("krita").await.run;
+    let renders = blender.run("blender").await.run;
+    // Another folder each time, so that no second no ends it.
+    let wants: Vec<_> = (0..5)
+        .map(|n| krita.wants(&paints, &read(&format!("~/{n}/sea.png"))))
+        .collect();
+    krita.call("Apps", &[]).await.unwrap();
+    let scene = blender.wants(&renders, &read("~/scene.png"));
+    blender.call("Apps", &[]).await.unwrap();
+    for _ in 0..3 {
+        let (question, click) = owner.question().await;
+        assert_eq!(question.app, "krita");
+        click.send(Answer::default()).unwrap();
+    }
+    let (question, click) = owner.question().await;
+    assert_eq!(question.app, "blender", "krita has asked long before");
+    click.send(once(true)).unwrap();
+    assert_eq!(verdict(scene).await, Verdict::Yes);
+    // Starting again doesn't help it, as long as something of it runs.
+    let again = krita.run("krita").await.run;
+    let more = krita.wants(&again, &read("~/more/sea.png"));
+    krita.call("Apps", &[]).await.unwrap();
+    owner.sees_nothing();
+    // Whoever goes to its properties wants to hear of it.
+    let change = Change::Level {
+        kind: Kind::Folders,
+        level: Level::Ask,
+    };
+    computer.change("krita", &[change]).await.unwrap();
+    for _ in 0..3 {
+        let (question, click) = owner.question().await;
+        assert_eq!(question.app, "krita");
+        click.send(once(true)).unwrap();
+    }
+    for (n, wants) in wants.into_iter().chain([more]).enumerate() {
+        let expected = if n < 3 { Verdict::No } else { Verdict::Yes };
+        assert_eq!(verdict(wants).await, expected, "{n}");
     }
 }

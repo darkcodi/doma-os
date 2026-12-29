@@ -7,8 +7,8 @@ use crate::store::{Store, is_app};
 use crate::{balloon, bus};
 use doma_bus::{AskProxy, Error, PERMISSIONS};
 use doma_permissions::{
-    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Request, Source, Start, Started,
-    Verdict, written,
+    App, Change, Everywhere, FileRule, FirstStart, Kind, May, Patience, Request, Source, Start,
+    Started, Verdict, written,
 };
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -45,6 +45,7 @@ pub(crate) struct State {
     pub store: Store,
     pub runs: Runs,
     pub line: Vec<Open>,
+    pub patience: Patience,
     firsts: HashMap<String, First>,
     /// Calls that are being answered.
     calls: usize,
@@ -110,6 +111,7 @@ impl Service {
                 store,
                 runs,
                 line: Vec::new(),
+                patience: Patience::default(),
                 firsts: HashMap::new(),
                 calls: 0,
             }),
@@ -212,6 +214,7 @@ impl Service {
         let runs = state.runs.values().any(|run| run.app == app);
         let restarts = runs && before.needs_restart(&new);
         let decided = new.decided;
+        state.patience.forgive(app);
         if state.store.put(new) {
             state.store.write();
             self.tell(app);
