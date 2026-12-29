@@ -414,10 +414,10 @@ fn apps(reach: Option<&Reach>, extra: &Extra, cx: &ViewCx) -> View {
             column_of("last", "Last used", 86.0),
         ]),
         true => Columns::new([
-            column_of("app", "App", 96.0),
-            column_of("may", "May", 100.0),
+            column_of("app", "App", 90.0),
+            column_of("may", "May", 112.0),
             column_of("through", "Through", 76.0),
-            column_of("last", "Last used", 76.0),
+            column_of("last", "Last used", 82.0),
         ]),
     };
     let list = List::new(APPS, rows.len())

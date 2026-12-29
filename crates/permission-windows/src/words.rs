@@ -204,10 +204,10 @@ pub fn counted(count: usize, one: &str, many: &str) -> String {
 }
 
 /// The question after a change that the running app doesn't feel yet, and what is behind it.
-pub fn restart(name: &str) -> (String, &'static str) {
+pub fn restart(name: &str) -> (String, String) {
     (
         format!("{name} has to start again before all of this counts."),
-        "What you haven't saved in it is lost if you restart it now.",
+        format!("What you haven't saved in there is lost if you restart {name} now."),
     )
 }
 
