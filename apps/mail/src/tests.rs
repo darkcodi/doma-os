@@ -1389,3 +1389,29 @@ fn a_render_preference_can_be_revoked_while_the_helper_is_busy() {
     assert!(saved.try_recv().is_err());
     desk.idle();
 }
+
+#[test]
+fn a_late_account_notification_cannot_undo_a_newer_confirmed_choice() {
+    let (mut desk, stored) = profile_desk();
+    let mut settings = choices();
+    settings.render.clear();
+    desk.profile(settings);
+    desk.html(WORK);
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.0");
+    let first = stored.try_recv().unwrap();
+    desk.html(HOME);
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.1");
+    desk.html(WORK);
+
+    // The profile observer and the save completion run on separate connections.
+    // The first change can reach the observer after the next save has begun.
+    desk.notify(Msg::Stored(true));
+    let second = stored.try_recv().unwrap();
+    desk.notify(Msg::Profile(first));
+    desk.notify(Msg::Profile(second));
+    desk.notify(Msg::Stored(true));
+    assert_eq!(desk.app.node("mail.account").value.as_deref(), Some(WORK));
+    desk.idle();
+}

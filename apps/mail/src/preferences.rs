@@ -76,12 +76,11 @@ impl Preferences {
                 (account.to_ascii_lowercase(), senders)
             })
             .collect();
-        // Notifications of our own changes must not start another load or
-        // undo a newer choice made before the service finished the first one.
-        if self.writing.as_ref() == Some(&settings) {
-            return;
-        }
-        self.incoming = (self.current.as_ref() != Some(&settings)).then_some(settings);
+        // The observer can trail a completed save. Each new snapshot supersedes
+        // the pending one, even when the new snapshot confirms our own write.
+        self.incoming = (self.writing.as_ref() != Some(&settings)
+            && self.current.as_ref() != Some(&settings))
+        .then_some(settings);
     }
 
     fn write(&mut self, cx: &mut Cx<Msg>) {
