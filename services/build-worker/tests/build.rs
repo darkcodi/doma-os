@@ -362,3 +362,46 @@ fn a_new_project_downloads_its_dependencies_before_going_offline() -> Result<()>
     assert!(warm.report.units.iter().all(|unit| unit.fresh));
     Ok(())
 }
+
+#[test]
+#[ignore = "requires cargo-nextest"]
+fn nextest_returns_individual_timings_for_parallel_cases() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "timed",
+        r#"
+        fn main() {}
+        #[test] fn one() { assert_eq!(2 + 2, 4); }
+        #[test] fn two() { assert!(std::env::var("HOME").is_ok()); }
+    "#,
+    )?;
+    job.args = ["nextest", "run", "--offline"].map(String::from).into();
+    let (result, out, err) = fixture.run(&job, 0)?;
+    assert_eq!(
+        result.report.tests.len(),
+        2,
+        "{out}\n{err}\n{:?}",
+        result.report
+    );
+    assert!(
+        result
+            .report
+            .tests
+            .iter()
+            .all(|test| test.elapsed_ms.is_some() && test.result == "passed")
+    );
+    assert!(
+        out.trim().is_empty() && err.contains("PASS"),
+        "{out}\n{err}"
+    );
+    assert_eq!(result.report.suites[0].passed, 2);
+    assert!(
+        !result.report.suites[0].name.is_empty(),
+        "{:?}",
+        result.report.suites
+    );
+    job.args.push("--message-format=libtest-json-plus".into());
+    let (_, json, _) = fixture.run(&job, 0)?;
+    assert!(json.contains("\"exec_time\""), "{json}");
+    Ok(())
+}

@@ -268,7 +268,12 @@ impl<'a> Sandbox<'a> {
         variable(&mut command, "DOMA_REAL_RUSTDOC", &self.tools.rustdoc);
         variable(&mut command, "RUSTDOC", "/tools/rustdoc");
         variable(&mut command, "CARGO_NET_OFFLINE", "true");
-        if self.request.tests && !self.request.custom_runner {
+        if self.request.nextest {
+            find("cargo-nextest")
+                .context("Install cargo-nextest on the build server to run these tests.")?;
+            variable(&mut command, "NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1");
+        }
+        if self.request.tests && !self.request.custom_runner && !self.request.nextest {
             let host = self.tools.host.to_ascii_uppercase().replace('-', "_");
             variable(
                 &mut command,
