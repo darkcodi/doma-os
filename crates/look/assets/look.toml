@@ -1081,7 +1081,7 @@ reading = 268              # keep this much space for a message
 letter = 42                # sender, date and subject on two lines
 account = 414              # width of the sign-in window
 reply = [602, 400]
-conflict = 100             # height of one of two drafts to choose between
+conflict = 54              # minimum height of one of two drafts to choose between
 status = 152               # how many messages are in view
 
 # The size of a new window, without its frame, which adds 8 across and 27 down
