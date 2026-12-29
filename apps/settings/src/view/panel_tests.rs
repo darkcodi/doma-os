@@ -52,6 +52,9 @@ fn every_icon_opens_a_window_of_its_own() {
                 screen.picture(&format!("sheet-{}", item.key));
                 screen.press("Escape");
             }
+            Opens::AppAt(app, address) => {
+                assert_eq!(*screen.opened().last().unwrap(), format!("{app} {address}"));
+            }
             Opens::App(app) => {
                 assert_eq!(*screen.opened().last().unwrap(), format!("{app} "));
             }

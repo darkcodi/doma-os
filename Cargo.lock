@@ -1468,6 +1468,7 @@ dependencies = [
 name = "doma-dev"
 version = "0.2.5"
 dependencies = [
+ "doma-build-server",
  "globset",
  "hex",
  "jiff",

@@ -312,7 +312,15 @@ impl Output {
             .collect()
     }
 
-    pub fn account(&mut self, span: Span) {
+    pub fn account(&mut self, mut span: Span, dir: &Path) {
+        let usage = read(dir, Path::new(&span.kind), 128)
+            .and_then(|bytes| serde_json::from_slice::<(u64, u64, bool)>(&bytes).ok());
+        // Measurements describe this phase and all its descendants. Timeline
+        // entries for rustc, linkers and tests overlap and are never added here.
+        let (cpu, peak, complete) = usage.unwrap_or_default();
+        span.cpu_ms = cpu;
+        span.peak_kib = peak;
+        self.report.cpu_incomplete |= !complete;
         self.report.status = span.status;
         self.report.cpu_ms = self.report.cpu_ms.saturating_add(span.cpu_ms);
         self.report.peak_kib = self.report.peak_kib.max(span.peak_kib);

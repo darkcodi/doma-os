@@ -50,15 +50,18 @@ pub(crate) fn run() -> Result<()> {
     let invocation = args.next().context("Missing worker name")?;
     let args: Vec<_> = args.collect();
     ensure!(!args.is_empty(), "Expected a compiler invocation.");
+    let name = Path::new(&invocation).file_name().and_then(OsStr::to_str);
+    if name == Some("fetch-in-sandbox") {
+        return crate::broker::supervise(&args, "fetch");
+    }
     let zero: u64 = env::var("DOMA_BUILD_ZERO")
         .context("This helper runs inside a build sandbox.")?
         .parse()?;
-    let name = Path::new(&invocation).file_name().and_then(OsStr::to_str);
     let mut permit = None;
     let mut span = Span::default();
     let mut command;
     match name {
-        Some("cargo-in-sandbox") => return crate::broker::supervise(&args),
+        Some("cargo-in-sandbox") => return crate::broker::supervise(&args, "cargo"),
         Some("private-cargo") => return crate::broker::private_cargo(&args),
         Some("test") => {
             command = Command::new(&args[0]);

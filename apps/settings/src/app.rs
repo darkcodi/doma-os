@@ -178,6 +178,9 @@ impl ControlPanel {
             Opens::Page(page) => self.open_page(page, None, cx),
             Opens::Place(page, place) => self.open_page(page, Some(place), cx),
             Opens::App(app) => self.act(cx, |frame, cx| frame.open_app(app, Vec::new(), cx)),
+            Opens::AppAt(app, address) => self.act(cx, |frame, cx| {
+                frame.open_app(app, vec![address.into()], cx)
+            }),
         }
     }
 

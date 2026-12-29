@@ -395,14 +395,24 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
         ));
     }
     if let Some(r) = &item.report {
+        let cpu = report::cpu_ms(r)
+            .map(duration)
+            .unwrap_or_else(|| "Not recorded".into());
+        let processors = match r.processors {
+            1 => "1 processor".to_owned(),
+            n => format!("{n} processors"),
+        };
         facts.extend([
             fact("Rust", r.toolchain.clone()),
             fact("Linker", r.linker.clone()),
+            fact("CPU time", format!("{cpu} · {processors}")),
             fact(
-                "CPU time",
-                format!("{} on {} processors", duration(r.cpu_ms), r.processors),
+                "Peak memory",
+                format!(
+                    "{} in one process",
+                    bytes(report::peak_kib(r).saturating_mul(1024))
+                ),
             ),
-            fact("Peak memory", bytes(r.peak_kib.saturating_mul(1024))),
         ]);
     }
     let right = group("builds.about", "Build details", facts).gap(s.gap);
@@ -422,7 +432,8 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
     ];
     if let Some(r) = &item.report {
         let (built, fresh) = report::counts(r);
-        let mut note = format!("{built} targets built, {fresh} up to date.");
+        let noun = if built == 1 { "target" } else { "targets" };
+        let mut note = format!("{built} {noun} built, {fresh} up to date.");
         if !r.suites.is_empty() || !r.tests.is_empty() {
             let tests = report::totals(r);
             note.push_str(&format!(

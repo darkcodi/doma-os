@@ -93,7 +93,10 @@ pub struct Report {
     pub fetch_reused: bool,
     pub seeded_bytes: u64,
     pub build_ms: u64,
+    /// CPU time of both Cargo invocations and their reaped descendants.
     pub cpu_ms: u64,
+    /// A cancelled job or a cache daemon that didn't exit can leave partial counts.
+    pub cpu_incomplete: bool,
     pub peak_kib: u64,
     pub processors: usize,
     pub toolchain: String,
@@ -230,6 +233,7 @@ impl Engine {
             start_ms: process::elapsed_ms(start),
             ..Span::default()
         };
+        let measurements = sandbox.scratch.path().join("measure");
         let plan = (!request.custom_sources)
             .then(|| self.downloads.plan(&self.state, &source, &request, &tools));
         if let Some(plan) = &plan {
@@ -245,7 +249,7 @@ impl Engine {
                 |err, line, _| output.line(&request, err, line, None, &mut emit),
             )?;
             output.report.fetch_ms = got.elapsed_ms;
-            output.account(got);
+            output.account(got, &measurements);
         }
         let mut locks = request.locks(&sandbox.scratch.path().join("changed"));
         if output.report.status == 0 && !stop.cancelled() {
@@ -274,8 +278,8 @@ impl Engine {
                 },
             )?;
             output.report.build_ms = built.elapsed_ms;
-            output.account(built);
-            output.telemetry(&sandbox.scratch.path().join("measure"));
+            output.account(built, &measurements);
+            output.telemetry(&measurements);
             if request.custom_sources {
                 locks = request.locks(&sandbox.scratch.path().join("changed"));
             }

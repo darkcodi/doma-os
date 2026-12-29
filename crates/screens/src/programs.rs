@@ -17,6 +17,8 @@ use std::process::{Child, Command, Stdio};
 /// Doma's own apps, which are started by their plain name: `explorer` is the program `doma-explorer`.
 pub const OWN_APPS: &[&str] = &[
     "about",
+    "builds",
+    "mail",
     "calculator",
     "notepad",
     "paint",

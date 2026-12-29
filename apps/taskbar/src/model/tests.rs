@@ -180,6 +180,7 @@ fn the_menu_is_that_of_the_mock() {
     assert_eq!(
         lines(&programs[1].children),
         [
+            "Build Monitor",
             "Calculator",
             "Control Panel",
             "Device Manager",
@@ -187,6 +188,7 @@ fn the_menu_is_that_of_the_mock() {
             "Doma Update",
             "Event Viewer",
             "History",
+            "Mail",
             "Notepad",
             "Paint",
             "Picture Viewer",
@@ -208,6 +210,8 @@ fn the_menu_is_that_of_the_mock() {
     for id in [
         "menu.software",
         "menu.firefox",
+        "menu.system.builds",
+        "menu.system.mail",
         "menu.system.explorer",
         "menu.about",
         "menu.lock",
