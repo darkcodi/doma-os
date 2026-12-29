@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Choices of the machine doing the work. Clients cannot replace the server's programs.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Config {
     /// Zero chooses a limit from the memory and processors on this machine.
     pub parallel: usize,
@@ -29,6 +29,17 @@ pub struct Config {
     pub worker: Option<PathBuf>,
     /// Use an installed mold for development builds without a specified linker.
     pub mold: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            parallel: 0,
+            processors: 0,
+            worker: None,
+            mold: true,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
