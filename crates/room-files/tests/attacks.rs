@@ -148,3 +148,36 @@ fn a_link_to_a_folder_closes_the_folder() {
         assert_eq!(w.gate.asked(), NONE);
     });
 }
+
+/// Where `a` and `A` are the same, a rule for one of them must count for the other. Also in a folder of Home.
+#[test]
+fn another_way_to_write_a_name_opens_nothing() {
+    // In here, this test may mount something before the room is there.
+    if let Some(base) = std::env::var_os("DOMA_TEST_WORLD") {
+        let games = Path::new(&base).join("home/Games");
+        fs::create_dir_all(&games).unwrap();
+        let none = rustix::mount::MountFlags::empty();
+        if rustix::mount::mount("games", &games, "tmpfs", none, c"casefold").is_err() {
+            eprintln!("skipped: this Linux has no such folders");
+            return;
+        }
+        fs::create_dir(games.join("wine")).unwrap();
+        let folder = File::open(games.join("wine")).unwrap();
+        let folds = rustix::fs::IFlags::from_bits_retain(0x4000_0000);
+        rustix::fs::ioctl_setflags(&folder, folds).unwrap();
+        fs::write(games.join("wine/Private"), "secret").unwrap();
+        fs::write(games.join("wine/Free"), "free").unwrap();
+        assert_eq!(text(games.join("wine/PRIVATE")), "secret");
+    }
+    world("another_way_to_write_a_name_opens_nothing", |w| {
+        w.gate.level(Level::Yes);
+        w.gate.allow("~/Games/wine/Private", May::No);
+        let folder = w.home.join("Games/wine");
+        assert_eq!(text(folder.join("Free")), "free");
+        assert_eq!(errno(File::open(folder.join("Private"))), libc::EACCES);
+        for name in ["PRIVATE", "private", "pRIVATE"] {
+            assert_eq!(errno(File::open(folder.join(name))), libc::ENOENT, "{name}");
+        }
+        assert_eq!(w.gate.asked(), NONE);
+    });
+}

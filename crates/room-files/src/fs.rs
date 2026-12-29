@@ -521,7 +521,7 @@ impl Fs {
             Err(Errno::NOENT | Errno::NOTDIR) => return Ok(None),
             Err(error) => return Err(error),
         };
-        if place.space > 0 && !self.is_exact(open, place.name())? {
+        if !self.is_exact(open, place.name())? {
             return Ok(None);
         }
         if let Request::File { is_folder, .. } = &mut request {
