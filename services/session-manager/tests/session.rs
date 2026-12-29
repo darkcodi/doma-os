@@ -2567,3 +2567,36 @@ async fn apps_hear_how_large_the_pointer_is() {
         }
     }
 }
+
+/// With the proxy, ordinary Doma apps get an absolute path to the app socket. The portal
+/// client uses that path as given. Both the capture and the selection layers need the shell.
+#[tokio::test]
+async fn shift_print_starts_snipping_on_the_shell_socket() {
+    let mut stage = Stage::new().await;
+    stage.build("a", &[PARTS, &["snipping"]].concat());
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    stage.started("taskbar").await;
+    stage.say(
+        &compositor,
+        json!({"type": "shortcut", "id": "Shift+Print"}),
+    );
+    let tool = stage.started("snipping").await;
+    assert_eq!(tool.data["args"], json!(["doma:snipping/area"]));
+    assert_eq!(
+        tool.env("WAYLAND_DISPLAY"),
+        stage.path("run/doma/wayland-shell").to_string_lossy()
+    );
+    stage
+        .session()
+        .await
+        .open("settings", &[], "")
+        .await
+        .unwrap();
+    let settings = stage.started("settings").await;
+    assert_eq!(
+        settings.env("WAYLAND_DISPLAY"),
+        stage.path("run/doma/wayland-direct").to_string_lossy()
+    );
+}

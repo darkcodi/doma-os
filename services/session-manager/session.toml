@@ -118,6 +118,8 @@ program = "doma-viewer"
 [[app]]
 name = "snipping"
 program = "doma-snipping"
+# The frozen selection overlay and screen capture both need the shell socket.
+socket = "shell"
 
 [[app]]
 name = "devices"

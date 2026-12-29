@@ -616,6 +616,12 @@ fn everything_that_can_be_shared_is_listed() {
     // Apps don't get it.
     let app = Screen::connect_to(&folder.path().join("wayland-app"));
     assert!(app.unwrap_err().to_string().contains("can't share"));
+    // Snipping Tool freezes the desktop before cropping an area. Even an open shell
+    // connection must stop getting pictures as soon as the session is covered.
+    let freeze = doma_portal::service::screenshot::take;
+    assert_eq!(freeze(&mut screen, None).unwrap().size, (1000, 400));
+    desktop.call(|state| state.cover()).unwrap();
+    assert!(freeze(&mut screen, None).is_err());
     desktop.send(State::stop).unwrap();
     thread.join().unwrap();
 }
