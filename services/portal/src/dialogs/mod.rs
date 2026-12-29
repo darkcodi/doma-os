@@ -229,6 +229,9 @@ pub struct ShareRequest {
     /// The app would like to share the same again later without asking.
     #[serde(default)]
     pub remember: bool,
+    /// The app is in a room, and the owner can allow it to record the screen for good.
+    #[serde(default)]
+    pub always: bool,
 }
 
 /// What the owner decided.

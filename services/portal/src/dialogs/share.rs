@@ -102,9 +102,13 @@ impl Share {
         }
     }
 
-    /// The app would like to share the same thing again without asking.
-    pub fn offers_to_remember(&self) -> bool {
-        self.request.remember
+    /// The box below the list, if there is one.
+    pub fn offers(&self) -> Option<String> {
+        if self.request.always {
+            return Some(format!("Always allow {} to record the screen", self.who()));
+        }
+        let remembers = self.request.remember;
+        remembers.then(|| "Don't ask again for the same one".into())
     }
 
     /// Several can be picked.
@@ -167,7 +171,7 @@ impl Share {
                     there.next_back().into_iter().collect()
                 };
             }
-            Act::Remember(remember) => self.remember = remember && self.request.remember,
+            Act::Remember(remember) => self.remember = remember && self.offers().is_some(),
             Act::Ready => self.ready = true,
             Act::Cancel => return Some(Answer::No),
             Act::Share if self.can_share() => {
@@ -202,6 +206,7 @@ mod tests {
             windows: true,
             multiple,
             remember: true,
+            always: false,
         }
     }
 
@@ -281,6 +286,19 @@ mod tests {
     }
 
     #[test]
+    fn an_app_in_a_room_can_be_allowed_for_good() {
+        let mut share = Share::new(ShareRequest {
+            remember: false,
+            always: true,
+            ..request(false)
+        });
+        let offers = share.offers().unwrap();
+        assert_eq!(offers, "Always allow Firefox to record the screen");
+        share.act(Act::Remember(true));
+        assert!(share.remember);
+    }
+
+    #[test]
     fn sharing_strip_is_only_for_live_views() {
         let mut r = request(false);
         r.picture = true;
@@ -289,7 +307,7 @@ mod tests {
         assert!(share.title().starts_with("One picture for "));
         assert!(share.question().contains("one picture"));
         assert_eq!(share.action(), "Send picture");
-        assert!(!share.offers_to_remember());
+        assert_eq!(share.offers(), None);
         assert_eq!(Share::new(request(false)).action(), "Share");
     }
 
