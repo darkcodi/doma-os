@@ -9,24 +9,79 @@ use crate::faces::{Faces, Found};
 use crate::folders::Folders;
 use crate::page::{Cx, Page, Watch, Wish};
 use crate::places;
+use crate::program::{Here, Program, Programs, is_domas};
+use crate::service::Fault;
 use crate::view;
 use doma_permission_windows::rules::{address_in, lasting};
 use doma_permission_windows::{Draft, Permissions as Service, Problem, words};
 use doma_permissions::{App, Change, From, Kind, Level, May, written};
+use doma_taskbar::model::apps::Catalog;
 use doma_toolkit::{Columns, Event, View, ViewCx, WindowSpec};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const TABS: [&str; 4] = ["General", "Internet", "Folders", "Programs"];
-/// The same in an address: `doma:settings/app/firefox?folders`.
-const KEYS: [&str; 4] = ["general", "internet", "folders", "programs"];
+mod trial;
+
+pub use trial::{First, Free, Rights, Trial};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    /// What it is and where its program is.
+    First,
+    Permissions,
+    Internet,
+    Folders,
+    Programs,
+}
+
+/// What they are called in an address: `doma:settings/app/firefox?folders`. The permission service has called
+/// **Permissions** `general` since that was the first tab.
+const KEYS: [(&str, Tab); 6] = [
+    ("app", Tab::First),
+    ("general", Tab::Permissions),
+    ("permissions", Tab::Permissions),
+    ("internet", Tab::Internet),
+    ("folders", Tab::Folders),
+    ("programs", Tab::Programs),
+];
+
+impl Tab {
+    pub fn title(self) -> &'static str {
+        match self {
+            Tab::First if Trial::now().first == First::Shortcut => "Shortcut",
+            Tab::First => "General",
+            Tab::Permissions => "Permissions",
+            Tab::Internet => "Internet",
+            Tab::Folders => "Folders",
+            Tab::Programs => "Programs",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        let known = KEYS.iter().rev().find(|(_, tab)| *tab == self);
+        known.map_or("app", |(key, _)| key)
+    }
+
+    /// The right that a tab with a list is about.
+    fn kind(self) -> Option<Kind> {
+        match self {
+            Tab::Internet => Some(Kind::Internet),
+            Tab::Folders => Some(Kind::Folders),
+            Tab::Programs => Some(Kind::Programs),
+            _ => None,
+        }
+    }
+}
 
 pub enum Msg {
     /// The answers may be different.
     Changed,
     Read(String, Result<Box<App>, Problem>),
     Found(Found),
+    /// What there is to know about the program.
+    Looked(String, Box<Program>),
+    Shown(String, Result<(), Fault>),
     Done(String, Result<bool, Problem>),
     Restarted(String, Result<(), Problem>),
     Listed(String, Listed),
@@ -63,7 +118,13 @@ pub struct Small {
 /// The window of one app.
 pub struct Sheet {
     pub app: String,
-    pub tab: usize,
+    pub tab: Tab,
+    /// The right that is chosen on **Permissions**, and whether its list is open in a window of its own.
+    pub kind: Kind,
+    pub opened: bool,
+    /// Empty until somebody has looked.
+    pub program: Program,
+    looked: bool,
     /// `None` until the service has answered.
     pub draft: Option<Draft>,
     /// The lines of the tabs Internet, Folders and Programs.
@@ -93,7 +154,11 @@ impl Sheet {
     fn new(app: &str) -> Sheet {
         Sheet {
             app: app.into(),
-            tab: 0,
+            tab: Tab::First,
+            kind: Kind::Internet,
+            opened: false,
+            program: Program::default(),
+            looked: false,
             draft: None,
             rows: Default::default(),
             selected: Default::default(),
@@ -112,13 +177,24 @@ impl Sheet {
         }
     }
 
-    /// The lines of the tab that shows.
+    /// The list that shows: 0 has the addresses, 1 the files and folders, 2 the programs.
+    pub fn list(&self) -> Option<usize> {
+        let on_one_tab = self.tab == Tab::Permissions && Trial::now().rights != Rights::Tabs;
+        match self.tab.kind().or(on_one_tab.then_some(self.kind))? {
+            Kind::Internet => Some(0),
+            Kind::Folders => Some(1),
+            Kind::Programs => Some(2),
+            _ => None,
+        }
+    }
+
+    /// The lines of the list that shows.
     pub fn rows(&self) -> &[Row] {
-        self.tab.checked_sub(1).map_or(&[], |tab| &self.rows[tab])
+        self.list().map_or(&[], |list| &self.rows[list])
     }
 
     pub fn at(&self) -> Option<usize> {
-        let about = self.selected[self.tab.checked_sub(1)?].as_ref()?;
+        let about = self.selected[self.list()?].as_ref()?;
         self.rows().iter().position(|row| row.about == *about)
     }
 
@@ -154,7 +230,7 @@ impl Sheet {
         let about = at
             .and_then(|at| self.rows().get(at))
             .map(|row| row.about.clone());
-        if let Some(tab) = self.tab.checked_sub(1) {
+        if let Some(tab) = self.list() {
             self.selected[tab] = about;
         }
     }
@@ -235,6 +311,7 @@ impl Sheet {
 pub struct Properties {
     service: Arc<dyn Service>,
     pub faces: Faces,
+    programs: Arc<dyn Programs>,
     folders: Folders,
     /// The one that somebody asked for last is at the end.
     sheets: Vec<Sheet>,
@@ -243,19 +320,28 @@ pub struct Properties {
 
 /// The windows of an app: `app.of:firefox` for its properties. Every key begins with that of the page.
 pub const OF: &str = "app.of:";
+/// A list of its own, where **Permissions** has a button for it.
+pub const LIST: &str = "app.list:";
 pub const SMALL: &str = "app.small:";
 pub const CHOOSER: &str = "app.choose:";
 pub const AGAIN: &str = "app.restart:";
 
 impl Properties {
     pub fn new(service: Arc<dyn Service>, faces: Faces, folders: Folders) -> Properties {
+        let programs = Here::new(faces.places().clone(), folders.home.clone());
         Properties {
             service,
             faces,
+            programs: Arc::new(programs),
             folders,
             sheets: Vec::new(),
             watch: None,
         }
+    }
+
+    /// The same with facts from somewhere else.
+    pub fn with_programs(self, programs: Arc<dyn Programs>) -> Properties {
+        Properties { programs, ..self }
     }
 
     pub fn sheets(&self) -> &[Sheet] {
@@ -274,8 +360,31 @@ impl Properties {
         &self.folders
     }
 
+    /// An app that never runs in a room: one of Doma's own, or a part of the system.
+    pub fn is_free(&self, sheet: &Sheet) -> bool {
+        is_domas(&sheet.app) || self.faces.is_of_the_system(&sheet.app)
+    }
+
+    pub fn tabs(&self, sheet: &Sheet) -> Vec<Tab> {
+        let trial = Trial::now();
+        match (self.is_free(sheet), trial.free, trial.rights) {
+            (true, Free::Sentence, _) => vec![Tab::First],
+            (false, _, Rights::Tabs) => vec![
+                Tab::First,
+                Tab::Permissions,
+                Tab::Internet,
+                Tab::Folders,
+                Tab::Programs,
+            ],
+            _ => vec![Tab::First, Tab::Permissions],
+        }
+    }
+
     /// What people call the app.
     pub fn name(&self, sheet: &Sheet) -> String {
+        if let Some(own) = Catalog::own(&sheet.app) {
+            return own.name;
+        }
         match &sheet.draft {
             Some(draft) => self.faces.name(draft.app()),
             None => {
@@ -288,6 +397,21 @@ impl Properties {
     // Reading.
 
     fn read(&mut self, app: &str, cx: &mut Cx<Msg>) {
+        let programs = self.programs.clone();
+        if let Some(sheet) = self.sheet_mut(app).filter(|sheet| !sheet.looked) {
+            sheet.looked = true;
+            let app = app.to_owned();
+            cx.block(move || Msg::Looked(app.clone(), Box::new(programs.look(&app))));
+        }
+        if is_domas(app) {
+            let own = App {
+                app: app.to_owned(),
+                decided: true,
+                everything: true,
+                ..App::default()
+            };
+            return self.has_read(app, Ok(Box::new(own)), cx);
+        }
         let asked = self.service.app(app.to_owned());
         let Some(sheet) = self.sheet_mut(app) else {
             return;
@@ -346,8 +470,14 @@ impl Properties {
 
     // What somebody does.
 
+    /// **Open in Explorer**
+    pub fn show_file(&self, app: &str, file: PathBuf, cx: &mut Cx<Msg>) {
+        let (app, shown) = (app.to_owned(), self.programs.show(file));
+        cx.ask(async move { Msg::Shown(app, shown.await) });
+    }
+
     /// Opens the window of an app, or brings it to the front.
-    pub fn open(&mut self, app: &str, tab: Option<usize>, cx: &mut Cx<Msg>) {
+    pub fn open(&mut self, app: &str, tab: Option<Tab>, cx: &mut Cx<Msg>) {
         let there = self.sheets.iter().position(|sheet| sheet.app == app);
         let sheet = match there {
             Some(at) => self.sheets.remove(at),
@@ -355,7 +485,14 @@ impl Properties {
         };
         self.sheets.push(sheet);
         if let Some((sheet, tab)) = self.sheets.last_mut().zip(tab) {
-            sheet.tab = tab;
+            let on_one_tab = Trial::now().rights != Rights::Tabs;
+            sheet.tab = match tab.kind().filter(|_| on_one_tab) {
+                Some(kind) => {
+                    (sheet.kind, sheet.opened) = (kind, true);
+                    Tab::Permissions
+                }
+                None => tab,
+            };
         }
         if there.is_none() {
             self.read(app, cx);
@@ -385,7 +522,7 @@ impl Properties {
         let faces = &self.faces;
         let sheet = self.sheets.iter_mut().find(|sheet| sheet.app == app);
         if let Some(sheet) = sheet
-            && let Some(tab) = sheet.tab.checked_sub(1)
+            && let Some(tab) = sheet.list()
         {
             sheet.columns[tab] = Some(columns);
             sheet.work_out(faces);
@@ -485,7 +622,7 @@ impl Properties {
         match (done, &mut sheet.small) {
             (Ok(()), _) => {
                 sheet.small = None;
-                if let Some(tab) = sheet.tab.checked_sub(1) {
+                if let Some(tab) = sheet.list() {
                     sheet.selected[tab] = Some(about);
                 }
             }
@@ -630,7 +767,7 @@ impl Properties {
 }
 
 /// `firefox?internet`: the ID of the app, where some letters are written as numbers, and maybe a tab.
-fn read_place(place: &str) -> Option<(String, Option<usize>)> {
+fn read_place(place: &str) -> Option<(String, Option<Tab>)> {
     let (app, tab) = place.split_once('?').unwrap_or((place, ""));
     let mut bytes = Vec::new();
     let mut rest = app.bytes();
@@ -645,8 +782,8 @@ fn read_place(place: &str) -> Option<(String, Option<usize>)> {
     }
     let app = String::from_utf8(bytes).ok()?;
     let is_fine = !app.is_empty() && app.len() <= 255 && !app.chars().any(char::is_control);
-    let tab = KEYS.iter().position(|key| *key == tab);
-    is_fine.then_some((app, tab))
+    let tab = KEYS.iter().find(|(key, _)| *key == tab);
+    is_fine.then_some((app, tab.map(|(_, tab)| *tab)))
 }
 
 impl Page for Properties {
@@ -679,6 +816,17 @@ impl Page for Properties {
                     .iter_mut()
                     .for_each(|sheet| sheet.work_out(faces));
             }
+            Msg::Looked(app, program) => {
+                if let Some(sheet) = self.sheet_mut(&app) {
+                    sheet.program = *program;
+                }
+            }
+            Msg::Shown(app, Err(Fault { text, .. })) => {
+                if let Some(sheet) = self.sheet_mut(&app) {
+                    sheet.trouble = Some(text);
+                }
+            }
+            Msg::Shown(_, Ok(())) => {}
             Msg::Done(app, done) => self.done(&app, done, cx),
             Msg::Restarted(app, done) => self.restarted(&app, done),
             Msg::Listed(app, listed) => {
@@ -700,7 +848,7 @@ impl Page for Properties {
     fn save(&self) -> Value {
         let one = |sheet: &Sheet| {
             let changes = sheet.draft.as_ref().map_or(&[][..], Draft::changes);
-            json!({ "app": sheet.app, "tab": sheet.tab, "typed": sheet.typed, "changes": changes })
+            json!({ "app": sheet.app, "tab": sheet.tab.key(), "typed": sheet.typed, "changes": changes })
         };
         match self.sheets.is_empty() {
             true => Value::Null,
@@ -711,9 +859,9 @@ impl Page for Properties {
     fn restore(&mut self, saved: &Value) {
         for saved in saved.as_array().into_iter().flatten() {
             if let Some(app) = saved["app"].as_str() {
-                let tab = saved["tab"].as_u64().unwrap_or(0) as usize;
+                let tab = KEYS.iter().find(|(key, _)| saved["tab"] == **key);
                 self.sheets.push(Sheet {
-                    tab: tab.min(TABS.len() - 1),
+                    tab: tab.map_or(Tab::First, |(_, tab)| *tab),
                     typed: saved["typed"].as_str().unwrap_or_default().into(),
                     brought: serde_json::from_value(saved["changes"].clone()).unwrap_or_default(),
                     ..Sheet::new(app)

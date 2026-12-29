@@ -1,6 +1,7 @@
 //! Clicks and keys through App Permissions and the properties of apps, with a permission service that exists only here.
 
 use super::tests::Screen;
+use crate::pages::app::{Rights, Trial};
 use crate::testing::Fake;
 use doma_permissions::{App, Kind, Level, May};
 
@@ -8,6 +9,13 @@ const PAGE: &str = "doma:settings/permissions";
 const LIST: &str = "settings.permissions.list";
 
 fn open(address: &str) -> Screen {
+    // As it was built. The owner chooses whether it stays like that.
+    let rights = Rights::Tabs;
+    Trial {
+        rights,
+        ..Trial::default()
+    }
+    .choose();
     Screen::at(Fake::new(), address)
 }
 
@@ -168,14 +176,14 @@ fn a_double_click_opens_the_properties_of_the_app() {
     screen.app.double_click(&format!("{LIST}.0"));
     screen.app.wait();
     assert_eq!(screen.app.active_window(), "app.of:blender");
-    assert_eq!(screen.name("settings.app.name"), "Blender");
+    assert!(screen.app.node("settings.app.1").selected);
     screen.click("settings.app.cancel");
     assert_eq!(screen.app.windows().len(), 1);
 }
 
 #[test]
-fn the_properties_have_four_tabs() {
-    let mut screen = open("doma:settings/app/blender");
+fn the_properties_have_five_tabs() {
+    let mut screen = open("doma:settings/app/blender?permissions");
     assert_eq!(screen.app.windows().len(), 1);
     assert!(screen.app.node("settings.app.apply").disabled);
     assert_eq!(
@@ -183,13 +191,13 @@ fn the_properties_have_four_tabs() {
         "and 4 addresses"
     );
     screen.pictures("app-general");
-    screen.app.click("settings.app.1");
+    screen.app.click("settings.app.2");
     screen.click("settings.app.list.2");
     screen.pictures("app-internet");
     screen.fill("settings.app.address", "a b");
     screen.click("settings.app.dont-allow");
     screen.pictures("app-internet-problem");
-    screen.app.click("settings.app.2");
+    screen.app.click("settings.app.3");
     screen.click("settings.app.list.1");
     screen.pictures("app-folders");
     screen.click("settings.app.change");
@@ -212,7 +220,7 @@ fn the_properties_have_four_tabs() {
 
 #[test]
 fn everything_is_allowed_and_forgotten_with_one_click() {
-    let mut screen = open("doma:settings/app/gimp");
+    let mut screen = open("doma:settings/app/gimp?permissions");
     screen.choose("settings.app.level.camera", "settings.app.level.camera.2");
     screen.click("settings.app.everything");
     assert!(screen.app.node("settings.app.level.camera").disabled);
@@ -231,7 +239,7 @@ fn everything_is_allowed_and_forgotten_with_one_click() {
 
 #[test]
 fn an_app_from_before_says_what_happens_to_its_things() {
-    let mut screen = open("doma:settings/app/gimp");
+    let mut screen = open("doma:settings/app/gimp?permissions");
     let from_before = App {
         app: "gimp".into(),
         name: "GIMP".into(),
@@ -278,8 +286,7 @@ fn an_app_from_before_says_what_happens_to_its_things() {
 #[test]
 fn an_app_of_the_system_cant_be_isolated() {
     let mut screen = open("doma:settings/app/steam");
-    assert!(screen.app.node("settings.app.everything").disabled);
-    assert!(screen.app.node("settings.app.forget").disabled);
+    assert!(!screen.app.has("settings.app.everything"));
     let said = screen.name("settings.app.note");
     assert!(said.contains("a part of the system"), "{said}");
     screen.pictures("app-of-the-system");
@@ -381,10 +388,10 @@ fn names_from_strangers_break_no_window() {
     screen.press("Escape");
     screen.app.call(&[&format!("doma:settings/app/{id}")]);
     screen.app.wait();
-    for tab in 0..4 {
+    for tab in 0..5 {
         screen.click(&format!("settings.app.{tab}"));
         screen.pictures(&format!("strange-app-{tab}"));
         // The address is gone, and the other two have a line.
-        assert_eq!(screen.app.has("settings.app.list.0"), tab > 1);
+        assert_eq!(screen.app.has("settings.app.list.0"), tab > 2);
     }
 }

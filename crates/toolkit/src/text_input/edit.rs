@@ -565,7 +565,7 @@ pub(super) fn handle<T: Text>(
             if let Some(first) = first.filter(|_| new) {
                 let (start, end) = (edit.fit(first.start), edit.fit(first.end));
                 edit.select(start, end);
-            } else if !returned && !rules.lines {
+            } else if !returned && (rules.whole || !rules.lines) {
                 // Typing replaces what is there. A click puts the cursor somewhere right after this.
                 edit.select(0, edit.text.len());
             }

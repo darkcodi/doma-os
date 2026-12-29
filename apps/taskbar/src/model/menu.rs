@@ -889,23 +889,16 @@ fn exits(tailscale: &Tailscale) -> Vec<Entry> {
     entries
 }
 
-/// The page of Control Panel about what an app may do. Doma's own can do everything, and have none.
-pub(super) fn app_page(app: &App) -> Option<String> {
-    let page = || format!("app/{}", in_address(&app.id));
-    Catalog::own(&app.id).is_none().then(page)
+/// The properties of an app in Control Panel: where its program is, and what it may do.
+pub(super) fn app_page(app: &App) -> String {
+    format!("app/{}", in_address(&app.id))
 }
 
 /// **Properties**, below a line of its own.
 fn properties(id: &str, app: &App) -> impl Iterator<Item = Entry> + use<> {
-    let entry = app_page(app).map(|page| {
-        let entry = Entry::new(
-            format!("{id}.properties"),
-            "Properties",
-            Act::Settings(page),
-        );
-        [Entry::separator(), entry]
-    });
-    entry.into_iter().flatten()
+    let id = format!("{id}.properties");
+    let entry = Entry::new(id, "Properties", Act::Settings(app_page(app)));
+    [Entry::separator(), entry].into_iter()
 }
 
 /// What can be done with an app in **Programs**: open it, put it into another folder, and see what it may do.

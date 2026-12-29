@@ -351,7 +351,10 @@ impl Permissions {
     pub fn open_app(&mut self, cx: &mut Cx<Msg>) {
         if let Some(line) = self.line().filter(|line| !line.app.is_empty()) {
             let app = &line.app;
-            cx.wish(Wish::Go(format!("doma:settings/{}/{app}", places::APP)));
+            cx.wish(Wish::Go(format!(
+                "doma:settings/{}/{app}?permissions",
+                places::APP
+            )));
         }
     }
 

@@ -25,6 +25,8 @@ pub struct LongText {
     pub hint: Words,
     /// The text can be selected and copied, not changed.
     pub fixed: bool,
+    /// The click that brings the keyboard leaves all of it selected.
+    pub whole: bool,
     pub invalid: bool,
     /// Lines that are too long go on in the next one.
     pub wrap: bool,
@@ -143,7 +145,7 @@ impl LongText {
             secret: false,
             fixed: self.fixed,
             lines: true,
-            whole: false,
+            whole: self.whole,
             tabs: false,
         }
     }
@@ -276,6 +278,12 @@ impl Control for LongText {
             && cx.in_content(*at).is_none()
         {
             return false;
+        }
+        if let Input::Press { button, .. } = input {
+            let first = std::mem::take(&mut cx.state::<Edit>().fresh);
+            if self.whole && first && *button == crate::MouseButton::Left {
+                return true;
+            }
         }
         // Who only reads sees no cursor that keys could move. They scroll, and select together with `Shift`.
         if self.fixed

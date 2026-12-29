@@ -2577,6 +2577,7 @@ fn taskbar_pins_drag_and_move_past_an_app_only_another_computer_has() {
         ["terminal", "firefox", "explorer", "elsewhere"]
     );
     desk.app.right_click("taskbar.quick.terminal");
+    desk.save("pin-menu");
     desk.app.click("pin.terminal.right");
     assert_eq!(
         saved_pins(&mut desk),

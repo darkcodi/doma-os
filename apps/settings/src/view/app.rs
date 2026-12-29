@@ -3,16 +3,19 @@
 
 use super::answers::{Small, answer, chosen, table};
 use super::permissions::restart;
+use super::program;
 use super::{chooser, parts};
 use crate::page::Cx;
-use crate::pages::app::{AGAIN, CHOOSER, Msg, OF, Properties, Row, SMALL, Sheet, TABS};
+use crate::pages::app::{
+    AGAIN, CHOOSER, LIST as LISTS, Msg, OF, Properties, Rights, Row, SMALL, Sheet, Tab, Trial,
+};
 use crate::pages::permissions::lines::About;
 use doma_permission_windows::{Draft, words};
 use doma_permissions::{Change, From, Kind, Level};
 use doma_toolkit::{
-    Column, Columns, Event, Look, Selection, Track, Value, View, ViewCx, What, WindowSpec, button,
-    column, drop_down, form, label, line, named, named_with, row, separator, sheet, sheet_buttons,
-    spacer, text, text_field,
+    Align, Column, Columns, Event, Look, Selection, Track, Value, View, ViewCx, What, WindowSpec,
+    button, column, drop_down, form, group, label, line, named, named_with, row, sheet,
+    sheet_buttons, spacer, text, text_field,
 };
 
 const SHEET: &str = "settings.app";
@@ -31,8 +34,12 @@ const CHANGE: &str = "settings.app.change";
 const REMOVE: &str = "settings.app.remove";
 const CHANGED: &str = "settings.app.line";
 const RESTART: &str = "settings.app.restart";
+/// All rights in one list, with the chosen one below.
+const KINDS: &str = "settings.app.kinds";
+const OPEN: &str = "settings.app.open";
+const DONE: &str = "settings.app.done";
 
-/// The rights on the tab General, in the order of its picture.
+/// The rights on the tab Permissions, in the order of its picture.
 const RIGHTS: [(Kind, &str); 8] = [
     (Kind::Internet, "Internet"),
     (Kind::Home, "Devices at home"),
@@ -87,6 +94,11 @@ pub fn windows(page: &Properties) -> Vec<WindowSpec> {
             let key = format!("{SMALL}{app}");
             all.push(WindowSpec::dialog(key, title, main.as_str(), 340.0).icon(icon.as_str()));
         }
+        if let Some((_, title)) = list_window(own) {
+            let key = format!("{LISTS}{app}");
+            let title = format!("{title} of {name}");
+            all.push(WindowSpec::dialog(key, title, main.as_str(), 460.0).icon(icon.as_str()));
+        }
         if let Some(chooser) = &own.chooser {
             let title = match chooser.wanted {
                 crate::chooser::Wanted::Folder => "Choose a folder",
@@ -116,6 +128,7 @@ pub fn window_view(page: &Properties, window: &str, cx: &ViewCx) -> View {
     let name = page.name(own);
     match (format!("{which}:").as_str(), &own.small, &own.chooser) {
         (OF, ..) => properties(page, own, &name, cx),
+        (LISTS, ..) => one_list(page, own, cx),
         (SMALL, Some(small), _) => {
             let (what, value) = match &small.about {
                 About::Address(address) => ("Address:", words::plain(address)),
@@ -142,15 +155,26 @@ pub fn window_view(page: &Properties, window: &str, cx: &ViewCx) -> View {
     }
 }
 
+/// Whether something can be changed.
+fn is_there(page: &Properties, own: &Sheet) -> bool {
+    own.draft.is_some() && !own.busy && !page.is_free(own)
+}
+
 fn properties(page: &Properties, own: &Sheet, name: &str, cx: &ViewCx) -> View {
     let [_, height] = cx.look().size.sheets.app;
-    let is_free = page.faces.is_of_the_system(&own.app);
-    let there = own.draft.is_some() && !own.busy && !is_free;
+    // As high for each right, so that nothing jumps when another one is chosen.
+    let is_low = own.tab == Tab::Permissions && Trial::now().rights == Rights::Below;
+    let height = height + if is_low { 12.0 } else { 0.0 };
+    let there = is_there(page, own);
     let mut parts = match own.tab {
-        1 => internet(own, there, cx),
-        2 => folders(own, there, cx),
-        3 => programs(page, own, there, cx),
-        _ => general(page, own, name, there),
+        Tab::First => program::first(page, own, name, cx),
+        Tab::Internet => internet(own, there, cx),
+        Tab::Folders => folders(own, there, cx),
+        Tab::Programs => programs(page, own, there, cx),
+        Tab::Permissions => match Trial::now().rights {
+            Rights::Below if !page.is_free(own) => below(page, own, name, there, cx),
+            _ => rights(page, own, name, there),
+        },
     };
     if let Some(trouble) = &own.trouble {
         parts.push(parts::warning("settings.app.trouble", trouble).rigid());
@@ -162,11 +186,20 @@ fn properties(page: &Properties, own: &Sheet, name: &str, cx: &ViewCx) -> View {
         true => button.enabled(!own.busy),
         false => button,
     });
-    sheet(SHEET, own.tab, TABS, column(parts).gap(10.0), buttons).min_height(height)
+    let tabs = page.tabs(own);
+    let at = tabs.iter().position(|tab| *tab == own.tab).unwrap_or(0);
+    let titles = tabs.iter().map(|tab| tab.title());
+    sheet(SHEET, at, titles, column(parts).gap(10.0), buttons).min_height(height)
 }
 
-/// How many lines there are beside the answer for the rest: `and 2 addresses`.
+/// `and 2 addresses`, beside the answer for the rest.
 fn besides(own: &Sheet, kind: Kind) -> Option<View> {
+    let id = format!("{}.lines", level_id(kind));
+    Some(label(id, format!("and {}", exceptions(own, kind)?)).soft())
+}
+
+/// How many lines there are beside the answer for the rest: `2 addresses`.
+fn exceptions(own: &Sheet, kind: Kind) -> Option<String> {
     let app = own.draft.as_ref().map(Draft::app)?;
     let words = match kind {
         _ if app.everything => return None,
@@ -182,25 +215,57 @@ fn besides(own: &Sheet, kind: Kind) -> Option<View> {
     if words.starts_with("0 ") {
         return None;
     }
-    let id = format!("{}.lines", level_id(kind));
-    Some(label(id, format!("and {words}")).soft())
+    Some(words)
 }
 
-fn general(page: &Properties, own: &Sheet, name: &str, there: bool) -> Vec<View> {
+/// Every right in a line.
+fn rights(page: &Properties, own: &Sheet, name: &str, there: bool) -> Vec<View> {
     let app = own.draft.as_ref().map(Draft::app);
     let everything = app.is_some_and(|app| app.everything);
-    let from = app.map(|app| words::source(app.source)).unwrap_or_default();
+    let has_buttons = Trial::now().rights == Rights::Buttons && !page.is_free(own);
     let rights = RIGHTS.map(|(kind, words)| {
-        let now = level(level_id(kind), own.level(kind), there && !everything, 200.0);
-        line(
-            words,
-            row([now].into_iter().chain(besides(own, kind))).gap(8.0),
-        )
+        let now = level(
+            level_id(kind),
+            own.level(kind),
+            there && !everything,
+            if has_buttons { 120.0 } else { 200.0 },
+        );
+        let open = list_of(kind).filter(|_| has_buttons).map(|(words, _)| {
+            button(format!("{OPEN}.{}", words::kind_key(kind)), words).width(92.0)
+        });
+        let more = match has_buttons {
+            true => exceptions(own, kind).map(|words| text(words).soft()),
+            false => besides(own, kind),
+        };
+        let parts = [now].into_iter().chain(open).chain(more);
+        line(words, row(parts).gap(8.0))
     });
+    let mut parts = vec![form(rights).label_width(Track::Fit)];
+    // Nothing of a part of the system can be changed, so there is nothing to click.
+    if !page.is_free(own) {
+        parts.push(row(for_all(everything, there)).gap(6.0).rigid());
+    }
+    parts.extend(note(page, own, name));
+    parts
+}
+
+/// The two buttons that count for every right.
+fn for_all(everything: bool, there: bool) -> [View; 2] {
+    let allow = match everything {
+        true => "Don't allow everything",
+        false => "Allow everything",
+    };
+    [
+        button(EVERYTHING, allow).enabled(there),
+        button(FORGET, "Forget all answers").enabled(there),
+    ]
+}
+
+/// What there is to know before somebody changes something.
+fn note(page: &Properties, own: &Sheet, name: &str) -> Option<View> {
+    let app = own.draft.as_ref().map(Draft::app);
     let so = match app {
-        _ if page.faces.is_of_the_system(&own.app) => Some(format!(
-            "{name} is a part of the system, so it can't be isolated and may do everything."
-        )),
+        _ if page.is_free(own) => Some(program::free(&own.app, name)),
         Some(app) if app.everything => Some(format!(
             "{name} isn't isolated, so it may do everything. To isolate it, choose Don't allow everything."
         )),
@@ -213,59 +278,27 @@ fn general(page: &Properties, own: &Sheet, name: &str, there: bool) -> Vec<View>
     let next = draft.and_then(|draft| words::other_home(name, draft.was(), draft.app()));
     let words = |note| parts::words("settings.app.note", note);
     // What is about to happen stands out more than what is so.
-    let note = next
-        .map(words)
-        .or_else(|| so.map(|note| words(note).soft()));
-    let allow = match everything {
-        true => "Don't allow everything",
-        false => "Allow everything",
-    };
-    [
-        row([
-            page.faces.show(&own.app, 32.0),
-            label("settings.app.name", name)
-                .strong()
-                .cut_middle()
-                .grow(),
-            text(from).rigid(),
-        ])
-        .gap(12.0)
-        .rigid(),
-        separator(),
-        form(rights).label_width(Track::Fit),
-        row([
-            button(EVERYTHING, allow).enabled(there),
-            button(FORGET, "Forget all answers").enabled(there),
-        ])
-        .gap(6.0)
-        .rigid(),
-    ]
-    .into_iter()
-    .chain(note)
-    .collect()
+    next.map(words)
+        .or_else(|| so.map(|note| words(note).soft()))
 }
 
 fn columns(own: &Sheet, fresh: Columns) -> Columns {
-    match own
-        .tab
-        .checked_sub(1)
-        .and_then(|tab| own.columns[tab].as_ref())
-    {
+    match own.list().and_then(|list| own.columns[list].as_ref()) {
         Some(kept) => kept.clone(),
         None => fresh,
     }
 }
 
 /// The columns of the three lists.
-fn heads(tab: usize) -> Columns {
+fn heads(list: usize) -> Columns {
     let column = |id: &str, title: &str, width: f32| Column::new(id, title, width).least(40.0);
-    match tab {
-        1 => Columns::new([
+    match list {
+        0 => Columns::new([
             column("what", "Address", 200.0),
             column("answer", "Answer", 80.0),
             column("last", "Last used", 110.0),
         ]),
-        2 => Columns::new([
+        1 => Columns::new([
             column("what", "File or folder", 190.0),
             column("answer", "May", 116.0),
             column("last", "Last used", 100.0),
@@ -280,19 +313,20 @@ fn heads(tab: usize) -> Columns {
 }
 
 fn list(own: &Sheet, cx: &ViewCx, first: impl Fn(&Row) -> View) -> View {
-    let columns = columns(own, heads(own.tab));
+    let of = own.list().unwrap_or(0);
+    let columns = columns(own, heads(of));
     let rows = own.rows();
     table(
         cx,
         LIST,
-        TABS[own.tab],
+        ["Internet", "Folders", "Programs"][of],
         &columns,
         rows.len(),
         own.at(),
         |at| {
             let row = &rows[at];
             let mut cells = vec![first(row)];
-            if own.tab == 3 {
+            if of == 2 {
                 cells.push(text(row.from.as_str()));
             }
             cells.push(answer(&row.answer()));
@@ -300,25 +334,35 @@ fn list(own: &Sheet, cx: &ViewCx, first: impl Fn(&Row) -> View) -> View {
             (cells, row.what.clone())
         },
     )
+    .min_height(70.0)
     .grow()
 }
 
 /// Somebody is about to add an address.
 fn types(own: &Sheet) -> bool {
-    own.tab == 1 && !own.typed.trim().is_empty()
+    own.list() == Some(0) && !own.typed.trim().is_empty()
 }
 
 fn internet(own: &Sheet, there: bool, cx: &ViewCx) -> Vec<View> {
     let can = there && own.is_limited();
     let typed = types(own);
     let kind = Kind::Internet;
+    let other = [
+        text("Other addresses:"),
+        level(level_id(kind), own.level(kind), can, 130.0).name("Other addresses"),
+    ];
+    // There is less room below the list of all rights.
+    let is_low = Trial::now().rights == Rights::Below;
+    let (beside, below) = match is_low {
+        true => {
+            let buttons = change_and_remove(own, can).children;
+            let buttons = buttons.into_iter().filter(|button| !button.id.is_empty());
+            ([spacer()].into_iter().chain(buttons).collect(), None)
+        }
+        false => (Vec::new(), Some(change_and_remove(own, can))),
+    };
     let mut parts = vec![
-        row([
-            text("Other addresses:"),
-            level(level_id(kind), own.level(kind), can, 130.0).name("Other addresses"),
-        ])
-        .gap(6.0)
-        .rigid(),
+        row(other.into_iter().chain(beside)).gap(6.0).rigid(),
         list(own, cx, |row| named("web", row.what.as_str(), false)),
         row([
             text("Add:"),
@@ -334,8 +378,8 @@ fn internet(own: &Sheet, there: bool, cx: &ViewCx) -> Vec<View> {
         ])
         .gap(6.0)
         .rigid(),
-        change_and_remove(own, can),
     ];
+    parts.extend(below);
     if let Some(why) = &own.typed_problem {
         parts.insert(
             3,
@@ -419,7 +463,7 @@ pub fn event(page: &mut Properties, event: &Event, cx: &mut Cx<Msg>) {
         return;
     };
     match format!("{which}:").as_str() {
-        OF => sheet_event(page, app, event, cx),
+        OF | LISTS => sheet_event(page, app, event, cx),
         SMALL => {
             let ok = event.id == "settings.app.line.ok";
             let Some(sheet) = page.sheet_mut(app) else {
@@ -464,16 +508,49 @@ fn sheet_event(page: &mut Properties, app: &str, event: &Event, cx: &mut Cx<Msg>
     let change = |page: &mut Properties, change: Change| {
         let _ = page.change(app, change);
     };
-    let programs = page.sheet(app).is_some_and(|sheet| sheet.tab == 3);
+    let programs = page.sheet(app).is_some_and(|sheet| sheet.list() == Some(2));
+    let in_list = event.window.starts_with(LISTS);
     match (event.id.as_str(), &event.what) {
+        ("" | DONE, What::Close | What::Cancel | What::Activate) if in_list => {
+            if let Some(sheet) = page.sheet_mut(app) {
+                sheet.opened = false;
+            }
+        }
         ("", What::Close | What::Cancel) | ("settings.app.cancel", What::Activate) => {
             page.close(app);
         }
         ("settings.app.ok", What::Activate) => page.apply(app, true, cx),
         ("settings.app.apply", What::Activate) => page.apply(app, false, cx),
         (SHEET, What::Change(Value::Choice(tab))) => {
-            if let Some(sheet) = page.sheet_mut(app) {
-                sheet.tab = *tab;
+            let tabs = page.sheet(app).map(|sheet| page.tabs(sheet));
+            let tab = tabs.and_then(|tabs| tabs.get(*tab).copied());
+            if let Some((sheet, tab)) = page.sheet_mut(app).zip(tab) {
+                sheet.tab = tab;
+            }
+        }
+        (program::SHOW | program::SHOW_HOME | program::SHOW_ENTRY, What::Activate) => {
+            let facts = page.sheet(app).map(|sheet| &sheet.program);
+            let file = facts.and_then(|facts| match event.id.as_str() {
+                program::SHOW => facts.path.clone(),
+                program::SHOW_HOME => facts.home.clone(),
+                _ => facts.entry.clone(),
+            });
+            if let Some(file) = file {
+                page.show_file(app, file, cx);
+            }
+        }
+        (KINDS, What::Select(selection)) => {
+            let kind = selection.single().and_then(|at| RIGHTS.get(at));
+            if let Some((sheet, (kind, _))) = page.sheet_mut(app).zip(kind) {
+                sheet.kind = *kind;
+            }
+        }
+        (id, What::Activate) if id.starts_with(OPEN) => {
+            let kind = RIGHTS.iter().find(|(kind, _)| {
+                id.strip_prefix(OPEN) == Some(&format!(".{}", words::kind_key(*kind)))
+            });
+            if let Some((sheet, (kind, _))) = page.sheet_mut(app).zip(kind) {
+                (sheet.kind, sheet.opened) = (*kind, true);
             }
         }
         (LIST, What::Select(selection)) => {
@@ -538,4 +615,83 @@ fn sheet_event(page: &mut Properties, app: &str, event: &Event, cx: &mut Cx<Msg>
         }
         _ => {}
     }
+}
+
+// Unfinished: two other ways to the lists.
+
+/// The rights that have a list: the words on its button, and what its window is called.
+fn list_of(kind: Kind) -> Option<(&'static str, &'static str)> {
+    match kind {
+        Kind::Internet => Some(("Addresses…", "Internet addresses")),
+        Kind::Folders => Some(("Folders…", "Files and folders")),
+        Kind::Programs => Some(("Programs…", "Other programs")),
+        _ => None,
+    }
+}
+
+/// The list that is open in a window of its own.
+fn list_window(own: &Sheet) -> Option<(&'static str, &'static str)> {
+    let has_windows = Trial::now().rights == Rights::Buttons && own.tab == Tab::Permissions;
+    list_of(own.kind).filter(|_| has_windows && own.opened)
+}
+
+/// What is in the window of one list, and on the lower half of **Permissions**.
+fn of_the_kind(page: &Properties, own: &Sheet, there: bool, cx: &ViewCx) -> Vec<View> {
+    match own.kind {
+        Kind::Internet => internet(own, there, cx),
+        Kind::Folders => folders(own, there, cx),
+        Kind::Programs => programs(page, own, there, cx),
+        kind => {
+            let can = there && own.is_limited();
+            let answer = level(level_id(kind), own.level(kind), can, 130.0);
+            vec![
+                row([text("Answer:"), answer.name("Answer")])
+                    .gap(6.0)
+                    .rigid(),
+            ]
+        }
+    }
+}
+
+fn one_list(page: &Properties, own: &Sheet, cx: &ViewCx) -> View {
+    let mut parts = of_the_kind(page, own, is_there(page, own), cx);
+    parts.push(super::answers::foot(
+        cx,
+        [button(DONE, "Close").on_escape()],
+    ));
+    column(parts).gap(10.0).padding(12.0).min_height(300.0)
+}
+
+/// All rights above, and the answer for the chosen one below, as **Security** in Windows 2000 has users and their rights.
+fn below(page: &Properties, own: &Sheet, name: &str, there: bool, cx: &ViewCx) -> Vec<View> {
+    let app = own.draft.as_ref().map(Draft::app);
+    let everything = app.is_some_and(|app| app.everything);
+    let column_of = |id: &str, title: &str, width: f32| Column::new(id, title, width).least(40.0);
+    let columns = Columns::new([
+        column_of("what", "Permission", 104.0),
+        column_of("answer", "Answer", 60.0),
+        column_of("besides", "Exceptions", 120.0),
+    ]);
+    let at = RIGHTS.iter().position(|(kind, _)| *kind == own.kind);
+    let all = table(cx, KINDS, "Permissions", &columns, RIGHTS.len(), at, |at| {
+        let (kind, words) = RIGHTS[at];
+        let answer = answer(words::level(own.level(kind)));
+        let besides = exceptions(own, kind).unwrap_or_default();
+        (vec![text(words), answer, text(besides)], words.to_owned())
+    });
+    let title = at.map_or("", |at| RIGHTS[at].1);
+    let above = row([
+        all.height(168.0).grow(),
+        column(for_all(everything, there))
+            .gap(6.0)
+            .align(Align::Stretch),
+    ])
+    .gap(8.0)
+    .align(Align::Start)
+    .rigid();
+    let chosen = column(of_the_kind(page, own, there, cx)).gap(6.0).grow();
+    [above, group("settings.app.chosen", title, [chosen]).grow()]
+        .into_iter()
+        .chain(note(page, own, name))
+        .collect()
 }

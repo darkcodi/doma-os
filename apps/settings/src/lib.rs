@@ -18,6 +18,7 @@ pub mod page;
 pub mod pages;
 pub mod panel;
 pub mod places;
+pub mod program;
 pub mod service;
 #[cfg(test)]
 pub mod testing;

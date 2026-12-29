@@ -321,7 +321,7 @@ fn a_button_has_the_menu_of_its_window() {
         Order::WindowMenu {
             id: 2,
             pinned: Some(true),
-            properties: false
+            properties: true
         }
     );
 }
@@ -344,11 +344,13 @@ fn the_properties_of_an_app_are_in_every_menu_about_it() {
     bar.hear(News::Window(window(7, "firefox", "Doma")));
     let button = one(bar.hear(News::AppProperties(7))).1;
     assert_eq!(opens(button), ["doma:settings/app/firefox"]);
-    // Doma's own have none.
-    let menu = bar.menu(&Menu::Pin("explorer".into()));
-    assert!(Entry::find(&menu, "pin.explorer.properties").is_none());
+    // The same for Doma's own.
+    let pin = Menu::Pin("explorer".into());
+    let pin = one(bar.choose(&pin, "pin.explorer.properties")).1;
+    assert_eq!(opens(pin), ["doma:settings/app/explorer"]);
     bar.hear(News::Window(window(8, "explorer", "Home")));
-    assert!(bar.hear(News::AppProperties(8)).is_empty());
+    let button = one(bar.hear(News::AppProperties(8))).1;
+    assert_eq!(opens(button), ["doma:settings/app/explorer"]);
 }
 
 #[test]
@@ -2193,7 +2195,8 @@ fn taskbar_pins_only_known_launchers_and_remembers_the_desktop_file_id() {
             Order::WindowMenu {
                 id: 3,
                 pinned: None,
-                properties: app == "helper"
+                // Nobody has heard of the other one.
+                properties: app != "unknown"
             }
         );
         assert!(bar.hear(News::PinWindow(3, true)).is_empty());

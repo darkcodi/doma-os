@@ -35,6 +35,17 @@ pub struct Opener {
     pub in_terminal: bool,
 }
 
+/// What a desktop file starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Starts {
+    /// The desktop file itself.
+    pub file: PathBuf,
+    /// Where its program was found, mostly a link. `None` if it isn't there.
+    pub program: Option<PathBuf>,
+    /// What the app says about itself.
+    pub about: String,
+}
+
 impl Places {
     pub fn from_environment(get: impl Fn(&str) -> Option<OsString>) -> Places {
         let list = |name: &str| -> Vec<PathBuf> {
@@ -121,6 +132,44 @@ impl Places {
             }
         }
         found.into_values().flatten().collect()
+    }
+
+    /// What the desktop file with this ID starts. Reads the disk, too.
+    pub fn starts(&self, id: &str) -> Option<Starts> {
+        let mut found = self.each(|known, path| (known == id).then(|| path.to_owned()));
+        let file = found.pop()?;
+        let text = read(&file)?;
+        let value = |key: &str| {
+            let lines = text.lines().map(str::trim);
+            let mut lines = lines.skip_while(|line| *line != "[Desktop Entry]").skip(1);
+            let mut own = lines.by_ref().take_while(|line| !line.starts_with('['));
+            own.find_map(|line| Some(unescape(line.strip_prefix(key)?.strip_prefix('=')?)))
+        };
+        let command = value("Exec").unwrap_or_default();
+        let words = command.split_whitespace();
+        // `env A=b program`
+        let mut words = words.skip_while(|word| *word == "env" || word.contains('='));
+        let program = words.next().map(|word| word.trim_matches('"'));
+        Some(Starts {
+            program: program.and_then(|program| self.program(program)),
+            about: plain(
+                &value("Comment")
+                    .or_else(|| value("GenericName"))
+                    .unwrap_or_default(),
+                200,
+            ),
+            file,
+        })
+    }
+
+    /// Where the program with this name is, as whoever starts it finds it.
+    pub fn program(&self, name: &str) -> Option<PathBuf> {
+        if name.starts_with('/') {
+            return Some(PathBuf::from(name)).filter(|path| path.is_file());
+        }
+        let folders = self.programs.iter();
+        let mut places = folders.map(|folder| folder.join(name));
+        places.find(|path| !name.is_empty() && path.is_file())
     }
 
     /// The files that were opened last. Reads the disk as well.
@@ -446,6 +495,21 @@ mod tests {
                 _ => return None,
             })
         })
+    }
+
+    #[test]
+    fn says_what_an_entry_starts() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let entry = root.join("system/applications/paint.desktop");
+        let text = "[Desktop Entry]\nType=Application\nName=Paint\nGenericName=Pictures\nExec=env A=b \"brush\" --new %F\n[Desktop Action new]\nExec=other\n";
+        write(entry.clone(), text);
+        write(root.join("bin/brush"), "");
+        let starts = places(root, "C").starts("paint").unwrap();
+        assert_eq!(starts.file, entry);
+        assert_eq!(starts.program, Some(root.join("bin/brush")));
+        assert_eq!(starts.about, "Pictures");
+        assert_eq!(places(root, "C").starts("nothing"), None);
     }
 
     #[test]

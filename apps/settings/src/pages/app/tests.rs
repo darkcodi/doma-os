@@ -4,6 +4,12 @@ use doma_permission_windows::fake::{Fake, pictures};
 use doma_taskbar::installed::Places;
 
 fn open(address: &str) -> (Bench, Fake) {
+    let rights = Rights::Tabs;
+    Trial {
+        rights,
+        ..Trial::default()
+    }
+    .choose();
     let fake = Fake::with(pictures(0));
     let folders = Folders {
         home: "/home/ana".into(),
@@ -35,7 +41,10 @@ fn rows(bench: &Bench, app: &str) -> Vec<String> {
 #[test]
 fn an_address_leads_to_an_app_and_a_tab() {
     assert_eq!(read_place("firefox"), Some(("firefox".into(), None)));
-    assert_eq!(read_place("a%20b?programs"), Some(("a b".into(), Some(3))));
+    assert_eq!(
+        read_place("a%20b?programs"),
+        Some(("a b".into(), Some(Tab::Programs)))
+    );
     assert_eq!(read_place("%C3%B6?else"), Some(("ö".into(), None)));
     for bad in ["", "?internet", "a%", "a%zz", "a%0Ab", "%ff"] {
         assert_eq!(read_place(bad), None, "{bad}");
@@ -170,5 +179,5 @@ fn what_was_changed_survives_a_new_control_panel() {
     assert_eq!(rows(&again, "blender").len(), 3);
     let page: &Properties = again.page();
     let sheet = page.sheet("blender").unwrap();
-    assert_eq!((sheet.tab, sheet.is_changed()), (2, true));
+    assert_eq!((sheet.tab, sheet.is_changed()), (Tab::Folders, true));
 }
