@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 idna.workspace = true
+# The Public Suffix List, as code. It needs nothing else.
+psl = "2.1.284"
 serde.workspace = true
 
 [dev-dependencies]

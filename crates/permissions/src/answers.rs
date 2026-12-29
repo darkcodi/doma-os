@@ -1,10 +1,9 @@
-            // Whoever may read all of it already keeps that line.
-            let known = self.file_rule(whole).map(|line| line.may);
-            if rule.change || known != Some(May::Read) {//! What comes of a click.
+//! What comes of a click.
 
-use crate::address::{self, Pattern};
+use crate::address::Pattern;
 use crate::path;
 use crate::questions::{Answer, Request, Verdict};
+use crate::site::site;
 use crate::types::{Address, App, Everywhere, FileRule, From, Kind, Level, May, Program};
 
 /// How long an answer counts, and for how much.
@@ -20,7 +19,9 @@ impl Request {
     pub fn wider(&self) -> Option<String> {
         match self.tidy()? {
             Request::File { path, .. } => path::folder_around(&path),
-            Request::Internet { name, .. } | Request::Home { name, .. } => address::site(&name?),
+            Request::Internet { name, .. } | Request::Home { name, .. } => {
+                site(&name?).map(|site| format!("*.{site}"))
+            }
             _ => None,
         }
     }
@@ -53,7 +54,10 @@ impl Request {
             }
             // There is no telling which numbers belong together, and an app that goes by numbers has many.
             Request::Internet { name: None, .. } => ("internet", "*.*.*.*".into()),
-            Request::Internet { .. } => ("internet", address::site(&thing).unwrap_or(thing)),
+            Request::Internet { .. } => {
+                let whole = site(&thing).map(|site| format!("*.{site}"));
+                ("internet", whole.unwrap_or(thing))
+            }
             // An app that looks around at home tries all of it.
             Request::Home { .. } => ("home", "*".into()),
             Request::Program {
@@ -132,6 +136,15 @@ impl App {
         let kind = request.kind();
         match request {
             Request::File { .. } => self.put_file(request, whole, rule),
+            Request::Program {
+                program,
+                from: From::App,
+                ..
+            } => match whole == "*" && !until_closed {
+                true => self.own_programs = Some(level),
+                // All of them until it is closed has no place of its own, so it is this one.
+                false => self.put_program(program, From::App, level, until_closed),
+            },
             _ if whole == "*" => self.put_level(kind, level, until_closed),
             Request::Internet { .. } | Request::Home { .. } => {
                 let lines = self.lines_mut(kind);
@@ -176,7 +189,10 @@ impl App {
 
     /// Whether it may read already what it wants to change. Then it goes on reading, whatever comes of the change.
     fn reads(&self, request: &Request) -> bool {
-        let Request::File { path, is_folder, .. } = request else {
+        let Request::File {
+            path, is_folder, ..
+        } = request
+        else {
             return false;
         };
         let reads = Request::File {
@@ -225,13 +241,15 @@ impl App {
                 true => May::ReadAndChange,
                 false => May::Read,
             };
-            let known = self.file_rule(path).map(|line| line.may);
-            // A yes for reading only takes nothing away.
+            // Whoever may read all of it already keeps that line.
+            let known = self.file_rule(whole).map(|line| line.may);
             if rule.change || known != Some(May::Read) {
                 put_line(&mut self.files, line(may));
             }
         }
         if rule.change {
+            // Nothing names more than everything does.
+            let whole = if everything { "" } else { whole };
             self.may_change(path, whole, rule.until_closed);
         }
     }
@@ -337,8 +355,7 @@ impl Request {
 impl Request {
     /// Whether one answer counts for both. The port and the whole command are only for people to read.
     pub fn is_same_question(&self, other: &Request) -> bool {
-        let changes =
-            |request: &Request| matches!(request, Request::File { change: true, .. });
+        let changes = |request: &Request| matches!(request, Request::File { change: true, .. });
         match (self.tidy(), other.tidy()) {
             (Some(one), Some(two)) => {
                 std::mem::discriminant(&one) == std::mem::discriminant(&two)

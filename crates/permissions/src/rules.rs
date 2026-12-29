@@ -273,8 +273,13 @@ impl App {
     /// rules go by paths, so what is in it would come out from under them.
     pub fn has_closed_inside(&self, everywhere: &Everywhere, folder: &str) -> bool {
         let is_inside = |path: &str| path::covers(folder, path) && !path::covers(path, folder);
-        let careful = self.files.iter().filter(|line| line.may != May::ReadAndChange);
+        let careful = self
+            .files
+            .iter()
+            .filter(|line| line.may != May::ReadAndChange);
         everywhere.closed_folders.iter().any(|path| is_inside(path))
-            || careful.chain(&self.only_read).any(|line| is_inside(&line.path))
+            || careful
+                .chain(&self.only_read)
+                .any(|line| is_inside(&line.path))
     }
 }

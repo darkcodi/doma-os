@@ -1,11 +1,14 @@
-let is_system = SYSTEM//! Paths, in the one form that the rules know: `~/Pictures/sea.png`, or absolute outside of Home. They are compared part by part, and
+//! Paths, in the one form that the rules know: `~/Pictures/sea.png`, or absolute outside of Home. They are compared part by part, and
 //! nothing with `..` in it is a path here.
 
 use crate::address::shown;
 use std::path::{Component, Path};
 
 /// Answers and the homes of other apps. No room has them, whatever its app is allowed.
-const NEVER: [&str; 2] = ["~/.local/state/doma/permissions", "~/.local/share/doma/rooms"];
+const NEVER: [&str; 2] = [
+    "~/.local/state/doma/permissions",
+    "~/.local/share/doma/rooms",
+];
 
 /// What belongs to the system. A room has what it needs of it, and the rest is no answer's business.
 const SYSTEM: [&str; 11] = [
@@ -65,8 +68,8 @@ pub(crate) fn checked(path: &str) -> Result<String, String> {
                 shown(path)
             )
         })?;
-    let is_system = tidy == "/"
-        || SYSTEM.iter().any(|folder| covers(folder, &tidy)) && !covers("/run/media", &tidy);
+    let is_system =
+        SYSTEM.iter().any(|folder| covers(folder, &tidy)) && !covers("/run/media", &tidy);
     if is_system {
         return Err(format!(
             "\"{}\" belongs to the system and not to you. Apps get what they need of it by themselves.",

@@ -42,9 +42,7 @@ impl Pattern {
             None => (false, text),
         };
         if rest.contains('*') {
-            return Err(
-                "A * can only stand for the whole front part, as in *.blender.org.".into(),
-            );
+            return Err("A * can only stand for the whole front part, as in *.blender.org.".into());
         }
         let name = name(rest).ok_or_else(none)?;
         Ok(match below {
@@ -119,8 +117,8 @@ pub(crate) fn name(text: &str) -> Option<String> {
     // `127.1`, `0x7f.1` and `2130706433` are numbers in clothes. Nothing that ends like this is a name.
     let last = name.rsplit('.').next()?;
     let hex = last.strip_prefix("0x").unwrap_or("-");
-    let is_number = last.bytes().all(|b| b.is_ascii_digit())
-        || hex.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_number =
+        last.bytes().all(|b| b.is_ascii_digit()) || hex.bytes().all(|b| b.is_ascii_hexdigit());
     (name.len() <= 253 && name.split('.').all(is_label) && !is_number).then_some(name)
 }
 
@@ -219,64 +217,4 @@ pub fn at_home_by_name(name: &str) -> bool {
 /// Whether a name can only be this computer itself.
 pub(crate) fn is_this_computer(name: &str) -> bool {
     name == "localhost" || name.ends_with(".localhost") || name.ends_with(".localdomain")
-}
-
-/// The second part of endings like `co.uk`.
-const SECOND: [&str; 17] = [
-    "ac", "co", "com", "edu", "go", "gob", "gov", "gouv", "govt", "id", "ltd", "mil", "ne", "net",
-    "nom", "or", "org",
-];
-/// Under these, each name belongs to somebody else.
-const SHARED: [&str; 36] = [
-    "amazonaws.com",
-    "appspot.com",
-    "azureedge.net",
-    "azurewebsites.net",
-    "blogspot.com",
-    "cloudapp.net",
-    "cloudfront.net",
-    "codeberg.page",
-    "ddns.net",
-    "deno.dev",
-    "duckdns.org",
-    "dyndns.org",
-    "firebaseapp.com",
-    "fly.dev",
-    "github.io",
-    "gitlab.io",
-    "herokuapp.com",
-    "myshopify.com",
-    "neocities.org",
-    "netlify.app",
-    "ngrok-free.app",
-    "ngrok.app",
-    "ngrok.io",
-    "no-ip.org",
-    "onrender.com",
-    "pages.dev",
-    "readthedocs.io",
-    "sourceforge.io",
-    "surge.sh",
-    "trycloudflare.com",
-    "tumblr.com",
-    "vercel.app",
-    "web.app",
-    "windows.net",
-    "wordpress.com",
-    "workers.dev",
-];
-
-/// The whole site that a name belongs to: `*.blender.org` for `download.blender.org`, and `*.example.co.uk` for
-/// `www.example.co.uk`. `None` for a number, and for a name that is no part of anybody's site.
-pub fn site(name: &str) -> Option<String> {
-    let name = self::name(name)?;
-    let labels: Vec<&str> = name.split('.').collect();
-    let two = labels.get(labels.len().checked_sub(2)?..)?;
-    let is_shared = SHARED.contains(&two.join(".").as_str());
-    let ending = match two[1].len() == 2 && SECOND.contains(&two[0]) || is_shared {
-        true => 2,
-        false => 1,
-    };
-    let start = labels.len().checked_sub(ending + 1)?;
-    Some(format!("*.{}", labels[start..].join(".")))
 }

@@ -42,8 +42,8 @@ fn asked_about_everything() -> App {
 
 fn requests() -> Vec<Request> {
     vec![
-        site("download.blender.org"),
-        site("blender.org"),
+        net("download.blender.org"),
+        net("blender.org"),
         number("203.0.113.7"),
         number("2001:db8::7"),
         device(Some("nas.fritz.box"), Some("192.168.1.7")),
@@ -114,11 +114,11 @@ fn an_answer_counts_for_what_was_asked() {
 #[test]
 fn a_yes_counts_for_no_more_than_was_said() {
     let mut app = App::default();
-    app.answered(&site("download.blender.org"), &yes());
-    assert_eq!(verdict(&app, &site("www.blender.org")), Verdict::Ask);
-    app.answered(&site("www.blender.org"), &wider(yes(), "*.blender.org"));
-    assert_eq!(verdict(&app, &site("blender.org")), Verdict::Yes);
-    assert_eq!(verdict(&app, &site("example.org")), Verdict::Ask);
+    app.answered(&net("download.blender.org"), &yes());
+    assert_eq!(verdict(&app, &net("www.blender.org")), Verdict::Ask);
+    app.answered(&net("www.blender.org"), &wider(yes(), "*.blender.org"));
+    assert_eq!(verdict(&app, &net("blender.org")), Verdict::Yes);
+    assert_eq!(verdict(&app, &net("example.org")), Verdict::Ask);
 
     app.answered(&read("~/Pictures/sea.png"), &yes());
     assert_eq!(verdict(&app, &read("~/Pictures/sky.png")), Verdict::Ask);
@@ -148,7 +148,7 @@ fn an_answer_that_is_not_about_the_question_counts_only_for_the_question() {
         "*.Blender.org",
     ] {
         let mut app = App::default();
-        app.answered(&site("www.blender.org"), &wider(yes(), wide));
+        app.answered(&net("www.blender.org"), &wider(yes(), wide));
         let addresses: Vec<_> = app.addresses.iter().map(|line| &*line.address).collect();
         assert_eq!(addresses, ["www.blender.org"], "{wide}");
     }
@@ -219,22 +219,22 @@ fn a_second_no_counts_for_the_folder_the_site_and_the_program() {
             read("~/Work/a"),
         ),
         (
-            site("a.example.co.uk"),
-            site("b.example.co.uk"),
-            site("example.co.uk"),
-            site("other.co.uk"),
+            net("a.example.co.uk"),
+            net("b.example.co.uk"),
+            net("example.co.uk"),
+            net("other.co.uk"),
         ),
         (
             number("203.0.113.7"),
             number("198.51.100.7"),
             number("2001:db8::1"),
-            site("example.org"),
+            net("example.org"),
         ),
         (
             device(None, Some("192.168.1.1")),
             device(None, Some("192.168.1.2")),
             device(Some("nas.local"), None),
-            site("example.org"),
+            net("example.org"),
         ),
     ];
     for (first, second, quiet, still) in cases {
@@ -249,9 +249,9 @@ fn a_second_no_counts_for_the_folder_the_site_and_the_program() {
     }
     // Names under these belong to different people.
     let mut app = App::default();
-    app.answered(&site("one.github.io"), &no());
-    app.answered(&site("two.github.io"), &no());
-    assert_eq!(verdict(&app, &site("three.github.io")), Verdict::Ask);
+    app.answered(&net("one.github.io"), &no());
+    app.answered(&net("two.github.io"), &no());
+    assert_eq!(verdict(&app, &net("three.github.io")), Verdict::Ask);
 }
 
 #[test]
@@ -296,10 +296,10 @@ fn the_middle_button_names_a_folder_or_a_site() {
     for (request, expected) in [
         (read("~/Pictures/sea.png"), Some("~/Pictures")),
         (read("~"), None),
-        (site("download.blender.org"), Some("*.blender.org")),
-        (site("me.github.io"), Some("*.me.github.io")),
-        (site("github.io"), None),
-        (site("www.example.co.uk"), Some("*.example.co.uk")),
+        (net("download.blender.org"), Some("*.blender.org")),
+        (net("me.github.io"), Some("*.me.github.io")),
+        (net("github.io"), None),
+        (net("www.example.co.uk"), Some("*.example.co.uk")),
         (number("203.0.113.7"), None),
         (Request::Screen, None),
     ] {

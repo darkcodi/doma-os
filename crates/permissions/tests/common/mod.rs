@@ -11,7 +11,7 @@ pub fn verdict(app: &App, request: &Request) -> Verdict {
     app.verdict(&Everywhere::default(), request)
 }
 
-pub fn site(name: &str) -> Request {
+pub fn net(name: &str) -> Request {
     Request::Internet {
         name: Some(name.into()),
         ip: None,

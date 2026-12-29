@@ -8,7 +8,7 @@ use doma_permissions::*;
 fn a_new_app_is_asked_about_most_and_gets_no_camera_and_nothing_at_home() {
     let app = App::default();
     for request in [
-        site("blender.org"),
+        net("blender.org"),
         read("~/a"),
         program("ffmpeg", From::YourApps),
         link("firefox"),
@@ -67,7 +67,7 @@ fn the_address_that_says_it_most_exactly_counts() {
         ("very.bad.download.blender.org", Verdict::Yes),
         ("blender.org.example.net", Verdict::Yes),
     ] {
-        assert_eq!(verdict(&app, &site(name)), expected, "{name}");
+        assert_eq!(verdict(&app, &net(name)), expected, "{name}");
     }
 }
 
@@ -75,7 +75,7 @@ fn the_address_that_says_it_most_exactly_counts() {
 fn a_no_beats_a_yes_for_the_same_address() {
     for order in [[true, false], [false, true]] {
         let app = with(&order.map(|allow| ("*.blender.org", allow)), &[]);
-        assert_eq!(verdict(&app, &site("www.blender.org")), Verdict::No);
+        assert_eq!(verdict(&app, &net("www.blender.org")), Verdict::No);
     }
 }
 
@@ -91,7 +91,7 @@ fn numbers_are_compared_as_numbers() {
         assert_eq!(verdict(&app, &number(ip)), expected, "{ip}");
     }
     // Looked up as a name, it is the same number.
-    assert_eq!(verdict(&app, &site("203.0.113.7")), Verdict::Yes);
+    assert_eq!(verdict(&app, &net("203.0.113.7")), Verdict::Yes);
     // A no for a number also counts for a name that leads there.
     let app = with(&[("203.0.113.7", false), ("*.example.org", true)], &[]);
     let both = Request::Internet {
@@ -104,18 +104,18 @@ fn numbers_are_compared_as_numbers() {
     let app = with(&[("*.*.*.*", false)], &[]);
     assert_eq!(verdict(&app, &number("198.51.100.1")), Verdict::No);
     assert_eq!(verdict(&app, &number("2001:db8::9")), Verdict::No);
-    assert_eq!(verdict(&app, &site("example.org")), Verdict::Ask);
+    assert_eq!(verdict(&app, &net("example.org")), Verdict::Ask);
 }
 
 #[test]
 fn names_in_other_alphabets_have_one_form() {
     let app = with(&[("*.xn--mnchen-3ya.de", true)], &[]);
     for name in ["münchen.de", "www.MÜNCHEN.de", "xn--mnchen-3ya.de"] {
-        assert_eq!(verdict(&app, &site(name)), Verdict::Yes, "{name}");
+        assert_eq!(verdict(&app, &net(name)), Verdict::Yes, "{name}");
     }
     // The first letter is Cyrillic.
     let app = with(&[("apple.com", true)], &[]);
-    assert_eq!(verdict(&app, &site("аpple.com")), Verdict::Ask);
+    assert_eq!(verdict(&app, &net("аpple.com")), Verdict::Ask);
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn what_is_no_name_gets_nowhere() {
         &long,
         &longer,
     ] {
-        assert_eq!(verdict(&app, &site(name)), Verdict::No, "{name:?}");
+        assert_eq!(verdict(&app, &net(name)), Verdict::No, "{name:?}");
     }
 }
 
@@ -176,7 +176,7 @@ fn an_answer_for_the_internet_lets_nothing_through_at_home() {
         "nas.fritz.box",
         "x.home.arpa",
     ] {
-        assert_eq!(verdict(&app, &site(name)), Verdict::No, "{name}");
+        assert_eq!(verdict(&app, &net(name)), Verdict::No, "{name}");
     }
     app.levels.insert(Kind::Home, Level::Ask);
     app.at_home = vec![address("192.168.1.7", true), address("printer.local", true)];
@@ -217,7 +217,7 @@ fn this_computer_itself_is_out_of_reach() {
         "localhost.localdomain",
         "127.0.0.1",
     ] {
-        assert_eq!(verdict(&app, &site(name)), Verdict::No, "{name}");
+        assert_eq!(verdict(&app, &net(name)), Verdict::No, "{name}");
     }
 }
 
@@ -409,11 +409,11 @@ fn use_is_noted_at_the_line_that_counts() {
         &[("*.example.org", true), ("www.example.org", true)],
         &[("~", May::Read), ("~/Pictures", May::Read)],
     );
-    assert!(app.used(&site("www.example.org"), NOW));
-    assert!(!app.used(&site("www.example.org"), NOW));
+    assert!(app.used(&net("www.example.org"), NOW));
+    assert!(!app.used(&net("www.example.org"), NOW));
     assert!(app.used(&read("~/Pictures/a"), NOW));
     assert!(app.used(&program("ffmpeg", From::App), NOW));
-    assert!(!app.used(&site("example.net"), NOW));
+    assert!(!app.used(&net("example.net"), NOW));
     assert!(!app.used(&Request::Screen, NOW));
     let used: Vec<_> = app.addresses.iter().map(|line| line.last_used).collect();
     assert_eq!(used, [None, Some(NOW)]);
