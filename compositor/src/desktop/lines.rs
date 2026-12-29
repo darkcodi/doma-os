@@ -780,6 +780,10 @@ impl State {
 
     /// `Super` was tapped. Whoever listens usually opens something, and an open menu would keep the keyboard from it.
     pub(super) fn super_tapped(&mut self) {
+        // The main menu would open in the dark behind the question.
+        if self.is_asking() {
+            return;
+        }
         let lines = &self.desktop.lines;
         if !lines.is_watched(Topic::Super) {
             // The next tap would close it again.

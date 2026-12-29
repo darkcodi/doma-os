@@ -16,6 +16,7 @@ palette = [
 [color]
 sharing = "#a0140a"
 shared-edge = "#c8281e"
+behind-question = "#00000066"  # over everything else while Doma asks what an app may do
 unread = "#c8281e"        # behind the count on the tray bell
 # Surfaces: one grey, its light side and its two shadows
 face = "#d4d0c8"          # windows, buttons, bars

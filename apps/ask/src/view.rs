@@ -11,8 +11,9 @@ use std::sync::Arc;
 const WIDTH: f32 = 430.0;
 /// The frame and its title beside that.
 const FRAME: f32 = 8.0;
-/// So high are the approved windows inside.
+/// So high are the approved windows inside. A question with less in it is as high as the smallest one.
 const QUESTION: f32 = 142.0;
+const SMALL: f32 = 104.0;
 const FIRST_START: f32 = 292.0;
 const OPEN_IN_VM: f32 = 158.0;
 /// Up to so many letters of a command or an address simply stand there. More of them scroll.
@@ -124,6 +125,11 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                 )
                 .name(words.as_str())
             }));
+            let height = if sheet.boxes.len() > 1 {
+                QUESTION
+            } else {
+                SMALL
+            };
             let buttons = sheet.buttons.iter().map(|own| {
                 let view = button(format!("ask.{}", own.id), own.words.as_str()).enabled(ready);
                 view.when(own.is_default, View::on_return)
@@ -134,7 +140,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                 &sheet.head,
                 body,
                 buttons.collect(),
-                QUESTION,
+                height,
             )
         }
         What::FirstStart(first) => {

@@ -6,6 +6,8 @@
 
 /// How long the names of apps, files and folders may be inside of a sentence.
 const NAME: usize = 48;
+/// The same for the name of an app, which stands in a question up to four times.
+const APP: usize = 32;
 /// So many pixels a name may have on a button. An ordinary letter counts 7, and there are two more buttons beside it.
 const ON_A_BUTTON: usize = 154;
 /// The name of an address can have 253 letters. So many show.
@@ -119,7 +121,7 @@ pub fn short_name(text: &str) -> String {
 
 /// The name of an app. It comes from the service, but the maker of the app chose it.
 pub fn app(text: &str) -> String {
-    let name = cut(&clean(text), NAME, 12);
+    let name = cut(&clean(text), APP, 10);
     let name = if name.is_empty() {
         "An app".into()
     } else {
