@@ -526,6 +526,31 @@ fn yes_in_all_rows_of_the_first_start_is_everything() {
 }
 
 #[test]
+fn an_app_without_answers_is_asked_about_after_everything() {
+    let everything = |on| Change::Everything { on };
+    let mut rows: std::collections::BTreeMap<_, _> =
+        Kind::ALL.map(|kind| (kind, Level::Yes)).into();
+    let mut all_yes = App::default();
+    all_yes.first_start(&rows);
+    let from_before = App {
+        decided: true,
+        everything: true,
+        ..App::default()
+    };
+    for mut app in [from_before, all_yes] {
+        app.apply(&[everything(false)]).unwrap();
+        assert_eq!(app, App::default());
+    }
+    // One with answers of its own goes back to them.
+    rows.insert(Kind::Folders, Level::No);
+    let mut app = App::default();
+    app.first_start(&rows);
+    let before = app.clone();
+    app.apply(&[everything(true), everything(false)]).unwrap();
+    assert_eq!(app, before);
+}
+
+#[test]
 fn a_path_is_written_with_the_home_folder_in_short() {
     let written = |path: &str| written(path.as_ref(), "/home/me".as_ref());
     for (path, expected) in [

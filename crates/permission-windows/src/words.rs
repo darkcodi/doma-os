@@ -218,6 +218,27 @@ pub fn restart(name: &str) -> (String, String) {
     )
 }
 
+/// Before an app gets a home folder of its own, or goes back to the owner's: it then looks as if it were new, and nothing is lost.
+/// `None` if neither of it happens.
+pub fn other_home(name: &str, was: &App, now: &App) -> Option<String> {
+    Some(match (was.everything, now.everything) {
+        (true, false) if now.decided => format!(
+            "{name} then goes back to its own home folder and to your answers from before. What it has kept in yours stays there, \
+             and comes back if you choose Allow everything."
+        ),
+        (true, false) => format!(
+            "The next time it opens, Doma asks what it may do. {name} then starts with a home folder of its own, which is empty at \
+             first. What it has kept so far stays in yours, and comes back if you choose Allow everything."
+        ),
+        // One that never ran has kept nothing.
+        (false, true) if was.decided || was.last_opened.is_some() => format!(
+            "{name} may then do everything, as if it weren't isolated, and uses your home folder. What it has kept in its own stays \
+             there."
+        ),
+        _ => return None,
+    })
+}
+
 /// The box that turns something off for all apps, and whether it is ticked.
 pub fn switch(kind: Kind, everywhere: &Everywhere) -> Option<(&'static str, bool)> {
     match kind {
@@ -243,6 +264,28 @@ mod tests {
         assert_eq!(last("2025-12-03T10:00:00+01:00"), "3 December 2025");
         assert_eq!(super::last(None, &now), "Never");
         assert_eq!(super::last(Some(i64::MAX), &now), "Never");
+    }
+
+    #[test]
+    fn another_home_folder_is_said_before_it_counts() {
+        let app = |everything, decided| App {
+            everything,
+            decided,
+            ..App::default()
+        };
+        let said = |was, now| other_home("Firefox", &was, &now).unwrap_or_default();
+        let alone = said(app(true, true), app(false, false));
+        assert!(alone.contains("Doma asks what it may do. Firefox then starts with a home"));
+        assert!(alone.contains("empty at first. What it has kept so far stays in yours"));
+        let again = said(app(true, true), app(false, true));
+        assert!(again.contains("its own home folder") && again.contains("your answers"));
+        let free = said(app(false, true), app(true, true));
+        assert!(free.contains("uses your home folder. What it has kept in its own stays there."));
+        // Nothing of it changes, or there is nothing yet.
+        for (was, now) in [(true, true), (false, false)] {
+            assert_eq!(said(app(was, true), app(now, true)), "");
+        }
+        assert_eq!(said(app(false, false), app(true, true)), "");
     }
 
     #[test]

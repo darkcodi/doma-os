@@ -76,6 +76,12 @@ impl App {
                 self.forget_noes(Kind::Programs);
             }
             Change::Everything { on } => {
+                // An app from before has no answers to go back to, and one with a yes in every row only the same ones. So its next
+                // start asks.
+                if self.everything && !on && (self.levels.is_empty() || all_yes(&self.levels)) {
+                    self.levels.clear();
+                    self.decided = false;
+                }
                 self.everything = *on;
                 self.decided |= on;
             }
@@ -230,12 +236,17 @@ impl App {
     pub fn first_start(&mut self, levels: &std::collections::BTreeMap<Kind, Level>) {
         self.decided = true;
         self.levels.extend(levels);
-        // The clipboard has no row of its own there.
-        self.everything = Kind::ALL
-            .iter()
-            .filter(|kind| **kind != Kind::Clipboard)
-            .all(|kind| levels.get(kind) == Some(&Level::Yes));
+        self.everything = all_yes(levels);
     }
+}
+
+/// **Yes** in every row of the window of the first start.
+fn all_yes(levels: &std::collections::BTreeMap<Kind, Level>) -> bool {
+    // The clipboard has no row of its own there.
+    Kind::ALL
+        .iter()
+        .filter(|kind| **kind != Kind::Clipboard)
+        .all(|kind| levels.get(kind) == Some(&Level::Yes))
 }
 
 fn checked_program(name: &str) -> Result<String, String> {

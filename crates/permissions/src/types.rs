@@ -242,7 +242,8 @@ pub enum Change {
         program: String,
         from: From,
     },
-    /// **Allow everything**, or not any more.
+    /// **Allow everything**, or not any more. Then the answers from before count again, and an app that has none is asked about at its
+    /// next start.
     Everything {
         on: bool,
     },
