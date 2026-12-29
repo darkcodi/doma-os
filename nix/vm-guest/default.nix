@@ -61,9 +61,18 @@ let
     VK_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${hostPlatform.parsed.cpu.name}.json";
     XKB_CONFIG_ROOT = "${pkgs.xkeyboard_config}/share/X11/xkb";
     XCURSOR_PATH = "${pointers}/share/icons";
-    FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = fonts; };
+    FONTCONFIG_FILE = pkgs.writeText "vm-fonts.conf" fontsConf;
     LANG = "C.UTF-8";
   };
+  # With a list of all letters in them, which each app would make for itself otherwise, at every start. NixOS has the same one.
+  fontsConf = ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <cachedir>${pkgs.makeFontsCache { fontDirectories = fonts; }}</cachedir>
+      <include>${pkgs.makeFontsConf { fontDirectories = fonts; }}</include>
+    </fontconfig>
+  '';
   certificates = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
   # Where the libraries of nixpkgs look for what draws, and everybody for the certificates of websites.
   links = {
