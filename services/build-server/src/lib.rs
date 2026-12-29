@@ -11,6 +11,7 @@ mod channel;
 mod client;
 mod files;
 mod history;
+mod local;
 mod protocol;
 mod server;
 mod settings;

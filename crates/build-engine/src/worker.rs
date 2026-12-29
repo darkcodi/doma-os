@@ -75,8 +75,19 @@ pub(crate) fn run() -> Result<()> {
         }
         Some("cc") => {
             command = Command::new(env::var_os("DOMA_REAL_CC").context("No system C compiler.")?);
-            command.args(&args);
             let compile = args.iter().any(|arg| arg == "-c");
+            if !compile
+                && env::var_os("DOMA_USE_WILD").is_some()
+                && env::var_os("DOMA_COMPILING").is_some()
+            {
+                // GCC accepts only a few names in -fuse-ld. Put the selected
+                // ld first and discard rustc's automatic bundled lld choice.
+                command
+                    .arg("-B/tools/wild/")
+                    .args(args.iter().filter(|arg| *arg != "-fuse-ld=lld"));
+            } else {
+                command.args(&args);
+            }
             span.kind = if compile { "cc" } else { "link" }.into();
             span.name = env::var("DOMA_COMPILING")
                 .unwrap_or_else(|_| option(&args, "-o").unwrap_or("cc").to_string());

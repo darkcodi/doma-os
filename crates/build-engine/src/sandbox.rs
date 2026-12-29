@@ -4,7 +4,7 @@
 
 use crate::request::Request;
 use crate::tools::{Tools, find};
-use crate::{Config, Job};
+use crate::{Config, Job, Linker, Report, selection::Selection};
 use anyhow::{Context, Result};
 use std::env;
 use std::ffi::OsStr;
@@ -53,7 +53,8 @@ pub(crate) struct Sandbox<'a> {
     request: &'a Request,
     tools: &'a Tools,
     worker: PathBuf,
-    pub mold: bool,
+    selection: &'a Selection,
+    build_dir: String,
     pub cache: bool,
 }
 
@@ -68,6 +69,8 @@ impl<'a> Sandbox<'a> {
         job: &'a Job,
         request: &'a Request,
         tools: &'a Tools,
+        selection: &'a Selection,
+        report: &Report,
     ) -> Result<Self> {
         let scratch = tempfile::Builder::new()
             .prefix("job-")
@@ -82,11 +85,15 @@ impl<'a> Sandbox<'a> {
             format!("build:x:{uid}:{gid}:Build:/home/build:/bin/sh\n"),
         )?;
         fs::write(scratch.path().join("group"), format!("build:x:{gid}:\n"))?;
-        let mold = config.mold
-            && tools.mold.is_some()
-            && !request.release
-            && !request.custom_linker
-            && request.targets.is_empty();
+        if selection.cranelift() {
+            fs::write(
+                scratch.path().join("profile.toml"),
+                format!(
+                    "[unstable]\ncodegen-backend = true\n{}",
+                    selection.cargo_config()?
+                ),
+            )?;
+        }
         let cache = tools.cache.is_some() && !request.check && crate::broker::available();
         Ok(Self {
             scratch,
@@ -95,7 +102,8 @@ impl<'a> Sandbox<'a> {
             request,
             tools,
             worker: crate::tools::worker(&config.worker)?,
-            mold,
+            selection,
+            build_dir: selection.build_dir(report)?,
             cache,
         })
     }
@@ -283,8 +291,23 @@ impl<'a> Sandbox<'a> {
                 "/tools/test",
             );
         }
-        if self.mold {
-            variable(&mut command, "DOMA_USE_MOLD", "1");
+        // Keep final executables in Cargo's usual location. Its intermediate
+        // files and fingerprints belong to this exact combination of tools.
+        variable(&mut command, "CARGO_BUILD_BUILD_DIR", &self.build_dir);
+        if self.selection.cranelift() {
+            command
+                .arg("--ro-bind")
+                .arg(temp.join("profile.toml"))
+                .arg("/cargo/config.toml");
+        }
+        match self.selection.linker {
+            Linker::Mold => variable(&mut command, "DOMA_USE_MOLD", "1"),
+            Linker::Wild => {
+                let wild = self.tools.wild.as_ref().context("Wild is unavailable.")?;
+                command.arg("--symlink").arg(wild).arg("/tools/wild/ld");
+                variable(&mut command, "DOMA_USE_WILD", "1");
+            }
+            Linker::Project => {}
         }
         if self.cache {
             command

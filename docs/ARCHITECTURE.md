@@ -45,7 +45,7 @@ flowchart TB
 | Profile service | You | The only code that writes a profile. It checks every change, whether it comes from the GUI or the `doma` command. It also gets [your apps](#the-app-layer) |
 | Confirmation prompt | You | Asks for your click when a program from outside Doma wants to change the system. There is [no password to type](SECURITY.md#no-passwords-after-sign-in) |
 | Watcher | You | Notices [apps that are stuck](DESIGN.md#when-something-is-stuck), and lets everything else go first. Lets apps that you can see [go before the others](#who-goes-first). Sleeps until the kernel or the compositor has something to say |
-| [Build server](#rust-builds) | You | Accepts Rust builds from paired computers while you're signed in, if you turned it on |
+| [Build server](#rust-builds) | You | Runs local Rust builds and, if you allow incoming connections, builds from paired computers |
 | Activation helper | Root | Switches to a system you approved |
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
@@ -265,6 +265,10 @@ Notepad, Paint and Picture Viewer print with one program, `doma-print`. An app s
 With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 
 ## Rust builds
+
+**Three destinations.** The launcher either starts ordinary Cargo, asks the local build server, or sends work to the selected remote server. Turning Build server off always returns to ordinary Cargo. A selected server that cannot be reached fails the command. The launcher never retries a program or a test on its own.
+
+**The local route uses a private Unix socket.** Both ends check the user. The launcher writes the single report and handles cancellation. The service uses the same queue, worker and private build environment as a remote job. It needs no TCP port or pairing code. It gives the worker a filtered view of the project, with copy-on-write clones of changed files where supported. On other filesystems it copies those changed files. The worker never receives an entire home folder, the live checkout or a writable mount of the user's target folder. Only the requested outputs and checked lockfile changes leave the worker.
 
 **The laptop owns the files.** The [Cargo launcher](DEVELOPMENT.md#building-rust-on-another-computer), `doma-cargo`, sends one job to the PC. It describes each file by its path, kind, mode and content hash. The PC asks for missing content. A second worktree can therefore use the same files without another upload. The PC applies additions, changes and deletions to a private copy. Unchanged files keep their times so Cargo can tell what still needs compiling.
 

@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::Shutdown;
+use std::os::fd::AsFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -211,13 +212,13 @@ impl Watch {
     pub(crate) fn start(
         state: &State,
         id: &str,
-        socket: &TcpStream,
+        socket: &impl AsFd,
         stop: Cancellation,
         side: Side,
     ) -> Result<Self> {
         let listener = UnixListener::bind_addr(&channel(&state.history_dir(), id)?)?;
         let (finish, done) = UnixStream::pair()?;
-        let peer = socket.try_clone()?;
+        let peer = socket.as_fd().try_clone_to_owned()?;
         let thread = thread::Builder::new()
             .name("cancel-build".into())
             .spawn(move || {
@@ -252,10 +253,13 @@ impl Watch {
                 stop.cancel();
                 // A monitor on the PC can still tell the laptop that the
                 // operation was cancelled. A laptop only needs to hang up.
-                let _ = peer.shutdown(match side {
-                    Side::Laptop => Shutdown::Both,
-                    Side::Server => Shutdown::Read,
-                });
+                let _ = rustix::net::shutdown(
+                    &peer,
+                    match side {
+                        Side::Laptop => rustix::net::Shutdown::Both,
+                        Side::Server => rustix::net::Shutdown::Read,
+                    },
+                );
             })?;
         Ok(Self {
             finish,
@@ -382,7 +386,7 @@ impl Drop for Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
 
     #[test]
     fn the_monitor_only_opens_bounded_regular_log_files() -> Result<()> {

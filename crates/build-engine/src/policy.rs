@@ -79,6 +79,7 @@ impl ToolChoice {
 
 #[derive(Clone, Debug, Default)]
 pub struct ToolPreferences {
+    pub catalog: Option<ToolProject>,
     pub defaults: ToolChoice,
     pub project: ToolChoice,
 }

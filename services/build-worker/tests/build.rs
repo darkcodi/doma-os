@@ -480,3 +480,111 @@ fn cargo_usage_covers_its_compiler_linker_and_test_without_counting_them_twice()
     assert_eq!(report.build_ms, cargo.elapsed_ms);
     Ok(())
 }
+
+#[test]
+fn tool_discovery_and_an_llvm_retry_do_not_change_the_checkout() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("retry", "fn main() {}")?;
+    job.args = vec!["--doma-tools".into(), "--json".into()];
+    let (discovery, out, _) = fixture.run(&job, 0)?;
+    assert!(
+        discovery.report.spans.is_empty()
+            && discovery.artifacts.is_empty()
+            && discovery.locks.is_empty()
+    );
+    let json: serde_json::Value = serde_json::from_str(&out)?;
+    assert_eq!(json["backend"], "LLVM");
+    assert!(!json["available"]["llvm"].as_str().unwrap().is_empty());
+    assert!(
+        json["flags"]
+            .as_str()
+            .unwrap()
+            .contains("--doma-package-backend")
+    );
+    job.tools.project.backend = Some(doma_build_engine::Backend::Cranelift);
+    job.args = [
+        "--doma-backend=llvm",
+        "--doma-linker=project",
+        "build",
+        "--offline",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (done, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(done.report.backend_source, "command");
+    assert_eq!(done.report.backend, "LLVM");
+    assert_eq!(done.report.linker, "Rust default");
+    assert!(err.contains("cargo --doma-help"));
+    assert_eq!(
+        job.tools.project.backend,
+        Some(doma_build_engine::Backend::Cranelift)
+    );
+    assert!(!job.workspace.join("Cargo.lock").exists());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a nightly toolchain with rustc-codegen-cranelift-preview and both mold and Wild"]
+fn a_mixed_development_build_switches_linkers_and_reuses_only_matching_outputs() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project("mixed", "fn main() { helper::answer(); }")?;
+    fs::create_dir_all(job.workspace.join("helper/src"))?;
+    fs::write(
+        job.workspace.join("helper/Cargo.toml"),
+        "[package]\nname='helper'\nversion='0.1.0'\nedition='2024'\n",
+    )?;
+    fs::write(
+        job.workspace.join("helper/src/lib.rs"),
+        "pub fn answer() {}",
+    )?;
+    fs::write(
+        job.workspace.join("Cargo.toml"),
+        "[package]\nname='mixed'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nhelper={path='helper'}\n[workspace.metadata.doma]\nbackend='cranelift'\n[workspace.metadata.doma.packages]\nhelper='llvm'\n",
+    )?;
+    job.args = ["--doma-linker=mold", "build", "--offline", "-vv"]
+        .map(String::from)
+        .to_vec();
+    let (first, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(first.report.backend, "Cranelift", "{err}");
+    assert_eq!(
+        first.report.package_backends["helper"],
+        doma_build_engine::Backend::Llvm
+    );
+    assert_eq!(first.report.linker, "mold");
+    assert!(
+        err.lines().any(|line| line.contains("--crate-name mixed")
+            && line.contains("codegen-backend=cranelift")),
+        "{err}"
+    );
+    assert!(
+        err.lines()
+            .any(|line| line.contains("--crate-name helper")
+                && line.contains("codegen-backend=llvm")),
+        "{err}"
+    );
+    let mold = fs::read(job.target.join("debug/mixed"))?;
+    fs::write(job.workspace.join("Cargo.lock"), &first.locks[0].contents)?;
+    job.args[0] = "--doma-linker=wild".into();
+    let (second, _, _) = fixture.run(&job, 0)?;
+    assert_eq!(second.report.linker, "Wild");
+    assert!(
+        second
+            .report
+            .units
+            .iter()
+            .any(|u| u.name == "mixed" && !u.fresh)
+    );
+    let wild = fs::read(job.target.join("debug/mixed"))?;
+    assert_ne!(mold.len(), wild.len());
+    job.args[0] = "--doma-linker=mold".into();
+    let (again, _, _) = fixture.run(&job, 0)?;
+    assert!(
+        again
+            .report
+            .units
+            .iter()
+            .any(|u| u.name == "mixed" && u.fresh)
+    );
+    assert!(fs::read(job.target.join("debug/mixed"))? == mold);
+    Ok(())
+}

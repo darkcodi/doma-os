@@ -45,6 +45,8 @@ pkgs.runCommandCC "doma-build-tools"
         if [[ -v $key ]]; then printf 'export %s=%q\n' "$key" "''${!key}"; fi
       done
       echo 'export DOMA_BUILD_REAL_CARGO=${build.rust.cargo}/bin/cargo'
+      echo 'export DOMA_BUILD_RUSTUP=${pkgs.rustup}/bin/rustup'
+      echo 'export DOMA_BUILD_WILD=${pkgs.wild}/bin/ld.wild'
       echo 'exec "$@"'
     } > "$out/bin/doma-build-env"
     chmod +x "$out/bin/doma-build-env"
