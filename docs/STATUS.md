@@ -35,7 +35,8 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 | What was seen | Repeated by |
 | --- | --- |
-| On a whole NixOS in a virtual machine, a new Wayland app and a new X11 app ask at their first start and open in rooms. After an update from a Doma without rooms, an app from before goes on with its data, without a room and without a question | The beginning of `vm-rooms` |
+| On a whole NixOS in a virtual machine, a new Wayland app and a new X11 app ask at their first start and open in rooms. After an update from a Doma without rooms, an app from before goes on with its data, without a room and without a question | A part of `vm-rooms` |
+| On the same system, an app that opens a picture by itself has to wait. **Only this file** lets that one through, and changing it is a new question. After a no it hears "Permission denied", and nobody asks again. The no and the yes still hold after a restart. With **Yes** in all rows, the app has no room and reads the files as every app did before | A part of `vm-rooms`, in one run |
 | Three agents attacked the rooms, the files and the questions. [What they found](SECURITY.md#what-an-app-could-try) was closed, and none proved a way out of a room. A random app of 1,337 rounds found nothing more | `attacks.rs`, `tries.rs` and `sockets.rs` in the tests |
 | A program that tries to get out of a real room finds nothing of the owner's: no files, other programs, message bus, network or rights | `nobody_gets_out` in `services/room` |
 | Files wait for an answer, a no is an error, and links, moves and other spellings of a name open nothing | The tests of `crates/room-files`, with a real mount |
@@ -48,6 +49,8 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | **Open in VM** shows an app from an AppImage or a `.deb` among the other windows, with and without the internet. Nothing of the owner is in the machine, and nothing of it stays | By hand, and `services/vm/tests/machine.rs` with the real machine |
 | Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
+
+**`vm-rooms` hasn't passed as a whole yet.** Still open there are what is in the room, the internet, a device at home, a program from outside and a link. The run also had programs from Cargo laid over those of the machine, so the finished package hasn't been through it.
 
 **Nobody has tried:**
 
@@ -112,7 +115,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 
 ## The acceptance tests
 
-**Passes** means that everything in the [test](TESTING.md#acceptance-tests) was seen working, in a VM or on a virtual screen. The last column names the check that repeats it. Where there is none, somebody did it once by hand. All but 3, 31 and 32 are from before [apps left the system](#apps-without-a-build).
+**Passes** means that everything in the [test](TESTING.md#acceptance-tests) was seen working, in a VM or on a virtual screen. The last column names the check that repeats it. Where there is none, somebody did it once by hand. All but 3, 31, 32 and 33 are from before [apps left the system](#apps-without-a-build).
 
 | Test | Result | What was seen, and what wasn't | Repeated by |
 | --- | --- | --- | --- |
@@ -146,6 +149,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 30. Files that follow you | In part | The same | The same |
 | 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
 | 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
+| 33. Apps that ask | In part | Files, the restart, an app from before and one that may do everything, in one run on a real NixOS. The rest only on virtual screens and in the tests of the parts | `vm-rooms`, which hasn't passed as a whole |
 
 ## The milestones
 
