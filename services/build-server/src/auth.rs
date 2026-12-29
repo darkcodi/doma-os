@@ -325,14 +325,11 @@ mod tests {
         let address = listener.local_addr()?.to_string();
         let peer = thread::spawn(move || -> Result<()> {
             for _ in 0..4 {
-                match answer(&pc, listener.accept()?.0) {
-                    Ok(Some((mut wire, _))) => {
-                        let message: String = wire.receive()?;
-                        ensure!(message == "x".repeat(200_000));
-                        wire.send(&true)?;
-                        return Ok(());
-                    }
-                    Ok(None) | Err(_) => (),
+                if let Ok(Some((mut wire, _))) = answer(&pc, listener.accept()?.0) {
+                    let message: String = wire.receive()?;
+                    ensure!(message == "x".repeat(200_000));
+                    wire.send(&true)?;
+                    return Ok(());
                 }
             }
             bail!("No paired client arrived")

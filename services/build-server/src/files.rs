@@ -241,7 +241,11 @@ pub(crate) fn send(
             path.display()
         );
     }
-    compressed.finish()?.flush()?;
+    // flate2 may ask its BufRead for the next byte while draining buffered
+    // decompressed data. Send a terminator before waiting for the next reply.
+    let mut output = compressed.finish()?;
+    output.write_all(&[0])?;
+    output.flush()?;
     Ok(())
 }
 
@@ -277,6 +281,9 @@ pub(crate) fn receive(
         stream.read(&mut [0])? == 0,
         "Unexpected data after the last file."
     );
+    let mut end = [0];
+    stream.into_inner().read_exact(&mut end)?;
+    ensure!(end == [0], "Invalid end of file transfer.");
     Ok(())
 }
 
