@@ -1,0 +1,288 @@
+//! Message data is untrusted. Decode text only and construct fresh, typed
+//! headers for a single recipient rather than copying any headers verbatim.
+
+use crate::{Error, Header, Id, Message, Result};
+use lettre::message::{Mailbox, header};
+use mail_parser::{MessageParser, MimeHeaders};
+
+const MAX_REPLY: usize = 2 * 1024 * 1024;
+
+pub(crate) fn account(address: &str) -> Result<String> {
+    let address = address.trim().to_ascii_lowercase();
+    if address.contains([' ', '<', '>', ',', ';'])
+        || !address.is_ascii()
+        || address.chars().any(char::is_control)
+        || address.len() > 254
+        || address.parse::<lettre::Address>().is_err()
+    {
+        return Err(Error::Address);
+    }
+    Ok(address)
+}
+
+fn printable(c: char) -> bool {
+    !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn line(s: &str) -> String {
+    s.trim()
+        .chars()
+        .filter(|&c| printable(c))
+        .take(1024)
+        .collect()
+}
+
+fn identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 400
+        && s.bytes()
+            .all(|c| c.is_ascii_graphic() && !matches!(c, b'<' | b'>' | b'"' | b'\\'))
+}
+
+fn sender(mail: &mail_parser::Message<'_>, id: Id, unread: bool, date: i64) -> Header {
+    let name = mail.from().and_then(|v| v.first());
+    let from = line(name.and_then(|v| v.address()).unwrap_or_default());
+    let sender = name
+        .and_then(|v| v.name())
+        .map(line)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| from.clone());
+    let date = if date == 0 {
+        mail.date()
+            .filter(|d| d.is_valid())
+            .map_or(0, |d| d.to_timestamp())
+    } else {
+        date
+    };
+    Header {
+        id,
+        sender,
+        from,
+        subject: line(mail.subject().unwrap_or_default()),
+        date,
+        unread,
+    }
+}
+
+pub(crate) fn header(raw: &[u8], id: Id, unread: bool, date: i64) -> Header {
+    match MessageParser::default().parse_headers(raw) {
+        Some(mail) => sender(&mail, id, unread, date),
+        None => Header {
+            id,
+            unread,
+            date,
+            ..Header::default()
+        },
+    }
+}
+
+pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Message> {
+    let mail = MessageParser::default().parse(raw).ok_or(Error::Message)?;
+    let header = sender(&mail, id, unread, date);
+    let reply_to = mail
+        .reply_to()
+        .or_else(|| mail.from())
+        .and_then(|v| v.first())
+        .and_then(|v| v.address())
+        .filter(|s| s.chars().all(printable) && s.parse::<lettre::Address>().is_ok())
+        .unwrap_or_default()
+        .to_owned();
+    let message_id = mail
+        .message_id()
+        .filter(|s| identifier(s))
+        .unwrap_or_default()
+        .to_owned();
+    let references = mail
+        .references()
+        .as_text_list()
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| identifier(s))
+        .take(64)
+        .map(ToString::to_string)
+        .collect();
+    let attachments = mail
+        .attachments()
+        .filter_map(|part| part.attachment_name().map(line))
+        .filter(|s| !s.is_empty())
+        .take(100)
+        .collect();
+
+    // mail-parser prefers a plain-text alternative and converts HTML-only
+    // messages to text in memory. No browser, cookies or tracking requests.
+    let mut body = String::new();
+    for index in 0..mail.text_body.len() {
+        if let Some(part) = mail.body_text(index) {
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            body.extend(
+                part.chars()
+                    .filter(|&c| c == '\t' || c == '\n' || printable(c)),
+            );
+        }
+    }
+    Ok(Message {
+        header,
+        body,
+        reply_to,
+        message_id,
+        references,
+        attachments,
+    })
+}
+
+impl Message {
+    pub(crate) fn reply(&self, text: &str, draft: bool) -> Result<lettre::Message> {
+        if text.len() > MAX_REPLY {
+            return Err(Error::TooLarge);
+        }
+        if !draft && text.trim().is_empty() {
+            return Err(Error::Empty);
+        }
+        let from = self.header.id.account.parse().map_err(|_| Error::Address)?;
+        let to = self.reply_to.parse().map_err(|_| Error::Recipient)?;
+        let subject = line(&self.header.subject);
+        let subject = if subject
+            .get(..3)
+            .is_some_and(|p| p.eq_ignore_ascii_case("re:"))
+        {
+            subject
+        } else {
+            format!("Re: {subject}")
+        };
+        let mut reply = lettre::Message::builder()
+            .from(Mailbox::new(None, from))
+            .to(Mailbox::new(None, to))
+            .message_id(None)
+            .subject(subject)
+            .header(header::ContentType::TEXT_PLAIN)
+            .header(header::ContentTransferEncoding::Base64);
+        if identifier(&self.message_id) {
+            let parent = format!("<{}>", self.message_id);
+            let mut refs = parent.clone();
+            for id in self.references.iter().rev().filter(|s| identifier(s)) {
+                if refs.len() + id.len() > 900 {
+                    break;
+                }
+                refs = format!("<{id}> {refs}");
+            }
+            reply = reply.in_reply_to(parent).references(refs);
+        }
+        if draft {
+            // A stable key lets two installations find the same unfinished
+            // reply, even for messages without an RFC 5322 Message-ID.
+            reply = reply.raw_header(header::HeaderValue::new(
+                header::HeaderName::new_from_ascii_str("X-Doma-Parent"),
+                self.parent(),
+            ));
+        }
+        reply.body(text.to_owned()).map_err(|_| Error::Message)
+    }
+
+    pub(crate) fn parent(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let id = &self.header.id;
+        let source = if self.message_id.is_empty() {
+            format!("{}-{}", id.validity, id.uid)
+        } else {
+            self.message_id.clone()
+        };
+        hex::encode(Sha256::digest(format!("{}\n{source}", id.account)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id() -> Id {
+        Id {
+            account: "second@gmail.com".into(),
+            validity: 90,
+            uid: 5,
+        }
+    }
+
+    #[test]
+    fn plain_text_wins_and_reply_has_one_recipient_and_the_right_parent() {
+        let mail = concat!(
+            "From: =?utf-8?q?L=C3=A9a?= <lea@example.org>\r\n",
+            "Reply-To: Work <team@example.com>\r\n",
+            "Cc: boss@example.org\r\n",
+            "Subject: =?utf-8?Q?Re=3A_caf=C3=A9?=\r\n",
+            "Message-ID: <two@example.org>\r\n",
+            "References: <one@example.org>\r\n",
+            "Content-Type: multipart/alternative; boundary=abc\r\n\r\n",
+            "--abc\r\nContent-Type: text/plain; charset=iso-8859-1\r\n",
+            "Content-Transfer-Encoding: quoted-printable\r\n\r\nCaf=E9\r\n",
+            "--abc\r\nContent-Type: text/html\r\n\r\n<p>other</p>\r\n--abc--\r\n"
+        );
+        let view = parse(mail.as_bytes(), id(), true, 105).unwrap();
+        assert_eq!(view.header.sender, "Léa");
+        assert_eq!(view.header.subject, "Re: café");
+        assert_eq!(view.header.date, 105);
+        assert_eq!(view.header, header(mail.as_bytes(), id(), true, 105));
+        assert_eq!(view.body.trim(), "Café");
+        let reply = view.reply("Tea instead?\nThank you!", false).unwrap();
+        assert_eq!(reply.envelope().from().unwrap().to_string(), id().account);
+        assert_eq!(reply.envelope().to().len(), 1);
+        assert_eq!(reply.envelope().to()[0].to_string(), "team@example.com");
+        let bytes = reply.formatted();
+        let sent = MessageParser::default().parse(&bytes).unwrap();
+        assert_eq!(sent.subject(), Some("Re: café"));
+        assert_eq!(sent.in_reply_to().as_text(), Some("two@example.org"));
+        assert_eq!(
+            sent.references().as_text_list().unwrap(),
+            &["one@example.org", "two@example.org"]
+        );
+        assert!(sent.header("X-Doma-Parent").is_none());
+    }
+
+    #[test]
+    fn only_readable_text_and_a_name_survive_an_html_message_with_an_attachment() {
+        let mail = concat!(
+            "From: Alice <a@example.org>\r\n",
+            "Content-Type: multipart/mixed; boundary=part\r\n\r\n",
+            "--part\r\nContent-Type: text/html\r\n\r\n",
+            "<head><style>secret</style></head><p>Today &amp; tomorrow</p>",
+            "<img src='https://example.org/tracking'><script>hidden</script>\r\n",
+            "--part\r\nContent-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"board.pdf\"\r\n\r\nbytes\r\n",
+            "--part--\r\n"
+        );
+        let msg = parse(mail.as_bytes(), id(), false, 0).unwrap();
+        assert_eq!(msg.body.trim(), "Today & tomorrow");
+        assert_eq!(msg.attachments, ["board.pdf"]);
+        assert_eq!(msg.reply_to, "a@example.org");
+    }
+
+    #[test]
+    fn untrusted_values_cannot_add_a_header_or_a_recipient() {
+        assert_eq!(account(" A+B@GMAIL.COM ").unwrap(), "a+b@gmail.com");
+        for bad in [
+            "a",
+            "a@gmail.com\r\nb@c.de",
+            "one <two@abc.de>",
+            "a@example.org,b@example.org",
+        ] {
+            assert_eq!(account(bad), Err(Error::Address));
+        }
+        let mut msg = Message {
+            header: Header {
+                id: id(),
+                subject: "Hey\r\nBcc: someone@example.org".into(),
+                ..Header::default()
+            },
+            message_id: "a@b>\r\nCc: hidden@example.org".into(),
+            reply_to: "just@example.org".into(),
+            ..Message::default()
+        };
+        let sent = msg.reply("Hello", false).unwrap();
+        let formatted = String::from_utf8(sent.formatted()).unwrap();
+        assert!(!formatted.contains("\r\nBcc:"));
+        assert!(!formatted.contains("\r\nCc:"));
+        msg.reply_to = "one@example.org,two@example.org".into();
+        assert_eq!(msg.reply("Hello", false).unwrap_err(), Error::Recipient);
+    }
+}
