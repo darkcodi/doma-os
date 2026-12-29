@@ -363,7 +363,7 @@ fn set(to: &mut DocumentMut, from: &DocumentMut, address: &Address) -> Option<()
                     }
                     _ => return None,
                 };
-                insert(parent, key_of(from, path)?, empty);
+                insert(parent, from, path, empty)?;
             }
             let list = parent.get_mut(key)?;
             let names_here = names(list);
@@ -426,12 +426,12 @@ fn set(to: &mut DocumentMut, from: &DocumentMut, address: &Address) -> Option<()
             let item = there.as_table_like()?.get(name)?.clone();
             let full: Vec<String> = path.iter().chain([name]).cloned().collect();
             let item = placed(to, from, item);
-            insert(parent(to, from, path)?, key_of(from, &full)?, item);
+            insert(parent(to, from, path)?, from, &full, item)?;
         }
         _ => {
             let parents = path.split_last()?.1;
             let item = placed(to, from, there.clone());
-            insert(parent(to, from, parents)?, key_of(from, path)?, item);
+            insert(parent(to, from, parents)?, from, path, item)?;
         }
     }
     Some(())
@@ -445,24 +445,47 @@ fn placed(to: &DocumentMut, from: &DocumentMut, mut item: Item) -> Item {
     item
 }
 
-fn key_of<'d>(doc: &'d DocumentMut, path: &[String]) -> Option<&'d Key> {
-    let (key, parents) = path.split_last()?;
-    let table: &dyn TableLike = match parents {
-        [] => doc.as_table(),
-        parents => find(doc.as_table(), parents)?.as_table_like()?,
+/// A partial commit visits settings by address. Put a new key before the next key that is already
+/// there, so the version keeps the order on disk. Existing keys stay in place.
+fn insert(
+    table: &mut dyn TableLike,
+    from: &DocumentMut,
+    path: &[String],
+    item: Item,
+) -> Option<()> {
+    let (name, parents) = path.split_last()?;
+    let source: &dyn TableLike = match parents {
+        [] => from.as_table(),
+        parents => find(from.as_table(), parents)?.as_table_like()?,
     };
-    table.get_key_value(key).map(|(key, _)| key)
-}
-
-fn insert(table: &mut dyn TableLike, key: &Key, item: Item) {
+    let key = source.key(name)?;
     match table.entry_format(key) {
         Entry::Occupied(mut old) => {
             old.insert(item);
         }
         Entry::Vacant(new) => {
             new.insert(item);
+            let next = source
+                .iter()
+                .skip_while(|(k, _)| *k != name)
+                .skip(1)
+                .find(|(k, _)| table.contains_key(k));
+            if let Some((next, _)) = next {
+                // TableLike can only append. Carry the following keys with their own formatting.
+                let tail: Vec<Key> = table
+                    .iter()
+                    .skip_while(|(k, _)| *k != next)
+                    .take_while(|(k, _)| *k != name)
+                    .filter_map(|(k, _)| table.key(k).cloned())
+                    .collect();
+                for key in tail {
+                    let value = table.remove(key.get())?;
+                    table.entry_format(&key).or_insert(value);
+                }
+            }
         }
     }
+    Some(())
 }
 
 /// The table at this path. Missing ones are created the way they are written in the other state of the file.
@@ -484,7 +507,7 @@ fn parent<'t>(
         }
         let empty = placed(to, from, empty);
         let above = descend(to.as_table_mut(), &path[..end - 1])?;
-        insert(above, key_of(from, path)?, empty);
+        insert(above, from, path, empty)?;
     }
     descend(to.as_table_mut(), path)
 }
@@ -708,6 +731,18 @@ mod tests {
             "[software]\napps = [\"b\"]\n"
         );
         assert_eq!(some(one_line, "", &["a", "b"]), "");
+    }
+
+    #[test]
+    fn partial_commit_keeps_the_order_of_new_settings() {
+        let away = "[away]\npassword = 20\n# My wait\npicture = 15\ndisplays-off = 30\n";
+        let source = format!("[open-with]\n\"application/zip\" = \"archive\"\n{away}");
+        let selected = parts(away).unwrap();
+        for old in ["", "[away]\ndisplays-off = 30\n"] {
+            let before = parts(old).unwrap();
+            let picked = selected.keys().filter(|key| !before.contains_key(*key));
+            assert_eq!(take(old, &source, picked).unwrap(), away);
+        }
     }
 
     #[test]
