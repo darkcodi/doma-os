@@ -123,6 +123,9 @@ fn copied(session: &Session, text: &str) -> App {
     let serial = from.notes.key;
     from.copy(text, serial);
     from.select(text, serial);
+    // Nobody types any more, so the next window comes to the front.
+    session.click(510.0, 110.0);
+    from.roundtrip();
     from.take();
     from
 }
@@ -289,6 +292,7 @@ fn an_app_in_a_room_can_read_what_it_has_copied_and_others_can_too() {
     assert_eq!(second.paste(&mut app), "its own", "the same app");
 
     app.take();
+    session.inputs([press(LEFT), release(LEFT)]);
     let mut stranger = App::connect(&room(&session, "gimp"));
     stranger.window("Three", (200, 200), BLUE);
     stranger.until("the clipboard", |app| {
@@ -578,4 +582,32 @@ fn an_app_in_a_room_cant_say_that_it_is_another_one() {
         let app = session.call(move |state| state.windows.info(id).unwrap().app.to_string());
         assert_eq!(app, own);
     }
+}
+
+#[test]
+fn an_app_in_a_room_cant_open_a_window_below_somebodys_fingers() {
+    let session = start();
+    let mut bank = session.app();
+    bank.window("Bank", (200, 200), WHITE);
+    session.tap(keys::A);
+    let path = room(&session, "game");
+    let mut game = App::connect(&path);
+    game.window("Sign in", (200, 200), RED);
+    session.tap(keys::A);
+    session.input(key_down(keys::CTRL));
+    session.tap(V);
+    session.input(key_up(keys::CTRL));
+    bank.roundtrip();
+    game.roundtrip();
+    let typed = |app: &App| app.count(|seen| matches!(seen, Seen::Key(_, true)));
+    assert_eq!((typed(&bank), typed(&game)), (4, 0));
+    let id = session.window("Sign in");
+    let waits = session.call(move |state| state.windows.info(id).unwrap().attention);
+    assert!(waits, "the taskbar shows it");
+
+    // After a click, somebody may well want it.
+    session.inputs([press(LEFT), release(LEFT)]);
+    game.window("Another", (200, 200), RED);
+    session.tap(keys::A);
+    game.until("the key", |app| app.saw(&Seen::Key(keys::A, true)));
 }

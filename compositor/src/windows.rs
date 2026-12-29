@@ -325,7 +325,9 @@ impl State {
                 let output = self.displays.near(self.seat.pointer_location());
                 output.filter(|_| nothing_active).map(Output::name)
             }),
-            quiet: false,
+            quiet: surface
+                .client()
+                .is_some_and(|client| self.somebody_types_elsewhere(&client)),
             maximized: entry.wishes.maximized,
             fullscreen: entry.wishes.fullscreen,
         })
