@@ -14,7 +14,11 @@ use rustix::mount::{MountFlags, mount, mount_bind_recursive, mount_move, mount_r
 const NEW: &str = "/new";
 
 pub fn first_folders() -> io::Result<()> {
-    for (kind, at) in [(c"devtmpfs", "/dev"), (c"proc", "/proc"), (c"sysfs", "/sys")] {
+    for (kind, at) in [
+        (c"devtmpfs", "/dev"),
+        (c"proc", "/proc"),
+        (c"sysfs", "/sys"),
+    ] {
         fs::create_dir_all(at)?;
         put(kind, at, MountFlags::NOSUID, c"")?;
     }
@@ -30,10 +34,19 @@ fn put(kind: &CStr, at: &str, flags: MountFlags, options: &CStr) -> io::Result<(
 pub fn load(module: &Path) -> io::Result<()> {
     const COMPRESSED: libc::c_int = 4;
     let file = File::open(module)?;
-    let flags = if module.extension().is_some_and(|end| end != "ko") { COMPRESSED } else { 0 };
+    let flags = if module.extension().is_some_and(|end| end != "ko") {
+        COMPRESSED
+    } else {
+        0
+    };
     // SAFETY: the file is open, and the options are an empty text.
     let done = unsafe {
-        libc::syscall(libc::SYS_finit_module, file.as_raw_fd(), c"".as_ptr(), flags)
+        libc::syscall(
+            libc::SYS_finit_module,
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            flags,
+        )
     };
     match done {
         0 => Ok(()),
@@ -49,15 +62,37 @@ pub fn load(module: &Path) -> io::Result<()> {
 pub fn new_root(inside: &Inside) -> io::Result<()> {
     fs::create_dir_all(NEW)?;
     let options = std::ffi::CString::new(format!("mode=0755,size={}m", inside.files))?;
-    mount(c"root", NEW, c"tmpfs", MountFlags::NODEV, options.as_c_str())?;
+    mount(
+        c"root",
+        NEW,
+        c"tmpfs",
+        MountFlags::NODEV,
+        options.as_c_str(),
+    )?;
     let new = |path: &str| format!("{NEW}{path}");
 
-    for at in ["/shared", "/dev", "/proc", "/sys", "/nix/store", "/app", "/etc", "/run", "/var/tmp"] {
+    for at in [
+        "/shared",
+        "/dev",
+        "/proc",
+        "/sys",
+        "/nix/store",
+        "/app",
+        "/etc",
+        "/run",
+        "/var/tmp",
+    ] {
         fs::create_dir_all(new(at))?;
     }
     let shared = new("/shared");
     let tag = std::ffi::CString::new(SHARED)?;
-    mount(tag.as_c_str(), shared.as_str(), c"virtiofs", MountFlags::RDONLY, c"dax=always")?;
+    mount(
+        tag.as_c_str(),
+        shared.as_str(),
+        c"virtiofs",
+        MountFlags::RDONLY,
+        c"dax=always",
+    )?;
     let read_only = MountFlags::RDONLY | MountFlags::BIND | MountFlags::NOSUID | MountFlags::NODEV;
     for (from, to) in [("nix/store", "/nix/store"), ("app", "/app")] {
         let from = Path::new(&shared).join(from);
@@ -86,7 +121,12 @@ pub fn new_root(inside: &Inside) -> io::Result<()> {
     for at in ["/dev/pts", "/dev/shm"] {
         fs::create_dir_all(at)?;
     }
-    put(c"devpts", "/dev/pts", MountFlags::NOSUID, c"mode=0620,ptmxmode=0666")?;
+    put(
+        c"devpts",
+        "/dev/pts",
+        MountFlags::NOSUID,
+        c"mode=0620,ptmxmode=0666",
+    )?;
     put(c"tmpfs", "/dev/shm", any, c"mode=1777")?;
     for at in ["/tmp", "/var/tmp"] {
         fs::create_dir_all(at)?;
@@ -111,7 +151,8 @@ fn usual_folders(inside: &Inside, new: &dyn Fn(&str) -> String) -> io::Result<()
     // From here, the paths of the store are below the new root.
     let names = |folder: &Path| -> io::Result<Vec<String>> {
         let all = fs::read_dir(below(folder))?;
-        all.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned())).collect()
+        all.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect()
     };
     // Whatever is there already wins: what `doma-vm` wants, then the package, then the usual Linux.
     let link = |to: PathBuf, at: String| match fs::symlink_metadata(new(&at)) {
@@ -141,7 +182,13 @@ fn usual_folders(inside: &Inside, new: &dyn Fn(&str) -> String) -> io::Result<()
     }
     // The programs of nixpkgs look for the list of all libraries beside their own linker.
     if let Ok(linker) = fs::read_link(below(&tree.join("ld-etc"))) {
-        mount(c"linker", below(&linker), c"tmpfs", MountFlags::NODEV, c"mode=0755,size=64k")?;
+        mount(
+            c"linker",
+            below(&linker),
+            c"tmpfs",
+            MountFlags::NODEV,
+            c"mode=0755,size=64k",
+        )?;
         for name in ["ld.so.cache", "ld.so.conf"] {
             symlink(format!("/etc/{name}"), below(&linker).join(name))?;
         }
@@ -171,7 +218,10 @@ pub fn write(path: &str, text: &str) -> io::Result<()> {
 }
 
 fn who_is_here() -> io::Result<()> {
-    write("/etc/passwd", &format!("root:x:0:0::/:/bin/sh\nuser:x:{USER}:{USER}::{HOME}:/bin/sh\n"))?;
+    write(
+        "/etc/passwd",
+        &format!("root:x:0:0::/:/bin/sh\nuser:x:{USER}:{USER}::{HOME}:/bin/sh\n"),
+    )?;
     write("/etc/group", &format!("root:x:0:\nuser:x:{USER}:\n"))?;
     write("/etc/hosts", "127.0.0.1 localhost vm\n::1 localhost vm\n")?;
     write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;

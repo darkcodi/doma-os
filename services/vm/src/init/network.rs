@@ -15,9 +15,18 @@ const CARD: &str = "eth0";
 pub fn start(network: Option<&Network>) -> io::Result<()> {
     let kernel = Netlink::open()?;
     kernel.change(turn_on(index_of("lo")?, 0))?;
-    let hosts = if network.is_some() { NSSWITCH_HOSTS } else { "hosts: files\n" };
-    write("/etc/nsswitch.conf", &format!("passwd: files\ngroup: files\n{hosts}"))?;
-    let Some(network) = network else { return Ok(()) };
+    let hosts = if network.is_some() {
+        NSSWITCH_HOSTS
+    } else {
+        "hosts: files\n"
+    };
+    write(
+        "/etc/nsswitch.conf",
+        &format!("passwd: files\ngroup: files\n{hosts}"),
+    )?;
+    let Some(network) = network else {
+        return Ok(());
+    };
     let card = index_of(CARD)?;
     plain_frames();
     kernel.change(turn_on(card, network.mtu.into()))?;

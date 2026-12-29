@@ -1,79 +1,85 @@
 //! A door to the desktop for one machine alone.
 //!
-//! The compositor opens a socket for it (`wp_security_context_v1`). Whoever comes through that is an ordinary app: it sees no private
-//! protocol, and the compositor knows that it is this machine.
+//! It is the same as that of a room: `doma-app-proxy --room` stays while the desktop is replaced, and comes to the compositor through a
+//! security context. So a machine's windows are those of an ordinary isolated app. The compositor holds back what others have copied,
+//! and nobody answers for a machine, so it gets the clipboard only when somebody presses the keys for that.
 
-use std::io;
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::{self, BufRead, BufReader};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixListener;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::wl_registry::{self, WlRegistry};
-use wayland_client::{Connection, Dispatch, QueueHandle, delegate_noop};
-use wayland_protocols::wp::security_context::v1::client::{
-    wp_security_context_manager_v1::WpSecurityContextManagerV1,
-    wp_security_context_v1::WpSecurityContextV1,
-};
-
-/// The rooms of isolated apps call themselves the same, so the desktop treats a machine like one of them.
-const ENGINE: &str = "os.doma.Room";
-
-/// The compositor lets nobody in any more once this is gone.
+/// Nobody comes in any more once this is gone.
 #[derive(Debug)]
 pub struct Door {
     pub socket: PathBuf,
-    _open: Option<OwnedFd>,
+    proxy: Option<Child>,
 }
 
 impl Door {
     /// `socket` is the file to make, and `app` the ID that the desktop knows the machine by.
     pub fn open(socket: &Path, app: &str) -> io::Result<Door> {
-        let listener = UnixListener::bind(socket)?;
-        let (ours, theirs) = io::pipe()?;
-        let connection = Connection::from_socket(desktop()?).map_err(io::Error::other)?;
-        let (globals, mut queue) =
-            registry_queue_init::<Nobody>(&connection).map_err(io::Error::other)?;
-        let handle = queue.handle();
-        let manager: WpSecurityContextManagerV1 =
-            globals.bind(&handle, 1..=1, ()).map_err(io::Error::other)?;
-        let context = manager.create_listener(listener.as_fd(), theirs.as_fd(), &handle, ());
-        context.set_sandbox_engine(ENGINE.into());
-        context.set_app_id(app.into());
-        context.set_instance_id(std::process::id().to_string());
-        context.commit();
-        context.destroy();
-        queue.roundtrip(&mut Nobody).map_err(io::Error::other)?;
-        Ok(Door { socket: socket.to_owned(), _open: Some(ours.into()) })
+        let program = doma_beside::program()?.with_file_name("doma-app-proxy");
+        let (ready, tells) = io::pipe()?;
+        let tells = OwnedFd::from(tells);
+        let number = tells.as_raw_fd();
+        let mut command = Command::new(program);
+        command
+            .arg("--listen")
+            .arg(socket)
+            .arg("--compositor")
+            .arg(desktop())
+            .args(["--room", app, "--ready-fd", &number.to_string()])
+            // It ends with this, also if this program is ended.
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null());
+        // SAFETY: one call that is allowed between fork and exec, about a descriptor that is open.
+        unsafe { command.pre_exec(move || crate::cable::keep(number)) };
+        let proxy = Some(command.spawn()?);
+        let door = Door {
+            socket: socket.to_owned(),
+            proxy,
+        };
+        drop(tells);
+        let mut line = String::new();
+        BufReader::new(ready).read_line(&mut line)?;
+        let said: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+        if said["pid"].is_u64() {
+            return Ok(door);
+        }
+        let why = said["failed"].as_str().unwrap_or("its proxy has stopped");
+        Err(io::Error::other(format!(
+            "there is no way to the desktop: {why}"
+        )))
     }
 
     /// One that leads nowhere, for a machine whose windows nobody wants to see.
     pub fn closed(socket: &Path) -> io::Result<Door> {
         UnixListener::bind(socket)?;
-        Ok(Door { socket: socket.to_owned(), _open: None })
+        Ok(Door {
+            socket: socket.to_owned(),
+            proxy: None,
+        })
     }
 }
 
-/// The proxy that apps come through hides the protocol, so this goes past it if it can.
-fn desktop() -> io::Result<UnixStream> {
+impl Drop for Door {
+    fn drop(&mut self) {
+        if let Some(proxy) = &mut self.proxy {
+            let _ = proxy.kill();
+            let _ = proxy.wait();
+        }
+    }
+}
+
+/// The compositor's own socket. The usual one for apps belongs to the proxy of the session, which knows nothing of rooms.
+fn desktop() -> PathBuf {
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());
-    let named = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_else(|| "wayland-0".into());
-    UnixStream::connect(runtime.join("doma/wayland-direct"))
-        .or_else(|_| UnixStream::connect(runtime.join(named)))
-}
-
-struct Nobody;
-
-impl Dispatch<WlRegistry, GlobalListContents> for Nobody {
-    fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    let direct = runtime.join("doma/wayland-direct");
+    if direct.exists() {
+        return direct;
     }
+    runtime.join(std::env::var_os("WAYLAND_DISPLAY").unwrap_or_else(|| "wayland-0".into()))
 }
-delegate_noop!(Nobody: WpSecurityContextManagerV1);
-delegate_noop!(Nobody: WpSecurityContextV1);
