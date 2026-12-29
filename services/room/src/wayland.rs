@@ -53,11 +53,13 @@ impl Drop for Wayland {
 pub async fn open(room: &Arc<Room>, extras: &mut Extras) -> Result<Wayland> {
     let program = doma_beside::program()?.with_file_name("doma-app-proxy");
     let compositor = compositor(&room.runtime)?;
-    let socket = room.own_runtime.join(SOCKET);
+    // Not in the app's own runtime folder. It could put a link there that leads the X server past the room.
+    let socket = room.folder.join(SOCKET);
     let app = room.app.clone();
     let at = socket.clone();
     let started = tokio::task::spawn_blocking(move || start(&program, &at, &compositor, &app));
     let proxy = started.await??;
+    extras.read(&socket, room.in_runtime(SOCKET));
     extras.set("WAYLAND_DISPLAY", SOCKET);
     extras.set("XDG_SESSION_TYPE", "wayland");
     Ok(Wayland {

@@ -23,6 +23,13 @@ fn program(name: &str) -> Option<PathBuf> {
     found.into_iter().find(|path| path.is_file())
 }
 
+fn programs() -> Programs {
+    Programs {
+        bubblewrap: program("bwrap").expect("bubblewrap has to be installed"),
+        server: program("pipewire-pulse").unwrap(),
+    }
+}
+
 /// A computer with a loudspeaker and a microphone.
 struct Computer {
     folder: tempfile::TempDir,
@@ -162,7 +169,8 @@ impl Computer {
             folder,
             socket: socket.clone(),
             pipewire: Some(self.path("pipewire-0")),
-            server: "pipewire-pulse".into(),
+            programs: programs(),
+            in_time: false,
         });
         Room {
             _sound: sound.unwrap(),
@@ -494,7 +502,8 @@ async fn apps_in_no_room_hear_the_microphone_and_know_nothing_of_the_silence() {
         folder: folder.clone(),
         socket: folder.join("native"),
         pipewire: None,
-        server: "pipewire-pulse".into(),
+        programs: programs(),
+        in_time: false,
     };
     let settings = folder.join("pulse.conf");
     std::fs::write(&settings, settings_of_server(&needs, false)).unwrap();
