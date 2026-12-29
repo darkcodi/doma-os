@@ -273,6 +273,12 @@ pub(crate) fn best_address(
 }
 
 impl App {
+    /// Whether there is a line for exactly this file or folder. Then the owner has named it, or has chosen it in a file dialog.
+    pub fn has_line(&self, path: &str) -> bool {
+        let path = path::tidy(path);
+        path.is_some() && self.files.iter().any(|line| path::tidy(&line.path) == path)
+    }
+
     /// Whether something below this folder is more closed than the folder itself. Renaming or moving such a folder has to fail: the
     /// rules go by paths, so what is in it would come out from under them.
     pub fn has_closed_inside(&self, everywhere: &Everywhere, folder: &str) -> bool {
