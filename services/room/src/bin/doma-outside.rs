@@ -11,9 +11,10 @@ mod words;
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use words::{Reply, Wish};
 
@@ -96,7 +97,27 @@ fn ask(wish: &Wish) -> std::io::Result<Reply> {
     Reply::read(&mut line)
 }
 
+/// The program of this name that the app has brought along itself. Many packages put their own folders behind everything else in `PATH`,
+/// also behind the one with these links. The app may start it anyway, so nobody has to be asked.
+fn brought(name: &str) -> Option<PathBuf> {
+    let ours = std::fs::metadata("/proc/self/exe").ok()?;
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|folder| folder.join(name))
+        .find(|program| {
+            std::fs::metadata(program).is_ok_and(|one| {
+                // This one has many names, and lies over some programs of the app.
+                let is_ours = (one.dev(), one.ino()) == (ours.dev(), ours.ino());
+                one.is_file() && one.mode() & 0o111 != 0 && !is_ours
+            })
+        })
+}
+
 fn start(name: &str, arguments: &[OsString]) -> ExitCode {
+    if let Some(program) = brought(name) {
+        let error = Command::new(&program).arg0(name).args(arguments).exec();
+        return say(name, &format!("It can't be started: {error}."), REFUSED);
+    }
     let texts = arguments.iter().map(|text| text.to_string_lossy().into());
     let wish = Wish::Start {
         name: name.into(),

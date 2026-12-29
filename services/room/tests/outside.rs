@@ -217,6 +217,24 @@ async fn signals_and_the_question_end_with_whoever_waits() {
     assert_eq!(text(&output.stdout), "143", "{output:?}");
 }
 
+/// Many packages of nixpkgs put their own tools behind everything else in `PATH`.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_app_brought_goes_before_what_is_outside() {
+    let (gate, mut questions) = gate(Verdict::Yes, &[("jq", Verdict::Ask)]);
+    let (app, _) = app(&gate);
+    let script = r#"
+        mkdir own; printf '#!%s\necho mine $1 $KEPT\n' "$BASH" > own/jq; chmod +x own/jq
+        export PATH=$PATH:$PWD/own KEPT=it; command -v jq; jq -n
+        "#;
+    let output = app.sh(script).await;
+    let said = text(&output.stdout);
+    assert_eq!(
+        said, "/run/doma-room/outside/last/jq\nmine -n it",
+        "{output:?}"
+    );
+    questions.none();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn what_can_make_somebody_else_of_the_app_is_missing() {
     let (gate, mut questions) = gate(Verdict::Yes, &[]);
