@@ -89,6 +89,9 @@ pub struct Report {
     pub status: i32,
     pub elapsed_ms: u64,
     pub queued_ms: u64,
+    /// Checking the graph and copying public files already on the PC.
+    pub dependency_check_ms: Option<u64>,
+    /// Time in Cargo fetch, including version resolution.
     pub fetch_ms: u64,
     pub fetch_reused: bool,
     pub seeded_bytes: u64,
@@ -234,9 +237,11 @@ impl Engine {
             ..Span::default()
         };
         let measurements = sandbox.scratch.path().join("measure");
+        let checking = std::time::Instant::now();
         let plan = (!request.custom_sources)
             .then(|| self.downloads.plan(&self.state, &source, &request, &tools));
         if let Some(plan) = &plan {
+            output.report.dependency_check_ms = Some(process::elapsed_ms(checking));
             output.report.fetch_reused = plan.ready;
             output.report.seeded_bytes = plan.copied;
         }
