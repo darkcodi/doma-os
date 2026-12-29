@@ -97,7 +97,9 @@ fn reach(words: impl Into<String>, wider: Option<&str>) -> Reach {
 
 impl Sheet {
     /// `home` is the owner's folder, in case a path is written out.
-    pub fn new(question: &Question, home: Option<&str>) -> Sheet {
+    ///
+    /// `None` for the screen: the portal asks about that itself, because its window also says which part of it.
+    pub fn new(question: &Question, home: Option<&str>) -> Option<Sheet> {
         let app = app(&question.name);
         let until_closed = (
             Tick::UntilClosed,
@@ -110,7 +112,7 @@ impl Sheet {
             boxes: vec![until_closed],
             ..Sheet::default()
         };
-        match &question.request {
+        let sheet = match &question.request {
             Request::File {
                 path,
                 is_folder,
@@ -126,12 +128,7 @@ impl Sheet {
             Request::Open {
                 with, name, target, ..
             } => open(base, if name.is_empty() { with } else { name }, target),
-            Request::Screen => Sheet {
-                head: format!("{app} wants to see your screen."),
-                more: vec!["It can take pictures of it and record it.".into()],
-                buttons: allow(),
-                ..base
-            },
+            Request::Screen => return None,
             Request::Camera => Sheet {
                 head: format!("{app} wants to use the camera."),
                 buttons: allow(),
@@ -148,7 +145,8 @@ impl Sheet {
                 buttons: allow(),
                 ..base
             },
-        }
+        };
+        Some(sheet)
     }
 
     /// What is ticked when the window opens.

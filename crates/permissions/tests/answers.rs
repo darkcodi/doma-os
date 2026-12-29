@@ -433,7 +433,7 @@ fn files_and_programs_that_are_none_are_refused() {
 }
 
 #[test]
-fn an_app_starts_again_when_it_loses_a_right() {
+fn an_app_starts_again_when_it_loses_a_right_or_gets_the_camera() {
     let mut app = with(
         &[("*.blender.org", true)],
         &[("~/Pictures", May::ReadAndChange), ("~/Work", May::Read)],
@@ -447,6 +447,8 @@ fn an_app_starts_again_when_it_loses_a_right() {
     };
     let level = |kind, level| Change::Level { kind, level };
     let gives = [
+        level(Kind::Microphone, Level::Yes),
+        level(Kind::Camera, Level::Ask),
         level(Kind::Internet, Level::Yes),
         level(Kind::Folders, Level::No),
         Change::File {
@@ -466,6 +468,8 @@ fn an_app_starts_again_when_it_loses_a_right() {
         assert!(!restarts(std::slice::from_ref(change)), "{change:?}");
     }
     let takes = [
+        // Nobody can put it into a room that is there already.
+        level(Kind::Camera, Level::Yes),
         level(Kind::Screen, Level::Ask),
         Change::File {
             file: line("~/Pictures", May::Read),
@@ -523,6 +527,31 @@ fn yes_in_all_rows_of_the_first_start_is_everything() {
     app.first_start(&levels);
     assert!(!app.everything);
     assert_eq!(app.level(Kind::Camera), Level::Ask);
+}
+
+#[test]
+fn an_app_without_answers_is_asked_about_after_everything() {
+    let everything = |on| Change::Everything { on };
+    let mut rows: std::collections::BTreeMap<_, _> =
+        Kind::ALL.map(|kind| (kind, Level::Yes)).into();
+    let mut all_yes = App::default();
+    all_yes.first_start(&rows);
+    let from_before = App {
+        decided: true,
+        everything: true,
+        ..App::default()
+    };
+    for mut app in [from_before, all_yes] {
+        app.apply(&[everything(false)]).unwrap();
+        assert_eq!(app, App::default());
+    }
+    // One with answers of its own goes back to them.
+    rows.insert(Kind::Folders, Level::No);
+    let mut app = App::default();
+    app.first_start(&rows);
+    let before = app.clone();
+    app.apply(&[everything(true), everything(false)]).unwrap();
+    assert_eq!(app, before);
 }
 
 #[test]

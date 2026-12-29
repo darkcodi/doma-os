@@ -214,7 +214,7 @@ impl App for Ask {
         match message {
             Msg::News(News::Asked(ticket, asked, answer)) => {
                 self.asked += 1;
-                // Too many wait already: dropping the answer says no.
+                // Too many wait already, or it is none for here: dropping the answer says no.
                 if self.queue.ask(ticket, asked) {
                     self.answers.insert(ticket, answer);
                     self.show_next(cx);

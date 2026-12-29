@@ -144,7 +144,8 @@ pub fn window_view(page: &Properties, window: &str, cx: &ViewCx) -> View {
 
 fn properties(page: &Properties, own: &Sheet, name: &str, cx: &ViewCx) -> View {
     let [_, height] = cx.look().size.sheets.app;
-    let there = own.draft.is_some() && !own.busy;
+    let is_free = page.faces.is_of_the_system(&own.app);
+    let there = own.draft.is_some() && !own.busy && !is_free;
     let mut parts = match own.tab {
         1 => internet(own, there, cx),
         2 => folders(own, there, cx),
@@ -196,7 +197,10 @@ fn general(page: &Properties, own: &Sheet, name: &str, there: bool) -> Vec<View>
             row([now].into_iter().chain(besides(own, kind))).gap(8.0),
         )
     });
-    let note = match app {
+    let so = match app {
+        _ if page.faces.is_of_the_system(&own.app) => Some(format!(
+            "{name} is a part of the system, so it can't be isolated and may do everything."
+        )),
         Some(app) if app.everything => Some(format!(
             "{name} may do everything, as if it weren't isolated."
         )),
@@ -205,7 +209,13 @@ fn general(page: &Properties, own: &Sheet, name: &str, there: bool) -> Vec<View>
         }
         _ => None,
     };
-    let note = note.map(|note| parts::words("settings.app.note", note).soft());
+    let draft = own.draft.as_ref();
+    let next = draft.and_then(|draft| words::other_home(name, draft.was(), draft.app()));
+    let words = |note| parts::words("settings.app.note", note);
+    // What is about to happen stands out more than what is so.
+    let note = next
+        .map(words)
+        .or_else(|| so.map(|note| words(note).soft()));
     let allow = match everything {
         true => "Don't allow everything",
         false => "Allow everything",

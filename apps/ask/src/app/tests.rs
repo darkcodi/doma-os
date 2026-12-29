@@ -468,7 +468,6 @@ fn all(strange: bool) -> Vec<(&'static str, Question)> {
                 open("GIMP", "~/Downloads/sea.png", format!("~/{wide}/{wide}")),
             ),
         ),
-        ("screen", ask("OBS Studio", "obs", Request::Screen)),
         ("camera", ask("OBS Studio", "obs", Request::Camera)),
         (
             "microphone",
