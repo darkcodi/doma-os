@@ -43,6 +43,8 @@ pub(crate) struct Request {
     pub json: bool,
     pub manifest: PathBuf,
     pub tests: bool,
+    pub nextest: bool,
+    pub test_json: bool,
     pub no_run: bool,
     pub check: bool,
     pub offline: bool,
@@ -165,7 +167,10 @@ impl Request {
                         || arg.starts_with("-v")
                         || arg.starts_with("-Z") => {}
                 Some(cmd @ ("build" | "b" | "test" | "t" | "check" | "c" | "clippy")) => break cmd,
-                _ => bail!("The build server accepts cargo build, check, clippy and test."),
+                Some("nextest") if matches!(it.next(), Some("run" | "r")) => break "nextest",
+                _ => bail!(
+                    "The build server accepts cargo build, check, clippy, test and nextest run."
+                ),
             }
         };
         let mut formats = Vec::new();
@@ -205,7 +210,13 @@ impl Request {
                         .is_some_and(|tail| tail.starts_with('='))
             })
         };
-        let json = formats.iter().any(|format| format.starts_with("json"));
+        let nextest = command == "nextest";
+        let json = if nextest {
+            has("--cargo-message-format")
+        } else {
+            formats.iter().any(|format| format.starts_with("json"))
+        };
+        let test_json = nextest && !formats.is_empty();
         let short = formats.contains(&"short");
         let mut custom_linker = has("--config");
         let mut custom_runner = has("--config");
@@ -249,7 +260,9 @@ impl Request {
             args: Vec::new(),
             json,
             manifest: manifest(job, path)?,
-            tests: matches!(command, "test" | "t"),
+            tests: matches!(command, "test" | "t" | "nextest"),
+            nextest,
+            test_json,
             check: matches!(command, "check" | "c" | "clippy"),
             no_run: has("--no-run"),
             offline: has("--offline")
@@ -266,7 +279,14 @@ impl Request {
             timings: has("--timings"),
             custom_sources,
         };
-        if !json {
+        if nextest {
+            if !test_json {
+                args.insert(end, "--message-format=libtest-json-plus".into());
+            }
+            if !json {
+                args.insert(end, "--cargo-message-format=json-render-diagnostics".into());
+            }
+        } else if !json {
             ensure!(
                 formats.iter().all(|v| matches!(*v, "short" | "human")),
                 "Unknown Cargo message format."
