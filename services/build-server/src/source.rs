@@ -136,17 +136,57 @@ fn toolchain(root: &Path) -> Option<String> {
     None
 }
 
+fn target_dir(config: &toml::Value) -> Option<&str> {
+    config.get("build")?.get("target-dir")?.as_str()
+}
+
+// Cargo resolves paths in a configuration file from the parent of the
+// directory containing it, even for a file passed with --config.
+fn file_target(path: &Path) -> Option<PathBuf> {
+    let config = as_toml(path)?;
+    let parent = path.parent()?;
+    Some(parent.parent().unwrap_or(parent).join(target_dir(&config)?))
+}
+
+pub(crate) fn config_target(cwd: &Path, args: &[String]) -> Option<PathBuf> {
+    let mut args = args.iter().map(String::as_str).take_while(|s| *s != "--");
+    let mut target = None;
+    while let Some(arg) = args.next() {
+        let value = if arg == "--config" {
+            args.next()?
+        } else if let Some(value) = arg.strip_prefix("--config=") {
+            value
+        } else {
+            continue;
+        };
+        let path = if value.contains('=') {
+            toml::from_str::<toml::Value>(value)
+                .ok()
+                .and_then(|config| target_dir(&config).map(PathBuf::from))
+        } else {
+            file_target(&cwd.join(value))
+        };
+        if path.is_some() {
+            target = path;
+        }
+    }
+    target
+}
+
 fn default_target(cwd: &Path, workspace: &Path) -> PathBuf {
-    for dir in cwd.ancestors() {
+    let home = env::var_os("CARGO_HOME")
+        .filter(|v| !v.is_empty())
+        .map(|path| cwd.join(path))
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    for dir in cwd.ancestors().map(|dir| dir.join(".cargo")).chain(home) {
         for name in ["config", "config.toml"] {
-            let path = dir.join(".cargo").join(name);
-            if let Some(value) = as_toml(&path)
-                .as_ref()
-                .and_then(|m| m.get("build"))
-                .and_then(|build| build.get("target-dir"))
-                .and_then(toml::Value::as_str)
-            {
-                return dir.join(value);
+            let path = dir.join(name);
+            if path.is_file() {
+                if let Some(target) = file_target(&path) {
+                    return target;
+                }
+                // When both exist, Cargo uses the extensionless file.
+                break;
             }
         }
     }
