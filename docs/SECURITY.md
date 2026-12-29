@@ -215,6 +215,8 @@ The private Mail folder holds the last inbox lists and unfinished replies with e
 
 **Render** starts a separate process for one message. Mail passes only the HTML and the available width, with an empty environment. Before reading the HTML the process closes inherited descriptors, limits memory, output and CPU time, and installs a seccomp filter. It cannot open files, reach the network, start programs or contact the session. Its fonts are built in. It recognizes a small set of formatting tags and never runs scripts, loads remote pictures or interprets style sheets. The window checks the size and opacity of every returned picture. An error or timeout leaves the plain text in place.
 
+**Always render from** checks a single complete From address for the receiving account. A display name, a Reply-To address and a whole domain cannot match. A From address can be forged. Remembering it only requests the same isolated drawing automatically when you view a message. It gives the message no extra access.
+
 ## The build server
 
 Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. The local build server uses a private socket. Only allowing builds from other computers opens TCP port 42173 in your session. This leaves the firewall and [Tailscale](#the-private-network) settings alone.

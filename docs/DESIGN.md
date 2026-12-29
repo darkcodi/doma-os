@@ -943,7 +943,7 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 
 **Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
 
-**Render** appears when the message has an HTML version. It shows headings, emphasis, lists, quotes and web addresses. Remote pictures stay blocked. **Plain text** switches back to the selectable text. Neither choice marks the message as read.
+**Render** appears in the strip above a message that has an HTML version. Click the button to see headings, emphasis, lists, quotes and web addresses. The strip goes away when the formatted message appears. The arrow beside **Render** offers **Always render from** for this exact sender in this account. In **Message**, clear that choice to stop, or choose **Show plain text** for just this message. Remote pictures stay blocked. Rendering leaves the message unread.
 
 **Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
 
