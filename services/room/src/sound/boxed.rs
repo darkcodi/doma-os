@@ -1,17 +1,19 @@
 //! A server of a room that works outside of it, in a sandbox of its own: the one for sound, and the X server.
 //!
 //! The app says to it whatever it likes, and could take it over with that. So it sees the store, a socket that apps connect to, and what
-//! else it is given. Nothing of the owner is there, no network, no message bus and no other process.
+//! else it is given. Nothing of the owner is there, no network, no message bus and no other process, and the kernel refuses it what it
+//! refuses the app.
 //!
 //! **It ends with this value.** bubblewrap ends what is in the sandbox if it ends itself, but only from the moment on in which that
 //! starts. Whoever ends bubblewrap earlier leaves a program behind that nobody knows of. So this holds on to the program, too.
 
 use anyhow::{Context, Result};
+use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -83,12 +85,14 @@ async fn start(bubblewrap: PathBuf, contents: Contents, apps: UnixListener) -> R
     let (made, end) = std::io::pipe()?;
     // Not the number that the socket gets.
     let tells = rustix::io::fcntl_dupfd_cloexec(&end, SOCKET + 7)?;
+    let filter = rustix::io::fcntl_dupfd_cloexec(filter()?, SOCKET + 7)?;
     let mut command = Command::new(&bubblewrap);
     command
         .env_clear()
         .args(["--unshare-all", "--die-with-parent", "--new-session"])
         .arg("--as-pid-1")
         .args(["--info-fd", &tells.as_raw_fd().to_string()])
+        .args(["--seccomp", &filter.as_raw_fd().to_string()])
         .args(["--ro-bind", "/nix/store", "/nix/store"])
         // It is the same program elsewhere, and lies in /usr there.
         .args(["--ro-bind-try", "/usr", "/usr"])
@@ -106,7 +110,7 @@ async fn start(bubblewrap: PathBuf, contents: Contents, apps: UnixListener) -> R
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let (tell, socket) = (tells.as_raw_fd(), apps.as_raw_fd());
+    let (tell, rules, socket) = (tells.as_raw_fd(), filter.as_raw_fd(), apps.as_raw_fd());
     // SAFETY: only system calls run between the fork and the program, and they touch no memory.
     unsafe {
         command.pre_exec(move || {
@@ -116,7 +120,7 @@ async fn start(bubblewrap: PathBuf, contents: Contents, apps: UnixListener) -> R
                 SOCKET => open(SOCKET),
                 _ => libc::dup2(socket, SOCKET),
             };
-            match passed == -1 || open(tell) == -1 {
+            match passed == -1 || open(tell) == -1 || open(rules) == -1 {
                 true => Err(std::io::Error::last_os_error()),
                 false => Ok(()),
             }
@@ -144,6 +148,15 @@ async fn start(bubblewrap: PathBuf, contents: Contents, apps: UnixListener) -> R
         pid: made.child_pid,
         held: pidfd_open(number, PidfdFlags::empty())?,
     })
+}
+
+/// What the kernel refuses in rooms, for bubblewrap to read.
+fn filter() -> std::io::Result<File> {
+    let rules = memfd_create("filter", MemfdFlags::CLOEXEC)?;
+    let mut rules = File::from(rules);
+    rules.write_all(&crate::seccomp::bytes())?;
+    rules.rewind()?;
+    Ok(rules)
 }
 
 /// The same program by a path that leads somewhere in the sandbox: the system has its tools behind links. The last one stays, because a
@@ -183,6 +196,36 @@ mod tests {
     /// Whether anybody still has the other end of this socket, or listens to it.
     fn listens(path: &Path) -> bool {
         std::os::unix::net::UnixStream::connect(path).is_ok()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_kernel_refuses_it_what_it_refuses_an_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let apps = UnixListener::bind(folder.path().join("socket")).unwrap();
+        let find = |name: &str| {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let found = std::env::split_paths(&path).map(|folder| folder.join(name));
+            found.into_iter().find(|path| path.is_file())
+        };
+        let Some((bubblewrap, sleep)) = find("bwrap").zip(find("sleep")) else {
+            return;
+        };
+        let contents = Contents {
+            program: sleep,
+            words: vec!["600".into()],
+            ..Contents::default()
+        };
+        let boxed = Boxed::start(bubblewrap, contents, &apps).await.unwrap();
+        // The filter comes last, right before the program itself.
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let status = std::fs::read_to_string(format!("/proc/{}/status", boxed.pid)).unwrap();
+            if status.contains("Seccomp:\t2") {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "{status}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     /// Nobody who is dropped in the middle of starting leaves a program behind. It would hold the socket that it was given.
