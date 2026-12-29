@@ -127,3 +127,47 @@ fn reject_redirects_nonpictures_and_unbounded_or_encoded_data() {
         );
     }
 }
+
+#[test]
+fn cancelled_download_closes_the_in_flight_socket_and_never_sends_credentials() -> io::Result<()> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    use std::{
+        io::{BufRead, BufReader},
+        net::TcpListener,
+    };
+
+    // The stand-in only listens on loopback. Production's client also
+    // enforces HTTPS and excludes this address before connecting.
+    let server = TcpListener::bind("127.0.0.1:0")?;
+    let url = Url::parse(&format!("http://{}/one.jpg", server.local_addr()?)).unwrap();
+    let limit = Duration::from_secs(5);
+    let cancel = Cancel::default();
+    let agent = cancel.client.get_or_init(|| {
+        Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(limit))
+            .build()
+            .new_agent()
+    });
+    std::thread::scope(|scope| {
+        let task = scope.spawn(|| request(agent, &url));
+        let mut pending = [PollFd::new(&server, PollFlags::IN)];
+        assert_eq!(poll(&mut pending, Some(&limit.try_into().unwrap()))?, 1);
+        let (socket, _) = server.accept()?;
+        socket.set_read_timeout(Some(limit))?;
+        let mut incoming = BufReader::new(socket);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert_ne!(incoming.read_line(&mut headers)?, 0);
+        }
+        assert!(headers.starts_with("GET /one.jpg HTTP/1.1\r\n"));
+        for header in ["cookie:", "authorization:", "referer:", "origin:"] {
+            assert!(!headers.to_ascii_lowercase().contains(header));
+        }
+        // Don't answer. Cancel must interrupt the socket before its timeout.
+        cancel.cancel();
+        assert_eq!(incoming.read(&mut [0])?, 0);
+        assert!(task.join().unwrap().is_err());
+        Ok(())
+    })
+}
