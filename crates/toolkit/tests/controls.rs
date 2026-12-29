@@ -930,3 +930,54 @@ fn a_line_of_a_menu_has_more_behind_a_right_click() {
     app.press("Return");
     assert_eq!(heard.borrow().last().unwrap(), "bar.open");
 }
+
+#[test]
+fn a_split_button_has_one_face_and_a_separate_menu_for_pointer_keyboard_and_automation() {
+    struct Sample(String);
+    impl App for Sample {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("main", "Sample", 360., 150.)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            column([
+                split_button("save", "Save").first_focus(),
+                label("result", self.0.as_str()),
+                split_button("disabled", "Disabled").disabled(true),
+            ])
+            .align(Align::Start)
+        }
+        fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {
+            assert_eq!(id, "save");
+            vec![MenuItem::new("copy", "Save a copy")]
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            if matches!(event.what, What::Activate) {
+                self.0.push_str(&event.id);
+            }
+        }
+    }
+    for scale in [1., 1.5, 2.] {
+        let mut app = Harness::with(APP, scale, Default::default(), vec![], |_, _| {
+            Sample(String::new())
+        });
+        app.click("save");
+        assert_eq!(app.node("result").name, "save");
+        app.point_at("save", 0.95, 0.5);
+        app.press_button(MouseButton::Left);
+        app.release_button(MouseButton::Left);
+        assert!(app.has("copy"));
+        app.click("copy");
+        assert_eq!(app.node("result").name, "savecopy");
+        app.press("Down");
+        assert!(app.has("copy"));
+        app.press("Escape");
+        app.press("Space");
+        assert_eq!(app.node("result").name, "savecopysave");
+        app.invoke("main", "save", "show-menu", None).unwrap();
+        assert!(app.has("copy"));
+        app.press("Escape");
+        assert!(app.invoke("main", "disabled", "show-menu", None).is_err());
+        assert!(!app.has("copy"));
+    }
+}
