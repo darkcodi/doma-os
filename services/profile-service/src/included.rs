@@ -425,7 +425,7 @@ pub fn settle(service: &Service) -> Result<()> {
 /// Removes drafts from the profile folder. Doma gives a file its name once it is complete, so these are what is left of
 /// a program that was killed. Nobody else writes while this has the writer.
 pub fn sweep(writer: &Writer) {
-    let drafts = WalkDir::new(&writer.service.places.active())
+    let drafts = WalkDir::new(writer.service.places.active())
         .into_iter()
         .filter_entry(|found| found.depth() == 0 || found.file_name() != ".git")
         .flatten()

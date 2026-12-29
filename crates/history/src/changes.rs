@@ -917,7 +917,7 @@ impl Repository {
         if self.git.prefix.is_some() {
             let marker = Name::from("installation");
             if old.get(&marker) != disk.tree.get(&marker)
-                && (disk.tree.get(&marker).is_none()
+                && (!disk.tree.contains_key(&marker)
                     || ["installation", "hardware.toml", "secrets/keys.toml"]
                         .iter()
                         .map(|n| Name::from(*n))

@@ -593,7 +593,7 @@ impl Copies {
             _ if path.starts_with('/') => PathBuf::from(path),
             _ => return Ok(None),
         };
-        if let Ok(inside) = from.strip_prefix(&places.active())
+        if let Ok(inside) = from.strip_prefix(places.active())
             && let Some(inside) = inside.to_str()
         {
             return Ok(Some(inside.to_owned()));
@@ -953,7 +953,7 @@ mod tests {
             value: false.into(),
             computers: Computers::All,
         };
-        change(&service, &[set.clone()], &Agreed::ToAll).unwrap();
+        change(&service, std::slice::from_ref(&set), &Agreed::ToAll).unwrap();
         assert!(!service.loaded().unwrap().setup.changes.auto_push);
         let repo = service.repository().unwrap();
         let recovery = doma_secrets::RecoveryKey::generate();
