@@ -779,6 +779,11 @@ async fn the_portal_can_allow_recording_for_good_and_nothing_else() {
     let computer = Computer::started().await;
     computer.knows("obs").await;
     let portal = computer.program("doma-portal").await;
+    // It has a window of its own for the question, so nobody asks a second time here.
+    let mut owner = Owner::at(&computer).await;
+    let asked = verdict(portal.wants("obs", &Request::Screen)).await;
+    assert_eq!(asked, Verdict::No);
+    owner.sees_nothing();
     let level = |kind, level| Change::Level { kind, level };
     let always = level(Kind::Screen, Level::Yes);
     for changes in [

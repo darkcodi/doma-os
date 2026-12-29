@@ -54,6 +54,8 @@ impl Service {
             let mut state = self.state();
             let mut app = state.store.app(&whose.app);
             match app.verdict(state.store.everywhere(), &request) {
+                // The portal asks about the screen itself, because its window also says which part of it.
+                Verdict::Ask if request == Request::Screen => return Verdict::No,
                 Verdict::Ask => {}
                 Verdict::No => {
                     self.refused(&mut state, whose, &request);
