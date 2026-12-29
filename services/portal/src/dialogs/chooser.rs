@@ -171,6 +171,7 @@ pub struct Chooser {
     accept: String,
     purpose: Purpose,
     gives_folder: bool,
+    room: bool,
     pub asking: String,
     filters: Vec<Filter>,
     filter: Option<usize>,
@@ -228,6 +229,12 @@ pub struct Before {
     pub shape: Shape,
 }
 
+/// Something like `~/.config/autostart`.
+fn is_hidden(path: &Path) -> bool {
+    let mut parts = path.components();
+    parts.any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
+}
+
 impl Chooser {
     /// Opens at once. What is in the folder arrives later.
     pub fn start(mut request: FilesRequest, before: &Before, home: Home) -> (Chooser, Vec<Do>) {
@@ -245,12 +252,16 @@ impl Chooser {
             Purpose::Save { .. } => ("Save", "Save"),
             Purpose::SaveAll { .. } => ("Save in a folder", "Save"),
         };
-        let accept = text::label(request.accept.as_deref().unwrap_or_default(), 24);
+        let accept = request.accept.as_deref().filter(|_| !request.room);
+        let accept = text::label(accept.unwrap_or_default(), 24);
+        // No app in a room leads the owner to `~/.ssh`, or to a name such as `.bashrc`, where one click would let it out of there.
+        let may_begin = |path: &&PathBuf| !request.room || !is_hidden(path);
         let mut begin_at = Vec::new();
         begin_at.extend(
             request
                 .folder
                 .iter()
+                .filter(may_begin)
                 .chain(&before.folder)
                 .filter(|path| path.is_absolute())
                 .cloned(),
@@ -263,9 +274,7 @@ impl Chooser {
         begin_at.dedup();
         let folder = begin_at.remove(0);
         let name = match &request.purpose {
-            Purpose::Save { name } => uri::plain_name(OsStr::new(name))
-                .map(|name| suggested(&name))
-                .unwrap_or_default(),
+            Purpose::Save { name } => suggested(name, request.room),
             _ => String::new(),
         };
         let mut filters = request.filters;
@@ -288,6 +297,7 @@ impl Chooser {
                 .or((!filters.is_empty()).then_some(0)),
             purpose: request.purpose,
             gives_folder,
+            room: request.room,
             filters,
             choices: Choices::new(request.choices),
             in_folder: InFolder::new(None, &home, &folder),
@@ -832,8 +842,7 @@ impl Chooser {
                     let Some(text) = name.to_str().filter(|_| self.gives_folder) else {
                         return Some(name);
                     };
-                    let text = suggested(OsStr::new(text));
-                    let text = text.trim_start_matches('.');
+                    let text = suggested(text, true);
                     (!text.is_empty()).then(|| text.into())
                 });
                 let names = names.collect();
@@ -874,9 +883,7 @@ impl Chooser {
             Ok(Found::Folder) => {
                 // The owner typed the way to a folder. The suggested name still counts there.
                 if let Purpose::Save { name } = &self.purpose {
-                    self.name = uri::plain_name(OsStr::new(name))
-                        .map(|name| suggested(&name))
-                        .unwrap_or_default();
+                    self.name = suggested(name, self.room);
                 }
                 self.go(path, out);
             }
@@ -1230,10 +1237,18 @@ fn natural(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// The name that an app suggests, without what the owner wouldn't see: `sea.png        .desktop`.
-fn suggested(name: &OsStr) -> String {
-    let name = shown(name).replace(text::is_hidden, "");
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The name that an app suggests, without what the owner wouldn't see: `sea.png        .desktop`. In a room, it also suggests nothing hidden
+/// such as `.bashrc`.
+fn suggested(name: &str, room: bool) -> String {
+    let Some(name) = uri::plain_name(OsStr::new(name)) else {
+        return String::new();
+    };
+    let name = shown(&name).replace(text::is_hidden, "");
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    match room {
+        true => name.trim_start_matches(['.', ' ']).to_owned(),
+        false => name,
+    }
 }
 
 fn name_problem(name: &str) -> Option<String> {

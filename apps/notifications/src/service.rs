@@ -51,11 +51,25 @@ pub enum Call {
 
 type Calls = mpsc::UnboundedSender<Call>;
 
+/// Says which app a process belongs to, if that app is in a room of its own.
+pub type Rooms = fn(u32) -> Option<String>;
+
 /// Which apps there are and where their pictures are.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Apps {
     places: Places,
     known: Mutex<(AsOf, Arc<Catalog>)>,
+    rooms: Rooms,
+}
+
+impl Default for Apps {
+    fn default() -> Apps {
+        Apps {
+            places: Places::default(),
+            known: Mutex::default(),
+            rooms: |pid| doma_bus::scope::room_of(Path::new("/proc"), pid),
+        }
+    }
 }
 
 impl Apps {
@@ -63,10 +77,23 @@ impl Apps {
     pub fn read(places: Places) -> Apps {
         let apps = Apps {
             places,
-            known: Mutex::default(),
+            ..Apps::default()
         };
         apps.catalog();
         apps
+    }
+
+    /// Another way to find out which app a process belongs to, for tests.
+    pub fn with_rooms(self, rooms: Rooms) -> Apps {
+        Apps { rooms, ..self }
+    }
+
+    /// The app in a room that has sent this.
+    async fn room(&self, header: &Header<'_>, bus: &Connection) -> Option<String> {
+        let sender = header.sender()?.to_owned();
+        let known = DBusProxy::new(bus).await.ok()?;
+        let known = known.get_connection_credentials(sender.into()).await;
+        (self.rooms)(known.ok()?.process_id()?)
     }
 
     /// The apps as they are now. One that was installed a moment ago may have something to say already. Looks at the disk, and
@@ -185,9 +212,14 @@ impl Standard {
         hints: HashMap<String, OwnedVariant>,
         expire_timeout: i32,
         #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
     ) -> zbus::fdo::Result<u32> {
         let mut hints = Hints(hints);
-        let entry = hints.text("desktop-entry");
+        // The owner has let no such app speak for another one, or for Doma. So it neither chooses its name nor leads into Doma's windows.
+        let room = self.apps.room(&header, bus).await;
+        let is_free = room.is_none();
+        let app_name = room.clone().unwrap_or(app_name);
+        let entry = room.or_else(|| hints.text("desktop-entry"));
         let apps = Arc::clone(&self.apps);
         let catalog = tokio::task::spawn_blocking(move || apps.catalog());
         let catalog = catalog.await.unwrap_or_default();
@@ -216,7 +248,7 @@ impl Standard {
             sender: header.sender().map(|s| s.to_string()).unwrap_or_default(),
             app: known.as_ref().map_or(app_name, |app| app.name.clone()),
             entry: known.map(|app| app.id).or(entry),
-            address: hints.text(ADDRESS),
+            address: hints.text(ADDRESS).filter(|_| is_free),
             replaces: replaces_id,
             title: summary,
             text: body,
@@ -224,6 +256,8 @@ impl Standard {
                 .as_chunks::<2>()
                 .0
                 .iter()
+                // The key of a button can be such an address, too.
+                .filter(|pair| is_free || !pair[0].starts_with("doma:"))
                 .map(|pair| (pair[0].clone(), pair[1].clone()))
                 .collect(),
             urgency: hints.urgency(),

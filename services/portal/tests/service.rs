@@ -1896,3 +1896,20 @@ async fn sharing_strip_stays_local_and_stops_just_its_session() {
         self::path("first").as_str()
     );
 }
+
+/// Without this, an app could open one window after the other until somebody clicks **Allow** to have quiet.
+#[tokio::test]
+async fn an_app_in_a_room_asks_about_the_screen_only_three_times_in_vain() {
+    let desk = Desk::in_rooms(&["300x200"]).await;
+    let app = connect(&desk.address).await;
+    for _ in 0..3 {
+        desk.owner.says(Answer::No);
+    }
+    for turn in 0..6 {
+        let token = format!("turn{turn}");
+        let body = (handle("request", &app, &token), "", "", Given::new());
+        let reply = desk.call("Screenshot", "Screenshot", &body).await.unwrap();
+        assert_eq!(reply.0, 1);
+    }
+    assert_eq!(desk.owner.questions().len(), 3);
+}

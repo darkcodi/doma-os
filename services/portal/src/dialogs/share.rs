@@ -51,6 +51,11 @@ pub struct Share {
 }
 
 impl Share {
+    /// [`SHARE_PAUSE`] is over.
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
     pub fn new(request: ShareRequest) -> Share {
         Share {
             request,

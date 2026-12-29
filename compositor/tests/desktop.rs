@@ -989,6 +989,39 @@ mod ask {
         });
     }
 
+    /// Somebody holds a button in the app when the question comes, for example in a game. The app then opens a menu, which would have every
+    /// key.
+    #[test]
+    fn a_menu_that_opens_later_doesnt_take_the_keyboard_from_it() {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", 0, 0);
+        session.inputs([motion(100.0, 100.0), press(LEFT)]);
+        app.until("the press arrives", |app| {
+            app.saw(&Seen::Button(LEFT, true))
+        });
+        let mut doma = Part::connect(&session.shell_socket());
+        doma.layer("ask", ask(), WHITE);
+        doma.until("it has the keyboard", |doma| {
+            doma.saw(&Seen::KeyboardEnter("ask".into()))
+        });
+        let press = app.notes.press;
+        app.popup("Menu", "One", list((20, 20), (100, 100)), BLUE, Some(press));
+        app.roundtrip();
+        app.take();
+        doma.take();
+        session.tap(keys::A);
+        doma.until("it gets the key", |doma| {
+            doma.saw(&Seen::Key(keys::A, true))
+        });
+        session.input(release(LEFT));
+        session.click(400.0, 300.0);
+        doma.until("and the click", |doma| doma.saw(&Seen::Button(LEFT, true)));
+        app.roundtrip();
+        assert_eq!(app.count(|seen| matches!(seen, Seen::Key(..))), 0);
+    }
+
     #[test]
     fn it_waits_behind_the_lock_screen() {
         let session = start(&["800x600"]);
