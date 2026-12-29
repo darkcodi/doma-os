@@ -526,11 +526,14 @@ impl Files {
             ]));
         }
         lines.extend(choices(&chooser.choices, ids::choice, LABELS));
+        let accept = button(ids::ACCEPT, chooser.accept_label());
+        // Somebody who is typing somewhere else gives no folder away.
+        let accept = match chooser.gives_folder() {
+            true => accept,
+            false => accept.on_return(),
+        };
         let ends = column([
-            button(ids::ACCEPT, chooser.accept_label())
-                .on_return()
-                .min_width(BUTTON)
-                .enabled(chooser.can_accept()),
+            accept.min_width(BUTTON).enabled(chooser.can_accept()),
             button(ids::CANCEL, "Cancel").min_width(BUTTON).on_escape(),
         ])
         .align(Align::Stretch)

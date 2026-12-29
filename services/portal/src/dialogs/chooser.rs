@@ -170,6 +170,7 @@ pub struct Chooser {
     title: String,
     accept: String,
     purpose: Purpose,
+    gives_folder: bool,
     pub asking: String,
     filters: Vec<Filter>,
     filter: Option<usize>,
@@ -229,7 +230,12 @@ pub struct Before {
 
 impl Chooser {
     /// Opens at once. What is in the folder arrives later.
-    pub fn start(request: FilesRequest, before: &Before, home: Home) -> (Chooser, Vec<Do>) {
+    pub fn start(mut request: FilesRequest, before: &Before, home: Home) -> (Chooser, Vec<Do>) {
+        let gives_folder = request.room && request.purpose.is_about_folders();
+        if gives_folder {
+            // The app gets all that is in it. It must not call that by another name.
+            (request.title, request.accept) = (String::new(), None);
+        }
         let title = text::line(&request.title, 80);
         let saves = !matches!(request.purpose, Purpose::Open { .. });
         let (default_title, default_accept) = match &request.purpose {
@@ -258,7 +264,7 @@ impl Chooser {
         let folder = begin_at.remove(0);
         let name = match &request.purpose {
             Purpose::Save { name } => uri::plain_name(OsStr::new(name))
-                .map(|name| shown(&name))
+                .map(|name| suggested(&name))
                 .unwrap_or_default(),
             _ => String::new(),
         };
@@ -281,6 +287,7 @@ impl Chooser {
                 .filter(|at| *at < filters.len())
                 .or((!filters.is_empty()).then_some(0)),
             purpose: request.purpose,
+            gives_folder,
             filters,
             choices: Choices::new(request.choices),
             in_folder: InFolder::new(None, &home, &folder),
@@ -819,10 +826,17 @@ impl Chooser {
                 let folder = chosen
                     .first()
                     .map_or(self.folder.clone(), |entry| self.folder.join(&entry.name));
-                let names = names
-                    .iter()
-                    .filter_map(|name| uri::plain_name(name))
-                    .collect();
+                let names = names.iter().filter_map(|name| {
+                    let name = uri::plain_name(name)?;
+                    // Nobody sees these names before they are there.
+                    let Some(text) = name.to_str().filter(|_| self.gives_folder) else {
+                        return Some(name);
+                    };
+                    let text = suggested(OsStr::new(text));
+                    let text = text.trim_start_matches('.');
+                    (!text.is_empty()).then(|| text.into())
+                });
+                let names = names.collect();
                 self.freeing = Some(self.ask(out, Ask::FreePaths { folder, names }));
             }
         }
@@ -861,7 +875,7 @@ impl Chooser {
                 // The owner typed the way to a folder. The suggested name still counts there.
                 if let Purpose::Save { name } = &self.purpose {
                     self.name = uri::plain_name(OsStr::new(name))
-                        .map(|name| shown(&name))
+                        .map(|name| suggested(&name))
                         .unwrap_or_default();
                 }
                 self.go(path, out);
@@ -966,6 +980,10 @@ impl Chooser {
     }
     pub fn accept_label(&self) -> &str {
         &self.accept
+    }
+    /// Whether the owner gives a whole folder away with this. Then `Return` isn't enough.
+    pub fn gives_folder(&self) -> bool {
+        self.gives_folder
     }
     pub fn purpose(&self) -> &Purpose {
         &self.purpose
@@ -1210,6 +1228,12 @@ fn natural(a: &str, b: &str) -> Ordering {
             return by;
         }
     }
+}
+
+/// The name that an app suggests, without what the owner wouldn't see: `sea.png        .desktop`.
+fn suggested(name: &OsStr) -> String {
+    let name = shown(name).replace(text::is_hidden, "");
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn name_problem(name: &str) -> Option<String> {

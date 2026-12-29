@@ -663,6 +663,21 @@ async fn a_change_in_a_window_counts_at_once() {
     assert_eq!(refused.unwrap_err(), "os.doma.Error.Refused");
     assert_eq!(computer.app("krita").await.files.len(), 1);
 
+    // The way there can go over a link. The app comes by the real one, and that is what counts.
+    std::fs::create_dir_all(computer.path("home/Data/deep")).unwrap();
+    std::os::unix::fs::symlink("Data/deep", computer.path("home/way")).unwrap();
+    let file = Change::File {
+        file: FileRule {
+            path: "~/way".into(),
+            may: May::No,
+            is_folder: true,
+            last_used: None,
+            until_closed: false,
+        },
+    };
+    computer.change("krita", &[file]).await.unwrap();
+    assert_eq!(computer.app("krita").await.files[1].path, "~/Data/deep");
+
     let answer = room.wants(&run, &read("~/Secret/a"));
     let (_, _click) = owner.question().await;
     let secret = computer.path("home/Secret/");

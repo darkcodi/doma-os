@@ -106,6 +106,7 @@ impl Gate for TestGate {
         let name = match request {
             Request::Program { program, .. } => program,
             Request::Open { with, .. } => with,
+            Request::File { path, .. } => path,
             other => panic!("{other:?}"),
         };
         *self.answers.lock().unwrap().get(name).unwrap_or(&self.own)

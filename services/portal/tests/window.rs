@@ -162,6 +162,7 @@ fn files(purpose: Purpose) -> FilesRequest {
         filters: vec![],
         filter: None,
         choices: vec![],
+        room: false,
     }
 }
 
@@ -564,4 +565,37 @@ fn sharing_with_an_app_in_a_room() {
             remember: true
         }
     );
+}
+
+/// An app in a room gets the whole folder. So it can't call the button **Save**, and nobody gives it away by typing somewhere else.
+#[test]
+fn a_folder_for_an_app_in_a_room_takes_a_click() {
+    let home = home();
+    for purpose in [
+        Purpose::Open {
+            multiple: false,
+            folders: true,
+        },
+        Purpose::SaveAll {
+            names: vec!["a.png".into()],
+        },
+    ] {
+        let mut request = files(purpose);
+        request.folder = Some(home.path().into());
+        request.title = "Save your picture".into();
+        request.accept = Some("_Save picture".into());
+        request.room = true;
+        let (mut app, decision) = open(Request::Files(request), home.path());
+        app.wait();
+        assert!(["Choose", "Save"].contains(&&*app.node(chooser::ACCEPT).name));
+        assert!(!app.windows()[0].title.contains("picture"));
+        app.press("Return");
+        app.press("Space");
+        app.press("Return");
+        app.wait();
+        assert!(!app.has_quit(), "somebody typed, and Home is gone");
+        app.click(chooser::ACCEPT);
+        app.wait();
+        assert!(matches!(decision.take(), Answer::Files { .. }));
+    }
 }

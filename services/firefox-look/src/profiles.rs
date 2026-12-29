@@ -7,6 +7,9 @@ use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
+/// The home folder that an isolated Firefox has for itself.
+pub const ROOM: &str = ".local/share/doma/rooms/firefox/home";
+
 /// The folders of all profiles in this place, and what is wrong with the list of them.
 pub fn in_place(place: &Path) -> (BTreeSet<PathBuf>, Vec<String>) {
     let (mut profiles, mut problems) = (BTreeSet::new(), Vec::new());
@@ -34,6 +37,16 @@ pub fn in_place(place: &Path) -> (BTreeSet<PathBuf>, Vec<String>) {
         {
             profiles.insert(entry.path());
         }
+    }
+    // An app in a room writes this list itself, and its links, too. What it names out here belongs to the owner.
+    if let Some(room) = place.ancestors().find(|at| at.ends_with(ROOM)) {
+        let room = room.canonicalize().ok();
+        let is_inside = |profile: &PathBuf| {
+            let real = profile.canonicalize().ok();
+            real.zip(room.as_ref())
+                .is_some_and(|(real, room)| real.starts_with(room))
+        };
+        profiles.retain(is_inside);
     }
     (profiles, problems)
 }
@@ -93,6 +106,30 @@ mod tests {
         let list = b"\xef\xbb\xbf[Install4F96D1932A9F858E]\nDefault=a.default\nPath=no\n\n[Profile0]\r\nName=default\r\n\
             IsRelative=1\r\nPath=a.default\r\n[General\nPath=no\n[ProfileX]\nPath=no\n\xff\xfe=\n[Profile12]\nPath=/data/b\nPath";
         assert_eq!(listed(list), [Path::new("a.default"), Path::new("/data/b")]);
+    }
+
+    #[test]
+    fn an_isolated_firefox_names_nothing_outside() {
+        let home = tempfile::tempdir().unwrap();
+        let place = home.path().join(ROOM).join(".mozilla/firefox");
+        for folder in ["abcdefgh.own", "ijklmnop.new"] {
+            fs::create_dir_all(place.join(folder)).unwrap();
+        }
+        let secret = home.path().join("Secret");
+        fs::create_dir(&secret).unwrap();
+        std::os::unix::fs::symlink(&secret, place.join("link")).unwrap();
+        let list = format!(
+            "[Profile0]\nPath=abcdefgh.own\n[Profile1]\nPath={}\n[Profile2]\nPath=link\n",
+            secret.display()
+        );
+        fs::write(place.join("profiles.ini"), list).unwrap();
+        let found = in_place(&place).0;
+        assert_eq!(
+            found,
+            ["abcdefgh.own", "ijklmnop.new"]
+                .map(|name| place.join(name))
+                .into()
+        );
     }
 
     #[test]
