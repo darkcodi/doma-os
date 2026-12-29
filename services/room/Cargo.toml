@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-log.workspace = true
