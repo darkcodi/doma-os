@@ -5,7 +5,7 @@
 
 use crate::{Message, News};
 use anyhow::{Context, Result};
-use doma_build_server::{Record, Server, Settings, State, ToolProject};
+use doma_build_server::{Record, Server, Settings, State, ToolProject, ToolSettings};
 use doma_toolkit::{Cx, Sender, Words};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
@@ -68,7 +68,9 @@ impl Pending {
                 Ok(event) if event.kind.is_access() => return,
                 Ok(event) if !event.need_rescan() => {
                     for file in event.paths {
-                        if file.parent() == Some(&projects) {
+                        if file.parent() == Some(&projects)
+                            || file.file_name().is_some_and(|name| name == "tools.json")
+                        {
                             if file.extension().is_some_and(|ext| ext == "json") {
                                 changes.catalog = true;
                             }
@@ -117,7 +119,7 @@ impl Pending {
 pub(crate) struct Updates {
     pub all: bool,
     pub settings: Option<(Settings, Result<Option<Server>, String>)>,
-    pub catalog: Option<Vec<ToolProject>>,
+    pub catalog: Option<(Vec<ToolProject>, ToolSettings)>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
 }
@@ -129,7 +131,7 @@ impl Updates {
             ..Self::default()
         };
         if changes.catalog {
-            updates.catalog = Some(state.tool_projects()?);
+            updates.catalog = Some((state.tool_projects()?, state.tool_settings()?));
         }
         if changes.settings || changes.all {
             updates.settings = Some((state.settings()?, state.remote().map_err(|e| e.to_string())));
@@ -231,6 +233,7 @@ impl Reader {
 
 pub(crate) enum Action {
     Apply(Settings),
+    Tools(ToolSettings),
     Connect(String, String),
     Disconnect,
     Code,
@@ -239,6 +242,7 @@ pub(crate) enum Action {
 
 pub(crate) enum Done {
     Applied(Settings),
+    Tools(ToolSettings),
     Connected(Server),
     Disconnected,
     Code(String),
@@ -248,6 +252,10 @@ pub(crate) enum Done {
 impl Action {
     pub fn execute(self, state: &State, set: fn(&State, &Settings) -> Result<()>) -> Result<Done> {
         match self {
+            Self::Tools(tools) => {
+                state.save_tool_settings(&tools)?;
+                Ok(Done::Tools(tools))
+            }
             Self::Apply(settings) => {
                 set(state, &settings)?;
                 Ok(Done::Applied(settings))
@@ -264,6 +272,18 @@ impl Action {
             }
         }
     }
+}
+
+pub(super) async fn open_document(path: std::path::PathBuf) -> Result<()> {
+    let file = path
+        .to_str()
+        .context("The file name cannot be opened in Notepad.")?;
+    let bus = zbus::Connection::session().await?;
+    doma_bus::SessionProxy::new(&bus)
+        .await?
+        .open("notepad", &[file], "")
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]

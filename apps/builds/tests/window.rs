@@ -2,6 +2,7 @@
 //! service manager. DOMA_PICTURES=folder saves the actual toolkit windows.
 
 mod real;
+mod tools;
 
 use doma_build_engine::{Config, Report, Span, Suite, Test, Unit};
 use doma_build_server::{BuildMode, Record, Service, Settings, State, Transfer};
@@ -463,7 +464,7 @@ fn catalog(state: &State, project: &doma_build_server::ToolProject) {
 fn limit_changes_are_applied_together_and_permissions_stay_with_one_project() {
     let (_dir, state) = private();
     let mut app = open(&state, &["--settings"]);
-    app.click("builds.properties.1");
+    app.click("builds.properties.2");
     app.click("limits.parallel");
     app.press("Up");
     app.click("limits.cpu");
@@ -483,7 +484,7 @@ fn limit_changes_are_applied_together_and_permissions_stay_with_one_project() {
     assert_eq!((limits.cpu_percent, limits.memory_percent), (89, 54));
     assert_eq!((limits.cache_gib, limits.history), (17, 301));
     assert!(app.node("limits.apply").disabled);
-    app.click("builds.properties.2");
+    app.click("builds.properties.3");
     assert!(app.has("limits.empty"));
     for key in ["a", "b"] {
         catalog(
