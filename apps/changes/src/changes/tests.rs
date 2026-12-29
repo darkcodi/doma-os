@@ -637,6 +637,37 @@ fn undo_takes_the_change_out_of_the_profile() {
 }
 
 #[test]
+fn discard_waits_for_fresh_status_and_only_undoes_confirmed_changes() {
+    for replaced in [false, true] {
+        let (mut bench, mut changes) = open(World::studio());
+        let id = changes.uncommitted()[0].id.clone();
+        act(&mut bench, &mut changes, Action::Discard(vec![id.clone()]));
+
+        // The check for new versions ends and announces a change during the first read.
+        bench.say(Signal::Status, &mut changes);
+        bench.say(Signal::Status, &mut changes);
+        bench.answer(0, &mut changes);
+        assert!(!changes.can_discard());
+        let choice = changes.alert().unwrap().choice("alert.discard").unwrap();
+        bench.take(changes.act(Action::Choose(choice), &bench.world.now));
+        assert_eq!(count_of(&bench, |call| matches!(call, Call::Undo(_))), 0);
+
+        let (ticket, call) = bench.held.remove(0);
+        assert_eq!(call, Call::Status);
+        let mut status = bench.world.status();
+        if replaced {
+            // Another edit of the same setting can have the same ID.
+            status.uncommitted[0].difference.text = "A different edit".into();
+        }
+        bench.reply(ticket, Ok(Reply::Status(Box::new(status))), &mut changes);
+        bench.finish(&mut changes);
+        let undos = count_of(&bench, |call| matches!(call, Call::Undo(_)));
+        assert_eq!(undos, usize::from(!replaced));
+        assert_eq!(bench.calls.contains(&Call::Undo(id)), !replaced);
+    }
+}
+
+#[test]
 fn discarding_builds_only_what_it_causes_itself() {
     let discard = |bench: &mut Bench, changes: &mut Changes, app: &str| {
         let key = format!("software.apps.{app}");

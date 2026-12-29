@@ -130,6 +130,8 @@ pub struct Changes {
     checked: Option<String>,
     /// Go on with **Get changes** once the visit is over.
     get_after_visit: bool,
+    /// Confirmed while the list was being refreshed. Only these exact changes may go.
+    confirmed: Option<Vec<Uncommitted>>,
     /// What else to discard after the one that is under way. The service takes them one by one.
     discarding: Vec<String>,
     /// The change that is being undone was discarded, and has no failed build.
@@ -453,6 +455,7 @@ impl Changes {
     fn can_commit(&self) -> bool {
         self.reachable()
             && !self.old
+            && self.confirmed.is_none()
             && self.visiting().is_none()
             && !self.message.trim().is_empty()
             && !self.picked().is_empty()
@@ -680,7 +683,13 @@ impl Changes {
                     asks.push(self.service.call(Call::Push));
                 }
             }
-            Choice::Discard(ids) => self.discard(ids, asks),
+            Choice::Discard(chosen) => {
+                if self.service.asking(|call| *call == Call::Status) {
+                    self.confirmed = Some(chosen);
+                } else {
+                    self.discard_confirmed(chosen, asks);
+                }
+            }
             Choice::Return => {
                 self.get_after_visit = true;
                 self.end_visit(asks);
@@ -707,6 +716,7 @@ impl Changes {
     pub fn can_discard(&self) -> bool {
         self.reachable()
             && !self.old
+            && self.confirmed.is_none()
             && self.visiting().is_none()
             && !self.uncommitted().is_empty()
             && !self
@@ -722,16 +732,20 @@ impl Changes {
 
     fn ask_to_discard(&mut self, ids: Vec<String>, asks: &mut Vec<Ask>) {
         let all = self.uncommitted().iter();
-        let chosen: Vec<&Uncommitted> = all.filter(|change| ids.contains(&change.id)).collect();
+        let chosen: Vec<_> = all
+            .filter(|change| ids.contains(&change.id))
+            .cloned()
+            .collect();
         if !self.can_discard() || chosen.is_empty() {
             return;
         }
-        let ids: Vec<String> = chosen.iter().map(|change| change.id.clone()).collect();
+
         // There is nothing to ask about a new file: the service only says how to leave it out.
-        if chosen.iter().all(|change| is_new_file(change)) {
+        if chosen.iter().all(is_new_file) {
+            let ids = chosen.into_iter().map(|change| change.id).collect();
             return self.discard(ids, asks);
         }
-        let (text, more) = match chosen[..] {
+        let (text, more) = match chosen.as_slice() {
             [change] => match edited_file(change) {
                 Some(path) => (
                     format!("Discard what you changed in {path}?"),
@@ -750,9 +764,19 @@ impl Changes {
         let more = format!("{more} History keeps how it is now, so nothing is lost.");
         self.alert = Some(
             Alert::new("warning", "Discard changes", text, more)
-                .main("Discard", Choice::Discard(ids))
+                .main("Discard", Choice::Discard(chosen))
                 .button("Cancel", Choice::Nothing),
         );
+    }
+
+    fn discard_confirmed(&mut self, chosen: Vec<Uncommitted>, asks: &mut Vec<Ask>) {
+        // An edit of the same setting can reuse the ID from the question.
+        if chosen
+            .iter()
+            .all(|change| self.uncommitted().contains(change))
+        {
+            self.discard(chosen.into_iter().map(|change| change.id).collect(), asks);
+        }
     }
 
     fn discard(&mut self, mut ids: Vec<String>, asks: &mut Vec<Ask>) {
@@ -1007,9 +1031,17 @@ impl Changes {
                 if !self.old && std::mem::take(&mut self.build_next) && build {
                     self.build(asks);
                 }
+                if !self.old
+                    && let Some(chosen) = self.confirmed.take()
+                {
+                    self.discard_confirmed(chosen, asks);
+                }
             }
             Ok(_) => {}
-            Err(failure) => self.trouble = Some(failure),
+            Err(failure) => {
+                self.confirmed = None;
+                self.trouble = Some(failure);
+            }
         }
         if std::mem::take(&mut self.again) && self.trouble.is_none() {
             self.refresh(asks);
