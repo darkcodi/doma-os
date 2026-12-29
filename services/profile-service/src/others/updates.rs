@@ -591,33 +591,25 @@ async fn get(
             service.tell(News::Status);
             return Ok(switched);
         }
+        let mut failed = None;
         if let Some(untested) = found.take_if(|found| found.needs_test()) {
-            let nix = nix::nix(&service.places)?;
-            let (mut tried, present) = prepare(&service, &nix, untested, &handle).await?;
-            let result = test(&service, &nix, &tried, &present, &handle).await;
-            handle.check()?;
-            trial::note(&mut tried, &result);
-            // Another look may have found something else in the meantime.
-            let folders = folders(&service.places);
-            if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&tried)) {
-                tried.save(&folders)?;
-            }
-            service.tell(News::Status);
-            match result {
-                Ok(_) => {}
-                Err(Error::Refused(why)) => {
-                    let text = format!("The new versions don't work together yet. {why}");
-                    return Err(Failure::new("not-together", text));
+            match try_out(&service, untested, &handle).await {
+                Ok(tried) => found = Some(tried),
+                Err(failure) if failure.is_cancelled() || newest.list.is_empty() => {
+                    return Err(failure);
                 }
-                Err(error) => return Err(error.into()),
+                // The apps from Flathub are new without the system, and a browser mustn't wait for it.
+                Err(failure) => failed = Some(failure).filter(|failure| failure.code != "refused"),
             }
-            found = Some(tried);
         }
         let (apps, trouble) = flathub::fetch(&service, &handle, newest).await?;
         service.tell(News::Status);
-        if let (None, true, Some(trouble)) = (&found, apps.is_empty(), trouble) {
+        if found.is_none()
+            && apps.is_empty()
+            && let Some(failure) = failed.take().or(trouble)
+        {
             // There was nothing else.
-            return Err(trouble);
+            return Err(failure);
         }
         let is_system = found.is_some();
         let ready = match found.as_ref().and_then(Found::snapshot) {
@@ -634,6 +626,9 @@ async fn get(
         }
         // The lock file isn't one of the files that make up the setup, so nobody else would say so.
         service.tell(News::Status);
+        if let Some(failure) = failed {
+            return Err(failure);
+        }
         let mut result = json!({"files": files});
         if let Some(known) = known.filter(|_| is_system)
             && let Some(job) = go_on(&service, &known).await
@@ -642,6 +637,29 @@ async fn get(
         }
         Ok::<Value, Failure>(result)
     }))
+}
+
+/// Builds the new versions and starts what is in them. Fails if they don't work together, and notes why.
+async fn try_out(service: &Arc<Service>, found: Found, handle: &Handle) -> Result<Found> {
+    let nix = nix::nix(&service.places)?;
+    let (mut found, present) = prepare(service, &nix, found, handle).await?;
+    let result = test(service, &nix, &found, &present, handle).await;
+    handle.check()?;
+    trial::note(&mut found, &result);
+    // Another look may have found something else in the meantime.
+    let folders = folders(&service.places);
+    if Found::load(&folders).is_some_and(|now| now.is_the_same_offer(&found)) {
+        found.save(&folders)?;
+    }
+    service.tell(News::Status);
+    match result {
+        Ok(_) => Ok(found),
+        Err(Error::Refused(why)) => {
+            let text = format!("The new versions don't work together yet. {why}");
+            Err(Failure::new("not-together", text))
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Activates what was just taken into the profile. `None` if that has to wait for the owner, such as because something else

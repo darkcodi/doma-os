@@ -357,6 +357,35 @@ fn apps_from_flathub_are_new_without_the_system() {
 }
 
 #[test]
+fn apps_from_flathub_come_even_if_the_system_doesnt() {
+    let mut world = World::found(|updates| updates.list.push(clocks()));
+    world.press(Button::Install);
+    // The service has taken them into the profile by then.
+    world.doma.updates.list.pop();
+    world.fail(
+        "job-1",
+        "not-together",
+        "The new versions don't work together yet. Mesa is broken.",
+    );
+    let (phase, _, under) = world.says();
+    assert_eq!(phase, Phase::Failed);
+    assert_eq!(
+        under,
+        [
+            "Mesa is broken.",
+            "The apps from Flathub are new. Nothing else has changed."
+        ]
+    );
+    world.press(Button::TryAgain);
+    world.fail(
+        "job-2",
+        "not-together",
+        "The new versions don't work together yet. Mesa is broken.",
+    );
+    assert_eq!(world.says().2[1], "Nothing has changed.");
+}
+
+#[test]
 fn what_flathub_didnt_say_is_said() {
     let note = "Flathub didn't answer, so there may be newer versions of its apps.";
     let mut world = World::found(|updates| updates.notes = vec![note.into()]);

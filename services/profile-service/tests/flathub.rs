@@ -524,6 +524,32 @@ async fn it_comes_with_the_new_doma_and_history_leads_back() {
     assert!(session.computer.doma_toml().contains(&commit('a')));
 }
 
+/// A browser mustn't stay at a version with holes because something else in the system is broken.
+#[tokio::test]
+async fn a_system_that_doesnt_work_holds_no_app_up() {
+    let mut session = Session::with_two_apps().await;
+    session.flathub_has(PAINT, 'b');
+    session.look().await;
+    let old = session.computer.read(LOCK);
+    let found = json!({
+        "checked": "2026-12-24T14:05:00Z", "base": common::sha256(old.as_bytes()), "base-build": "1.0", "build": "1.1",
+        "lock": common::lock('2'), "tested": false,
+        "list": [{"name": "firefox", "title": "Firefox", "from": "146.0", "to": "146.0.1"}],
+    });
+    session
+        .computer
+        .write(".local/state/doma/updates.json", found.to_string());
+    let nix = session.computer.outside("bin/nix");
+    fs::write(&nix, "#!/bin/sh\necho 'error: out of order' >&2; exit 1\n").unwrap();
+    fs::set_permissions(&nix, fs::Permissions::from_mode(0o755)).unwrap();
+    let failed = session.update().await;
+    assert_eq!(failed.code.as_deref(), Some("not-together"), "{failed:?}");
+    assert_eq!(session.computer.read(LOCK), old);
+    session.are(['b', 'a']).await;
+    let shown = session.shown().await;
+    assert_eq!((shown.list.len(), shown.trouble.is_some()), (1, true));
+}
+
 #[tokio::test]
 async fn a_visit_in_history_brings_the_version_from_then_and_the_return_the_new_one() {
     let mut session = Session::with_two_apps().await;
