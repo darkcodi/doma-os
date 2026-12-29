@@ -9,6 +9,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod progress;
+
 const MAX_UNITS: usize = 32_768;
 const MAX_TESTS: usize = 100_000;
 
@@ -19,6 +21,7 @@ pub(crate) struct Output {
     libraries: BTreeMap<PathBuf, PathBuf>,
     finished: bool,
     suite: String,
+    progress: progress::Progress,
 }
 
 fn string(v: &Value) -> String {
@@ -100,6 +103,12 @@ impl Output {
         if err {
             if bytes.len() <= 8192 {
                 let text = plain(&bytes);
+                if !self.finished
+                    && bytes.ends_with(b"\r")
+                    && let Some((done, total)) = progress::building(&text)
+                {
+                    return self.progress.units(done, total, emit);
+                }
                 if let Some(name) = text.strip_prefix("Downloaded ")
                     && self.report.downloads.len() < MAX_UNITS
                 {
@@ -120,7 +129,13 @@ impl Output {
             && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
             && matches!(value["type"].as_str(), Some("suite" | "test"))
         {
+            let before = self.report.tests.len();
             self.nextest(&value);
+            if value["type"] == "suite" && value["event"] == "started" {
+                self.progress.start(value["test_count"].as_u64(), emit)?;
+            } else if self.report.tests.len() > before {
+                self.progress.test(emit)?;
+            }
             if !request.test_json {
                 return Ok(());
             }
@@ -141,7 +156,19 @@ impl Output {
                 return Ok(());
             }
         } else if request.tests && bytes.len() <= 8192 {
-            self.test(&plain(&bytes), measured);
+            let text = plain(&bytes);
+            let before = self.report.tests.len();
+            self.test(&text, measured);
+            if let Some(count) = text
+                .strip_prefix("running ")
+                .and_then(|rest| rest.split_once(' '))
+                .filter(|(_, word)| matches!(*word, "test" | "tests"))
+                .and_then(|(number, _)| number.parse().ok())
+            {
+                self.progress.start(Some(count), emit)?;
+            } else if self.report.tests.len() > before {
+                self.progress.test(emit)?;
+            }
         }
         emit(Event::Stdout(bytes))
     }
