@@ -28,6 +28,7 @@ doma-room-files.workspace = true
 doma-room-net.workspace = true
 futures-util = "0.3"
 libc.workspace = true
+pipewire = "0.10"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
