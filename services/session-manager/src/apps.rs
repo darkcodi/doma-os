@@ -203,7 +203,7 @@ impl Kind {
     }
 }
 
-/// The app of this kind: the one that somebody has chosen, else the first that shows in menus. The calculator is Doma's own.
+/// Prefer the chosen app, then Doma Mail for the Mail key, then a visible app. The calculator is always Doma's own.
 /// `None` if there is no such app.
 pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
     if kind == Kind::Calculator {
@@ -230,7 +230,12 @@ pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
             .filter(|(_, entry)| fits(entry) && !entry.no_display);
         fitting.next().map(|(id, _)| id.clone())
     };
-    chosen.or_else(shown)
+    chosen
+        .or_else(|| {
+            // Mail reads an inbox and replies. It cannot handle a mailto link.
+            (kind == Kind::Mail && places.program("doma-mail").is_some()).then(|| "mail".into())
+        })
+        .or_else(shown)
 }
 
 /// The first installed app that a `mimeapps.list` has for this.
@@ -599,6 +604,18 @@ mod tests {
         assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "firefox");
         let calculator = of(Kind::Calculator, &installed.places).unwrap();
         assert_eq!(installed.command(&calculator, &[]), ["doma-calculator"]);
+    }
+
+    #[test]
+    fn the_mail_key_opens_the_inbox_unless_somebody_chose_another_app() {
+        let other = entry("other") + "MimeType=x-scheme-handler/mailto;\n";
+        let programs = ["doma-mail", "other"];
+        let installed = install(&programs, &[("shared/applications/other.desktop", &other)]);
+        let key = || of_kind(Kind::Mail, &installed.places);
+        assert_eq!(key().as_deref(), Some("mail"));
+        let chosen = BTreeMap::from([(doma_bus::handler::MAIL.into(), "other".into())]);
+        crate::openers::write(&installed.places.settings[0], &chosen).unwrap();
+        assert_eq!(key().as_deref(), Some("other"));
     }
 
     #[test]

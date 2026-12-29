@@ -215,6 +215,8 @@ pub fn open_app(name: &str) {
         "printers",
         "services",
         "changes",
+        "builds",
+        "mail",
         "calculator",
         "notepad",
         "paint",

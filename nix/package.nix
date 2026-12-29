@@ -560,8 +560,10 @@ let
   # Explorer owns the desktop too. Its windows live in that process and follow the usual handover.
   ordinaryApps = [
     "doma-about"
+    "doma-builds"
     "doma-calculator"
     "doma-events"
+    "doma-mail"
     "doma-minesweeper"
     "doma-notepad"
     "doma-paint"
