@@ -27,7 +27,11 @@ impl Drop for Credential {
 
 impl Credential {
     pub(crate) fn password(input: &str) -> Result<Self> {
-        let value = input.chars().filter(|&c| c != ' ').collect::<String>();
+        // The browser can copy Google's groups with nonbreaking spaces.
+        let value = input
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>();
         if value.len() != 16 || !value.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(Error::Password);
         }
@@ -260,6 +264,16 @@ mod tests {
         assert_eq!(store.inbox(second), Err(Error::Storage));
         store.erase(second).unwrap();
         assert_eq!(store.inbox(first).unwrap(), inbox);
+    }
+
+    #[test]
+    fn pasted_app_passwords_ignore_the_spacing_between_groups() {
+        let password = Credential::password("abcd\u{a0}efgh ijkl\u{202f}mnop\n").unwrap();
+        assert!(matches!(&password, Credential::Password(value) if value == "abcdefghijklmnop"));
+        assert!(matches!(
+            Credential::password("abcd efgh ijkl mno!"),
+            Err(Error::Password)
+        ));
     }
 
     #[test]
