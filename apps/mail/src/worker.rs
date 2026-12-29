@@ -100,6 +100,9 @@ pub enum Msg {
     /// Progress, without completing the current request.
     Cached(u64, Inbox),
     Browser(Cancel),
+    /// An IMAP IDLE notification from one account, independent of requests.
+    Changed(String),
+    Check,
     /// A one-shot alarm for saving the draft to Gmail.
     Pause(u64),
 }
@@ -200,6 +203,9 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
             cached,
         } => {
             let mut limit = limit;
+            if cached {
+                mail.stop_listening();
+            }
             if cached
                 && let Ok(inbox) = mail.cached_inbox(&address)
                 && !inbox.messages.is_empty()
@@ -208,7 +214,15 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
                 limit = limit.max(inbox.messages.len());
                 tell.send(Msg::Cached(ticket, inbox));
             }
-            News::Inbox(ticket, mail.inbox(&address, limit))
+            let result = mail.inbox(&address, limit);
+            if let Ok(inbox) = &result {
+                let tell = tell.clone();
+                let account = address.clone();
+                mail.listen(&address, inbox.total, move || {
+                    tell.send(Msg::Changed(account.clone()));
+                });
+            }
+            News::Inbox(ticket, result)
         }
         Request::Preview(id) => {
             let result = mail.read(&id).map(Letter::new);

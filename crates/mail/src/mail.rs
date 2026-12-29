@@ -1,5 +1,5 @@
 //! One worker owns the accounts, their connections, and a few recent
-//! messages. No timer wakes it up. An operation reopens an expired session.
+//! messages. An operation reopens an expired session.
 
 use crate::{
     Error, Google, Id, Inbox, Message, Result,
@@ -17,6 +17,7 @@ pub struct Mail {
     passwords: Passwords,
     accounts: Vec<String>,
     sessions: HashMap<String, Gmail>,
+    watch: Option<(String, gmail::Watch)>,
     recent: VecDeque<Message>,
     pub(crate) conflicts: HashMap<Id, gmail::Copy>,
 }
@@ -32,6 +33,7 @@ impl Mail {
             storage,
             passwords,
             sessions: HashMap::new(),
+            watch: None,
             recent: VecDeque::new(),
             conflicts: HashMap::new(),
         })
@@ -100,6 +102,9 @@ impl Mail {
     pub fn remove(&mut self, address: &str) -> Result<()> {
         self.known(address)?;
         self.passwords.forget(address)?;
+        if self.watch.as_ref().is_some_and(|(a, _)| a == address) {
+            self.stop_listening();
+        }
         self.sessions.remove(address);
         self.recent.retain(|m| m.header.id.account != address);
         self.conflicts.retain(|id, _| id.account != address);
@@ -151,6 +156,28 @@ impl Mail {
     pub fn cached_inbox(&self, address: &str) -> Result<Inbox> {
         self.known(address)?;
         self.storage.inbox(address)
+    }
+
+    /// Start after a successful inbox fetch. IDLE is optional; the regular
+    /// refresh still works if a server refuses a second connection.
+    pub fn listen(&mut self, address: &str, total: usize, changed: impl Fn() + Send + 'static) {
+        let Some(session) = self.sessions.get(address) else {
+            return;
+        };
+        if self
+            .watch
+            .as_ref()
+            .is_some_and(|(a, w)| a == address && w.current(session))
+        {
+            return;
+        }
+        self.watch = gmail::Watch::start(session, total, changed)
+            .ok()
+            .map(|w| (address.to_owned(), w));
+    }
+
+    pub fn stop_listening(&mut self) {
+        self.watch = None;
     }
 
     /// Retrieve the latest 'limit' messages as one sorted list. Headers

@@ -930,14 +930,14 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**: a gre
 
 ### Mail
 
-Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each Gmail address has its own inbox. Choose the address above the list. The newest messages come first, 50 at a time. **Show older messages** extends the list. **Refresh** (`F5`) checks Gmail again.
+Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each Gmail address has its own inbox. Choose the address above the list. The newest messages come first, 50 at a time. **Show older messages** extends the list. Mail checks for new messages when it opens, when you switch accounts and every five minutes. It also listens for changes from Gmail. **Refresh** (`F5`) checks again. New mail leaves the message you're reading open.
 
 ![Mail with a sample inbox on the left and the selected message still unread on the right](images/mail/inbox.png)
 
 **Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
 
-- If you see **Sign in with Google**, sign in to the same account in your browser. This option needs a [Google desktop client on this computer](SECURITY.md#mail).
-- Otherwise turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.
+- Turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.
+- If you've already set up [browser sign-in](SECURITY.md#mail), **Use Google in the browser** lets you use that instead.
 - If you changed your Google password, make a fresh app password and choose **File > Sign in again…**. Some work and school accounts and some security settings [don't allow app passwords](https://support.google.com/accounts/answer/185833?hl=en).
 
 **Reading.** A bold subject means unread. Looking at a message, even for a long time, leaves it unread. Choose **Mark as read** (`Ctrl+Q`) when you're done. **Spam** and **Trash** (`Delete` for Trash) move it out of the inbox in Gmail. Open Gmail to get it back, open an attachment or start a new message.

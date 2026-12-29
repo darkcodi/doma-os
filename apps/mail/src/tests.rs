@@ -809,8 +809,10 @@ fn add_replace_and_remove_accounts_without_disturbing_another_inbox() {
 #[test]
 fn a_google_login_uses_the_browser_and_can_switch_to_an_app_password() {
     let mut desk = Desk::open(&[], true);
-    desk.picture("google");
+    assert!(desk.app.has("mail.password"));
     desk.app.type_text(HOME);
+    desk.app.click("mail.use-other");
+    desk.picture("google");
     desk.app.press("Return");
     assert!(matches!(desk.next(), Request::Add(address, None) if address == HOME));
     desk.done(News::Added(Err(Error::SignIn.to_string())));
@@ -888,4 +890,45 @@ fn a_long_message_scrolls_and_new_mail_starts_at_the_top_at_each_scale() {
             .starts_with("Hi Sasha")
     );
     desk.idle();
+}
+
+#[test]
+fn idle_and_the_five_minute_check_coalesce_without_changing_the_open_message() {
+    let mut desk = Desk::inbox();
+    desk.app.pass(Duration::from_secs(299));
+    desk.tell.send(Msg::Changed(WORK.into()));
+    desk.app.settle();
+    desk.idle();
+    desk.app.pass(Duration::from_secs(1));
+    let Request::Inbox {
+        address,
+        ticket,
+        cached: false,
+        ..
+    } = desk.next()
+    else {
+        panic!()
+    };
+    assert_eq!(address, HOME);
+    for _ in 0..3 {
+        desk.tell.send(Msg::Changed(HOME.into()));
+    }
+    desk.app.settle();
+    desk.idle();
+    let mut inbox = letters(HOME);
+    let mut new = inbox.messages[0].clone();
+    new.id.uid += 1;
+    new.subject = "New arrival".into();
+    inbox.messages.insert(0, new);
+    desk.done(News::Inbox(ticket, Ok(inbox.clone())));
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.done(News::Inbox(ticket, Ok(inbox)));
+    assert!(desk.app.node(FIRST).selected);
+    assert_eq!(desk.app.node("mail.subject").name, "Saturday at the lake");
+    desk.idle();
+    desk.tell.send(Msg::Changed(HOME.into()));
+    desk.app.settle();
+    assert!(matches!(desk.next(), Request::Inbox { address, .. } if address == HOME));
 }

@@ -15,6 +15,9 @@ use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+mod idle;
+pub(crate) use idle::Watch;
+
 const WAIT: Duration = Duration::from_secs(25);
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const MAX_DRAFT: usize = 4 * 1024 * 1024;
@@ -62,8 +65,22 @@ fn connection() -> Result<Wire> {
     Ok(Wire::new(rustls::StreamOwned::new(tls, socket)))
 }
 
-trait Stream: Read + Write + Send {}
-impl<T: Read + Write + Send> Stream for T {}
+trait Stream: Read + Write + Send {
+    fn socket(&self) -> &TcpStream;
+}
+
+impl Stream for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
+    fn socket(&self) -> &TcpStream {
+        self.get_ref()
+    }
+}
+
+#[cfg(test)]
+impl Stream for TcpStream {
+    fn socket(&self) -> &TcpStream {
+        self
+    }
+}
 
 /// Bound each server response independently, including unsolicited replies.
 struct Wire {
