@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub const HELPER: &str = "--unpack";
 const MEMORY: u64 = 3 << 30;
 /// How long a stop takes at most. Nothing wakes up for it unless a file is being unpacked.
-const LOOK: Duration = Duration::from_millis(100);
+pub(crate) const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Serialize, Deserialize)]
 enum Said {
@@ -95,7 +95,10 @@ pub(crate) fn run(
         }
     };
     let _ = child.kill();
-    let _ = child.wait();
-    let _ = reader.join();
+    // A process that waits for a drive that doesn't answer ends only when that does. Nobody else has to wait for it.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        let _ = reader.join();
+    });
     result
 }

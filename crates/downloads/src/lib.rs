@@ -53,6 +53,8 @@ pub enum Error {
     TooMany,
     #[error("{0}")]
     Disk(String),
+    #[error("another app is being unpacked. Try again in a moment")]
+    Busy,
     #[error("it was stopped")]
     Stopped,
     #[error("it isn't there any more")]
@@ -184,6 +186,8 @@ pub struct Downloads {
     folder: PathBuf,
 }
 
+/// How long somebody waits who wants to remove an app while another one is being unpacked.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The beginning of the name of a folder that isn't complete yet, or that is on its way out.
 const UNFINISHED: &str = ".new-";
 const ABOUT: &str = "download.json";
@@ -234,14 +238,23 @@ impl Downloads {
     }
 
     /// Nobody else changes anything as long as this is open. What a program that has ended left behind goes now.
-    fn lock(&self) -> Result<File, Error> {
+    fn lock(&self, is_stopped: &dyn Fn() -> bool) -> Result<File, Error> {
         fs::create_dir_all(&self.folder)?;
         let lock = File::options()
             .create(true)
             .truncate(false)
             .write(true)
             .open(self.folder.join(".lock"))?;
-        rustix::fs::flock(&lock, FlockOperation::LockExclusive).map_err(std::io::Error::from)?;
+        // Whoever has it can be stuck for long, and this one can be stopped.
+        while let Err(e) = rustix::fs::flock(&lock, FlockOperation::NonBlockingLockExclusive) {
+            if e != rustix::io::Errno::WOULDBLOCK {
+                return Err(std::io::Error::from(e).into());
+            }
+            if is_stopped() {
+                return Err(Error::Stopped);
+            }
+            std::thread::sleep(helper::LOOK);
+        }
         for entry in fs::read_dir(&self.folder)?.flatten() {
             if entry.file_name().to_string_lossy().starts_with(UNFINISHED) {
                 let _ = fs::remove_dir_all(entry.path());
@@ -263,7 +276,7 @@ impl Downloads {
             true => Error::Unknown,
             false => Error::Gone,
         })?;
-        let _lock = self.lock()?;
+        let _lock = self.lock(is_stopped)?;
         let new = tempfile::Builder::new()
             .prefix(UNFINISHED)
             .tempdir_in(&self.folder)?;
@@ -408,7 +421,9 @@ impl Downloads {
     /// Takes an app away, with the copy of its file and with the home folder of its room.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
         let folder = self.of(id).ok_or(Error::Gone)?;
-        let _lock = self.lock()?;
+        let since = std::time::Instant::now();
+        let lock = self.lock(&|| since.elapsed() > PATIENCE);
+        let _lock = lock.map_err(|e| if e == Error::Stopped { Error::Busy } else { e })?;
         remove_if_there(fs::remove_file(
             self.applications().join(format!("{id}.desktop")),
         ))?;

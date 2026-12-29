@@ -11,7 +11,9 @@ use crate::service::{News, Service};
 use doma_downloads::{Download, Downloads, Error, Progress};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// In a system: what makes the parts that apps from elsewhere need, see `nix/modules/apps.nix`.
 const MAKER: &str = "doma/make-parts.nix";
@@ -40,8 +42,11 @@ pub fn add(service: &Arc<Service>, file: &str) -> Result<String> {
     Ok(service.jobs.start(order, |job| async move {
         let service = worker;
         let (its_job, its_name) = (job.clone(), name.clone());
+        let heard = Arc::new(Mutex::new(Instant::now()));
+        let its_heard = Arc::clone(&heard);
         let added = service.apart(move |service| {
             let mut tell = |progress: Progress| {
+                *its_heard.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
                 let done = progress.bytes_done.saturating_mul(100);
                 its_job.say(
                     format!("Unpacking {its_name}"),
@@ -55,13 +60,36 @@ pub fn add(service: &Arc<Service>, file: &str) -> Result<String> {
                 downloads(service).add(&file, &program, &mut tell, &|| its_job.stop.is_set());
             added.map_err(|e| why(&its_name, "opened", e))
         });
-        let download = added.await?;
+        let download = tokio::select! {
+            added = job.unless_cancelled(added) => added?,
+            () = silence(&heard) => {
+                // Whatever still goes on ends as soon as it can.
+                job.stop.stop();
+                return Err(Failure::unavailable(format!(
+                    "{name} can't be opened now, because the drive doesn't answer. Try again later."
+                )));
+            }
+        };
         service.tell(News::Status);
         job.so_far(json!({ "id": download.id }));
         let link = downloads(&service).system();
         get_part(&service, &job, "usual-linux", &link, &USUAL_LINUX).await?;
         Ok(json!({ "id": download.id }))
     }))
+}
+
+/// How long unpacking may say nothing. Every file and every block of a large one says something.
+const SILENCE: Duration = Duration::from_secs(120);
+
+/// Ends once nothing was heard for that long.
+async fn silence(heard: &Mutex<Instant>) {
+    loop {
+        let until = *heard.lock().unwrap_or_else(PoisonError::into_inner) + SILENCE;
+        if Instant::now() >= until {
+            return;
+        }
+        tokio::time::sleep_until(until).await;
+    }
 }
 
 /// Gets the usual Linux around these apps, for **Open in VM**, which leaves nothing else behind. The job ends with `{"path": …}`.
