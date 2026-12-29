@@ -94,6 +94,8 @@ pub struct Portal {
     pub(crate) places: Places,
     /// Knows the apps in rooms.
     pub(crate) rooms: Finder,
+    /// How often apps in rooms have asked about the screen in vain. Only one of those questions is open at a time.
+    about_screen: Arc<tokio::sync::Mutex<doma_permissions::Patience>>,
     /// Counts what is going on. The program ends a while after it was 0 for the last time.
     busy: Arc<watch::Sender<usize>>,
 }
@@ -114,6 +116,7 @@ impl Portal {
             owner: Arc::new(owner),
             places,
             rooms: rooms::finder(),
+            about_screen: Arc::default(),
             busy: Arc::new(watch::Sender::new(0)),
         }
     }
@@ -127,6 +130,28 @@ impl Portal {
     /// The app in a room that has made this request.
     pub(crate) async fn room(&self, bus: &zbus::Connection, handle: &str) -> Option<String> {
         rooms::behind(bus, handle, &self.rooms).await
+    }
+
+    /// Asks about the screen. An app in a room that has heard no three times in a row doesn't get another question for a while, but a no.
+    pub(crate) async fn ask_about_screen(
+        &self,
+        room: Option<&str>,
+        request: Request,
+    ) -> Option<Answer> {
+        let Some(room) = room else {
+            return self.ask(request).await;
+        };
+        let mut patience = self.about_screen.lock().await;
+        if patience.pauses(room, std::time::Instant::now()).is_some() {
+            tracing::info!(room, "It has asked about the screen in vain too often");
+            return Some(Answer::No);
+        }
+        let answer = self.ask(request).await;
+        if let Some(answer) = &answer {
+            let is_yes = *answer != Answer::No;
+            patience.answered(room, is_yes, std::time::Instant::now());
+        }
+        answer
     }
 
     pub(crate) fn busy(&self) -> Busy {
