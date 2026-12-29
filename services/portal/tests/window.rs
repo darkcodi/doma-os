@@ -607,7 +607,7 @@ fn an_app_in_a_room_gets_nothing_by_a_key_that_was_meant_for_it() {
     };
     assert_eq!(decision.take(), picked);
 
-    // It suggests nothing that would let it out of its room.
+    // It suggests nothing that would let it out of its room. Saving begins in Documents then, as without a suggestion.
     std::fs::create_dir_all(home.path().join(".config/autostart")).unwrap();
     let start = FilesRequest {
         room: true,
@@ -623,7 +623,7 @@ fn an_app_in_a_room_gets_nothing_by_a_key_that_was_meant_for_it() {
     let Answer::Files { files: picked, .. } = decision.take() else {
         panic!("nothing was picked");
     };
-    assert_eq!(picked, [home.path().join("evil.desktop")]);
+    assert_eq!(picked, [home.path().join("Documents/evil.desktop")]);
 
     // Whoever closes it doesn't have to wait, and other apps have all rights anyway.
     let (mut app, decision) = open(Request::Files(trick(true)), home.path());
@@ -641,7 +641,7 @@ fn a_click_that_was_meant_for_a_game_allows_nothing() {
     let home = home();
     let request = AccessRequest {
         asking: Asking {
-            id: "download.firefox.0123456789ab".into(),
+            id: "download.firefox.0123456789abcdef0123456789abcdef".into(),
             ..firefox()
         },
         title: String::new(),

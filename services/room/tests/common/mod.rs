@@ -168,7 +168,8 @@ impl Computer {
         self.run(app, &all, &probe, words)
     }
 
-    pub fn run(&self, app: &str, options: &[&str], program: &Path, words: &[&str]) -> Running {
+    /// `doma-room run`, not started yet.
+    pub fn command(&self, app: &str, options: &[&str], program: &Path, words: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_doma-room"));
         command
             .args(["run", "--app", app])
@@ -202,6 +203,11 @@ impl Computer {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .kill_on_drop(true);
+        command
+    }
+
+    pub fn run(&self, app: &str, options: &[&str], program: &Path, words: &[&str]) -> Running {
+        let mut command = self.command(app, options, program, words);
         let mut child = command.spawn().unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
         Running { child, lines }

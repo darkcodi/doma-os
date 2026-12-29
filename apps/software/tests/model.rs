@@ -1105,12 +1105,12 @@ const PAINTER: &str = "flathub.org.example.Paint";
 fn with_other_sources() -> World {
     let mut doma = FakeDoma::new();
     doma.downloads = vec![doma_downloads::Download {
-        id: "download.converter.0123456789ab".into(),
+        id: "download.converter.0123456789abcdef0123456789abcdef".into(),
         kind: doma_downloads::Kind::AppImage,
         title: "Free Converter".into(),
         comment: String::new(),
         version: "2.1".into(),
-        sha256: "0123456789ab".into(),
+        sha256: "0123456789abcdef0123456789abcdef".into(),
         file: "free-converter.AppImage".into(),
         size: 80_000_000,
         icon: None,

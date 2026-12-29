@@ -56,7 +56,7 @@ fn a_folder_shows_who_can_reach_it() {
     let mut s = home();
     open(&mut s, "~", "Scratch", SCRATCH);
     let all = [
-        "Firefox | Everything",
+        "Firefox | Not isolated",
         "KeePassXC | Read",
         "Telegram | No",
         "VS Codium | Read and change",
@@ -65,7 +65,10 @@ fn a_folder_shows_who_can_reach_it() {
     open(&mut s, "~/Projects", "film", INSIDE);
     assert_eq!(
         rows(&s, INSIDE),
-        ["Firefox | Everything", "GIMP | Read and change | Projects"]
+        [
+            "Firefox | Not isolated",
+            "GIMP | Read and change | Projects"
+        ]
     );
     // It is changed where it belongs, or gets one of its own.
     s.select(INSIDE, &["1"]);
@@ -98,7 +101,7 @@ fn what_is_changed_counts_with_apply() {
     assert_eq!(
         rows(&s, SCRATCH),
         [
-            "Firefox | Everything",
+            "Firefox | Not isolated",
             "KeePassXC | Read and change",
             "VS Codium | Read and change"
         ]

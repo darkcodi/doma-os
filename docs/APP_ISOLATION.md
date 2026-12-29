@@ -35,7 +35,7 @@ What isn't isolated can read and change all of your files, also those with the a
 
 **An app that was installed before isolation came stays as it is.** In a room it would find an empty home folder, and your bookmarks and sign-ins would seem to be gone. So on a computer that has run an older Doma, every app that is installed at that moment gets **Allow everything**, once. Apps that come later ask.
 
-**To isolate such an app,** open its properties and choose **Forget all answers**. At its next start, Doma asks what it may do. **Don't allow everything** isolates it, too, with the careful answers and without that window. Either way, the app begins with an empty home folder of its own. What it had in yours stays there, and the app finds it again if you allow everything once more.
+**To isolate such an app,** open its properties and choose **Don't allow everything**. Before you click **OK**, the window says what that means: the next time the app opens, Doma asks what it may do, and the app then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose **Allow everything** again.
 
 ## What the owner decided
 
@@ -65,7 +65,7 @@ It comes once for each app, when you open it for the first time. Nothing of the 
 
 | Control | What it does | Chosen at the start |
 | --- | --- | --- |
-| **Internet** | The addresses of the internet | **Ask**. **Yes** for a browser from nixpkgs |
+| **Internet** | The addresses of the internet | **Ask**. **Yes** for a browser from nixpkgs, and **No** for an app from Flathub that says it needs none |
 | **Devices at home** | Router, printer, TV and other computers at home | **No** |
 | **Your folders** | Your files and folders | **Ask** |
 | **Other programs** | Programs that didn't come with the app | **Ask** |
@@ -106,7 +106,7 @@ Right-click the app in the Start menu, its shortcut or its button in the taskbar
 
 | Control | What it does |
 | --- | --- |
-| **Allow everything** | The app runs without a room from its next start on. The button is then called **Don't allow everything** |
+| **Allow everything** | The app runs without a room from its next start on, and uses your home folder. The button is then called **Don't allow everything**, and leads back to the app's own home folder and to the answers from before |
 | **Forget all answers** | The next start asks as the first one did |
 
 Each of the other tabs says at the top what happens with everything that isn't in its list.
@@ -206,8 +206,8 @@ It comes when you open a downloaded app.
 
 ## Rules for the questions
 
-- **Nobody can fake them.** Doma draws them above everything, and no app can cover them or click in them. The buttons wait 0.7 seconds, and longer while you still type or click, so that you don't hit one by accident. The window of **File › Open** waits in the same way.
-- **A stranger says where it is from.** An app calls itself whatever its maker likes. So a downloaded one has *(downloaded)* behind its name in each question, and one from Flathub *(from Flathub)* if it is called like another app or like Doma.
+- **Nobody can answer them for you.** Doma draws them above everything, and no app can cover them or click in them. The buttons wait 0.7 seconds, so that you don't hit one by accident. If you were just typing or clicking, they wait until you have stopped for 1.5 seconds. The window of **File › Open** waits in the same way.
+- **A stranger says where it is from.** An app calls itself whatever its maker likes. So a downloaded one has *(downloaded)* behind its name in each question, and one from Flathub *(from Flathub)* if it is called like another app or like Doma. Letters that only look alike don't help it.
 - **One question at a time,** and only from an app that you can see. The question of a hidden app waits until you look at its window.
 - **A second no counts for more.** Say no to a second file in the same folder, and it is a no for the folder. It is the same with a second address of one site, a second address that is only a number, and a second device at home. Then nobody asks again.
 - **After three noes in a row, an app has to wait** with its next question: a minute, then two, then four, and at most about an hour. A yes ends that, and so does a change in its properties. An app with many questions lets the others have their turn.
@@ -219,7 +219,7 @@ It comes when you open a downloaded app.
 - **Allow without the tick at "It may also change it" is for reading only.** If the app wanted to change the file, that part is a no.
 - **After a no, an app gets an error** when it opens a file or lists a folder, and never an empty folder. A backup program that sees an empty folder would delete the copies. If you want the app to go on with an empty one, choose **Empty folder** in its properties.
 - **Without internet, an app finds no connection,** and no refusal. So it does what it does on a train.
-- **A right that you take away is gone at once** for everything new. Connections and recordings end, too. A file that the app has open stays open, so Doma offers to restart the app.
+- **A right that you take away is gone at once** for everything new. Connections and recordings end, too. What the app has open stays open until it is closed, such as a file, or a camera that it uses without the portal. So Doma offers to restart the app. After **No app may use the camera**, a balloon names each app that still has it.
 - **What an app starts has the rights of that app.** If Kdenlive starts your `ffmpeg`, it sees what Kdenlive may see.
 - **A link opens in the other app with the rights of that one.** So that is a way out of the room, and the question says what the address can carry. Without **Don't ask again**, it is asked each time. For Terminal, scripts and other files that could start something, an answer counts only for that one link or file.
 - **Files with a dot in front, such as `~/.ssh`, are never a question.** For the app they aren't there. Only a line that you add in its properties gives one away.
@@ -232,7 +232,7 @@ An app in a room sees none of your files, but it isn't blind:
 | It can find out | Because |
 | --- | --- |
 | Your account name, and that your folders are called Desktop, Documents, Downloads and so on | Programs look for these places. Your other folders in Home don't show |
-| Whether a file with an exact name is there, how large it is and when it was changed | Programs look at that before they open a file. The app has to guess the whole path. Nothing is said about names with a dot in front, and nothing about a folder with **No app may ask for this folder** |
+| Whether a file with an exact name is there, how large it is and when it was changed | Programs look at that before they open a file. The app has to guess the whole path. Nothing is said about names with a dot in front. Of a folder with **No app may ask for this folder**, it can find out only that something with that name is there |
 | The names of the programs that you have installed | Each has a stand-in in the room, so that the app can ask for it |
 | That somebody has copied something, and whether it is text or a picture, while its window is in front | Its menu has to know whether **Paste** can be used. It doesn't get what was copied |
 | Your language, your time zone, and how Doma looks | It should look right and show the right time |
@@ -259,6 +259,9 @@ Isolated apps still share one Linux kernel with everything else, and a mistake i
 - **It doesn't make an app honest.** What you let it read, it can send away if it also has the internet.
 - **A mistake in Linux itself** can open the room. Only the VM helps against that.
 - **Terminal and code editors need nearly everything** to be of any use.
+- **It says nothing about programs without a room.** They run as you and can change the answers themselves.
+- **An app that fills the screen can draw a picture of a question.** Nothing that you click in there allows anything. If you want to be sure, tap `Super`: with a real question, nothing happens.
+- **A no can get lost on a full disk.** Then Doma asks again.
 - **Some apps look for files by themselves.** A project in Blender or Kdenlive names its pictures and films, and the file dialog knows nothing of them. So there are questions.
 
 These things don't work for an app in a room. **Allow everything** brings all but the last one back:
@@ -268,6 +271,7 @@ These things don't work for an app in a room. **Allow everything** brings all bu
 - **Connections from outside,** for example when an app hosts a game or shares files.
 - **Reaching this computer itself,** such as a web server that you run in Terminal.
 - **A camera that the app opens without asking Doma.** Apps that do it the old way need **Camera** on **Yes** before they start.
+- **Moving a file of yours to the trash,** probably. Nobody has tried it with a real app.
 - **Noticing at once that another program has changed a file of yours.** The app sees the change when it opens the file again.
 - **Keys that work everywhere,** such as push-to-talk while another window is in front. Doma has no way for that yet, for any app.
 
@@ -291,7 +295,8 @@ The owner agreed to these sources on 27 December 2026.
 
 - **Install** and **Remove** work as with every other app. The first one also gets the program `flatpak`.
 - **The app and its exact version are in [your profile](PROFILES.md#an-example),** so another computer gets the same one. If Flathub doesn't have that version any more, Doma says so.
-- **It asks like every other app.** What Flathub allows it doesn't count here. Flatpak's own sandbox runs inside of the room, and the room is the wall.
+- **[Doma Update](DESIGN.md#doma-update) brings newer versions.** They are there without a restart, and an open app keeps the old one until you open it again. If you go back in [History](DESIGN.md#history), the app goes back, too. That takes a download.
+- **It asks like every other app.** What Flathub allows it gives it nothing here. Only if it says that it needs no internet, it begins with **No** for that. Flatpak's own sandbox runs inside of the room, and the room is the wall.
 
 ### From a file
 
@@ -302,7 +307,7 @@ The owner agreed to these sources on 27 December 2026.
 - **Doma keeps a copy of the file,** because its maker can delete it. It is in `~/.local/share/doma/downloads`.
 - **It isn't in your profile,** so another computer doesn't get it.
 - **A newer version is another app.** Doma doesn't look for one. If you open a newer file yourself, it asks anew and begins with an empty home folder.
-- **Remove** in Software takes the app away, with its settings and Doma's copy of the file. Your files stay.
+- **Remove** in Software takes the app away, with its settings and Doma's copy of the file. Your files stay, and so do the answers. If you open the same file again, they count again.
 
 Nobody vouches for such a file. That is what the room and the VM are for.
 
@@ -318,4 +323,4 @@ This is what its 100 most popular apps were allowed on 27 December 2026:
 | Use none of your folders | 26 |
 | Start programs outside of their sandbox, counted separately | 14 |
 
-These lists also say whether an app needs the network, sound or other devices. Doma doesn't use them yet.
+These lists also say whether an app needs the network, sound or other devices. Of all that, Doma uses only that an app needs no internet.

@@ -43,7 +43,7 @@ pub struct Reaches {
 
 impl Reaches {
     pub fn answer(&self) -> &'static str {
-        self.may.map_or("Everything", words::may)
+        self.may.map_or(words::NOT_ISOLATED, words::may)
     }
 }
 

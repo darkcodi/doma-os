@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct App {
     /// The name in nixpkgs, such as `blender` or `kdePackages.kate`. This is what goes into the profile. For others it is
-    /// the ID of their desktop file: `flathub.org.gimp.GIMP` or `download.converter.1f2e3d4c5b6a`.
+    /// the ID of their desktop file: `flathub.org.gimp.GIMP` or `download.converter.1f2e3d4c5b6a79880123456789abcdef`.
     pub name: String,
     /// What people call it.
     pub title: String,

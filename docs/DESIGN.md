@@ -129,9 +129,9 @@ Older apps, which come through the X server, never say so. What stands between t
 
 When an app wants something of yours that you haven't decided about, it waits, and Doma asks. [App isolation](APP_ISOLATION.md#the-windows) has a picture of each question.
 
-- **Everything behind it goes dark,** on every display, and nothing but the question gets keys and clicks. It stands in the middle of the display that you are using. No app can darken the desktop or cover the question, so you know that it is Doma who asks.
+- **Everything behind it goes dark,** on every display, and nothing but the question gets keys and clicks. It stands in the middle of the display that you are using, and no app can cover it. An app that fills the screen could draw a picture of all this, but an answer there allows nothing. While a real question is open, the `Super` key does nothing.
 - **It looks like a window of the app that asks,** with its icon and its name in the title. The bold sentence says what the app wants. The address, the path or the command stands below that, word for word. A very long one scrolls.
-- **The buttons are grey for 0.7 seconds,** and for longer while you type or click. So a key or a click that was meant for something else is no answer.
+- **The buttons are grey for 0.7 seconds.** If somebody was typing or clicking when it came, they are grey until 1.5 seconds have passed without that. So a key or a click that was meant for something else is no answer.
 - **`Return` takes the smallest yes,** such as **Only this file**. For a link it takes **Don't open**. `Esc` and the × close the window, and the app gets a no for this one time.
 
 ([Proposed](DECISIONS.md#app-isolation), but for the three questions that the owner chose)
@@ -177,7 +177,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 A red line runs around each shared window. A strip beside it says who sees it and has **Stop sharing**. It moves with the window, above it where there is room and below it otherwise. A hidden window keeps its named strip at the top. A shared display has the line along its edges and the strip at the top of that display. The tray still lists every session, also in full screen.
 
-When two apps see one window, each gets a row and its own button. When one app asked for two windows together, either button says **Stop sharing both**. Separate requests stay separate, even from the same app. [What an app sees](SECURITY.md#what-an-app-sees) explains how this differs from sending one picture.
+When two apps see one window, each gets a row and its own button. When one app asked for two windows together, either button says **Stop sharing both**. Separate requests stay separate, even from the same app. [What an app sees of the screen](SECURITY.md#what-an-app-sees-of-the-screen) explains how this differs from sending one picture.
 
 ## The taskbar
 
@@ -621,6 +621,8 @@ Doma Update finds security fixes and new versions of what you have. One look is 
 ```
 
 **It looks by itself when it opens,** unless somebody has looked in the last ten minutes, and Doma also looks once a day. A bar and a sentence show what it asks right now. A look downloads nothing but the answer, because you may be on the internet through your phone. If the daily look finds something new, a balloon says so once, and a click opens the window.
+
+**Apps from [Flathub](APP_ISOLATION.md#from-flathub)** are in the same list, with *New version from Flathub.* None is marked as a security fix, because Flathub doesn't say. **Install** gets them beside the old ones and puts all of them into the profile in one step, also if the rest of the system stays as it is. If one can't be had, it keeps its version, the window says why, and the others go on.
 
 **If Doma comes from a folder,** **Look again** compares it with the running version. **Install** builds and activates what is in that folder when you click, including edits you haven’t committed. If you undid the edits since the check, there’s nothing to build. You can also choose **Check now** and **Update** in System Properties. When the folder matches, the next check looks for package updates.
 
@@ -1147,7 +1149,10 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *OBS Studio wants to use the camera.* *Audacity wants to use the microphone.* *KeePassXC wants to read the clipboard. What you copy in other apps is in there.* **Allow**, **Don't allow** | The other questions |
 | **Always allow OBS Studio to record the screen** | The window that chooses what an app sees |
 | **No app may use the camera**, **No app may use the microphone** | **App Permissions** |
-| *The next time it opens, Doma asks what it may do.* *Steam may do everything, as if it weren't isolated.* | The tab **General** |
+| *The next time it opens, Doma asks what it may do.* *Firefox may do everything, as if it weren't isolated.* *Steam is a part of the system, so it can't be isolated and may do everything.* | The tab **General** |
+| *The next time it opens, Doma asks what it may do. Firefox then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose Allow everything.* | The same, before **Don't allow everything** counts |
+| *Zoom can still use the camera.* *It was opened before you turned the camera off. Close it to end that.* | The balloon after **No app may use the camera** |
+| *New version from Flathub.* *Flathub didn't answer, so there may be newer versions of its apps.* *Flathub doesn't have Clocks any more, so it gets no new versions.* | Doma Update |
 | *Krita has to start again before all of this counts. What you haven't saved in there is lost if you restart Krita now.* **Restart now**, **Later** | After a change that a running app doesn't feel yet |
 | *Krita couldn't read Documents.* *You said no on Monday. Click here to change that.* | The balloon about an old no |
 | *Firefox (downloaded)*, *Firefox (from Flathub)* | The name of a stranger in each question |

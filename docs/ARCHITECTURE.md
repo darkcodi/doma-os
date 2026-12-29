@@ -412,6 +412,7 @@ These apps aren't in the set, because Nix doesn't make them. They are in folders
 - **An app from Flathub is in the profile,** with its version. The profile service compares that with what is there, as with every other app, and the program `flatpak` gets or removes what differs, one after the other. So **Discard**, **Get changes** and History work for them, too.
 - **An app from a file isn't.** The program `doma-downloads` has it unpacked, with a job of the profile service.
 - **Each needs a part that nobody has before:** `flatpak`, or the usual Linux around downloaded apps (`nix/rooms/fhs.nix`). It comes with the first of these apps, from the nixpkgs of the running system, and a link keeps it from being cleared away.
+- **Newer versions come with [Doma Update](DESIGN.md#doma-update).** A check asks Flathub for one list, some kilobytes if nothing is new, and once more for each app that has another version there. **Install** gets the new versions beside the old ones and then writes all of them into the profile in one step. This doesn't wait for the system, and doesn't fail with it.
 - **What hangs is stopped:** `flatpak` after 10 minutes without a word, and unpacking after 2. Both can also be cancelled.
 
 ### Which version an app has

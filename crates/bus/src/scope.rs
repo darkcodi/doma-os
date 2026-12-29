@@ -70,7 +70,7 @@ mod tests {
         for app in [
             "firefox",
             "org.gnome.Calculator-dev",
-            "download.free-converter.0123456789ab",
+            "download.free-converter.0123456789abcdef0123456789abcdef",
             "a_b",
             "ä x\\x2d",
             "flathub.io.github.a_long_name_of_a_maker.A_Long_Name-of-an-App",
@@ -104,5 +104,15 @@ mod tests {
             room_of(std::path::Path::new("/proc"), std::process::id()),
             None
         );
+    }
+
+    #[test]
+    fn a_download_with_the_longest_name_keeps_all_of_its_digits() {
+        // 40 characters, every second one written as four, and 32 digits of the hash.
+        let digits = "0123456789abcdef".repeat(2);
+        let app = format!("download.{}a.{digits}", "a-".repeat(20));
+        let unit = unit(&app, u32::MAX);
+        assert!(unit.len() <= 255, "{}", unit.len());
+        assert_eq!(app_of(&unit), Some(app));
     }
 }

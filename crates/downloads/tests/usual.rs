@@ -25,7 +25,7 @@ fn an_appimage_of_every_packing_becomes_an_app() {
             (download.kind, &*download.title),
             (Kind::AppImage, "Free Converter")
         );
-        let digits = &download.sha256[..12];
+        let digits = &download.sha256[..32];
         assert_eq!(download.id, format!("download.converter.{digits}"));
         let place = home.place(&download);
         assert_eq!(fs::read(place.join("files/usr/lib/large")).unwrap(), large);

@@ -2,17 +2,18 @@
 
 mod common;
 
-use common::{Computer, Listener, PROFILE, error, in_time};
-use doma_bus::types::{Job, JobState, PendingState, Status};
+use common::{Activation, Computer, Listener, PROFILE, Prompt, error, in_time};
+use doma_bus::types::{Job, JobState, PendingState, Status, Update, Updates};
 use doma_profile::{Change, Computers};
 use serde_json::json;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
 const PAINT: &str = "org.example.Paint";
 const KEY: &str = "software.flathub.org.example.Paint";
 const FOLDER: &str = ".local/share/doma/flathub";
+const LOCK: &str = ".config/doma/flake.lock";
 
 fn commit(digit: char) -> String {
     digit.to_string().repeat(64)
@@ -238,4 +239,350 @@ async fn the_list_of_apps_becomes_a_catalog() {
     let catalog = session.computer.home(".cache/doma/flathub/catalog.bin");
     let catalog = doma_updates::Catalog::open(&catalog).unwrap();
     assert_eq!(catalog.find(PAINT).unwrap().title, "Paint");
+}
+
+// Newer versions.
+
+const DRAW: &str = "org.example.Draw";
+
+impl Session {
+    /// One with these two apps at the version `a`, and a Doma that has nothing newer.
+    async fn with_two_apps() -> Session {
+        let session = Session::new().await;
+        fs::write(session.flatpak("latest").join(DRAW), commit('a')).unwrap();
+        fs::create_dir_all(session.flatpak("refuses")).unwrap();
+        fs::create_dir_all(session.flatpak("date")).unwrap();
+        fs::write(session.flatpak("date").join(commit('a')), "2026-03-18").unwrap();
+        let path = std::env::var_os("PATH").unwrap();
+        let git = std::env::split_paths(&path).map(|folder| folder.join("git"));
+        let git = git.into_iter().find(|git| git.is_file()).unwrap();
+        let script = session.computer.outside("bin/git");
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        let text = format!(
+            "#!/bin/sh\ncase \" $* \" in *' ls-remote '*) printf '{}\\trefs/tags/v1.0\\n'; exit;; esac\nexec '{}' \"$@\"\n",
+            "1".repeat(40),
+            git.display()
+        );
+        fs::write(&script, text).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        session.computer.write(LOCK, common::lock('1'));
+        for app in [PAINT, DRAW] {
+            let change = Change::Set {
+                key: format!("software.flathub.{app}"),
+                value: json!(commit('a')),
+                computers: Computers::All,
+            };
+            session.computer.apply(&[change]).await.unwrap();
+        }
+        session.are(['a', 'a']).await;
+        session.asked();
+        session
+    }
+
+    /// Waits until Paint and Draw are there in these versions, and nothing is left to do.
+    async fn are(&self, versions: [char; 2]) {
+        self.settled().await;
+        let there = [PAINT, DRAW].map(|app| {
+            let active = self.computer.home(FOLDER).join("app").join(app);
+            let active = fs::read_link(active.join("current/active")).unwrap();
+            active.to_str().unwrap().to_owned()
+        });
+        assert_eq!(there, versions.map(commit));
+        let text = self.computer.doma_toml();
+        for (app, version) in [PAINT, DRAW].into_iter().zip(versions) {
+            let line = format!("\"{app}\" = \"{}\"", commit(version));
+            assert!(text.contains(&line), "{line}\n{text}");
+        }
+    }
+
+    fn flathub_has(&self, app: &str, version: char) {
+        fs::write(self.flatpak("latest").join(app), commit(version)).unwrap();
+    }
+
+    /// Looks for updates, and returns the lines and the sentences.
+    async fn look(&mut self) -> (Vec<Update>, Vec<String>) {
+        let job = self.computer.proxy().await.look_for_updates().await;
+        let done = self.ends(&job.unwrap()).await;
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+        let updates = self.shown().await;
+        assert!(updates.checked.is_some());
+        assert_eq!(done.result, Some(json!({"updates": updates.list.len()})));
+        (updates.list, updates.notes)
+    }
+
+    async fn shown(&self) -> Updates {
+        let updates = in_time(self.computer.proxy().await.updates()).await;
+        serde_json::from_str(&updates.unwrap()).unwrap()
+    }
+
+    async fn update(&mut self) -> Job {
+        let job = self.computer.proxy().await.update().await.unwrap();
+        self.ends(&job).await
+    }
+}
+
+#[tokio::test]
+async fn newer_versions_are_found_and_installed_together() {
+    let mut session = Session::with_two_apps().await;
+    assert_eq!(session.look().await, (vec![], vec![]));
+    // One question for all of them.
+    let list = "remote-ls --app --columns=application:f,commit:f flathub";
+    assert_eq!(session.asked(), [list]);
+
+    session.flathub_has(PAINT, 'b');
+    let (list, notes) = session.look().await;
+    let [paint] = &list[..] else {
+        panic!("{list:?}")
+    };
+    assert_eq!(
+        [&*paint.name, &paint.title, &paint.from, &paint.to],
+        [
+            "flathub.org.example.Paint",
+            "Paint",
+            "18 March",
+            "17 September"
+        ]
+    );
+    assert_eq!(paint.text.as_deref(), Some("New version from Flathub."));
+    assert!(notes.is_empty(), "{notes:?}");
+    // Nothing has changed by looking.
+    session.are(['a', 'a']).await;
+    session.asked();
+
+    session.flathub_has(DRAW, 'c');
+    session.look().await;
+    session.asked();
+    let done = session.update().await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(done.result, Some(json!({"files": ["doma.toml"]})));
+    session.are(['b', 'c']).await;
+    let asked = session.asked();
+    let of = |what: &str, app: &str, version| {
+        format!("update {what} --commit={} {app}", commit(version))
+    };
+    // Both are here before anything changes.
+    assert_eq!(
+        asked[..2],
+        [of("--no-deploy", DRAW, 'c'), of("--no-deploy", PAINT, 'b')]
+    );
+    let mut rest = asked[2..].to_vec();
+    rest.sort();
+    assert_eq!(
+        rest,
+        [of("--no-pull", PAINT, 'b'), of("--no-pull", DRAW, 'c')]
+    );
+    assert!(session.shown().await.list.is_empty());
+    let refused = session.update().await;
+    assert_eq!(refused.code.as_deref(), Some("refused"), "{refused:?}");
+}
+
+#[tokio::test]
+async fn an_app_that_cant_be_had_stays_and_the_others_go_on() {
+    let mut session = Session::with_two_apps().await;
+    session.flathub_has(PAINT, 'b');
+    session.flathub_has(DRAW, 'b');
+    assert_eq!(session.look().await.0.len(), 2);
+    fs::write(session.flatpak("refuses").join(PAINT), "").unwrap();
+    let done = session.update().await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    session.are(['a', 'b']).await;
+    let shown = session.shown().await;
+    assert_eq!(shown.list.len(), 1);
+    assert_eq!(
+        shown.notes,
+        ["Paint stays at its old version, because Flathub doesn't have the new one any more."]
+    );
+    // With nothing else to do, it is what went wrong.
+    let failed = session.update().await;
+    assert_eq!(failed.code.as_deref(), Some("not-found"), "{failed:?}");
+    fs::write(session.flatpak("offline"), "").unwrap();
+    let failed = session.update().await;
+    assert_eq!(failed.code.as_deref(), Some("not-reachable"), "{failed:?}");
+    session.are(['a', 'b']).await;
+}
+
+#[tokio::test]
+async fn a_flathub_that_doesnt_answer_holds_nothing_up() {
+    let mut session = Session::with_two_apps().await;
+    session.flathub_has(PAINT, 'b');
+    assert_eq!(session.look().await.0.len(), 1);
+    let silent = ["Flathub didn't answer, so there may be newer versions of its apps."];
+    fs::write(session.flatpak("offline"), "").unwrap();
+    let (list, notes) = session.look().await;
+    // What was found before is still true.
+    assert_eq!((list.len(), &notes[..]), (1, &silent.map(String::from)[..]));
+    fs::remove_file(session.flatpak("offline")).unwrap();
+
+    // Strangers write these answers.
+    let a = &commit('a')[..12];
+    for nonsense in ["", "<html>502</html>\n", "--user.x\taaaaaaaaaaaa\n"] {
+        fs::write(session.flatpak("list"), nonsense).unwrap();
+        assert_eq!(session.look().await.1, silent, "{nonsense}");
+    }
+    // It has taken Paint away.
+    fs::write(session.flatpak("list"), format!("{DRAW}\t{a}\n")).unwrap();
+    let gone = "Flathub doesn't have Paint any more, so it gets no new versions.";
+    assert_eq!(session.look().await, (vec![], vec![gone.into()]));
+    fs::remove_file(session.flatpak("list")).unwrap();
+
+    // A server that is behind. Nobody goes back to a version with known holes by updating.
+    session.flathub_has(PAINT, 'd');
+    fs::write(session.flatpak("date").join(commit('d')), "2025-01-01").unwrap();
+    assert_eq!(session.look().await, (vec![], vec![]));
+    session.are(['a', 'a']).await;
+}
+
+#[tokio::test]
+async fn without_an_app_from_there_nobody_asks_flathub() {
+    let mut session = Session::with_two_apps().await;
+    for app in [PAINT, DRAW] {
+        let change = Change::Unset {
+            key: format!("software.flathub.{app}"),
+            computers: Computers::All,
+        };
+        session.computer.apply(&[change]).await.unwrap();
+    }
+    assert_eq!(session.settled().await, None);
+    // The last one ends with this.
+    in_time(
+        session
+            .computer
+            .status_until(|status| status.pending.is_empty()),
+    )
+    .await;
+    session.look().await;
+    let asked = session.asked();
+    assert!(
+        !asked.iter().any(|call| call.starts_with("remote-")),
+        "{asked:?}"
+    );
+}
+
+/// The other updates come in the same change of the profile, and going back brings the version from before.
+#[tokio::test]
+async fn it_comes_with_the_new_doma_and_history_leads_back() {
+    let mut session = Session::with_two_apps().await;
+    let old = session.computer.read(LOCK);
+    session.computer.git(&["add", "--all"]);
+    session
+        .computer
+        .git(&["commit", "--quiet", "--message", "Two apps"]);
+    let first = session
+        .computer
+        .git(&["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    session.flathub_has(PAINT, 'b');
+    session.look().await;
+    let found = json!({
+        "checked": "2026-12-24T14:05:00Z", "base": common::sha256(old.as_bytes()), "base-build": "1.0", "build": "1.1",
+        "lock": common::lock('2'), "tested": true,
+        "list": [{"name": "firefox", "title": "Firefox", "from": "146.0", "to": "146.0.1", "tested": true}],
+    });
+    session
+        .computer
+        .write(".local/state/doma/updates.json", found.to_string());
+    let shown = session.shown().await;
+    let names: Vec<&str> = shown.list.iter().map(|update| &*update.name).collect();
+    assert_eq!(names, ["firefox", "flathub.org.example.Paint"]);
+
+    let done = session.update().await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(
+        done.result,
+        Some(json!({"files": ["flake.lock", "doma.toml"]}))
+    );
+    assert_eq!(session.computer.read(LOCK), common::lock('2'));
+    let text = session.computer.doma_toml();
+    assert!(
+        text.contains("build = \"1.1\"") && text.contains(&commit('b')),
+        "{text}"
+    );
+
+    // Another computer gets the profile, or somebody writes the older one here: the profile alone says which version it is.
+    session.computer.git(&["add", "--all"]);
+    session
+        .computer
+        .git(&["commit", "--quiet", "--message", "System update"]);
+    session
+        .computer
+        .git(&["checkout", "--quiet", &first, "--", "."]);
+    let is_old = |status: &Status| !status.pending.iter().any(|one| one.difference.key == KEY);
+    let active = session
+        .computer
+        .home(FOLDER)
+        .join("app")
+        .join(PAINT)
+        .join("current/active");
+    in_time(async {
+        while fs::read_link(&active).unwrap().to_str() != Some(&commit('a')) {
+            session.listener.next().await;
+        }
+    })
+    .await;
+    session.computer.status_until(is_old).await;
+    assert!(session.computer.doma_toml().contains(&commit('a')));
+}
+
+/// A browser mustn't stay at a version with holes because something else in the system is broken.
+#[tokio::test]
+async fn a_system_that_doesnt_work_holds_no_app_up() {
+    let mut session = Session::with_two_apps().await;
+    session.flathub_has(PAINT, 'b');
+    session.look().await;
+    let old = session.computer.read(LOCK);
+    let found = json!({
+        "checked": "2026-12-24T14:05:00Z", "base": common::sha256(old.as_bytes()), "base-build": "1.0", "build": "1.1",
+        "lock": common::lock('2'), "tested": false,
+        "list": [{"name": "firefox", "title": "Firefox", "from": "146.0", "to": "146.0.1"}],
+    });
+    session
+        .computer
+        .write(".local/state/doma/updates.json", found.to_string());
+    let nix = session.computer.outside("bin/nix");
+    fs::write(&nix, "#!/bin/sh\necho 'error: out of order' >&2; exit 1\n").unwrap();
+    fs::set_permissions(&nix, fs::Permissions::from_mode(0o755)).unwrap();
+    let failed = session.update().await;
+    assert_eq!(failed.code.as_deref(), Some("not-together"), "{failed:?}");
+    assert_eq!(session.computer.read(LOCK), old);
+    session.are(['b', 'a']).await;
+    let shown = session.shown().await;
+    assert_eq!((shown.list.len(), shown.trouble.is_some()), (1, true));
+}
+
+#[tokio::test]
+async fn a_visit_in_history_brings_the_version_from_then_and_the_return_the_new_one() {
+    let mut session = Session::with_two_apps().await;
+    let _helper = Activation::default().on(&session.computer).await;
+    let _prompt = Prompt::on(&session.computer, "yes").await;
+    let commit_all = |message: &str| {
+        session.computer.git(&["add", "--all"]);
+        session
+            .computer
+            .git(&["commit", "--quiet", "--message", message]);
+        session
+            .computer
+            .git(&["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
+    };
+    let first = commit_all("Two apps");
+    session.flathub_has(PAINT, 'b');
+    session.look().await;
+    assert_eq!(session.update().await.state, JobState::Done);
+    session.are(['b', 'a']).await;
+    session.computer.git(&["add", "--all"]);
+    session
+        .computer
+        .git(&["commit", "--quiet", "--message", "A newer Paint"]);
+
+    let profile = session.computer.proxy().await;
+    let job = in_time(profile.visit(&first)).await.unwrap();
+    let done = session.ends(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    session.are(['a', 'a']).await;
+    let job = in_time(profile.end_visit()).await.unwrap();
+    let done = session.ends(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    session.are(['b', 'a']).await;
 }

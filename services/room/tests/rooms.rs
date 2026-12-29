@@ -5,8 +5,10 @@ mod common;
 
 use common::Computer;
 use doma_permissions::App;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::os::linux::net::SocketAddrExt;
+use std::os::unix::fs::symlink;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::time::Instant;
 
@@ -153,6 +155,44 @@ async fn a_second_start_goes_into_the_same_room() {
     );
 }
 
+/// The folder is called after a few digits of a hash, and somebody can look for an ID that fits.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_app_with_the_same_folder_doesnt_get_into_the_room() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let mut first = computer.probe("probe", &[], &["wait", "/tmp/go"]);
+    first.line().await.unwrap();
+    // The other one's folder leads to this one, so it looks as if both hashes began alike.
+    let rooms = computer.runtime().join("doma/rooms");
+    let short = |app: &str| hex::encode(Sha256::digest(app))[..12].to_owned();
+    let other = "download.probe.0123456789abcdef0123456789abcdef";
+    symlink(short("probe"), rooms.join(short(other))).unwrap();
+    let lock = |app: &str| rooms.join(short(app)).with_extension("lock");
+    symlink(lock("probe"), lock(other)).unwrap();
+
+    let file = computer.home().join("letter.txt");
+    fs::write(&file, "").unwrap();
+    let options = ["--file", file.to_str().unwrap()];
+    let program = common::examples().join("probe");
+    let mut wanted = computer.command(other, &options, &program, &["write", "/tmp/go", ""]);
+    let refused = wanted.output().await.unwrap();
+    assert!(!refused.status.success());
+    let said = String::from_utf8(refused.stderr).unwrap();
+    let why =
+        "Its program doesn't start: the folder for its room belongs to another app that is open.";
+    assert!(said.contains(why), "{said}");
+    {
+        let heard = computer.said.lock().unwrap();
+        assert_eq!(heard.started.len(), 1, "nobody is asked about it");
+        assert!(heard.chosen.is_empty(), "{:?}", heard.chosen);
+    }
+    // Nothing of it ran in there, or the first one would have ended. The same app still gets in.
+    let second = computer.probe("probe", &[], &["write", "/tmp/go", ""]);
+    assert_eq!(second.end().await.1, 0);
+    assert_eq!(first.end().await.1, 0);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_room_ends_with_the_app_and_keeps_what_a_small_starter_leaves() {
     let Some(computer) = Computer::new().await else {
@@ -225,7 +265,7 @@ async fn a_download_finds_a_usual_linux_around_it() {
         computer.said.lock().unwrap().app.everything = everything;
         let program = std::path::Path::new("/bin/sh");
         let started = computer.run(
-            "download.free.0123456789ab",
+            "download.free.0123456789abcdef0123456789abcdef",
             &options,
             program,
             &["-c", script],
@@ -265,7 +305,11 @@ async fn cancel_starts_nothing_and_everything_needs_no_room() {
         .await;
     assert_eq!(said["read"], "the owner's key");
     let (said, _) = computer
-        .probe("download.probe.0123456789ab", &[], &read)
+        .probe(
+            "download.probe.0123456789abcdef0123456789abcdef",
+            &[],
+            &read,
+        )
         .end()
         .await;
     assert_eq!(
