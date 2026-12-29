@@ -36,6 +36,7 @@ doma-picture-reader = { path = "services/picture-reader" }
 doma-permissions = { path = "crates/permissions" }
 doma-room-files = { path = "crates/room-files" }
 doma-room-net = { path = "crates/room-net" }
+doma-vm = { path = "crates/vm" }
 doma-pages = { path = "crates/pages" }
 doma-pictures = { path = "crates/pictures" }
 doma-pointers = { path = "crates/pointers" }
