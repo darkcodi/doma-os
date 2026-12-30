@@ -111,7 +111,7 @@ why = "the question about an app, which the compositor knows by the name of its 
 packages = ["doma-ask", "doma-compositor"]
 
 [[map]]
-files = ["apps/question/questions/push.json", "apps/question/src/kinds/push.rs"]
+files = ["apps/question/tests/questions/push.json", "apps/question/src/kinds/push.rs"]
 why = "what the look at a push asks in the window"
 packages = ["doma-question", "doma-push-check"]
 
