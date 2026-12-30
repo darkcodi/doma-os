@@ -424,9 +424,8 @@ pub fn asker(role: Role) -> Asker {
         Role::Desk => ("doma-keys-desk", ""),
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
-        Role::Carrier => ("doma-profile-service", ""),
         Role::Typed => ("", "doma"),
-        Role::GitHub | Role::Program => ("", ""),
+        Role::Carrier | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
     let by = match role {
         Role::Program => ("Claude Code", "shop", "claude › bash"),
@@ -442,6 +441,10 @@ pub fn asker(role: Role) -> Asker {
         },
         part: part.into(),
         from_session: !part.is_empty(),
+        service: match role {
+            Role::Carrier => "doma-profile-service".into(),
+            _ => String::new(),
+        },
         typed_part: typed_part.into(),
         ..Who::default()
     };

@@ -189,6 +189,17 @@ impl Feed {
         inside.1 = true;
         self.rings.notify_all();
     }
+
+    /// Waits until nobody listens any more.
+    pub fn wait_closed(&self) {
+        let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
+        while !inside.1 {
+            inside = self
+                .rings
+                .wait(inside)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
 }
 
 #[cfg(test)]
