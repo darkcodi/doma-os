@@ -16,6 +16,7 @@ clap.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-dev.workspace = true
+doma-loose-keys.workspace = true
 doma-profile.workspace = true
 doma-profile-service = { path = "../services/profile-service" }
 doma-screens.workspace = true
@@ -34,6 +35,7 @@ zbus = { workspace = true, features = ["p2p"] }
 
 [dev-dependencies]
 doma-downloads.workspace = true
+doma-loose-keys = { workspace = true, features = ["fake"] }
 tracing.workspace = true
 doma-log.workspace = true
 
