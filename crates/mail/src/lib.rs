@@ -9,6 +9,8 @@ mod gmail;
 mod google;
 mod html;
 pub use html::destination;
+mod index;
+pub use index::{MailIndex, SearchHit, SearchProgress, SearchRecord, SearchResults, SearchState};
 mod mail;
 pub use mail::Mail;
 mod message;

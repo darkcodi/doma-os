@@ -1,5 +1,5 @@
-//! The desktop's Secret Service keeps credentials. Only account names,
-//! inbox headers and unfinished replies belong in Mail's private folder.
+//! The desktop's Secret Service keeps credentials. The private Mail folder holds
+//! inbox headers, unfinished replies and the offline search index.
 
 use crate::{Error, Inbox, Result, message::account};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
