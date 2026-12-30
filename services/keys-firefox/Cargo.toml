@@ -22,17 +22,18 @@ hmac = "0.13"
 jiff.workspace = true
 p256 = { version = "0.14", features = ["ecdsa"] }
 psl = "2.1"
+rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
-doma-desktop.workspace = true
+doma-addon-signing = { path = "../../crates/addon-signing" }
+doma-guard.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
-# What the service does with a page, tried with a real Firefox.
 doma-keys-service = { path = "../keys" }
-doma-toolkit.workspace = true
+doma-screens.workspace = true
+doma-who.workspace = true
 rustix.workspace = true
-zip = { version = "9.10", default-features = false }
 tempfile.workspace = true

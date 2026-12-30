@@ -1,7 +1,338 @@
-//! What Doma Keys shows on the desktop. The service says what, and hears what somebody has clicked. No value of an entry ever gets here.
+//! What Doma Keys shows on the desktop: the list at a field of Firefox, the window about a passkey, and the balloon after a sign-in. It never
+//! has a value: it shows names, and says to the service which row was clicked.
 //!
-//! | File | What it is | Package |
-//! | --- | --- | --- |
-//! | [`passkey`] | The window when a page wants a passkey | 4 |
+//! | File | What it does |
+//! | --- | --- |
+//! | `list.rs` | Where the list goes, and what is in it |
+//! | `passkey.rs` | The window about a passkey |
+//! | `balloon.rs` | The balloon, which goes through Doma's notifications |
+//! | `link.rs` | Talks to the service, and lends it the session bus and the files of oo7 |
+//!
+//! **The click in here is the consent.** So:
+//!
+//! - It only shows something for the window that somebody works in, if that belongs to the Firefox that asks. There is one exception: whoever has
+//!   unlocked Doma Keys for a page that wants a passkey still sees the window of Doma Keys, and gets the passkeys for that page.
+//! - Nothing counts in the first half second, or somebody who is typing or clicking could hit something that they haven't seen yet.
+//! - The keys come from the compositor and only from a real keyboard (`compositor/src/desktop/list.rs`), and the clicks as in every window.
 
+pub mod balloon;
+pub mod link;
+pub mod list;
 pub mod passkey;
+
+use doma_ask::guard::Wait;
+use doma_desktop::{Front, ListKey, ToCompositor, ToProgram};
+use doma_keys::firefox::{Offer, Place, What as Row};
+use doma_toolkit::{App, AppInfo, Cx, Event, View, ViewCx, What, WindowSpec};
+use link::Link;
+use list::List;
+use passkey::Passkey;
+use std::time::Duration;
+
+pub const APP: AppInfo = AppInfo {
+    id: "keys-desk",
+    name: "Doma Keys",
+};
+
+/// So long, nothing counts.
+const FIRST: Duration = Duration::from_millis(500);
+/// An older desktop doesn't say what is in front.
+const ANSWERS: Duration = Duration::from_secs(1);
+
+/// A finished build has no switches for tests.
+const IS_A_TRIAL: bool = cfg!(debug_assertions);
+
+pub enum Msg {
+    /// The service says something.
+    Keys(doma_keys::Event),
+    /// It has gone, and with it everything that waited.
+    Gone,
+    /// The desktop hasn't said where this one goes.
+    Late(u64),
+    /// Somebody has clicked in the balloon, or closed it.
+    Balloon(u64, Option<usize>),
+    /// The window about a passkey has been there for a moment.
+    Looked(Wait),
+    /// The service knows what was clicked.
+    Said,
+}
+
+/// Something that shows. Only one at a time, because there is only one keyboard.
+struct Shown {
+    offer: Offer,
+    since: jiff::Timestamp,
+    how: How,
+}
+
+enum How {
+    List(List),
+    Passkey(Passkey),
+}
+
+pub struct Desk {
+    link: Link,
+    /// What the next answer of the desktop is about.
+    waits: Option<Offer>,
+    shown: Option<Shown>,
+    /// Somebody unlocks Doma Keys for a passkey at this site, in this Firefox.
+    unlocks: Option<(i32, String)>,
+    balloon: Option<balloon::Balloon>,
+}
+
+impl Desk {
+    /// With the service of this computer.
+    pub fn start(cx: &mut Cx<Msg>) -> Desk {
+        let link = Link::of_this_computer();
+        link.listen(cx.sender());
+        Desk::new(link)
+    }
+
+    pub fn new(link: Link) -> Desk {
+        Desk {
+            link,
+            waits: None,
+            shown: None,
+            unlocks: None,
+            balloon: None,
+        }
+    }
+
+    fn says(&self, offer: u64, row: Option<usize>, cx: &mut Cx<Msg>) {
+        let link = self.link.clone();
+        cx.work(move || {
+            link.chosen(offer, row);
+            Msg::Said
+        });
+    }
+
+    /// Takes the list away. `row` is what was chosen in it.
+    fn close(&mut self, row: Option<usize>, cx: &mut Cx<Msg>) {
+        if let Some(waits) = self.waits.take() {
+            self.says(waits.number, None, cx);
+        }
+        if let Some(shown) = self.shown.take() {
+            self.says(shown.offer.number, row, cx);
+        }
+    }
+
+    /// Somebody has clicked, or pressed Enter.
+    fn choose(&mut self, row: Option<usize>, cx: &mut Cx<Msg>) {
+        let Some(shown) = &self.shown else { return };
+        let age = cx.now().timestamp().duration_since(shown.since);
+        // If somebody has set the clock back, it is no reason to wait.
+        let is_new = !age.is_negative() && age.unsigned_abs() < FIRST;
+        if row.is_none() || !is_new {
+            self.close(row, cx);
+        }
+    }
+
+    fn keys(&mut self, event: doma_keys::Event, cx: &mut Cx<Msg>) {
+        use doma_keys::Event;
+        match event {
+            Event::Offer(offer) => match offer.place {
+                Place::Balloon => {
+                    if let Some(old) = self.balloon.replace(balloon::show(&offer, cx)) {
+                        self.says(old.offer, None, cx);
+                    }
+                }
+                Place::Field(_) | Place::Pointer | Place::Window => {
+                    self.close(None, cx);
+                    let request = offer.number;
+                    cx.desktop(ToCompositor::Front { request });
+                    cx.after(ANSWERS, Msg::Late(request));
+                    self.waits = Some(offer);
+                }
+                Place::Other => self.says(offer.number, None, cx),
+            },
+            Event::Rows { offer, more } => {
+                let waits = self.waits.iter_mut();
+                let shown = self.shown.iter_mut().map(|shown| &mut shown.offer);
+                let mut all = waits.chain(shown);
+                if let Some(open) = all.find(|open| open.number == offer) {
+                    open.choices.extend(more);
+                }
+            }
+            Event::Gone { offer } => {
+                self.waits.take_if(|waits| waits.number == offer);
+                self.shown.take_if(|shown| shown.offer.number == offer);
+                self.balloon.take_if(|balloon| balloon.offer == offer);
+            }
+            Event::Open { id } => self.link.open(id, cx),
+            Event::Status(status) if !status.is_open() => {
+                // One that leads to unlocking stays.
+                let leads = |shown: &Shown| {
+                    let mut choices = shown.offer.choices.iter();
+                    choices.any(|choice| choice.what == Row::Unlock)
+                };
+                if self.shown.as_ref().is_some_and(|shown| !leads(shown)) {
+                    self.close(None, cx);
+                }
+                if let Some(balloon) = self.balloon.take() {
+                    self.says(balloon.offer, None, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The desktop says what is in front.
+    fn is_in_front(&mut self, front: &Front, cx: &mut Cx<Msg>) {
+        let Some(offer) = self.waits.take() else {
+            return;
+        };
+        let window = front.window.as_ref().and_then(|window| window.pid);
+        // `doma-fake keys-wish` has no Firefox.
+        let is_wish = IS_A_TRIAL && offer.firefox == 0;
+        let is_theirs = window.is_some_and(|pid| list::is_below(pid as i32, offer.firefox));
+        let unlocked = self.unlocks.take();
+        let goes_on = offer.place == Place::Window
+            && unlocked
+                .is_some_and(|(firefox, site)| firefox == offer.firefox && site == offer.site);
+        if !is_theirs && !is_wish && !goes_on {
+            tracing::warn!("A Firefox that nobody works in wanted to show a list.");
+            return self.says(offer.number, None, cx);
+        }
+        let how = match List::at(&offer, front) {
+            Some(list) => How::List(list),
+            None => How::Passkey(Passkey::new(offer.clone(), cx, Msg::Looked)),
+        };
+        self.shown = Some(Shown {
+            how,
+            since: cx.now().timestamp(),
+            offer,
+        });
+    }
+}
+
+impl App for Desk {
+    type Msg = Msg;
+
+    fn windows(&self) -> Vec<WindowSpec> {
+        let shown = self.shown.iter();
+        let window = shown.map(|shown| match &shown.how {
+            How::List(list) => list.window(&shown.offer),
+            How::Passkey(window) => window.window(),
+        });
+        window.collect()
+    }
+
+    fn view(&self, _: &str, cx: &ViewCx) -> View {
+        match &self.shown {
+            Some(shown) => match &shown.how {
+                How::List(list) => list.view(&shown.offer),
+                How::Passkey(window) => window.view(cx),
+            },
+            None => View::new(),
+        }
+    }
+
+    fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        let Some(shown) = &mut self.shown else { return };
+        let list = match &mut shown.how {
+            How::List(list) => list,
+            // It waits before the first click by itself, because it takes the keyboard.
+            How::Passkey(window) => {
+                if let Some(row) = window.event(&event, cx, Msg::Looked) {
+                    let offer = &shown.offer;
+                    let choice = row.and_then(|row| offer.choices.get(row));
+                    let unlocks = choice.is_some_and(|choice| choice.what == Row::Unlock);
+                    self.unlocks = unlocks.then(|| (offer.firefox, offer.site.clone()));
+                    self.close(row, cx);
+                }
+                return;
+            }
+        };
+        let row = list::row_of(&event.id);
+        match event.what {
+            What::Activate => {
+                if row.is_some() {
+                    self.choose(row, cx);
+                }
+            }
+            What::Hover(true) => {
+                if let Some(row) = row {
+                    list.at = row;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
+        match message {
+            Msg::Keys(event) => self.keys(event, cx),
+            Msg::Gone => {
+                self.waits = None;
+                self.shown = None;
+                self.balloon = None;
+            }
+            Msg::Late(number) => {
+                if self.waits.take_if(|waits| waits.number == number).is_some() {
+                    self.says(number, None, cx);
+                }
+            }
+            Msg::Balloon(offer, row) => {
+                if self
+                    .balloon
+                    .take_if(|balloon| balloon.offer == offer)
+                    .is_some()
+                {
+                    self.says(offer, row, cx);
+                }
+            }
+            Msg::Looked(wait) => {
+                if let Some(shown) = &mut self.shown
+                    && let How::Passkey(window) = &mut shown.how
+                {
+                    window.looked(wait, cx, Msg::Looked);
+                }
+            }
+            Msg::Said => {}
+        }
+    }
+
+    fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
+        match line {
+            ToProgram::Done(done) => {
+                let is_ours = |waits: &Offer| waits.number == done.request;
+                if !self.waits.as_ref().is_some_and(is_ours) {
+                    return;
+                }
+                let front = done.result.clone().filter(|_| done.ok);
+                match front.and_then(|front| serde_json::from_value(front).ok()) {
+                    Some(front) => self.is_in_front(&front, cx),
+                    None => self.close(None, cx),
+                }
+            }
+            ToProgram::ListKey { key } => {
+                let Some(shown) = &mut self.shown else { return };
+                let How::List(list) = &mut shown.how else {
+                    return;
+                };
+                match key {
+                    ListKey::Up => list.go(&shown.offer, -1),
+                    ListKey::Down => list.go(&shown.offer, 1),
+                    ListKey::Enter => {
+                        let row = list.at;
+                        self.choose(Some(row), cx);
+                    }
+                    ListKey::Escape => {
+                        let mut choices = shown.offer.choices.iter();
+                        let row = choices.position(|choice| choice.what == Row::NotNow);
+                        self.close(row, cx);
+                    }
+                    ListKey::Away => self.close(None, cx),
+                }
+            }
+            ToProgram::Lock { state } if state.is_covered() => self.close(None, cx),
+            _ => {}
+        }
+    }
+
+    fn stays_without_windows(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

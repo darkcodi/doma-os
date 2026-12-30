@@ -39,6 +39,9 @@ pub const PASSWORD: &str = "amber";
 /// What an encrypted copy of this one is.
 const SEALED_COPY: &[u8] = b"made-up sealed copy";
 
+/// Finds out who somebody is, as the guard does.
+type Finds = Arc<dyn Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync>;
+
 /// One value, since when, and from which computer. `None` if the field was taken away.
 type Value = (Timestamp, String, Option<Secret>);
 
@@ -152,6 +155,8 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// How many rows have come to a list since it opened.
+    rows: BTreeMap<u64, usize>,
     /// Lists that somebody has closed.
     closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
@@ -162,6 +167,7 @@ struct World {
     old_waits: bool,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
+    finds: Option<Finds>,
     seen: Option<String>,
     /// For a test with real processes.
     finds: Option<Arc<Finds>>,
@@ -301,6 +307,14 @@ impl Fake {
     /// Everybody whom a front end asks about is this one. Without that, it is Claude Code in the folder `shop`.
     pub fn everybody_is(&self, asker: Asker) {
         self.world().somebody = Some(asker);
+    }
+
+    /// Really looks at everybody whom a front end asks about, for a trial with real programs.
+    pub fn everybody_is_found(
+        &self,
+        by: impl Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync + 'static,
+    ) {
+        self.world().finds = Some(Arc::new(by));
     }
 
     /// What `doma-key-look` says about everybody.
@@ -870,7 +884,24 @@ impl Core for Fake {
         };
         let chosen = chosen.recv_timeout(offer.place.patience()).ok().flatten();
         self.close(offer.number);
-        chosen.filter(|row| *row < offer.choices.len())
+        let more = self.world().rows.remove(&offer.number).unwrap_or_default();
+        chosen.filter(|row| *row < offer.choices.len() + more)
+    }
+
+    fn add_rows(&self, offer: u64, more: Vec<crate::firefox::Choice>) {
+        let mut world = self.world();
+        if world.open.contains_key(&offer) {
+            *world.rows.entry(offer).or_default() += more.len();
+            if let Some(desk) = &world.desk {
+                desk.send(Event::Rows { offer, more });
+            }
+        }
+    }
+
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let world = self.world();
+        let found = world.item(id).ok().and_then(|item| item.get(field));
+        world.open().is_ok() && found == Some(value)
     }
 
     fn close(&self, offer: u64) {

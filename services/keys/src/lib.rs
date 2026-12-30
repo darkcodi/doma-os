@@ -14,15 +14,15 @@
 //! | [`passkeys`] | Makes them and signs with them | 4 |
 //! | [`ssh`] | The SSH agent | 5 |
 //! | [`travel`] | The set for the repository, the other computers and the 24 words | 7 |
+//! | [`apps`] | The passwords of apps, as the Secret Service on the owner's session bus | 8 |
+//! | [`saved`] | The same on the disk | 8 |
+//! | [`old`] | What oo7 had before Doma Keys | 8 |
 //! | [`checks`] | Weak, reused, leaked and ending ones, for **To look at** | 9 |
 //!
 //! The rest is from the trial, and packages 1 and 8 make the real one out of it:
 //!
 //! - [`slots`]: the key of the vault, and the passwords that open it
-//! - [`vault`]: open or closed, and the entries on the disk
 //! - [`gate`]: the two sockets. One is for root, where PAM hands over the password of the sign-in, and one is for the owner
-//! - [`apps`]: the passwords of apps, as the Secret Service on the owner's session bus
-//! - [`old`]: takes over what oo7 has
 
 pub mod apps;
 pub mod checks;
@@ -34,10 +34,10 @@ pub mod guard;
 pub mod lock;
 pub mod old;
 pub mod passkeys;
+pub mod saved;
 pub mod slots;
 pub mod ssh;
 pub mod travel;
-pub mod vault;
 
 /// For the socket of root.
 pub const SIGN_IN: &str = "/run/doma-keys/sign-in";

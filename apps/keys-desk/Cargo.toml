@@ -13,9 +13,20 @@ workspace = true
 [dependencies]
 # The frame of a question, and the wait before its first click.
 doma-ask = { path = "../ask" }
+doma-bus.workspace = true
+doma-desktop.workspace = true
 doma-guard.workspace = true
 doma-keys.workspace = true
 doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jiff.workspace = true
+rustix = { workspace = true, features = ["event", "fs"] }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
+doma-screens.workspace = true
+tempfile.workspace = true
