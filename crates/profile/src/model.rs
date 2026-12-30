@@ -705,11 +705,16 @@ impl Default for Storage {
 pub struct Security {
     /// Compares the lock files of the projects with the public list of holes once a day.
     pub known_holes: bool,
+    /// At the start of the computer, puts away what would start by itself from the home folder and that nobody has declared.
+    pub nothing_by_itself: bool,
 }
 
 impl Default for Security {
     fn default() -> Self {
-        Security { known_holes: true }
+        Security {
+            known_holes: true,
+            nothing_by_itself: true,
+        }
     }
 }
 

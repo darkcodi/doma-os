@@ -328,6 +328,8 @@ mod rank {
     pub const USER: u8 = 5;
     pub const LOCK: u8 = 6;
     pub const LID: u8 = 7;
+    /// A part of Doma that protects the owner is off.
+    pub const GUARD: u8 = 8;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -1677,6 +1679,15 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let title = "Look for known holes in packages";
         let said = Said::new("security.known-holes", rank::OWNER, title);
         out.push(said.then(": ", on_or_off(new.security.known_holes)));
+    }
+    if old.security.nothing_by_itself != new.security.nothing_by_itself {
+        let title = "Put away what starts by itself";
+        let rank = match new.security.nothing_by_itself {
+            true => rank::OWNER,
+            false => rank::GUARD,
+        };
+        let said = Said::new("security.nothing-by-itself", rank, title);
+        out.push(said.then(": ", on_or_off(new.security.nothing_by_itself)));
     }
 }
 

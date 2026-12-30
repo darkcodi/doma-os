@@ -987,6 +987,10 @@ fn current() -> Schema {
         each("changes.auto-push", Kind::Switch, true.into()),
         system("security.known-holes", Live, Kind::Switch)
             .starts_as(crate::Security::default().known_holes),
+        // A part of the system, so that no program can turn it off by changing a file.
+        system("security.nothing-by-itself", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().nothing_by_itself)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2279,6 +2283,7 @@ mod tests {
                 "shortcut",
                 "startup",
                 "account.name",
+                "security.nothing-by-itself",
             ]
         );
     }
