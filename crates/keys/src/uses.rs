@@ -4,6 +4,7 @@
 //! **What only the program says never gets into the title or the sentence.** It stands in lines of its own, and what is certain comes from
 //! the entry and from the server.
 
+use crate::apps::people;
 use crate::github::Does;
 use crate::{Id, Row};
 use doma_guard::{Answer, By, Entry, Kind, Question, clean};
@@ -120,9 +121,11 @@ pub enum Use {
     Print,
     /// An app wants what another one has saved.
     AppPassword {
-        /// The one that has saved it, as [`crate::apps::name`] has it.
+        /// The one that has saved it, as [`crate::apps::of`] has it. Empty if nobody knows.
         of: String,
         label: String,
+        /// Nobody knows which app has saved it, so after a yes it belongs to this one. It isn't asked about it again.
+        stays: bool,
     },
     /// A program puts something in.
     Keep {
@@ -169,6 +172,8 @@ pub enum Use {
     Copy {
         field: String,
     },
+    /// Somebody has locked it before the screen does.
+    Lock,
     /// As a file in the owner's folder, such as an SSH key.
     ToFile {
         field: String,
@@ -247,6 +252,7 @@ impl Use {
             Use::Read { .. } => "read",
             Use::Print => "print",
             Use::Keep { .. } => "keep",
+            Use::AppPassword { of, .. } if of.is_empty() => "app",
             // One yes for all passwords of this app.
             Use::AppPassword { of, .. } => return format!("app:{}", clean(of, 100)),
             // Nothing covers these, because nobody can allow them for a while.
@@ -305,7 +311,10 @@ impl Use {
             Use::Start { values, .. } => format!("Start with {}", plural(values.len(), "value")),
             Use::Read { server } => format!("Read {}", name(server)),
             Use::Print => "Print it".into(),
-            Use::AppPassword { of, .. } => format!("Read a password of {}", name(of)),
+            Use::AppPassword { of, .. } if of.is_empty() => "Read a password of an app".into(),
+            Use::AppPassword { of, label, .. } => {
+                format!("Read a password of {}", name(&people(of, label)))
+            }
             Use::Keep { changes: true, .. } => "Change it".into(),
             Use::Keep { .. } => "Put it in".into(),
             Use::Export { .. } => "Export everything".into(),
@@ -321,6 +330,7 @@ impl Use {
             Use::ToFile { field } => format!("Saved as a file: {}", name(crate::label(field))),
             Use::Change { .. } => "Changed".into(),
             Use::Delete => "Deleted".into(),
+            Use::Lock => "Locked".into(),
         }
     }
 
@@ -411,7 +421,12 @@ impl Use {
             Use::Start { .. } => format!("start with the values of {title}"),
             Use::Read { server } => format!("have the key for {}", name(server)),
             Use::Print => format!("read {title}"),
-            Use::AppPassword { of, .. } => format!("have the passwords of {}", name(of)),
+            Use::AppPassword { of, .. } if of.is_empty() => {
+                "have a password that an app has saved".into()
+            }
+            Use::AppPassword { of, label, .. } => {
+                format!("have the passwords of {}", name(&people(of, label)))
+            }
             Use::Keep { changes: true, .. } => format!("change “{title}” in Doma Keys"),
             Use::Keep { .. } => "put something new into Doma Keys".into(),
             Use::Export { is_open: true } => {
@@ -458,7 +473,8 @@ impl Use {
                 fact("Computer", name(computer));
                 fact("Code", clean(code, 40));
             }
-            Use::Export { .. } => {}
+            // It stands behind *Password*.
+            Use::Export { .. } | Use::AppPassword { .. } => {}
             _ => fact("What", self.exact()),
         }
         if let Some(server) = server {
@@ -485,7 +501,14 @@ impl Use {
                 true => format!("which {at_work} gets to see"),
                 false => "which stays here".to_owned(),
             };
-            fact("Key", format!("“{title}”, {stays}"));
+            let sort = match self {
+                Use::AppPassword { .. } => "Password",
+                _ => "Key",
+            };
+            fact(sort, format!("“{title}”, {stays}"));
+        }
+        if let Use::AppPassword { stays: true, .. } = self {
+            fact("Afterwards", "It gets this one without a question".into());
         }
         let on = match (self, server) {
             (Use::GitHub { .. }, _) => "GitHub".into(),
@@ -600,6 +623,7 @@ pub fn sentence(line: &Entry) -> String {
         ("Saved as a file: ", "saved as a file: ", "save as a file: "),
         ("Changed", "changed it", "change it"),
         ("Deleted", "deleted it", "delete it"),
+        ("Locked", "locked it", "lock it"),
     ];
     let found = known.iter().find_map(|(start, did, wanted)| {
         let rest = short.strip_prefix(start)?;
@@ -780,6 +804,12 @@ mod tests {
             Use::AppPassword {
                 of: "chromium".into(),
                 label: "x".into(),
+                stays: false,
+            },
+            Use::AppPassword {
+                of: String::new(),
+                label: "x".into(),
+                stays: true,
             },
             Use::Keep {
                 fields: Vec::new(),
@@ -790,6 +820,43 @@ mod tests {
         let items: std::collections::BTreeSet<String> =
             sorts.iter().map(|sort| sort.item(&id)).collect();
         assert_eq!(items.len(), sorts.len(), "{items:?}");
+    }
+
+    #[test]
+    fn another_app_that_wants_a_password_is_a_question_about_that_app() {
+        let row = Row {
+            kind: crate::Kind::App,
+            title: "Signal Safe Storage".into(),
+            ..row("gh")
+        };
+        let mut what = Use::AppPassword {
+            of: "org.signal.signal".into(),
+            label: row.title.clone(),
+            stays: false,
+        };
+        let question = what.question(Some(&row), "curl");
+        assert_eq!(question.title, "Passwords of an app");
+        assert_eq!(question.wants, "have the passwords of Signal");
+        assert_eq!(question.item, "app:org.signal.signal");
+        let password = "“Signal Safe Storage”, which curl gets to see".to_owned();
+        assert_eq!(question.facts, [("Password".to_owned(), password)]);
+        assert!(question.seen && question.private && question.minutes == MINUTES);
+        let by = By {
+            name: "curl".into(),
+            ..By::default()
+        };
+        let line = what.line(Some(&row), &by, Answer::Once);
+        assert_eq!(sentence(&line), "curl read a password of Signal.");
+        // Nobody knows whose it is.
+        what = Use::AppPassword {
+            of: String::new(),
+            label: row.title.clone(),
+            stays: true,
+        };
+        let question = what.question(Some(&row), "curl");
+        assert_eq!(question.wants, "have a password that an app has saved");
+        assert_eq!(question.item, format!("{}#app", row.id));
+        assert_eq!(question.facts[1].0, "Afterwards");
     }
 
     #[test]
@@ -945,6 +1012,10 @@ mod tests {
                 "Firefox used the passkey for github.com.",
             ]
         );
+        let before = content::log_before(&content::now());
+        let refused = before.iter().filter(|line| !line.answer.is_yes()).count();
+        assert_eq!((before.len(), refused), (206, 2));
+        assert!(before.is_sorted_by_key(|line| std::cmp::Reverse(line.at)));
         let log = content::log(&content::now());
         assert_eq!(what_it_saw(&log[0]), "PC. The program never saw it.");
         assert_eq!(what_it_saw(&log[2]), "shop. The program has seen it.");

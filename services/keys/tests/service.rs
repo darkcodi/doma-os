@@ -1,0 +1,468 @@
+//! The service without its sockets: the sign-in, the lock, a new password, and everything that can be wrong with its files.
+
+mod common;
+use common::*;
+use doma_guard::{Answer, Grant, Kind as Sort};
+use doma_keys::*;
+use doma_keys_service::service::Typer;
+use jiff::{Timestamp, ToSpan};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+#[test]
+fn the_first_sign_in_makes_it_and_the_next_one_opens_it() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    assert_eq!(service.status().state, State::New);
+    // Nobody but PAM makes one. A password that somebody claims to have could be any.
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::New);
+    assert!(fs::read_dir(computer.path("")).unwrap().next().is_none());
+
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    let status = service.status();
+    assert!(status.apps_open && status.problem.is_empty(), "{status:?}");
+    assert_eq!(status.travel, Travel::NoWords);
+    let id = put_in(&service, login(SECRET));
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+    computer.never_shows(SECRET);
+    computer.is_never_on_the_disk("Shop");
+
+    let service = computer.restarts();
+    assert_eq!(service.status().state, State::Locked);
+    assert_eq!(show(&service, &id, field::PASSWORD), Err(Refusal::Locked));
+    assert_eq!(service.unlock(Typer::Window, b"ember"), State::Locked);
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+}
+
+#[test]
+fn a_new_password_opens_it_and_so_does_the_old_one_after_a_power_cut() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    service.changed(b"horse");
+    service.changed(b"horse");
+    drop(service);
+    // The power failed before the disk had the new list of accounts.
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    // Now it is certain which one the account has.
+    let service = computer.restarts();
+    assert_eq!(service.unlock(Typer::Terminal, b"horse"), State::Locked);
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+
+    // Three times in one session, and the disk of accounts has none of them.
+    for password in ["b", "c", "d"] {
+        service.changed(password.as_bytes());
+    }
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+}
+
+#[test]
+fn a_password_that_was_changed_while_it_was_closed_waits_for_the_old_one() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let service = computer.restarts();
+    // Root has done it with another program.
+    assert_eq!(sign_in(&service, "horse"), State::OtherPassword);
+    let status = service.status();
+    assert!(!status.apps_open && status.is_stuck());
+    // The desk opens the window for it, once.
+    let desk = core(&service).desk(Vec::new());
+    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+    assert_eq!(
+        service.unlock(Typer::Window, b"horse"),
+        State::OtherPassword
+    );
+
+    // Also after an update of the service in between.
+    assert_eq!(computer.names_held(), ["typed"]);
+    let service = computer.service();
+    assert_eq!(service.status().state, State::OtherPassword);
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    let service = computer.restarts();
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Locked);
+
+    // `passwd` while the screen is locked, by root over the network.
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    service.lock();
+    service.changed(b"mule");
+    assert_eq!(service.status().state, State::OtherPassword);
+    assert!(service.status().apps_open, "Mail goes on");
+    assert_eq!(service.unlock(Typer::Screen, b"mule"), State::OtherPassword);
+    assert_eq!(service.unlock(Typer::Window, b"horse"), State::Open);
+    service.lock();
+    assert_eq!(service.unlock(Typer::Screen, b"mule"), State::Open);
+}
+
+/// Whatever happens to `slots.json`: somebody opens it again, or it says that it can't, and nothing is ever made anew over what is there.
+#[test]
+fn a_file_that_is_gone_empty_or_cut_off_locks_nobody_out() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let slots = computer.path("slots.json");
+    let good = fs::read(&slots).unwrap();
+    let breaks: [&dyn Fn(&std::path::Path); 4] = [
+        &|slots| fs::remove_file(slots).unwrap(),
+        &|slots| fs::write(slots, b"").unwrap(),
+        &|slots| fs::write(slots, &good[..good.len() / 2]).unwrap(),
+        &|slots| fs::write(slots, vec![0; 4096]).unwrap(),
+    ];
+    for (at, breaks) in breaks.iter().enumerate() {
+        breaks(&slots);
+        let service = computer.restarts();
+        assert_eq!(service.status().state, State::Locked, "{at}");
+        assert_eq!(sign_in(&service, "amber"), State::Open, "{at}");
+        assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+        assert_ne!(fs::read(&slots).unwrap(), b"", "it is whole again");
+    }
+
+    // Now also the last good one is gone.
+    for (at, breaks) in breaks.iter().enumerate() {
+        breaks(&slots);
+        fs::write(computer.path("slots.last.json"), b"{").unwrap();
+        let before = files(&computer);
+        let service = computer.restarts();
+        assert_eq!(service.status().state, State::Damaged, "{at}");
+        assert_eq!(sign_in(&service, "amber"), State::Damaged, "{at}");
+        // An app that hears that there is nothing makes a new key.
+        assert!(!service.wait_open(true, Duration::ZERO));
+        assert_eq!(core(&service).apps().err(), Some(Refusal::Locked));
+        assert_eq!(files(&computer), before, "nothing was written");
+        fs::write(&slots, &good).unwrap();
+        assert_eq!(sign_in(&computer.restarts(), "amber"), State::Open);
+    }
+
+    // One of a newer Doma stays as it is, whatever happens.
+    fs::write(&slots, r#"{"version": 2}"#).unwrap();
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    service.changed(b"horse");
+    assert!(service.status().problem.contains("newer"));
+    fs::remove_file(computer.path("slots.last.json")).unwrap();
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Damaged);
+    assert!(service.status().problem.contains("newer"));
+    assert_eq!(fs::read_to_string(&slots).unwrap(), r#"{"version": 2}"#);
+}
+
+fn files(computer: &Pc) -> Vec<(String, Vec<u8>)> {
+    let mut all = Vec::new();
+    for file in fs::read_dir(computer.path("")).unwrap() {
+        let file = file.unwrap();
+        if file.file_type().unwrap().is_file() {
+            let name = file.file_name().into_string().unwrap();
+            all.push((name, fs::read(file.path()).unwrap()));
+        }
+    }
+    all.sort();
+    all
+}
+
+#[test]
+fn what_nobody_can_open_is_put_aside_and_never_deleted() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    put_in(&service, login(SECRET));
+    // While it is open, or only locked, nobody starts anew.
+    let anew = |service: &_| ask(service, Role::Window, Request::StartAnew);
+    assert_eq!(anew(&service), Err(Refusal::Locked));
+    for name in ["slots.json", "slots.last.json"] {
+        fs::remove_file(computer.path(name)).unwrap();
+    }
+    let before = files(&computer);
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Damaged);
+    computer.guard.will_say(Answer::No);
+    assert_eq!(anew(&service), Err(Refusal::No));
+    assert_eq!(files(&computer), before);
+    assert_eq!(anew(&service), Ok(Reply::Done));
+    // The password of the sign-in opens the new one at once.
+    assert_eq!(service.status().state, State::Open);
+    assert_eq!(
+        ask(&service, Role::Window, Request::Rows { apps: false }),
+        Ok(Reply::Rows(vec![]))
+    );
+    let aside = fs::read_dir(computer.path("")).unwrap().flatten();
+    let aside: Vec<_> = aside
+        .filter(|file| file.file_name().to_string_lossy().starts_with("before-"))
+        .collect();
+    assert_eq!(aside.len(), 1);
+    for (name, bytes) in before {
+        assert_eq!(fs::read(aside[0].path().join(name)).unwrap(), bytes);
+    }
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+}
+
+/// A disk that takes nothing more. A folder that nobody can write to is close enough here, and the test in the virtual machine has a full one.
+#[test]
+fn with_a_full_disk_nothing_is_open_that_a_restart_would_lose() {
+    let mut computer = Pc::new();
+    let may_write = |computer: &Pc, yes| {
+        let mode = if yes { 0o700 } else { 0o500 };
+        fs::set_permissions(computer.path(""), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    if rustix::process::getuid().is_root() {
+        return;
+    }
+    let service = computer.service();
+    may_write(&computer, false);
+    assert_eq!(sign_in(&service, "amber"), State::New);
+    let status = service.status();
+    assert!(!status.apps_open && !status.problem.is_empty());
+    assert!(!service.wait_open(true, Duration::ZERO));
+    may_write(&computer, true);
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    let id = put_in(&service, login(SECRET));
+
+    // What is there opens anyway.
+    may_write(&computer, false);
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+    // A new password can't be written down, so it gets another chance.
+    service.changed(b"horse");
+    assert!(!service.status().problem.is_empty());
+    may_write(&computer, true);
+    service.lock();
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+}
+
+#[test]
+fn a_locked_screen_leaves_only_apps_names_and_what_is_allowed() {
+    let computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let shop = put_in(&service, login(SECRET));
+    let docker = put_in(&service, token("Docker", "docker:ghcr.io", "docker-token"));
+    let npm = put_in(&service, token("npm", "npm:npmjs.com", "npm-token"));
+    let app = NewEntry::new(Kind::App, "Mail").with_secret(field::SAVED, "bWFpbA==".into());
+    let keep = Use::Keep {
+        fields: Vec::new(),
+        changes: false,
+    };
+    let app = core(&service).keep(&who(Role::Program), app, false, &keep, None);
+    let app = app.unwrap().id;
+    let allowed = Grant {
+        id: 7,
+        kind: Sort::Key,
+        item: Use::Read {
+            server: "ghcr.io".into(),
+        }
+        .item(&docker),
+        until: Timestamp::now().checked_add(1.hour()).unwrap(),
+        ..Grant::default()
+    };
+    computer.guard.has_allowed(allowed);
+
+    let window = core(&service).watch();
+    std::thread::scope(|scope| {
+        scope.spawn(|| service.lock());
+        waits_for(&window, |event| *event == Event::Closing);
+        let draft = Some(Secret::new("half typed"));
+        let draft = Request::KeepDraft { draft };
+        assert_eq!(ask(&service, Role::Window, draft), Ok(Reply::Done));
+    });
+    waits_for(&window, is_state(State::Locked));
+    let status = service.status();
+    assert!(status.apps_open && !status.is_open());
+    assert_eq!(show(&service, &shop, field::PASSWORD), Err(Refusal::Locked));
+    assert_eq!(show(&service, &docker, field::TOKEN), Err(Refusal::Locked));
+    let own = core(&service).own_app(&who(Role::Program), &app);
+    assert_eq!(own.unwrap().reveal(), "bWFpbA==");
+    let titles: Vec<String> = core(&service)
+        .rows()
+        .into_iter()
+        .map(|row| row.title)
+        .collect();
+    assert_eq!(titles, ["Docker"]);
+
+    let give = |from: &str, server: &str| Request::Give {
+        find: Find::From(from.into()),
+        fields: Vec::new(),
+        wants: Wants::Server {
+            name: server.into(),
+        },
+    };
+    let docker_token = Reply::Values(vec![("token".into(), "docker-token".into())]);
+    let asked = computer.guard.asked().len();
+    assert_eq!(
+        ask(&service, Role::Program, give("docker:ghcr.io", "ghcr.io")),
+        Ok(docker_token)
+    );
+    assert_eq!(
+        ask(&service, Role::Program, give("npm:npmjs.com", "npmjs.com")),
+        Err(Refusal::Locked)
+    );
+    // For another use, somebody would have to be asked, and nobody could answer.
+    let print = Request::Give {
+        find: Find::From("docker:ghcr.io".into()),
+        fields: Vec::new(),
+        wants: Wants::Print,
+    };
+    assert_eq!(ask(&service, Role::Program, print), Err(Refusal::Locked));
+    let quiet = computer.guard.asked().into_iter().skip(asked);
+    assert!(quiet.map(|question| question.quiet).all(|quiet| quiet));
+
+    // What was half typed and used is there again.
+    assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+    let draft = ask(&service, Role::Window, Request::Draft);
+    assert_eq!(draft, Ok(Reply::Secret("half typed".into())));
+    let used = core(&service).details(&docker).unwrap().row.used;
+    assert_eq!(used.unwrap().by, "Claude Code in shop");
+    assert!(core(&service).details(&npm).unwrap().row.used.is_none());
+    computer.never_shows("half typed");
+    computer.never_shows("docker-token");
+}
+
+#[test]
+fn whoever_unlocks_it_in_the_last_second_has_it_open() {
+    let mut computer = Pc::new();
+    computer.times.drafts = Duration::from_secs(3);
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let window = core(&service).watch();
+    std::thread::scope(|scope| {
+        scope.spawn(|| service.lock());
+        waits_for(&window, |event| *event == Event::Closing);
+        assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+    });
+    assert_eq!(service.status().state, State::Open);
+    computer.closes_with_screen = false;
+    let service = computer.service();
+    service.screen_is_locked();
+    assert_eq!(service.status().state, State::Open);
+}
+
+#[test]
+fn without_a_desktop_it_locks_and_another_desk_keeps_it_open() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let window = core(&service).watch();
+    // `doma keys unlock` over SSH works without any desktop.
+    std::thread::sleep(computer.times.desk * 3);
+    assert_eq!(service.status().state, State::Open);
+
+    let desk = core(&service).desk(Vec::new());
+    desk.close();
+    waits_for(&window, is_state(State::Locked));
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
+
+    computer.times.desk = Duration::from_secs(600);
+    let service = computer.service();
+    let desk = core(&service).desk(Vec::new());
+    desk.close();
+    let desk = core(&service).desk(Vec::new());
+    assert_eq!(service.status().state, State::Open);
+    // The next service knows that there was one, and waits for it, too.
+    assert_eq!(computer.names_held(), ["open-with-desk"]);
+    computer.times.desk = Duration::from_millis(100);
+    let service = computer.service();
+    let window = core(&service).watch();
+    waits_for(&window, is_state(State::Locked));
+    drop(desk);
+}
+
+#[test]
+fn an_update_of_the_service_asks_for_nothing_and_a_sign_out_leaves_nothing() {
+    let computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    assert_eq!(computer.names_held(), ["open"]);
+    let service = computer.service();
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+
+    // Behind a locked screen, only what apps have saved stays open.
+    service.lock();
+    assert_eq!(computer.names_held(), ["apps", "names"]);
+    let service = computer.service();
+    let status = service.status();
+    assert_eq!((status.state, status.apps_open), (State::Locked, true));
+    assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+    assert_eq!(computer.names_held(), ["open"]);
+
+    service.signed_out();
+    assert!(computer.names_held().is_empty());
+    assert!(!service.has_something_open() && !service.status().apps_open);
+    let service = computer.service();
+    assert_eq!(service.status().state, State::Locked);
+    // A key from somewhere else opens nothing.
+    let shelf = doma_keys_service::shelf::Shelf::at(computer.folder.path().join("notify"));
+    shelf.put("open", &[7; 32]);
+    let service = computer.service();
+    assert_eq!(service.status().state, State::Locked);
+    assert!(computer.names_held().is_empty());
+}
+
+#[test]
+fn nobody_can_try_many_passwords_or_take_out_everything() {
+    let mut computer = Pc::new();
+    computer.times.wrong = Duration::from_millis(200);
+    let service = computer.service();
+    sign_in(&service, "amber");
+    service.lock();
+    for _ in 0..3 {
+        service.unlock(Typer::Window, b"wrong");
+    }
+    let begun = std::time::Instant::now();
+    service.unlock(Typer::Window, b"wrong");
+    service.unlock(Typer::Window, b"wrong");
+    assert!(begun.elapsed() >= Duration::from_millis(600));
+    // The others don't wait for that.
+    assert_eq!(service.unlock(Typer::Terminal, b"amber"), State::Open);
+    // A program can only try to lock it, and once is enough.
+    let unlock = Request::Unlock {
+        password: "amber".into(),
+    };
+    assert_eq!(
+        ask(&service, Role::Program, unlock),
+        Err(Refusal::NotForYou)
+    );
+    assert_eq!(ask(&service, Role::Program, Request::Lock), Ok(Reply::Done));
+    assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+    assert_eq!(
+        ask(&service, Role::Program, Request::Lock),
+        Err(Refusal::TooOften)
+    );
+    assert_eq!(ask(&service, Role::Window, Request::Lock), Ok(Reply::Done));
+    let lines = computer
+        .guard
+        .logged()
+        .into_iter()
+        .filter(|line| line.program == "Locked");
+    assert_eq!(lines.count(), 1);
+
+    assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+    let ids: Vec<Id> = (0..21)
+        .map(|at| {
+            put_in(
+                &service,
+                token(&format!("t{at}"), &format!("x:{at}"), "value"),
+            )
+        })
+        .collect();
+    for id in &ids[..20] {
+        show(&service, id, field::TOKEN).unwrap();
+    }
+    assert_eq!(show(&service, &ids[0], field::TOKEN).unwrap(), "value");
+    assert_eq!(
+        show(&service, &ids[20], field::TOKEN),
+        Err(Refusal::TooOften)
+    );
+}

@@ -1,1 +1,243 @@
-//! When Doma Keys closes: the screen is locked, the computer sleeps, the desk is gone for 10 seconds, or the last session has ended. Package 1.
+//! When Doma Keys closes: the screen is locked, the desk is gone for 10 seconds, or the last session of the owner has ended.
+//!
+//! logind says it on the system bus, where no program of the owner can be in between. The session manager says it on the session bus, in case
+//! logind hasn't heard of it. **Only a yes counts.** Nothing that somebody says here opens anything.
+
+use crate::service::Service;
+use futures_util::StreamExt;
+use jiff::Timestamp;
+use std::os::fd::OwnedFd;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::Instant;
+use zbus::OwnedObjectPath;
+use zbus::{Connection, MatchRule, MessageStream, message};
+
+/// Somebody has opened it, and no session has come. PAM has said yes and the session couldn't start, or a test has done it.
+const NO_SESSION: Duration = Duration::from_secs(120);
+
+#[zbus::proxy(
+    interface = "org.freedesktop.login1.Manager",
+    default_service = "org.freedesktop.login1",
+    default_path = "/org/freedesktop/login1"
+)]
+trait Manager {
+    #[allow(clippy::type_complexity)]
+    fn list_sessions(&self) -> zbus::Result<Vec<(String, u32, String, String, OwnedObjectPath)>>;
+    #[zbus(signal)]
+    fn session_new(&self, id: String, path: OwnedObjectPath) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn session_removed(&self, id: String, path: OwnedObjectPath) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "org.freedesktop.login1.Session",
+    default_service = "org.freedesktop.login1"
+)]
+trait Session {
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn class(&self) -> zbus::Result<String>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn state(&self) -> zbus::Result<String>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn locked_hint(&self) -> zbus::Result<bool>;
+}
+
+/// The sessions of the owner in which somebody works, on the screen or over SSH.
+async fn sessions(bus: &Connection, owner: u32) -> zbus::Result<Vec<OwnedObjectPath>> {
+    let mut own = Vec::new();
+    for (_, user, _, _, path) in ManagerProxy::new(bus).await?.list_sessions().await? {
+        if user != owner {
+            continue;
+        }
+        let session = SessionProxy::builder(bus)
+            .path(path.clone())
+            .build()
+            .await?;
+        // It can end while we ask.
+        let (Ok(class), Ok(state)) = (session.class().await, session.state().await) else {
+            continue;
+        };
+        // The systemd of the owner has a session, too, and one that has ended stays for as long as something in it runs.
+        if class.starts_with("user") && state != "closing" {
+            own.push(path);
+        }
+    }
+    Ok(own)
+}
+
+async fn is_locked(bus: &Connection, session: &OwnedObjectPath) -> bool {
+    let session = async {
+        let session = SessionProxy::builder(bus).path(session.clone());
+        session.build().await?.locked_hint().await
+    };
+    session.await.unwrap_or(false)
+}
+
+/// Closing takes a second, and nothing here may stand still for that.
+fn lock(service: &Arc<Service>) {
+    let service = service.clone();
+    tokio::task::spawn_blocking(move || service.screen_is_locked());
+}
+
+/// Whether logind says that a session has just been locked, and which one.
+fn has_locked(message: &message::Message) -> Option<OwnedObjectPath> {
+    let changed = zbus::fdo::PropertiesChanged::from_message(message.clone())?;
+    let changed = changed.args().ok()?;
+    let is_locked = changed.changed_properties.get("LockedHint")?;
+    let path = message.header().path()?.to_owned();
+    bool::try_from(is_locked).ok()?.then(|| path.into())
+}
+
+/// Until the system bus is gone. Then the service has to start again, and systemd has the key.
+pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Result<()> {
+    let owner = service.setup.owner_id;
+    let manager = ManagerProxy::new(&bus).await?;
+    let mut removed = manager.receive_session_removed().await?;
+    let mut new = manager.receive_session_new().await?;
+    let changes = MatchRule::builder()
+        .msg_type(message::Type::Signal)
+        .sender("org.freedesktop.login1")
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .path_namespace("/org/freedesktop/login1/session")
+        .build()?;
+    let mut changes = MessageStream::for_match_rule(changes, &bus, None).await?;
+
+    let mut own = sessions(&bus, owner).await?;
+    // It could have been locked while no service was there.
+    for session in &own {
+        if is_locked(&bus, session).await {
+            lock(&service);
+        }
+    }
+    let mut had_session = !own.is_empty();
+    let mut until = None;
+    loop {
+        // As long as something is open, somebody has to be there.
+        until = match service.has_something_open() && own.is_empty() {
+            true if had_session => {
+                service.signed_out();
+                had_session = false;
+                None
+            }
+            true => until.or(Some(Instant::now() + NO_SESSION)),
+            false => None,
+        };
+        let is_over = async {
+            match until {
+                Some(until) => tokio::time::sleep_until(until).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            Some(_) = removed.next() => {}
+            Some(_) = new.next() => {}
+            Some(message) = changes.next() => {
+                let session = message.ok().as_ref().and_then(has_locked);
+                match session {
+                    Some(session) if own.contains(&session) => lock(&service),
+                    // A session that was too new for the list.
+                    Some(_) => {}
+                    None => continue,
+                }
+            }
+            // Somebody has opened it, or the desk is gone.
+            () = service.news.notified() => {}
+            () = is_over => {
+                tracing::info!("Nobody has a session.");
+                service.signed_out();
+                until = None;
+                continue;
+            }
+            () = bus.closed() => return Err(zbus::Error::InputOutput(
+                std::sync::Arc::new(std::io::ErrorKind::ConnectionReset.into()),
+            )),
+        }
+        own = sessions(&bus, owner).await?;
+        had_session |= !own.is_empty();
+    }
+}
+
+/// While something is allowed behind a locked screen: lets go of it as soon as it isn't any more.
+pub async fn watch_permissions(service: Arc<Service>) {
+    loop {
+        service.covers.notified().await;
+        while let Some(end) = service.next_end() {
+            let left = Timestamp::now().duration_until(end);
+            // A moment later, so that the guard has let go of it before us.
+            let left = Duration::try_from(left).unwrap_or_default() + Duration::from_millis(500);
+            let changed = async {
+                let guard = service.guard.guard().await.ok()?;
+                let mut news = guard.proxy().receive_guard_changed().await.ok()?;
+                news.next().await
+            };
+            tokio::select! {
+                () = tokio::time::sleep(left) => {}
+                Some(_) = changed => {}
+                () = service.covers.notified() => {}
+            }
+            let looks = service.clone();
+            let _ = tokio::task::spawn_blocking(move || looks.look_at_permissions()).await;
+        }
+    }
+}
+
+/// The session buses that desks have brought, each until its session ends.
+pub async fn watch_sessions(service: Arc<Service>, mut buses: UnboundedReceiver<OwnedFd>) {
+    while let Some(bus) = buses.recv().await {
+        let service = service.clone();
+        tokio::spawn(async move {
+            if let Err(e) = watch_session(&service, bus).await {
+                tracing::warn!("The session manager can't be heard: {e}");
+            }
+            service.news.notify_one();
+        });
+    }
+}
+
+async fn watch_session(service: &Arc<Service>, bus: OwnedFd) -> zbus::Result<()> {
+    let bus = std::os::unix::net::UnixStream::from(bus);
+    let bus = zbus::connection::Builder::unix_stream(bus)
+        // The desk has opened it, so for the bus it belongs to the owner.
+        .user_id(service.setup.owner_id)
+        .build()
+        .await?;
+    let session = doma_bus::SessionProxy::new(&bus).await?;
+    let mut changes = session.receive_locked_changed().await;
+    if !is_session_manager(service, &bus).await {
+        tracing::warn!(
+            "Another program has the name of the session manager. logind says when the screen is locked."
+        );
+    }
+    loop {
+        tokio::select! {
+            // The first one says how it is now.
+            Some(change) = changes.next() => {
+                if change.get().await.unwrap_or(false) {
+                    lock(service);
+                }
+            }
+            () = bus.closed() => return Ok(()),
+        }
+    }
+}
+
+/// Another one could keep it to itself that the screen is locked.
+async fn is_session_manager(service: &Arc<Service>, bus: &Connection) -> bool {
+    let held = async {
+        let known = zbus::fdo::DBusProxy::new(bus).await?;
+        let name = doma_bus::SESSION.bus.try_into()?;
+        let who = known.get_connection_credentials(name).await?;
+        let process = who.process_id().and_then(|pid| i32::try_from(pid).ok());
+        zbus::Result::Ok(process.and_then(doma_who::hold))
+    };
+    let Ok(Some(process)) = held.await else {
+        return false;
+    };
+    let service = service.clone();
+    let who = tokio::task::spawn_blocking(move || service.guard.who(&Arc::new(process)));
+    let who = who.await.ok().flatten();
+    who.is_some_and(|who| who.part == "doma-session-manager")
+}

@@ -31,6 +31,8 @@ pub use import::Imported;
 pub use seal::{Closed, VaultKey};
 pub use vault::{Files, Notice, Vault};
 
+pub use doma_secrets::{Access, Asking, Drawer, InMemory, RecoveryKey};
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// What can go wrong, in sentences for the owner. None of them contains a secret.
