@@ -1945,9 +1945,12 @@ name = "doma-keys-firefox"
 version = "0.2.6"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "doma-desktop",
+ "doma-keys",
  "doma-toolkit",
+ "hmac",
+ "jiff",
  "p256",
  "psl",
  "rustix 1.1.7",
@@ -1955,6 +1958,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "zeroize",
  "zip",
 ]
 
@@ -1968,7 +1972,9 @@ version = "0.2.6"
 dependencies = [
  "argon2",
  "chacha20poly1305",
+ "doma-guard",
  "doma-keys",
+ "doma-keys-firefox",
  "doma-log",
  "doma-secrets",
  "doma-vault",

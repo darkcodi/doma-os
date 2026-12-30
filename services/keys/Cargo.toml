@@ -11,7 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-guard.workspace = true
 doma-keys.workspace = true
+doma-keys-firefox = { path = "../keys-firefox" }
 doma-log.workspace = true
 doma-vault.workspace = true
 jiff.workspace = true
@@ -32,5 +34,7 @@ oo7 = { version = "0.7", features = ["unstable"] }
 zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-firefox = { path = "../keys-firefox", features = ["fake"] }
 doma-secrets.workspace = true
 tempfile.workspace = true
