@@ -440,6 +440,20 @@ These details needed a first value before anyone could write code. Nobody has re
 | **The windows without an approved picture:** folder, program from outside, link, screen, clipboard, the tab **General** and most of **App Permissions** | Each follows the closest picture | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
 | **FUSE and not `fanotify`,** and nothing runs as root | `fanotify` doesn't see listing, renaming and deleting | [Files](APP_ISOLATION_DESIGN.md#files) |
 
+### Protected files
+
+**The agent decided this on 30 December 2026.** The owner chose [what it is](SECURITY_OPTIONS.md#a-protected-files) and its two pictures.
+
+| Proposed | Why | Where |
+| --- | --- | --- |
+| **The kernel refuses by itself,** with BPF and not with `fanotify` | Nobody waits for a service, so nothing can hang. With `fanotify`, a program that waits for a new file wins the race | [Inside](PROTECTED_FILES.md#how-it-works-inside) |
+| **Names of protected files stay visible,** and `~/.ssh/config`, `known_hosts` and public keys stay open | `ls`, Search and `ssh-copy-id` need them. Otherwise there would be a balloon for each look into a folder | [What is protected](PROTECTED_FILES.md#what-is-protected) |
+| **Explorer may always.** A double-click there doesn't allow the app that opens | What you do in Explorer is your own hand. Any program can say that it is the one for a kind of file | [The window](PROTECTED_FILES.md#the-window) |
+| **Shells, languages and programs in your own folders are only allowed for 4 hours** | Others can use or change them, so for good would mean everybody | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
+| **A program that you allow in the profile by hand is asked about once** | Otherwise any program could write itself into the profile | [On your other computers](PROTECTED_FILES.md#on-your-other-computers) |
+| **The GitHub token says `~/.config/gh`, and the passwords say *the password store*,** where the picture has *the keyring* and *the app that saved it* | The picture is true only with Doma Keys. Until then, every program can ask the password store | [What it doesn't stop](PROTECTED_FILES.md#what-it-doesnt-stop) |
+| **If it fails, everything is open** | Nobody may be locked out | [What happens when](PROTECTED_FILES.md#what-happens-when) |
+
 ## To evaluate
 
 **On trial** means that Doma uses it, it works in a VM, and the owner hasn't settled on it.

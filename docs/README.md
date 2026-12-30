@@ -28,6 +28,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [App isolation](APP_ISOLATION.md) | Apps that ask before they get what is yours, what you can rely on, and where apps come from |
 | [App isolation inside](APP_ISOLATION_DESIGN.md) | How that works, part by part, and what was left out |
 | [App isolation: the options](APP_ISOLATION_OPTIONS.md) | Every window that was shown, also those that weren't chosen, and what other systems do |
+| [Protected files](PROTECTED_FILES.md) | Which files only some programs may open, what happens when another one tries, and how it works inside |
 | [Performance](PERFORMANCE.md) | Budgets for CPU, memory and speed, and how they are kept |
 
 ## How Doma gets built
