@@ -139,11 +139,16 @@ pub struct Line {
     pub about: String,
 }
 
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Choices {
+    details: bool,
+}
+
 /// What is kept while the app isn't running. It is replaced together with the rest of Doma, in the middle of an update.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 struct Saved {
-    details: bool,
     selected: Option<String>,
     /// The new versions on their way into the system. The service lists only what is newer than those.
     taken: Vec<Update>,
@@ -190,7 +195,7 @@ pub struct Model {
     /// The apps from Flathub that were wanted when the rest failed. Whichever isn't in the list any more is new.
     wanted_apps: Vec<String>,
     selected: Option<String>,
-    details: bool,
+    pub(crate) choices: Choices,
     /// Asks whether to keep the version on the visit first.
     keep_first: bool,
     /// About a restart.
@@ -203,7 +208,6 @@ impl Model {
             .and_then(|saved| serde_json::from_value(saved).ok())
             .unwrap_or_default();
         Model {
-            details: saved.details,
             selected: saved.selected,
             taken: saved.taken,
             arrived: saved.arrived,
@@ -213,7 +217,6 @@ impl Model {
 
     pub fn save(&self) -> serde_json::Value {
         let saved = Saved {
-            details: self.details,
             selected: self.selected.clone(),
             taken: self.taken.clone(),
             arrived: self.arrived || self.finished,
@@ -574,11 +577,11 @@ impl Model {
     }
 
     pub fn fold(&mut self) {
-        self.details = !self.details;
+        self.choices.details = !self.choices.details;
     }
 
     pub fn has_details(&self) -> bool {
-        self.details
+        self.choices.details
     }
 
     pub fn select(&mut self, row: usize) {

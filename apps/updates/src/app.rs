@@ -73,6 +73,7 @@ impl UpdatesApp {
             model: Model::start(start.saved),
             outside: Box::new(outside),
         };
+        app.set_preferences(cx);
         app.outside.listen(cx);
         app
     }
@@ -92,6 +93,15 @@ impl UpdatesApp {
 
 impl App for UpdatesApp {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "updates";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.model.choices)
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.model.choices = cx.preferences_as();
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         view::windows(self)
@@ -129,7 +139,10 @@ impl App for UpdatesApp {
                     model.select(row);
                 }
             }
-            ("updates.details", What::Activate) => model.fold(),
+            ("updates.details", What::Activate) => {
+                model.fold();
+                cx.preferences_changed();
+            }
             ("updates.check", What::Activate) => model.look(),
             ("updates.compile", What::Activate) => model.follow(Link::Compile),
             ("updates.storage", What::Activate) => model.follow(Link::Storage),
