@@ -174,11 +174,11 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 **A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`.
 
-**From oo7:** at the first sign-in after the update, the desk also hands over oo7's files. Nobody knows which app saved those entries. So the first program that asks for one gets it without a window and owns it from then on, and the log says so. The files go after 30 days. **The update must not stop oo7 in the middle of a session,** so its unit and its line for `passwd` stay in the system for one more version.
+**From oo7:** at the first sign-in after the update, the desk also hands over oo7's files. Nobody knows which app saved those entries. So the first program that asks for those of one app (`xdg:schema` and `application` in their attributes) gets them without a window and owns them from then on, and the log says so. **This is the one exception to the rule below.** If the same program wants those of a second app, a window asks. The files go after 30 days. **The update must not stop oo7 in the middle of a session,** so its unit and its line for `passwd` stay in the system for one more version.
 
 ## Who may ask for what
 
-**A program of the owner never gets a value without a click.** `crates/keys/src/rights.rs` decides it in one function. Every request is in there, so a new one doesn't compile without an answer.
+**A program of the owner never gets a value without a click.** The one exception is for [passwords from oo7](#sign-in-lock-sign-out). `crates/keys/src/rights.rs` decides it in one function. Every request is in there, so a new one doesn't compile without an answer.
 
 | Who | How the service knows | Without a question | After a question |
 | --- | --- | --- | --- |
