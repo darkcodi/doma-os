@@ -13,8 +13,9 @@ workspace = true
 [dependencies]
 clap.workspace = true
 doma-bus.workspace = true
+doma-guard.workspace = true
 doma-log.workspace = true
-futures-util = { version = "0.3", default-features = false }
+doma-who.workspace = true
 hex.workspace = true
 jiff.workspace = true
 libc.workspace = true
@@ -28,5 +29,7 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
-rustix.workspace = true
+doma-changes = { path = "../../apps/changes", features = ["fake"] }
+doma-guard = { workspace = true, features = ["fake"] }
+doma-who = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

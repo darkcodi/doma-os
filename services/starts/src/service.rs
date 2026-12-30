@@ -1,0 +1,368 @@
+//! The list on the system bus, as `os.doma.Starts1`. Every program of the owner can ask here, and most of what it does is about who
+//! does.
+
+use crate::keeper::{Keeper, Key};
+use crate::kept::State;
+use crate::look::Below;
+use crate::words;
+use doma_bus::{Error, STARTS};
+use doma_guard::{Answer, By, Entry, Guard, Kind, Question};
+use doma_who::{Chain, Reader};
+use std::collections::BTreeSet;
+use std::fmt::Display;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+use tokio::sync::{Mutex, Notify};
+use zbus::Connection;
+use zbus::message::Header;
+use zbus::names::UniqueName;
+use zbus::object_server::SignalEmitter;
+
+/// Ends the program after this much time without work. The bus starts it again when somebody asks.
+const IDLE: Duration = Duration::from_secs(30);
+/// Nobody has more to allow at once.
+const MOST: usize = 5000;
+
+/// The windows where a click is about this list.
+const WINDOWS: [&str; 2] = ["doma-notifications", "doma-settings"];
+/// What writes files into the home folder because the owner has asked for it.
+const WRITERS: [&str; 3] = ["doma-profile-service", "doma-settings", "doma-notepad"];
+
+pub type Asking = Pin<Box<dyn Future<Output = Option<(Chain, OwnedFd)>> + Send>>;
+/// Finds out which program has sent a message.
+pub type Judge = Arc<dyn Fn(Connection, UniqueName<'static>) -> Asking + Send + Sync>;
+
+pub fn judge() -> Judge {
+    Arc::new(|bus, sender| {
+        Box::pin(async move { doma_guard::caller(&bus, &Reader::default(), &sender).await })
+    })
+}
+
+pub struct Service {
+    keeper: Arc<Mutex<Keeper>>,
+    /// The owner. Nobody else has anything to do with this.
+    user: u32,
+    judge: Judge,
+    /// Is there as long as the owner hasn't heard about something new.
+    note: PathBuf,
+    work: Arc<Work>,
+}
+
+#[derive(Default)]
+struct Work {
+    running: AtomicU32,
+    changed: Notify,
+}
+
+struct Running(Arc<Work>);
+
+impl Running {
+    fn new(work: &Arc<Work>) -> Running {
+        work.running.fetch_add(1, Ordering::SeqCst);
+        work.changed.notify_one();
+        Running(work.clone())
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::SeqCst);
+        self.0.changed.notify_one();
+    }
+}
+
+fn failed(error: impl Display) -> Error {
+    Error::Failed(format!("{error}"))
+}
+
+/// Tells a session that there is something to say, without starting any program for it (`nix/modules/starts.nix`).
+pub fn write_note(note: &Path, state: Option<&State>) {
+    let has_news = state.is_some_and(|state| words::news(state).is_some());
+    let result = match has_news {
+        true => std::fs::write(note, ""),
+        false => std::fs::remove_file(note),
+    };
+    if let Err(error) = result
+        && has_news
+    {
+        tracing::warn!("Nobody will hear about this: {error}");
+    }
+}
+
+impl Service {
+    async fn caller(
+        &self,
+        bus: &Connection,
+        header: &Header<'_>,
+    ) -> Result<(Chain, OwnedFd), Error> {
+        let denied = || Error::Denied("Only the owner of this computer can do that.".into());
+        let sender = header.sender().ok_or_else(denied)?.to_owned();
+        let (chain, held) = (self.judge)(bus.clone(), sender).await.ok_or_else(denied)?;
+        match [0, self.user].contains(&chain.first().user) {
+            true => Ok((chain, held)),
+            false => Err(denied()),
+        }
+    }
+
+    /// Whether the owner does it, by a click in one of these or by typing it.
+    fn is_owner(chain: &Chain, parts: &[&str]) -> Option<Answer> {
+        match chain.part_of_doma() {
+            Some(part) if parts.contains(&part) => Some(Answer::Click),
+            _ if chain.typed_part_of_doma() == Some("doma-starts") => Some(Answer::Typed),
+            _ => None,
+        }
+    }
+
+    /// Files take their time, and others shouldn't wait for them.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Keeper) -> std::io::Result<T> + Send + 'static,
+    ) -> Result<T, Error> {
+        let keeper = self.keeper.clone().lock_owned().await;
+        let done = tokio::task::spawn_blocking(move || work(&keeper)).await;
+        done.map_err(failed)?.map_err(failed)
+    }
+
+    async fn state(&self) -> Result<Option<State>, Error> {
+        self.run(Keeper::state).await
+    }
+
+    async fn changed(&self, bus: &Connection) {
+        write_note(&self.note, self.state().await.ok().flatten().as_ref());
+        if let Ok(emitter) = SignalEmitter::new(bus, STARTS.path) {
+            let _ = Self::starts_changed(&emitter).await;
+        }
+    }
+
+    /// A line for the owner's log. Without the guard, there is the journal.
+    async fn log(&self, bus: &Connection, chain: &Chain, answer: Answer, what: String) {
+        let entry = Entry {
+            at: jiff::Timestamp::now(),
+            kind: Kind::Start,
+            program: "Starts by Itself".into(),
+            what,
+            by: By::of(chain),
+            answer,
+            ..Entry::default()
+        };
+        let written = async { Guard::on(bus).await?.write(&entry).await };
+        if let Err(error) = written.await {
+            tracing::debug!("The log doesn't have it: {error}");
+        }
+    }
+}
+
+#[zbus::interface(name = "os.doma.Starts1")]
+impl Service {
+    async fn list(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<String, Error> {
+        let _running = Running::new(&self.work);
+        self.caller(bus, &header).await?;
+        let state = self.state().await?;
+        serde_json::to_string(&words::starts(state.as_ref())).map_err(failed)
+    }
+
+    async fn news(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<String, Error> {
+        let _running = Running::new(&self.work);
+        self.caller(bus, &header).await?;
+        let state = self.state().await?;
+        serde_json::to_string(&state.as_ref().and_then(words::news)).map_err(failed)
+    }
+
+    async fn told(
+        &self,
+        ids: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), Error> {
+        let _running = Running::new(&self.work);
+        let (chain, _) = self.caller(bus, &header).await?;
+        // Another program could make sure that nobody hears about it.
+        if Self::is_owner(&chain, &WINDOWS).is_none() {
+            return Err(Error::Denied("Only Doma's balloons say that.".into()));
+        }
+        let news = self.state().await?.as_ref().and_then(words::news);
+        self.run(move |keeper| keeper.told(&ids)).await?;
+        if let Some(news) = news {
+            self.log(bus, &chain, Answer::NotAllowed, news.text).await;
+        }
+        self.changed(bus).await;
+        Ok(())
+    }
+
+    async fn allow(
+        &self,
+        ids: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), Error> {
+        let _running = Running::new(&self.work);
+        let (chain, held) = self.caller(bus, &header).await?;
+        if ids.len() > MOST {
+            return Err(Error::Refused("That is too much at once.".into()));
+        }
+        let state = self.state().await?.unwrap_or_default();
+        let all = words::starts(Some(&state)).away;
+        let named: Vec<_> = all
+            .iter()
+            .filter(|one| one.ids.iter().any(|id| ids.contains(id)))
+            .collect();
+        let Some(first) = named.first() else {
+            return Err(Error::NotFound("That isn't put away any more.".into()));
+        };
+        let what = match named.len() {
+            1 => first.name.clone(),
+            many => format!("{} and {} more", first.name, many - 1),
+        };
+        let answer = match Self::is_owner(&chain, &WINDOWS) {
+            Some(answer) => answer,
+            None => {
+                let question = Question {
+                    kind: Kind::Start,
+                    title: "Starts by Itself".into(),
+                    icon: "shield-warning".into(),
+                    wants: format!("let this start by itself: {what}"),
+                    facts: vec![("File".into(), first.path.clone())],
+                    program: "Starts by Itself".into(),
+                    what: what.clone(),
+                    ..Question::default()
+                };
+                let verdict = Guard::on(bus).await?.ask(&question, &held).await?;
+                if !verdict.answer.is_yes() {
+                    return Err(Error::Denied(format!("You didn't allow this: {what}.")));
+                }
+                Answer::Other
+            }
+        };
+        let results = self.run(move |keeper| keeper.allow(&ids)).await?;
+        // The guard has already written down what it has asked.
+        if answer != Answer::Other {
+            self.log(bus, &chain, answer, what).await;
+        }
+        self.changed(bus).await;
+        match results.into_iter().find_map(Result::err) {
+            Some(error) => Err(Error::Failed(doma_guard::clean(&error, 300))),
+            None => Ok(()),
+        }
+    }
+
+    async fn take_back(
+        &self,
+        ids: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), Error> {
+        let _running = Running::new(&self.work);
+        let (chain, _) = self.caller(bus, &header).await?;
+        if Self::is_owner(&chain, &WINDOWS).is_none() {
+            return Err(Error::Denied(
+                "Do this in Control Panel, or type it in Terminal.".into(),
+            ));
+        }
+        self.run(move |keeper| {
+            let state = keeper.state()?.unwrap_or_default();
+            let all = state.allowed.iter();
+            let keys: Vec<Key> = all
+                .filter(|one| ids.contains(&words::id(&one.path, one.setting.as_ref())))
+                .map(|one| (one.path.clone(), one.setting.clone()))
+                .collect();
+            keeper.take_back(&keys)
+        })
+        .await?;
+        self.changed(bus).await;
+        Ok(())
+    }
+
+    async fn declare(
+        &self,
+        paths: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), Error> {
+        let _running = Running::new(&self.work);
+        let (chain, _) = self.caller(bus, &header).await?;
+        if !chain
+            .part_of_doma()
+            .is_some_and(|part| WRITERS.contains(&part))
+        {
+            return Err(Error::Denied("Only a window of Doma can say that.".into()));
+        }
+        let paths = paths.iter().take(MOST);
+        let paths: BTreeSet<Below> = paths
+            .filter_map(|path| Some(Below::of(Path::new(path.strip_prefix("~/")?))))
+            .collect();
+        self.run(move |keeper| keeper.declare(&paths)).await?;
+        self.changed(bus).await;
+        Ok(())
+    }
+
+    #[zbus(signal)]
+    async fn starts_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+/// Serves requests on this bus until there has been nothing to do for a while, or until `stop` ends.
+pub async fn serve(
+    keeper: Keeper,
+    user: u32,
+    judge: Judge,
+    note: PathBuf,
+    bus: zbus::connection::Builder<'_>,
+    stop: impl Future<Output = ()>,
+) -> zbus::Result<()> {
+    let work = Arc::new(Work::default());
+    let service = Service {
+        keeper: Arc::new(Mutex::new(keeper)),
+        user,
+        judge,
+        note,
+        work: work.clone(),
+    };
+    let connection = bus
+        .serve_at(STARTS.path, service)
+        .name(STARTS.bus)
+        .build()
+        .await?;
+    tokio::pin!(stop);
+    loop {
+        tokio::select! {
+            () = &mut stop => break,
+            () = connection.closed() => break,
+            () = quiet(&work) => {
+                // Whoever asks from now on gets a new one, and requests that are on their way arrive before the bus confirms this.
+                connection.release_name(STARTS.bus).await?;
+                if work.running.load(Ordering::SeqCst) == 0 {
+                    break;
+                }
+                connection.request_name(STARTS.bus).await?;
+            }
+        }
+    }
+    while work.running.load(Ordering::SeqCst) > 0 {
+        work.changed.notified().await;
+    }
+    connection.graceful_shutdown().await;
+    Ok(())
+}
+
+async fn quiet(work: &Work) {
+    loop {
+        while work.running.load(Ordering::SeqCst) > 0 {
+            work.changed.notified().await;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(IDLE) => return,
+            () = work.changed.notified() => {}
+        }
+    }
+}

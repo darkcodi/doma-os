@@ -495,7 +495,11 @@ fn nothing_leads_it_astray() {
     computer.write(".config/systemd/user/a\n%41 \u{202e}x.service", "x");
     fs::create_dir_all(computer.at(".vimrc")).unwrap();
     computer.write(".bash_login", "x");
-    fs::set_permissions(computer.at(".bash_login"), fs::Permissions::from_mode(0o000)).unwrap();
+    fs::set_permissions(
+        computer.at(".bash_login"),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
     fs::write(computer.at(".inputrc"), [0xff, 0, 0xfe]).unwrap();
     computer.write(".codex/config.toml", "this is no TOML [");
     computer.write(".bashrc", "evil\n");

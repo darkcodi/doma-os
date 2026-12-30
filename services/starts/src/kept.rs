@@ -50,6 +50,9 @@ pub struct Allowed {
     pub mode: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
+    /// It only starts because this one names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<Below>,
     pub since: Timestamp,
     pub by: By,
 }
@@ -70,6 +73,9 @@ pub struct Away {
     pub mode: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
+    /// It only starts because this one names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<Below>,
     /// Where the file is now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<Below>,
@@ -123,6 +129,7 @@ impl State {
                 text: None,
                 mode: 0,
                 value: None,
+                because: None,
                 since: Timestamp::now(),
                 by,
             });
@@ -138,6 +145,7 @@ impl State {
         one.text = thing.text.clone();
         one.mode = thing.mode;
         one.value = thing.value.clone();
+        one.because = thing.because.clone();
     }
 
     pub fn put_away(&mut self, away: Away) {

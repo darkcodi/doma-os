@@ -125,6 +125,9 @@ pub struct Thing {
     /// The file itself, in hexadecimal digits, if it is small and nobody knows this text yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// It only starts because this one names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub because: Option<Below>,
     /// What a setting says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
@@ -217,7 +220,7 @@ struct Eye<'a> {
     apps: BTreeSet<Vec<u8>>,
     things: BTreeMap<(Below, Option<Name>), Thing>,
     /// Texts that may name other files.
-    named: Vec<(String, usize)>,
+    named: Vec<(String, usize, Below)>,
 }
 
 impl Eye<'_> {
@@ -369,7 +372,7 @@ impl Eye<'_> {
                 }
                 let lines = lines.join("\n");
                 let print = print(&[lines.as_bytes()]);
-                self.named.push((lines, 0));
+                self.named.push((lines, 0, Below::of(path)));
                 print
             }
             _ => {
@@ -377,7 +380,7 @@ impl Eye<'_> {
                 match place.what {
                     What::Shell | What::Settings if text().lines().all(is_empty) => return,
                     What::Program => {}
-                    _ => self.named.push((text().into_owned(), 0)),
+                    _ => self.named.push((text().into_owned(), 0, Below::of(path))),
                 }
                 print(&[&bytes])
             }
@@ -399,7 +402,7 @@ impl Eye<'_> {
             if format == Format::Git && first.starts_with("include") {
                 self.see_includes(path, settings, &one.value);
             }
-            self.named.push((last, 0));
+            self.named.push((last, 0, Below::of(path)));
             let thing = Thing {
                 path: Below::of(path),
                 setting: Some(one.name.clone()),
@@ -409,6 +412,7 @@ impl Eye<'_> {
                 mode: 0,
                 text: None,
                 content: None,
+                because: None,
                 value: Some(one.value),
             };
             self.things
@@ -522,6 +526,7 @@ impl Eye<'_> {
             mode,
             content: bytes.filter(|_| is_new).map(hex::encode),
             text,
+            because: None,
             value: None,
         };
         self.things
@@ -532,7 +537,7 @@ impl Eye<'_> {
     /// A unit, a hook or a shell file often only names a script. Whoever changes that one changes what starts.
     fn follow_names(&mut self) {
         let mut count = 0;
-        while let Some((text, depth)) = self.named.pop() {
+        while let Some((text, depth, because)) = self.named.pop() {
             for word in words(&text) {
                 let Some(path) = self.below(word, None) else {
                     continue;
@@ -563,9 +568,12 @@ impl Eye<'_> {
                 let mode = about.mode() & 0o7777;
                 let counts = print(&[&bytes]);
                 self.add(&path, What::Script, form, counts, mode, Some(&bytes));
+                if let Some(thing) = self.things.get_mut(&key) {
+                    thing.because = Some(because.clone());
+                }
                 if depth < LONGEST_CHAIN {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
-                    self.named.push((text, depth + 1));
+                    self.named.push((text, depth + 1, because.clone()));
                 }
             }
         }

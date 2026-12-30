@@ -2714,8 +2714,10 @@ version = "0.2.6"
 dependencies = [
  "clap",
  "doma-bus",
+ "doma-changes",
+ "doma-guard",
  "doma-log",
- "futures-util",
+ "doma-who",
  "hex",
  "jiff",
  "libc",

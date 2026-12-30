@@ -10,6 +10,9 @@
 //! | `hand.rs` | The process with the rights of the owner that does all of that. Root opens nothing in a home folder |
 //! | `kept.rs` | The list of what may start, which only root can change |
 //! | `keeper.rs` | Decides what goes and what comes back |
+//! | `words.rs` | What the balloon and Control Panel say |
+//! | `service.rs` | `os.doma.Starts1` on the system bus, and who may ask what |
+//! | `system.rs` | Whose computer this is |
 
 pub mod acts;
 pub mod hand;
@@ -17,4 +20,7 @@ pub mod keeper;
 pub mod kept;
 pub mod look;
 pub mod places;
+pub mod service;
 pub mod settings;
+pub mod system;
+pub mod words;

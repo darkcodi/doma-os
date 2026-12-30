@@ -411,6 +411,7 @@ fn away(state: &State, thing: Thing) -> Away {
         text: thing.text,
         mode: thing.mode,
         value: thing.value,
+        because: thing.because,
         file: None,
         when: Timestamp::now(),
         told: false,
@@ -430,6 +431,7 @@ fn thing(one: &Away) -> Thing {
         text: one.text.clone(),
         content: None,
         value: one.value.clone(),
+        because: one.because.clone(),
     }
 }
 
