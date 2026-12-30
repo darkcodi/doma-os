@@ -3,10 +3,11 @@
 mod common;
 
 use common::{Computer, Shared, git};
-use doma_history::{Cancel, Error, Options, Pushed, Repository};
+use doma_history::{BeforePush, Cancel, Error, Options, Outgoing, Pushed, Repository};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -94,6 +95,67 @@ fn large_files_are_named_before_a_push() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// Whoever uses this crate can look at what leaves, and keep it here.
+#[test]
+fn somebody_looks_before_a_push() {
+    let shared = Shared::new();
+    let computer = Computer::with_profile("desktop");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (looks, says) = (
+        seen.clone(),
+        Arc::new(Mutex::new(Err("A key is in it.".to_string()))),
+    );
+    let answer = says.clone();
+    let options = Options {
+        computer: Some(computer.name.clone()),
+        before_push: Some(BeforePush(Arc::new(move |push: &Outgoing<'_>| {
+            assert!(push.folder.join("HEAD").exists());
+            let there = push.there.map(String::from);
+            looks
+                .lock()
+                .unwrap()
+                .push((push.address.to_string(), push.newest.to_string(), there));
+            answer.lock().unwrap().clone()
+        }))),
+        ..Options::default()
+    };
+    let repository = Repository::open(&computer.folder(), options).unwrap();
+    let push = || repository.push(&shared.address(), &Cancel::new());
+    let first = computer.head();
+    assert!(matches!(push(), Err(Error::Held(why)) if why == "A key is in it."));
+    assert_eq!(repository.unpushed().unwrap().len(), 1);
+    *says.lock().unwrap() = Ok(());
+    assert_eq!(push().unwrap(), Pushed::Done { versions: 1 });
+    // Nothing is new, so nobody has to look.
+    assert_eq!(push().unwrap(), Pushed::Done { versions: 0 });
+    computer.write("notes.txt", b"new".to_vec());
+    computer.commit("Notes");
+    push().unwrap();
+    let (address, second) = (shared.address(), computer.head());
+    let own = |newest: &str, there: Option<&str>| {
+        (address.clone(), newest.to_string(), there.map(String::from))
+    };
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            own(&first, None),
+            own(&first, None),
+            own(&second, Some(&first))
+        ]
+    );
+}
+
+#[test]
+fn whoever_waits_hears_that_it_was_cancelled() {
+    use std::io::Read;
+    let cancel = Cancel::new();
+    let mut waits = std::fs::File::from(cancel.closes().unwrap());
+    cancel.cancel();
+    assert_eq!(waits.read(&mut [0]).unwrap(), 0);
+    let mut late = std::fs::File::from(cancel.closes().unwrap());
+    assert_eq!(late.read(&mut [0]).unwrap(), 0);
 }
 
 #[test]

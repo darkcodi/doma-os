@@ -10,7 +10,7 @@ use crate::tree::{Id, Store, Tree};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 /// Who and where: everything that isn't in the repository itself.
@@ -30,6 +30,34 @@ pub struct Options {
     /// The programs. Tests bring their own.
     pub git: PathBuf,
     pub ssh: PathBuf,
+    /// Looks at each push before anything leaves.
+    pub before_push: Option<BeforePush>,
+}
+
+/// What a push is about to send.
+#[derive(Debug)]
+pub struct Outgoing<'a> {
+    /// The program, and the folder with Git's own files.
+    pub git: &'a Path,
+    pub folder: &'a Path,
+    pub address: &'a str,
+    /// The newest version of them.
+    pub newest: &'a str,
+    /// What the other side had when somebody looked the last time.
+    pub there: Option<&'a str>,
+    pub cancel: &'a Cancel,
+}
+
+/// Nothing leaves if it returns a sentence that says why.
+#[derive(Clone)]
+pub struct BeforePush(pub Check);
+
+type Check = Arc<dyn Fn(&Outgoing<'_>) -> std::result::Result<(), String> + Send + Sync>;
+
+impl std::fmt::Debug for BeforePush {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BeforePush")
+    }
 }
 
 impl Default for Options {
@@ -42,6 +70,7 @@ impl Default for Options {
             known_hosts: None,
             git: "git".into(),
             ssh: "ssh".into(),
+            before_push: None,
         }
     }
 }
