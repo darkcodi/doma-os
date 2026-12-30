@@ -1,10 +1,11 @@
 //! Which program is it, also if it says that it is another one, or if somebody else is in it?
 
 use std::fs::{self, Permissions};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{PermissionsExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use doma_protected::{Hook, Protection, running_for};
@@ -226,4 +227,82 @@ fn one_thing_for_one_program_and_for_some_time() {
     fs::copy(REAL, &own).unwrap();
     chown(&own, Some(AMBER), None).unwrap();
     assert!(protection.allow(&own, 1, None, false).is_err());
+}
+
+/// Somebody at a terminal, who starts one program after the other.
+struct Shell {
+    child: Child,
+    said: BufReader<ChildStdout>,
+}
+
+impl Shell {
+    fn start() -> Shell {
+        let mut child = Command::new("bash")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .uid(AMBER)
+            .gid(AMBER)
+            .spawn()
+            .unwrap();
+        let said = BufReader::new(child.stdout.take().unwrap());
+        Shell { child, said }
+    }
+
+    /// `opens` is started by another shell in this one, as a build does it.
+    fn reads(&mut self, file: &Path) -> bool {
+        let line = format!("(bash -c '{OTHER} plain {} | cat'; echo)\n", file.display());
+        let input = self.child.stdin.as_mut().unwrap();
+        input.write_all(line.as_bytes()).unwrap();
+        let mut said = String::new();
+        self.said.read_line(&mut said).unwrap();
+        if !said.contains(SECRET) {
+            self.said.read_line(&mut String::new()).unwrap();
+        }
+        said.contains(SECRET)
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        _ = self.child.kill();
+        _ = self.child.wait();
+    }
+}
+
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn a_process_and_everything_that_it_starts() {
+    let Some(drive) = drives().into_iter().next() else {
+        return;
+    };
+    let home = Home::new(&drive, "family");
+    files(&home);
+    let (file, other) = (home.ssh.join("id"), home.ssh.join("below/id"));
+    let mut protection = Protection::start().unwrap();
+    protection.protect(&home.ssh, 1, false).unwrap();
+    protection
+        .protect(&home.ssh.join("below"), 2, false)
+        .unwrap();
+    let (mut first, mut second) = (Shell::start(), Shell::start());
+    assert_eq!([first.reads(&file), second.reads(&file)], [false, false]);
+    let notes = protection.refusals().unwrap().read();
+    let id = first.child.id() as i32;
+    let process = notes[0].processes.iter().find(|one| one.id == id).unwrap();
+    assert_eq!(process.name, "bash");
+
+    let soon = running_for() + Duration::from_millis(1500);
+    protection.allow_family(process, 1, soon).unwrap();
+    assert_eq!([first.reads(&file), second.reads(&file)], [true, false]);
+    assert!(!first.reads(&other));
+    std::thread::sleep(soon.saturating_sub(running_for()));
+    assert!(!first.reads(&file));
+    protection.allow_family(process, 1, soon * 1000).unwrap();
+    assert!(first.reads(&file));
+    protection.take_back_family(process, 1).unwrap();
+    assert!(!first.reads(&file));
+    // The same number and another beginning is somebody else.
+    let mut later = process.clone();
+    later.since += Duration::from_nanos(1);
+    protection.allow_family(&later, 1, soon * 1000).unwrap();
+    assert!(!first.reads(&file));
 }

@@ -104,6 +104,14 @@ impl Code {
         self.add(0xbc, to, to, 0, 0)
     }
 
+    pub fn to_upper_half(&mut self, to: Register) -> &mut Code {
+        self.add(0x67, to, 0, 0, 32)
+    }
+
+    pub fn or(&mut self, to: Register, other: Register) -> &mut Code {
+        self.add(0x4f, to, other, 0, 0)
+    }
+
     pub fn table(&mut self, to: Register, table: &Table) -> &mut Code {
         self.add(0x18, to, 1, 0, table.number()).add(0, 0, 0, 0, 0)
     }

@@ -31,7 +31,8 @@ pub struct Tables {
     pub told: Table,
     /// From an inode to its thing, and whether that includes sockets.
     pub protected: Table,
-    /// From the inode of a program and a thing to the time when that ends.
+    /// From a program and a thing to the time when that ends. A program is its inode, and a process is the time of its beginning,
+    /// with its number beside the thing. A time is never as large as a place in the kernel's memory.
     pub allowed: Table,
     /// Programs that are allowed something, and whether they run only code from known folders.
     pub programs: Table,
@@ -39,6 +40,9 @@ pub struct Tables {
     pub code: Table,
     pub refused: Table,
 }
+
+/// So many processes upward are looked at.
+const FAMILY: usize = 16;
 
 /// What the next opening of a thread is about.
 #[derive(Debug, Clone, Copy)]
@@ -429,6 +433,36 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// Goes to `allow` if the thing in register 8 is allowed for this process, or for one of those that started it.
+    fn if_family(&mut self) -> io::Result<()> {
+        let field = |name| self.types.field("task_struct", name);
+        let (leader, parent) = (field("group_leader")?, field("real_parent")?);
+        let (since, process) = (field("start_boottime")?, field("tgid")?);
+        self.code.load(6, 7, leader);
+        for step in 0..FAMILY {
+            let next = format!("not for process {step}");
+            self.code.load(1, 6, since).store(10, -48, 1);
+            self.code
+                .load_half(1, 6, process)
+                .to_upper_half(1)
+                .or(1, 8)
+                .store(10, -40, 1);
+            self.code
+                .look_up(&self.tables.allowed, -48)
+                .jump_if(0, If::Equal, 0, &next);
+            self.code
+                .load(1, 0, 0)
+                .store(10, -56, 1)
+                .call(TimeSinceStart);
+            self.code
+                .load(1, 10, -56)
+                .jump_if_both(1, If::More, 0, "allow")
+                .here(&next);
+            self.code.load(6, 6, parent).load(6, 6, leader);
+        }
+        Ok(())
+    }
+
     /// May this program have the thing whose entry is in register 0?
     fn decide(&mut self, hook: Hook) -> io::Result<()> {
         self.code.here("found").load(8, 0, 0);
@@ -442,12 +476,13 @@ impl Writer<'_> {
         self.code.store(10, -48, 1).store(10, -40, 8);
         self.code
             .look_up(&self.tables.allowed, -48)
-            .jump_if(0, If::Equal, 0, "refuse");
+            .jump_if(0, If::Equal, 0, "not this program");
         self.code
             .load(6, 0, 0)
             .call(TimeSinceStart)
             .jump_if_both(6, If::More, 0, "allow");
-        Ok(())
+        self.code.here("not this program");
+        self.if_family()
     }
 
     /// Notes who it was, for the thing in register 8 and the task in register 7, and refuses. If there is no room for a note,

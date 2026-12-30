@@ -47,6 +47,14 @@ pub struct Process {
     pub name: String,
 }
 
+impl Process {
+    /// As the programs in the kernel look for it.
+    pub(crate) fn key(&self, thing: Thing) -> [u64; 2] {
+        let beginning = self.since.as_nanos() as u64;
+        [beginning, u64::from(thing) | (self.id as u64) << 32]
+    }
+}
+
 #[derive(Debug)]
 pub struct Refusals {
     ring: OwnedFd,

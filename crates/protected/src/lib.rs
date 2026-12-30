@@ -135,6 +135,20 @@ impl Protection {
         self.tell(Told::TakeBack { thing }, program).map(drop)
     }
 
+    /// Lets a process and everything that it starts open a thing until the computer has run for so long. This is for programs
+    /// that have another file each time, such as those of a build. A process from a [`Refusal`] is the right one also if its
+    /// number belongs to somebody else by now.
+    ///
+    /// A program whose starter has ended counts as started by nobody, and so does one that is more than 16 steps away.
+    pub fn allow_family(&self, process: &Process, thing: Thing, until: Duration) -> io::Result<()> {
+        let until = until.as_nanos() as u64;
+        self.tables.allowed.put(&process.key(thing), &[until])
+    }
+
+    pub fn take_back_family(&self, process: &Process, thing: Thing) -> io::Result<()> {
+        self.tables.allowed.remove(&process.key(thing))
+    }
+
     /// A folder with code that programs which run `alone` may load. Being in the Nix store is no reason to trust something,
     /// because everybody can have it build what they like. So this wants the folders that belong to the program, as
     /// `nix-store --query --requisites` lists them.

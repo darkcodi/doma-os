@@ -6,6 +6,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 const NEW_TABLE: u32 = 0;
 const GET: u32 = 1;
 const PUT: u32 = 2;
+const REMOVE: u32 = 3;
 const LOAD: u32 = 5;
 const ATTACH: u32 = 17;
 
@@ -67,13 +68,25 @@ impl Table {
 
     /// Sets the first entry of a list, which has as many bytes as this.
     pub fn set_first(&self, value: &[u64]) -> io::Result<()> {
-        let key = 0_u32;
+        self.put(&0_u32, value)
+    }
+
+    pub fn put<Key: ?Sized>(&self, key: &Key, value: &[u64]) -> io::Result<()> {
         let places = [
             (0, descriptor(&self.0)),
-            (8, &raw const key as u64),
+            (8, std::ptr::from_ref(key).cast::<u8>() as u64),
             (16, value.as_ptr() as u64),
         ];
         bpf(PUT, &places).map(drop)
+    }
+
+    /// Nothing happens if it isn't there.
+    pub fn remove<Key: ?Sized>(&self, key: &Key) -> io::Result<()> {
+        let key = std::ptr::from_ref(key).cast::<u8>() as u64;
+        match bpf(REMOVE, &[(0, descriptor(&self.0)), (8, key)]) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
     }
 }
 
