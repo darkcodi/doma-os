@@ -1776,3 +1776,24 @@ fn a_formatted_receipt_uses_the_reading_panes_scale_and_keeps_the_plain_address(
     desk.app.set_scale(2.);
     desk.idle();
 }
+
+#[test]
+fn sync_progress_does_not_complete_a_gmail_request_or_open_a_preview() {
+    let mut desk = Desk::inbox();
+    desk.app.press("F5");
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    desk.app.click("mail.letter.42.99");
+    let coverage = doma_mail_core::SearchProgress {
+        indexed: 72,
+        total: 27_000,
+    };
+    desk.notify(Msg::Indexed(HOME.into(), Ok(coverage), false));
+    desk.notify(Msg::Indexed(WORK.into(), Err(Error::Offline), true));
+    desk.idle();
+    desk.done(News::Inbox(ticket, Ok(letters(HOME))));
+    desk.deliver();
+    assert!(desk.app.node("mail.letter.42.99").selected);
+    desk.idle();
+}
