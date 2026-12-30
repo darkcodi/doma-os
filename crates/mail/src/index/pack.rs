@@ -36,6 +36,12 @@ struct Directory {
     validity: u32,
     rows: Vec<Row>,
     pages: Dictionary,
+    // Older batches have no shortcuts. Their original postings remain
+    // complete, and a search can use them until the next ordinary merge.
+    #[serde(default)]
+    prefixes: HashMap<String, Span>,
+    #[serde(default)]
+    letters: Vec<bool>,
 }
 
 pub(super) struct Pack {
@@ -123,6 +129,57 @@ fn visit(bytes: &[u8], fields: u8, mut hit: impl FnMut(u64)) -> Result<()> {
     Ok(())
 }
 
+/// A short prefix can cover thousands of different words, account numbers
+/// or addresses. Keep one byte of matching fields per row for these ranges.
+/// Where several prefixes share an identical range, write it just once.
+struct Prefixes<'a> {
+    writer: &'a mut Writer,
+    rows: usize,
+    spans: HashMap<String, Span>,
+}
+
+impl Prefixes<'_> {
+    fn collect(
+        &mut self,
+        words: &[(String, Positions)],
+        offset: usize,
+        parent: Option<Span>,
+    ) -> Result<()> {
+        const BROAD: usize = 64;
+        if offset >= 16 {
+            return Ok(());
+        }
+        let mut start = 0;
+        while start + BROAD <= words.len() {
+            let word = &words[start].0;
+            let Some(ch) = word[offset..].chars().next() else {
+                start += 1;
+                continue;
+            };
+            let key = &word[..offset + ch.len_utf8()];
+            let count = words[start..].partition_point(|(w, _)| w.starts_with(key));
+            if count >= BROAD {
+                let group = &words[start..start + count];
+                let span = if let Some(previous) = parent.filter(|_| count == words.len()) {
+                    previous
+                } else {
+                    let mut fields = vec![0u8; self.rows];
+                    for (_, positions) in group {
+                        visit(&positions.bytes, u8::MAX, |p| {
+                            fields[(p >> ROW_SHIFT) as usize] |= 1 << ((p >> 32) & 15);
+                        })?;
+                    }
+                    self.writer.bytes(&fields)?
+                };
+                self.spans.insert(key.to_string(), span);
+                self.collect(group, key.len(), Some(span))?;
+            }
+            start += count;
+        }
+        Ok(())
+    }
+}
+
 impl Pack {
     pub(super) fn rows(&self) -> &[Row] {
         &self.directory.rows
@@ -159,6 +216,15 @@ impl Pack {
                 entry.push((i as u64) << ROW_SHIFT | u64::from(field) << 32 | u64::from(pos));
             });
         }
+        let mut terms: Vec<_> = terms.into_iter().collect();
+        terms.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut summary = Prefixes {
+            writer: &mut writer,
+            rows: rows.len(),
+            spans: HashMap::new(),
+        };
+        summary.collect(&terms, 0, None)?;
+        let prefixes = summary.spans;
         let mut dictionary = Vec::with_capacity(terms.len());
         for (word, positions) in terms {
             let location = writer.bytes(&positions.bytes)?;
@@ -173,14 +239,22 @@ impl Pack {
         }
         dictionary.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut pages = Vec::new();
+        let mut letters = Vec::new();
         for chunk in dictionary.chunks(64) {
             pages.push((chunk[0].0.clone(), writer.json(chunk)?));
+            letters.push(
+                chunk.iter().any(|(word, _)| {
+                    word.starts_with('\0') || word.chars().all(char::is_alphabetic)
+                }),
+            );
         }
         let directory = Directory {
             account: m.account.clone(),
             validity: m.validity,
             rows,
             pages,
+            prefixes,
+            letters,
         };
         let footer = writer.json(&directory)?;
         writer.bytes(&footer.1.to_le_bytes())?;
@@ -253,6 +327,24 @@ impl Pack {
         mut hit: impl FnMut(u64),
     ) -> Result<()> {
         let fuzzy = !clause.exact && query::fuzzy(word);
+        let summary = self.directory.prefixes.get(word).filter(|_| !clause.exact);
+        if let Some(span) = summary {
+            let fields = read(&self.file, *span)?;
+            if fields.len() != self.rows().len() {
+                return Err(Error::Storage);
+            }
+            let mut all = true;
+            for (i, bits) in fields.into_iter().enumerate() {
+                if bits & clause.fields != 0 {
+                    hit((i as u64) << ROW_SHIFT);
+                } else {
+                    all = false;
+                }
+            }
+            if !fuzzy || all {
+                return Ok(());
+            }
+        }
         let mut prefixes = vec![word.to_string()];
         if fuzzy {
             // One edit, including a swap, cannot affect both ends.
@@ -265,20 +357,34 @@ impl Pack {
             );
         }
         let pages = &self.directory.pages;
-        for prefix in prefixes {
+        let word_page = pages
+            .partition_point(|(key, _)| key.as_str() <= word)
+            .saturating_sub(1);
+        for prefix in &prefixes {
             let first = pages
-                .partition_point(|(k, _)| k <= &prefix)
+                .partition_point(|(k, _)| k <= prefix)
                 .saturating_sub(1);
-            'pages: for (_, span) in &pages[first..] {
+            'pages: for (i, (start, span)) in pages.iter().enumerate().skip(first) {
                 if !current() {
                     return Err(Error::Cancelled);
                 }
+                if start > prefix && !start.starts_with(prefix) {
+                    break;
+                }
+                // A spelling correction can never match digits or addresses.
+                // Outside the literal prefix, skip those pages altogether.
+                if fuzzy
+                    && self.directory.letters.get(i) == Some(&false)
+                    && (summary.is_some() || (i != word_page && !start.starts_with(word)))
+                {
+                    continue;
+                }
                 let entries: Dictionary = json(&self.file, *span)?;
                 for (key, source) in entries {
-                    if key < prefix {
+                    if &key < prefix {
                         continue;
                     }
-                    if !key.starts_with(&prefix) {
+                    if !key.starts_with(prefix) {
                         break 'pages;
                     }
                     let backwards = key.starts_with('\0');
@@ -287,9 +393,13 @@ impl Pack {
                     } else {
                         key
                     };
-                    if candidate == word
-                        || (!clause.exact && candidate.starts_with(word))
-                        || (fuzzy && query::near(word, &candidate))
+                    if backwards && candidate.starts_with(&prefixes[0]) {
+                        continue;
+                    }
+                    let literal =
+                        candidate == word || (!clause.exact && candidate.starts_with(word));
+                    if (literal && summary.is_none())
+                        || (!literal && fuzzy && query::near(word, &candidate))
                     {
                         visit(&read(&self.file, source)?, clause.fields, &mut hit)?;
                     }
