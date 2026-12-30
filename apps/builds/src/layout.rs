@@ -1,7 +1,7 @@
 //! The profile contains layout choices only. The selected report, filter,
 //! measurements and output are never part of a profile change.
 
-use crate::{LIST, MAIN, Message, Monitor, News, view};
+use crate::{Message, Monitor, News, jobs::view};
 use doma_profile::BuildMonitorSettings as Layout;
 use doma_toolkit::{Cx, Look};
 use std::time::Duration;
@@ -53,18 +53,13 @@ impl Monitor {
         let sizes = &Look::built_in().size.builds;
         self.split = layout
             .split
-            .filter(|v| v.is_finite() && *v >= sizes.history[1])
-            .unwrap_or(sizes.history[0]);
+            .filter(|v| v.is_finite() && *v >= sizes.history[1]);
         self.wrap = layout.wrap;
-        self.columns = view::columns().restored(&serde_json::json!(layout.columns));
+        self.columns = view::columns(false, false).restored(&serde_json::json!(layout.columns));
+        self.live_columns =
+            view::columns(true, false).restored(&serde_json::json!(layout.live_columns));
         self.sort();
-        if let Some(at) = self
-            .records
-            .iter()
-            .position(|r| Some(&r.id) == self.current.as_ref())
-        {
-            cx.reveal(MAIN, LIST, at);
-        }
+        self.reveal_selection(cx);
     }
 
     pub(super) fn layout_changed(&mut self, cx: &mut Cx<Message>) {
@@ -87,9 +82,14 @@ impl Monitor {
             && let Some(write) = &prefs.write
         {
             let layout = Layout {
-                split: Some(self.split),
+                split: self.split,
                 wrap: self.wrap,
                 columns: serde_json::from_value(self.columns.saved()).unwrap_or_default(),
+                live_columns: serde_json::from_value(self.live_columns.saved())
+                    .ok()
+                    .filter(|columns: &doma_profile::ColumnSettings| {
+                        *columns != Default::default()
+                    }),
             };
             if prefs.loaded.as_ref() != Some(&layout) {
                 prefs.writing = Some(layout.clone());
@@ -121,16 +121,12 @@ impl Monitor {
         self.preferences.quitting = true;
         self.flush_layout(cx);
     }
-
-    pub(super) fn uses_profile(&self) -> bool {
-        self.preferences.loaded.is_some()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::APP;
+    use crate::{APP, MAIN};
     use doma_build_server::{Record, State};
     use doma_toolkit::Harness;
     use std::sync::mpsc;
@@ -172,6 +168,10 @@ mod tests {
         };
         layout.columns.widths.insert("status".into(), 150.0);
         layout.columns.widths.insert("made-up".into(), 123.0);
+        let live = layout.live_columns.get_or_insert_default();
+        live.sort = Some("cpu".into());
+        live.backwards = true;
+        live.widths.insert("ram".into(), 116.0);
         notify.send(Message(News::Layout(layout.clone())));
         app.wait();
         assert!(app.saved()["app"].is_null());
@@ -187,6 +187,10 @@ mod tests {
         assert_eq!(first.columns.sort.as_deref(), Some("time"));
         assert_eq!(first.columns.widths.len(), 1);
         assert_eq!(first.columns.widths["status"], 150.0);
+        let live = first.live_columns.unwrap();
+        assert_eq!(live.sort.as_deref(), Some("cpu"));
+        assert!(live.backwards);
+        assert_eq!(live.widths["ram"], 116.0);
         // A profile without Build Monitor settings resets every earlier choice.
         notify.send(Message(News::Layout(Layout::default())));
         app.wait();
@@ -195,7 +199,8 @@ mod tests {
         app.wait();
         let last = saved.try_recv().unwrap();
         assert!(!last.wrap && last.columns.widths.is_empty());
-        assert_eq!(last.split, Some(Look::built_in().size.builds.history[0]));
+        assert_eq!(last.split, None);
+        assert!(last.live_columns.is_none());
         assert!(
             !serde_json::to_string(&last)
                 .unwrap()

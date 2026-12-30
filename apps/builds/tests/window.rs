@@ -1,6 +1,7 @@
 //! A private server and real history files, with a stand-in only for the user
 //! service manager. DOMA_PICTURES=folder saves the actual toolkit windows.
 
+mod queue;
 mod real;
 mod tools;
 
@@ -218,7 +219,7 @@ fn choose_a_build_and_follow_its_work() {
     let (_dir, state) = private();
     populate(&state);
     let mut app = open(&state, &[]);
-    assert_eq!(app.node("builds.count").name, "6 builds");
+    assert_eq!(app.node("builds.count").name, "6 jobs");
     assert!(app.node("builds.stop").disabled);
     assert_eq!(app.node("builds.duration").name, "10.75 s");
     assert!(app.has("builds.overrides"));
@@ -426,7 +427,7 @@ fn directory_events_update_one_job_and_preserve_the_selection() {
     other.started_ms = item.started_ms + 2;
     write(&state, &other);
     app.wait_until("both builds", |app| {
-        app.node("builds.count").name == "2 builds"
+        app.node("builds.count").name == "2 jobs"
     });
     assert!(app.node("builds.status").name.contains("Compiling"));
     app.click("builds.stop");
