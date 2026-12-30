@@ -1117,6 +1117,12 @@ fn offline_formatting_starts_on_preview_and_falls_back_to_plain_text_if_isolatio
 }
 
 fn profile_desk() -> (Desk, mpsc::Receiver<doma_profile::MailSettings>) {
+    profile_desk_checking(|_, _| {})
+}
+
+fn profile_desk_checking(
+    check: fn(&str, &doma_profile::MailSettings),
+) -> (Desk, mpsc::Receiver<doma_profile::MailSettings>) {
     let (send, requests) = mpsc::channel();
     let (pictures, downloads) = mpsc::channel();
     let (save, stored) = mpsc::channel();
@@ -1128,7 +1134,10 @@ fn profile_desk() -> (Desk, mpsc::Receiver<doma_profile::MailSettings>) {
         let mut window = Window::start(start, send.clone());
         window.downloads = Some(pictures.clone());
         let save = save.clone();
-        window.prefs.save = Box::new(move |_, settings| save.send(settings).unwrap());
+        window.prefs.save = Box::new(move |_, target, before, settings| {
+            check(&target, &before);
+            save.send(settings).unwrap();
+        });
         window
     });
     let desk = Desk {
@@ -1159,7 +1168,7 @@ impl Desk {
     }
 
     fn profile(&mut self, settings: doma_profile::MailSettings) {
-        self.notify(Msg::Profile(settings.clone()));
+        self.notify(Msg::Profile(String::new(), settings.clone()));
         let Request::Profile(accounts) = self.next() else {
             panic!("did not open the chosen profile")
         };
@@ -1221,7 +1230,7 @@ fn a_profile_restores_the_address_and_its_own_render_list_without_echoing_change
     assert_eq!(desk.app.node("mail.account").value.as_deref(), Some(WORK));
     desk.html(WORK);
     desk.idle();
-    desk.notify(Msg::Profile(settings.clone()));
+    desk.notify(Msg::Profile(String::new(), settings.clone()));
     desk.idle();
     assert!(stored.try_recv().is_err());
     desk.app.click("mail.account");
@@ -1232,7 +1241,7 @@ fn a_profile_restores_the_address_and_its_own_render_list_without_echoing_change
     assert_eq!(change.width, Some(361.));
     assert_eq!(change.render, settings.render);
     assert!(!serde_json::to_string(&change).unwrap().contains("Saturday"));
-    desk.notify(Msg::Profile(change));
+    desk.notify(Msg::Profile(String::new(), change));
     desk.notify(Msg::Stored(true));
     desk.with_links(HOME, &["https://pictures.example.org/photo"]);
     assert!(desk.app.has("mail.pixels"));
@@ -1249,6 +1258,22 @@ fn a_profile_restores_the_address_and_its_own_render_list_without_echoing_change
 }
 
 #[test]
+fn identical_mail_choices_on_another_computer_still_replace_the_write_target() {
+    let (mut desk, saved) = profile_desk_checking(|target, before| {
+        assert_eq!(target, "other");
+        assert_eq!(before, &choices());
+    });
+    desk.profile(choices());
+    desk.html(WORK);
+    desk.notify(Msg::Profile("other".into(), choices()));
+    desk.idle();
+    assert!(saved.try_recv().is_err());
+    desk.app.click("mail.account");
+    desk.app.click("mail.account.0");
+    assert_eq!(saved.try_recv().unwrap().selected.as_deref(), Some(HOME));
+}
+
+#[test]
 fn changing_profiles_does_not_lose_an_open_reply_or_adopt_a_late_preview() {
     let (mut desk, stored) = profile_desk();
     let mut settings = choices();
@@ -1257,7 +1282,7 @@ fn changing_profiles_does_not_lose_an_open_reply_or_adopt_a_late_preview() {
     desk.profile(settings.clone());
     desk.html(HOME);
     desk.reply("my unfinished draft", None);
-    desk.notify(Msg::Profile(Default::default()));
+    desk.notify(Msg::Profile(String::new(), Default::default()));
     assert!(desk.app.has("mail.edit"));
     desk.idle();
     desk.app.click("mail.close-reply");
@@ -1282,7 +1307,7 @@ fn changing_profiles_does_not_lose_an_open_reply_or_adopt_a_late_preview() {
     let Request::Preview(stale) = desk.next() else {
         panic!()
     };
-    desk.notify(Msg::Profile(Default::default()));
+    desk.notify(Msg::Profile(String::new(), Default::default()));
     assert!(!desk.app.has("mail.subject"));
     desk.done(News::Preview(stale.clone(), Ok(example(&stale))));
     assert!(!desk.app.has("mail.body"));
@@ -1305,7 +1330,7 @@ fn account_changes_are_serialized_and_a_failed_save_is_visible() {
     desk.app.click("mail.account.1");
     desk.html(WORK);
     assert!(stored.try_recv().is_err());
-    desk.notify(Msg::Profile(first));
+    desk.notify(Msg::Profile(String::new(), first));
     desk.notify(Msg::Stored(true));
     assert_eq!(stored.try_recv().unwrap().selected.as_deref(), Some(WORK));
     desk.app.close("main");
@@ -1380,8 +1405,8 @@ fn a_late_account_notification_cannot_undo_a_newer_confirmed_choice() {
     // The first change can reach the observer after the next save has begun.
     desk.notify(Msg::Stored(true));
     let second = stored.try_recv().unwrap();
-    desk.notify(Msg::Profile(first));
-    desk.notify(Msg::Profile(second));
+    desk.notify(Msg::Profile(String::new(), first));
+    desk.notify(Msg::Profile(String::new(), second));
     desk.notify(Msg::Stored(true));
     assert_eq!(desk.app.node("mail.account").value.as_deref(), Some(WORK));
     desk.idle();
@@ -1520,7 +1545,7 @@ fn cancelling_pictures_ignores_late_downloads_and_a_profile_change_dismisses_the
     desk.downloaded(batch.ticket, Some(LINKS[0]), true);
     desk.idle();
     desk.app.click("pictures.get");
-    desk.notify(Msg::Profile(Default::default()));
+    desk.notify(Msg::Profile(String::new(), Default::default()));
     assert!(!desk.app.has("pictures.allow"));
     assert!(matches!(desk.next(), Request::Profile(accounts) if accounts.is_empty()));
     assert!(desk.downloads.try_recv().is_err());

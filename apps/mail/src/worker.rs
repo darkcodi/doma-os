@@ -113,7 +113,7 @@ pub enum Msg {
     Reflow,
     Picture(Update),
     Done(News),
-    Profile(doma_profile::MailSettings),
+    Profile(String, doma_profile::MailSettings),
     ProfileUnavailable,
     Stored(bool),
     /// Progress, without completing the current request.
