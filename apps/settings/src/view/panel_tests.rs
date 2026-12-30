@@ -107,6 +107,33 @@ fn an_address_opens_only_its_page() {
 }
 
 #[test]
+fn profile_preferences_choose_the_view_without_changing_the_selection() {
+    use serde_json::json;
+
+    let mut screen = open("");
+    screen.click("settings.page.git");
+    screen.click("settings.views");
+    screen.click("settings.view.details");
+    assert_eq!(screen.app.preferences(), json!({"shape": "details"}));
+    let mut saved = screen.app.saved();
+    let window = &mut saved["app"]["window"];
+    assert!(window.get("shape").is_none());
+    assert_eq!(window["selected"], "git");
+    window["shape"] = json!("large");
+    screen.app.restart_with(saved);
+    screen.app.wait();
+    assert!(!screen.app.has("settings.pages.group.0"));
+    assert!(screen.app.node("settings.page.git").selected);
+    screen.app.set_preferences(json!({"shape": "list"}));
+    screen.click("settings.views");
+    assert_eq!(screen.app.node("settings.view.list").checked, Some(true));
+    screen.press("Escape");
+    screen.app.set_preferences(json!({}));
+    assert!(screen.app.has("settings.pages.group.0"));
+    assert!(screen.app.node("settings.page.git").selected);
+}
+
+#[test]
 fn what_was_open_comes_back_after_a_restart_and_only_the_view_after_closing() {
     let mut screen = open("");
     screen.go("git");
