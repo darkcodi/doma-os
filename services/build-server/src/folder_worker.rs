@@ -4,9 +4,9 @@
 //! Bubblewrap keeps Nix away from the session and daemon. Inside it Nix must
 //! also sandbox each builder, including every build script and compiler plug-in.
 
-use crate::folder::{Plan, Work, WorkerEvent};
+use crate::folder::{Plan, Work, WorkerEvent, store_parts};
 use anyhow::{Context, Result, ensure};
-use doma_build_engine::{Cancellation, run_folder_command};
+use doma_build_engine::{Cancellation, Span, run_folder_command};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::env;
@@ -15,6 +15,7 @@ use std::io::Seek;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Instant;
 use walkdir::WalkDir;
 
 mod progress;
@@ -183,6 +184,7 @@ impl<'a> Job<'a> {
                 reused: Vec::new(),
                 cpu_ms: Some(0),
                 peak_kib: 0,
+                spans: Vec::new(),
             },
         })
     }
@@ -264,23 +266,26 @@ impl<'a> Job<'a> {
             "import /recipe.nix { heic = false; }"
         });
         let mut file = tempfile::tempfile()?;
-        self.run(sandbox, &cmd, file.try_clone()?)?;
+        self.run("nix eval", sandbox, &cmd, file.try_clone()?)?;
         file.rewind()?;
         Ok(serde_json::from_reader(file)?)
     }
 
     fn run(
         &mut self,
+        name: &str,
         mut sandbox: Command,
         command: &Command,
         stdout: impl Into<Stdio>,
     ) -> Result<()> {
         ensure!(!self.stop.cancelled(), "The Folder build was stopped.");
         let mut watch = progress::Watch::default();
+        let start = Instant::now();
         let report =
             run_folder_command(&mut sandbox, command, stdout.into(), self.stop, |event| {
                 watch.update(event, self.emit)
             })?;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
         ensure!(!self.stop.cancelled(), "The Folder build was stopped.");
         ensure!(
             report.status == 0,
@@ -293,6 +298,21 @@ impl<'a> Job<'a> {
             .filter(|_| !report.cpu_incomplete)
             .and_then(|cpu| cpu.checked_add(report.cpu_ms));
         self.work.peak_kib = self.work.peak_kib.max(report.peak_kib);
+        self.work.spans.push((
+            start,
+            Span {
+                kind: "Nix".into(),
+                name: name.into(),
+                elapsed_ms,
+                cpu_ms: report.cpu_ms,
+                peak_kib: report.peak_kib,
+                status: report.status,
+                ..Default::default()
+            },
+        ));
+        if name == "nix build" {
+            self.work.spans.extend(watch.spans);
+        }
         Ok(())
     }
 
@@ -317,7 +337,7 @@ impl<'a> Job<'a> {
         }
         let mut cmd = self.nix("store");
         cmd.arg("gc");
-        self.run(self.sandbox(false), &cmd, Stdio::null())
+        self.run("nix store gc", self.sandbox(false), &cmd, Stdio::null())
     }
 }
 
@@ -358,7 +378,7 @@ pub(crate) fn build(
     ])
     .arg(threads.max(1).to_string());
     cmd.args(wanted.iter().map(|pkg| format!("{}^out", pkg.plan)));
-    job.run(job.sandbox(true), &cmd, Stdio::null())?;
+    job.run("nix build", job.sandbox(true), &cmd, Stdio::null())?;
     (job.emit)(WorkerEvent::Stage(
         "Preparing the Doma programs for transfer",
     ))?;
@@ -366,20 +386,18 @@ pub(crate) fn build(
     info.args(["--json", "--json-format", "1"])
         .args(&plan.outputs);
     job.run(
+        "nix path-info",
         job.sandbox(false),
         &info,
         File::create_new(output.join("paths.json"))?,
     )?;
     for pkg in wanted {
-        let name = pkg
-            .path
-            .strip_prefix("/nix/store/")
-            .context("Unexpected program location.")?;
-        let hash = name.get(..32).context("Unexpected program name.")?;
+        let (hash, name) = store_parts(&pkg.path).context("Unexpected program name.")?;
         let mut dump = Command::new(installed.nix.join("nix-store"));
         dump.args(["--store", "local?root=/private", "--dump"])
             .arg(format!("/private/{}", pkg.path.trim_start_matches('/')));
         job.run(
+            &format!("nix-store --dump {name}"),
             job.sandbox(false),
             &dump,
             File::create_new(output.join(format!("{hash}.nar")))?,
@@ -520,7 +538,7 @@ mod tests {
                 sandbox.arg("--ro-bind").arg(exe).arg("/probe");
                 let mut cmd = Command::new("/probe");
                 cmd.args(["--ignored", "--exact", name]);
-                let result = job.run(sandbox, &cmd, Stdio::null());
+                let result = job.run("probe", sandbox, &cmd, Stdio::null());
                 ensure!(
                     cancel.cancelled() && result.is_err(),
                     "Unexpected exit: {result:?}"
@@ -588,6 +606,31 @@ mod tests {
             assert!(saw_progress || attempt > 0, "No Nix package counts.");
             assert!(work.cpu_ms.is_some() && work.peak_kib > 0);
             assert_eq!(work.reused.len(), attempt);
+            let commands = work
+                .spans
+                .iter()
+                .map(|(_, span)| span)
+                .filter(|s| s.kind == "Nix");
+            assert_eq!(
+                commands
+                    .clone()
+                    .map(|s| s.name.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    "nix eval",
+                    "nix build",
+                    "nix path-info",
+                    "nix-store --dump doma-folder-base",
+                    "nix store gc"
+                ]
+            );
+            assert_eq!(work.cpu_ms, Some(commands.map(|s| s.cpu_ms).sum()));
+            assert_eq!(
+                work.spans
+                    .iter()
+                    .any(|(_, s)| s.kind == "Build" && s.name == "doma-folder-base"),
+                attempt == 0
+            );
             let info: serde_json::Value =
                 serde_json::from_reader(File::open(output.path().join("paths.json"))?)?;
             let nar = fs::read(output.path().join(format!("{}.nar", &folder[..32])))?;

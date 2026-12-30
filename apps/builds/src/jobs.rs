@@ -182,6 +182,11 @@ mod tests {
     fn folder_jobs_show_queue_build_and_transfers_without_a_cargo_command() {
         let item = Record {
             args: vec![doma_build_server::folder::TASK.into()],
+            transfer: doma_build_server::Transfer {
+                files: 3,
+                downloaded_files: 2,
+                ..Default::default()
+            },
             report: Some(doma_build_engine::Report {
                 queued_ms: 9,
                 build_ms: 63,
