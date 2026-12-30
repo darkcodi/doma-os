@@ -2,7 +2,6 @@
 
 use crate::agent::{Asked, Server, Store, Talk, Use};
 use crate::git::{self, Work};
-use crate::github::{Request, Tokens, Way, pass_on};
 use crate::keys::Key;
 use crate::{caller, hosts};
 use doma_who::{Chain, Kind, Reader};
@@ -12,7 +11,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
@@ -29,7 +27,6 @@ pub struct Desk {
     /// Which key a server has taken before.
     pub fits: Mutex<Vec<(Vec<u8>, Vec<u8>)>>,
     pub known_hosts: Mutex<String>,
-    pub token: String,
     /// How long the owner takes, in a test of what a server does meanwhile.
     pub wait: Mutex<Duration>,
     /// Every question that the owner would have seen.
@@ -46,7 +43,6 @@ impl Desk {
             keys: Mutex::default(),
             fits: Mutex::default(),
             known_hosts: Mutex::default(),
-            token: "gho_kept_in_doma_keys".into(),
             wait: Mutex::default(),
             asked: Mutex::default(),
             log: Mutex::default(),
@@ -81,14 +77,6 @@ impl Desk {
         self.serve(socket, |stream, caller| {
             if let Err(error) = Talk::default().run(stream, &caller) {
                 caller.note(&format!("hung up: {error}"));
-            }
-        });
-    }
-
-    pub fn github(self: &Arc<Desk>, socket: &Path, way: Way) {
-        self.serve(socket, move |stream, caller| {
-            if let Err(error) = pass_on(stream, &way, &caller) {
-                caller.note(&format!("broke off: {error}"));
             }
         });
     }
@@ -244,29 +232,6 @@ impl Store for Caller {
         self.note(&format!("keeps the key {}", key.comment));
         self.desk.keys.lock().unwrap().push(key);
         true
-    }
-}
-
-impl Tokens for Caller {
-    fn token(&self, request: &Request) -> Option<Zeroizing<String>> {
-        let who = self.chain.asker().people();
-        let words = &self.chain.first().words;
-        let command: Vec<&str> = words
-            .iter()
-            .skip(1)
-            .map(String::as_str)
-            .take_while(|word| !word.starts_with('-'))
-            .collect();
-        let what = match (&request.change, request.only_reads()) {
-            (_, true) => format!("only reads: {}", request.path),
-            (Some(change), _) => format!("changes something: {change}"),
-            (None, _) => format!("changes something: {} {}", request.method, request.path),
-        };
-        self.note(&what);
-        let sentence = format!("{who} wants to run gh {} at GitHub", command.join(" "));
-        // One command of `gh` asks GitHub several times, and that is one question.
-        self.may(&sentence, "gh", Some(self.chain.first().key()))
-            .then(|| Zeroizing::new(self.desk.token.clone()))
     }
 }
 

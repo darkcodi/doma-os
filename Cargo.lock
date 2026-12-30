@@ -1892,7 +1892,10 @@ version = "0.2.6"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "doma-guard",
+ "doma-key-finder",
  "doma-key-programs",
+ "doma-keys",
  "doma-who",
  "httparse",
  "libc",
@@ -1902,6 +1905,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.24",
+ "toml_edit",
+ "tracing",
  "zeroize",
 ]
 
@@ -1935,6 +1941,12 @@ dependencies = [
 [[package]]
 name = "doma-keys-commands"
 version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "tempfile",
+]
 
 [[package]]
 name = "doma-keys-desk"
@@ -1961,6 +1973,17 @@ dependencies = [
 [[package]]
 name = "doma-keys-github"
 version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-log",
+ "libc",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
 
 [[package]]
 name = "doma-keys-service"
