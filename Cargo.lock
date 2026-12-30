@@ -2734,6 +2734,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-sudo-gate"
+version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-who",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-switches"
 version = "0.2.6"
 dependencies = [

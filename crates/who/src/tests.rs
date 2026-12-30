@@ -361,3 +361,29 @@ fn it_reads_the_real_thing() {
     }
     let _ = std::io::stdout().flush();
 }
+
+#[test]
+fn a_program_that_the_owner_has_typed_isnt_what_the_owner_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let real = folder.path().join("doma");
+    fs::write(&real, "").unwrap();
+    let real: &'static str = real.to_str().unwrap().to_owned().leak();
+    let of = |file, environment: &'static [&'static str]| {
+        let mut all = terminal(SUDO);
+        all.push(Made {
+            file,
+            environment,
+            user: 1000,
+            ..sudo(SHELL)
+        });
+        let computer = tempfile::tempdir().unwrap();
+        let reader = Reader::new(proc(computer.path(), &all), vec![folder.path().into()]);
+        let chain = reader.of_pid(SUDO).unwrap();
+        assert!(chain.typed());
+        chain.typed_part_of_doma().map(str::to_owned)
+    };
+    assert_eq!(of(real, &[]).as_deref(), Some("doma"));
+    assert_eq!(of(real, &["LD_PRELOAD=/tmp/x.so"]), None);
+    assert_eq!(of("/nix/store/x-doma/bin/doma", &[]), None);
+    assert_eq!(of("/nix/store/c/bin/claude", &[]), None);
+}

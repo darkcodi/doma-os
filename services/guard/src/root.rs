@@ -1,7 +1,7 @@
 //! A program wants to be root.
 
 use crate::guard::Guard;
-use doma_guard::root::Request;
+use doma_guard::root::{Request, free};
 use doma_guard::{Answer, Entry, Kind, Question, Verdict, clean, command};
 use doma_who::Chain;
 use std::os::fd::OwnedFd;
@@ -21,15 +21,6 @@ const OF_THE_SYSTEM: [&str; 6] = [
 ];
 
 impl Guard {
-    /// Whether this may happen without a question, for the first process of the chain. The answer says why.
-    pub fn is_free(&self, chain: &Chain, is_typed: bool) -> Option<Answer> {
-        if is_typed || chain.typed() {
-            return Some(Answer::Typed);
-        }
-        // A part of Doma has started `sudo` itself. It has the owner's click, or has asked.
-        chain.part_of_doma_at(1).map(|_| Answer::Click)
-    }
-
     /// Decides about a command that is about to run as root. `asks` is called before somebody has to click.
     pub async fn root(
         &self,
@@ -39,7 +30,7 @@ impl Guard {
         asks: impl FnOnce(),
     ) -> Verdict {
         let question = question(request);
-        if let Some(answer) = self.is_free(chain, request.is_typed) {
+        if let Some(answer) = request.free.or_else(|| free(chain)) {
             let mut by = self.by(chain);
             by.is_owner = answer == Answer::Typed;
             self.write(Entry {

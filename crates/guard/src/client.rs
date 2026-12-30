@@ -65,7 +65,8 @@ impl Guard {
 
 /// Which program has sent this message, for a service of root. `None` if it has gone, or the bus doesn't know.
 ///
-/// The owner clicked in it if [`Chain::part_of_doma`] is a name, and typed it if [`Chain::typed`]. Ask for everything else.
+/// The owner clicked in it if [`Chain::part_of_doma`] is a name, and typed it if [`Chain::typed_part_of_doma`] is one. Ask for everything
+/// else. [`Chain::typed`] alone isn't enough: `claude` is typed, too, and sends whatever it likes.
 pub async fn caller(
     bus: &zbus::Connection,
     reader: &Reader,

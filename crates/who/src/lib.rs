@@ -2,7 +2,7 @@
 //!
 //! ```no_run
 //! let chain = doma_who::Reader::default().of_pid(4711).expect("it runs");
-//! chain.typed(); // The owner has typed it in Terminal, and no program or script is in between.
+//! chain.typed(); // The owner has typed it in Terminal, and no program or script is in between. That says nothing about what it does.
 //! chain.asker().people(); // "Claude Code", for a sentence.
 //! chain.line(); // "claude › bash › sudo"
 //! ```
@@ -181,7 +181,7 @@ impl Reader {
             unit: String::new(),
             is_real: false,
         };
-        let program = if program.name.starts_with("doma-") {
+        let program = if program.name == "doma" || program.name.starts_with("doma-") {
             self.look_closer(program, &folder)
         } else {
             program
@@ -481,6 +481,14 @@ impl Chain {
             _ => false,
         };
         started.then_some(name)
+    }
+
+    /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a
+    /// service that gets a message: [`Chain::typed`] alone is also true for every other program that the owner has typed, and one of
+    /// those can send whatever it likes.
+    pub fn typed_part_of_doma(&self) -> Option<&str> {
+        let program = self.first();
+        (program.is_real && self.typed()).then_some(program.name.as_str())
     }
 
     /// Cargo works in the project, and a build script in the folder of its crate.
