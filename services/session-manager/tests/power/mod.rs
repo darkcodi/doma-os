@@ -68,6 +68,8 @@ async fn a_new_profile_leaves_the_lid_and_the_moon_to_logind() {
     let mut stage = Stage::new().await;
     let (_, compositor) = signed_in(&mut stage, json!({"power": {}})).await;
     held(&mut stage, "handle-power-key").await;
+    // The taskbar can be running before it owns the name that receives the power button.
+    stage.named("os.doma.App.taskbar").await;
     lid(&stage, &compositor, true);
     key(&stage, &compositor, "XF86Sleep");
     // The next one is answered after that.
