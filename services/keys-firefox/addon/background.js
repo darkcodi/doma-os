@@ -35,6 +35,14 @@ browser.runtime.onMessage.addListener((message, sender) => {
 });
 
 function arrived(message) {
+  if (message.do === "rest") {
+    // Nothing is open any more, and nothing is on its way: no program runs until somebody signs in again.
+    if (message.number === last) {
+      port.disconnect();
+      port = null;
+    }
+    return;
+  }
   if (message.number) {
     waiting.get(message.number)?.(message);
     waiting.delete(message.number);
@@ -48,5 +56,5 @@ function arrived(message) {
 }
 
 browser.action.onClicked.addListener((tab) => {
-  messenger().postMessage({ ask: "button", page: { tab: tab.id, frame: 0, url: tab.url, top: tab.url } });
+  messenger().postMessage({ ask: "button", number: ++last, page: { tab: tab.id, frame: 0, url: tab.url, top: tab.url } });
 });

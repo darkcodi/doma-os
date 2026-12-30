@@ -24,6 +24,7 @@ fn windows() -> ToProgram {
         app: w.app,
         title: w.title,
         bounds: protocol::Rect::default(),
+        shadow: None,
         title_bar: protocol::Rect::default(),
         active: w.active,
         visible: true,

@@ -46,11 +46,19 @@ if (isSecureContext && window.PublicKeyCredential) {
   };
 
   const over = (name) => function (options) {
+    // A copy of our own. What the page has could change while somebody thinks.
     const asked = options?.publicKey ? plain(cloneInto(options.publicKey, globalThis)) : null;
+    const signal = options?.signal;
     return new page.Promise(exportFunction(async (done, failed) => {
       try {
         if (asked) {
-          const answer = await browser.runtime.sendMessage({ ask: name + "-passkey", answer: true, mediation: options.mediation, options: asked });
+          const number = crypto.randomUUID();
+          signal?.addEventListener("abort", () => {
+            browser.runtime.sendMessage({ ask: "enough", passkey: number });
+            failed(signal.wrappedJSObject.reason);
+          });
+          const ask = { ask: `${name}-passkey`, passkey: number, answer: true, mediation: options.mediation, options: asked };
+          const answer = await browser.runtime.sendMessage(ask);
           if (answer.credential) return done(credential(answer.credential));
           if (answer.refused) return failed(new page.DOMException("The operation was not allowed.", "NotAllowedError"));
         }

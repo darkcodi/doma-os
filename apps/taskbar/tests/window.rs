@@ -65,6 +65,7 @@ fn window(id: u64, app: &str, title: &str, area: (f64, f64, f64, f64)) -> Window
             width: area.2,
             height: area.3,
         },
+        shadow: None,
         title_bar: Rect::default(),
         active: false,
         visible: true,
