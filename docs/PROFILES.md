@@ -175,13 +175,27 @@ Remove a choice and the app uses its usual value again. A missing table gives th
 | `explorer`, `dialogs` | New windows, the folder tree, columns, archive handling, the view of My Computer, each folder's view, sort order, hidden files and icon positions, and how file dialogs show files |
 | `paint` | Tool, colors, palette, drawing and text options, grid and how to mark a screenshot |
 | `tasks`, `watcher`, `services`, `events`, `devices` | Tabs, columns, grouping, filters, log choice, refresh speed, disabled startup entries, automatic priority lowering and the apps it leaves alone |
-| `printers`, `print` | Folder view and each calling app's paper, margins, two-sided printing, header and footer |
+| `printers`, `print` | Folder view, queue status bars, installed printers and the default for this computer, and each calling app's paper, margins, two-sided printing, header and footer |
 | `settings`, `software`, `updates` | Control Panel icon view, showing installed apps only, expanding update details |
 | `minesweeper`, `solitaire` | Level, custom board size and mine count, question marks, card back, rules and status bar |
 
 **Names can be private.** Anyone who can read the repository can see the folder names and icon names in Explorer settings, the apps you exempted from automatic priority lowering and disabled startup commands. Earlier commits keep earlier choices. The profile doesn't include open windows, folder history, the last folder in a file dialog, files being edited, drafts, terminal contents, print jobs, journal entries, games in progress or scores.
 
 On the first sign-in after the update, Doma brings over the old choices once if the selected profile has no `[preferences]` section. Even an empty section tells Doma to use the profile as it stands. After that, loading a different profile or removing a setting never brings back the old local choices.
+
+**Printers.** When printing is on and the print service answers at that first sign-in, Doma brings over permanent printers it knows how to set up, including the default if it is one of them. A printer's address, name, place and any model chosen for its driver can be read by anyone who can read the repository. Doma skips addresses with a login or password, printers an app found for just one job and drivers it can't identify.
+
+```toml
+[preferences.printers]
+default = "Office"
+
+[preferences.printers.queues.Office]
+address = "ipps://office.local/ipp/print"
+name = "Office printer"
+place = "Study"
+```
+
+The key `Office` stays the same even if the name on screen changes. Restoring the profile creates missing queues when possible. It leaves a different printer with the same key alone. An empty profile leaves existing printers alone. To take one away, use **Remove…** in Printers.
 
 ### Mail and Rust builds
 

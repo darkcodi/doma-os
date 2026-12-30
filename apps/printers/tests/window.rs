@@ -114,7 +114,7 @@ impl Outside for Pretended {
         });
     }
 
-    fn act(&mut self, act: Act, cx: &mut Cx<Msg>) {
+    fn act(&mut self, act: Act, _: bool, cx: &mut Cx<Msg>) {
         let cups = self.0.cups();
         cx.spawn(async move { Msg::Did(cups.act(&act).await) });
     }
@@ -317,6 +317,30 @@ fn the_printers_view_follows_the_profile_and_the_session_only_reopens_windows() 
     app.set_preferences(json!({}));
     assert_eq!(app.preferences(), json!({"shape":"large"}));
     assert!(app.has("queue.count"));
+}
+
+#[test]
+fn queue_status_bars_follow_the_profile_without_saving_the_job() {
+    let studio = studio(Some(World::studio()));
+    let mut app = open(&studio);
+    app.double_click(PRINTER);
+    app.wait();
+    app.click("queue.document.1");
+    run(&mut app, "queue.menu.view", "queue.status-bar");
+    assert!(!app.has("queue.count"));
+    assert_eq!(
+        app.preferences(),
+        json!({"shape":"large","status-bars":{(HP):false}})
+    );
+    let mut stale = app.saved();
+    assert!(stale["app"]["queues"][0].get("short").is_none());
+    stale["app"]["queues"][0]["short"] = true.into();
+    app.set_preferences(json!({}));
+    app.restart_with(stale);
+    app.wait_until("the queue", |app| app.has("queue.count"));
+    assert!(app.node("queue.document.1").selected);
+    app.set_preferences(json!({"status-bars":{(HP):false}}));
+    assert!(!app.has("queue.count"));
 }
 
 #[test]

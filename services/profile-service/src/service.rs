@@ -83,6 +83,7 @@ pub enum Now {
 
 /// The service without the bus.
 pub struct Service {
+    pub(crate) printers: crate::printers::Printers,
     pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
     pub places: Places,
     pub jobs: Arc<Jobs>,
@@ -283,6 +284,7 @@ impl Service {
             visiting: Mutex::new(Known::NotYet),
             files_changed: Notify::new(),
             settings_changed: Notify::new(),
+            printers: crate::printers::Printers::default(),
             folders_changed: Notify::new(),
             carrying: tokio::sync::Mutex::default(),
             system_matters: Notify::new(),
@@ -625,6 +627,14 @@ impl Writer<'_> {
             service.apps.matter.notify_one();
         }
         if !keys.is_empty() {
+            if keys.iter().any(|key| {
+                matches!(
+                    key.as_str(),
+                    "profile" | "services.printing" | "printing.drivers" | "preferences.printers"
+                )
+            }) {
+                service.printers.changed.notify_one();
+            }
             if keys
                 .iter()
                 .any(|key| matches!(key.as_str(), "profile" | "build-server" | "build-tools"))

@@ -904,6 +904,7 @@ async fn back_to(service: &Arc<Service>, generation: u64, origin: &Origin) -> Re
             .apart(move |service| running.write(&service.places))
             .await?;
         service.switched.notify_one();
+        service.printers.changed.notify_one();
     }
     Ok(Switched {
         generation: Some(generation),

@@ -599,7 +599,7 @@ pub enum Kernel {
     Latest,
 }
 
-/// Printers themselves aren't in the profile: they belong to a place, and CUPS remembers them.
+/// Drivers are part of the system. The computer's queues are under `preferences.printers`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
 pub struct Printing {

@@ -190,6 +190,7 @@ pub(crate) fn project(service: &Service, now: &Now, startup: bool) {
 #[cfg(test)]
 mod tests {
     mod legacy;
+    mod printers;
     use super::*;
     use crate::places::Places;
     use std::{fs, sync::Arc};

@@ -82,6 +82,7 @@ fn serve(line: Line) -> Result<()> {
         .map_err(|error| Failure::failed(format!("The profile service can't start: {error}")))?;
     runtime.block_on(async {
         let (service, mut news) = Service::new(places);
+        doma_profile_service::printers::connect(&service);
         // Whoever asks first gets a real answer.
         let first = |service: &Arc<Service>| {
             let writer = service.write()?;
@@ -118,6 +119,7 @@ fn serve(line: Line) -> Result<()> {
         let emitter = zbus::object_server::SignalEmitter::new(&bus, name.path)?.into_owned();
         tokio::spawn(speak(Arc::clone(&service), emitter, news));
         tokio::spawn(folders::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::printers::follow(Arc::clone(&service)));
         let settling = Arc::clone(&service);
         tokio::spawn(async move {
             if let Err(failure) = settling.apart(|service| included::settle(service)).await {
