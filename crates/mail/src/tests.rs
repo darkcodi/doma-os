@@ -181,11 +181,16 @@ fn session(server: &TcpListener, user: &str, oauth: bool) -> crate::Result<Gmail
 }
 
 fn local(path: &std::path::Path, key: &oo7::Secret) -> Mail {
-    Mail::at(
+    local_with(path, key, vec![USER.into()])
+}
+
+fn local_with(path: &std::path::Path, key: &oo7::Secret, accounts: Vec<String>) -> Mail {
+    Mail::with_accounts(
         Storage(path.join("mail")),
         Passwords {
             file: Some((path.join("keyring"), key.clone())),
         },
+        accounts,
     )
     .unwrap()
 }
@@ -202,7 +207,7 @@ fn a_profile_uses_its_own_accounts_and_leaves_older_lists_alone() {
             Passwords {
                 file: Some((temp.path().join("keyring"), oo7::Secret::random().unwrap())),
             },
-            Some(accounts),
+            accounts,
         )
     };
     let mut mail = open(vec![USER.into()]).unwrap();
@@ -239,8 +244,9 @@ fn with_mail(
     smtp: Option<u16>,
 ) {
     let temp = tempfile::tempdir().unwrap();
-    let mut mail = local(temp.path(), &oo7::Secret::random().unwrap());
+    let mut mail = local_with(temp.path(), &oo7::Secret::random().unwrap(), Vec::new());
     connected(&mut mail, server, client, smtp);
+    assert!(!temp.path().join("mail/accounts.json").exists());
 }
 
 fn connected(
@@ -358,12 +364,10 @@ fn a_draft_survives_offline_restarts_and_both_editors_keep_their_copy_on_conflic
     let temp = tempfile::tempdir().unwrap();
     let key = oo7::Secret::random().unwrap();
     let store = Storage(temp.path().join("mail"));
-    store.save_accounts(&[USER.into(), OTHER.into()]).unwrap();
+    let open = || local_with(temp.path(), &key, vec![USER.into(), OTHER.into()]);
     let msg = original();
-    local(temp.path(), &key)
-        .remember(&msg, "On laptop")
-        .unwrap();
-    let mut mail = local(temp.path(), &key);
+    open().remember(&msg, "On laptop").unwrap();
+    let mut mail = open();
     assert_eq!(mail.local_draft(&msg).unwrap(), "On laptop");
     let mut other = msg.clone();
     other.header.id.account = OTHER.into();
@@ -402,7 +406,7 @@ fn a_draft_survives_offline_restarts_and_both_editors_keep_their_copy_on_conflic
         mail.sync_draft(&msg).unwrap();
         assert_eq!(mail.local_draft(&msg).unwrap(), "");
         mail.remember(&msg, "editing without a connection").unwrap();
-        let mut offline = local(temp.path(), &key);
+        let mut offline = open();
         assert_eq!(offline.read(&msg.header.id).unwrap(), msg);
         assert_eq!(offline.sync_draft(&msg), Err(Error::Offline));
         assert_eq!(

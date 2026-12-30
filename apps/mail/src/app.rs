@@ -115,24 +115,20 @@ impl Window {
         window.search.reader = Some(worker::search::Reader::connect(cx.sender()));
         window.downloads = Some(pictures::connect(cx.sender()));
         window.logos = crate::logos::Logos::connect(cx.sender());
-        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
-            window.prefs.following = true;
-            preferences::follow(cx);
-        } else {
-            window.open();
-        }
+        preferences::follow(cx);
         window
     }
 
     #[cfg(test)]
     pub fn with(start: Start, send: mpsc::Sender<Request>) -> Self {
         let mut window = Self::start(start, send);
+        window.prefs.current = Some(Default::default());
+        window.prefs.save = Box::new(|cx, _| cx.sender().send(Msg::Stored(true)));
         window.open();
         window
     }
 
-    pub fn start(start: Start, send: mpsc::Sender<Request>) -> Self {
-        let saved = start.saved.unwrap_or_default();
+    pub fn start(_: Start, send: mpsc::Sender<Request>) -> Self {
         Self {
             search: Default::default(),
             downloads: None,
@@ -141,7 +137,7 @@ impl Window {
             outbox: Outbox::new(send),
             ready: false,
             accounts: Vec::new(),
-            account: saved["account"].as_u64().unwrap_or_default() as usize,
+            account: 0,
             google: false,
             inbox: Inbox::default(),
             indexed: None,
@@ -156,10 +152,7 @@ impl Window {
             note: None,
             warning: None,
             dialog: None,
-            width: saved["width"]
-                .as_f64()
-                .map(|n| n as f32)
-                .unwrap_or(Look::built_in().size.mail.inbox),
+            width: Look::built_in().size.mail.inbox,
             serial: 0,
             ticket: 0,
             limit: PAGE,
@@ -170,11 +163,11 @@ impl Window {
     }
 
     pub fn open(&mut self) {
+        let Some(settings) = &self.prefs.current else {
+            return;
+        };
         self.prefs.opening = true;
-        self.ask(match &self.prefs.current {
-            Some(settings) => Request::Profile(settings.accounts.clone()),
-            None => Request::Open,
-        });
+        self.ask(Request::Profile(settings.accounts.clone()));
     }
 
     pub fn ask(&mut self, request: Request) {
@@ -496,7 +489,7 @@ impl Window {
             "mail.retry-search" => self.find(),
             "mail.retry-open" => {
                 self.warning = None;
-                if self.prefs.following && self.prefs.current.is_none() {
+                if self.prefs.current.is_none() {
                     preferences::follow(cx);
                 } else {
                     self.open();
@@ -866,15 +859,6 @@ impl App for Window {
             view::replies(self).into()
         } else {
             view::actions(self)
-        }
-    }
-
-    fn save(&self) -> serde_json::Value {
-        // Never save passwords, the reply or even message subjects in session state.
-        if self.prefs.following || self.prefs.current.is_some() {
-            serde_json::Value::Null
-        } else {
-            serde_json::json!({ "account": self.account, "width": self.width })
         }
     }
 }

@@ -158,6 +158,7 @@ pub fn logo_folder(address: &str) -> Result<PathBuf> {
 }
 
 impl Storage {
+    #[cfg(test)]
     pub(crate) fn accounts(&self) -> Result<Vec<String>> {
         let addresses: Vec<String> = read(&self.0.join("accounts.json"))?.unwrap_or_default();
         if addresses.iter().any(|s| account(s).as_ref() != Ok(s)) {
@@ -166,6 +167,7 @@ impl Storage {
         Ok(addresses)
     }
 
+    #[cfg(test)]
     pub(crate) fn save_accounts(&self, addresses: &[String]) -> Result<()> {
         write(&self.0.join("accounts.json"), addresses)
     }

@@ -16,9 +16,6 @@ pub struct Mail {
     pub(crate) storage: Storage,
     passwords: Passwords,
     accounts: Vec<String>,
-    /// Standalone use only. A profile supplies its own list and never reads
-    /// or updates the account list left by an older version of Mail.
-    local_accounts: bool,
     sessions: HashMap<String, Gmail>,
     watch: Option<(String, gmail::Watch)>,
     moved: HashMap<String, gmail::Moved>,
@@ -27,43 +24,24 @@ pub struct Mail {
 }
 
 impl Mail {
-    pub fn open() -> Result<Self> {
-        Self::at(Storage(storage::home()?), Passwords::default())
-    }
-
-    pub(crate) fn at(storage: Storage, passwords: Passwords) -> Result<Self> {
-        Self::with_accounts(storage, passwords, None)
-    }
-
     /// Restoring a profile is not an instruction to erase local credentials
     /// or drafts for accounts missing from it.
     pub fn in_profile(accounts: Vec<String>) -> Result<Self> {
-        Self::with_accounts(
-            Storage(storage::home()?),
-            Passwords::default(),
-            Some(accounts),
-        )
+        Self::with_accounts(Storage(storage::home()?), Passwords::default(), accounts)
     }
 
     pub(crate) fn with_accounts(
         storage: Storage,
         passwords: Passwords,
-        profile: Option<Vec<String>>,
+        accounts: Vec<String>,
     ) -> Result<Self> {
-        let local_accounts = profile.is_none();
-        let accounts = if let Some(accounts) = profile {
-            for address in &accounts {
-                if account(address)? != *address {
-                    return Err(Error::Address);
-                }
+        for address in &accounts {
+            if account(address)? != *address {
+                return Err(Error::Address);
             }
-            accounts
-        } else {
-            storage.accounts()?
-        };
+        }
         Ok(Self {
             accounts,
-            local_accounts,
             storage,
             passwords,
             sessions: HashMap::new(),
@@ -115,13 +93,6 @@ impl Mail {
         self.passwords.save(&address, &credential)?;
         if !self.accounts.contains(&address) {
             self.accounts.push(address.clone());
-            if self.local_accounts
-                && let Err(e) = self.storage.save_accounts(&self.accounts)
-            {
-                self.accounts.pop();
-                let _ = self.passwords.forget(&address);
-                return Err(e);
-            }
         }
         self.sessions.insert(address.clone(), session);
         Ok(address)
@@ -147,12 +118,7 @@ impl Mail {
         self.recent.retain(|m| m.header.id.account != address);
         self.conflicts.retain(|id, _| id.account != address);
         self.storage.erase(address)?;
-        let mut next = self.accounts.clone();
-        next.retain(|a| a != address);
-        if self.local_accounts {
-            self.storage.save_accounts(&next)?;
-        }
-        self.accounts = next;
+        self.accounts.retain(|a| a != address);
         Ok(())
     }
 

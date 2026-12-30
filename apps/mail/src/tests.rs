@@ -96,7 +96,7 @@ impl Desk {
             requests,
             tell: cell.take().unwrap(),
         };
-        assert!(matches!(desk.next(), Request::Open));
+        assert!(matches!(desk.next(), Request::Profile(accounts) if accounts.is_empty()));
         desk
     }
 
@@ -184,7 +184,7 @@ fn trouble_opening_accounts_or_the_network_does_not_make_an_empty_inbox() {
     assert!(desk.app.has("mail.failed"));
     desk.picture("storage");
     desk.app.click("mail.retry-open");
-    assert!(matches!(desk.next(), Request::Open));
+    assert!(matches!(desk.next(), Request::Profile(accounts) if accounts.is_empty()));
     desk.done(News::Open(Ok((vec![HOME.into()], false))));
     let Request::Inbox { ticket, .. } = desk.next() else {
         panic!()
@@ -293,7 +293,7 @@ fn selecting_another_account_clears_everything_even_if_the_uid_is_the_same() {
     assert_eq!(new.account, WORK);
     desk.done(News::Preview(new.clone(), Ok(example(&new))));
     assert_eq!(desk.app.node("mail.subject").name, "Quarterly results");
-    assert_eq!(desk.app.saved()["app"]["account"], 1);
+    assert!(desk.app.saved()["app"].is_null());
     desk.app.press("Ctrl+R");
     let Request::Draft(letter) = desk.next() else {
         panic!()
@@ -1320,6 +1320,7 @@ fn a_failed_profile_read_never_falls_back_to_the_previous_inbox() {
     let (mut desk, stored) = profile_desk();
     desk.notify(Msg::ProfileUnavailable);
     assert!(desk.app.has("mail.failed"));
+    assert!(desk.app.saved()["app"].is_null());
     desk.idle();
     assert!(stored.try_recv().is_err());
 }
