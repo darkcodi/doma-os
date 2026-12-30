@@ -153,6 +153,13 @@ impl Reader {
             .is_some_and(|stat| stat.start == start && !stat.has_ended())
     }
 
+    /// The last part of its group of the kernel: `app-doma-firefox-4123.scope`, or `doma-notifications.service`.
+    pub fn unit(&self, pid: i32) -> String {
+        let group = fs::read_to_string(self.folder(pid).join("cgroup")).unwrap_or_default();
+        let unit = group.trim_end().rsplit('/').next();
+        unit.unwrap_or_default().to_owned()
+    }
+
     /// What this process has started and what still runs. Only for a moment, because others can come.
     pub fn children(&self, pid: i32) -> Vec<i32> {
         let tasks = fs::read_dir(self.folder(pid).join("task"))
@@ -218,13 +225,11 @@ impl Reader {
 
     /// What only matters for a part of Doma.
     fn look_closer(&self, program: Program, folder: &Path) -> Program {
-        let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
-        let unit = group.trim_end().rsplit('/').next();
         let environment = read_up_to(&folder.join("environ"), LONGEST);
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.any(|line| line.starts_with(b"LD_"));
         Program {
-            unit: unit.unwrap_or_default().to_owned(),
+            unit: self.unit(program.pid),
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -339,6 +344,19 @@ fn user(folder: &Path) -> Option<u32> {
 fn does_what_others_say(name: &str) -> bool {
     ["doma", "doma-terminal", "doma-room", "doma-cargo"].contains(&name)
         || name.starts_with("doma-build-")
+}
+
+/// What people call a part of Doma, by the name from [`Chain::part_of_doma`].
+pub fn name_of_part(name: &str) -> &'static str {
+    match name {
+        "doma-tasks" => "Task Manager",
+        "doma-settings" => "Control Panel",
+        "doma-services" => "Services",
+        "doma-explorer" => "Explorer",
+        "doma-installer" => "The installer",
+        "doma-printers" => "Printers",
+        _ => "Doma",
+    }
 }
 
 /// Enough for a program whose starter is known, and it lets the owner try another build of Doma.

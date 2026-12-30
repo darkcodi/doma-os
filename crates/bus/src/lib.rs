@@ -574,6 +574,8 @@ pub trait Guard {
     fn ask(&self, question: &str, who: zbus::Fd<'_>) -> zbus::Result<String>;
     /// Adds an `Entry` to the log. For the same ones.
     fn write(&self, entry: &str) -> zbus::Result<()>;
+    /// Returns `Who`: which program this process is, and who has started it. For the same ones.
+    fn who(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
     /// What this program of the owner is about to do, as JSON of `doma-key-look`, which this starts as the owner. For the same ones. Nobody
     /// may take it for proof, because the owner's programs say it.
     fn look(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
