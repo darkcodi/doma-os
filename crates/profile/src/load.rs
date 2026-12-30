@@ -591,6 +591,38 @@ fn names_in(folder: &Path) -> Vec<String> {
 
 // Step 1: finding and parsing every file.
 
+/// Check an app before importing older choices. Use the same TOML reader and
+/// schema as a hand edit, without touching disk.
+pub fn check_preferences(app: &str, value: &Json) -> Result<(), Problem> {
+    use crate::edit::text::{Step, Text};
+    let schema = Schema::current();
+    if !schema
+        .profile
+        .iter()
+        .any(|e| e.key.strip_prefix("preferences.") == Some(app))
+    {
+        return Err(problem(
+            "unknown-key",
+            None,
+            None,
+            format!("No app settings for \"{}\".", shown(app)),
+        ));
+    }
+    if value.as_object().is_some_and(Map::is_empty) {
+        return Ok(());
+    }
+    let mut text = Text::default();
+    text.set(&[Step::from("preferences"), Step::from(app)], value)?;
+    let source = Source::parse(ENTRY, None, false, text.into_string())
+        .map_err(|mut problems| problems.remove(0))?;
+    let mut checker = Checker::new(Path::new(""), ENTRY, schema);
+    checker.layer([&source]);
+    match checker.report.problems.into_iter().next() {
+        Some(problem) => Err(problem),
+        None => Ok(()),
+    }
+}
+
 /// A parsed file that still knows where everything was.
 struct Source {
     path: String,
@@ -1798,6 +1830,9 @@ impl<'a> Checker<'a> {
             }
             kind => match self.value(source, &name, kind, node, line) {
                 Some(value) => {
+                    if let Some(reason) = crate::preferences::invalid_combination(key, &value) {
+                        return self.refuse("out-of-range", source, line, reason.into());
+                    }
                     self.add(layer, index, key, found(line, String::new(), value), true);
                 }
                 None => {
@@ -1914,6 +1949,14 @@ impl<'a> Checker<'a> {
                 return None;
             }
             (Kind::Switch, Node::Value(Value::Boolean(b))) => return Some((*b.value()).into()),
+            (Kind::IntegerChoice { of }, Node::Value(Value::Integer(n))) => {
+                let n = *n.value();
+                if !of.contains(&n) {
+                    let choices = of.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+                    return out_of_range(format!("{} has to be one of {choices}.", name.long()));
+                }
+                return Some(n.into());
+            }
             (Kind::Integer { min, max, step }, Node::Value(Value::Integer(n))) => {
                 let n = *n.value();
                 if !(*min..=*max).contains(&n) {
@@ -1974,9 +2017,15 @@ impl<'a> Checker<'a> {
                 return Some(n.into());
             }
             // Lists that add up are taken apart before. This is for a list inside of an item.
-            (Kind::List { of, .. }, node) if node.list().is_some() => {
+            (Kind::List { of, .. } | Kind::Array { of, .. }, node) if node.list().is_some() => {
+                let items = node.list().unwrap_or_default();
+                if let Kind::Array { length, .. } = kind
+                    && items.len() != *length
+                {
+                    return out_of_range(format!("{} needs {length} items.", name.long()));
+                }
                 let mut all = Some(Vec::new());
-                for item in node.list().into_iter().flatten() {
+                for item in items {
                     let line = source.line(item.span()).or(line);
                     let value = self.value(source, name, of, item, line);
                     all = all.zip(value).map(|(mut all, value)| {

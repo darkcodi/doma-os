@@ -241,7 +241,13 @@ impl Merge {
         let steps: Vec<Step> = path.iter().map(|key| Step::from(key.as_str())).collect();
         let name = path.join(".");
         let there = || sides.iter().flatten();
-        let entry = self.entries.iter().find(|entry| entry.key == name);
+        // App choices merge field by field, even inside a map. A color, a
+        // window size or the palette is one value, never a set of numbers.
+        let preferences = path.first().is_some_and(|key| key == "preferences");
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.key == name && !preferences);
         let tables = there().all(|side| side.is_object());
         let lists = there().all(|side| side.is_array());
         match entry.map(|entry| (entry, &entry.value)) {
@@ -250,7 +256,7 @@ impl Merge {
             }
             Some((entry, Kind::Map { .. })) if tables => return self.map(&steps, entry, sides),
             Some(_) => {}
-            None if lists => return self.list(&steps, None, sides),
+            None if lists && !preferences => return self.list(&steps, None, sides),
             None if tables => {
                 // The other side took out a whole section that we didn't touch: then its header goes, too.
                 if sides[2].is_none() && winner(sides[0], sides[1], sides[2]) == Winner::Theirs {

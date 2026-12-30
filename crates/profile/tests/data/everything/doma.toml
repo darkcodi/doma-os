@@ -197,3 +197,23 @@ defaults = { backend = "llvm", linker = "mold", packages = {} }
 [build-tools.projects.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
 backend = "cranelift"
 packages = { "vello_cpu" = "llvm" }
+
+[preferences]
+calculator = { digit-grouping = true }
+devices = { by = "Connection" }
+settings = { shape = "list" }
+printers = { shape = "details" }
+updates = { details = true }
+software = { only-installed = true }
+terminal = { ground = "black", size = 15, cursor = "line", blinks = true, kept = 20000 }
+notepad = { wrap = true, even = true, size = 18, status = false }
+services = { system = true, columns = { widths = { name = 60.0 } } }
+tasks = { tab = "startup", speed = "high", more = ["user"], off = [{ open = "calculator" }] }
+events = { log = "apps", unfolded = true }
+minesweeper = { level = "custom", own = { wide = 12, high = 10, mines = 20 }, questions = false }
+solitaire = { back = "canal", rules = { draw = "one", scoring = "vegas" }, status-bar = true }
+paint = { tool = "spray", colors = [[255, 0, 0, 255], [255, 255, 255, 255]], brush = [2, 1] }
+explorer = { habits = { tree = true }, folders = { "~/Projects" = { view = "list" } } }
+print = { apps = { notepad = { paper = "A4", margins = "wide" } } }
+watcher = { lowers = true, left-alone = { steam = "Steam" } }
+dialogs = { hidden = true, sort = "name", shape = "details" }

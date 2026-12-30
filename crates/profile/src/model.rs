@@ -84,6 +84,10 @@ pub struct Setup {
     pub wifi: Vec<Wifi>,
     #[serde(default)]
     pub changes: Changes,
+    /// Only the choices explicitly present in [preferences.<app>]. The schema
+    /// checks every field. An app supplies its own defaults for missing ones.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub preferences: BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mail: Option<crate::MailSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
