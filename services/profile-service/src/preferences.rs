@@ -2,6 +2,8 @@
 //! choices from older installations. A checkout without a choice then really
 //! means the default, even if this computer last ran a different setup.
 
+mod legacy;
+
 use crate::{
     Failure, Result, Service, own, places,
     service::{Loaded, Now},
@@ -153,6 +155,9 @@ pub fn start(service: &Service, state: &Path) -> Result<()> {
     let server = State::new(state.join("builds"), state.join("builds/cache"));
     if let Now::Good(loaded) = service.now() {
         import(service, state, &server, &loaded.setup)?;
+        if let Err(error) = legacy::import(service, state) {
+            tracing::warn!("Old app preferences could not be moved to the profile: {error}");
+        }
     }
     service
         .app_settings
@@ -184,6 +189,7 @@ pub(crate) fn project(service: &Service, now: &Now, startup: bool) {
 
 #[cfg(test)]
 mod tests {
+    mod legacy;
     use super::*;
     use crate::places::Places;
     use std::{fs, sync::Arc};
