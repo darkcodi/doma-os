@@ -6,12 +6,13 @@
 //! | The desk | The same | Shows lists and says what was clicked. It never gets a value |
 //! | Search | The same | The list, without values |
 //! | The finder, for keys that lie around | The same | Puts entries in, and compares |
-//! | The carrier, which is the profile service | It is Doma's own file. systemd starts it | Sealed files |
+//! | The carrier, which is the profile service | It is Doma's own file, started by systemd, and the connection is its own | Sealed files |
+//! | The lock screen | `doma-check-password`, started by the real lock screen | Opens Doma Keys with the password that PAM has just said yes to |
 //! | The part that talks to GitHub | A user of its own, on a socket of its own | A token, after a question about the `gh` behind it |
 //! | `doma`, typed by the owner | The guard: only shells are between it and a terminal | As every other program, but it puts something new in without a question, and opens Doma Keys with the password |
 //! | Every other program | Nobody of the above | The names of keys, tokens and projects. For everything else the owner is asked |
 //!
-//! `ssh`, the add-on, apps and PAM have sockets of their own, and no way to say any of this. **[`crate::door`] proves for each message that
+//! `ssh`, the add-on, apps and the sign-in have sockets of their own, and no way to say any of this. **[`crate::door`] proves for each message that
 //! it comes from the one who was looked at,** and not from another program that holds the same connection.
 
 use crate::{Request, Use};
@@ -26,17 +27,20 @@ pub enum Role {
     Search,
     Finder,
     Carrier,
+    /// `doma-check-password`, which the real lock screen has started. PAM has said yes to the password that it brings.
+    Lock,
     GitHub,
     Typed,
     Program,
 }
 
-pub const ROLES: [Role; 8] = [
+pub const ROLES: [Role; 9] = [
     Role::Window,
     Role::Desk,
     Role::Search,
     Role::Finder,
     Role::Carrier,
+    Role::Lock,
     Role::GitHub,
     Role::Typed,
     Role::Program,
@@ -62,9 +66,18 @@ impl Role {
                 "doma-loose-keys" => return Role::Finder,
                 _ => {}
             }
+            // The lock screen starts nothing else that comes here.
+            let mut programs = who.programs.iter();
+            let is_checker = programs
+                .next()
+                .is_some_and(|one| one.name == "doma-check-password");
+            if is_checker && programs.next().is_some_and(|one| one.part == "doma-lock") {
+                return Role::Lock;
+            }
         }
-        // The message bus has systemd start this one. It shows nothing, and gets only what is sealed.
-        if who.part == "doma-profile-service" {
+        // The message bus has systemd start this one. It shows nothing, and gets only what is sealed. That the connection is its own is
+        // proven by [`crate::door::greet`].
+        if who.service == "doma-profile-service" {
             return Role::Carrier;
         }
         match who.typed_part.as_str() {
@@ -112,6 +125,19 @@ fn typed_for(who: &Who, what: &Use) -> Option<(i32, u64)> {
     fits.then_some((typed.pid, typed.start))
 }
 
+/// The window tries a key that has just moved in, at a server that takes it. The owner has clicked on it there. What a `ProxyCommand` of
+/// theirs starts is a child of that `ssh`, and not this one.
+fn tried_by_the_window(who: &Who, what: &Use) -> Option<(i32, u64)> {
+    let [ssh, window, ..] = &who.programs[..] else {
+        return None;
+    };
+    let fits = matches!(what, Use::SignIn { .. })
+        && ssh.name == "ssh"
+        && ssh.of_system
+        && window.part == "doma-keys";
+    fits.then_some((ssh.pid, ssh.start))
+}
+
 /// Somebody who wants something, as the front ends of the service hand them on.
 #[derive(Debug, Clone)]
 pub struct Asker {
@@ -135,7 +161,7 @@ impl Asker {
         let program = who.programs.iter().find(first_other);
         let is_owner = matches!(
             role,
-            Role::Window | Role::Desk | Role::Search | Role::Finder
+            Role::Window | Role::Desk | Role::Search | Role::Finder | Role::Lock
         );
         Asker {
             role,
@@ -161,6 +187,15 @@ impl Asker {
     /// Whether this may happen without a question. **What leaves Doma Keys always needs a click.** What only uses a key doesn't if the
     /// owner has typed it, and if it goes where the words of the command lead.
     pub fn is_free(&self, what: &Use) -> Option<Free> {
+        if let Some(tried) = tried_by_the_window(&self.who, what) {
+            let Use::SignIn { server, .. } = what else {
+                return None;
+            };
+            return (server.is_proven && server.is_meant).then_some(Free {
+                answer: Answer::Click,
+                once_for: Some(tried),
+            });
+        }
         let typed = typed_for(&self.who, what)?;
         let once_for = match what {
             Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. } => {
@@ -187,13 +222,13 @@ impl Asker {
 /// Every request is here, so that a new one doesn't compile without an answer to this.
 pub fn may(role: Role, request: &Request) -> May {
     use May::{Ask, No, Yes};
-    use Role::{Carrier, Desk, Finder, GitHub, Program, Search, Typed, Window};
+    use Role::{Carrier, Desk, Finder, GitHub, Lock, Program, Search, Typed, Window};
     let only = |roles: &[Role]| if roles.contains(&role) { Yes } else { No };
     match request {
         // Everybody may make things stricter.
         Request::Status | Request::Lock | Request::Watch => Yes,
-        // A program has no reason to know the password, and could only try others. The lock screen has a way of its own, through PAM.
-        Request::Unlock { .. } => only(&[Window, Typed]),
+        // A program has no reason to know the password, and could only try others.
+        Request::Unlock { .. } => only(&[Window, Typed, Lock]),
         Request::Names => Yes,
         // Also if the owner has typed it: `./program`, typed in a terminal, can turn into `doma` and read what comes out.
         Request::Give { .. } => match role {
@@ -269,6 +304,13 @@ mod tests {
         }
     }
 
+    fn service(name: &str) -> Who {
+        Who {
+            service: name.into(),
+            ..Who::default()
+        }
+    }
+
     #[test]
     fn only_the_session_makes_a_window() {
         assert_eq!(Role::of(&who("doma-keys", true, "")), Role::Window);
@@ -279,10 +321,36 @@ mod tests {
         assert_eq!(Role::of(&who("", true, "claude")), Role::Program);
         assert_eq!(Role::of(&Who::default()), Role::Program);
         // The bus has systemd start it.
+        assert_eq!(Role::of(&service("doma-profile-service")), Role::Carrier);
         assert_eq!(
             Role::of(&who("doma-profile-service", false, "")),
-            Role::Carrier
+            Role::Program
         );
+        assert_eq!(Role::of(&service("doma-keys")), Role::Program);
+    }
+
+    #[test]
+    fn only_the_real_lock_screen_brings_a_password_that_pam_has_seen() {
+        let below = |name: &str, above: &str, from_session| {
+            let program = |name: &str, part: &str| Program {
+                name: name.into(),
+                part: part.into(),
+                ..Program::default()
+            };
+            Role::of(&Who {
+                from_session,
+                programs: vec![program(name, ""), program("doma-lock", above)],
+                ..Who::default()
+            })
+        };
+        let checker = "doma-check-password";
+        assert_eq!(below(checker, "doma-lock", true), Role::Lock);
+        // Every program can start it, and call itself like the lock screen.
+        assert_eq!(below(checker, "", true), Role::Program);
+        assert_eq!(below(checker, "doma-explorer", true), Role::Program);
+        assert_eq!(below(checker, "doma-lock", false), Role::Program);
+        assert_eq!(below("sh", "doma-lock", true), Role::Program);
+        assert_eq!(may(Role::Lock, &Request::Rows { apps: false }), May::No);
     }
 
     /// Name, typed, and whether it is the system's own file.
@@ -404,6 +472,34 @@ mod tests {
                 "{not_typed:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_window_may_try_a_key_and_nobody_else_below_it() {
+        let below = |first: &str, part: &str| {
+            let mut asker = chain(&[(first, false, true), ("doma-keys", false, true)]);
+            asker.who.programs[1].part = part.into();
+            asker
+        };
+        let good = sign_in(server(true, true));
+        let free = below("ssh", "doma-keys").is_free(&good).unwrap();
+        assert_eq!((free.answer, free.once_for), (Answer::Click, Some((10, 0))));
+        // A program with the same name, another part, and another program below the window.
+        for (first, part) in [("ssh", ""), ("ssh", "doma-search"), ("curl", "doma-keys")] {
+            assert_eq!(below(first, part).is_free(&good), None);
+        }
+        let window = below("ssh", "doma-keys");
+        assert_eq!(window.is_free(&sign_in(server(false, true))), None);
+        assert_eq!(window.is_free(&sign_in(server(true, false))), None);
+        assert_eq!(window.is_free(&push(server(true, true))), None);
+        // `ProxyCommand` of the owner's settings.
+        let mut proxy = chain(&[
+            ("ssh", false, true),
+            ("ssh", false, true),
+            ("doma-keys", false, true),
+        ]);
+        proxy.who.programs[2].part = "doma-keys".into();
+        assert_eq!(proxy.is_free(&good), None);
     }
 
     #[test]

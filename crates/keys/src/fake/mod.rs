@@ -152,12 +152,17 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// Lists that somebody has closed.
+    closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
     buses: VecDeque<Vec<OwnedFd>>,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
+    /// For a test with real processes.
+    finds: Option<Arc<Finds>>,
+    looks: Option<Arc<Looks>>,
     /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
     spent: BTreeSet<(i32, u64)>,
     runs: BTreeSet<(i32, u64)>,
@@ -170,6 +175,9 @@ struct World {
     revealed: Vec<String>,
     last: u128,
 }
+
+type Finds = dyn Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync;
+type Looks = dyn Fn(&Asker) -> Option<String> + Send + Sync;
 
 /// Copies share what is in there.
 #[derive(Clone, Default)]
@@ -295,6 +303,19 @@ impl Fake {
     /// What `doma-key-look` says about everybody.
     pub fn will_look(&self, said: &str) {
         self.world().seen = Some(said.into());
+    }
+
+    /// Whoever asks is found out by this, for a test with real processes.
+    pub fn finds_with(
+        &self,
+        finds: impl Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync + 'static,
+    ) {
+        self.world().finds = Some(Arc::new(finds));
+    }
+
+    /// The same for what they are about to do.
+    pub fn looks_with(&self, looks: impl Fn(&Asker) -> Option<String> + Send + Sync + 'static) {
+        self.world().looks = Some(Arc::new(looks));
     }
 
     /// Sends this to every window and to the carrier.
@@ -428,9 +449,8 @@ pub fn asker(role: Role) -> Asker {
         Role::Desk => ("doma-keys-desk", ""),
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
-        Role::Carrier => ("doma-profile-service", ""),
         Role::Typed => ("", "doma"),
-        Role::GitHub | Role::Program => ("", ""),
+        Role::Carrier | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
     let by = match role {
         Role::Program => ("Claude Code", "shop", "claude › bash"),
@@ -446,6 +466,10 @@ pub fn asker(role: Role) -> Asker {
         },
         part: part.into(),
         from_session: !part.is_empty(),
+        service: match role {
+            Role::Carrier => "doma-profile-service".into(),
+            _ => String::new(),
+        },
         typed_part: typed_part.into(),
         ..Who::default()
     };
@@ -564,6 +588,10 @@ impl Core for Fake {
     }
 
     fn who(&self, process: Arc<OwnedFd>) -> Option<Asker> {
+        let finds = self.world().finds.clone();
+        if let Some(finds) = finds {
+            return finds(process);
+        }
         let somebody = self.world().somebody.clone();
         let somebody = somebody.unwrap_or_else(|| asker(Role::Program));
         Some(Asker {
@@ -572,8 +600,12 @@ impl Core for Fake {
         })
     }
 
-    fn look(&self, _by: &Asker) -> Option<String> {
-        self.world().seen.clone()
+    fn look(&self, by: &Asker) -> Option<String> {
+        let looks = self.world().looks.clone();
+        match looks {
+            Some(looks) => looks(by),
+            None => self.world().seen.clone(),
+        }
     }
 
     fn rows(&self) -> Vec<Row> {
@@ -670,6 +702,14 @@ impl Core for Fake {
         let row = world.item(id)?.row();
         world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         world.values(id, fields, by)
+    }
+
+    fn refuse(&self, by: &Asker, id: &Id, what: &Use) {
+        let mut world = self.world();
+        if let Ok(row) = world.item(id).map(Item::row) {
+            let line = what.line(Some(&row), &by.by, Answer::NotAllowed);
+            world.log.push(line);
+        }
     }
 
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal> {
@@ -775,6 +815,9 @@ impl Core for Fake {
     fn offer(&self, offer: Offer) -> Option<usize> {
         let chosen = {
             let mut world = self.world();
+            if world.closed.contains(&offer.number) {
+                return None;
+            }
             world.offered.push(offer.clone());
             if let Some(click) = world.clicks.pop_front() {
                 return click.filter(|row| *row < offer.choices.len());
@@ -796,6 +839,7 @@ impl Core for Fake {
     fn close(&self, offer: u64) {
         let mut world = self.world();
         world.open.remove(&offer);
+        world.closed.insert(offer);
         if let Some(desk) = &world.desk {
             desk.send(Event::Gone { offer });
         }
