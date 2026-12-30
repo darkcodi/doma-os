@@ -29,6 +29,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Only Rust, only compiled programs.** No JavaScript, TypeScript or Python in the repository, also not in tests, tools and mock-ups. The owner decided it on 26 December 2026 | [Rules](../AGENTS.md#rules-of-the-owner) |
 | **Getting rid of C is the goal,** and a plan for later: pure Rust everywhere, and ideally only rustup to build this repository. The owner decided it on 28 December 2026. How, in what order and what stays C is proposed | [Pure Rust](PURE_RUST.md) |
 | Doma is released under the MIT License | [LICENSE](../LICENSE) |
+| **Prepare a planned release on this PC only.** Prepare the screenshots and files and run the checks locally. Until the owner asks for the release, create no GitHub draft, upload no release archive and create no tag. Keep pushing main and the usual program cache. A change to the version or commit makes the preparation out of date. Run the required release checks on the exact commit before publishing. The owner chose this on 29 December 2026 | [Release pages](DEVELOPMENT.md#release-pages) |
 
 ### The desktop
 
