@@ -18,7 +18,8 @@
 //!   leaves. Minimized, only the taskbar shows it. Out of each of these it goes back to where it was.
 //! - **A window can have half of a display,** the left or the right one of what the taskbar leaves. It has its frame then, and
 //!   gets more if it needs that. Out of there it goes back to where it was, too. Once an edge of it is dragged, it is a window
-//!   in its place again. Let go at an outer edge of the screen, a window gets such a half, and at the upper one all of it.
+//!   in its place again. Let go at either side of a display, even where two meet, and it gets such a half. At an exposed upper
+//!   edge it gets all of it.
 //! - **A dialog belongs to its parent.** It is directly in front of it, and visible only while the parent is. It can't be
 //!   minimized, maximized or put onto a half. While a modal dialog is open, its parent can't become active: the dialog does
 //!   instead.
