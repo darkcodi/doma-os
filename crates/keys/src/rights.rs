@@ -2,19 +2,20 @@
 //!
 //! | Who | How the service knows | What they may do |
 //! | --- | --- | --- |
-//! | The window | It is Doma's own file, and the session has started it | Everything about entries and computers. A value only after **Show**, **Copy** or **Edit…** |
+//! | The window | It is Doma's own file, and the session has started it | Everything about entries and computers. A value only after **Show**, **Copy** or **Edit…**. What gives everything away at once is asked in the window of the guard |
 //! | The desk | The same | Shows lists and says what was clicked. It never gets a value |
 //! | Search | The same | The list, without values |
 //! | The finder, for keys that lie around | The same | Puts entries in, and compares |
-//! | The carrier, which is the profile service | The same | Sealed files |
+//! | The carrier, which is the profile service | It is Doma's own file. systemd starts it | Sealed files |
 //! | The part that talks to GitHub | A user of its own, on a socket of its own | A token, after a question about the `gh` behind it |
-//! | `doma`, typed by the owner | The guard: only shells are between it and a terminal | As every other program, but it puts something new in without a question |
+//! | `doma`, typed by the owner | The guard: only shells are between it and a terminal | As every other program, but it puts something new in without a question, and opens Doma Keys with the password |
 //! | Every other program | Nobody of the above | The names of keys, tokens and projects. For everything else the owner is asked |
 //!
-//! `ssh`, the add-on, apps and PAM have sockets of their own, and no way to say any of this.
+//! `ssh`, the add-on, apps and PAM have sockets of their own, and no way to say any of this. **[`crate::door`] proves for each message that
+//! it comes from the one who was looked at,** and not from another program that holds the same connection.
 
-use crate::Request;
-use doma_guard::{By, Who};
+use crate::{Request, Use};
+use doma_guard::{Answer, By, Who};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
@@ -49,19 +50,6 @@ pub enum May {
     No,
 }
 
-/// Programs that others start to get their key. Whoever has started them is the one who asks.
-const HELPERS: [&str; 9] = [
-    "ssh",
-    "ssh-keygen",
-    "git",
-    "git-remote-https",
-    "git-credential-doma",
-    "docker-credential-doma",
-    "cargo-credential-doma",
-    "doma-aws-key",
-    "gh",
-];
-
 impl Role {
     /// The role of whoever is at the socket of the owner. [`Role::GitHub`] has a socket of its own.
     pub fn of(who: &Who) -> Role {
@@ -72,39 +60,66 @@ impl Role {
                 "doma-keys-desk" => return Role::Desk,
                 "doma-search" => return Role::Search,
                 "doma-loose-keys" => return Role::Finder,
-                "doma-profile-service" => return Role::Carrier,
                 _ => {}
             }
+        }
+        // The message bus has systemd start this one. It shows nothing, and gets only what is sealed.
+        if who.part == "doma-profile-service" {
+            return Role::Carrier;
         }
         match who.typed_part.as_str() {
             "doma" => Role::Typed,
             _ => Role::Program,
         }
     }
+
+    /// A part of Doma. For these, a place at the socket is always free.
+    pub fn is_ours(self) -> bool {
+        !matches!(self, Role::Typed | Role::Program)
+    }
 }
 
-/// Whether the owner has typed the command that wants a key: `git push`, which starts `ssh`, or `cargo publish`, which starts its helper.
-/// A hook of Git, a script or an agent in between, and it isn't typed.
-pub fn is_typed(who: &Who) -> bool {
-    for program in &who.programs {
-        if program.typed {
-            return true;
-        }
-        if !HELPERS.contains(&program.name.as_str()) {
-            return false;
-        }
-    }
-    false
+/// Something may happen without a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Free {
+    /// What the log says.
+    pub answer: Answer,
+    /// Only for the first use of this process: its number and its start. A hook below a typed `git push` can turn into `ssh`, and nobody can
+    /// tell the two apart. So what somebody has typed is worth one sign-in, and the next one asks.
+    pub once_for: Option<(i32, u64)>,
+}
+
+/// Which process the owner has typed for this, if the programs that use a key are exactly those that belong to it: `ssh`, or `ssh` below
+/// `git`. Every one of them has to be the system's own file, because a name can be anybody's. With anything else in between or in their
+/// place, it isn't typed: a script, an agent, `npm`, a build script.
+fn typed_for(who: &Who, what: &Use) -> Option<(i32, u64)> {
+    let (first, below_git) = match what {
+        Use::SignIn { .. } => ("ssh", false),
+        Use::Push { .. } | Use::Fetch { .. } => ("ssh", true),
+        Use::Sign { .. } => ("ssh-keygen", true),
+        Use::GitHub { .. } => ("gh", false),
+        _ => return None,
+    };
+    let at = who.programs.iter().position(|program| program.typed)?;
+    let (used, _) = who.programs.split_at(at + 1);
+    let (own, above) = used.split_first()?;
+    let fits = own.name == first
+        && above.is_empty() != below_git
+        // `git pull` starts `git fetch`.
+        && above.iter().all(|program| program.name == "git")
+        && used.iter().all(|program| program.of_system);
+    let typed = &who.programs[at];
+    fits.then_some((typed.pid, typed.start))
 }
 
 /// Somebody who wants something, as the front ends of the service hand them on.
 #[derive(Debug, Clone)]
 pub struct Asker {
     pub role: Role,
-    /// For the log and for the column **By**.
+    /// Everything that the guard has found out.
+    pub who: Who,
+    /// For the log and for the column **By**. What a window of Doma does is the owner.
     pub by: By,
-    /// See [`is_typed`]. Then nobody is asked, and the log says so.
-    pub is_typed: bool,
     /// The program that gets a value itself: `cargo`.
     pub program: String,
     /// The process, for the guard. `None` only in tests.
@@ -112,27 +127,60 @@ pub struct Asker {
 }
 
 impl Asker {
-    pub fn of(who: &Who, process: Option<Arc<OwnedFd>>) -> Asker {
+    pub fn of(who: Who, process: Option<Arc<OwnedFd>>) -> Asker {
         let first_other = |program: &&doma_guard::Program| {
             !program.name.starts_with("doma") && !program.name.contains("-credential-doma")
         };
+        let role = Role::of(&who);
         let program = who.programs.iter().find(first_other);
+        let is_owner = matches!(
+            role,
+            Role::Window | Role::Desk | Role::Search | Role::Finder
+        );
         Asker {
-            role: Role::of(who),
-            by: who.by.clone(),
-            is_typed: is_typed(who),
+            role,
+            by: By {
+                is_owner: is_owner || who.by.is_owner,
+                ..who.by.clone()
+            },
             program: program.map(|one| one.name.clone()).unwrap_or_default(),
             process,
+            who,
         }
     }
-}
 
-impl Asker {
-    /// Whether this may happen without a question, and what the log says then. **What leaves Doma Keys always needs a click.** What only
-    /// uses a key, such as `git push`, doesn't if the owner has typed it.
-    pub fn is_free(&self, what: &crate::Use) -> Option<doma_guard::Answer> {
-        (self.is_typed && !what.is_seen() && !matches!(what, crate::Use::Keep { .. }))
-            .then_some(doma_guard::Answer::Typed)
+    /// The process behind a request of the part that talks to GitHub, which it has handed over as a file. It asks as that one, and may not
+    /// more than the token for this request.
+    pub fn for_github(self) -> Asker {
+        Asker {
+            role: Role::GitHub,
+            ..self
+        }
+    }
+
+    /// Whether this may happen without a question. **What leaves Doma Keys always needs a click.** What only uses a key doesn't if the
+    /// owner has typed it, and if it goes where the words of the command lead.
+    pub fn is_free(&self, what: &Use) -> Option<Free> {
+        let typed = typed_for(&self.who, what)?;
+        let once_for = match what {
+            Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. } => {
+                (server.is_proven && server.is_meant).then_some(Some(typed))?
+            }
+            // One `git rebase` signs many commits, and one `gh` makes up to four requests.
+            Use::Sign { .. } => None,
+            Use::GitHub { .. } if what.minutes() > 0 => None,
+            _ => return None,
+        };
+        Some(Free {
+            answer: Answer::Typed,
+            once_for,
+        })
+    }
+
+    /// **Once** counts for this run of `gh`, which makes several requests for one command.
+    pub fn run(&self) -> Option<(i32, u64)> {
+        let first = self.who.programs.first()?;
+        Some((first.pid, first.start))
     }
 }
 
@@ -142,14 +190,17 @@ pub fn may(role: Role, request: &Request) -> May {
     use Role::{Carrier, Desk, Finder, GitHub, Program, Search, Typed, Window};
     let only = |roles: &[Role]| if roles.contains(&role) { Yes } else { No };
     match request {
-        // Whoever knows the password may open it, and everybody may make things stricter.
-        Request::Status | Request::Unlock { .. } | Request::Lock | Request::Watch => Yes,
+        // Everybody may make things stricter.
+        Request::Status | Request::Lock | Request::Watch => Yes,
+        // A program has no reason to know the password, and could only try others. The lock screen has a way of its own, through PAM.
+        Request::Unlock { .. } => only(&[Window, Typed]),
         Request::Names => Yes,
         // Also if the owner has typed it: `./program`, typed in a terminal, can turn into `doma` and read what comes out.
         Request::Give { .. } => match role {
             Typed | Program => Ask,
             _ => No,
         },
+        // `answer` asks a typed `doma`, too, if there is something already.
         Request::Keep { replaces, .. } => match role {
             Window | Finder => Yes,
             Typed if !replaces => Yes,
@@ -160,6 +211,14 @@ pub fn may(role: Role, request: &Request) -> May {
         Request::Compare { .. } => only(&[Window, Finder]),
         // Not for the passwords of apps.
         Request::Rows { apps: false } => only(&[Window, Search]),
+        // The window runs as the owner. So what gives away everything, or lets somebody in for good, is asked where no program can reach.
+        // It is asked there and nowhere else, so nobody is asked twice.
+        Request::Export { .. } | Request::LetIn { .. } | Request::StartAnew => match role {
+            Window => Ask,
+            _ => No,
+        },
+        // The first time, `answer` asks: whoever chooses these words can open everything from then on.
+        Request::Words { .. } => only(&[Window]),
         Request::Rows { apps: true }
         | Request::Details { .. }
         | Request::Show { .. }
@@ -173,16 +232,19 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::ToLookAt
         | Request::Ignore { .. }
         | Request::Import { .. }
-        | Request::Export { .. }
+        | Request::BringCopy { .. }
         | Request::OldPassword { .. }
+        | Request::LeakQuestions
+        | Request::Leaked { .. }
+        | Request::KeepDraft { .. }
+        | Request::Draft
         | Request::Computers
-        | Request::Words { .. }
         | Request::AskToEnter
-        | Request::LetIn { .. }
         | Request::SendAway { .. }
         | Request::RemoveComputer { .. }
         | Request::GitKey
-        | Request::OnlyIReadIt { .. } => only(&[Window]),
+        | Request::OnlyIReadIt { .. }
+        | Request::Look => only(&[Window]),
         Request::Exchange { .. } | Request::Sent { .. } | Request::Stays { .. } => only(&[Carrier]),
         Request::Desk | Request::Chosen { .. } => only(&[Desk]),
         Request::GitHubToken { .. } => match role {
@@ -216,45 +278,181 @@ mod tests {
         assert_eq!(Role::of(&who("", false, "doma")), Role::Typed);
         assert_eq!(Role::of(&who("", true, "claude")), Role::Program);
         assert_eq!(Role::of(&Who::default()), Role::Program);
+        // The bus has systemd start it.
+        assert_eq!(
+            Role::of(&who("doma-profile-service", false, "")),
+            Role::Carrier
+        );
     }
 
-    fn programs(names: &[(&str, bool)]) -> Who {
-        let program = |(name, typed): &(&str, bool)| Program {
-            name: (*name).into(),
-            typed: *typed,
-            ..Program::default()
-        };
-        Who {
-            programs: names.iter().map(program).collect(),
+    /// Name, typed, and whether it is the system's own file.
+    fn chain(names: &[(&str, bool, bool)]) -> Asker {
+        let programs = names
+            .iter()
+            .enumerate()
+            .map(|(at, (name, typed, of_system))| Program {
+                pid: 10 + at as i32,
+                name: (*name).into(),
+                typed: *typed,
+                of_system: *of_system,
+                ..Program::default()
+            });
+        let who = Who {
+            programs: programs.collect(),
             ..Who::default()
+        };
+        Asker::of(who, None)
+    }
+
+    fn server(is_proven: bool, is_meant: bool) -> Server {
+        Server {
+            is_proven,
+            is_meant,
+            key: "SHA256:x".into(),
+            ..Server::said("github.com")
+        }
+    }
+
+    fn push(server: Server) -> Use {
+        Use::Fetch {
+            server,
+            user: "git".into(),
+            repository: "sam/shop".into(),
+        }
+    }
+
+    fn sign_in(server: Server) -> Use {
+        Use::SignIn {
+            server,
+            user: "sam".into(),
+            command: String::new(),
         }
     }
 
     #[test]
-    fn typed_goes_through_helpers_and_nothing_else() {
-        for typed in [
-            &[("ssh", true)][..],
-            &[("ssh", false), ("git", true), ("bash", false)],
-            &[("cargo-credential-doma", false), ("cargo", true)],
+    fn typed_is_one_command_of_the_system_and_nothing_else() {
+        let good = server(true, true);
+        let git = [
+            ("ssh", false, true),
+            ("git", true, true),
+            ("bash", false, true),
+        ];
+        let free = chain(&git).is_free(&push(good.clone())).unwrap();
+        // One sign-in for this `git`.
+        assert_eq!((free.answer, free.once_for), (Answer::Typed, Some((11, 0))));
+        let pull = [
+            ("ssh", false, true),
+            ("git", false, true),
+            ("git", true, true),
+        ];
+        assert!(chain(&pull).is_free(&push(good.clone())).is_some());
+        assert!(
+            chain(&[("ssh", true, true)])
+                .is_free(&sign_in(good.clone()))
+                .is_some()
+        );
+        // A hook that turns into `ssh` and goes somewhere else.
+        assert_eq!(chain(&git).is_free(&sign_in(good.clone())), None);
+        for bad in [
+            server(false, true),
+            server(true, false),
+            Server::said("github.com"),
         ] {
-            assert!(is_typed(&programs(typed)), "{typed:?}");
+            assert_eq!(chain(&git).is_free(&push(bad)), None);
         }
         for not_typed in [
             &[][..],
+            &[("ssh", false, true)],
+            // `bash -c 'git push'` leaves no `bash`.
             &[
-                ("ssh", false),
-                ("git", false),
-                ("bash", false),
-                ("claude", true),
+                ("ssh", false, true),
+                ("git", false, true),
+                ("codex", true, true),
             ],
+            &[
+                ("ssh", false, true),
+                ("git", false, true),
+                ("bash", false, true),
+                ("claude", true, true),
+            ],
+            // A build script that has turned into `ssh`.
+            &[("ssh", false, true), ("cargo", true, true)],
+            // A file that is only called like that.
+            &[
+                ("ssh", false, true),
+                ("git", false, false),
+                ("npm", true, true),
+            ],
+            &[("ssh", false, false), ("git", true, true)],
+            &[("ssh", false, true), ("git", true, false)],
             // A hook of the project, below a push that somebody has typed.
-            &[("ssh", false), ("sh", false), ("git", true)],
-            &[("doma", false), ("make", true)],
+            &[
+                ("ssh", false, true),
+                ("sh", false, true),
+                ("git", true, true),
+            ],
+            &[("ssh", false, true), ("make", true, true)],
         ] {
-            assert!(!is_typed(&programs(not_typed)), "{not_typed:?}");
+            assert_eq!(
+                chain(not_typed).is_free(&push(good.clone())),
+                None,
+                "{not_typed:?}"
+            );
+            assert_eq!(
+                chain(not_typed).is_free(&sign_in(good.clone())),
+                None,
+                "{not_typed:?}"
+            );
         }
-        let cargo = programs(&[("cargo-credential-doma", false), ("cargo", true)]);
-        assert_eq!(Asker::of(&cargo, None).program, "cargo");
+    }
+
+    #[test]
+    fn typed_gh_is_free_for_what_a_permission_would_cover() {
+        let gh = |does| Use::GitHub {
+            command: "gh x".into(),
+            does,
+        };
+        let typed = chain(&[("gh", true, true), ("bash", false, true)]);
+        assert!(typed.is_free(&gh(github::Does::Works)).is_some());
+        assert_eq!(
+            typed.is_free(&gh(github::Does::Changes("add a key".into()))),
+            None
+        );
+        let below = chain(&[("gh", false, true), ("npm", true, true)]);
+        assert_eq!(below.is_free(&gh(github::Does::Reads)), None);
+        // A script that asks `gh` for the token and turns into another program.
+        let curl = chain(&[("curl", true, true)]);
+        assert_eq!(curl.is_free(&gh(github::Does::Reads)), None);
+    }
+
+    #[test]
+    fn what_a_program_gets_itself_is_never_free() {
+        let start = Use::Start {
+            command: "cargo run".into(),
+            values: Vec::new(),
+        };
+        for what in [
+            start,
+            Use::Print,
+            Use::Read {
+                server: "ghcr.io".into(),
+            },
+        ] {
+            let typed = chain(&[("doma", true, true), ("bash", false, true)]);
+            assert_eq!(typed.is_free(&what), None);
+        }
+        let cargo = chain(&[
+            ("cargo-credential-doma", false, false),
+            ("cargo", true, true),
+        ]);
+        assert_eq!(cargo.program, "cargo");
+    }
+
+    #[test]
+    fn what_a_window_does_is_the_owner() {
+        let mut window = who("doma-keys", true, "");
+        window.by.name = "doma-keys".into();
+        assert_eq!(Asker::of(window, None).by.words(), "You");
     }
 
     /// Everything that an answer with a value comes from.
@@ -269,7 +467,7 @@ mod tests {
         let show = Request::Show {
             id: id.clone(),
             field: "password".into(),
-            earlier: 0,
+            since: None,
             why: Reason::Copy,
         };
         let digits = Request::Digits { id, copied: false };
@@ -278,14 +476,14 @@ mod tests {
             command: "gh api /user".into(),
             method: "GET".into(),
             path: "/user".into(),
-            change: None,
-            only_reads: true,
+            query: None,
         };
         for (request, roles) in [
             (&give, &[][..]),
             (&show, &[Role::Window]),
             (&digits, &[Role::Window]),
-            (&export, &[Role::Window]),
+            (&Request::Draft, &[Role::Window]),
+            (&export, &[]),
             (&token, &[]),
         ] {
             for role in ROLES {
@@ -296,10 +494,9 @@ mod tests {
                     "{role:?} {request:?}"
                 );
             }
-            assert_ne!(may(Role::Program, request), May::Yes);
-            assert_ne!(may(Role::Typed, request), May::Yes);
             assert_eq!(may(Role::Desk, request), May::No);
             assert_eq!(may(Role::Search, request), May::No);
+            assert_eq!(may(Role::Carrier, request), May::No);
         }
         let new = NewEntry::new(Kind::Token, "x");
         let compare = Request::Compare { entry: new.clone() };
@@ -310,5 +507,25 @@ mod tests {
         };
         assert_eq!(may(Role::Program, &keep), May::Ask);
         assert_eq!(may(Role::Typed, &keep), May::Ask);
+        let unlock = Request::Unlock {
+            password: "x".into(),
+        };
+        assert_eq!(may(Role::Program, &unlock), May::No);
+    }
+
+    #[test]
+    fn what_gives_everything_away_is_asked_outside_of_the_window() {
+        let let_in = Request::LetIn {
+            name: "x".into(),
+            code: "1".into(),
+        };
+        for request in [
+            Request::Export { how: How::Sealed },
+            let_in,
+            Request::StartAnew,
+        ] {
+            assert_eq!(may(Role::Window, &request), May::Ask);
+            assert_eq!(may(Role::Program, &request), May::No);
+        }
     }
 }

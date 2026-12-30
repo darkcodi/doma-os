@@ -6,7 +6,7 @@
 //! Everything here may wait: for the owner, or for the disk. Call it from a thread of its own, or with `spawn_blocking`.
 
 use crate::entry::{Details, NewEntry, Row};
-use crate::firefox::{Move, Offer};
+use crate::firefox::Offer;
 use crate::request::{Compared, Event, Kept, Refusal, Reply, Request};
 use crate::{Asker, Id, Secret, Status, Use};
 use std::collections::VecDeque;
@@ -17,6 +17,9 @@ use std::time::Duration;
 /// Fields with their values.
 pub type Values = Vec<(String, Secret)>;
 
+/// **What is open when.** Passwords of apps ([`crate::Kind::App`]) follow [`Status::apps_open`], and everything else follows
+/// [`Status::is_open`]. That counts for every method here: `details`, `change`, `delete`, `keep` and `click` say [`Refusal::Locked`]
+/// otherwise. Only `use_it` goes on with what a running permission covers.
 pub trait Core: Send + Sync {
     fn status(&self) -> Status;
 
@@ -24,17 +27,42 @@ pub trait Core: Send + Sync {
     /// still locked. **Never say then that there is nothing:** an app would make a new key and write it over the old one.
     fn wait_open(&self, apps: bool, patience: Duration) -> bool;
 
-    /// All entries but the passwords of apps. While it is locked, only those that a permission still covers.
+    // ---- Who asks ----
+
+    /// Finds out through the guard who this process is. Every front end takes its [`Asker`] from here: the process at the other end of a
+    /// socket ([`crate::door::Peer`]), or of a message on the session bus. `None` if it has ended or nobody can tell.
+    fn who(&self, process: Arc<OwnedFd>) -> Option<Asker>;
+
+    /// What `doma-key-look` says about this process, such as which commits are about to be pushed. It is what the program says, and no proof.
+    fn look(&self, by: &Asker) -> Option<String>;
+
+    // ---- What there is ----
+
+    /// All entries but the passwords of apps. While it is locked, those that a permission still covers, and **every SSH key**, because names
+    /// and public halves are no secret. So the agent can say that it is locked, and `ssh` doesn't tell somebody that their key is wrong.
     fn rows(&self) -> Vec<Row>;
 
-    /// The passwords of apps, with their attributes. The secrets come with [`Core::use_it`] or [`Core::click`].
+    /// The passwords of apps, with their attributes. The secrets come with [`Core::use_apps`] or [`Core::click`]. Their field `app` is
+    /// [`crate::apps::name`] of the app that has saved them, and empty for what came from oo7.
     fn apps(&self) -> Result<Vec<Details>, Refusal>;
 
     fn details(&self, id: &Id) -> Result<Details, Refusal>;
 
+    /// The entry that this server took last, by the checksum of its key. It goes first, because the first key that fits decides the account.
+    fn takes(&self, server: &str) -> Option<Id>;
+    fn took(&self, server: &str, id: &Id);
+
+    // ---- Using it ----
+
     /// Somebody wants to do this with an entry. Asks the owner unless [`Asker::is_free`] says otherwise or a permission covers it, writes
     /// it down, and gives these fields after a yes. The other fields stay out of the answer, and so do those that aren't there.
+    ///
+    /// A [`crate::Free::once_for`] counts only once. For [`Use::GitHub`] without a change of its own, **Once** counts for the same
+    /// [run](Asker::run) of `gh` until it ends.
     fn use_it(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal>;
+
+    /// The same for several passwords of one app, with one question for all of them. `what` is [`Use::AppPassword`].
+    fn use_apps(&self, by: &Asker, ids: &[Id], what: &Use) -> Result<Vec<(Id, Secret)>, Refusal>;
 
     /// The same for something that the owner has just clicked, or that needs no question by a rule. `answer` is what the log says.
     ///
@@ -42,29 +70,45 @@ pub trait Core: Send + Sync {
     /// [`Core::offer`], and the Secret Service for an app that gets back what it has saved itself.
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal>;
 
-    /// Puts an entry in, see [`Request::Keep`]. `what` is for the log, and with `asks` the owner has to say yes first.
+    /// Asks about something that isn't about one entry, such as [`Use::Export`], and writes it down.
+    fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal>;
+
+    // ---- Changing it. A yes means that it is on the disk, with its folder. ----
+
+    /// Puts an entry in, see [`Request::Keep`]. `what` is for the log. With `asks`, the owner has to say yes first, and the question names
+    /// that row. **Whether another value is there is said only after the yes.**
     fn keep(
         &self,
         by: &Asker,
         entry: NewEntry,
         replaces: bool,
         what: &Use,
-        asks: bool,
+        asks: Option<&Row>,
     ) -> Result<Kept, Refusal>;
 
-    /// See [`Request::Compare`]. [`Compared::of`] does the work.
+    /// See [`Request::Compare`]. [`Compared::of`] does the work, and this adds [`Compared::file_may_go`].
     fn compare(&self, entry: &NewEntry) -> Result<Compared, Refusal>;
 
-    fn change(&self, id: &Id, fields: Vec<(String, Option<Secret>)>) -> Result<(), Refusal>;
+    fn change(
+        &self,
+        by: &Asker,
+        id: &Id,
+        fields: Vec<(String, Option<Secret>)>,
+        what: &Use,
+    ) -> Result<(), Refusal>;
 
-    fn delete(&self, ids: &[Id]) -> Result<(), Refusal>;
+    fn delete(&self, by: &Asker, ids: &[Id]) -> Result<(), Refusal>;
 
-    /// Shows a list on the desktop and waits for the click. `None` if it was closed, or if there is no desktop.
+    // ---- The desktop ----
+
+    /// Shows a list on the desktop and waits for the click. `None` if it was closed, if there is no desktop, after
+    /// [`crate::firefox::Place::patience`], and if another one takes its place. A list takes the place of a list, and a balloon that of a
+    /// balloon. Whoever waited for the old one hears `None` right away.
     fn offer(&self, offer: Offer) -> Option<usize>;
-
-    /// For a list that is open.
-    fn press(&self, offer: u64, key: Move);
     fn close(&self, offer: u64);
+
+    /// Opens the window at this place. See [`crate::window`] for programs that aren't the service.
+    fn open(&self, id: Option<Id>);
 
     /// *Not for this site*, in the balloon after a sign-in.
     fn never_saves(&self, site: &str) -> bool;
@@ -73,8 +117,13 @@ pub trait Core: Send + Sync {
     /// What happens from now on. [`Feed::close`] ends it.
     fn watch(&self) -> Arc<Feed>;
 
-    /// The part on the desktop has come, with the session bus and the files of oo7. It gets the lists.
+    /// The part on the desktop has come, with the session bus and the files of oo7. It gets the lists. If it goes and no new one comes within
+    /// 10 seconds, everything is locked: nobody would say any more that the screen is.
     fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed>;
+
+    /// For the Secret Service: waits for the next desk, and gives the files that it has brought, the open session bus first. `None` once the
+    /// service ends.
+    fn next_bus(&self) -> Option<Vec<OwnedFd>>;
 
     /// What only the socket of the owner asks for. [`crate::may`] has said yes already.
     fn more(&self, by: &Asker, request: Request) -> Result<Reply, Refusal>;
@@ -87,7 +136,7 @@ pub struct Feed {
     rings: Condvar,
 }
 
-/// Whoever doesn't read hears later that something has changed. More than this says the same.
+/// Of lists that wait for a desk.
 const MOST: usize = 256;
 
 impl Feed {
@@ -98,8 +147,21 @@ impl Feed {
         if *closed {
             return false;
         }
-        if events.back() != Some(&event) && events.len() < MOST {
-            events.push_back(event);
+        match event {
+            // Only the newest one counts. **A window must never miss that everything was locked,** however busy it is.
+            Event::Status(_) => {
+                events.retain(|other| !matches!(other, Event::Status(_)));
+                events.push_back(event);
+            }
+            // These say the same however often they come.
+            Event::Changed | Event::Send | Event::Look | Event::Closing => {
+                if !events.contains(&event) {
+                    events.push_back(event);
+                }
+            }
+            // A list that is too old for a desk that has stopped reading. Whoever waits for it hears that after its time.
+            Event::Offer(_) if events.len() >= MOST => {}
+            event => events.push_back(event),
         }
         self.rings.notify_all();
         true
@@ -126,5 +188,32 @@ impl Feed {
         let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
         inside.1 = true;
         self.rings.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::State;
+
+    #[test]
+    fn a_busy_window_hears_that_it_is_locked() {
+        let feed = Feed::default();
+        let status = |state| {
+            Event::Status(Status {
+                state,
+                ..Status::default()
+            })
+        };
+        for _ in 0..400 {
+            feed.send(status(State::Open));
+            feed.send(Event::Changed);
+        }
+        feed.send(status(State::Locked));
+        assert_eq!(feed.next(), Some(Event::Changed));
+        assert_eq!(feed.next(), Some(status(State::Locked)));
+        feed.close();
+        assert_eq!(feed.next(), None);
+        assert!(!feed.send(Event::Changed));
     }
 }

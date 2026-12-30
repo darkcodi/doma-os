@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-keys.workspace = true
 doma-secrets.workspace = true
 base64 = "0.23"
 # The same version as the one of age.

@@ -11,8 +11,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zeroize::Zeroize;
 
-/// A field keeps so many values, the one that counts among them.
+/// A field keeps at least so many values, the one that counts among them.
 pub const MOST_VALUES: usize = 11;
+/// And each earlier one at least so long after another has taken its place, in milliseconds. A program can fake the click in the balloon of
+/// Firefox. Eleven of those must not push out the right password.
+pub const KEPT_EARLIER: u64 = 30 * 24 * 60 * 60 * 1000;
 /// So long, a deleted entry can come back, in milliseconds.
 pub const KEPT_DELETED: u64 = 30 * 24 * 60 * 60 * 1000;
 
@@ -66,9 +69,10 @@ pub struct Entry {
     fields: BTreeMap<String, Vec<Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     deleted: Option<Deleted>,
-    /// The owner had Doma forget everything from before this.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    forgotten: Option<Stamp>,
+    /// The owner had Doma forget what a field had before this value. **It is the time of the value and not that of the click:** the other
+    /// computer may have changed the field in between, and that change has to stay.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    forgotten: BTreeMap<String, Stamp>,
     /// What only a newer Doma understands.
     #[serde(flatten)]
     more: BTreeMap<String, serde_json::Value>,
@@ -81,7 +85,7 @@ impl Entry {
             made: at,
             fields: BTreeMap::new(),
             deleted: None,
-            forgotten: None,
+            forgotten: BTreeMap::new(),
             more: BTreeMap::new(),
         }
     }
@@ -89,7 +93,7 @@ impl Entry {
     /// The time for a change that is made now. Later than everything in the entry, even if the clock of the other
     /// computer is ahead. Otherwise a change that somebody has just made wouldn't count.
     pub fn next(&self, now: u64, by: &str) -> Stamp {
-        let newest = self.newest().map_or(0, |at| at.time + 1);
+        let newest = self.newest().map_or(0, |at| at.time.saturating_add(1));
         Stamp {
             time: now.max(newest),
             by: by.into(),
@@ -100,7 +104,6 @@ impl Entry {
         let values = self.fields.values().flatten().map(|value| &value.at);
         values
             .chain(self.deleted.as_ref().map(|deleted| &deleted.at))
-            .chain(&self.forgotten)
             .max()
     }
 
@@ -164,15 +167,13 @@ impl Entry {
     }
 
     /// Keeps only what counts now.
-    pub fn forget_earlier(&mut self, at: Stamp) {
-        for values in self.fields.values_mut() {
+    pub fn forget_earlier(&mut self) {
+        for (name, values) in &mut self.fields {
             values.truncate(1);
-            // What counts has to survive the rule below, on both computers.
-            for value in values {
-                value.at = at.clone();
+            if let Some(value) = values.first() {
+                self.forgotten.insert(name.clone(), value.at.clone());
             }
         }
-        self.forgotten = Some(at);
     }
 
     /// Both versions as one.
@@ -184,7 +185,13 @@ impl Entry {
             mine.extend(values.iter().cloned());
         }
         both.deleted = self.deleted.clone().max(other.deleted.clone());
-        both.forgotten = self.forgotten.clone().max(other.forgotten.clone());
+        for (name, theirs) in &other.forgotten {
+            let mine = both
+                .forgotten
+                .entry(name.clone())
+                .or_insert_with(|| theirs.clone());
+            *mine = mine.clone().max(theirs.clone());
+        }
         if other.newest() > self.newest() {
             both.kind.clone_from(&other.kind);
             both.more.extend(other.more.clone());
@@ -192,9 +199,10 @@ impl Entry {
             both.more = other.more.clone();
             both.more.extend(self.more.clone());
         }
-        let floor = both.forgotten.clone();
-        both.fields.retain(|_, values| {
-            values.retain(|value| floor.as_ref().is_none_or(|floor| value.at >= *floor));
+        let forgotten = &both.forgotten;
+        both.fields.retain(|name, values| {
+            let floor = forgotten.get(name);
+            values.retain(|value| floor.is_none_or(|floor| value.at >= *floor));
             in_order(values);
             !values.is_empty()
         });
@@ -209,6 +217,7 @@ impl Entry {
             .is_some_and(|at| at.time + KEPT_DELETED < now)
         {
             self.fields.clear();
+            self.forgotten.clear();
         }
     }
 }
@@ -216,7 +225,13 @@ impl Entry {
 fn in_order(values: &mut Vec<Value>) {
     values.sort_by(|a, b| b.cmp(a));
     values.dedup();
-    values.truncate(MOST_VALUES);
+    // Compared with the newest value and not with the clock, so that both computers let go of the same ones.
+    let newest = values.first().map_or(0, |value| value.at.time);
+    let is_kept = |at: usize| {
+        at < MOST_VALUES || values[at - 1].at.time.saturating_add(KEPT_EARLIER) >= newest
+    };
+    let kept = (0..values.len()).take_while(|at| is_kept(*at)).count();
+    values.truncate(kept);
 }
 
 #[cfg(test)]
@@ -304,11 +319,45 @@ mod tests {
         let old = login();
         let mut entry = login();
         entry.set("password", Some("two"), at(5, "pc"));
-        entry.forget_earlier(at(6, "pc"));
+        entry.forget_earlier();
         let both = entry.merge(&old);
         assert!(both.earlier("password").is_empty());
         assert_eq!(both.get("password"), Some("two"));
         assert_eq!(both.get("title"), Some("GitHub"));
+    }
+
+    /// At 10, the laptop gets a new password for the bank, without a network. At 11, the owner clicks **Forget earlier values** on the PC,
+    /// which still has the old one.
+    #[test]
+    fn forgetting_never_loses_a_change_that_this_computer_hasnt_seen() {
+        let (mut pc, mut laptop) = (login(), login());
+        laptop.set("password", Some("new"), at(10, "laptop"));
+        pc.forget_earlier();
+        pc.set("note", Some("later"), at(11, "pc"));
+        for both in [pc.merge(&laptop), laptop.merge(&pc)] {
+            assert_eq!(both.get("password"), Some("new"));
+        }
+    }
+
+    #[test]
+    fn many_changes_at_once_dont_push_out_the_right_password() {
+        let day = KEPT_EARLIER / 30;
+        let mut entry = login();
+        for guess in 0..40 {
+            let when = at(day + guess, "pc");
+            entry.set("password", Some(&format!("guess {guess}")), when);
+        }
+        let has = |entry: &Entry| {
+            entry
+                .earlier("password")
+                .iter()
+                .any(|v| v.text.as_deref() == Some("one"))
+        };
+        assert!(has(&entry));
+        // A month after another has taken its place, it may go.
+        entry.set("password", Some("last"), at(40 * day, "pc"));
+        assert!(!has(&entry));
+        assert_eq!(entry.earlier("password").len(), MOST_VALUES - 1);
     }
 
     #[test]
@@ -336,14 +385,15 @@ mod tests {
             let versions: Vec<Entry> = (0..3)
                 .map(|computer| {
                     let mut entry = login();
-                    for _ in 0..next(20) {
-                        let when = at(2 + next(12), &format!("c{computer}"));
+                    for _ in 0..next(60) {
+                        // Over months, so that some values are old enough to go.
+                        let when = at((2 + next(12)) * KEPT_EARLIER / 5, &format!("c{computer}"));
                         // One computer never gives the same time to two changes.
                         let when = entry.next(when.time, &when.by);
                         match next(8) {
                             0 => entry.delete(when),
                             1 => entry.bring_back(when),
-                            2 => entry.forget_earlier(when),
+                            2 => entry.forget_earlier(),
                             3 => entry.set("note", None, when),
                             n => entry.set(
                                 ["password", "note"][n as usize % 2],

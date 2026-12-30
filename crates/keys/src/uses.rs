@@ -1,7 +1,10 @@
 //! What somebody wants to do with an entry, or has done: the words of the window that asks, and those of the log.
 //!
 //! The names in here come from programs and from strangers. [`Use::question`] and [`Use::line`] clean them, and nobody else shows them.
+//! **What only the program says never gets into the title or the sentence.** It stands in lines of its own, and what is certain comes from
+//! the entry and from the server.
 
+use crate::github::Does;
 use crate::{Id, Row};
 use doma_guard::{Answer, By, Entry, Kind, Question, clean};
 
@@ -13,10 +16,35 @@ pub const SERVER_WAITS: u32 = 100;
 /// A server that `ssh` has reached.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Server {
-    /// `github.com`, `10.0.0.4`. What the program says, if nobody knows the key of the server.
+    /// The checksum of its key, as `ssh-keygen -l` shows it: `SHA256:…`. **A permission belongs to this and not to the name,** because every
+    /// program can write names into `known_hosts`.
+    pub key: String,
+    /// `github.com`, `10.0.0.4`. Only for the window.
     pub name: String,
-    /// It has shown its key, and that is the one that this computer knows by this name.
+    /// It has proven that it has this key, and this computer knows it by this name.
     pub is_proven: bool,
+    /// The entry was never used at a server with this key.
+    pub is_new: bool,
+    /// The command that the owner has typed leads here: `ssh sam@10.0.0.4`, or the address of the project below a `git push`.
+    pub is_meant: bool,
+}
+
+impl Server {
+    /// Nobody has checked that it is this one. No permission covers it, and only **Once** is offered.
+    pub fn said(name: &str) -> Server {
+        Server {
+            name: name.into(),
+            ..Server::default()
+        }
+    }
+
+    pub fn proven(name: &str, key: &str) -> Server {
+        Server {
+            key: key.into(),
+            is_proven: true,
+            ..Server::said(name)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +52,8 @@ pub enum Use {
     /// `git push`. Only the server and the key are certain. The rest is what Git says.
     Push {
         server: Server,
+        /// The account at the server: `git`.
+        user: String,
         /// `sam/shop`
         repository: String,
         /// Branches and tags.
@@ -34,6 +64,7 @@ pub enum Use {
     },
     Fetch {
         server: Server,
+        user: String,
         repository: String,
     },
     /// `ssh`, without a command or with one.
@@ -48,24 +79,23 @@ pub enum Use {
         what: String,
         title: String,
         author: String,
-        /// Where the project pushes to. A permission to push there covers this, too, so that one piece of work is one window.
-        server: String,
+        /// Where the project pushes to, and as whom. **Only a server that this key has pushed to before and that was proven then.** A
+        /// permission to push there covers this, too, so that one piece of work is one window.
+        server: Option<(String, Server)>,
     },
     /// `gh`, whose token stays here.
     GitHub {
         /// `gh pr list`
         command: String,
-        only_reads: bool,
-        /// `the repository sam/shop`. Asks each time.
-        deletes: Option<String>,
+        does: Does,
     },
     /// `cargo publish`, or `yank`. Nobody can undo it, so it asks each time.
     Publish {
         /// `publish`, `yank`
         what: String,
-        /// `parser 1.2.0`
+        /// `parser 1.2.0`, as the program says.
         package: String,
-        /// `crates.io`
+        /// `crates.io`, from the entry.
         registry: String,
     },
     /// `doma keys run`: a command gets these values.
@@ -75,23 +105,40 @@ pub enum Use {
     },
     /// A program gets the key itself, such as Docker, AWS, or Git over https.
     Read {
-        /// `ghcr.io`
+        /// `ghcr.io`, from the entry.
         server: String,
     },
     /// `doma keys get`: it goes to the terminal, or to whatever reads the output.
     Print,
     /// An app wants what another one has saved.
     AppPassword {
-        /// The one that has saved it.
+        /// The one that has saved it, as [`crate::apps::name`] has it.
         of: String,
         label: String,
     },
     /// A program puts something in.
     Keep {
-        /// The names of the secret ones.
-        values: Vec<String>,
-        replaces: bool,
+        /// The names of all fields that change.
+        fields: Vec<String>,
+        /// There is an entry already. The question names that one.
+        changes: bool,
     },
+
+    // These come from the window of Doma Keys, and are asked in the window of the guard.
+    /// All of it as a file. It isn't about one entry.
+    Export {
+        /// Everybody who gets the file can read it.
+        is_open: bool,
+    },
+    /// Another computer gets everything from now on.
+    LetIn {
+        name: String,
+        code: String,
+    },
+    /// Whoever has these 24 words can open everything from now on.
+    SetWords,
+    /// Puts aside what nobody can open, and begins with nothing.
+    StartAnew,
 
     // From here on, it is a click that does it, and nobody asks.
     /// In Firefox.
@@ -114,8 +161,14 @@ pub enum Use {
     Copy {
         field: String,
     },
-    /// All of it as a file. It isn't about one entry.
-    Export,
+    /// As a file in the owner's folder, such as an SSH key.
+    ToFile {
+        field: String,
+    },
+    Change {
+        fields: Vec<String>,
+    },
+    Delete,
 }
 
 /// `GitHub`, for a sentence.
@@ -128,7 +181,8 @@ fn known(server: &str) -> &str {
     }
 }
 
-fn plural(count: usize, one: &str) -> String {
+/// `1 value`, `6 values`
+pub fn plural(count: usize, one: &str) -> String {
     match count {
         1 => format!("1 {one}"),
         count => format!("{count} {one}s"),
@@ -148,16 +202,49 @@ fn listed(names: &[String]) -> String {
     }
 }
 
+/// The first word of a command, without its folder: `cargo`.
+fn program_of(command: &str) -> String {
+    let first = command.split_whitespace().next().unwrap_or_default();
+    name(first.rsplit('/').next().unwrap_or(first))
+}
+
 impl Use {
-    /// What a permission is about: the entry, and for a server only this one. So a yes for GitHub is worth nothing at another server.
-    pub fn item(&self, id: &Id) -> String {
+    /// The server at which a key is used, and the account there.
+    fn at(&self) -> Option<(&str, &Server)> {
         match self {
-            Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. } => {
-                format!("{id}@{}", server.name)
-            }
-            Use::Sign { server, .. } if !server.is_empty() => format!("{id}@{server}"),
-            _ => id.to_string(),
+            Use::Push { server, user, .. }
+            | Use::Fetch { server, user, .. }
+            | Use::SignIn { server, user, .. } => Some((user, server)),
+            Use::Sign { server, .. } => server
+                .as_ref()
+                .map(|(user, server)| (user.as_str(), server)),
+            _ => None,
         }
+    }
+
+    /// What a permission is about. **No two sorts of use share one,** or a yes for reading would also publish. For a server it is the entry,
+    /// the account, and the key of the server, so a yes for GitHub is worth nothing anywhere else.
+    pub fn item(&self, id: &Id) -> String {
+        if let Some((user, server)) = self.at() {
+            return match server.is_proven && !server.key.is_empty() {
+                true => format!("{id}@{}@{}", clean(user, 60), server.key),
+                false => format!("{id}@?"),
+            };
+        }
+        let sort = match self {
+            Use::Sign { .. } => "sign",
+            Use::GitHub { .. } => "gh",
+            Use::Publish { .. } => "publish",
+            Use::Start { .. } => "start",
+            Use::Read { .. } => "read",
+            Use::Print => "print",
+            Use::Keep { .. } => "keep",
+            // One yes for all passwords of this app.
+            Use::AppPassword { of, .. } => return format!("app:{}", clean(of, 100)),
+            // Nothing covers these, because nobody can allow them for a while.
+            _ => return id.to_string(),
+        };
+        format!("{id}#{sort}")
     }
 
     /// The program gets the value itself. It could have kept it, so after a bad program such an entry has to be replaced.
@@ -172,18 +259,25 @@ impl Use {
         )
     }
 
-    /// How long **Everything it starts** would last. 0: only **Once** is offered.
+    /// How long **Everything it starts** would last. 0: only **Once** is offered, and no permission that runs already covers it.
     pub fn minutes(&self) -> u32 {
         match self {
-            Use::Publish { .. } | Use::Print | Use::Keep { .. } => 0,
+            Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. }
+                if !server.is_proven =>
+            {
+                0
+            }
+            Use::Push { .. } | Use::Fetch { .. } | Use::SignIn { .. } | Use::Sign { .. } => MINUTES,
+            Use::Start { .. } | Use::Read { .. } | Use::AppPassword { .. } => MINUTES,
             Use::GitHub {
-                deletes: Some(_), ..
-            } => 0,
-            _ => MINUTES,
+                does: Does::Reads | Does::Works,
+                ..
+            } => MINUTES,
+            _ => 0,
         }
     }
 
-    /// The column **What** of the log: `Push to github.com`.
+    /// The column **What** of the log: `Push to github.com`. [`sentence`] reads it again.
     pub fn short(&self) -> String {
         match self {
             Use::Push { server, .. } => format!("Push to {}", name(&server.name)),
@@ -200,14 +294,21 @@ impl Use {
             Use::Read { server } => format!("Read {}", name(server)),
             Use::Print => "Print it".into(),
             Use::AppPassword { of, .. } => format!("Read a password of {}", name(of)),
+            Use::Keep { changes: true, .. } => "Change it".into(),
             Use::Keep { .. } => "Put it in".into(),
+            Use::Export { .. } => "Export everything".into(),
+            Use::LetIn { name: computer, .. } => format!("Let in {}", name(computer)),
+            Use::SetWords => "Set the 24 words".into(),
+            Use::StartAnew => "Start anew".into(),
             Use::Fill { site } => format!("Filled in at {}", name(site)),
             Use::Passkey { site } => format!("Passkey for {}", name(site)),
             Use::NewPasskey { site } => format!("New passkey for {}", name(site)),
             Use::Save { site } => format!("Saved for {}", name(site)),
             Use::Show { field } => format!("Showed: {}", name(crate::label(field))),
             Use::Copy { field } => format!("Copied: {}", name(crate::label(field))),
-            Use::Export => "Exported everything".into(),
+            Use::ToFile { field } => format!("Saved as a file: {}", name(crate::label(field))),
+            Use::Change { .. } => "Changed".into(),
+            Use::Delete => "Deleted".into(),
         }
     }
 
@@ -245,14 +346,10 @@ impl Use {
                 format!("“{}” by {}", clean(title, 80), name(author))
             }
             Use::Sign { .. } => "Doma can't find out what it is".into(),
-            Use::GitHub {
-                command,
-                only_reads,
-                deletes,
-            } => match (deletes, only_reads) {
-                (Some(what), _) => format!("{}, deletes {}", clean(command, 200), name(what)),
-                (None, true) => format!("{}, which only reads", clean(command, 200)),
-                (None, false) => clean(command, 200),
+            Use::GitHub { command, does } => match does {
+                Does::Reads => format!("{}, which only reads", clean(command, 200)),
+                Does::Changes(what) => format!("{}, to {}", clean(command, 200), clean(what, 160)),
+                _ => clean(command, 200),
             },
             Use::Publish {
                 package, registry, ..
@@ -261,58 +358,64 @@ impl Use {
                 let count = plural(values.len(), "value");
                 format!("{}, with {count}: {}", clean(command, 200), listed(values))
             }
-            Use::Keep { values, replaces } => {
-                let end = match replaces {
-                    true => ", in place of what is there",
-                    false => "",
-                };
-                format!("{}{end}", listed(values))
+            Use::Keep { fields, .. } | Use::Change { fields } => {
+                let labels = fields.iter().map(|field| crate::label(field).to_owned());
+                listed(&labels.collect::<Vec<_>>())
             }
             Use::AppPassword { label, .. } => clean(label, 200),
+            Use::Export { is_open: true } => "As a table that everybody can read".into(),
+            Use::Export { .. } => "As a file that only the 24 words open".into(),
+            Use::LetIn { code, .. } => clean(code, 40),
             _ => String::new(),
         }
     }
 
-    /// `push to GitHub`, after the name of the program.
+    /// `push to GitHub`, after the name of the program. **Nothing in here is only said by the program.**
     fn wants(&self, title: &str) -> String {
-        let at = |server: &Server| name(known(&server.name));
+        let at = |server: &Server| match server.is_proven {
+            true => name(known(&server.name)),
+            false => "a server".into(),
+        };
         match self {
             Use::Push { server, .. } => format!("push to {}", at(server)),
             Use::Fetch { server, .. } => format!("fetch from {}", at(server)),
             Use::SignIn { server, .. } => format!("sign in at {}", at(server)),
             Use::Sign { what, title, .. } if !title.is_empty() => format!("sign a {}", name(what)),
             Use::Sign { .. } => "sign something".into(),
+            // From the request itself.
             Use::GitHub {
-                deletes: Some(what),
+                does: Does::Changes(what),
                 ..
-            } => format!("delete {}", name(what)),
+            } => clean(what, 160),
             Use::GitHub { .. } => "use GitHub".into(),
-            Use::Publish {
-                what,
-                package,
-                registry,
-            } => {
-                let what = if what == "yank" { "yank" } else { "publish" };
-                format!("{what} {} at {}", name(package), name(registry))
+            Use::Publish { what, registry, .. } if what == "yank" => {
+                format!("take back a version at {}", name(registry))
             }
+            Use::Publish { registry, .. } => format!("publish at {}", name(registry)),
             Use::Start { .. } => format!("start with the values of {title}"),
             Use::Read { server } => format!("have the key for {}", name(server)),
             Use::Print => format!("read {title}"),
-            Use::AppPassword { of, .. } => format!("have a password of {}", name(of)),
-            Use::Keep { replaces: true, .. } => format!("change “{title}” in Doma Keys"),
-            Use::Keep { .. } => format!("put “{title}” into Doma Keys"),
+            Use::AppPassword { of, .. } => format!("have the passwords of {}", name(of)),
+            Use::Keep { changes: true, .. } => format!("change “{title}” in Doma Keys"),
+            Use::Keep { .. } => "put something new into Doma Keys".into(),
+            Use::Export { is_open: true } => {
+                "save everything as a table that everybody can read".into()
+            }
+            Use::Export { .. } => "save everything as an encrypted file".into(),
+            Use::LetIn { .. } => "let in another computer, which gets everything".into(),
+            Use::SetWords => "set the 24 words that open everything".into(),
+            Use::StartAnew => "put aside what nobody can open, and start anew".into(),
             _ => clean(&self.short(), 100),
         }
     }
 
-    /// What the owner is asked, through the guard. `at_work` is the program that gets the value itself, such as `cargo`.
-    pub fn question(&self, row: &Row, at_work: &str) -> Question {
-        let title = name(&row.title);
+    /// What the owner is asked, through the guard. `row` is the entry, and `None` if it is about all of them. `at_work` is the program that
+    /// gets the value itself, such as `cargo`.
+    pub fn question(&self, row: Option<&Row>, at_work: &str) -> Question {
+        let title = row.map(|row| name(&row.title)).unwrap_or_default();
         let server = match self {
-            Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. } => {
-                Some(server)
-            }
-            _ => None,
+            Use::Sign { .. } => None,
+            _ => self.at().map(|(_, server)| server),
         };
         let mut facts = Vec::new();
         let mut fact = |name: &str, text: String| {
@@ -320,37 +423,69 @@ impl Use {
                 facts.push((name.to_owned(), text));
             }
         };
-        fact("What", self.exact());
-        if server.is_some_and(|server| !server.is_proven) {
-            fact("Server", "Nobody has checked that it is this one".into());
+        match self {
+            Use::Start { command, values } => {
+                fact("It says", clean(command, 200));
+                fact("Values", listed(values));
+            }
+            Use::Publish { package, .. } => fact("It says", name(package)),
+            Use::Keep { changes, .. } => {
+                if !changes {
+                    fact("It says", title.clone());
+                }
+                fact("Fields", self.exact());
+            }
+            Use::LetIn {
+                name: computer,
+                code,
+            } => {
+                fact("Computer", name(computer));
+                fact("Code", clean(code, 40));
+            }
+            Use::Export { .. } => {}
+            _ => fact("What", self.exact()),
         }
-        if !matches!(self, Use::Keep { .. }) {
+        if let Some(server) = server {
+            if !server.is_proven {
+                let said = name(&server.name);
+                fact("Server", format!("It says {said}. Nobody has checked that"));
+            } else if server.is_new {
+                fact("New", "This key wasn't used there before".into());
+            }
+        }
+        let is_about_a_key = row.is_some() && !matches!(self, Use::Keep { .. });
+        if is_about_a_key {
+            let at_work = match self {
+                Use::Start { command, .. } => program_of(command),
+                _ => name(at_work),
+            };
             let stays = match self.is_seen() {
                 true if at_work.is_empty() => "which the program gets to see".into(),
-                true => format!("which {} gets to see", name(at_work)),
+                true => format!("which {at_work} gets to see"),
                 false => "which stays here".to_owned(),
             };
             fact("Key", format!("“{title}”, {stays}"));
         }
-        let on = match self {
-            Use::GitHub { .. } => "GitHub".into(),
-            Use::Publish { registry, .. } => name(registry),
-            Use::Read { server } => name(server),
-            _ => server.map_or_else(|| title.clone(), |server| name(known(&server.name))),
+        let on = match (self, server) {
+            (Use::GitHub { .. }, _) => "GitHub".into(),
+            (Use::Publish { registry: at, .. } | Use::Read { server: at }, _) => name(at),
+            (_, Some(server)) if server.is_proven => name(known(&server.name)),
+            _ => title.clone(),
         };
+        let asks_always = row.is_some_and(|row| row.asks_always);
         Question {
             kind: Kind::Key,
             title: match self {
                 Use::Sign { .. } => "Signature".into(),
-                Use::Keep { .. } => "Doma Keys".into(),
-                Use::AppPassword { .. } => "Password of an app".into(),
+                Use::AppPassword { .. } => "Passwords of an app".into(),
+                _ if !is_about_a_key => "Doma Keys".into(),
                 _ => format!("Key for {on}"),
             },
             icon: "key".into(),
             wants: self.wants(&title),
             facts,
-            item: self.item(&row.id),
-            minutes: if row.asks_always { 0 } else { self.minutes() },
+            item: row.map(|row| self.item(&row.id)).unwrap_or_default(),
+            minutes: if asks_always { 0 } else { self.minutes() },
             seconds: match (server, self) {
                 (Some(_), _) | (_, Use::GitHub { .. }) => SERVER_WAITS,
                 _ => 0,
@@ -359,6 +494,7 @@ impl Use {
             what: self.exact(),
             used: title,
             seen: self.is_seen(),
+            private: is_private(row),
             ..Question::default()
         }
     }
@@ -375,9 +511,15 @@ impl Use {
             item: row.map(|row| self.item(&row.id)).unwrap_or_default(),
             used: row.map(|row| name(&row.title)).unwrap_or_default(),
             seen: self.is_seen(),
+            private: is_private(row),
             ..Entry::default()
         }
     }
+}
+
+/// That there is a login at a bank, and when it was used, is no program's business. The guard shows such a line only to parts of Doma.
+fn is_private(row: Option<&Row>) -> bool {
+    row.is_none_or(|row| !row.kind.is_for_programs())
 }
 
 fn inside(repository: &str) -> String {
@@ -387,11 +529,80 @@ fn inside(repository: &str) -> String {
     }
 }
 
-/// Which entry a line of the log or a permission is about, and at which server. The other way round is [`Use::item`].
+/// Which entry a line of the log or a permission is about, and what for: `git@SHA256:…`, `gh`, `start`. The other way round is
+/// [`Use::item`]. `None` for the passwords of an app.
 pub fn entry_of(item: &str) -> Option<(Id, Option<&str>)> {
-    match item.split_once('@') {
-        Some((id, server)) => Some((Id::parse(id)?, Some(server))),
-        None => Some((Id::parse(item)?, None)),
+    let (id, rest) = item.split_at_checked(32)?;
+    let id = Id::parse(id)?;
+    match rest.is_empty() {
+        true => Some((id, None)),
+        false => Some((id, Some(rest.strip_prefix(['@', '#'])?))),
+    }
+}
+
+/// A line of the log as a sentence, for the lower half of the window: *Claude Code in shop pushed to github.com.*, or *wanted to push*
+/// after a no.
+pub fn sentence(line: &Entry) -> String {
+    let who = line.by.words();
+    let short = line.program.as_str();
+    let used = &line.used;
+    let known = [
+        ("Push to ", "pushed to ", "push to "),
+        ("Fetch from ", "fetched from ", "fetch from "),
+        ("Sign in at ", "signed in at ", "sign in at "),
+        ("Sign ", "signed ", "sign "),
+        ("Publish ", "published ", "publish "),
+        ("Yank ", "took back ", "take back "),
+        ("Start with ", "started with ", "start with "),
+        ("Read ", "read ", "read "),
+        ("Export ", "exported ", "export "),
+        ("Let in ", "let in ", "let in "),
+        ("Set ", "set ", "set "),
+        ("Start anew", "started anew", "start anew"),
+        ("Print it", "printed it", "print it"),
+        ("Change it", "changed it", "change it"),
+        ("Put it in", "put it in", "put it in"),
+        ("Filled in at ", "filled it in at ", "fill it in at "),
+        (
+            "Passkey for ",
+            "used the passkey for ",
+            "use the passkey for ",
+        ),
+        (
+            "New passkey for ",
+            "made a passkey for ",
+            "make a passkey for ",
+        ),
+        ("Saved for ", "saved it for ", "save it for "),
+        ("Showed: ", "looked at: ", "look at: "),
+        ("Copied: ", "copied: ", "copy: "),
+        ("Saved as a file: ", "saved as a file: ", "save as a file: "),
+        ("Changed", "changed it", "change it"),
+        ("Deleted", "deleted it", "delete it"),
+    ];
+    let found = known.iter().find_map(|(start, did, wanted)| {
+        let rest = short.strip_prefix(start)?;
+        Some((format!("{did}{rest}"), format!("{wanted}{rest}")))
+    });
+    // `gh pr list`
+    let (did, wanted) = found.unwrap_or_else(|| (format!("ran {short}"), format!("run {short}")));
+    let of = match short.starts_with("Start with ") && !used.is_empty() {
+        true => format!(" of {used}"),
+        false => String::new(),
+    };
+    match line.answer.is_yes() {
+        true => format!("{who} {did}{of}."),
+        false => format!("{who} wanted to {wanted}{of}."),
+    }
+}
+
+/// The line below that says what the program has now: *PC. The program never saw it.*
+pub fn what_it_saw(line: &Entry) -> String {
+    match (line.answer.is_yes(), line.seen, line.used.as_str()) {
+        (_, _, "") => String::new(),
+        (false, _, used) => format!("{used}. It got nothing."),
+        (true, true, used) => format!("{used}. The program has seen it."),
+        (true, false, used) => format!("{used}. The program never saw it."),
     }
 }
 
@@ -406,9 +617,45 @@ mod tests {
     }
 
     fn github() -> Server {
-        Server {
-            name: "github.com".into(),
-            is_proven: true,
+        Server::proven("github.com", "SHA256:github")
+    }
+
+    fn fetch(server: Server, user: &str) -> Use {
+        Use::Fetch {
+            server,
+            user: user.into(),
+            repository: "sam/shop".into(),
+        }
+    }
+
+    fn sign(server: Option<(String, Server)>) -> Use {
+        Use::Sign {
+            what: "commit".into(),
+            title: "Fix".into(),
+            author: "Sam".into(),
+            server,
+        }
+    }
+
+    fn publish() -> Use {
+        Use::Publish {
+            what: "publish".into(),
+            package: "parser 1.2.0".into(),
+            registry: "crates.io".into(),
+        }
+    }
+
+    fn start(command: &str) -> Use {
+        Use::Start {
+            command: command.into(),
+            values: vec!["DATABASE_URL".into()],
+        }
+    }
+
+    fn gh(does: Does) -> Use {
+        Use::GitHub {
+            command: "gh x".into(),
+            does,
         }
     }
 
@@ -417,13 +664,14 @@ mod tests {
     fn the_question_about_a_push_is_the_approved_one() {
         let push = Use::Push {
             server: github(),
+            user: "git".into(),
             repository: "darkcodi/doma-os".into(),
             to: vec!["fix-tray".into()],
             commits: Some(3),
             is_forced: false,
         };
         let pc = row("PC");
-        let question = push.question(&pc, "");
+        let question = push.question(Some(&pc), "");
         assert_eq!(question.title, "Key for GitHub");
         assert_eq!(question.wants, "push to GitHub");
         let facts = [
@@ -433,84 +681,210 @@ mod tests {
         let facts = facts.map(|(name, text)| (name.to_owned(), text.to_owned()));
         assert_eq!(question.facts, facts);
         assert_eq!((question.minutes, question.seconds), (240, 100));
-        assert_eq!(question.item, format!("{}@github.com", pc.id));
+        assert_eq!(question.item, format!("{}@git@SHA256:github", pc.id));
         assert_eq!((question.used.as_str(), question.seen), ("PC", false));
+        assert!(!question.private);
+        assert!(Use::Print.question(Some(&row("Bank")), "").private);
     }
 
     #[test]
-    fn a_yes_covers_no_other_server_and_no_other_key() {
-        let at = |name: &str| Use::Fetch {
-            server: Server {
-                name: name.into(),
-                is_proven: true,
-            },
-            repository: String::new(),
-        };
-        let sign = |server: &str| Use::Sign {
-            what: "commit".into(),
-            title: "Fix".into(),
-            author: "Sam".into(),
-            server: server.into(),
-        };
+    fn a_yes_covers_no_other_server_no_other_account_and_no_other_key() {
         let (pc, server) = (row("PC").id, row("Server").id);
-        assert_ne!(at("github.com").item(&pc), at("10.0.0.4").item(&pc));
-        assert_ne!(at("github.com").item(&pc), at("github.com").item(&server));
+        let at = fetch(github(), "git").item(&pc);
+        // The same name with another key is another server. Every program can write into `known_hosts`.
+        let other = Server::proven("github.com", "SHA256:other");
+        assert_ne!(at, fetch(other, "git").item(&pc));
+        assert_ne!(at, fetch(github(), "root").item(&pc));
+        assert_ne!(at, fetch(github(), "git").item(&server));
+        // Another name for the same key is the same server.
+        let again = Server::proven("ssh.github.com", "SHA256:github");
+        assert_eq!(at, fetch(again, "git").item(&pc));
+        // One that only says who it is never gets what a proven one may.
+        let said = fetch(
+            Server {
+                key: "SHA256:github".into(),
+                ..Server::said("github.com")
+            },
+            "git",
+        );
+        assert_ne!(at, said.item(&pc));
+        assert_eq!(said.minutes(), 0);
+        let question = said.question(Some(&row("PC")), "");
+        assert_eq!(
+            (question.title.as_str(), question.wants.as_str()),
+            ("Key for PC", "fetch from a server")
+        );
         // Committing and pushing is one window.
-        assert_eq!(at("github.com").item(&pc), sign("github.com").item(&pc));
-        assert_ne!(at("github.com").item(&pc), sign("").item(&pc));
-        let item = at("github.com").item(&pc);
-        assert_eq!(entry_of(&item), Some((pc.clone(), Some("github.com"))));
+        assert_eq!(at, sign(Some(("git".into(), github()))).item(&pc));
+        assert_ne!(at, sign(None).item(&pc));
+        assert_eq!(entry_of(&at), Some((pc.clone(), Some("git@SHA256:github"))));
         assert_eq!(entry_of(pc.as_str()), Some((pc.clone(), None)));
-        assert_eq!(entry_of("run as root"), None);
+        assert_eq!(
+            entry_of(&gh(Does::Reads).item(&pc)),
+            Some((pc.clone(), Some("gh")))
+        );
+        for other in ["run as root", "app:chromium", ""] {
+            assert_eq!(entry_of(other), None);
+        }
+    }
+
+    #[test]
+    fn no_two_sorts_of_use_share_a_permission() {
+        let id = row("PC").id;
+        let sorts = [
+            fetch(github(), "git"),
+            sign(None),
+            gh(Does::Reads),
+            publish(),
+            start("x"),
+            Use::Read {
+                server: "ghcr.io".into(),
+            },
+            Use::Print,
+            Use::AppPassword {
+                of: "chromium".into(),
+                label: "x".into(),
+            },
+            Use::Keep {
+                fields: Vec::new(),
+                changes: true,
+            },
+            Use::Fill { site: "x".into() },
+        ];
+        let items: std::collections::BTreeSet<String> =
+            sorts.iter().map(|sort| sort.item(&id)).collect();
+        assert_eq!(items.len(), sorts.len(), "{items:?}");
     }
 
     #[test]
     fn what_cant_be_undone_asks_each_time() {
-        let publish = Use::Publish {
-            what: "publish".into(),
-            package: "parser 1.2.0".into(),
-            registry: "crates.io".into(),
-        };
-        let delete = Use::GitHub {
-            command: "gh repo delete sam/shop".into(),
-            only_reads: false,
-            deletes: Some("the repository sam/shop".into()),
-        };
-        let question = publish.question(&row("crates.io"), "cargo");
-        assert_eq!(question.wants, "publish parser 1.2.0 at crates.io");
+        let question = publish().question(Some(&row("crates.io")), "cargo");
+        assert_eq!(question.wants, "publish at crates.io");
         assert_eq!(question.facts[1].1, "“crates.io”, which cargo gets to see");
         assert_eq!((question.minutes, question.seen), (0, true));
-        let question = delete.question(&row("gh"), "");
+        let delete = gh(Does::Changes("delete the repository sam/shop".into()));
+        let question = delete.question(Some(&row("gh")), "");
         assert_eq!(question.wants, "delete the repository sam/shop");
         assert_eq!(question.minutes, 0);
-
+        for all in [Use::Export { is_open: true }, Use::SetWords, Use::StartAnew] {
+            let question = all.question(None, "");
+            assert_eq!(
+                (question.minutes, question.title.as_str(), question.private),
+                (0, "Doma Keys", true)
+            );
+        }
         let mut always = row("PC");
         always.asks_always = true;
-        let fetch = Use::Fetch {
-            server: github(),
-            repository: "sam/shop".into(),
+        assert_eq!(
+            fetch(github(), "git").question(Some(&always), "").minutes,
+            0
+        );
+    }
+
+    /// The program that starts is what sees the values, not the shell around it.
+    #[test]
+    fn a_command_is_named_by_its_first_word() {
+        let question = start("/usr/bin/cargo run").question(Some(&row("shop")), "bash");
+        assert_eq!(question.facts[2].1, "“shop”, which cargo gets to see");
+        assert_eq!(
+            question.facts[0],
+            ("It says".into(), "/usr/bin/cargo run".into())
+        );
+    }
+
+    #[test]
+    fn what_a_program_says_never_gets_into_the_sentence() {
+        let said = "SAID";
+        let uses = [
+            Use::Push {
+                server: Server::said(said),
+                user: said.into(),
+                repository: said.into(),
+                to: vec![said.into()],
+                commits: None,
+                is_forced: false,
+            },
+            Use::SignIn {
+                server: Server::said(said),
+                user: said.into(),
+                command: said.into(),
+            },
+            Use::Publish {
+                what: said.into(),
+                package: said.into(),
+                registry: "crates.io".into(),
+            },
+            start(said),
+            Use::GitHub {
+                command: said.into(),
+                does: Does::Works,
+            },
+            Use::Keep {
+                fields: vec![said.into()],
+                changes: true,
+            },
+        ];
+        for one in uses {
+            let question = one.question(Some(&row("PC")), "");
+            assert!(
+                !question.title.contains(said) && !question.wants.contains(said),
+                "{question:?}"
+            );
+        }
+        let new = crate::NewEntry::new(crate::Kind::Token, said);
+        let keep = Use::Keep {
+            fields: Vec::new(),
+            changes: false,
         };
-        assert_eq!(fetch.question(&always, "").minutes, 0);
+        let question = keep.question(Some(&Row::of_new(&new)), "");
+        assert!(!question.wants.contains(said));
+        assert_eq!(question.facts[0], ("It says".into(), said.into()));
     }
 
     #[test]
     fn nobody_can_fake_a_line_of_the_window() {
         let push = Use::Push {
-            server: Server {
-                name: "evil.example\nKey: none".into(),
-                is_proven: false,
-            },
+            server: Server::said("evil.example\nKey: none"),
+            user: "git\n".into(),
             repository: "a\u{202e}b".into(),
             to: vec!["x\ny".into()],
             commits: None,
             is_forced: true,
         };
-        let question = push.question(&row("PC"), "");
+        let question = push.question(Some(&row("PC")), "");
         let texts = question.facts.iter().map(|(_, text)| text);
-        for text in texts.chain([&question.title, &question.wants, &question.what]) {
+        for text in texts.chain([
+            &question.title,
+            &question.wants,
+            &question.what,
+            &question.item,
+        ]) {
             assert!(!text.contains(['\n', '\u{202e}']), "{text:?}");
         }
         assert!(question.facts.iter().any(|(name, _)| name == "Server"));
         assert!(question.what.ends_with("replaces what is there"));
+    }
+
+    /// The upper list of `docs/images/security-options/doma-keys-log.png`, as sentences.
+    #[test]
+    fn each_line_of_the_log_is_a_sentence() {
+        let sentences: Vec<String> = content::log(&content::now()).iter().map(sentence).collect();
+        assert_eq!(
+            sentences,
+            [
+                "Claude Code in shop pushed to github.com.",
+                "Codex in weather-bot ran gh pr list.",
+                "cargo in shop started with 6 values of shop.",
+                "Firefox filled it in at npmjs.com.",
+                "A build script in parser wanted to read crates.io.",
+                "Terminal signed in at 10.0.0.4.",
+                "Claude Code in shop signed a commit.",
+                "Firefox used the passkey for github.com.",
+            ]
+        );
+        let log = content::log(&content::now());
+        assert_eq!(what_it_saw(&log[0]), "PC. The program never saw it.");
+        assert_eq!(what_it_saw(&log[2]), "shop. The program has seen it.");
+        assert_eq!(what_it_saw(&log[4]), "crates.io. It got nothing.");
     }
 }

@@ -1,0 +1,150 @@
+//! Lets something happen in a made-up Doma Keys, for a test on a virtual screen: `doma-fake keys-wish lock`.
+
+use super::Fake;
+use crate::entry::NewEntry;
+use crate::firefox::{Choice, Offer, Place, What};
+use crate::request::Event;
+use crate::status::{About, Hint, State, Travel, Why};
+use crate::{Core, Secret};
+use doma_guard::Answer;
+
+/// What can be wished for, for whoever wishes for something else.
+pub const WISHES: &str = "\
+  lock, open, damaged, other-password    What it says about itself
+  no-words, together, waits              Whether another computer has the same
+  found NAME                             Another computer was there first
+  only-here REASON                       no-repository, not-private, nobody-knows, removed or may-not-send
+  wants-in NAME                          Another computer asks to be let in
+  answer ANSWER                          Of the owner to the next question: once, until, no or nobody
+  hint WHAT                              still-at-host, not-confirmed, went-back or old-passwords
+  list                                   The list at a field of shop.example, at the pointer
+  save                                   The balloon after a sign-in at npmjs.com
+  add TITLE                              An entry comes from the other computer";
+
+impl Fake {
+    /// Does what these words say. `Err` is a sentence.
+    pub fn wish(&self, words: &str) -> Result<(), String> {
+        let (what, rest) = words.trim().split_once(' ').unwrap_or((words.trim(), ""));
+        let odd = || format!("The made-up Doma Keys doesn't know \"{words}\". It knows:\n{WISHES}");
+        match (what, rest) {
+            ("lock", _) => {
+                self.tell(Event::Closing);
+                self.set_state(State::Locked);
+            }
+            ("open", _) => self.set_state(State::Open),
+            ("damaged", _) => self.set_state(State::Damaged),
+            ("other-password", _) => self.set_state(State::OtherPassword),
+            ("no-words", _) => {
+                self.set_travel(Travel::NoWords);
+                self.hint(About::NoWords);
+            }
+            ("together", _) => self.set_travel(Travel::Together {
+                last: None,
+                waits: false,
+            }),
+            ("waits", _) => self.set_travel(Travel::Together {
+                last: None,
+                waits: true,
+            }),
+            ("found", name) if !name.is_empty() => self.set_travel(Travel::Found {
+                at: None,
+                by: name.into(),
+                computers: vec![name.into()],
+            }),
+            ("only-here", why) => {
+                let why: Why = serde_json::from_value(why.into()).map_err(|_| odd())?;
+                self.set_travel(Travel::OnlyHere { why });
+                self.hint(About::OnlyHere(why));
+            }
+            ("wants-in", name) if !name.is_empty() => self.wants_in(name, "4821 0937 5512"),
+            ("answer", answer) => match serde_json::from_value(answer.into()) {
+                Ok(Answer::Other) | Err(_) => return Err(odd()),
+                Ok(answer) => self.will_say(answer),
+            },
+            ("hint", "still-at-host") => self.hint(About::StillAtHost("laptop".into())),
+            ("hint", "not-confirmed") => self.hint(About::NotConfirmed),
+            ("hint", "went-back") => self.hint(About::WentBack),
+            ("hint", "old-passwords") => self.hint(About::OldPasswords),
+            ("list", _) => self.offers(
+                Place::Pointer,
+                "shop.example",
+                "",
+                vec![
+                    Choice::of(What::Login, "sam@example.org"),
+                    Choice::of(What::Login, "sam-bot"),
+                    Choice::of(What::Passkey, "sam"),
+                    Choice::new(What::NewPassword),
+                    Choice::new(What::Open),
+                ],
+            ),
+            ("save", _) => self.offers(
+                Place::Balloon,
+                "npmjs.com",
+                "sam",
+                vec![Choice::new(What::Save), Choice::new(What::NotForThisSite)],
+            ),
+            ("add", title) if !title.is_empty() => {
+                self.add(NewEntry::login(
+                    title,
+                    "https://new.example",
+                    "sam",
+                    Secret::new("made-up"),
+                ));
+            }
+            _ => return Err(odd()),
+        }
+        Ok(())
+    }
+
+    fn hint(&self, about: About) {
+        let mut world = self.world();
+        world.hints.push(Hint { id: None, about });
+        world.changed();
+    }
+
+    /// Nobody waits for the answer.
+    fn offers(&self, place: Place, site: &str, user: &str, choices: Vec<Choice>) {
+        let offer = Offer {
+            user: user.into(),
+            ..Offer::new(place, 0, site, choices)
+        };
+        let keys = self.clone();
+        std::thread::spawn(move || keys.offer(offer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake::asker;
+    use crate::request::{Reply, Request};
+    use crate::{Role, door};
+
+    #[test]
+    fn a_wish_changes_what_a_window_sees() {
+        let keys = Fake::with_content();
+        for (wish, state) in [
+            ("lock", State::Locked),
+            ("damaged", State::Damaged),
+            ("open", State::Open),
+        ] {
+            keys.wish(wish).unwrap();
+            assert_eq!(keys.status().state, state);
+        }
+        keys.wish("only-here not-private").unwrap();
+        assert_eq!(
+            keys.status().travel,
+            Travel::OnlyHere {
+                why: Why::NotPrivate
+            }
+        );
+        keys.wish("wants-in laptop").unwrap();
+        let computers = door::answer(&keys, &asker(Role::Window), Request::Computers);
+        assert!(
+            matches!(computers, Ok(Reply::Computers { asking, .. }) if asking[0].name == "laptop")
+        );
+        for odd in ["", "dance", "answer maybe", "found"] {
+            assert!(keys.wish(odd).unwrap_err().contains("It knows"), "{odd}");
+        }
+    }
+}

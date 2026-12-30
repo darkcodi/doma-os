@@ -7,6 +7,9 @@
 //! | `request.rs` | What travels over the socket of the owner |
 //! | `door.rs` | Both ends of that socket: [`Client`] for programs, [`serve`](door::serve) for the service |
 //! | `core.rs` | [`Core`]: the middle of the service, for the parts around it |
+//! | `github.rs` | What a request to GitHub does, and what a permission covers there |
+//! | `apps.rs` | Who an app is, for the passwords that apps save |
+//! | `window.rs` | How a program opens the window at a certain place |
 //! | `uses.rs` | What somebody does with an entry, in the words of the question and of the log |
 //! | `firefox.rs` | What travels between the add-on, the service and the list on the desktop |
 //! | `code.rs`, `generate.rs` | One-time codes, and new passwords |
@@ -26,6 +29,7 @@
 //! # Ok::<(), doma_keys::Refusal>(())
 //! ```
 
+pub mod apps;
 mod code;
 pub mod core;
 pub mod door;
@@ -34,24 +38,28 @@ mod entry;
 pub mod fake;
 pub mod firefox;
 mod generate;
+pub mod github;
+mod newer;
 mod request;
 mod rights;
 mod secret;
 mod status;
 mod uses;
+pub mod window;
 
 pub use code::{Code, Digits};
 pub use core::{Core, Feed, Values};
-pub use door::{Client, Events, GITHUB};
+pub use door::{Client, Events};
 pub use entry::{
-    Details, Earlier, Field, Id, KINDS, Kind, NewEntry, Passkey, Row, Used, field, is_secret, label,
+    Details, Earlier, Field, Id, KINDS, Kind, NewEntry, Passkey, PasskeyRow, Row, Used, field,
+    host, is_secret, label,
 };
 pub use generate::{Recipe, generate};
 pub use request::{
     Bytes, Compared, Event, Exported, Files, Find, How, Kept, Name, Reason, Refusal, Reply,
     Request, Wants,
 };
-pub use rights::{Asker, May, ROLES, Role, is_typed, may};
+pub use rights::{Asker, Free, May, ROLES, Role, may};
 pub use secret::Secret;
 pub use status::{About, Asking, Computer, Hint, State, Status, Travel, Why};
-pub use uses::{MINUTES, SERVER_WAITS, Server, Use, entry_of};
+pub use uses::{MINUTES, SERVER_WAITS, Server, Use, entry_of, sentence, what_it_saw};

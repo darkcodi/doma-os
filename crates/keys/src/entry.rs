@@ -17,6 +17,9 @@ pub mod field {
     pub const WEBSITE: &str = "website";
     pub const USER: &str = "user";
     pub const PASSWORD: &str = "password";
+    /// Doma has made it for this account and filled it in, and nobody has said yet that the site took it. **It is saved before a page gets
+    /// it,** or the owner could be locked out by a password that nobody knows. **Save** makes it the [`PASSWORD`].
+    pub const NEW_PASSWORD: &str = "new-password";
     /// A one-time code: `otpauth://totp/…`, or only its secret. [`crate::Code`] reads it.
     pub const CODE: &str = "code";
     /// `passkey/<number>`, with [`crate::Passkey`] as JSON. The number is that of the passkey, in Base64 for addresses.
@@ -45,11 +48,15 @@ pub mod field {
     pub const TAG: &str = "tag";
     /// What it was in the program that it comes from: `Credit card`.
     pub const WAS: &str = "was";
-    /// Where it is from, the same for the same thing: `1password:<number>`, `cargo:crates-io`, `git:https://github.com`. Whoever brings
-    /// that again changes this entry and makes no second one, and a helper finds its key by it.
+    /// Where it is from, the same for the same thing: `1password:<number>`, `cargo:crates-io`, `git:https://github.com`, `project:<folder>`.
+    /// Whoever brings that again changes this entry and makes no second one, and a helper finds its key by it. **Two entries of one kind with
+    /// the same origin become one,** also if each of them was made on another computer.
     pub const FROM: &str = "from";
-    /// `always`: a permission for a while isn't offered.
+    /// `always`: a permission for a while isn't offered. Setting it takes back the ones that run.
     pub const ASKS: &str = "asks";
+    /// The file that it was in before it moved in, such as `~/.ssh/id_ed25519`. **Put everything back** writes it there again. The second one
+    /// is `was-in 2`.
+    pub const WAS_IN: &str = "was-in";
     /// For [`super::Kind::App`]: the program that has saved it, and what the Secret Service wants to have back.
     pub const APP: &str = "app";
     pub const ATTRIBUTES: &str = "attributes";
@@ -169,14 +176,15 @@ impl Kind {
         matches!(self, Kind::SshKey | Kind::Token | Kind::Project)
     }
 
-    /// The field that **Copy password** copies.
-    pub fn main_field(&self) -> &'static str {
+    /// The field that **Copy password** copies. A project has several values and none that is the main one.
+    pub fn main_field(&self) -> Option<&'static str> {
         match self {
-            Kind::SshKey => field::PUBLIC_KEY,
-            Kind::Token => field::TOKEN,
-            Kind::Note => field::NOTE,
-            Kind::App => field::SAVED,
-            _ => field::PASSWORD,
+            Kind::Login => Some(field::PASSWORD),
+            Kind::SshKey => Some(field::PUBLIC_KEY),
+            Kind::Token => Some(field::TOKEN),
+            Kind::Note => Some(field::NOTE),
+            Kind::App => Some(field::SAVED),
+            Kind::Project | Kind::Other(_) => None,
         }
     }
 }
@@ -225,6 +233,7 @@ pub fn is_secret(kind: &Kind, name: &str) -> bool {
                 | field::APP
                 | field::ATTRIBUTES
                 | field::CONTENT_TYPE
+                | field::WAS_IN
         ),
     }
 }
@@ -244,6 +253,7 @@ pub fn label(name: &str) -> &str {
         field::WEBSITE => "Website",
         field::USER => "User name",
         field::PASSWORD => "Password",
+        field::NEW_PASSWORD => "New password",
         field::CODE => "One-time code",
         field::TOKEN => "Token",
         field::ENDS => "Ends on",
@@ -257,6 +267,7 @@ pub fn label(name: &str) -> &str {
         field::WAS => "Was",
         field::FROM => "From",
         field::ASKS => "Ask",
+        field::WAS_IN => "Was in",
         field::APP => "App",
         field::SAVED => "Password",
         _ => name,
@@ -326,7 +337,9 @@ impl NewEntry {
         folder: &str,
         values: impl IntoIterator<Item = (String, Secret)>,
     ) -> NewEntry {
-        let new = NewEntry::new(Kind::Project, title).with(field::FOLDER, folder);
+        let new = NewEntry::new(Kind::Project, title)
+            .with(field::FOLDER, folder)
+            .with(field::FROM, &format!("project:{folder}"));
         values.into_iter().fold(new, |new, (name, value)| {
             new.with_secret(&format!("{}{name}", field::VALUE), value)
         })
@@ -336,13 +349,19 @@ impl NewEntry {
         NewEntry::new(Kind::Note, title).with_secret(field::NOTE, text)
     }
 
-    /// Adds a field unless it is empty. For one that [isn't secret](is_secret).
+    /// The file that it was in, so that it can go back there.
+    pub fn moved_from(self, file: &str) -> NewEntry {
+        self.with(field::WAS_IN, file)
+    }
+
+    /// Sets a field unless the value is empty. For one that [isn't secret](is_secret).
     pub fn with(self, name: &str, value: &str) -> NewEntry {
         self.with_secret(name, Secret::new(value))
     }
 
     pub fn with_secret(mut self, name: &str, value: Secret) -> NewEntry {
         if !value.is_empty() {
+            self.fields.retain(|(field, _)| field != name);
             self.fields.push((name.into(), value));
         }
         self
@@ -379,6 +398,19 @@ pub struct Passkey {
     pub made: Timestamp,
 }
 
+/// A passkey without its key, for a list and for the question of a page which ones there are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct PasskeyRow {
+    /// The name of its field after [`field::PASSKEY`], and what the site calls it.
+    pub number: String,
+    pub site: String,
+    pub name: String,
+    /// See [`Passkey::user`].
+    pub user: String,
+    pub made: Timestamp,
+}
+
 /// A line of the list. No secret is in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -403,9 +435,11 @@ pub struct Row {
     pub folder: String,
     #[serde(default)]
     pub has_code: bool,
-    /// The sites of its passkeys.
     #[serde(default)]
-    pub passkeys: Vec<String>,
+    pub passkeys: Vec<PasskeyRow>,
+    /// The line for a server. No secret, so the SSH agent can name its keys also while it is locked.
+    #[serde(default)]
+    pub public_key: String,
     /// The names of the values of a project.
     #[serde(default)]
     pub values: Vec<String>,
@@ -426,33 +460,125 @@ pub struct Row {
 }
 
 impl Row {
-    /// For a question about something that isn't in yet. Its number belongs to nothing.
-    pub fn of_new(entry: &NewEntry) -> Row {
-        let names = entry.fields.iter().map(|(name, _)| name);
+    /// The line for these fields. The service and the made-up one share it, so both show the same. When it was changed, used and deleted
+    /// comes from whoever has the entry. `get` gives the value of a field, also of a secret one, and none of those gets in here.
+    pub fn of<'a>(
+        id: Id,
+        kind: &Kind,
+        names: &[&str],
+        get: impl Fn(&str) -> Option<&'a str>,
+        made: Timestamp,
+    ) -> Row {
+        let plain = |name: &str| match is_secret(kind, name) {
+            true => String::new(),
+            false => get(name).unwrap_or_default().to_owned(),
+        };
+        // `website`, and then `website 2`, `website 10`.
+        let all_of = |start: &str| {
+            let number = |name: &str| match name.strip_prefix(start)? {
+                "" => Some(1),
+                rest => rest.strip_prefix(' ')?.parse::<u32>().ok(),
+            };
+            let found = names
+                .iter()
+                .filter_map(|name| Some((number(name)?, plain(name))));
+            let mut found: Vec<(u32, String)> = found.collect();
+            found.sort();
+            let texts = found.into_iter().map(|(_, text)| text);
+            texts
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<String>>()
+        };
+        let after = |start: &'static str| {
+            names
+                .iter()
+                .filter_map(move |name| name.strip_prefix(start))
+        };
+        let passkey = |number: &str| {
+            let passkey: Passkey =
+                serde_json::from_str(get(&format!("{}{number}", field::PASSKEY))?).ok()?;
+            Some(PasskeyRow {
+                number: number.into(),
+                site: passkey.site,
+                name: passkey.name,
+                user: passkey.user,
+                made: passkey.made,
+            })
+        };
+        let values: Vec<String> = after(field::VALUE).map(Into::into).collect();
+        let websites = all_of(field::WEBSITE);
+        let user = plain(field::USER);
+        let server = websites
+            .first()
+            .map(|site| host(site).to_owned())
+            .unwrap_or_default();
         Row {
-            id: Id("0".repeat(32)),
-            kind: entry.kind.clone(),
-            title: entry.plain(field::TITLE).into(),
-            about: String::new(),
-            user: entry.plain(field::USER).into(),
-            from: entry.plain(field::FROM).into(),
-            websites: vec![entry.plain(field::WEBSITE).into()],
-            tags: Vec::new(),
-            folder: entry.plain(field::FOLDER).into(),
-            has_code: entry.get(field::CODE).is_some(),
-            passkeys: Vec::new(),
-            values: names
-                .filter_map(|name| name.strip_prefix(field::VALUE))
-                .map(Into::into)
-                .collect(),
-            made: Timestamp::now(),
-            changed: Timestamp::now(),
-            ends: None,
+            id,
+            kind: kind.clone(),
+            title: plain(field::TITLE),
+            about: match (kind, user.is_empty()) {
+                (Kind::Project, _) => crate::uses::plural(values.len(), "value"),
+                (Kind::SshKey, false) => format!("{user}@{server}"),
+                (Kind::Login, false) => user.clone(),
+                (Kind::App, _) => plain(field::APP),
+                _ => server,
+            },
+            user,
+            from: plain(field::FROM),
+            websites,
+            tags: all_of(field::TAG),
+            folder: plain(field::FOLDER),
+            has_code: get(field::CODE).is_some(),
+            passkeys: after(field::PASSKEY).filter_map(passkey).collect(),
+            public_key: plain(field::PUBLIC_KEY),
+            values,
+            made,
+            changed: made,
+            ends: plain(field::ENDS).parse().ok(),
             used: None,
             deleted: None,
-            asks_always: false,
+            asks_always: plain(field::ASKS) == "always",
         }
     }
+
+    /// For a question about something that isn't in yet. Its number belongs to nothing.
+    pub fn of_new(entry: &NewEntry) -> Row {
+        let names: Vec<&str> = entry.fields.iter().map(|(name, _)| name.as_str()).collect();
+        let get = |name: &str| entry.get(name).map(Secret::reveal);
+        Row::of(
+            Id("0".repeat(32)),
+            &entry.kind,
+            &names,
+            get,
+            Timestamp::now(),
+        )
+    }
+
+    /// Where this key belongs, for a question: `crates.io`, `ghcr.io`. From the entry, and never from whoever asks.
+    pub fn server(&self) -> &str {
+        let website = self.websites.first().map(|site| host(site));
+        website.unwrap_or_else(|| host(self.from.split_once(':').map_or("", |(_, rest)| rest)))
+    }
+
+    /// Whether it belongs to the server that a program names.
+    pub fn is_for(&self, server: &str) -> bool {
+        let from = self.from.split_once(':').map_or("", |(_, rest)| rest);
+        let mut own = self.websites.iter().map(String::as_str).chain([from]);
+        !host(server).is_empty() && own.any(|own| host(own).eq_ignore_ascii_case(host(server)))
+    }
+
+    /// For a registry such as crates.io. Such a token publishes, and does nothing else.
+    pub fn is_for_a_registry(&self) -> bool {
+        self.from.starts_with("cargo:")
+    }
+}
+
+/// `github.com`, from `https://sam@github.com/login`. A port stays, because another one is another site.
+pub fn host(address: &str) -> &str {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let rest = &rest[..end];
+    rest.rsplit_once('@').map_or(rest, |(_, host)| host)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -463,7 +589,7 @@ pub struct Used {
     pub by: String,
 }
 
-/// Everything about one entry but its secrets.
+/// Everything about one entry but its secrets. A field that was taken away is there, too, with its [earlier values](Field::earlier).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Details {
@@ -482,6 +608,9 @@ pub struct Field {
     /// The computer on which it was set.
     #[serde(default)]
     pub on: String,
+    /// Somebody has taken it away at this time.
+    #[serde(default)]
+    pub is_gone: bool,
     /// The earlier values, the newest first.
     #[serde(default)]
     pub earlier: Vec<Earlier>,
@@ -490,9 +619,13 @@ pub struct Field {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Earlier {
+    /// Names this value for [`crate::Request::Show`].
     pub since: Timestamp,
     #[serde(default)]
     pub on: String,
+    /// It wasn't there at that time.
+    #[serde(default)]
+    pub is_gone: bool,
 }
 
 #[cfg(test)]
@@ -553,6 +686,26 @@ mod tests {
         for kind in KINDS.into_iter().chain([Kind::App]) {
             assert_eq!(Kind::parse(kind.as_str()), kind);
         }
+    }
+
+    #[test]
+    fn a_key_belongs_to_the_server_of_its_entry() {
+        let token = NewEntry::token(
+            "ghcr",
+            "docker:ghcr.io",
+            "https://ghcr.io/v2",
+            Secret::new("x"),
+        );
+        let row = Row::of_new(&token);
+        assert_eq!((row.server(), row.about.as_str()), ("ghcr.io", "ghcr.io"));
+        assert!(row.is_for("https://GHCR.io") && !row.is_for("localhost") && !row.is_for(""));
+        assert_eq!(host("https://sam:x@a.example:8443/b@c?d"), "a.example:8443");
+        assert_eq!(host("10.0.0.4"), "10.0.0.4");
+        let one = [("PORT".to_owned(), Secret::new("1"))];
+        assert_eq!(
+            Row::of_new(&NewEntry::project("a", "/a", one)).about,
+            "1 value"
+        );
     }
 
     #[test]

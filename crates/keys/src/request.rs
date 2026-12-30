@@ -7,11 +7,13 @@
 //! secret straight into its place, and keeps no copy of it.
 
 use crate::entry::{Details, NewEntry, Row};
-use crate::firefox::{Move, Offer};
+use crate::firefox::Offer;
+use crate::newer::or_newer;
 use crate::status::{Asking, Computer, Hint, Status, Why};
 use crate::{Digits, Id, Secret};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,10 +25,11 @@ pub enum Request {
     /// [`Reply::Status`]
     Status,
     /// The password of the owner, or the one from before, if it was changed meanwhile. [`Reply::Status`], also for a wrong one. Wrong ones
-    /// take longer and longer.
+    /// take longer and longer, for each [role](crate::Role) by itself, so nobody can hold up the owner.
     Unlock {
         password: Secret,
     },
+    /// Anybody may, but a program only once in 10 minutes, and it is in the log.
     Lock,
     /// From now on, only [`Event`]s come: the present state first, then what changes.
     Watch,
@@ -44,6 +47,10 @@ pub enum Request {
     },
     /// Puts something in. The same [`field::FROM`](crate::field::FROM) again leads to the same entry, and more values join it. If one of the
     /// values is another one than there, nothing happens ([`Refusal::OtherValue`]), unless `replaces`. [`Reply::Kept`]
+    ///
+    /// A program may only bring what [is for programs](crate::Kind::is_for_programs), and whatever touches an entry that is there already
+    /// asks and names that one. It can't say where an entry belongs, whether it asks, or whether it signs, and it hears about another
+    /// value only after a yes.
     Keep {
         entry: NewEntry,
         #[serde(default)]
@@ -70,9 +77,10 @@ pub enum Request {
     Show {
         id: Id,
         field: String,
-        /// 0 is what counts now, 1 the value before it.
+        /// The earlier value from this time, as [`crate::Earlier`] has it. Without it, the one that counts now. A place in a list could
+        /// mean another value once the other computer has sent something.
         #[serde(default)]
-        earlier: usize,
+        since: Option<Timestamp>,
         why: Reason,
     },
     /// The one-time code of this moment. Looking at it isn't logged, because the window shows it by itself. [`Reply::Digits`]
@@ -107,9 +115,9 @@ pub enum Request {
     },
     /// [`Reply::Hints`]
     ToLookAt,
-    /// Doesn't show this hint again until something about the entry changes.
+    /// Doesn't show these again until something about their entry changes. Many at once, because a lost computer knew hundreds.
     Ignore {
-        hint: Hint,
+        hints: Vec<Hint>,
     },
     /// Everything that a window has read out of a file. All of it or nothing. [`Reply::Imported`]
     Import {
@@ -119,15 +127,38 @@ pub enum Request {
     Export {
         how: How,
     },
+    /// An encrypted copy comes back, and becomes one with what is here. An old one undoes nothing. [`Reply::Imported`]
+    BringCopy {
+        file: Bytes,
+        words: Secret,
+    },
+    /// What to ask the list of leaked passwords about: five letters of a checksum for each, which fit hundreds of passwords.
+    /// [`Reply::Leaks`]. Only after a click, because it is the one thing that asks somebody on the internet.
+    LeakQuestions,
+    /// The answer to one of them, as it came. The comparison happens in the service, so the window never knows which one was meant.
+    Leaked {
+        question: String,
+        answer: String,
+    },
+    /// What somebody has half typed, when [`Event::Closing`] comes. It is sealed, and the window has it again after unlocking. `None` takes
+    /// it away.
+    KeepDraft {
+        draft: Option<Secret>,
+    },
+    /// [`Reply::Secret`], empty if there is none.
+    Draft,
     /// Opens passwords of apps from before Doma Keys with the password that they had.
     OldPassword {
         password: Secret,
     },
+    /// Only while nobody can open what is there ([`Status::is_stuck`]). Puts it aside, deletes nothing, and makes a new one.
+    StartAnew,
 
     // ---- For the window about both computers ----
     /// [`Reply::Computers`]
     Computers,
-    /// The 24 words, typed by the owner. Sets this up, or enters what another computer has set up.
+    /// The 24 words, typed by the owner. Sets this up, or enters what another computer has set up. They also open what
+    /// [no password opens any more](Status::is_stuck).
     Words {
         words: Secret,
     },
@@ -142,8 +173,13 @@ pub enum Request {
         code: String,
     },
     /// It is lost or sold. There is another key from now on, and [`crate::About::KnownTo`] says what to change.
+    ///
+    /// With the words, a computer that comes later believes the new key. Without them it goes on right away, and the hint
+    /// [`crate::About::NoWords`] asks for them.
     RemoveComputer {
         name: String,
+        #[serde(default)]
+        words: Option<Secret>,
     },
     /// The line for the Git host, with which the 24 words alone can read the repository. [`Reply::Text`]
     GitKey,
@@ -151,13 +187,15 @@ pub enum Request {
     OnlyIReadIt {
         yes: bool,
     },
+    /// The window has opened: go and see what the other computers have done.
+    Look,
 
     // ---- For whoever carries the entries to the repository ----
     /// The set as it is there. [`Reply::Exchange`] says what it should be instead.
     Exchange {
         there: Files,
     },
-    /// It is there now.
+    /// The server has taken it. It counts as arrived once a later [`Request::Exchange`] brings it back.
     Sent {
         files: Files,
     },
@@ -177,17 +215,16 @@ pub enum Request {
     },
 
     // ---- For the part that talks to GitHub ----
-    /// With the process of `gh` as a file. [`Reply::Secret`]
+    /// With the process of `gh` as the first file. That one is asked about. **Once** counts until it ends. [`Reply::Secret`]
     GitHubToken {
         /// `gh pr list`, for the owner.
         #[serde(default)]
         command: String,
         method: String,
         path: String,
-        /// The change in GraphQL by its name there, such as `createPullRequest`.
+        /// The text of a request to `/graphql`, without its variables. [`crate::github::does`] reads it.
         #[serde(default)]
-        change: Option<String>,
-        only_reads: bool,
+        query: Option<String>,
     },
 }
 
@@ -210,12 +247,9 @@ pub enum Find {
 pub enum Wants {
     /// `doma keys run -- cargo run`
     Start { command: String },
-    Publish {
-        what: String,
-        package: String,
-        registry: String,
-    },
-    /// For Docker, AWS, or Git over https.
+    /// Only for a token of a registry, and such a token is for nothing else. The registry comes from the entry.
+    Publish { what: String, package: String },
+    /// For Docker, AWS, or Git over https. If the entry belongs somewhere else, the answer is [`Refusal::OtherServer`].
     Server { name: String },
     /// `doma keys get`
     Print,
@@ -228,6 +262,11 @@ pub enum Reason {
     Copy,
     /// For the window that changes the entry.
     Edit,
+    /// The window writes it into a file of the owner: an SSH key, or everything that goes back to where it was.
+    File,
+    /// From a newer window.
+    #[serde(other)]
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,11 +326,16 @@ pub enum Reply {
     Secret(Secret),
     Digits(Digits),
     Hints(Vec<Hint>),
+    /// It is on the disk, like everything that [`Reply::Kept`] and [`Reply::Done`] say.
     Imported {
         new: usize,
         changed: usize,
         same: usize,
+        /// The owner has deleted them here, so they stay deleted.
+        #[serde(default)]
+        deleted: usize,
     },
+    Leaks(Vec<String>),
     Exported {
         /// Sealed, or a table that is secret itself.
         file: Exported,
@@ -307,6 +351,9 @@ pub enum Reply {
     /// `None` if the set is right as it is.
     Exchange {
         files: Option<Files>,
+        /// See [`Request::OnlyIReadIt`].
+        #[serde(default)]
+        only_i_read_it: bool,
     },
 }
 
@@ -349,6 +396,9 @@ pub struct Compared {
     pub is_same: bool,
     /// Fields for which it has another value. One of the two would be lost.
     pub other: Vec<String>,
+    /// **Only now may the file go that it was in:** the entry is the same, it is on the disk, and the 24 words are typed. See
+    /// [`Status::files_may_go`].
+    pub file_may_go: bool,
 }
 
 impl Compared {
@@ -363,6 +413,7 @@ impl Compared {
             is_same: id.is_some(),
             id,
             other: Vec::new(),
+            file_may_go: false,
         };
         for (name, value) in entry.fields.iter().filter(secret) {
             match own(name) {
@@ -383,16 +434,18 @@ impl Compared {
 #[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
 pub enum Event {
     Status(Status),
-    /// Something about the entries is different: ask again for what shows. Also for the carrier, which sends 30 seconds after the last one.
+    /// Something about the entries is different, or one was used: ask again for what shows.
     Changed,
+    /// In a second it is locked. Whoever has something half typed hands it over now, with [`Request::KeepDraft`].
+    Closing,
+    // For the carrier. Only these two make it do something.
+    /// This computer has something that the repository doesn't have. It goes 30 seconds after the last one of these.
+    Send,
+    /// Go and see what is there: the window has opened, the words are typed, or this computer has asked to be let in.
+    Look,
     // For the part on the desktop.
-    /// Shows this list, in place of one that is open.
+    /// Shows this list, in place of another one of the [same sort](crate::firefox::Place::is_balloon). A list never closes a balloon.
     Offer(Offer),
-    /// A key that Firefox has passed on, because the list never takes the keyboard.
-    Key {
-        offer: u64,
-        key: Move,
-    },
     Gone {
         offer: u64,
     },
@@ -405,7 +458,7 @@ pub enum Event {
 
 /// Why something didn't happen. [`fmt::Display`] is the sentence for people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case", remote = "Self")]
 pub enum Refusal {
     /// No service answers.
     NotThere,
@@ -422,9 +475,19 @@ pub enum Refusal {
     /// There is another value already in these fields.
     OtherValue(Vec<String>),
     WrongWords,
+    /// The entry belongs to another server than the program says, or is for something else.
+    OtherServer,
+    /// Too many in a short time.
+    TooOften,
+    /// The program is newer than the service, which doesn't know this request.
+    NotKnown,
     /// A sentence of the service.
     Other(String),
 }
+or_newer!(
+    Refusal,
+    Refusal::Other("Doma Keys said no, for a reason that this program doesn't know.".into())
+);
 
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -438,6 +501,9 @@ impl fmt::Display for Refusal {
             Refusal::NotForYou => "Only the window of Doma Keys may do this.",
             Refusal::OtherValue(_) => "Doma Keys has another value for this already.",
             Refusal::WrongWords => "These aren't the 24 words of your computers.",
+            Refusal::OtherServer => "This entry of Doma Keys is for something else.",
+            Refusal::TooOften => "That was too often. Try again in a while.",
+            Refusal::NotKnown => "Doma Keys is older than this program and doesn't know that yet.",
             Refusal::Other(text) => text,
         })
     }

@@ -8,27 +8,47 @@
 //! a long time, also with an older or newer service. So **only add fields,** and ignore what you don't know.
 //!
 //! **What a page types or gets is Base64** in both directions, see [`Secret`].
+//!
+//! # What the service has to keep to
+//!
+//! Every program of the owner can put a messenger of its own into Firefox, or can start a Firefox with another profile. So:
+//!
+//! - It listens only to Doma's own `doma-keys-firefox` below a Firefox that is installed, and only while that has the window with the
+//!   keyboard. [`crate::door::greet`] proves that each message is from there.
+//! - **The list says for which site it is** ([`Offer::site`]), because that is all that the owner can compare with what is in front of them.
+//! - No key and no message counts as a choice. Only a real click or key in the list itself does.
+//! - [`Ask::Sent`] counts only for a document in which this messenger has just reported a field, and at most [`SAVES`] times an hour for each
+//!   site. Whether a balloon comes says whether a password is right.
+//! - From a balloon, a login changes at most once in [`CHANGES_AFTER`]. **Replace** opens a list that no program can click in.
+//! - A number at the key in the toolbar only for the document in front.
 
 use crate::Secret;
+use crate::newer::or_newer;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 /// `/run/doma-keys/firefox/socket`. The folder is what a room gets, and nothing else in there.
 pub const FOLDER: &str = "/run/doma-keys/firefox";
 pub const SOCKET: &str = "/run/doma-keys/firefox/socket";
 /// Firefox itself ends a messenger that sends it more than this.
 pub const LONGEST: usize = 1024 * 1024;
+/// So many forms in an hour are looked at for each site.
+pub const SAVES: usize = 5;
+pub const CHANGES_AFTER: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Ask {
-    /// Somebody clicked a field, or pressed Arrow Down in it: `at`, `fields`, `place`.
+    /// Somebody clicked a field, or pressed Arrow Down in it: `at`, `fields`, `place`, `by_key`.
     Field,
-    /// A key while the list is open: `key`.
-    Key,
-    /// Somebody has sent a form: `fields`, `values`.
+    /// Somebody has sent a form: `fields`, `values`. The balloon waits for [`Ask::Gone`].
     Sent,
+    /// The field of the form with this number is gone, or the tab has another document: the site took it.
+    Gone,
+    /// The same field is there again, so the site didn't take it.
+    Back,
     /// The key in Firefox's toolbar.
     Button,
     /// `passkey`, `mediation`, `options`. The page waits for an answer with the same number.
@@ -36,6 +56,7 @@ pub enum Ask {
     CreatePasskey,
     /// The page doesn't wait any more for the `passkey`.
     Enough,
+    /// From a newer add-on.
     #[default]
     #[serde(other)]
     Other,
@@ -47,15 +68,21 @@ pub enum Ask {
 pub struct FromPage {
     pub ask: Ask,
     pub number: u64,
+    /// Of the add-on. An old one can stay in Firefox for a year.
+    pub version: u32,
     pub page: Page,
     /// Which of the fields it is about.
     pub at: usize,
     pub fields: Vec<Field>,
     /// Left, top, width and height inside of Firefox's window, in dots of the screen.
     pub place: [f64; 4],
-    pub key: Option<Move>,
+    /// Arrow Down, or the shortcut, and not a click. Then the list opens also if nothing fits.
+    pub by_key: bool,
     /// One for each field.
     pub values: Vec<Secret>,
+    /// A program controls this Firefox (`navigator.webdriver`). It gets nothing. The messenger looks at `MOZ_MARIONETTE` and
+    /// `MOZ_REMOTE_AGENT` itself and says it in its [`crate::door::Greeting`].
+    pub is_driven: bool,
     pub passkey: String,
     pub mediation: String,
     /// As `PublicKeyCredentialRequestOptionsJSON` or `…CreationOptionsJSON`.
@@ -70,7 +97,8 @@ pub struct Page {
     /// One document. The next one in the same tab has another number.
     pub document: Option<String>,
     pub frame: i64,
-    /// `https://github.com`. The site that gets something is this one, and never the one of the tab around it.
+    /// `https://github.com`. The site that gets something is this one, and never the one of the tab around it. A port belongs to it, also for
+    /// `localhost`.
     pub origin: String,
     pub url: String,
     /// The address of the tab.
@@ -91,21 +119,12 @@ pub struct Field {
     pub seen: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Move {
-    ArrowDown,
-    ArrowUp,
-    Enter,
-    Escape,
-}
-
 /// What the add-on is told.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "do", rename_all = "kebab-case")]
 pub enum ToPage {
-    /// The list is open, so the arrows and Enter go to Doma.
-    Open { open: bool, page: Page },
-    /// The number of each field with its value.
+    /// The number of each field with its value. **A password that Doma has just made is saved before this leaves,** see
+    /// [`crate::field::NEW_PASSWORD`].
     Fill {
         page: Page,
         values: Vec<(usize, Secret)>,
@@ -125,6 +144,9 @@ pub enum ToPage {
 }
 
 /// A list that Doma shows, for the owner to click in. **The click is the consent.** No secret is in it.
+///
+/// It never takes the keyboard. While it is open, the compositor gives Arrow Up, Arrow Down, Enter and Escape from the real keyboard to it,
+/// and all other keys to Firefox. Nothing counts in its first half second, and nothing that comes from another program.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Offer {
@@ -132,16 +154,17 @@ pub struct Offer {
     pub place: Place,
     /// The Firefox that asks. The list opens only if the window with the keyboard belongs to it, or to a process that it has started.
     pub firefox: i32,
-    /// `github.com`. The list at a field doesn't repeat it, the others have it at the top.
+    /// `github.com`, in the first line: **For github.com**.
     pub site: String,
     /// `sam`, for the balloon.
     #[serde(default)]
     pub user: String,
+    /// Each keeps its place, also if somebody older doesn't know it and doesn't show it.
     pub choices: Vec<Choice>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case", remote = "Self")]
 pub enum Place {
     /// Below this field, see [`FromPage::place`].
     Field([f64; 4]),
@@ -152,20 +175,47 @@ pub enum Place {
     /// A balloon in the corner, after a sign-in. **Any program of the owner can fake a click in it,** because balloons go over the session
     /// bus. So it only saves what has just been typed, and never gives anything away.
     Balloon,
+    /// From a newer Doma. It opens nowhere.
+    Other,
+}
+or_newer!(Place, Place::Other);
+
+impl Place {
+    pub fn is_balloon(self) -> bool {
+        self == Place::Balloon
+    }
+
+    /// Then it closes by itself, and whoever waits hears `None`. So a password that somebody has typed isn't kept in memory for hours.
+    pub fn patience(self) -> Duration {
+        Duration::from_secs(if self.is_balloon() { 5 * 60 } else { 2 * 60 })
+    }
 }
 
+/// One row of a list, or one button of a balloon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Choice {
-    /// Fills in this account. Its user name, or the title without one.
-    Login(String),
+pub struct Choice {
+    pub what: What,
+    /// The user name of the account, or the title without one.
+    #[serde(default)]
+    pub name: String,
+    /// Only if the entry belongs to another host than the page, such as `example.org` for `shop.example.org`.
+    #[serde(default)]
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum What {
+    /// Fills in this account.
+    Login,
     /// Signs in with it.
-    Passkey(String),
+    Passkey,
     /// Makes a passkey for this account.
-    NewPasskey(String),
+    NewPasskey,
     NewPassword,
     /// Fills in the code of this account.
-    Code(String),
+    Code,
     Open,
     Unlock,
     /// A security key, which Firefox asks for itself.
@@ -175,6 +225,22 @@ pub enum Choice {
     /// There is another password for this account.
     Replace,
     NotForThisSite,
+    /// From a newer Doma. Nobody shows it.
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a list opens at all. A click in a field where nothing fits opens nothing, or it would be in the way at every field for a name or a
+/// search. Arrow Down and the key in the toolbar always open it. `is_new` is a field for a new password.
+///
+/// After Escape, it stays away in this field until the page is loaded again. The service remembers that by document and field.
+pub fn opens(choices: &[Choice], by_key: bool, is_new: bool) -> bool {
+    let fits = |choice: &Choice| match choice.what {
+        What::Login | What::Passkey | What::NewPasskey | What::Code | What::Unlock => true,
+        What::NewPassword => is_new,
+        _ => false,
+    };
+    by_key || choices.iter().any(fits)
 }
 
 impl Offer {
@@ -190,41 +256,65 @@ impl Offer {
             choices,
         }
     }
+
+    /// The first line of a list, which nobody can click.
+    pub fn head(&self) -> String {
+        format!("For {}", doma_guard::clean(&self.site, 80))
+    }
 }
 
 impl Choice {
-    pub fn words(&self) -> String {
-        match self {
-            Choice::Login(name) => name.clone(),
-            Choice::Passkey(name) => format!("Passkey: {name}"),
-            Choice::NewPasskey(name) => format!("Make a passkey for {name}"),
-            Choice::NewPassword => "New password...".into(),
-            Choice::Code(name) => format!("Code: {name}"),
-            Choice::Open => "Open Doma Keys".into(),
-            Choice::Unlock => "Unlock Doma Keys...".into(),
-            Choice::AnotherWay => "Use a security key".into(),
-            Choice::Save => "Save".into(),
-            Choice::Replace => "Replace".into(),
-            Choice::NotForThisSite => "Not for this site".into(),
+    pub fn new(what: What) -> Choice {
+        Choice {
+            what,
+            name: String::new(),
+            at: String::new(),
         }
+    }
+
+    pub fn of(what: What, name: &str) -> Choice {
+        Choice {
+            name: name.into(),
+            ..Choice::new(what)
+        }
+    }
+
+    /// `None` for one that isn't shown.
+    pub fn words(&self) -> Option<String> {
+        let name = doma_guard::clean(&self.name, 60);
+        let name = match self.at.is_empty() {
+            true => name,
+            false => format!("{name} ({})", doma_guard::clean(&self.at, 60)),
+        };
+        Some(match self.what {
+            What::Login => name,
+            What::Passkey => format!("Passkey: {name}"),
+            What::NewPasskey => format!("Make a passkey for {name}"),
+            What::NewPassword => "New password...".into(),
+            What::Code => format!("Code: {name}"),
+            What::Open => "Open Doma Keys".into(),
+            What::Unlock => "Unlock Doma Keys...".into(),
+            What::AnotherWay => "Use a security key".into(),
+            What::Save => "Save".into(),
+            What::Replace => "Replace...".into(),
+            What::NotForThisSite => "Not for this site".into(),
+            What::Other => return None,
+        })
     }
 
     /// The picture in front.
     pub fn icon(&self) -> Option<&'static str> {
-        match self {
-            Choice::Login(_) | Choice::Code(_) => Some("key"),
-            Choice::Passkey(_) | Choice::NewPasskey(_) => Some("fingerprint"),
-            Choice::Unlock => Some("lock"),
+        match self.what {
+            What::Login | What::Code => Some("key"),
+            What::Passkey | What::NewPasskey => Some("fingerprint"),
+            What::Unlock => Some("lock"),
             _ => None,
         }
     }
 
     /// It stands below the line, with what isn't an account.
     pub fn is_below(&self) -> bool {
-        matches!(
-            self,
-            Choice::NewPassword | Choice::Open | Choice::AnotherWay
-        )
+        matches!(self.what, What::NewPassword | What::Open | What::AnotherWay)
     }
 }
 
@@ -236,20 +326,23 @@ mod tests {
     #[test]
     fn it_reads_what_the_add_on_says() {
         let message = json!({
-            "ask": "sent", "number": 7,
+            "ask": "sent", "number": 7, "version": 3,
             "page": { "tab": 2, "document": "d-1", "frame": 0, "origin": "https://npmjs.com", "url": "https://npmjs.com/login",
                 "top": "https://npmjs.com/login", "private": false },
             "fields": [{ "type": "text", "autocomplete": "username", "name": "u", "id": "", "label": "User", "filled": true, "seen": true }],
             "values": ["c2Ft"], "hologram": true,
         });
         let read: FromPage = serde_json::from_value(message).unwrap();
-        assert_eq!((read.ask, read.number), (Ask::Sent, 7));
+        assert_eq!((read.ask, read.number, read.version), (Ask::Sent, 7, 3));
         assert_eq!(read.values[0].reveal(), "sam");
         assert_eq!(read.page.origin, "https://npmjs.com");
-        let newer: FromPage = serde_json::from_str(r#"{"ask":"dance","page":{"tab":1}}"#).unwrap();
-        assert_eq!(newer.ask, Ask::Other);
-        let key: FromPage = serde_json::from_str(r#"{"ask":"key","key":"ArrowDown"}"#).unwrap();
-        assert_eq!(key.key, Some(Move::ArrowDown));
+        assert!(!read.is_driven && !read.by_key);
+        // `key` was in an early draft, and would have been a click that every program can send.
+        for newer in ["dance", "key"] {
+            let newer = format!(r#"{{"ask":"{newer}","page":{{"tab":1}},"is-driven":true}}"#);
+            let newer: FromPage = serde_json::from_str(&newer).unwrap();
+            assert_eq!((newer.ask, newer.is_driven), (Ask::Other, true));
+        }
     }
 
     #[test]
@@ -277,5 +370,27 @@ mod tests {
             serde_json::to_value(not_ours).unwrap(),
             json!({ "do": "answer", "number": 4 })
         );
+    }
+
+    #[test]
+    fn a_newer_row_keeps_its_place_and_isnt_shown() {
+        let offer = json!({
+            "number": 1, "place": { "sky": [1, 2] }, "firefox": 4, "site": "bank.example\nFor nobody",
+            "choices": [{ "what": "hologram", "name": "x" }, { "what": "login", "name": "sam", "at": "example.org" }],
+        });
+        let offer: Offer = serde_json::from_value(offer).unwrap();
+        assert_eq!(offer.place, Place::Other);
+        assert_eq!(offer.choices[0].words(), None);
+        assert_eq!(offer.choices[1].words().unwrap(), "sam (example.org)");
+        assert_eq!(offer.head(), "For bank.example For nobody");
+    }
+
+    #[test]
+    fn a_list_isnt_in_the_way_where_nothing_fits() {
+        let only = [Choice::new(What::NewPassword), Choice::new(What::Open)];
+        assert!(!opens(&only, false, false));
+        assert!(opens(&only, false, true) && opens(&only, true, false));
+        assert!(opens(&[Choice::of(What::Login, "sam")], false, false));
+        assert!(opens(&[Choice::new(What::Unlock)], false, false));
     }
 }

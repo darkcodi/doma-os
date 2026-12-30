@@ -51,4 +51,16 @@ async fn the_entries_and_the_log_belong_together() {
     assert_eq!(log[0].answer, Answer::Once);
     assert!(log.iter().all(|line| entry_of(&line.item).is_some()));
     assert_eq!(guard.allowed().await.unwrap().len(), 2);
+
+    let wish = |words: &str| {
+        let mut wish = in_a_screen(&screen.path(""), PROGRAM);
+        wish.args(["keys-wish", words]);
+        wish.env("XDG_RUNTIME_DIR", screen.path("run"));
+        wish.stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(wish("lock") && !wish("dance"));
+    assert_eq!(client.status().unwrap().state, State::Locked);
 }

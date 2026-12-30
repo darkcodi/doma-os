@@ -329,7 +329,10 @@ impl Vault {
         };
         let known = all().filter(|(_, kept)| {
             let entry = &kept.entry;
-            let mut fields = entry.names().filter(|name| is_secret(name));
+            let kind = doma_keys::Kind::parse(&entry.kind);
+            let mut fields = entry
+                .names()
+                .filter(|name| doma_keys::is_secret(&kind, name));
             entry.deleted().is_none()
                 && fields.any(|name| entry.since(name).is_some_and(|at| at.time <= last))
         });
@@ -683,16 +686,6 @@ impl Vault {
     }
 }
 
-/// Fields that somebody could use who has read them.
-pub(crate) fn is_secret(field: &str) -> bool {
-    matches!(
-        field,
-        "password" | "token" | "private-key" | "code" | "passkey"
-    ) || ["env/", "hidden/", "passkey/"]
-        .iter()
-        .any(|start| field.starts_with(start))
-}
-
 fn own_key(state: &Path) -> Result<Current> {
     let written = Zeroizing::new(read(&state.join(OWN_KEY))?);
     serde_json::from_slice::<Written>(&written)
@@ -783,7 +776,11 @@ fn write(path: &Path, content: &[u8]) -> Result<()> {
     let mut file = std::fs::File::create(&beside).map_err(io(&beside))?;
     file.write_all(content).map_err(io(&beside))?;
     file.sync_data().map_err(io(&beside))?;
-    std::fs::rename(&beside, path).map_err(io(path))
+    std::fs::rename(&beside, path).map_err(io(path))?;
+    // Only then the new name is on the disk, too. Somebody deletes an old file after this.
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let folder = std::fs::File::open(folder).map_err(io(folder))?;
+    folder.sync_all().map_err(io(path))
 }
 
 /// The same for many files. The disk is asked once and not for each of them, which takes seconds with a few hundred.
@@ -804,7 +801,8 @@ fn write_all<'a>(
         let path = folder.join(path);
         std::fs::rename(beside(&path)?, &path).map_err(io(&path))?;
     }
-    Ok(())
+    // The new names.
+    rustix::fs::syncfs(&disk).map_err(|e| io(folder)(e.into()))
 }
 
 fn beside(path: &Path) -> Result<PathBuf> {

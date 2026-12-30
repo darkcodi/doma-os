@@ -2,49 +2,69 @@
 //! does the same.
 //!
 //! The memory in which a message was is wiped, because there can be secrets in it.
+//!
+//! # Who speaks
+//!
+//! The kernel says who has connected. **That isn't who speaks.** A bad program can connect, leave the connection to a child, and turn into
+//! the real window of Doma Keys with `exec`. It stays the same process, so whoever looks at it then sees Doma's own file. Two things together
+//! stop that:
+//!
+//! 1. The kernel says for each message which process has sent it (`SO_PASSCRED`), and only the one that has connected counts. The child is
+//!    another one.
+//! 2. After the service has looked, it sends a random number, and hears nobody who doesn't send it back first ([`greet`]). What was sent
+//!    before the `exec` can't know the number.
+//!
+//! So whoever answers is the program that was looked at. And a program looks at who listens, before it sends a password there.
 
 use crate::core::{Core, Values};
-use crate::entry::{Details, Id, Kind, NewEntry, field, is_secret};
+use crate::entry::{Details, Id, Kind, NewEntry, field};
+use crate::github::{self, Does};
 use crate::request::{Compared, Event, Find, Kept, Name, Reason, Refusal, Reply, Request, Wants};
-use crate::{Asker, Hint, May, Row, Secret, Status, Use, may};
+use crate::{Asker, Hint, May, Role, Row, Secret, State, Status, Travel, Use, may};
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
     SendAncillaryMessage, SendFlags,
 };
-use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::io::{self, ErrorKind, IoSlice, IoSliceMut, Read, Write};
+use serde::{Deserialize, Serialize};
+use std::io::{self, ErrorKind, IoSlice, IoSliceMut, Write};
 use std::mem::MaybeUninit;
-use std::os::fd::{BorrowedFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-/// Where the sockets are. On a virtual screen, it is a folder of that screen, and `DOMA_KEYS` can name another one for a test.
+/// Only a build for tests believes the environment. Every program of the owner can write `export DOMA_KEYS=…` into `~/.profile`, and then
+/// the real window would hand the password of the sign-in to a false service.
+const IS_A_TRIAL: bool = cfg!(any(test, feature = "fake", debug_assertions));
+
+/// Where the sockets are. On a virtual screen, it is a folder of that screen, and `DOMA_KEYS` can name another one for a test. `None` for a
+/// finished build that somebody has started like that: it finds no Doma Keys then, and never the owner's real one.
 ///
 /// | Socket | For whom |
 /// | --- | --- |
-/// | `sign-in` | Root: PAM, with the password |
+/// | `sign-in` | Root: PAM and the lock screen, with the password |
 /// | `owner` | The owner, with the messages of this crate |
 /// | `ssh` | The owner: the SSH agent, `SSH_AUTH_SOCK` |
 /// | `gh` | The owner: `http_unix_socket` of `gh`. The user `doma-keys-github` answers there |
 /// | `github` | That user, with [`Request::GitHubToken`] |
 /// | `firefox/socket` | The owner, also in the room of Firefox |
-pub fn folder() -> PathBuf {
-    let named = |name| {
-        let named = std::env::var_os(name).map(PathBuf::from);
-        named.filter(|folder| folder.is_absolute())
-    };
-    let on_a_screen = || {
-        std::env::var_os("DOMA_SCREEN")?;
-        Some(named("XDG_RUNTIME_DIR")?.join("doma-keys"))
-    };
-    named("DOMA_KEYS")
-        .or_else(on_a_screen)
-        .unwrap_or_else(|| "/run/doma-keys".into())
+pub fn folder() -> Option<PathBuf> {
+    let named = |name| std::env::var_os(name).map(PathBuf::from);
+    match (named("DOMA_KEYS"), named("DOMA_SCREEN")) {
+        (None, None) => Some("/run/doma-keys".into()),
+        _ if !IS_A_TRIAL => None,
+        (Some(folder), _) => Some(folder).filter(|folder| folder.is_absolute()),
+        (None, Some(_)) => {
+            let own = named("XDG_RUNTIME_DIR").filter(|folder| folder.is_absolute());
+            Some(own?.join("doma-keys"))
+        }
+    }
 }
 
 /// The whole set for the repository, or everything that 1Password had, fits many times over.
@@ -53,6 +73,52 @@ pub const LONGEST: usize = 64 << 20;
 pub const LONGEST_OF_A_PROGRAM: usize = 1 << 20;
 /// The session bus, and more files of oo7 than anybody has.
 const FILES: usize = 16;
+/// So many programs at the same time, each with a message of its longest. Doma's own parts have more places, so nobody can take them all.
+const PROGRAMS: usize = 64;
+const EVERYBODY: usize = 128;
+
+/// Whoever has connected, held by the kernel from that moment, so that its number can't go to another one.
+#[derive(Debug, Clone)]
+pub struct Peer {
+    process: Arc<OwnedFd>,
+    pid: i32,
+}
+
+impl Peer {
+    /// Whoever is at the other end. From now on, the kernel also says who has sent each message.
+    pub fn of(stream: &UnixStream) -> io::Result<Peer> {
+        rustix::net::sockopt::set_socket_passcred(stream, true)?;
+        let (mut held, mut size): (libc::c_int, _) =
+            (-1, size_of::<libc::c_int>() as libc::socklen_t);
+        let into = std::ptr::from_mut(&mut held).cast();
+        let (socket, level, what) = (stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERPIDFD);
+        // SAFETY: the kernel writes one number of the size that it is told.
+        if unsafe { libc::getsockopt(socket, level, what, into, &mut size) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a new file descriptor that belongs to nobody else.
+        let process = Arc::new(unsafe { OwnedFd::from_raw_fd(held) });
+        let pid = rustix::net::sockopt::socket_peercred(stream)?.pid;
+        let pid = pid.as_raw_nonzero().get();
+        Ok(Peer { process, pid })
+    }
+
+    /// For [`Core::who`].
+    pub fn process(&self) -> Arc<OwnedFd> {
+        self.process.clone()
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    /// While it runs, its number is its own.
+    fn is_there(&self) -> bool {
+        let mut ends = [PollFd::new(&*self.process, PollFlags::IN)];
+        let now = rustix::time::Timespec::default();
+        matches!(poll(&mut ends, Some(&now)), Ok(0))
+    }
+}
 
 struct Count(usize);
 
@@ -96,42 +162,81 @@ pub fn send(
     stream.write_all(&whole[sent..])
 }
 
+/// Fills all of it. `Ok(false)` if the other end has closed before the first byte. With `from`, every single piece has to be from there: a
+/// message could begin in one process and end in another.
+fn fill(
+    stream: &UnixStream,
+    into: &mut [u8],
+    files: &mut Vec<OwnedFd>,
+    from: Option<&Peer>,
+) -> io::Result<bool> {
+    let mut filled = 0;
+    while filled < into.len() {
+        let mut space =
+            [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(FILES), ScmCredentials(1))];
+        let mut along = RecvAncillaryBuffer::new(&mut space);
+        let mut rest = [IoSliceMut::new(&mut into[filled..])];
+        let got = rustix::net::recvmsg(stream, &mut rest, &mut along, RecvFlags::CMSG_CLOEXEC);
+        let got = match got {
+            Err(rustix::io::Errno::INTR) => continue,
+            got => got?.bytes,
+        };
+        let mut sender = None;
+        for message in along.drain() {
+            match message {
+                RecvAncillaryMessage::ScmRights(more) => files.extend(more),
+                RecvAncillaryMessage::ScmCredentials(who) => {
+                    sender = Some(who.pid.as_raw_nonzero().get())
+                }
+                _ => {}
+            }
+        }
+        match (got, filled) {
+            (0, 0) => return Ok(false),
+            (0, _) => return Err(ErrorKind::UnexpectedEof.into()),
+            (got, _) => filled += got,
+        }
+        if from.is_some_and(|from| sender != Some(from.pid)) {
+            let why = "a message from another program than the one that has connected";
+            return Err(io::Error::new(ErrorKind::PermissionDenied, why));
+        }
+    }
+    Ok(true)
+}
+
 /// The next message with its files, or `None` at the end.
 pub fn receive<T: DeserializeOwned>(
     stream: &UnixStream,
     longest: usize,
 ) -> io::Result<Option<(T, Vec<OwnedFd>)>> {
+    receive_from(stream, longest, None)
+}
+
+/// The same, and every byte of it has to be from this one, which still has to be there.
+///
+/// [`ErrorKind::InvalidData`] is a message that nobody here can read, and the next one can follow. Everything else is the end.
+pub fn receive_from<T: DeserializeOwned>(
+    stream: &UnixStream,
+    longest: usize,
+    from: Option<&Peer>,
+) -> io::Result<Option<(T, Vec<OwnedFd>)>> {
     let mut files = Vec::new();
     let mut length = [0; 4];
-    let mut filled = 0;
-    while filled < length.len() {
-        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(FILES))];
-        let mut along = RecvAncillaryBuffer::new(&mut space);
-        let mut into = [IoSliceMut::new(&mut length[filled..])];
-        let got = rustix::net::recvmsg(stream, &mut into, &mut along, RecvFlags::CMSG_CLOEXEC);
-        let got = match got {
-            Err(rustix::io::Errno::INTR) => continue,
-            got => got?.bytes,
-        };
-        for message in along.drain() {
-            if let RecvAncillaryMessage::ScmRights(more) = message {
-                files.extend(more);
-            }
-        }
-        match (got, filled) {
-            (0, 0) => return Ok(None),
-            (0, _) => return Err(ErrorKind::UnexpectedEof.into()),
-            (got, _) => filled += got,
-        }
+    if !fill(stream, &mut length, &mut files, from)? {
+        return Ok(None);
     }
     let length = u32::from_ne_bytes(length) as usize;
     if length > longest {
-        let why = format!("a message of {length} bytes");
-        return Err(io::Error::new(ErrorKind::InvalidData, why));
+        return Err(io::Error::other(format!("a message of {length} bytes")));
     }
     let mut text = Zeroizing::new(vec![0; length]);
-    let mut stream = stream;
-    stream.read_exact(&mut text)?;
+    if length > 0 && !fill(stream, &mut text, &mut files, from)? {
+        return Err(ErrorKind::UnexpectedEof.into());
+    }
+    // After the last byte, so that the number was still its own when that was sent.
+    if from.is_some_and(|from| !from.is_there()) {
+        return Err(ErrorKind::ConnectionAborted.into());
+    }
     // The usual error repeats what it couldn't read, and that could be a password at the wrong place.
     let message = serde_json::from_slice(&text).map_err(|_| {
         io::Error::new(
@@ -140,6 +245,67 @@ pub fn receive<T: DeserializeOwned>(
         )
     })?;
     Ok(Some((message, files)))
+}
+
+/// The first message in both directions. See [above](self).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Greeting {
+    pub number: String,
+    /// Only from the messenger of Firefox, see [`crate::firefox::FromPage::is_driven`].
+    pub is_driven: bool,
+}
+
+/// How long somebody may take to answer.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Sends a number that nobody can know, and hears it from the one who has connected. **Look at who that is first, and then call this.**
+pub fn greet(stream: &UnixStream, peer: &Peer) -> io::Result<Greeting> {
+    let mut bytes = [0_u8; 16];
+    let got = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())?;
+    if got < bytes.len() {
+        return Err(io::Error::other("This computer has no random numbers."));
+    }
+    let number: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let own = Greeting {
+        number,
+        ..Greeting::default()
+    };
+    send(stream, &own, &[])?;
+    stream.set_read_timeout(Some(PATIENCE))?;
+    let answer = receive_from::<Greeting>(stream, 1024, Some(peer))?;
+    stream.set_read_timeout(None)?;
+    let answer = answer.map(|(answer, _)| answer);
+    answer
+        .filter(|answer| answer.number == own.number)
+        .ok_or_else(|| {
+            let why = "somebody who hasn't heard the number";
+            io::Error::new(ErrorKind::PermissionDenied, why)
+        })
+}
+
+/// The other side. **Checks who listens before anything is said:** systemd has made the real socket, and nobody but root could.
+pub fn greet_back(stream: &UnixStream, is_driven: bool) -> io::Result<()> {
+    let listens = rustix::net::sockopt::socket_peercred(stream)?.uid;
+    if !(listens.is_root() || IS_A_TRIAL && listens == rustix::process::getuid()) {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let greeting = receive::<Greeting>(stream, 1024)?;
+    let (greeting, _) = greeting.ok_or(ErrorKind::UnexpectedEof)?;
+    send(
+        stream,
+        &Greeting {
+            is_driven,
+            ..greeting
+        },
+        &[],
+    )
+}
+
+fn reach(socket: &Path) -> Result<UnixStream, Refusal> {
+    let stream = UnixStream::connect(socket).map_err(|_| Refusal::NotThere)?;
+    greet_back(&stream, false).map_err(|_| Refusal::NotThere)?;
+    Ok(stream)
 }
 
 /// One question after the other, for a program. It waits for each answer, also while the owner thinks about it.
@@ -163,11 +329,11 @@ macro_rules! expect {
 
 impl Client {
     pub fn connect() -> Result<Client, Refusal> {
-        Client::at(&folder().join("owner"))
+        Client::at(&folder().ok_or(Refusal::NotThere)?.join("owner"))
     }
 
     pub fn at(socket: &Path) -> Result<Client, Refusal> {
-        let stream = UnixStream::connect(socket).map_err(|_| Refusal::NotThere)?;
+        let stream = reach(socket)?;
         let socket = socket.into();
         Ok(Client { socket, stream })
     }
@@ -183,7 +349,7 @@ impl Client {
     ) -> Result<Reply, Refusal> {
         if send(&self.stream, request, files).is_err() {
             // The service was replaced since the last question. It hasn't got this one, so nothing is done twice.
-            self.stream = UnixStream::connect(&self.socket).map_err(|_| Refusal::NotThere)?;
+            self.stream = reach(&self.socket)?;
             send(&self.stream, request, files).map_err(|_| Refusal::NotThere)?;
         }
         match receive::<Result<Reply, Refusal>>(&self.stream, LONGEST) {
@@ -241,7 +407,7 @@ impl Client {
         let show = Request::Show {
             id: id.clone(),
             field: field.into(),
-            earlier: 0,
+            since: None,
             why,
         };
         expect!(self.ask(&show), Secret)
@@ -249,6 +415,11 @@ impl Client {
 
     pub fn hints(&mut self) -> Result<Vec<Hint>, Refusal> {
         expect!(self.ask(&Request::ToLookAt), Hints)
+    }
+
+    /// The five letters of each question about leaked passwords.
+    pub fn leak_questions(&mut self) -> Result<Vec<String>, Refusal> {
+        expect!(self.ask(&Request::LeakQuestions), Leaks)
     }
 
     /// Hears what happens from now on. The first one says how things are.
@@ -293,37 +464,96 @@ impl Iterator for Events {
     }
 }
 
-/// Answers everybody who connects, each in a thread of its own. `who` finds out who it is, and is asked once for each connection.
-/// `None` hangs up.
+/// Answers everybody who connects, each in a thread of its own. `who` finds out who it is, with [`Core::who`], and is asked once for each
+/// connection. `None` hangs up.
 pub fn serve(
     listener: UnixListener,
     core: Arc<dyn Core>,
-    who: impl Fn(&UnixStream) -> Option<Asker> + Send + Sync + 'static,
+    who: impl Fn(&Peer) -> Option<Asker> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let who = Arc::new(who);
+    let (all, programs) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     for stream in listener.incoming() {
         let (stream, core, who) = (stream?, core.clone(), who.clone());
+        let Some(place) = Taken::one_of(&all, EVERYBODY) else {
+            continue;
+        };
+        let programs = programs.clone();
         thread::Builder::new().name("owner".into()).spawn(move || {
-            if let Some(by) = who(&stream) {
+            let _place = place;
+            let Ok(peer) = Peer::of(&stream) else { return };
+            let Some(by) = who(&peer) else { return };
+            let mut _among_programs = None;
+            if !by.role.is_ours() {
+                _among_programs = Taken::one_of(&programs, PROGRAMS);
+                if _among_programs.is_none() {
+                    return;
+                }
+            }
+            if greet(&stream, &peer).is_ok() {
                 // Whoever hangs up has heard enough, and whoever sends nonsense gets no answer.
-                let _ = talk(&stream, &*core, &by);
+                let _ = talk(&stream, &*core, &by, Some(&peer));
             }
         })?;
     }
     Ok(())
 }
 
-/// One connection, until its end.
-pub fn talk(stream: &UnixStream, core: &dyn Core, by: &Asker) -> io::Result<()> {
+/// A place at the socket, until it is dropped.
+struct Taken(Arc<AtomicUsize>);
+
+impl Taken {
+    fn one_of(taken: &Arc<AtomicUsize>, most: usize) -> Option<Taken> {
+        let place = Taken(taken.clone());
+        (taken.fetch_add(1, Ordering::Relaxed) < most).then_some(place)
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// One connection, until its end. Every message has to be from `peer`.
+pub fn talk(
+    stream: &UnixStream,
+    core: &dyn Core,
+    by: &Asker,
+    peer: Option<&Peer>,
+) -> io::Result<()> {
     let longest = match by.role {
-        crate::Role::Window | crate::Role::Carrier => LONGEST,
+        Role::Window | Role::Carrier => LONGEST,
         _ => LONGEST_OF_A_PROGRAM,
     };
-    while let Some((request, files)) = receive::<Request>(stream, longest)? {
+    loop {
+        let (request, files) = match receive_from::<Request>(stream, longest, peer) {
+            Ok(Some(request)) => request,
+            Ok(None) => return Ok(()),
+            // From a newer program. It can ask for something else.
+            Err(error) if error.kind() == ErrorKind::InvalidData => {
+                send(stream, &Err::<Reply, _>(Refusal::NotKnown), &[])?;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         let feed = match (&request, may(by.role, &request)) {
             (_, May::No) => None,
             (Request::Watch, _) => Some(core.watch()),
             (Request::Desk, _) => Some(core.desk(files)),
+            // The process of `gh` is the one that asks. Without it, nobody could say who that is.
+            (Request::GitHubToken { .. }, _) => {
+                let gh = files.into_iter().next().map(Arc::new);
+                let gh = gh
+                    .and_then(|process| core.who(process))
+                    .map(Asker::for_github);
+                let answer = match gh {
+                    Some(gh) => answer(core, &gh, request),
+                    None => Err(Refusal::NotForYou),
+                };
+                send(stream, &answer, &[])?;
+                continue;
+            }
             _ => None,
         };
         let Some(feed) = feed else {
@@ -332,9 +562,14 @@ pub fn talk(stream: &UnixStream, core: &dyn Core, by: &Asker) -> io::Result<()> 
         };
         send(stream, &Ok::<_, Refusal>(Reply::Done), &[])?;
         feed.send(Event::Status(core.status()));
+        let is_program = !by.role.is_ours();
         return thread::scope(|scope| {
             scope.spawn(|| {
                 while let Some(event) = feed.next() {
+                    // When something is used or changed is nobody else's business.
+                    if is_program && !matches!(event, Event::Status(_)) {
+                        continue;
+                    }
                     if send(stream, &event, &[]).is_err() {
                         break;
                     }
@@ -347,7 +582,26 @@ pub fn talk(stream: &UnixStream, core: &dyn Core, by: &Asker) -> io::Result<()> 
             Ok(())
         });
     }
-    Ok(())
+}
+
+/// Whether this can be answered now. **What is new needs it open,** unless somebody has thought about it.
+fn works_now(core: &dyn Core, request: &Request) -> bool {
+    match request {
+        Request::Status
+        | Request::Unlock { .. }
+        | Request::Lock
+        | Request::Watch
+        | Request::Desk
+        | Request::Chosen { .. }
+        | Request::Look
+        | Request::Stays { .. } => true,
+        // These two find only what a permission still covers.
+        Request::Give { .. } | Request::GitHubToken { .. } => true,
+        Request::StartAnew => core.status().is_stuck(),
+        // They repair what no password opens. While it is only locked, the password does that.
+        Request::Words { .. } if core.status().is_stuck() => true,
+        _ => core.wait_open(false, Duration::from_secs(5)),
+    }
 }
 
 /// What comes of a request. **This is the only way from the socket to an entry,** in the real service and in the made-up one.
@@ -356,21 +610,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
     if may == May::No {
         return Err(Refusal::NotForYou);
     }
-    // Everything else needs it open. **What is new belongs there, too,** unless somebody has thought about it.
-    let works_locked = matches!(
-        request,
-        Request::Status
-            | Request::Unlock { .. }
-            | Request::Lock
-            | Request::Watch
-            | Request::Desk
-            | Request::Chosen { .. }
-            | Request::Stays { .. }
-            // These two find only what a permission still covers.
-            | Request::Give { .. }
-            | Request::GitHubToken { .. }
-    );
-    if !works_locked && !core.wait_open(false, Duration::from_secs(5)) {
+    if !works_now(core, &request) {
         return Err(Refusal::Locked);
     }
     match request {
@@ -392,20 +632,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
             fields,
             wants,
         } => give(core, by, &find, &fields, wants),
-        Request::Keep { entry, replaces } => {
-            let asks = may == May::Ask;
-            if asks && !entry.kind.is_for_programs() {
-                return Err(Refusal::NotForYou);
-            }
-            let names = entry.fields.iter().map(|(name, _)| name.as_str());
-            let values = names.filter(|name| is_secret(&entry.kind, name));
-            let what = Use::Keep {
-                values: values.map(|name| crate::label(name).to_owned()).collect(),
-                replaces,
-            };
-            let kept = core.keep(by, entry, replaces, &what, asks);
-            kept.map(Reply::Kept)
-        }
+        Request::Keep { entry, replaces } => keep(core, by, entry, replaces),
         Request::Compare { entry } => core.compare(&entry).map(Reply::Compared),
         Request::Rows { apps: false } => Ok(Reply::Rows(core.rows())),
         Request::Rows { apps: true } => {
@@ -416,42 +643,112 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
         Request::Show {
             id,
             field,
-            earlier: 0,
+            since: None,
             why,
         } => {
-            let what = match why {
-                Reason::Copy => Use::Copy {
-                    field: field.clone(),
-                },
-                Reason::Show | Reason::Edit => Use::Show {
-                    field: field.clone(),
-                },
-            };
-            let mut values = core.click(by, &id, &what, &[&field])?;
+            let mut values = core.click(by, &id, &shown(why, &field), &[&field])?;
             let (_, value) = values.pop().ok_or(Refusal::NoSuchEntry)?;
             Ok(Reply::Secret(value))
         }
-        Request::Change { id, fields } => core.change(&id, fields).map(|()| Reply::Done),
-        Request::Delete { ids } => core.delete(&ids).map(|()| Reply::Done),
+        Request::Change { id, fields } => {
+            let names = fields.iter().map(|(name, _)| name.clone()).collect();
+            let what = Use::Change { fields: names };
+            core.change(by, &id, fields, &what).map(|()| Reply::Done)
+        }
+        Request::Delete { ids } => core.delete(by, &ids).map(|()| Reply::Done),
         Request::GitHubToken {
             command,
             method,
             path,
-            change,
-            only_reads,
+            query,
         } => {
-            let row = found(core, &Find::From(GITHUB.into()))?;
-            let what = Use::GitHub {
-                command,
-                only_reads,
-                deletes: deleted(&method, &path, change.as_deref()),
-            };
+            let does = github::does(&method, &path, query.as_deref());
+            if does == Does::Unclear {
+                let why = "Doma Keys can't tell what this would do at GitHub, so it doesn't let it through.";
+                return Err(Refusal::Other(why.into()));
+            }
+            let row = found(core, &Find::From(github::TOKEN.into()))?;
+            let what = Use::GitHub { command, does };
             let mut values = core.use_it(by, &row.id, &what, &[field::TOKEN])?;
             let (_, token) = values.pop().ok_or(Refusal::NoSuchEntry)?;
             Ok(Reply::Secret(token))
         }
+        // The window of the guard asks these, in place of a warning of the window itself.
+        Request::Export { how } => {
+            let is_open = how == crate::How::Table;
+            core.consent(by, &Use::Export { is_open })?;
+            core.more(by, Request::Export { how })
+        }
+        Request::LetIn { name, code } => {
+            let what = Use::LetIn {
+                name: name.clone(),
+                code: code.clone(),
+            };
+            core.consent(by, &what)?;
+            core.more(by, Request::LetIn { name, code })
+        }
+        Request::StartAnew => {
+            core.consent(by, &Use::StartAnew)?;
+            core.more(by, Request::StartAnew)
+        }
+        // Later on, wrong words open nothing. The first time, they are the ones from then on.
+        Request::Words { words }
+            if core.status().state == State::Open && core.status().travel == Travel::NoWords =>
+        {
+            core.consent(by, &Use::SetWords)?;
+            core.more(by, Request::Words { words })
+        }
         other => core.more(by, other),
     }
+}
+
+/// What the log says about a value that the window gets.
+pub fn shown(why: Reason, field: &str) -> Use {
+    let field = field.to_owned();
+    match why {
+        Reason::Copy => Use::Copy { field },
+        Reason::File => Use::ToFile { field },
+        Reason::Show | Reason::Edit | Reason::Other => Use::Show { field },
+    }
+}
+
+fn keep(core: &dyn Core, by: &Asker, entry: NewEntry, replaces: bool) -> Result<Reply, Refusal> {
+    let is_ours = matches!(by.role, Role::Window | Role::Finder);
+    if !is_ours && !entry.kind.is_for_programs() {
+        return Err(Refusal::NotForYou);
+    }
+    let there = core.compare(&entry)?.id;
+    let there = there.and_then(|id| core.rows().into_iter().find(|row| row.id == id));
+    let what = Use::Keep {
+        fields: entry.fields.iter().map(|(name, _)| name.clone()).collect(),
+        changes: there.is_some(),
+    };
+    if is_ours {
+        return core.keep(by, entry, replaces, &what, None).map(Reply::Kept);
+    }
+    // The owner decides these in the window. Otherwise a program could have a key of the owner's fit another site.
+    if entry.fields.iter().any(|(name, _)| {
+        let is_theirs = [field::ASKS, field::SIGNS].iter().any(|own| name == own);
+        let moves = name.starts_with(field::WEBSITE);
+        is_theirs
+            || there.is_some()
+                && moves
+                && entry.get(name).map(Secret::reveal) != plain_of(core, &there, name).as_deref()
+    }) {
+        return Err(Refusal::NotForYou);
+    }
+    // What is new needs no question if the owner has typed it.
+    let is_free = by.role == Role::Typed && there.is_none() && !replaces;
+    let row = there.unwrap_or_else(|| Row::of_new(&entry));
+    let asks = (!is_free).then_some(&row);
+    core.keep(by, entry, replaces, &what, asks).map(Reply::Kept)
+}
+
+/// The value of a field that isn't secret.
+fn plain_of(core: &dyn Core, row: &Option<Row>, name: &str) -> Option<String> {
+    let details = core.details(&row.as_ref()?.id).ok()?;
+    let mut fields = details.fields.into_iter();
+    fields.find(|field| field.name == name)?.value
 }
 
 fn give(
@@ -486,22 +783,23 @@ fn give(
     if !fields.iter().all(|(_, field)| known(field)) {
         return Err(Refusal::NoSuchEntry);
     }
+    // What it is for comes from the entry. A program that says something else gets nothing, and nobody is asked.
+    let is_for_a_registry = row.is_for_a_registry();
     let what = match wants {
-        Wants::Start { command } => Use::Start {
+        Wants::Publish { what, package } if is_for_a_registry => Use::Publish {
+            what,
+            package,
+            registry: row.server().into(),
+        },
+        Wants::Print => Use::Print,
+        Wants::Start { command } if !is_for_a_registry => Use::Start {
             command,
             values: fields.iter().map(|(name, _)| name.clone()).collect(),
         },
-        Wants::Publish {
-            what,
-            package,
-            registry,
-        } => Use::Publish {
-            what,
-            package,
-            registry,
+        Wants::Server { name } if !is_for_a_registry && row.is_for(&name) => Use::Read {
+            server: row.server().into(),
         },
-        Wants::Server { name } => Use::Read { server: name },
-        Wants::Print => Use::Print,
+        _ => return Err(Refusal::OtherServer),
     };
     let names: Vec<&str> = fields.iter().map(|(_, field)| field.as_str()).collect();
     let values = core.use_it(by, &row.id, &what, &names)?;
@@ -511,22 +809,6 @@ fn give(
     let names = fields.into_iter().map(|(name, _)| name);
     let values = values.into_iter().map(|(_, value)| value);
     Ok(Reply::Values(names.zip(values).collect()))
-}
-
-/// Where `gh` finds its token: the [`field::FROM`] of that entry.
-pub const GITHUB: &str = "gh:github.com";
-
-/// What a request to GitHub deletes, if that is a whole repository. Then it needs a question of its own.
-fn deleted(method: &str, path: &str, change: Option<&str>) -> Option<String> {
-    if change == Some("deleteRepository") {
-        return Some("a repository".into());
-    }
-    let path = path.split('?').next()?.trim_matches('/');
-    let mut parts = path.split('/').filter(|part| !part.is_empty());
-    let (repos, owner, name) = (parts.next()?, parts.next()?, parts.next()?);
-    let is_one =
-        method.eq_ignore_ascii_case("DELETE") && repos == "repos" && parts.next().is_none();
-    is_one.then(|| format!("the repository {owner}/{name}"))
 }
 
 /// The one that a program means. Only among those that are for programs, so nobody finds out whether there is a login at a bank.
@@ -546,6 +828,11 @@ pub fn found(core: &dyn Core, find: &Find) -> Result<Row, Refusal> {
             Find::From(from) => row.from == *from,
             Find::Folder(_) => false,
         });
+    }
+    // Two computers that have made the same entry before they knew of each other. Soon they are one, and until then nothing stands still.
+    if let Find::From(_) = find {
+        rows.sort_by_key(|row| (row.changed, row.id.clone()));
+        rows = rows.pop().into_iter().collect();
     }
     match (rows.pop(), rows.is_empty()) {
         (Some(row), true) => Ok(row),

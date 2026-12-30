@@ -14,18 +14,20 @@
 //! ```
 
 pub mod content;
+mod wish;
 
 use crate::core::{Core, Feed, Values};
 use crate::entry::{Details, Earlier, Field, NewEntry, Row, Used, field, is_secret};
-use crate::firefox::{Move, Offer};
+use crate::firefox::Offer;
+use crate::github::Does;
 use crate::request::*;
 use crate::status::*;
 use crate::{Asker, Code, Id, Kind, Role, Secret, Use, door};
-use doma_guard::{Answer, By, Entry as Line, Question, Verdict};
+use doma_guard::{Answer, By, Entry as Line, Program, Question, Verdict, Who};
 use jiff::Timestamp;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::os::fd::OwnedFd;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -33,6 +35,9 @@ use std::time::Duration;
 
 /// What opens it.
 pub const PASSWORD: &str = "amber";
+
+/// What an encrypted copy of this one is.
+const SEALED_COPY: &[u8] = b"made-up sealed copy";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
 type Value = (Timestamp, String, Option<Secret>);
@@ -90,76 +95,40 @@ impl Item {
         self.fields.iter().filter(there).map(|(name, _)| name)
     }
 
-    fn all_of(&self, start: &str) -> Vec<String> {
-        let fits = |name: &&String| **name == start || name.starts_with(&format!("{start} "));
-        self.names()
-            .filter(fits)
-            .map(|name| self.plain(name))
-            .collect()
-    }
-
     pub(crate) fn row(&self) -> Row {
-        let values: Vec<String> = self
-            .names()
-            .filter_map(|name| Some(name.strip_prefix(field::VALUE)?.to_owned()))
-            .collect();
-        let websites = self.all_of(field::WEBSITE);
-        let user = self.plain(field::USER);
-        let server = websites.first().cloned().unwrap_or_default();
-        let passkeys = self.names().filter(|name| name.starts_with(field::PASSKEY));
-        let passkeys = passkeys.filter_map(|name| {
-            let passkey: crate::Passkey = serde_json::from_str(self.get(name)?.reveal()).ok()?;
-            Some(passkey.site)
-        });
+        let names: Vec<&str> = self.names().map(String::as_str).collect();
+        let get = |name: &str| self.get(name).map(Secret::reveal);
         let changed = self.fields.values().flatten().map(|(at, ..)| *at).max();
         Row {
-            id: self.id.clone(),
-            kind: self.kind.clone(),
-            title: self.plain(field::TITLE),
-            about: match (&self.kind, user.is_empty()) {
-                (Kind::Project, _) => format!("{} values", values.len()),
-                (Kind::SshKey, false) => format!("{user}@{server}"),
-                (Kind::Login, false) => user.clone(),
-                _ => server,
-            },
-            user,
-            from: self.plain(field::FROM),
-            websites,
-            tags: self.all_of(field::TAG),
-            folder: self.plain(field::FOLDER),
-            has_code: self.get(field::CODE).is_some(),
-            passkeys: passkeys.collect(),
-            values,
-            made: self.made,
             changed: changed.unwrap_or(self.made),
-            ends: self.plain(field::ENDS).parse().ok(),
             used: self.used.clone(),
             deleted: self.deleted,
-            asks_always: self.plain(field::ASKS) == "always",
+            ..Row::of(self.id.clone(), &self.kind, &names, get, self.made)
         }
     }
 
     fn details(&self) -> Details {
-        let fields = self
-            .fields
-            .iter()
-            .filter(|(_, values)| values[0].2.is_some());
         let field = |(name, values): (&String, &Vec<Value>)| Field {
             name: name.clone(),
-            value: (!is_secret(&self.kind, name)).then(|| self.plain(name)),
+            value: self
+                .get(name)
+                .filter(|_| !is_secret(&self.kind, name))
+                .map(|value| value.reveal().into()),
             since: values[0].0,
             on: values[0].1.clone(),
+            is_gone: values[0].2.is_none(),
             earlier: values[1..]
                 .iter()
-                .map(|(since, on, _)| Earlier {
+                .map(|(since, on, value)| Earlier {
                     since: *since,
                     on: on.clone(),
+                    is_gone: value.is_none(),
                 })
                 .collect(),
         };
         Details {
             row: self.row(),
-            fields: fields.map(field).collect(),
+            fields: self.fields.iter().map(field).collect(),
         }
     }
 }
@@ -181,9 +150,20 @@ struct World {
     /// What the owner clicks in the next lists.
     clicks: VecDeque<Option<usize>>,
     offered: Vec<Offer>,
-    open: BTreeMap<u64, Sender<Option<usize>>>,
+    /// Lists that wait for a click: whether it is a balloon, and who waits.
+    open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
+    buses: VecDeque<Vec<OwnedFd>>,
+    /// Who [`Core::who`] finds, and what [`Core::look`] says.
+    somebody: Option<Asker>,
+    seen: Option<String>,
+    /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
+    spent: BTreeSet<(i32, u64)>,
+    runs: BTreeSet<(i32, u64)>,
+    takes: BTreeMap<String, Id>,
+    draft: Option<Secret>,
+    only_i_read_it: bool,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
     revealed: Vec<String>,
     last: u128,
@@ -206,15 +186,21 @@ impl Fake {
             apps_open: true,
             computer: "pc".into(),
             travel: Travel::NoWords,
+            problem: String::new(),
         };
         fake
     }
 
     /// The entries, hints and computers of the approved pictures.
     pub fn with_content() -> Fake {
+        Fake::with_content_at(&content::now())
+    }
+
+    /// The same, as if it was now. On a virtual screen, that is what `DOMA_CLOCK` says.
+    pub fn with_content_at(now: &Timestamp) -> Fake {
         let fake = Fake::new();
         let mut world = fake.world();
-        world.items = content::items();
+        world.items = content::items(now);
         let id = |title: &str| {
             let item = world
                 .items
@@ -233,7 +219,7 @@ impl Fake {
             hint(&npm, About::SameAs(vec![library.clone()])),
             hint(&library, About::Weak),
         ];
-        let last = Some(content::now());
+        let last = Some(*now);
         world.status.travel = Travel::Together { last, waits: false };
         let computer = |name: &str, is_this| Computer {
             name: name.into(),
@@ -277,9 +263,12 @@ impl Fake {
     ) -> std::io::Result<()> {
         let listener = UnixListener::bind(socket)?;
         let core = Arc::new(self.clone());
-        let who = move |stream: &UnixStream| {
-            let peer = rustix::net::sockopt::socket_peercred(stream).ok()?;
-            Some(asker(role(peer.pid.as_raw_nonzero().get())))
+        let who = move |peer: &door::Peer| {
+            let process = Some(peer.process());
+            Some(Asker {
+                process,
+                ..asker(role(peer.pid()))
+            })
         };
         std::thread::spawn(move || door::serve(listener, core, who));
         Ok(())
@@ -293,6 +282,21 @@ impl Fake {
     /// The owner clicks this in the next list, or closes it. Without that, a list waits for [`Request::Chosen`].
     pub fn will_click(&self, row: Option<usize>) {
         self.world().clicks.push_back(row);
+    }
+
+    /// Everybody whom a front end asks about is this one. Without that, it is Claude Code in the folder `shop`.
+    pub fn everybody_is(&self, asker: Asker) {
+        self.world().somebody = Some(asker);
+    }
+
+    /// What `doma-key-look` says about everybody.
+    pub fn will_look(&self, said: &str) {
+        self.world().seen = Some(said.into());
+    }
+
+    /// Sends this to every window and to the carrier.
+    pub fn tell(&self, event: Event) {
+        feed(&mut self.world().feeds, &event);
     }
 
     pub fn asked(&self) -> Vec<Question> {
@@ -347,14 +351,20 @@ impl Fake {
     fn ask(&self, question: Question, by: &Asker) -> Verdict {
         let mut world = self.world();
         let allowed = (by.by.line.clone(), question.item.clone());
-        let answer = match world.allowed.contains(&allowed) {
+        let is_covered = question.minutes > 0 && world.allowed.contains(&allowed);
+        let answer = match is_covered {
             true => Answer::Until,
             false => {
                 world.asked.push(question.clone());
-                world.answers.pop_front().unwrap_or(Answer::Once)
+                let answer = world.answers.pop_front().unwrap_or(Answer::Once);
+                match answer {
+                    // The window offers nothing else then.
+                    Answer::Until if question.minutes == 0 => Answer::Once,
+                    answer => answer,
+                }
             }
         };
-        if answer == Answer::Until && question.minutes > 0 {
+        if answer == Answer::Until {
             world.allowed.insert(allowed);
         }
         world.log.push(Line {
@@ -367,6 +377,7 @@ impl Fake {
             item: question.item,
             used: question.used,
             seen: question.seen && answer.is_yes(),
+            private: question.private,
             ..Line::default()
         });
         Verdict {
@@ -375,7 +386,7 @@ impl Fake {
         }
     }
 
-    fn consent(&self, question: Question, by: &Asker) -> Result<(), Refusal> {
+    fn agrees(&self, question: Question, by: &Asker) -> Result<(), Refusal> {
         match self.ask(question, by).answer {
             answer if answer.is_yes() => Ok(()),
             Answer::Nobody => Err(Refusal::Nobody),
@@ -384,24 +395,59 @@ impl Fake {
     }
 }
 
-/// Somebody in this role, as the tests see them.
+/// The chain of somebody: name, whether the owner has typed it, and the process first. All of them are the system's own files.
+pub fn chain(names: &[(&str, bool)]) -> Asker {
+    let programs = names.iter().enumerate().map(|(at, (name, typed))| Program {
+        pid: 100 + at as i32,
+        start: 1,
+        name: (*name).into(),
+        typed: *typed,
+        of_system: true,
+        ..Program::default()
+    });
+    let mut asker = asker(Role::Program);
+    asker.who.programs = programs.collect();
+    if names.iter().any(|(_, typed)| *typed) {
+        asker.by = By {
+            name: "Terminal".into(),
+            is_owner: true,
+            ..By::default()
+        };
+    }
+    asker
+}
+
+/// Somebody in this role, as the tests see them. It comes out of the same function as in the service.
 pub fn asker(role: Role) -> Asker {
+    let (part, typed_part) = match role {
+        Role::Window => ("doma-keys", ""),
+        Role::Desk => ("doma-keys-desk", ""),
+        Role::Search => ("doma-search", ""),
+        Role::Finder => ("doma-loose-keys", ""),
+        Role::Carrier => ("doma-profile-service", ""),
+        Role::Typed => ("", "doma"),
+        Role::GitHub | Role::Program => ("", ""),
+    };
     let by = match role {
         Role::Program => ("Claude Code", "shop", "claude › bash"),
         Role::Typed | Role::GitHub => ("Terminal", "shop", "bash"),
         _ => ("", "", ""),
     };
-    Asker {
-        role,
+    let who = Who {
         by: By {
             name: by.0.into(),
             place: by.1.into(),
             line: by.2.into(),
-            is_owner: !matches!(role, Role::Program | Role::GitHub),
+            is_owner: role == Role::Typed,
         },
-        is_typed: role == Role::Typed,
-        program: String::new(),
-        process: None,
+        part: part.into(),
+        from_session: !part.is_empty(),
+        typed_part: typed_part.into(),
+        ..Who::default()
+    };
+    Asker {
+        role,
+        ..Asker::of(who, None)
     }
 }
 
@@ -424,6 +470,20 @@ impl World {
         self.status.is_open().then_some(()).ok_or(Refusal::Locked)
     }
 
+    /// Passwords of apps stay open while the screen is locked.
+    fn is_open_for(&self, id: &Id) -> Result<(), Refusal> {
+        match self.item(id)?.kind {
+            Kind::App if self.status.apps_open => Ok(()),
+            _ => self.open(),
+        }
+    }
+
+    /// Something that the repository doesn't have.
+    fn is_different(&mut self) {
+        self.changed();
+        feed(&mut self.feeds, &Event::Send);
+    }
+
     fn changed(&mut self) {
         let status = Event::Status(self.status.clone());
         feed(&mut self.feeds, &status);
@@ -441,13 +501,15 @@ impl World {
         let item = Item::new(&id, entry, Timestamp::now(), "pc");
         let id = item.id.clone();
         self.items.push(item);
-        self.changed();
+        self.is_different();
         id
     }
 
     fn from(&self, entry: &NewEntry) -> Option<Id> {
         let from = entry.plain(field::FROM);
-        let same = |item: &&Item| item.deleted.is_none() && item.plain(field::FROM) == from;
+        let same = |item: &&Item| {
+            item.deleted.is_none() && item.kind == entry.kind && item.plain(field::FROM) == from
+        };
         let same = self.items.iter().filter(|_| !from.is_empty()).find(same);
         same.map(|item| item.id.clone())
     }
@@ -455,7 +517,9 @@ impl World {
     fn compare(&self, entry: &NewEntry) -> Compared {
         let id = self.from(entry);
         let item = id.as_ref().and_then(|id| self.item(id).ok());
-        Compared::of(id.clone(), entry, |name| item?.get(name))
+        let mut compared = Compared::of(id.clone(), entry, |name| item?.get(name));
+        compared.file_may_go = compared.is_same && self.status.files_may_go();
+        compared
     }
 
     fn values(&mut self, id: &Id, fields: &[&str], by: &Asker) -> Result<Values, Refusal> {
@@ -487,12 +551,25 @@ impl Core for Fake {
         status.is_open() || apps && status.apps_open
     }
 
+    fn who(&self, process: Arc<OwnedFd>) -> Option<Asker> {
+        let somebody = self.world().somebody.clone();
+        let somebody = somebody.unwrap_or_else(|| asker(Role::Program));
+        Some(Asker {
+            process: Some(process),
+            ..somebody
+        })
+    }
+
+    fn look(&self, _by: &Asker) -> Option<String> {
+        self.world().seen.clone()
+    }
+
     fn rows(&self) -> Vec<Row> {
         let world = self.world();
         let is_open = world.status.is_open();
         let covered = |item: &Item| {
             let id = item.id.as_str();
-            world.allowed.iter().any(|(_, what)| what.starts_with(id))
+            item.kind == Kind::SshKey || world.allowed.iter().any(|(_, what)| what.starts_with(id))
         };
         let items = world.items.iter().filter(|item| item.kind != Kind::App);
         items
@@ -511,25 +588,80 @@ impl Core for Fake {
     }
 
     fn details(&self, id: &Id) -> Result<Details, Refusal> {
-        self.world().item(id).map(Item::details)
+        let world = self.world();
+        world.is_open_for(id)?;
+        world.item(id).map(Item::details)
+    }
+
+    fn takes(&self, server: &str) -> Option<Id> {
+        self.world().takes.get(server).cloned()
+    }
+
+    fn took(&self, server: &str, id: &Id) {
+        self.world().takes.insert(server.into(), id.clone());
     }
 
     fn use_it(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         let row = self.world().item(id)?.row();
-        if let Some(answer) = by.is_free(what) {
-            self.world().open()?;
-            self.world().log.push(what.line(Some(&row), &by.by, answer));
-        } else {
-            self.consent(what.question(&row, &by.program), by)?;
+        let question = what.question(Some(&row), &by.program);
+        let is_free = {
+            let mut world = self.world();
+            let free = by.is_free(what);
+            free.filter(|free| free.once_for.is_none_or(|typed| world.spent.insert(typed)))
+        };
+        // One command of `gh` makes several requests.
+        let is_run = matches!(
+            what,
+            Use::GitHub {
+                does: Does::Reads | Does::Works,
+                ..
+            }
+        );
+        let run = by.run().filter(|_| is_run);
+        let is_covered = {
+            let world = self.world();
+            let allowed = (by.by.line.clone(), question.item.clone());
+            let runs = run.is_some_and(|run| world.runs.contains(&run));
+            if world.open().is_err() && !(question.minutes > 0 && world.allowed.contains(&allowed))
+            {
+                return Err(Refusal::Locked);
+            }
+            runs
+        };
+        if let Some(free) = is_free {
+            self.world()
+                .log
+                .push(what.line(Some(&row), &by.by, free.answer));
+        } else if !is_covered {
+            self.agrees(question, by)?;
+            self.world().runs.extend(run);
         }
         self.world().values(id, fields, by)
     }
 
+    fn use_apps(&self, by: &Asker, ids: &[Id], what: &Use) -> Result<Vec<(Id, Secret)>, Refusal> {
+        let first = ids.first().ok_or(Refusal::NoSuchEntry)?;
+        self.world().is_open_for(first)?;
+        let row = self.world().item(first)?.row();
+        self.agrees(what.question(Some(&row), &by.program), by)?;
+        let mut found = Vec::new();
+        for id in ids {
+            let values = self.world().values(id, &[field::SAVED], by)?;
+            found.extend(values.into_iter().map(|(_, value)| (id.clone(), value)));
+        }
+        Ok(found)
+    }
+
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         let mut world = self.world();
+        world.is_open_for(id)?;
         let row = world.item(id)?.row();
         world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         world.values(id, fields, by)
+    }
+
+    fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal> {
+        self.agrees(what.question(None, ""), by)
     }
 
     fn keep(
@@ -538,17 +670,20 @@ impl Core for Fake {
         entry: NewEntry,
         replaces: bool,
         what: &Use,
-        asks: bool,
+        asks: Option<&Row>,
     ) -> Result<Kept, Refusal> {
-        let compared = self.world().compare(&entry);
+        match entry.kind {
+            Kind::App if self.status().apps_open => {}
+            _ => self.world().open()?,
+        }
+        if asks.is_some() {
+            self.agrees(what.question(asks, ""), by)?;
+        }
+        let mut world = self.world();
+        let compared = world.compare(&entry);
         if !compared.other.is_empty() && !replaces {
             return Err(Refusal::OtherValue(compared.other));
         }
-        let preview = Item::new(&"0".repeat(32), entry.clone(), Timestamp::now(), "pc");
-        if asks {
-            self.consent(what.question(&preview.row(), ""), by)?;
-        }
-        let mut world = self.world();
         let id = match &compared.id {
             None => world.add(entry),
             Some(id) => {
@@ -559,14 +694,14 @@ impl Core for Fake {
                         item.set(&name, Some(value), Timestamp::now(), "pc");
                     }
                 }
-                world.changed();
+                world.is_different();
                 id.clone()
             }
         };
         let item = world.item(&id)?;
         let public = Some(item.plain(field::PUBLIC_KEY)).filter(|key| !key.is_empty());
         let row = item.row();
-        if !asks {
+        if asks.is_none() {
             world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         }
         Ok(Kept {
@@ -580,23 +715,45 @@ impl Core for Fake {
         Ok(self.world().compare(entry))
     }
 
-    fn change(&self, id: &Id, fields: Vec<(String, Option<Secret>)>) -> Result<(), Refusal> {
+    fn change(
+        &self,
+        by: &Asker,
+        id: &Id,
+        fields: Vec<(String, Option<Secret>)>,
+        what: &Use,
+    ) -> Result<(), Refusal> {
         let mut world = self.world();
-        world.open()?;
+        world.is_open_for(id)?;
         let item = world.item_mut(id)?;
         for (name, value) in fields {
             item.set(&name, value, Timestamp::now(), "pc");
         }
-        world.changed();
+        let row = item.row();
+        if row.asks_always {
+            // Whatever runs for it ends.
+            world
+                .allowed
+                .retain(|(_, item)| !item.starts_with(id.as_str()));
+        }
+        world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        world.is_different();
         Ok(())
     }
 
-    fn delete(&self, ids: &[Id]) -> Result<(), Refusal> {
+    fn delete(&self, by: &Asker, ids: &[Id]) -> Result<(), Refusal> {
         let mut world = self.world();
         for id in ids {
-            world.item_mut(id)?.deleted = Some(Timestamp::now());
+            world.is_open_for(id)?;
         }
-        world.changed();
+        for id in ids {
+            let item = world.item_mut(id)?;
+            item.deleted = Some(Timestamp::now());
+            let row = item.row();
+            world
+                .log
+                .push(Use::Delete.line(Some(&row), &by.by, Answer::Click));
+        }
+        world.is_different();
         Ok(())
     }
 
@@ -608,18 +765,17 @@ impl Core for Fake {
                 return click.filter(|row| *row < offer.choices.len());
             }
             let desk = world.desk.clone()?;
+            // One of the same sort goes, and whoever waits for it hears that at once.
+            let is_balloon = offer.place.is_balloon();
+            world.open.retain(|_, (balloon, _)| *balloon != is_balloon);
             let (send, chosen) = channel();
-            world.open.insert(offer.number, send);
-            desk.send(Event::Offer(offer));
+            world.open.insert(offer.number, (is_balloon, send));
+            desk.send(Event::Offer(offer.clone()));
             chosen
         };
-        chosen.recv().ok()?
-    }
-
-    fn press(&self, offer: u64, key: Move) {
-        if let Some(desk) = &self.world().desk {
-            desk.send(Event::Key { offer, key });
-        }
+        let chosen = chosen.recv_timeout(offer.place.patience()).ok().flatten();
+        self.close(offer.number);
+        chosen.filter(|row| *row < offer.choices.len())
     }
 
     fn close(&self, offer: u64) {
@@ -627,6 +783,12 @@ impl Core for Fake {
         world.open.remove(&offer);
         if let Some(desk) = &world.desk {
             desk.send(Event::Gone { offer });
+        }
+    }
+
+    fn open(&self, id: Option<Id>) {
+        if let Some(desk) = &self.world().desk {
+            desk.send(Event::Open { id });
         }
     }
 
@@ -644,11 +806,17 @@ impl Core for Fake {
         feed
     }
 
-    fn desk(&self, _files: Vec<OwnedFd>) -> Arc<Feed> {
+    /// It comes at once, because no test waits for a real session.
+    fn next_bus(&self) -> Option<Vec<OwnedFd>> {
+        self.world().buses.pop_front()
+    }
+
+    fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed> {
         let feed = Arc::new(Feed::default());
         let mut world = self.world();
         // Lists of the one before wait for nobody.
         world.open.clear();
+        world.buses.push_back(files);
         world.desk = Some(feed.clone());
         feed
     }
@@ -663,11 +831,29 @@ impl Core for Fake {
                 return Ok(Reply::Status(world.status.clone()));
             }
             Request::Lock => {
+                feed(&mut world.feeds, &Event::Closing);
                 world.set_state(State::Locked);
                 return Ok(Reply::Done);
             }
+            Request::Look => {
+                feed(&mut world.feeds, &Event::Look);
+                return Ok(Reply::Done);
+            }
+            Request::StartAnew => {
+                world.items.clear();
+                world.status.travel = Travel::NoWords;
+                world.set_state(State::Open);
+                return Ok(Reply::Done);
+            }
+            Request::Words { ref words } if world.status.is_stuck() => {
+                if words.reveal().split_whitespace().count() != 24 {
+                    return Err(Refusal::WrongWords);
+                }
+                world.set_state(State::Open);
+                return Ok(Reply::Done);
+            }
             Request::Chosen { offer, row } => {
-                if let Some(waits) = world.open.remove(&offer) {
+                if let Some((_, waits)) = world.open.remove(&offer) {
                     let _ = waits.send(row);
                 }
                 return Ok(Reply::Done);
@@ -676,17 +862,20 @@ impl Core for Fake {
         }
         match request {
             Request::Show {
-                id, field, earlier, ..
+                id,
+                field,
+                since,
+                why,
             } => {
                 let item = world.item(&id)?;
                 let value = item
                     .fields
                     .get(&field)
-                    .and_then(|values| values.get(earlier));
+                    .and_then(|values| values.iter().find(|(at, ..)| Some(*at) == since));
                 let value = value.and_then(|(_, _, value)| value.clone());
                 let value = value.ok_or(Refusal::NoSuchEntry)?;
                 let row = item.row();
-                let line = Use::Show { field }.line(Some(&row), &by.by, Answer::Click);
+                let line = door::shown(why, &field).line(Some(&row), &by.by, Answer::Click);
                 world.log.push(line);
                 return Ok(Reply::Secret(value));
             }
@@ -723,39 +912,90 @@ impl Core for Fake {
                     .for_each(|values| values.truncate(1));
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
-            Request::Ignore { hint } => world.hints.retain(|other| *other != hint),
+            Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
+            Request::KeepDraft { draft } => world.draft = draft,
+            Request::Draft => return Ok(Reply::Secret(world.draft.clone().unwrap_or_default())),
+            Request::LeakQuestions => return Ok(Reply::Leaks(vec!["0A1B2".into()])),
+            Request::Leaked { answer, .. } => {
+                // The password of the library, in the made-up answer.
+                let library = world
+                    .items
+                    .iter()
+                    .find(|item| item.plain(field::TITLE) == "Library");
+                let id = library.map(|item| item.id.clone());
+                if id.is_some() && !answer.is_empty() {
+                    world.hints.push(Hint {
+                        id,
+                        about: About::Leaked(3),
+                    });
+                }
+            }
             Request::Import { entries } => {
-                let (mut new, mut changed, mut same) = (0, 0, 0);
+                let (mut new, mut changed, mut same, mut deleted) = (0, 0, 0, 0);
                 for entry in entries {
-                    let compared = world.compare(&entry);
-                    match compared.id {
-                        Some(_) if compared.is_same => same += 1,
-                        Some(id) => {
-                            let item = world.item_mut(&id)?;
-                            for (name, value) in entry.fields {
-                                item.set(&name, Some(value), Timestamp::now(), "import");
-                            }
-                            changed += 1;
-                        }
-                        None => {
-                            world.add(entry);
-                            new += 1;
-                        }
+                    let from = entry.plain(field::FROM).to_owned();
+                    let was_deleted =
+                        |item: &Item| item.deleted.is_some() && item.plain(field::FROM) == from;
+                    if !from.is_empty() && world.items.iter().any(was_deleted) {
+                        deleted += 1;
+                        continue;
+                    }
+                    let Some(id) = world.from(&entry) else {
+                        world.add(entry);
+                        new += 1;
+                        continue;
+                    };
+                    let item = world.item_mut(&id)?;
+                    // What was changed here in the meantime is newer than the file.
+                    let knows = |item: &Item, name: &str, value: &Secret| {
+                        let values = item.fields.get(name).into_iter().flatten();
+                        values
+                            .into_iter()
+                            .any(|(_, _, own)| own.as_ref() == Some(value))
+                    };
+                    let fields = entry.fields.into_iter();
+                    let fields: Vec<_> = fields
+                        .filter(|(name, value)| !knows(item, name, value))
+                        .collect();
+                    match fields.is_empty() {
+                        true => same += 1,
+                        false => changed += 1,
+                    }
+                    for (name, value) in fields {
+                        item.set(&name, Some(value), Timestamp::now(), "import");
                     }
                 }
-                world.changed();
-                return Ok(Reply::Imported { new, changed, same });
+                world.is_different();
+                return Ok(Reply::Imported {
+                    new,
+                    changed,
+                    same,
+                    deleted,
+                });
+            }
+            Request::BringCopy { file, words } => {
+                if words.reveal().split_whitespace().count() != 24 {
+                    return Err(Refusal::WrongWords);
+                }
+                if file.0 != SEALED_COPY {
+                    let why = "This isn't an encrypted copy of Doma Keys.";
+                    return Err(Refusal::Other(why.into()));
+                }
+                let same = world.items.len();
+                return Ok(Reply::Imported {
+                    new: 0,
+                    changed: 0,
+                    same,
+                    deleted: 0,
+                });
             }
             Request::Export { how } => {
                 let has = |item: &&Item| item.get(field::PASSWORD).is_none();
                 let left_out = world.items.iter().filter(has).count();
                 let file = match how {
-                    How::Sealed => Exported::Sealed(Bytes(b"made-up sealed copy".to_vec())),
+                    How::Sealed => Exported::Sealed(Bytes(SEALED_COPY.to_vec())),
                     How::Table => Exported::Table(Secret::new("title,url,username,password\r\n")),
                 };
-                world
-                    .log
-                    .push(Use::Export.line(None, &by.by, Answer::Click));
                 return Ok(Reply::Exported { file, left_out });
             }
             Request::Computers => {
@@ -772,6 +1012,7 @@ impl Core for Fake {
                     last: None,
                     waits: true,
                 };
+                feed(&mut world.feeds, &Event::Look);
             }
             Request::AskToEnter => return Ok(Reply::Text("4821 0937 5512".into())),
             Request::LetIn { name, code } | Request::SendAway { name, code } => {
@@ -779,7 +1020,7 @@ impl Core for Fake {
                     .asking
                     .retain(|one| (&one.name, &one.code) != (&name, &code));
             }
-            Request::RemoveComputer { name } => {
+            Request::RemoveComputer { name, .. } => {
                 world
                     .computers
                     .retain(|one| one.name != name || one.is_this);
@@ -789,19 +1030,44 @@ impl Core for Fake {
                     about: About::KnownTo(name.clone()),
                 });
                 world.hints.extend(known);
+                world.hints.push(Hint {
+                    id: None,
+                    about: About::StillAtHost(name),
+                });
             }
             Request::GitKey => {
                 return Ok(Reply::Text("ssh-ed25519 AAAAmadeup doma-recovery".into()));
             }
-            Request::Exchange { .. } => return Ok(Reply::Exchange { files: None }),
+            // The set of this one is one file. Whoever brings it back shows that it has arrived.
+            Request::Exchange { there } => {
+                let own = Files(BTreeMap::from([(
+                    "mark".to_owned(),
+                    Bytes(b"made-up".to_vec()),
+                )]));
+                let is_there = there == own;
+                if is_there {
+                    let last = Some(Timestamp::now());
+                    world.status.travel = Travel::Together { last, waits: false };
+                    world.changed();
+                }
+                return Ok(Reply::Exchange {
+                    files: (!is_there).then_some(own),
+                    only_i_read_it: world.only_i_read_it,
+                });
+            }
             Request::Sent { .. } => {
-                world.status.travel = Travel::Together {
-                    last: Some(Timestamp::now()),
-                    waits: false,
+                let last = match world.status.travel {
+                    Travel::Together { last, .. } => last,
+                    _ => None,
                 };
+                world.status.travel = Travel::Together { last, waits: true };
             }
             Request::Stays { why } => world.status.travel = Travel::OnlyHere { why },
-            Request::OnlyIReadIt { .. } | Request::OldPassword { .. } => {}
+            Request::OnlyIReadIt { yes } => {
+                world.only_i_read_it = yes;
+                feed(&mut world.feeds, &Event::Look);
+            }
+            Request::OldPassword { .. } => {}
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),
         }

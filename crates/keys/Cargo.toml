@@ -18,10 +18,11 @@ fake = []
 # Without the message bus, because small helpers such as the one for Cargo need only the types.
 doma-guard = { path = "../guard", default-features = false }
 base64 = "0.23"
+libc.workspace = true
 # The one-time codes.
 hmac = "0.13"
 jiff.workspace = true
-rustix = { workspace = true, features = ["rand"] }
+rustix = { workspace = true, features = ["event", "net", "process", "rand", "time"] }
 serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.11"
