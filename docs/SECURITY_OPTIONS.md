@@ -1,4 +1,4 @@
-# Security options: twenty small ways to make Doma safer
+# Security options: twenty ways to make Doma safer
 
 This page has 20 options for making Doma safer, from A to T, written for the owner to choose from. **On 30 December 2026, nothing here is chosen or built yet.** We would build A to E in one night and F to J in the next. After that, a bad crate or a confused agent can't read your keys, can't become root without your click, and can't delete your files for good.
 
@@ -11,7 +11,7 @@ This page has 20 options for making Doma safer, from A to T, written for the own
 | C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night |
 | D | [Old versions that no program can delete](#d-old-versions-that-no-program-can-delete) | 7 | First night |
 | E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night |
-| F | [Doma Keys](#f-doma-keys) | 8 | Second night |
+| F | [Doma Keys](#f-doma-keys) | 35 | Second night |
 | G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | Second night |
 | H | [A project that starts things](#h-a-project-that-starts-things) | 3 | Second night |
 | I | [New crate that runs code while building](#i-new-crate-that-runs-code-while-building) | 1 | Second night |
@@ -29,16 +29,16 @@ This page has 20 options for making Doma safer, from A to T, written for the own
 
 ## Hours and sums
 
-An agent-hour is one hour of one agent, with tests and repairs, estimated from the pace of the two days before this page. The agents disagreed about some hours by a factor of three or four, and there the number is one in between. Several agents work side by side, so a night takes about as long as its largest piece, 8 hours. A is larger, but two agents can share it.
+An agent-hour is one hour of one agent, with tests and repairs, estimated from the pace of the two days before this page. The agents disagreed about some hours by a factor of three or four, and there the number is one in between. Several agents work side by side, so a night takes 8 to 10 hours. A and F are larger than that, but several agents can share them.
 
 | When | Options | Agent-hours |
 | --- | --- | ---: |
 | First night | A to E | 28 |
-| Second night | F to J | 18 |
-| **Both nights** | **A to J** | **46** |
+| Second night | F to J | 45 |
+| **Both nights** | **A to J** | **73** |
 | Good, but later | K to Q | 20 |
 | Skip | R to T | 13.5 |
-| Everything | A to T | 79.5 |
+| Everything | A to T | 106.5 |
 
 Some options also come in another size:
 
@@ -46,12 +46,11 @@ Some options also come in another size:
 | --- | ---: | --- | ---: |
 | C. No crate younger than 7 days | 1 | With a window for the setting and its exceptions | 5 |
 | D. Old versions that no program can delete | 7 | Without saying who deleted the files | 5 |
-| F. Doma Keys | 8 | Without the window for the list and the log | 4 |
 | H. A project that starts things | 3 | Only the two settings, for Git and for Claude | 1 |
 | J. Was I hit? | 3 | Without who built it and which keys to replace | 1.5 |
 | S. Who talks to whom | 12 | For isolated apps only | 6 |
 
-We would put the two settings of H into the first night. Then the nights have 29 and 17 agent-hours.
+We would put the two settings of H into the first night. Then the nights have 29 and 44 agent-hours.
 
 ## First night
 
@@ -116,27 +115,36 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 <img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
 
-- **What:** Once a day, Doma compares the lock files of your projects with the public list of bad and broken crates.
+- **What:** Once a day, Doma compares the lock files of your projects with the public list of bad and broken crates ([RustSec](https://rustsec.org)). That is plain code without AI. The sentence in the balloon is the title of the entry in that list, which people have written.
 - **You notice:** A balloon, only when there is one.
 - **For:** It has already paid off: Doma uses `zbus` 6.8.0, which has two known holes, one of them published on the day this was written. 6.10.0 fixes both, and Doma [takes it on 5 January](STATUS.md#what-is-missing).
-- **Against:** It only knows what somebody has reported.
+- **Against:** It only knows what somebody has reported, and can't tell whether your program ever uses the broken part.
 - **Would we take it:** Yes. **Copy for the agent** makes the repair one paste.
 
 ## Second night
 
 ### F. Doma Keys
 
-**8 agent-hours, second night**
+**35 agent-hours, second night**
+
+<img src="images/security-options/doma-keys.png" width="760" alt="The window Doma Keys. At the left are all items, logins, SSH keys, tokens, projects and notes with their numbers, and Allowed now, Log, To look at and Deleted. The list shows what each entry is for, when it was used last and by whom. Below it is the login GitHub, with the tabs General, Who may use it, Used and Earlier values: its user name, its hidden password, a one-time code with a small clock, a passkey and the website">
 
 <img src="images/security-options/key-question.png" width="438" alt="A window: Claude Code wants to push 3 commits to the branch fix-tray at GitHub. It names the key, which stays here, and what started it, and offers Once or Everything it starts, for 4 hours">
 
-<img src="images/security-options/doma-keys.png" width="560" alt="The window Doma Keys, with the tabs Keys and Log. Four keys, each with what it is for, when it was used last and by whom">
+<img src="images/security-options/firefox-fill.png" width="620" alt="Firefox with a made-up sign-in page and a golden key in its toolbar. Below the field for the user name is a list with two logins, a passkey, New password and Open Doma Keys">
 
-- **What:** As Olo Passwords, but for SSH keys and the token of `gh`. Programs can use a key after your click, and never see it. A log says who used which one, and when.
-- **You notice:** 2 to 4 windows a day (a guess).
-- **For:** A stolen file is worth nothing, because there is no file. It also closes what [A](#a-protected-files) leaves open: nobody uses a key without your click.
-- **Against:** Only the server and the program are certain. What gets pushed is what Git says about it. No passwords of websites: that would be 20 to 45 hours, and a Firefox add-on needs JavaScript.
-- **Would we take it:** Yes, in the second night, because it needs [A](#a-protected-files) and [B](#b-a-window-for-sudo). Without the window for the list and the log it is 4 hours. No backup is needed: if a key is lost, you sign in at GitHub and make a new one.
+<img src="images/security-options/save-login.png" width="478" alt="A balloon: Save this login? sam at npmjs.com, in Doma Keys. Firefox fills it in next time. The buttons are Save and Not for this site">
+
+<img src="images/security-options/doma-keys-log.png" width="760" alt="Doma Keys with the log: the time, the program, what it did, the entry it used, and the answer, such as Once, Until 17:40, Your click or Not allowed. Below is what the first line was about: 3 commits by Claude Code in shop, with the key PC">
+
+- **What:** A full app for everything secret, as Olo Passwords and 1Password: logins, passkeys, one-time codes, SSH keys, tokens, the `.env` values of projects, and notes. It opens when you sign in to Doma and needs no second password. Your PC and laptop have the same entries, and 24 words on paper bring them back. An add-on fills in logins in Firefox and offers to save new ones. For programs, there's a window that asks, and a log of who used what.
+- **You notice:** 2 to 4 windows a day (a guess), and a list at login fields.
+- **For:** It can replace 1Password on your computers, and takes over what you have there. `git push` and Git signing use a key without ever seeing it. It also closes what [A](#a-protected-files) leaves open: no program uses a key without your click.
+- **Against:** There is no app for the phone, so there you'd still need 1Password. Passkeys aren't in 1Password's export, so you make them anew on each site. Mozilla has to sign each version of the add-on, which needs an account of the owner. A program that needs a token itself, such as `cargo publish`, still sees it.
+- **Would we take it:** Yes, and it fills most of the second night. It needs [B](#b-a-window-for-sudo), because root can open everything. Keep 1Password until you trust it.
+- **The hours:** We expect about 22,000 lines. Mail was built at about 900 lines an hour, which makes 25 hours, and 10 more are for attacks and for joining the parts. One of us says 89. Five agents side by side need about 10 hours for it.
+- **Unless the owner says otherwise:** The entries travel encrypted through your profile repository, and only if it is private. SSH keys go on working while the screen is locked, as long as a permission runs, so agents can work at night. The add-on fills in only after your click.
+- **The look:** The owner chooses the details of the windows before it gets built.
 
 ### G. Nothing starts by itself
 
@@ -270,7 +278,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 - **You notice:** A window once, then only for new ones.
 - **For:** It finds the ones you've forgotten, such as an old `.env`.
 - **Against:** Each kind has to be moved in its own way, which is why it takes 5 hours.
-- **Would we take it:** Later. F already takes care of the two most important ones.
+- **Would we take it:** Later. It only makes sense once you have [F](#f-doma-keys).
 
 ## We would skip these
 
