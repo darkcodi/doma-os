@@ -1392,6 +1392,8 @@ dependencies = [
  "doma-profile-service",
  "doma-screens",
  "doma-snapshot",
+ "doma-starts",
+ "doma-who",
  "futures-util",
  "jiff",
  "notify",

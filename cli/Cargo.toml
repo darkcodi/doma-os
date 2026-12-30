@@ -20,6 +20,8 @@ doma-profile.workspace = true
 doma-profile-service = { path = "../services/profile-service" }
 doma-screens.workspace = true
 doma-snapshot.workspace = true
+doma-starts.workspace = true
+doma-who.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 notify.workspace = true

@@ -98,12 +98,10 @@ fn is_a_persons_place(places: &Places, root: &Path) -> bool {
     })
 }
 
-/// Prints the folder of the project, and the shell doesn't ask again inside of it.
 fn entered(places: &Places, folder: &Path) -> io::Result<()> {
     let Some(mut project) = Project::at(places, folder)? else {
         return Ok(());
     };
-    println!("{}", project.root.display());
     match project.state() {
         State::Quiet => Ok(()),
         State::Blocked => project.block(places),

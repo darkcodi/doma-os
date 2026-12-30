@@ -224,6 +224,15 @@ impl Project {
         done
     }
 
+    /// The owner wants to answer once more. Until then, the project is as if nobody had.
+    pub fn ask_again(&mut self, places: &Places) -> io::Result<()> {
+        block::give_back(places, &self.root, &mut self.record)?;
+        self.look = look(&self.root, self.record.came_unpacked)?;
+        self.record.answer = None;
+        self.record.allowed.clear();
+        self.save(places)
+    }
+
     /// Blocks everything that can be blocked. What comes later is blocked, too, without a question.
     pub fn block(&mut self, places: &Places) -> io::Result<()> {
         let before = self.record.clone();

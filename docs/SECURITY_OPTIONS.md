@@ -107,10 +107,13 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too, and each is named. AGENTS.md has 41 characters that you can't see. The buttons are Show the files, Allow for this project and Block all">
 
-- **What:** When you clone or open a project of somebody else, Doma shows which programs it would start without telling you, before that happens. Two settings, for Git and for Claude Code, are part of it.
-- **You notice:** A window, once for each new project that does this.
-- **For:** Fake job tests and several npm worms came this way. We tried one: a cloned project ran a command here as soon as something called `git status` in one of its folders. One of the two settings stops that.
-- **Against:** It knows the usual places, not all of them. A `build.rs` still runs when you build. Claude Code itself asks whether you trust a new folder, but names only the file and not the command. With `claude -p` it doesn't ask at all.
+**This is built.** [A new project](DESIGN.md#a-new-project) shows the window, and [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can't block.
+
+- **What:** When you clone or open a project of somebody else, Doma shows which programs it would start without telling you, before that happens. Two settings, for Git and for Claude Code, are part of it. The scripts of npm and pnpm wait, too.
+- **You notice:** A window, once for each new project that does this, and again if it brings something new. Many JavaScript projects have a harmless script for `npm install`, so for those the window is the rule. Git no longer opens a repository without a working folder just because you are in it.
+- **For:** Fake job tests and several npm worms came this way. We tried one: a cloned project ran a command here as soon as something called `git status` in one of its folders. The setting for Git stops that.
+- **Against:** It knows the usual places, not all of them. A `build.rs` still runs when you build. What Yarn and Bun start can't be blocked, and the window says so. If you don't answer, only Git, Claude Code, npm and pnpm hold back. For the others, a clone waits a minute. Claude Code itself still asks whether you trust a new folder, after our window.
+- **What turned out differently:** Claude Code has no setting that switches off only what a project brings. It asks a program of ours at each start instead, and gets settings that do exactly that.
 
 ### K. A question before a risky paste
 

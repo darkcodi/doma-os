@@ -4,6 +4,7 @@ mod builds;
 mod dev;
 mod error;
 mod files;
+mod look;
 mod mcp;
 mod nix;
 mod output;
@@ -57,6 +58,8 @@ enum Command {
     Include(files::Include),
     /// Leave files out of your repository
     Exclude(files::Exclude),
+    /// Say what a project starts without telling you, such as hooks of Claude Code
+    Look(look::Look),
     /// Open a virtual screen, read it and act on it. Always prints JSON
     Screen(screen::Args),
     /// Run cases with a profile and a Doma build. Always prints JSON
@@ -89,6 +92,7 @@ fn main() -> ExitCode {
         Command::Status(place) => profile::run(profile::Args::status(place)),
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
+        Command::Look(args) => look::look(&args),
         Command::Screen(args) => screen::run(args),
         Command::Test(args) => testing::test(&args),
         Command::Replay(args) => testing::replay(&args),

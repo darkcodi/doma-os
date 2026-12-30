@@ -1340,6 +1340,11 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[security]\nnew-projects = false",
+                "Ask before a new project starts something: off",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),
@@ -1492,6 +1497,7 @@ mod differences_in_plain_words {
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
             "[security]\nknown-holes = false",
+            "[security]\nnew-projects = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1565,6 +1571,7 @@ mod differences_in_plain_words {
                 "shortcut" => with("[[shortcut]]\nkeys = \"Super+B\"\nrun = \"x\""),
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.new-projects" => with("[security]\nnew-projects = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
                         // One of them is on from the start.
@@ -1601,6 +1608,7 @@ mod differences_in_plain_words {
             ("[keep]\nfolders = [\"~/Sample\"]", Activation::Live),
             ("[storage]\nversions-days = 30", Activation::Live),
             ("[security]\nknown-holes = false", Activation::Live),
+            ("[security]\nnew-projects = false", Activation::Rebuild),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

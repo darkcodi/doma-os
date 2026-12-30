@@ -166,6 +166,7 @@ automatic = true
 
 [security]
 known-holes = false
+new-projects = false
 
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

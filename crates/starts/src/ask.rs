@@ -20,7 +20,7 @@ use std::time::Duration;
 const ROWS: usize = 40;
 /// So many files can be looked at in it, and so much of each.
 const FILES: usize = 30;
-const PART: usize = 60_000;
+const PART: usize = 20_000;
 
 /// What stands in the window. `apps/question/src/kinds/project.rs` reads it.
 pub fn question(project: &Project, open: &Look) -> Value {
