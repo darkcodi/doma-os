@@ -28,6 +28,7 @@ doma-beside = { path = "crates/beside" }
 doma-tunes = { path = "crates/tunes" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
+doma-known-holes = { path = "crates/known-holes" }
 doma-layouts = { path = "crates/layouts" }
 doma-limits = { path = "crates/limits" }
 doma-log = { path = "crates/log" }

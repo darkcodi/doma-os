@@ -3,9 +3,12 @@
 use crate::error::{Error, Result};
 use crate::output::Said;
 use doma_guard::{Entry, Guard, Kind};
-use doma_packages::hit::{self, Answers, Asked, Key, Keys, Places, Verdict};
+use doma_known_holes::List;
+use doma_packages::hit::{self, Answers, Asked, IsIn, Key, Keys, Places, Verdict, Versions};
 use jiff::Timestamp;
+use std::collections::HashSet;
 use std::io::IsTerminal;
+use std::str::FromStr;
 
 const MORE: &str = "\
 Examples:
@@ -13,9 +16,10 @@ Examples:
   doma hit npm:left-pad@1.3.0            A package of npm. pypi: is for Python
   doma hit 'arrayref@>=0.3.10, <0.3.12'  Every version in between
   doma hit arrayref                      Every version
+  doma hit RUSTSEC-2026-0724             What an entry of rustsec.org is about
 
 Doma looks at your projects with all of their Git history, at Cargo's cache, at what was built, and at the Nix store. It only
-reads, and asks nobody on the internet.
+reads, and asks nobody on the internet. Only for an entry that it doesn't know yet, it gets the newest list of rustsec.org.
 
 Exit codes:
    0  No, it was never here
@@ -25,16 +29,89 @@ Exit codes:
 #[derive(Debug, clap::Args)]
 #[command(arg_required_else_help = true, after_help = MORE)]
 pub struct Args {
-    /// A package and its version, such as arrayref@0.3.10
+    /// A package and its version, such as arrayref@0.3.10, or the ID of an entry of rustsec.org
     #[arg(value_name = "NAME@VERSION", required = true)]
-    names: Vec<Asked>,
+    names: Vec<Name>,
     /// List each trace, too, with its place, its dates and its commits
     #[arg(long)]
     all: bool,
 }
 
+/// What somebody types: a package, or an entry in the public list of bad ones.
+#[derive(Debug, Clone)]
+enum Name {
+    Package(Asked),
+    Entry(String),
+}
+
+impl FromStr for Name {
+    type Err = hit::NoSense;
+
+    fn from_str(written: &str) -> std::result::Result<Name, hit::NoSense> {
+        let id = written.trim().to_ascii_uppercase();
+        let is_plain = |b: u8| b.is_ascii_digit() || b == b'-';
+        match id.strip_prefix("RUSTSEC-") {
+            Some(number) if number.bytes().all(is_plain) => Ok(Name::Entry(id)),
+            _ => written.parse().map(Name::Package),
+        }
+    }
+}
+
+/// Everything that these names mean. One entry can be about several packages.
+fn packages(names: &[Name]) -> Result<Vec<Asked>> {
+    let mut asked = Vec::new();
+    let mut list = None;
+    for name in names {
+        match name {
+            Name::Package(one) => asked.push(one.clone()),
+            Name::Entry(id) => {
+                let entry = entry(id, &mut list)?;
+                let mut seen = HashSet::new();
+                for (ecosystem, package) in entry.packages().filter(|one| seen.insert(*one)) {
+                    let (entry, name) = (entry.clone(), package.to_owned());
+                    let versions = Versions::Listed {
+                        id: id.clone(),
+                        is_in: IsIn::new(move |version| entry.has(&name, version)),
+                    };
+                    let one = Asked::new(ecosystem, package, versions);
+                    asked.push(one.map_err(|error| Error::failed(error.0))?);
+                }
+            }
+        }
+    }
+    Ok(asked)
+}
+
+/// Looks into the list on this computer first. The whole list is fetched if that doesn't have it, so nobody learns which entry it was.
+fn entry(id: &str, list: &mut Option<List>) -> Result<doma_known_holes::Entry> {
+    let places = doma_lookout::holes::Places::from_environment().map_err(Error::failed)?;
+    let copy = places.copy();
+    if list.is_none() {
+        *list = copy.read().ok();
+    }
+    if let Some(entry) = list.as_ref().and_then(|list| list.entry(id)) {
+        return Ok(entry.clone());
+    }
+    copy.update(&doma_lookout::holes::agent(), &places.list)
+        .map_err(|why| {
+            let text = format!(
+                "{id} isn't in the list on this computer, and there is no newer one, because {why}."
+            );
+            Error::new("not-reachable", text)
+        })?;
+    let newer = copy
+        .read()
+        .map_err(|why| Error::failed(format!("The list of holes can't be read, because {why}.")))?;
+    let entry = list.insert(newer).entry(id).cloned();
+    entry.ok_or_else(|| {
+        Error::not_found(format!(
+            "The list of rustsec.org has no {id} for Cargo or npm."
+        ))
+    })
+}
+
 pub fn run(args: &Args) -> Result<Said> {
-    let asked = args.names.clone();
+    let asked = packages(&args.names)?;
     let places = Places::here().ok_or_else(|| Error::failed("You have no home folder."))?;
     let answers = hit::look(&asked, &places, &Log::read());
     let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
@@ -102,7 +179,8 @@ impl Keys for Log {
 fn text(answers: &Answers, all: bool, color: bool, places: &Places) -> String {
     let mut lines = Vec::new();
     for answer in &answers.answers {
-        if answers.answers.len() > 1 {
+        let is_listed = matches!(answer.asked.versions, Versions::Listed { .. });
+        if answers.answers.len() > 1 || is_listed {
             lines.push(format!("{}:", answer.asked));
         }
         let mut words = answer.words.iter();

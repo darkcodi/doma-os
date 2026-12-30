@@ -390,9 +390,12 @@ pub(crate) fn look(asked: &[Asked], project: &Project, program: &Path, ends: Ins
     let name = super::asked::clean(&project.name());
     let Some(known) = log(with(&["log", "--all", "--reflog"]), Vec::new()) else {
         // Without this folder it never was a repository, or it is the worktree of one that somebody has deleted.
-        let is_there = git.ask(&["rev-parse", "--git-common-dir"], Vec::new()).is_some();
+        let is_there = git
+            .ask(&["rev-parse", "--git-common-dir"], Vec::new())
+            .is_some();
         if !is_there && !project.folder.join(".git/objects").exists() {
-            part.unknown.push(format!("{name} has no history any more."));
+            part.unknown
+                .push(format!("{name} has no history any more."));
             return part;
         }
         part.gaps
