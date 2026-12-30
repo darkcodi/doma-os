@@ -27,9 +27,9 @@ pub struct AsRoot {
 }
 
 /// Asks the guard. A virtual screen shows made-up entries, as it does with the journal.
-pub async fn read(journal: Journal) -> Result<Said, String> {
+pub async fn read(journal: Journal, now: ZonedDateTime) -> Result<Said, String> {
     if let Journal::Pretended = journal {
-        return Ok(pretended(&ZonedDateTime::now()));
+        return Ok(pretended(&now));
     }
     let said = |error: doma_bus::Error| error.to_string();
     let guard = Guard::system().await.map_err(said)?;

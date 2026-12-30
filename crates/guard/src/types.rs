@@ -60,6 +60,8 @@ pub struct Question {
     pub what: String,
     pub used: String,
     pub seen: bool,
+    /// As in [`Entry::private`].
+    pub private: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.
@@ -182,6 +184,9 @@ pub struct Entry {
     /// The program got the value itself and may have kept it. After a bad crate, a token that `cargo` saw has to be replaced, and a key
     /// that never left its vault hasn't.
     pub seen: bool,
+    /// Only for the owner: a real part of Doma reads this line, and so does `doma`, typed in a terminal. That there is a login at a bank is
+    /// no other program's business.
+    pub private: bool,
 }
 
 /// Who is at the other end of a socket, for the vault of Doma Keys: its user may not look at the owner's programs.
@@ -216,6 +221,10 @@ pub struct Program {
     pub folder: String,
     /// The owner has typed this one.
     pub typed: bool,
+    /// It is the very file that root has installed for everybody under this name. A name alone can be anybody's.
+    pub of_system: bool,
+    /// As [`Who::part`], for this one.
+    pub part: String,
 }
 
 impl Who {
@@ -236,6 +245,9 @@ impl Who {
             file: path(&program.file),
             folder: path(&program.folder),
             typed: chain.typed_at(at),
+            // Only root can compare the files, so the service fills it in.
+            of_system: false,
+            part: chain.part_of_doma_at(at).unwrap_or_default().into(),
         });
         Who {
             by: By::of(chain),
@@ -272,6 +284,8 @@ pub struct Grant {
     pub pid: i32,
     pub since: Timestamp,
     pub until: Timestamp,
+    /// As in [`Entry::private`].
+    pub private: bool,
 }
 
 fn is_once(times: &u32) -> bool {

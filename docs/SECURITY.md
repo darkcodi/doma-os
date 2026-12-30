@@ -152,9 +152,12 @@ Until version 0.2.7, every program that ran as you could become root without a q
 - **The guard** decides this, a service that runs as root (`services/guard`). `sudo` loads a small part of Doma that asks it for every command, whatever stands in the environment and whenever somebody was asked the last time. polkit asks it, too, so `systemctl`, `pkexec` and `run0` go the same way. What polkit allows everybody at the computer stays free, such as mounting a USB drive, and so do the settings of networks.
 - **Typed** means that only shells are between the command and a terminal that the session has started, and that the command has the keyboard. The kernel says who has started whom, and a program can't change that. If a part of the chain is gone, it isn't typed. Neither is what a program types: `tmux`, `script`, `expect`, a terminal inside of an editor, or `ssh` to this same computer.
 - **Only the window can answer.** The guard starts it itself, as a user of its own (`doma-question`), so no program of yours can look into it, change it or end it. It lies above everything, and only a real keyboard and a real mouse work in it, not one that a program has made with `/dev/uinput`. Before the guard shows it, it makes sure that the desktop behind the socket is the one that the sign-in has started. In the first moment, nothing in it can be clicked, and somebody who is typing gets more time.
-- **15 minutes** end early when the program ends, and Event Viewer can [take them back](DESIGN.md#event-viewer). A second Claude Code in another tab has to ask for itself. A **build script of Cargo** isn't covered: it always asks in its own name, because you meant Claude Code, and not each crate that it builds.
-- **Nobody there?** After 5 minutes the answer is no. A refused program reads on its error output that it was refused and shouldn't try again. After three no in a row, Doma doesn't ask about that program for a minute, then two, then four.
-- **Everything gets into a list,** also what you type: **As root** in Event Viewer. It is in `/var/lib/doma/guard`, only root can read it there, and it keeps half a year or 4 MB.
+- **Nobody else clicks and types for you.** Search can choose a command in a window, such as **Activate**, because you have chosen it there. The compositor takes that only from the Search that the sign-in has started. The same goes for keyboards made for input methods, and the kernel doesn't let a program type into its own terminal.
+- **A part of Doma has to be one from the start.** A program could connect to the message bus, leave the connection to a helper and then turn into Control Panel. So the sign-in marks everything else that it starts, and no program gets rid of that mark. A service of Doma that systemd has started proves to the guard which connection is its own.
+- **15 minutes** end early when the program ends, and Event Viewer can [take them back](DESIGN.md#event-viewer). A second Claude Code in another tab has to ask for itself. What **Cargo, npm, pip or `make`** start isn't covered: it always asks in its own name, because you meant Claude Code, and not each crate that it builds.
+- **The name in the window** is Claude Code only for a file where Claude Code usually is, or one that you have started yourself. For any other, it is *A program named claude*, with its folder.
+- **Nobody there?** After 5 minutes the answer is no. A refused program reads on its error output that it was refused and shouldn't try again. After three no in a row, Doma doesn't ask about that program for a minute, then two, then four. If nobody was there, the pause is never longer than 8 minutes.
+- **Everything gets into a list,** also what you type: **As root** in Event Viewer. It is in `/var/lib/doma/guard`, only root can read it there, and it keeps half a year or 4 MB. What Doma's own services do for you as root, such as activating a version or restarting a service, is in the log **Doma** instead.
 - **If the guard is missing or stuck,** what you type still works, and a program gets a no. If its part in `sudo` can't be loaded, `sudo` doesn't start at all. Then choose an earlier version [before the start](ARCHITECTURE.md#from-the-menu-before-the-start).
 - **Turn it off** with [`security.ask-for-root`](PROFILES.md#security).
 
@@ -163,7 +166,7 @@ Until version 0.2.7, every program that ran as you could become root without a q
 | Door | What stops a program there |
 | --- | --- |
 | The helper that switches systems, because whoever chooses the system is root | It obeys only Doma's profile service, a command of Doma that you have typed, and root. Everybody else has to wait for the same window. The profile service [asks you](#no-passwords-after-sign-in) for programs from outside |
-| Starting and stopping services | The profile service alone may ask for it |
+| Starting and stopping services | The profile service alone may ask for it, and nobody but root can stop the guard |
 | The helper for kept folders | Nothing more than before. It only moves folders inside of your home, and [treats each request as hostile](#programs-with-full-rights) |
 | `su`, `sg`, `newgrp` | Root has no password and can't be signed in to. Groups have none either |
 | `passwd`, `mount`, `umount`, `fusermount3` and the two for user namespaces | They get root from their file and do one job. Yours can't mount what `/etc/fstab` doesn't offer |
@@ -175,7 +178,8 @@ Until version 0.2.7, every program that ran as you could become root without a q
 **What stays open:**
 
 - **A program that you type yourself can turn into `sudo`** without a trace (`exec`). Then it looks as if you had typed that. What it starts is seen, and so is everything below Claude Code or Cargo.
-- **Whatever changes your shell** changes what you type: an alias in `~/.bashrc` can put something in front of your next `sudo`. The same goes for your `PATH`. The window shows the whole path of a command that isn't one of the system, but what that command then looks for by name, it finds in your `PATH`.
+- **Whatever changes your shell** changes what you type. A line in `~/.bashrc` can put something in front of your next `sudo`, or run one itself as soon as a terminal opens, and a program can open one. The list **As root** shows it, but afterwards. The same goes for your `PATH`. The window shows the whole path of a command that isn't one of the system, but what that command then looks for by name, it finds in your `PATH`.
+- **Tools that make a keyboard of their own** (`/dev/uinput`) can type in Terminal. Only root may do that at first, but some apps for controllers and macros change it.
 - **Allowed is allowed.** The window shows the command, and not what is in a script that it starts.
 - **The session and the compositor run as you.** Linux doesn't let one of your programs change another one that it hasn't started. Somebody who writes an attack for Doma itself could still find a way, for example by replacing the whole desktop.
 

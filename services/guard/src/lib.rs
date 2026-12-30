@@ -5,6 +5,7 @@
 //! | `guard.rs` | Puts it together: is it allowed, or does somebody have to be asked? |
 //! | `root.rs` | What a program needs to become root |
 //! | `door.rs` | The socket for hooks that run as root, such as the one in `sudo` |
+//! | `proof.rs` | The socket where services of Doma prove which connections are their own |
 //! | `polkit.rs` | The other door to root: `systemctl`, `pkexec`, `run0` and services that ask polkit |
 //! | `visit.rs` | Gets into a session, because polkit wants an agent from in there |
 //! | `bus.rs` | `os.doma.Guard1` on the system bus |
@@ -30,6 +31,7 @@ pub mod log;
 pub mod look;
 pub mod people;
 pub mod polkit;
+pub mod proof;
 pub mod root;
 pub mod visit;
 pub mod window;

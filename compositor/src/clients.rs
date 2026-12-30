@@ -51,6 +51,10 @@ pub struct ClientState {
     behind: OnceLock<i32>,
     /// When the process was started, in the steps of the kernel's clock. A number is used again once its process is gone.
     start: OnceLock<Option<u64>>,
+    /// Root has opened the connection, which the guard does for its window. See `services/guard/src/window.rs`.
+    is_of_root: bool,
+    /// The session has started it, or root. Every program of the owner can come through the door for the parts.
+    is_real: bool,
     left: Left,
 }
 
@@ -81,6 +85,21 @@ pub fn is_part(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
         .is_some_and(|state| state.kind == Kind::Part)
+}
+
+/// The same for what types and clicks for the owner: only for a part that the session itself has started. Otherwise a program could type `sudo`
+/// in Terminal.
+pub fn is_real_part(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|state| state.kind == Kind::Part && state.is_real)
+}
+
+/// Whether the guard has opened this connection, for a question about root.
+pub(crate) fn is_of_root(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|state| state.is_of_root)
 }
 
 /// Its process, from the kernel. A program can't lie about it. For an app behind the app proxy, the proxy has asked the
@@ -205,9 +224,9 @@ impl State {
         kind: Kind,
         sandbox: Option<SecurityContext>,
     ) -> Option<Client> {
-        let pid = rustix::net::sockopt::socket_peercred(&stream)
-            .ok()
-            .map(|peer| peer.pid.as_raw_nonzero().get());
+        let peer = rustix::net::sockopt::socket_peercred(&stream).ok();
+        let pid = peer.map(|peer| peer.pid.as_raw_nonzero().get());
+        let is_of_root = peer.is_some_and(|peer| peer.uid.is_root());
         let is_room = sandbox
             .as_ref()
             .is_some_and(|sandbox| sandbox.sandbox_engine.as_deref() == Some(ROOM));
@@ -221,6 +240,9 @@ impl State {
                 }
                 Kind::Part => false,
             }),
+            is_of_root,
+            is_real: is_of_root
+                || kind == Kind::Part && pid.is_some_and(|pid| doma_who::is_fellow_part(pid, None)),
             sandbox,
             behind: OnceLock::new(),
             start: OnceLock::new(),
