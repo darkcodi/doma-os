@@ -92,16 +92,20 @@ pub(crate) fn build(
         &mut socket,
         &(&request, &source.base, &source.target, &source.files),
     )?;
-    let mut refreshed = false;
+    // Once on admission and, at most, once more for a racing editor.
+    let mut refreshes = 0;
     loop {
         match receive(&mut socket)? {
             Reply::Refresh => {
-                ensure!(!refreshed, "Repeated source request from the build server.");
+                ensure!(
+                    refreshes < 2,
+                    "Repeated source request from the build server."
+                );
                 let (next, update, _) =
                     describe(state, call, cwd, record, true, Some((&source, &request)))?;
                 send(&mut socket, &(update, &next.files))?;
                 source = next;
-                refreshed = true;
+                refreshes += 1;
             }
             Reply::Stage(stage) => record.stage(&stage)?,
             Reply::Usage(sample) => record.usage(sample)?,
@@ -183,19 +187,32 @@ impl Service {
             || send(socket, &Reply::Stage("Waiting for the worktree".to_owned())),
         )?;
         let worktree_ms = wait.elapsed().as_millis() as u64;
-        ensure!(!stop.cancelled(), "The build was cancelled.");
-        if store.waited && request.refresh {
-            send(socket, &Reply::Refresh)?;
-            let (next, files) = receive(socket)?;
-            request.check_refresh(&next)?;
-            request = next;
-            names = files;
-        }
-        let start = Instant::now();
-        send(socket, &Reply::Stage("Preparing the worktree".to_owned()))?;
         let root = File::open(&base)?;
-        store.prepare_view(&names, Some(&root))?;
-        let prepare_ms = start.elapsed().as_millis() as u64;
+        let mut prepare_time = Duration::ZERO;
+        let can_refresh = request.refresh;
+        let mut refresh = store.waited && can_refresh;
+        let mut prepare = || -> Result<()> {
+            ensure!(!stop.cancelled(), "The build was cancelled.");
+            if refresh {
+                send(socket, &Reply::Refresh)?;
+                let (next, files) = receive(socket)?;
+                request.check_refresh(&next)?;
+                request = next;
+                names = files;
+            }
+            refresh = true;
+            let start = Instant::now();
+            send(socket, &Reply::Stage("Preparing the worktree".to_owned()))?;
+            let copied = store.prepare_view(&names, Some(&root));
+            prepare_time += start.elapsed();
+            copied
+        };
+        if can_refresh {
+            files::retry_changed(prepare)?;
+        } else {
+            prepare()?;
+        }
+        let prepare_ms = prepare_time.as_millis() as u64;
         let live_usage = request.live_usage;
         let job = self.job(
             "local",
