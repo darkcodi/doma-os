@@ -85,7 +85,8 @@ fn root_says_who_wants_what() {
 fn each_click_says_one_line() {
     let once = json!({ "answer": "once" });
     let no = json!({ "answer": "no" });
-    let clicks: [(&str, &dyn Fn(&mut Harness<Window>), &Value); 6] = [
+    type Click = dyn Fn(&mut Harness<Window>);
+    let clicks: [(&str, &Click, &Value); 6] = [
         ("Return", &|app| app.press("Return"), &once),
         ("Allow", &|app| app.click("question.allow"), &once),
         ("Don't allow", &|app| app.click("question.deny"), &no),
@@ -97,7 +98,7 @@ fn each_click_says_one_line() {
         let (mut app, said) = open("root", root("true"));
         ready(&mut app);
         click(&mut app);
-        assert_eq!(*said.borrow(), [answer.clone()], "{name}");
+        assert_eq!(*said.borrow(), std::slice::from_ref(answer), "{name}");
         assert!(app.has_quit());
     }
     let (mut app, said) = open("root", root("true"));
