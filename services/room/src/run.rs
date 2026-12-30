@@ -312,7 +312,11 @@ async fn first(
         let _ = fs::remove_dir_all(&folder);
         drop(lock);
         // Without a room, it is as if this program had never been there.
-        let problem = Command::new(&wanted.program).args(&wanted.arguments).exec();
+        let mut app = Command::new(&wanted.program);
+        if doma_who::electron::runs_in(&wanted.program) {
+            app.arg(doma_who::electron::KEEPS_PASSWORDS);
+        }
+        let problem = app.args(&wanted.arguments).exec();
         bail!("Its program doesn't start: {problem}.");
     }
     let found = looking.await??;

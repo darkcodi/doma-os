@@ -2441,6 +2441,7 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-keys",
  "doma-log",
  "doma-look",
  "doma-permissions",
@@ -2462,6 +2463,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -2649,6 +2651,7 @@ dependencies = [
  "doma-permissions",
  "doma-room-files",
  "doma-room-net",
+ "doma-who",
  "futures-util",
  "hex",
  "libc",

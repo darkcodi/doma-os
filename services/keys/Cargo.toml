@@ -36,5 +36,6 @@ zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
 doma-keys = { workspace = true, features = ["fake"] }
+doma-who.workspace = true
 doma-secrets.workspace = true
 tempfile.workspace = true
