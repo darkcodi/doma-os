@@ -172,6 +172,8 @@ pub enum Use {
     Copy {
         field: String,
     },
+    /// Somebody has locked it before the screen does.
+    Lock,
     /// As a file in the owner's folder, such as an SSH key.
     ToFile {
         field: String,
@@ -328,6 +330,7 @@ impl Use {
             Use::ToFile { field } => format!("Saved as a file: {}", name(crate::label(field))),
             Use::Change { .. } => "Changed".into(),
             Use::Delete => "Deleted".into(),
+            Use::Lock => "Locked".into(),
         }
     }
 
@@ -615,6 +618,7 @@ pub fn sentence(line: &Entry) -> String {
         ("Saved as a file: ", "saved as a file: ", "save as a file: "),
         ("Changed", "changed it", "change it"),
         ("Deleted", "deleted it", "delete it"),
+        ("Locked", "locked it", "lock it"),
     ];
     let found = known.iter().find_map(|(start, did, wanted)| {
         let rest = short.strip_prefix(start)?;
