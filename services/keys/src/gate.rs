@@ -63,6 +63,10 @@ async fn hear_all(stream: &UnixStream) -> std::io::Result<Word> {
             break;
         }
         filled += read;
+        // These bring no password, and whoever says them stays.
+        if [&b"bus\n"[..], b"state\n"].contains(&&all[..filled]) {
+            break;
+        }
     }
     let line = all[..filled].iter().position(|byte| *byte == b'\n');
     let line = line.ok_or_else(|| std::io::Error::other("That isn't a line."))?;

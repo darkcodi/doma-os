@@ -55,7 +55,6 @@ fn hand_over() -> std::io::Result<bool> {
         &mut control,
         SendFlags::empty(),
     )?;
-    service.shutdown(std::net::Shutdown::Write)?;
     drop((bus, old));
     let mut answer = [0; 64];
     let said = service.read(&mut answer)?;

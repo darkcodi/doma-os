@@ -143,6 +143,10 @@ async fn from_root(here: &Arc<Here>, stream: &UnixStream, word: Word) -> std::io
     let done = done.await??;
     tracing::info!("{known}: {done}, after {} ms", begun.elapsed().as_millis());
     keep_on_shelf(&here.vault);
+    // Until the owner has typed the old one: then this one opens it, too.
+    if here.vault.state() == State::OtherPassword {
+        return Ok(());
+    }
     let here = here.clone();
     tokio::spawn(async move {
         tokio::time::sleep(FOR_THE_OLD).await;
@@ -161,7 +165,18 @@ async fn from_owner(here: &Arc<Here>, stream: &UnixStream, mut word: Word) -> st
             )
             .await;
             let vault = here.vault.clone();
-            let state = tokio::task::spawn_blocking(move || vault.unlock(&word.password, false));
+            // It was changed while this was closed. What signs in now opens it from here on, too.
+            let new = match vault.state() {
+                State::OtherPassword => here.password.lock().unwrap().clone(),
+                _ => None,
+            };
+            let state = tokio::task::spawn_blocking(move || {
+                let state = vault.unlock(&word.password, false)?;
+                if let (State::Open, Some(new)) = (state, new) {
+                    vault.changed(&new)?;
+                }
+                Ok::<_, std::io::Error>(state)
+            });
             let state = state.await??;
             *wrong = if state == State::Open { 0 } else { *wrong + 1 };
             keep_on_shelf(&here.vault);
@@ -169,8 +184,9 @@ async fn from_owner(here: &Arc<Here>, stream: &UnixStream, mut word: Word) -> st
         }
         "bus" if !word.files.is_empty() => {
             let bus = word.files.remove(0);
-            let password = here.password.lock().unwrap().take();
+            let password = here.password.lock().unwrap().clone();
             here.vault.settled().await;
+            // What isn't taken over now is there at the next sign-in.
             for file in word.files {
                 let mut bytes = Vec::new();
                 std::fs::File::from(file)

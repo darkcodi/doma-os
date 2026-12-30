@@ -253,7 +253,7 @@ impl Service {
             None => Variant::from(""),
             Some(_) => Variant::from(public),
         };
-        let output = output.try_into_owned().map_err(zbus::Error::from)?;
+        let output = output.try_into_owned()?;
         let at = path(format!("{ROOT}/session/s{}", self.0.number()));
         let session = Session {
             whose: sender(&header),
