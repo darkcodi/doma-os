@@ -51,7 +51,7 @@ impl Fixture {
             match event {
                 Event::Stdout(bytes) => out.extend(bytes),
                 Event::Stderr(bytes) => err.extend(bytes),
-                Event::Stage(_) => {}
+                Event::Stage(_) | Event::Usage(_) => {}
             }
             Ok(())
         })?;
@@ -82,7 +82,7 @@ fn live_counts_reach_the_monitor_without_printing_a_terminal_progress_bar() -> R
             match event {
                 Event::Stage(name) => stages.push(name),
                 Event::Stderr(bytes) => errors.extend(bytes),
-                Event::Stdout(_) => {}
+                Event::Stdout(_) | Event::Usage(_) => {}
             }
             Ok(())
         })?;

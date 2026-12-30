@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 #[derive(Serialize, Deserialize)]
 enum Reply {
     Stage(String),
+    Usage(Option<doma_build_engine::Usage>),
     Output {
         error: bool,
         bytes: Vec<u8>,
@@ -92,6 +93,7 @@ pub(crate) fn build(
     loop {
         match receive(&mut socket)? {
             Reply::Stage(stage) => record.stage(&stage)?,
+            Reply::Usage(sample) => record.usage(sample)?,
             Reply::Output { error, bytes } => match String::from_utf8(bytes) {
                 Ok(text) => emit(
                     record,
@@ -175,6 +177,7 @@ impl Service {
         let root = File::open(&base)?;
         store.prepare_view(&names, Some(&root))?;
         let prepare_ms = start.elapsed().as_millis() as u64;
+        let live_usage = request.live_usage;
         let job = self.job(
             "local",
             request,
@@ -185,6 +188,8 @@ impl Service {
         let mut outcome = self.engine.run(&job, stop, |event| {
             let reply = match event {
                 Event::Stage(name) => Reply::Stage(name),
+                Event::Usage(sample) if live_usage => Reply::Usage(sample),
+                Event::Usage(_) => return Ok(()),
                 Event::Stdout(bytes) => Reply::Output {
                     error: false,
                     bytes,

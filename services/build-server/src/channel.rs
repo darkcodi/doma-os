@@ -196,6 +196,7 @@ impl Destination {
                 commit: request.commit.clone(),
                 client: request.client.clone(),
                 server: self.server.name.clone(),
+                server_id: self.server.key.clone(),
                 args: request.display.clone(),
                 stage: "Connecting".into(),
                 ..Record::default()
@@ -310,6 +311,10 @@ fn relay(guest: &mut UnixStream, server: &mut Wire, record: &mut Recorder) -> Re
                     }
                     Message::Stage(text) => {
                         record.stage(text)?;
+                        None
+                    }
+                    Message::Usage(sample) => {
+                        record.usage(*sample)?;
                         None
                     }
                     Message::Output { text, .. } => {
@@ -439,6 +444,7 @@ mod tests {
 
     fn request() -> Request {
         Request {
+            live_usage: true,
             project: "example".into(),
             branch: "task/test".into(),
             commit: String::new(),
@@ -476,6 +482,49 @@ mod tests {
             },
             pc,
         ))
+    }
+
+    #[test]
+    fn live_usage_reaches_the_task_and_its_recorder_over_the_paired_connection() -> Result<()> {
+        let mut legacy = serde_json::to_value(request())?;
+        legacy.as_object_mut().unwrap().remove("live_usage");
+        assert!(!serde_json::from_value::<Request>(legacy)?.live_usage);
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let (destination, pc) = pair(home.path(), &listener)?;
+        let sample = Some(crate::Usage {
+            cpu_hundredths: Some(16_789),
+            memory_bytes: Some(123_456),
+        });
+        thread::scope(|scope| -> Result<()> {
+            let job = scope.spawn(|| -> Result<()> {
+                let (mut wire, _) = auth::answer(&pc, listener.accept()?.0)?.unwrap();
+                let input: Request = wire.receive()?;
+                assert!(input.live_usage);
+                wire.send(&Message::Stage("Building".into()))?;
+                wire.send(&Message::Usage(sample))?;
+                wire.send(&Message::Usage(None))?;
+                wire.send(&Message::Cancelled(None))
+            });
+            let channel = destination.channel(home.path(), false)?;
+            let mut guest = Guest::connect(&channel.path())?;
+            guest
+                .socket
+                .set_read_timeout(Some(Duration::from_secs(5)))?;
+            guest.begin(&request())?;
+            assert!(matches!(guest.reply()?, Message::Stage(_)));
+            assert!(matches!(guest.reply()?, Message::Usage(value) if value == sample));
+            let active = destination.state.running()?;
+            assert_eq!(active[0].server_id, destination.identity());
+            assert_eq!(active[0].current_usage(), sample);
+            assert!(matches!(guest.reply()?, Message::Usage(None)));
+            assert_eq!(destination.state.running()?[0].current_usage(), None);
+            assert!(matches!(guest.reply()?, Message::Cancelled(None)));
+            drop(channel);
+            job.join().unwrap()
+        })?;
+        assert!(destination.state.running()?.is_empty());
+        Ok(())
     }
 
     #[test]

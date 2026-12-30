@@ -1,13 +1,14 @@
 //! The only process outside each sandbox is Bubblewrap. Stop that exact child and
 //! the private PID namespace goes with it. Never signal by a name.
 
-use crate::{Cancellation, Span};
+use crate::{Cancellation, Span, Usage, usage};
 use anyhow::{Context, Result};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use rustix::time::{ClockId, clock_gettime};
 use std::io::{self, Read};
+use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Instant;
@@ -68,11 +69,16 @@ pub(crate) fn measure(child: &mut Child, mut span: Span, start: Instant) -> Resu
     Ok(span)
 }
 
+pub(super) enum Update {
+    Line(bool, Vec<u8>, Option<u64>),
+    Usage(Option<Usage>),
+}
+
 pub(crate) fn run(
     command: &mut Command,
     stop: &Cancellation,
     span: Span,
-    mut line: impl FnMut(bool, Vec<u8>, Option<u64>) -> Result<()>,
+    mut update: impl FnMut(Update) -> Result<()>,
 ) -> Result<Span> {
     if stop.cancelled() {
         return Ok(Span {
@@ -81,18 +87,23 @@ pub(crate) fn run(
         });
     }
     let start = Instant::now();
+    let (samples, input) = match usage::channel() {
+        Ok((server, worker)) => (Some(server), Stdio::from(worker)),
+        Err(_) => (None, Stdio::null()),
+    };
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .context("Could not start the isolated build. Check that Bubblewrap is installed.")?;
-    let streamed = follow(&mut child, stop, &mut line);
+    let streamed = follow(&mut child, stop, samples, &mut update);
     if streamed.is_err() || stop.cancelled() {
         let _ = child.kill();
     }
     let mut measured = measure(&mut child, span, start)?;
     streamed?;
+    update(Update::Usage(None))?;
     if stop.cancelled() {
         measured.status = 130;
     }
@@ -102,8 +113,10 @@ pub(crate) fn run(
 fn follow(
     child: &mut Child,
     stop: &Cancellation,
-    line: &mut impl FnMut(bool, Vec<u8>, Option<u64>) -> Result<()>,
+    mut samples: Option<OwnedFd>,
+    update: &mut impl FnMut(Update) -> Result<()>,
 ) -> Result<()> {
+    update(Update::Usage(Some(Usage::default())))?;
     let mut out = child.stdout.take();
     let mut err = child.stderr.take();
     let mut pending = [Vec::new(), Vec::new()];
@@ -122,6 +135,9 @@ fn follow(
         if running {
             fds.push(PollFd::new(&ended, PollFlags::IN));
         }
+        if let Some(fd) = &samples {
+            fds.push(PollFd::new(fd, PollFlags::IN));
+        }
         // Once the sandbox has exited, drain everything already written, then
         // stop. A duplicate pipe writer outside the job can delay EOF even
         // though there are no processes left inside the sandbox.
@@ -131,7 +147,7 @@ fn follow(
             Ok(0) => {
                 for (index, tail) in pending.into_iter().enumerate() {
                     if !tail.is_empty() {
-                        line(index == 1, tail, None)?;
+                        update(Update::Line(index == 1, tail, None))?;
                     }
                 }
                 return Ok(());
@@ -147,7 +163,17 @@ fn follow(
         if running && ready.next().unwrap() {
             running = false;
         }
+        let sample = samples.is_some() && ready.next().unwrap();
         drop(fds);
+        if !running {
+            samples = None;
+        } else if sample && let Some(fd) = &samples {
+            if let Some(reading) = usage::receive(fd) {
+                update(Update::Usage(Some(reading)))?;
+            } else {
+                samples = None;
+            }
+        }
 
         for (index, readable) in [stdout, stderr].into_iter().enumerate() {
             if !readable {
@@ -165,7 +191,7 @@ fn follow(
             let tail = &mut pending[index];
             if size == 0 {
                 if !tail.is_empty() {
-                    line(index == 1, std::mem::take(tail), None)?;
+                    update(Update::Line(index == 1, std::mem::take(tail), None))?;
                 }
                 if index == 0 {
                     out = None;
@@ -184,7 +210,7 @@ fn follow(
                     } else {
                         None
                     };
-                    line(index == 1, std::mem::take(tail), measured)?;
+                    update(Update::Line(index == 1, std::mem::take(tail), measured))?;
                 } else if index == 0 && tail.starts_with(b"test ") && tail.ends_with(b" ... ") {
                     // Serial libtest flushes the name before entering the test. Never
                     // infer an individual duration from the order of parallel results.
@@ -206,6 +232,76 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    #[ignore = "requires a fresh Bubblewrap namespace outside the build server's sandbox"]
+    fn live_usage_reaches_the_server_during_a_silent_job_and_ends_on_cancel() -> Result<()> {
+        // Use this test binary inside a real private /proc, first as the
+        // supervisor, then as a silent build. No nested Rust toolchain.
+        let name =
+            "process::tests::live_usage_reaches_the_server_during_a_silent_job_and_ends_on_cancel";
+        let exe = std::env::current_exe()?;
+        if exe == std::path::Path::new("/probe") {
+            if usage::Meter::new().is_some() {
+                return crate::broker::supervise(
+                    &["/probe", "--ignored", "--exact", name].map(Into::into),
+                    "cargo",
+                );
+            }
+            assert_eq!(io::stdin().read(&mut [0])?, 0);
+            loop {
+                std::thread::park();
+            }
+        }
+        let mut command = Command::new("bwrap");
+        command.args(["--die-with-parent", "--unshare-all", "--clearenv"]);
+        crate::sandbox::system_files(&mut command, std::path::Path::exists);
+        command
+            .args([
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--tmpfs",
+                "/measure",
+                "--ro-bind",
+            ])
+            .arg(exe)
+            .args(["/probe", "--", "/probe", "--ignored", "--exact", name]);
+        let stop = Cancellation::default();
+        let (tx, rx) = mpsc::channel();
+        std::thread::scope(|scope| -> Result<()> {
+            let cancel = stop.clone();
+            let task = scope.spawn(move || {
+                let mut active = false;
+                let result = run(&mut command, &cancel, Span::default(), |event| {
+                    match event {
+                        Update::Usage(sample) => {
+                            active = sample.is_some();
+                            if let Some(sample) = sample
+                                && sample.cpu_hundredths.is_some()
+                            {
+                                let _ = tx.send(sample);
+                            }
+                        }
+                        Update::Line(true, bytes, _) => {
+                            eprint!("{}", String::from_utf8_lossy(&bytes))
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                });
+                (result, active)
+            });
+            let sample = rx.recv_timeout(Duration::from_secs(10));
+            stop.cancel();
+            let (span, active) = task.join().unwrap();
+            assert_eq!(span?.status, 130);
+            assert!(sample?.memory_bytes.is_some_and(|bytes| bytes > 0));
+            assert!(!active);
+            Ok(())
+        })
+    }
+
+    #[test]
     fn build_time_ends_at_child_exit_even_if_someone_keeps_the_pipe_open() -> Result<()> {
         let mut child = Command::new("true")
             .stdout(Stdio::piped())
@@ -222,8 +318,10 @@ mod tests {
         let (done, wait) = mpsc::channel();
         let finished = std::thread::scope(|scope| {
             scope.spawn(|| {
-                let result = follow(&mut child, &stop, &mut |_, bytes, _| {
-                    output.push(bytes);
+                let result = follow(&mut child, &stop, None, &mut |event| {
+                    if let Update::Line(_, bytes, _) = event {
+                        output.push(bytes);
+                    }
                     Ok(())
                 });
                 let _ = done.send(result);

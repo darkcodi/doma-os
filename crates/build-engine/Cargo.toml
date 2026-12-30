@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
-rustix = { workspace = true, features = ["event", "time"] }
+rustix = { workspace = true, features = ["event", "time", "param"] }
 libc.workspace = true
 landlock = "0.4"
 serde.workspace = true

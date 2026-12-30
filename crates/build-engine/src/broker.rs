@@ -85,11 +85,7 @@ fn start(cache: &OsStr) -> bool {
 /// record CPU and maximum RSS at the point that actually reaps Cargo.
 pub(crate) fn supervise(args: &[OsString], phase: &str) -> Result<()> {
     let usage = fs::File::create_new(format!("/measure/{phase}"))?;
-    let (status, complete) = if let Some(cache) = env::var_os("DOMA_SCCACHE") {
-        with_cache(args, &cache)?
-    } else {
-        (Command::new(&args[0]).args(&args[1..]).status()?, true)
-    };
+    let (status, complete) = run_cargo(args, env::var_os("DOMA_SCCACHE").as_deref())?;
     if let Ok((cpu, peak)) = crate::process::children() {
         let _ = serde_json::to_writer(usage, &(cpu, peak, complete));
     }
@@ -121,35 +117,47 @@ fn reap_cache(pidfd: OwnedFd) -> bool {
         )
 }
 
-fn with_cache(args: &[OsString], cache: &OsStr) -> Result<(ExitStatus, bool)> {
-    let can_reap = set_child_subreaper(Some(Pid::INIT)).is_ok();
-    let requests = UnixListener::bind(BEGIN)?;
-    let mut child = Command::new("/tools/worker")
-        .arg0("private-cargo")
-        .args(args)
-        .spawn()?;
+fn run_cargo(args: &[OsString], cache: Option<&OsStr>) -> Result<(ExitStatus, bool)> {
+    let mut meter = crate::usage::Meter::new();
+    let can_reap = cache.is_some() && set_child_subreaper(Some(Pid::INIT)).is_ok();
+    let requests = cache.map(|_| UnixListener::bind(BEGIN)).transpose()?;
+    let mut command = if cache.is_some() {
+        let mut worker = Command::new("/tools/worker");
+        worker.arg0("private-cargo").args(args);
+        worker
+    } else {
+        let mut cargo = Command::new(&args[0]);
+        cargo.args(&args[1..]);
+        cargo
+    };
+    let mut child = command.stdin(Stdio::null()).spawn()?;
     let done = pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
     let mut enabled = None;
     loop {
-        let mut fds = [
-            PollFd::new(&done, PollFlags::IN),
-            PollFd::new(&requests, PollFlags::IN),
-        ];
-        match poll(&mut fds, None) {
+        let mut fds = vec![PollFd::new(&done, PollFlags::IN)];
+        if let Some(requests) = &requests {
+            fds.push(PollFd::new(requests, PollFlags::IN));
+        }
+        let timeout = meter.as_mut().map(crate::usage::Meter::until_next);
+        match poll(&mut fds, timeout.as_ref()) {
             Err(Errno::INTR) => continue,
             result => result?,
         };
         if !fds[0].revents().is_empty() {
             break;
         }
-        if !fds[1].revents().is_empty() {
+        if let (Some(requests), Some(cache)) = (&requests, cache)
+            && !fds[1].revents().is_empty()
+        {
             let (mut reply, _) = requests.accept()?;
             let serving = *enabled.get_or_insert_with(|| can_reap && start(cache));
             let _ = reply.write_all(&[u8::from(serving)]);
         }
     }
     let status = child.wait()?;
-    if enabled == Some(true) {
+    if let Some(cache) = cache
+        && enabled == Some(true)
+    {
         let daemon = cache_pidfd();
         if let Ok(data) = Command::new(cache)
             .args(["--show-stats", "--stats-format=json"])
