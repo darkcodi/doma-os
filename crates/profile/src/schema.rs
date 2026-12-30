@@ -985,6 +985,8 @@ fn current() -> Schema {
         each("changes.automatic", Kind::Switch, false.into()),
         each("changes.auto-commit", Kind::Switch, true.into()),
         each("changes.auto-push", Kind::Switch, true.into()),
+        system("security.known-holes", Live, Kind::Switch)
+            .starts_as(crate::Security::default().known_holes),
     ]);
 
     let hardware = vec![
