@@ -96,7 +96,8 @@ if (isSecureContext && window.PublicKeyCredential) {
       };
       const asBefore = () => {
         ends();
-        real[name].call(own, options).then(done, failed);
+        // The page may not touch what Firefox gives us for a page that stops.
+        real[name].call(own, options).then(done, (why) => failed(signal?.aborted ? signal.wrappedJSObject.reason : why));
       };
       if (!isOurs) return asBefore();
       // After a no, a page asks again only if somebody clicks in it. Otherwise it could go on until they give in.
@@ -147,11 +148,14 @@ if (isSecureContext && window.PublicKeyCredential) {
   const kind = PublicKeyCredential;
   const says = (name, yes) => {
     if (!kind[name]) return;
-    const answer = () => later((done, failed) => Promise.all([isThere(), kind[name]()]).then(([there, firefox]) => done(there ? yes(firefox) : firefox), failed));
+    const answer = () => later(async (done) => {
+      const [there, firefox] = await Promise.all([isThere(), kind[name]()]);
+      done(cloneInto(there ? yes(firefox) : firefox, page));
+    });
     exportFunction(answer, page.PublicKeyCredential, { defineAs: name });
   };
   says("isUserVerifyingPlatformAuthenticatorAvailable", () => true);
   says("isConditionalMediationAvailable", () => true);
   const has = { conditionalGet: true, passkeyPlatformAuthenticator: true, userVerifyingPlatformAuthenticator: true, "extension:prf": true };
-  says("getClientCapabilities", (firefox) => cloneInto({ ...firefox.wrappedJSObject ?? firefox, ...has }, page));
+  says("getClientCapabilities", (firefox) => ({ ...firefox, ...has }));
 }

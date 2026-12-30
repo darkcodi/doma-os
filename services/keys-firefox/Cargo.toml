@@ -29,6 +29,9 @@ zeroize = "1.9"
 
 [dev-dependencies]
 doma-desktop.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
+# What the service does with a page, tried with a real Firefox.
+doma-keys-service = { path = "../keys" }
 doma-toolkit.workspace = true
 rustix.workspace = true
 zip = { version = "9.10", default-features = false }
