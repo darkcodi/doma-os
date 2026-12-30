@@ -257,6 +257,7 @@ fn start<A: App>(
         Vec::new(),
         saved,
         std::env::args().skip(1).collect(),
+        crate::preferences::Preferences::start(A::PREFERENCES),
         make,
     )?;
     let (ping, pings) = make_ping().map_err(|error| failed(&error))?;

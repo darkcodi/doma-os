@@ -24,6 +24,7 @@ use crate::{
     host::{Clock, Content, Counts, Display, Host, Request, WinId},
     look::Picture,
     paint::{Canvas, Painter},
+    preferences::Preferences,
     review::Finding,
 };
 
@@ -141,7 +142,20 @@ impl<A: App> Harness<A> {
         args: Vec<String>,
         make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
     ) -> Harness<A> {
-        let mut harness = Harness::unsettled(info, scale, saved, args, make);
+        Self::with_preferences(info, scale, saved, args, serde_json::json!({}), make)
+    }
+
+    /// Start with the app's part of a profile, independently of saved windows
+    /// and documents. The harness never contacts the profile service.
+    pub fn with_preferences(
+        info: AppInfo,
+        scale: f32,
+        saved: Value,
+        args: Vec<String>,
+        preferences: Value,
+        make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
+    ) -> Harness<A> {
+        let mut harness = Harness::unsettled(info, scale, saved, args, preferences, make);
         harness.settle();
         harness
     }
@@ -151,7 +165,14 @@ impl<A: App> Harness<A> {
         info: AppInfo,
         make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
     ) -> Harness<A> {
-        let mut harness = Harness::unsettled(info, 1.0, Value::Null, Vec::new(), make);
+        let mut harness = Harness::unsettled(
+            info,
+            1.0,
+            Value::Null,
+            Vec::new(),
+            serde_json::json!({}),
+            make,
+        );
         harness.reviews = false;
         harness.settle();
         harness
@@ -162,12 +183,13 @@ impl<A: App> Harness<A> {
         scale: f32,
         saved: Value,
         args: Vec<String>,
+        preferences: Value,
         make: impl Fn(Start, &mut Cx<A::Msg>) -> A + 'static,
     ) -> Harness<A> {
         let place = LookPlace::find();
         let make: Make<A> = Box::new(make);
         let bell = Arc::new(Bell::default());
-        let host = start(info, &place, saved, args, &make, &bell, None);
+        let host = start(info, &place, saved, args, preferences, &make, &bell, None);
         Harness {
             host,
             make,
@@ -1171,6 +1193,18 @@ impl<A: App> Harness<A> {
         self.host.saved()
     }
 
+    /// The app's last reported choices, including its defaults.
+    pub fn preferences(&self) -> Value {
+        self.host.choices().clone()
+    }
+
+    /// A change from another window, a reset, or a different profile.
+    pub fn set_preferences(&mut self, preferences: Value) {
+        self.host.preferences = Preferences::memory(preferences);
+        self.host.load_preferences();
+        self.settle();
+    }
+
     /// Starts the app again with this state, for example one that another version saved.
     pub fn restart_with(&mut self, saved: Value) {
         self.canvases.clear();
@@ -1183,6 +1217,7 @@ impl<A: App> Harness<A> {
             &self.place,
             saved,
             Vec::new(),
+            self.host.preferences.value().clone(),
             &self.make,
             &self.bell,
             Some(clock),
@@ -1337,11 +1372,13 @@ fn display(name: &str) -> Display {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn start<A: App>(
     info: AppInfo,
     place: &LookPlace,
     saved: Value,
     args: Vec<String>,
+    preferences: Value,
     make: &Make<A>,
     bell: &Arc<Bell>,
     clock: Option<Clock>,
@@ -1361,6 +1398,7 @@ fn start<A: App>(
         vec![display("HEADLESS-1")],
         saved,
         args,
+        Preferences::memory(preferences),
         |start, cx| make(start, cx),
     );
     let host = match host {

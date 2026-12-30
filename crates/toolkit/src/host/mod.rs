@@ -37,6 +37,7 @@ use crate::{
     look::Look,
     memory::Memory,
     paint::{Canvas, Painter},
+    preferences::Preferences,
     runner::{AnyApp, Runner, Wanted},
     text::TextEngine,
 };
@@ -329,6 +330,7 @@ impl Clock {
 pub(crate) struct Host {
     pub info: AppInfo,
     app: Box<dyn AnyApp>,
+    pub preferences: Preferences,
     place: LookPlace,
     pub look: Arc<Look>,
     texts: TextEngine,
@@ -386,6 +388,7 @@ impl Host {
         displays: Vec<Display>,
         saved: Value,
         args: Vec<String>,
+        preferences: Preferences,
         make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
     ) -> Result<Host, StartError> {
         let (look, problem) = place.load();
@@ -398,11 +401,12 @@ impl Host {
             saved: saved.get("app").filter(|app| !app.is_null()).cloned(),
             args,
         };
-        let (app, wanted) = Runner::start(make, start, clock.time());
+        let (app, wanted) = Runner::start(make, start, preferences.value(), clock.time());
         let records = Records::read(&saved);
         let mut host = Host {
             info,
             app: Box::new(app),
+            preferences,
             art: Art::new(&look, &place),
             place,
             look,
@@ -440,7 +444,20 @@ impl Host {
     }
 
     pub fn set_waker(&self, wake: Waker) {
+        self.preferences.set_waker(&wake);
         self.app.set_waker(wake);
+    }
+
+    pub fn choices(&self) -> &Value {
+        self.app.preferences()
+    }
+
+    pub fn load_preferences(&mut self) {
+        let wanted = self
+            .app
+            .set_preferences(self.preferences.value(), self.clock.time());
+        self.stale = true;
+        self.grant(wanted);
     }
 
     pub fn win(&self, id: WinId) -> Option<&Win> {
@@ -509,6 +526,9 @@ impl Host {
 
     /// Hands out messages, does what is due, and opens and closes windows. Pictures are made in [`Host::build`].
     pub fn settle(&mut self) {
+        if self.preferences.refresh() {
+            self.load_preferences();
+        }
         let now = self.clock.now();
         let mut due = Vec::new();
         self.alarms.retain(|(at, alarm)| {
@@ -689,6 +709,7 @@ impl Host {
                     }
                 }
                 Wanted::Desktop(line) => self.say(line),
+                Wanted::Preferences(before, after) => self.preferences.write(before, after),
                 Wanted::Quit => self.quit(),
             }
         }

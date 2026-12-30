@@ -176,6 +176,7 @@ mod local;
 mod look;
 mod memory;
 mod paint;
+mod preferences;
 mod review;
 mod runner;
 #[cfg(feature = "shell")]

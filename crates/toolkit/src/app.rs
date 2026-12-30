@@ -72,6 +72,20 @@ pub trait App: Sized + 'static {
     /// What slow work sends back.
     type Msg: Send + 'static;
 
+    /// The app's table in the profile. Leave this empty for apps without settings.
+    /// Read [Cx::preferences_as] when making the app, before restoring its session.
+    const PREFERENCES: &'static str = "";
+
+    /// Only the choices that belong in the profile, including their defaults.
+    /// [Cx::preferences_changed] compares this to the previous choices.
+    fn preferences(&self) -> Value {
+        Value::Null
+    }
+
+    /// The selected profile changed. Read [Cx::preferences_as] again, keeping
+    /// open documents and work in progress. This never writes to the profile.
+    fn set_preferences(&mut self, _cx: &mut Cx<Self::Msg>) {}
+
     /// The windows that should be open now. The toolkit opens, renames and closes windows until this is true.
     fn windows(&self) -> Vec<WindowSpec>;
 
@@ -144,7 +158,7 @@ pub trait App: Sized + 'static {
 
     /// What the app needs to show the same windows after it was stopped and started again, maybe in another version.
     /// Comes back in [`Start::saved`]. Unsaved text belongs here too. Sizes, scroll positions and the keyboard
-    /// focus are saved by the toolkit.
+    /// focus are saved by the toolkit. Keep settings in [App::preferences].
     fn save(&self) -> Value {
         Value::Null
     }
@@ -1008,9 +1022,28 @@ pub struct Cx<'a, M> {
     pub(crate) mailbox: &'a Arc<Mailbox<M>>,
     pub(crate) wishes: Vec<Wish<M>>,
     pub(crate) now: jiff::ZonedDateTime,
+    pub(crate) preferences: &'a Value,
+    pub(crate) changed_preferences: bool,
 }
 
 impl<M: Send + 'static> Cx<'_, M> {
+    /// The app's part of the selected profile, while making the app or handling
+    /// [App::set_preferences]. Absent fields keep the app's defaults.
+    pub fn preferences(&self) -> &Value {
+        self.preferences
+    }
+
+    /// Read choices with a type that has `#[serde(default)]`.
+    pub fn preferences_as<T: serde::de::DeserializeOwned + Default>(&self) -> T {
+        T::deserialize(self.preferences).unwrap_or_default()
+    }
+
+    /// The owner changed a setting. After this callback, the toolkit sends
+    /// the differences to the profile service in the order they were made.
+    pub fn preferences_changed(&mut self) {
+        self.changed_preferences = true;
+    }
+
     /// Runs slow work on a thread of its own. What it returns comes to [`App::message`].
     pub fn work(&mut self, work: impl FnOnce() -> M + Send + 'static) {
         self.work_with(|sender| sender.send(work()));
