@@ -1,0 +1,59 @@
+# docs/DESIGN.md, "Known holes": what somebody ignores doesn't come again, and the window gets it back.
+schema = 1
+title = "Ignore this one is for good, and the window undoes it"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+mkdir -p ~/Projects/shop ~/.local/state/doma/lookout ~/list
+printf '[[package]]\nname = "zbus"\nversion = "6.8.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >~/Projects/shop/Cargo.lock
+printf '%s' '{"id": "RUSTSEC-2026-0740", "published": "2026-12-29T12:00:00Z",
+  "summary": "One message can cut a program off from D-Bus or use up its memory", "affected": [{
+  "package": {"ecosystem": "crates.io", "name": "zbus"},
+  "ranges": [{"type": "SEMVER", "events": [{"introduced": "6.0.0-0"}, {"fixed": "6.10.0"}]}]}]}' >~/list/1.json
+tar -czf ~/.local/state/doma/lookout/rustsec.tar.gz -C ~ list
+touch ~/.local/state/doma/lookout/rustsec.tag
+DOMA_KNOWN_HOLES=http://127.0.0.1:1/ doma-lookout holes --now
+''']
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Ignore this one" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Ignore this one" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/lookout/holes.json"
+contains = '''"ignored": {
+    "RUSTSEC-2026-0740 '''
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["known-holes"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "known-holes", id = "holes.ignored" }
+until = { name = "Show ignored ones (1)" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "known-holes", id = "holes.ignored" }
+
+[[step]]
+do = "click"
+target = { window = "known-holes", id = "holes.ignore" }
+
+[[expect]]
+do = "wait"
+target = { window = "known-holes", id = "holes.ignored" }
+until = { name = "Show ignored ones (0)" }
+timeout-ms = 10000

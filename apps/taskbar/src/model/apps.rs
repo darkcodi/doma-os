@@ -41,7 +41,7 @@ pub enum Kind {
 }
 
 /// Doma's own apps: short name, name and icon.
-const OWN: [(&str, &str, &str); 25] = [
+const OWN: [(&str, &str, &str); 26] = [
     ("explorer", "Doma Explorer", "explorer"),
     ("software", "Software", "software"),
     ("settings", "Control Panel", "settings"),
@@ -65,11 +65,12 @@ const OWN: [(&str, &str, &str); 25] = [
     ("minesweeper", "Minesweeper", "minesweeper"),
     ("solitaire", "Solitaire", "solitaire"),
     ("tasks", "Task Manager", "tasks"),
+    ("known-holes", "Known holes", "shield-warning"),
     ("welcome", "Welcome to Doma", "doma"),
     ("installer", "Install Doma", "installer"),
 ];
 /// Those that nobody opens from a menu: they come by themselves, or when there is something to do for them.
-const BY_THEMSELVES: [&str; 2] = ["welcome", "installer"];
+const BY_THEMSELVES: [&str; 3] = ["known-holes", "welcome", "installer"];
 
 /// Those that aren't a part of the system. People look for them where all other games are.
 const GAMES: [&str; 2] = ["minesweeper", "solitaire"];
