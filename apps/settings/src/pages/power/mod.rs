@@ -553,7 +553,6 @@ impl Page for Power {
         json!({
             "battery": self.has_battery,
             "lid": self.has_lid,
-            "each": self.each,
         })
     }
 
@@ -562,7 +561,6 @@ impl Page for Power {
         if !self.known {
             (self.has_battery, self.has_lid) = (was("battery"), was("lid"));
         }
-        self.each = was("each");
     }
 
     fn tabs(&self, _: &Desk) -> &'static [&'static str] {

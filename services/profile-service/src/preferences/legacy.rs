@@ -48,7 +48,7 @@ const SOURCES: &[Source] = &[
     ),
     window!("printers", "shape"),
     window!("services", "system columns"),
-    window!("settings", "/app/window", "shape"),
+    window!("settings", ""),
     window!("software", "only-installed"),
     window!("solitaire", "back rules status-bar"),
     window!(
@@ -104,6 +104,22 @@ impl Source {
     fn take(&self, saved: &mut Value) -> Option<Value> {
         let old = saved.pointer_mut(self.pointer)?.as_object_mut()?;
         let mut choices = Map::new();
+        if self.app == "settings" {
+            // The pages are saved even when the main window isn't open.
+            if let Some(window) = old.get_mut("window").and_then(Value::as_object_mut)
+                && let Some(shape) = window.remove("shape")
+            {
+                choices.insert("shape".into(), shape);
+            }
+            if let Some(power) = old
+                .get_mut("pages")
+                .and_then(|pages| pages.get_mut("power"))
+                .and_then(Value::as_object_mut)
+                && let Some(each) = power.remove("each")
+            {
+                choices.insert("show-each-battery".into(), each);
+            }
+        }
         if self.app == "printers"
             && let Some(queues) = old.get_mut("queues").and_then(Value::as_array_mut)
         {

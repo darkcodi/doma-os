@@ -82,7 +82,8 @@ fn app_preferences_import_all_sources_once_and_keep_work_out_of_the_selected_hos
         ),
         (
             "settings",
-            json!({"window":{"shape":"list","selected":"private"},"forms":["private"]}),
+            json!({"window":{"shape":"list","selected":"private"},"forms":["private"],
+                "pages":{"power":{"each":false,"battery":true,"lid":true}}}),
         ),
         ("software", json!({"only-installed":true,"query":"private"})),
         (
@@ -154,7 +155,14 @@ fn app_preferences_import_all_sources_once_and_keep_work_out_of_the_selected_hos
     );
     let queues = &saved(state, "apps/printers.json")["app"]["queues"];
     assert_eq!(queues[1], json!({"id":"Study","chosen":7}));
-    assert_eq!(setup.preferences("settings")["shape"], "list");
+    assert_eq!(
+        setup.preferences("settings"),
+        json!({"shape":"list","show-each-battery":false})
+    );
+    assert_eq!(
+        saved(state, "apps/settings.json")["app"]["pages"]["power"],
+        json!({"battery":true,"lid":true})
+    );
     assert_eq!(setup.preferences("tasks")["off"][0]["open"], "notepad");
     assert_eq!(
         setup.preferences("paint")["palette"][27],
@@ -205,6 +213,23 @@ fn app_preferences_import_all_sources_once_and_keep_work_out_of_the_selected_hos
     preferences::start(&again, &xdg).unwrap();
     assert!(again.setup().unwrap().preferences.is_empty());
     assert_eq!(fs::read(selected).unwrap(), original);
+}
+
+#[test]
+fn show_each_battery_migrates_even_when_the_control_panel_window_was_closed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let service = temporary(tmp.path());
+    own::create(&service, "Studio", "office").unwrap();
+    window(
+        &service,
+        "settings",
+        json!({"pages":{"power":{"each":false}}}),
+    );
+    preferences::legacy::import(&service, &service.places.state).unwrap();
+    assert_eq!(
+        service.setup().unwrap().preferences("settings"),
+        json!({"show-each-battery":false})
+    );
 }
 
 #[test]

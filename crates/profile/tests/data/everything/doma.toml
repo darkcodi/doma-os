@@ -201,7 +201,7 @@ packages = { "vello_cpu" = "llvm" }
 [preferences]
 calculator = { digit-grouping = true }
 devices = { by = "Connection" }
-settings = { shape = "list" }
+settings = { shape = "list", show-each-battery = false }
 printers = { shape = "details" }
 updates = { details = true }
 software = { only-installed = true }
