@@ -95,4 +95,76 @@ mod tests {
         assert_eq!(clean("01234567 90", 10), "01234567…");
         assert_eq!(clean(&"é".repeat(100_000), 80).chars().count(), 80);
     }
+
+    type Asked = (String, String, String, Vec<String>, String, i32);
+
+    /// Stands in for the program with the balloons, and keeps what it was asked to show.
+    struct Pretended(std::sync::mpsc::Sender<Asked>);
+
+    #[zbus::interface(name = "org.freedesktop.Notifications")]
+    impl Pretended {
+        #[allow(clippy::too_many_arguments)]
+        fn notify(
+            &self,
+            _app: String,
+            _replaces: u32,
+            icon: String,
+            title: String,
+            text: String,
+            buttons: Vec<String>,
+            hints: HashMap<String, zbus::OwnedVariant>,
+            time: i32,
+        ) -> u32 {
+            let address = match hints.get("x-doma-address").map(|value| &**value) {
+                Some(Variant::Str(address)) => address.to_string(),
+                _ => String::new(),
+            };
+            let _ = self.0.send((icon, title, text, buttons, address, time));
+            7
+        }
+    }
+
+    #[test]
+    fn a_balloon_arrives_whole_and_without_markup() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (tell, asked) = std::sync::mpsc::channel();
+        let balloon = Balloon {
+            picture: "shield-warning",
+            title: "A package you use has a known hole".into(),
+            text: "zbus in <b>a&b</b>".into(),
+            address: "doma:known-holes/".into(),
+            buttons: vec![Button {
+                text: "Show".into(),
+                address: "doma:known-holes/a".into(),
+            }],
+        };
+        let shown = runtime.block_on(async {
+            let (here, there) = std::os::unix::net::UnixStream::pair().unwrap();
+            let server = zbus::connection::Builder::unix_stream(there)
+                .server(zbus::Guid::generate())
+                .p2p()
+                .serve_at(PATH, Pretended(tell))
+                .build();
+            let client = zbus::connection::Builder::unix_stream(here).p2p().build();
+            let (server, client) = tokio::join!(server, client);
+            let _server = server.unwrap();
+            balloon.show(&client.unwrap()).await
+        });
+        assert_eq!(shown, Ok(()));
+        let text = "zbus in &lt;b&gt;a&amp;b&lt;/b&gt;";
+        assert_eq!(
+            asked.recv().unwrap(),
+            (
+                "shield-warning".into(),
+                balloon.title,
+                text.into(),
+                vec!["doma:known-holes/a".into(), "Show".into()],
+                "doma:known-holes/".into(),
+                -1
+            )
+        );
+    }
 }

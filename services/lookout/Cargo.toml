@@ -18,15 +18,23 @@ name = "doma-lookout"
 path = "src/main.rs"
 
 [dependencies]
+doma-bus.workspace = true
+doma-download.workspace = true
+doma-known-holes.workspace = true
 doma-log.workspace = true
+doma-packages.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+flate2 = "1"
+tar.workspace = true
 tempfile.workspace = true
+zbus = { workspace = true, features = ["p2p"] }

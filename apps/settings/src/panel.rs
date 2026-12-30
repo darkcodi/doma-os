@@ -143,6 +143,12 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("known-holes", "Known holes", "shield-warning"),
+        Opens::App("known-holes"),
+        "Packages in your projects that somebody has found a hole in.",
+        &["security", "vulnerabilities", "rustsec", "cve", "crates"],
+    ),
+    item(
         ("mouse", "Mouse Properties", "mouse"),
         Opens::Page("mouse"),
         "The buttons, how fast the pointer is, and what the touchpad and the TrackPoint do.",
@@ -321,6 +327,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
+    ("Security", &["known-holes"]),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {
