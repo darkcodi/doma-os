@@ -40,6 +40,8 @@ pub enum Call {
     Output,
     /// Something else is, see [`News`].
     News,
+    /// The program has ended that [`Line::watch`] was about.
+    Gone,
 }
 
 /// What has happened in a tab since the window looked.
@@ -166,6 +168,7 @@ impl EventListener for Ear {
 enum Order {
     Write(Vec<u8>),
     Resize(Room),
+    Watch(Option<OwnedFd>),
     End,
 }
 
@@ -185,6 +188,11 @@ impl Line {
 
     pub fn resize(&self, room: Room) {
         self.order(Order::Resize(room));
+    }
+
+    /// Tells the window once when this process ends, and no longer about the one before.
+    pub fn watch(&self, process: Option<OwnedFd>) {
+        self.order(Order::Watch(process));
     }
 
     fn order(&self, order: Order) {
@@ -212,6 +220,7 @@ struct Feed {
     reader: Reader,
     orders: Receiver<Order>,
     bell: Arc<OwnedFd>,
+    watched: Option<OwnedFd>,
     /// What the program hasn't read yet.
     typed: VecDeque<u8>,
     read: Vec<u8>,
@@ -248,6 +257,7 @@ pub fn start(
         reader: Reader::default(),
         orders: given,
         bell: bell.clone(),
+        watched: None,
         typed: VecDeque::new(),
         read: vec![0; AT_ONCE],
         left: 0..0,
@@ -271,6 +281,7 @@ impl Feed {
                         self.room = room;
                         self.shell.resize(room);
                     }
+                    Ok(Order::Watch(process)) => self.watched = process,
                     Ok(Order::End) => return,
                     Err(_) => break,
                 }
@@ -305,9 +316,11 @@ impl Feed {
         let mut fds = [
             PollFd::new(&*self.bell, PollFlags::IN),
             PollFd::new(&self.shell.ended, PollFlags::IN),
+            // Twice the bell if there is nobody to watch.
+            PollFd::new(self.watched.as_ref().unwrap_or(&self.bell), PollFlags::IN),
             PollFd::new(&self.shell.terminal, wanted),
         ];
-        let count = if self.is_left { 2 } else { 3 };
+        let count = if self.is_left { 3 } else { 4 };
         match poll(&mut fds[..count], left.as_ref()) {
             Ok(0) if self.left.is_empty() => {
                 // A program began a picture and didn't finish it in time.
@@ -318,7 +331,8 @@ impl Feed {
             Ok(_) => {}
             Err(_) => return None,
         }
-        let terminal = fds[2].revents();
+        let terminal = fds[3].revents();
+        let is_gone = self.watched.is_some() && !fds[2].revents().is_empty();
         let ready = Ready {
             output: terminal.contains(PollFlags::IN) || !self.left.is_empty(),
             ended: fds[1].revents().contains(PollFlags::IN),
@@ -326,6 +340,10 @@ impl Feed {
         self.is_left |= terminal.contains(PollFlags::HUP) && !ready.output;
         if !fds[0].revents().is_empty() {
             let _ = rustix::io::read(&self.bell, &mut [0; 8]);
+        }
+        if is_gone {
+            self.watched = None;
+            (self.ear.0.call)(Call::Gone);
         }
         Some(ready)
     }
@@ -466,6 +484,7 @@ mod tests {
             loop {
                 match self.calls.recv_timeout(Duration::from_secs(20)).unwrap() {
                     Call::Output => outputs += 1,
+                    Call::Gone => {}
                     Call::News => {
                         if let Some(code) = self.ear.take_news().ended {
                             return (code, outputs);

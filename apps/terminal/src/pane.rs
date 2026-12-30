@@ -54,14 +54,27 @@ pub struct Pane {
     pub opens: bool,
     /// Keys that belong to the window.
     pub ours: Rc<[Shortcut]>,
+    /// A red line above it says so.
+    pub is_root: bool,
 }
 
 impl PartialEq for Pane {
     fn eq(&self, other: &Pane) -> bool {
         Rc::ptr_eq(&self.tab, &other.tab)
             && self.rows == other.rows
-            && (&self.shown, self.raster, self.total, self.opens)
-                == (&other.shown, other.raster, other.total, other.opens)
+            && (
+                &self.shown,
+                self.raster,
+                self.total,
+                self.opens,
+                self.is_root,
+            ) == (
+                &other.shown,
+                other.raster,
+                other.total,
+                other.opens,
+                other.is_root,
+            )
     }
 }
 
@@ -432,6 +445,24 @@ impl Control for Pane {
     fn draw(&self, cx: &mut DrawCx) {
         let (port, _) = cx.content();
         cx.fill(port, self.shown.ground);
+    }
+
+    /// The line takes the place of the edge and of the room above the first row. So nothing moves, and no program hears of
+    /// another size, whenever `sudo` begins and ends.
+    fn draw_over(&self, cx: &mut DrawCx) {
+        if !self.is_root {
+            return;
+        }
+        let (rect, line) = (cx.rect(), cx.px(1.0));
+        let red = Rect::new(
+            rect.x,
+            rect.y,
+            rect.width,
+            cx.px(cx.look.size.terminal.root),
+        );
+        cx.fill(red, cx.color(Paint::Root));
+        let edge = Rect::new(rect.x + line, red.bottom(), rect.width - 2 * line, line);
+        cx.fill(edge, cx.color(Paint::Dark));
     }
 
     fn input(&self, input: &Input, cx: &mut InputCx) -> bool {

@@ -549,7 +549,8 @@ fn profile_keeps_settings_and_other_windows_follow_without_losing_the_shell() {
     assert_eq!(
         desk.app.preferences(),
         json!({
-            "ground": "white", "size": 13, "cursor": "bar", "blinks": false, "kept": 20000
+            "ground": "white", "size": 13, "cursor": "bar", "blinks": false, "kept": 20000,
+            "marks": true
         })
     );
     desk.app.set_preferences(json!({}));

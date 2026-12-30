@@ -40,6 +40,8 @@ pub struct Settings {
     pub cursor: Shape,
     pub blinks: bool,
     pub kept: u32,
+    /// Tabs with root and those on other computers have a mark.
+    pub marks: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +52,7 @@ impl Default for Settings {
             cursor: Shape::default(),
             blinks: false,
             kept: KEPT[1],
+            marks: true,
         }
     }
 }

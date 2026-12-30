@@ -92,6 +92,7 @@ pub(super) fn entries() -> Vec<Entry> {
                 may_have("cursor", choice(&["block", "bar", "line"])),
                 may_have("blinks", Switch),
                 may_have("kept", sizes(&[1000, 5000, 20000, 50000])),
+                may_have("marks", Switch),
             ],
         ),
         preferences(

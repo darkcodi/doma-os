@@ -368,6 +368,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | The words on screen, taking the tick from **Keep after restart**, and how a visit in **History** works | [Design](DESIGN.md#words-on-screen) |
 | **Cleared away**, where Explorer lists temporary files from earlier starts | [Design](DESIGN.md#explorer) |
 | The keys for windows, and what a click on each sign in the tray opens | [Design](DESIGN.md#windows) |
+| The signs in the marks of Terminal for root and another computer, and that a window without tabs has them in its menu bar | [Design](DESIGN.md#terminal) |
 | That the journal keeps three months and 1 GB at most, and that what is left of crashes takes another 1 GB at most. Each could take 4 GB otherwise | [Design](DESIGN.md#event-viewer) |
 | That the version before the current one always stays on the disk | [Design](DESIGN.md#history) |
 | The key names in `doma.toml`, and the place and files of a profile repository | [Profiles](PROFILES.md#an-example) |

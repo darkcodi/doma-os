@@ -11,6 +11,7 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+use crate::who::{Facts, Seen};
 use rustix::{
     fs::{Mode, OFlags},
     process::{Pid, PidfdFlags, Signal},
@@ -217,6 +218,12 @@ impl Inside {
         Some(name)
     }
 
+    /// Whether it is root, or on another computer.
+    pub fn who(&self, facts: &Facts) -> Seen {
+        let raw = |pid: Pid| pid.as_raw_nonzero().get();
+        facts.who(raw(self.first), raw(self.front()))
+    }
+
     /// The folder in which the program in front works.
     pub fn folder(&self) -> Option<PathBuf> {
         let folder = |pid: Pid| fs::read_link(format!("/proc/{}/cwd", pid.as_raw_nonzero())).ok();
@@ -262,10 +269,13 @@ fn last_child(of: Pid) -> Option<Pid> {
 
 fn name_of(pid: Pid) -> Option<String> {
     let place = format!("/proc/{}", pid.as_raw_nonzero());
-    // The kernel cuts names after 15 letters. How it was called has all of them.
     let short = fs::read_to_string(format!("{place}/comm")).ok()?;
-    let short = short.trim_end();
     let line = fs::read(format!("{place}/cmdline")).unwrap_or_default();
+    Some(called(short.trim_end(), &line)).filter(|name| !name.is_empty())
+}
+
+/// The kernel cuts names after 15 letters. How it was called has all of them.
+pub fn called(short: &str, line: &[u8]) -> String {
     let called = line.split(|byte| *byte == 0).next().unwrap_or_default();
     let called = String::from_utf8_lossy(called);
     let called = called
@@ -278,10 +288,10 @@ fn name_of(pid: Pid) -> Option<String> {
     } else {
         short
     };
-    Some(crate::words::plain(name, 40)).filter(|name| !name.is_empty())
+    crate::words::plain(name, 40)
 }
 
-fn is_shell(name: &str) -> bool {
+pub fn is_shell(name: &str) -> bool {
     let known = [
         "sh", "bash", "zsh", "fish", "dash", "ash", "ksh", "mksh", "nu", "elvish", "xonsh",
         "brush", "tcsh", "csh",

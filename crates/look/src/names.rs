@@ -72,6 +72,8 @@ names! {
         PaneTop = "pane-top",
         Version = "version",
         VersionEdge = "version-edge",
+        Root = "root",
+        Away = "away",
         StorageApps = "storage-apps",
         StorageKept = "storage-kept",
         StorageTemporary = "storage-temporary",
