@@ -232,3 +232,86 @@ fn mixed_accounts_inbox_ids_and_an_erased_folder_are_never_accepted() {
     );
     assert_eq!(clean.progress(), SearchProgress::default());
 }
+
+#[test]
+fn opening_search_results_never_creates_or_recreates_a_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Storage(tmp.path().into());
+    assert!(MailIndex::existing(&store, ACCOUNT).unwrap().is_none());
+    assert!(!store.folder(ACCOUNT).exists());
+    let mut writer = MailIndex::at(&store, ACCOUNT).unwrap();
+    assert!(MailIndex::existing(&store, ACCOUNT).unwrap().is_none());
+    writer.reconcile(17, &[state(1)]).unwrap();
+    let reader = MailIndex::existing(&store, ACCOUNT).unwrap().unwrap();
+    assert_eq!(
+        reader.progress(),
+        SearchProgress {
+            indexed: 0,
+            total: 1
+        }
+    );
+    store.erase(ACCOUNT).unwrap();
+    assert_eq!(reader.search("hello", false, 0, 50), Err(Error::Account));
+    assert!(MailIndex::existing(&store, ACCOUNT).unwrap().is_none());
+    assert!(!store.folder(ACCOUNT).exists());
+}
+
+#[test]
+fn broad_prefixes_keep_field_and_phrase_boundaries_and_near_spellings() {
+    let (tmp, mut index) = fixture();
+    let vocabulary = (0..600)
+        .map(|i| format!("word{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut a = record(1, "word0 word1");
+    a.message.header.subject = vocabulary.clone();
+    let mut b = record(2, "ward");
+    b.message.header.from = "alex@example.invalid".into();
+    let c = record(3, &vocabulary);
+    index
+        .reconcile(17, &[state(1), state(2), state(3)])
+        .unwrap();
+    index.commit(&[a, b, c]).unwrap();
+    let reopened = MailIndex::at(&Storage(tmp.path().into()), ACCOUNT).unwrap();
+    for (q, want) in [
+        ("w", 3),
+        ("wor", 2),
+        ("word", 3),
+        ("subject:word", 1),
+        ("word23", 2),
+        ("word599", 2),
+        ("word700", 0),
+        ("\"word\"", 0),
+        ("\"word99 word100\"", 2),
+        ("\"word99 word101\"", 0),
+    ] {
+        assert_eq!(reopened.search(q, false, 0, 50).unwrap().total, want, "{q}");
+    }
+}
+
+#[test]
+fn a_batch_written_before_prefix_summaries_still_opens_and_matches() {
+    let (tmp, mut index) = fixture();
+    index.reconcile(17, &[state(1)]).unwrap();
+    index.commit(&[record(1, "The lighthouse keeper")]).unwrap();
+    let batch = path(&index.dir, index.batches[0].id);
+    drop(index);
+    let mut bytes = fs::read(&batch).unwrap();
+    let end = bytes.len() - 4;
+    let len = u32::from_le_bytes(bytes[end..].try_into().unwrap()) as usize;
+    let mut footer: serde_json::Value = serde_json::from_slice(&bytes[end - len..end]).unwrap();
+    let map = footer.as_object_mut().unwrap();
+    map.remove("prefixes");
+    map.remove("letters");
+    let old = serde_json::to_vec(&footer).unwrap();
+    bytes.truncate(end - len);
+    bytes.extend(&old);
+    bytes.extend((old.len() as u32).to_le_bytes());
+    fs::write(batch, bytes).unwrap();
+    let reader = MailIndex::existing(&Storage(tmp.path().into()), ACCOUNT)
+        .unwrap()
+        .unwrap();
+    for q in ["ligh", "lighthose", "\"lighthouse keeper\""] {
+        assert_eq!(reader.search(q, false, 0, 50).unwrap().total, 1, "{q}");
+    }
+}
