@@ -14,6 +14,7 @@ pub mod region;
 pub mod saver;
 pub mod shortcuts;
 pub mod sound;
+pub mod starts;
 pub mod storage;
 mod switches;
 pub mod tailscale;

@@ -247,6 +247,12 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("starts", "Starts by Itself", "starts"),
+        Opens::Page("starts"),
+        "What was put away because nobody declared it, and what may start from your home folder.",
+        &["security", "startup", "autostart", "put away", "virus"],
+    ),
+    item(
         ("storage", "Storage", "storage"),
         Opens::Page("storage"),
         "What takes up the disk, and how long old files and versions stay.",
@@ -317,6 +323,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "events",
             "power",
             "services",
+            "starts",
             "storage",
             "system",
         ],
