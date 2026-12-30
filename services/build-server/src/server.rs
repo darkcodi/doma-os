@@ -165,6 +165,7 @@ impl Service {
                 .get(&project_key)
                 .copied()
                 .unwrap_or_default(),
+            project_key,
             tools: Default::default(),
             workspace: source,
             target,
