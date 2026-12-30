@@ -448,11 +448,13 @@ These details needed a first value before anyone could write code. Nobody has re
 | --- | --- | --- |
 | **The kernel refuses by itself,** with BPF and not with `fanotify` | Nobody waits for a service, so nothing can hang. With `fanotify`, a program that waits for a new file wins the race | [Inside](PROTECTED_FILES.md#how-it-works-inside) |
 | **Names of protected files stay visible,** and `~/.ssh/config`, `known_hosts` and public keys stay open | `ls`, Search and `ssh-copy-id` need them. Otherwise there would be a balloon for each look into a folder | [What is protected](PROTECTED_FILES.md#what-is-protected) |
-| **Explorer may always.** A double-click there doesn't allow the app that opens | What you do in Explorer is your own hand. Any program can say that it is the one for a kind of file | [The window](PROTECTED_FILES.md#the-window) |
+| **Explorer may always.** A double-click there doesn't allow the app that opens | What you do in Explorer is your own hand. Any program can say that it is the one for a kind of file, and any can have Explorer open something | [The window](PROTECTED_FILES.md#the-window) |
+| **A file that you pick in the file dialog is open to the app that asked,** until it ends | You have answered already, as with isolated apps. Otherwise Firefox would need all of Documents for one attachment | [The window](PROTECTED_FILES.md#the-window) |
 | **Shells, languages and programs in your own folders are only allowed for 4 hours** | Others can use or change them, so for good would mean everybody | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
-| **A program that you allow in the profile by hand is asked about once** | Otherwise any program could write itself into the profile | [On your other computers](PROTECTED_FILES.md#on-your-other-computers) |
+| **A backup such as restic can be on the list,** with a sentence about what that means | Every program can use it to copy your keys. But at night nobody is there to click, and it is your computer | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
+| **The list is a file of its own in the profile, and going back in History leaves it as it is.** What it opens is asked about once | Otherwise each visit would open something or ask, and any program could write itself in there | [In your profile](PROTECTED_FILES.md#in-your-profile) |
 | **The GitHub token says `~/.config/gh`, and the passwords say *the password store*,** where the picture has *the keyring* and *the app that saved it* | The picture is true only with Doma Keys. Until then, every program can ask the password store | [What it doesn't stop](PROTECTED_FILES.md#what-it-doesnt-stop) |
-| **If it fails, everything is open** | Nobody may be locked out | [What happens when](PROTECTED_FILES.md#what-happens-when) |
+| **If the guard crashes, everything stays protected,** and after the next start of the computer it is open. Root can end it at any time | Nobody may be locked out, and no program may turn it off by making the guard crash | [What happens when](PROTECTED_FILES.md#what-happens-when) |
 
 ## To evaluate
 
