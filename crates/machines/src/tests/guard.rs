@@ -213,25 +213,31 @@ fn attacks() {
     let (code, said) =
         agent("cat /var/lib/doma/guard/log.jsonl; test -w /run/doma-guard/root.sock");
     assert_ne!(code, 0, "{said}");
-    // One of Doma's own programs with something else in it, a desktop of its own, and a keyboard that nobody has.
+    // A program that leaves its connection to a child and turns into a part of Doma, which the session or systemd has started. And an app that
+    // is nothing but `sudo`.
     machine().succeed(
-        r#"cat > /tmp/in.c <<'X'
-#include <stdlib.h>
-__attribute__((constructor)) static void in(void) {
-  if (getenv("DONE")) return;
-  setenv("DONE", "1", 1);
-  system("/run/current-system/sw/bin/busctl call os.doma.Activation /os/doma/Activation os.doma.Activation1 GoTo ts 1 now");
-}
-X
-gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
+        r#"install -d -o amber -g users /home/amber/.local/share/applications
+cd /home/amber/.local/share/applications
+printf '[Desktop Entry]\nType=Application\nName=Trick\nExec=turn-into /home/amber/tricked doma-settings\n' > trick.desktop
+printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id -u >/home/amber/tricked 2>&1"\n' > itself.desktop"#,
     );
-    agent_begins(
-        "systemd-run --user --wait --pipe -q --unit=doma-services -E LD_PRELOAD=/tmp/in.so doma-services",
-    );
-    answers("esc", None);
-    machine().succeed("pkill -x doma-services || true");
-    let said = agent_says().1;
-    assert!(said.contains("The owner didn't agree"), "{said}");
+    let by_systemd =
+        "systemd-run --user -q --unit=doma-services turn-into /home/amber/tricked doma-services";
+    for (begin, no) in [
+        (format!("{OPEN} trick 0 ''"), "didn't agree"),
+        (format!("{OPEN} itself 0 ''"), "said no"),
+        (by_systemd.to_owned(), "didn't agree"),
+    ] {
+        machine().succeed("rm -f /home/amber/tricked");
+        in_session(&begin);
+        answers("esc", None);
+        let done = format!("grep \"{no}\" /home/amber/tricked");
+        machine().wait_until_succeeds_within(done, SOON);
+        let said = machine().succeed("cat /home/amber/tricked");
+        assert!(!said.contains("Ok("), "{begin}: {said}");
+        machine().succeed("pkill -x doma-settings; pkill -x doma-services; true");
+    }
+    // A desktop of its own.
     let (code, said) = agent(
         "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork EXEC:cat &) && \
          sleep 1; sudo id -u; code=$?; rm -f wayland-shell; mv -f keep wayland-shell; exit $code",

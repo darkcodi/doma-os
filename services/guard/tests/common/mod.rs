@@ -102,6 +102,8 @@ impl Computer {
             .args(["--for-myself", "--bus", &self.address])
             .arg("--socket")
             .arg(self.path("root.sock"))
+            .arg("--proofs")
+            .arg(self.path("proof.sock"))
             .arg("--state")
             .arg(self.folder.path())
             .arg("--window")

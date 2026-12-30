@@ -4,6 +4,7 @@ use crate::guard::{Guard, is_of_the_system};
 use crate::look;
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
+use doma_guard::proof::Connection;
 use doma_guard::{Entry, Kind, Question, Who};
 use std::os::fd::AsFd;
 use std::sync::Arc;
@@ -51,6 +52,24 @@ impl Interface {
         Err(Error::Denied(
             "This computer belongs to somebody else.".into(),
         ))
+    }
+
+    /// Whether a real part of Doma has sent this, or `doma` that the owner has typed. Some lines are only for the owner, and not for each of
+    /// their programs.
+    async fn speaks_for_the_owner(&self, bus: &zbus::Connection, header: &Header<'_>) -> bool {
+        let Some(sender) = header.sender() else {
+            return false;
+        };
+        if Self::user(bus, header)
+            .await
+            .is_ok_and(|user| self.askers.contains(&user))
+        {
+            return true;
+        }
+        let caller = doma_guard::caller(bus, &self.guard.reader, sender).await;
+        caller.is_some_and(|(chain, _)| {
+            chain.part_of_doma().is_some() || chain.typed_part_of_doma().is_some()
+        })
     }
 }
 
@@ -110,6 +129,17 @@ impl Interface {
         json(&who)
     }
 
+    async fn proven(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        connection: &str,
+    ) -> Result<bool, Error> {
+        self.is_reader(bus, &header).await?;
+        let connection: Connection = read(connection)?;
+        Ok(self.guard.proofs.has(&self.guard.reader, &connection))
+    }
+
     async fn look(
         &self,
         #[zbus(connection)] bus: &zbus::Connection,
@@ -138,7 +168,12 @@ impl Interface {
         let guard = self.guard.clone();
         let read = tokio::task::spawn_blocking(move || guard.log.read(kind)).await;
         let read = read.map_err(|error| Error::Failed(format!("{error}.")))?;
-        json(&read.map_err(|error| Error::Failed(format!("The log can't be read: {error}.")))?)
+        let mut read =
+            read.map_err(|error| Error::Failed(format!("The log can't be read: {error}.")))?;
+        if !self.speaks_for_the_owner(bus, &header).await {
+            read.retain(|entry| !entry.private);
+        }
+        json(&read)
     }
 
     async fn allowed(
@@ -147,7 +182,11 @@ impl Interface {
         #[zbus(header)] header: Header<'_>,
     ) -> Result<String, Error> {
         self.is_reader(bus, &header).await?;
-        json(&self.guard.grants.list())
+        let mut list = self.guard.grants.list();
+        if !self.speaks_for_the_owner(bus, &header).await {
+            list.retain(|grant| !grant.private);
+        }
+        json(&list)
     }
 
     async fn take_back(
