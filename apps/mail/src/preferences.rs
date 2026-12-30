@@ -70,6 +70,9 @@ impl Preferences {
         if let Some(selected) = &mut settings.selected {
             selected.make_ascii_lowercase();
         }
+        for account in &mut settings.logos {
+            account.make_ascii_lowercase();
+        }
         settings.pictures = settings
             .pictures
             .into_iter()
@@ -189,6 +192,9 @@ impl Window {
         settings.accounts.clone_from(&self.accounts);
         settings.selected = self.accounts.get(self.account).cloned();
         settings.width = Some(self.width);
+        settings
+            .logos
+            .retain(|account| self.accounts.contains(account));
         settings
             .render
             .retain(|account, senders| !senders.is_empty() && self.accounts.contains(account));

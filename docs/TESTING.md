@@ -121,6 +121,8 @@ How controls describe themselves is part of [building the toolkit](DECISIONS.md#
 
 The Mail harness checks the picture host list, per-account choices, cancellation, progress and retrying only failed pictures with a stand-in for downloads. The renderer tests use real isolated processes. The profile tests keep the old offline formatting list separate from the permission to contact picture hosts.
 
+The tests selected by `tests/queue.sh cargo test -p doma-mail --lib logos_` use a stand-in for the directory. They check the account choice, visible Inbox rows, cancellation, domain handling, placeholders and private cache files without contacting a sender or logo provider.
+
 ## Remote Rust builds
 
 In the development shell, check the engine, launcher and windows on a computer with Bubblewrap and unprivileged user namespaces. The commands inside the parentheses build locally even if you've paired the computer. The connection tests use private homes, their own keys and loopback.

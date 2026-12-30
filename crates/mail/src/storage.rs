@@ -148,6 +148,15 @@ pub(crate) fn home() -> Result<PathBuf> {
 
 pub(crate) struct Storage(pub(crate) PathBuf);
 
+/// Shares the lifetime of the local inbox. A late download must never
+/// recreate an account folder after Remove account has erased it.
+pub fn logo_folder(address: &str) -> Result<PathBuf> {
+    if account(address)? != address {
+        return Err(Error::Address);
+    }
+    Ok(Storage(home()?).folder(address).join("logos"))
+}
+
 impl Storage {
     pub(crate) fn accounts(&self) -> Result<Vec<String>> {
         let addresses: Vec<String> = read(&self.0.join("accounts.json"))?.unwrap_or_default();

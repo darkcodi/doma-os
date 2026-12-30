@@ -787,6 +787,7 @@ fn current() -> Schema {
                 may_have("accounts", ordered_list(text(Format::MailAddress))),
                 may_have("selected", text(Format::MailAddress)),
                 may_have("width", width()),
+                may_have("logos", list(text(Format::MailAddress))),
                 may_have(
                     "render",
                     Kind::Map {

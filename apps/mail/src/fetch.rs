@@ -108,7 +108,41 @@ fn request(agent: &Agent, url: &Url) -> io::Result<Response<Body>> {
         .map_err(|_| io::Error::other("Couldn't download this picture."))
 }
 
-pub(super) fn decode(mut response: Response<Body>, cancel: &Cancel) -> io::Result<Picture> {
+pub(super) fn decode(response: Response<Body>, cancel: &Cancel) -> io::Result<Picture> {
+    limited(response, cancel, MAX_FILE, MAX_SIDE)
+}
+
+/// The directory alone receives a generated path. An image URL from a
+/// message (or a response header) cannot reach this code.
+pub(crate) fn logo(site: &crate::logos::Site, cancel: &Cancel) -> io::Result<Option<Picture>> {
+    let url = Url::parse(&site.url()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    cancel.check()?;
+    let agent = cancel.client.get_or_init(client);
+    cancel.check()?;
+    let response = request(agent, &url)?;
+    logo_response(response, cancel)
+}
+
+fn logo_response(response: Response<Body>, cancel: &Cancel) -> io::Result<Option<Picture>> {
+    if response
+        .headers()
+        .get("X-Icon-Fallback")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"true"))
+    {
+        return Ok(None);
+    }
+    if response.body().mime_type() != Some("image/png") {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    limited(response, cancel, 128 << 10, crate::logos::SIDE).map(Some)
+}
+
+fn limited(
+    mut response: Response<Body>,
+    cancel: &Cancel,
+    max_file: usize,
+    max_side: u32,
+) -> io::Result<Picture> {
     cancel.check()?;
     let mime = response
         .body()
@@ -126,14 +160,14 @@ pub(super) fn decode(mut response: Response<Body>, cancel: &Cancel) -> io::Resul
             v.to_str()
                 .ok()
                 .and_then(|s| s.parse::<usize>().ok())
-                .is_none_or(|len| len > MAX_FILE)
+                .is_none_or(|len| len > max_file)
         })
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
     let mut file = File::from(rustix::fs::memfd_create("mail-picture", flags)?);
-    let mut input = response.body_mut().as_reader().take(MAX_FILE as u64 + 1);
+    let mut input = response.body_mut().as_reader().take(max_file as u64 + 1);
     let mut buf = [0; 16 * 1024];
     let mut size = 0;
     loop {
@@ -143,7 +177,7 @@ pub(super) fn decode(mut response: Response<Body>, cancel: &Cancel) -> io::Resul
             break;
         }
         size += n;
-        if size > MAX_FILE {
+        if size > max_file {
             return Err(io::ErrorKind::InvalidData.into());
         }
         file.write_all(&buf[..n])?;
@@ -153,7 +187,7 @@ pub(super) fn decode(mut response: Response<Body>, cancel: &Cancel) -> io::Resul
     rustix::fs::fcntl_add_seals(&file, seals)?;
     let path = format!("/proc/self/fd/{}", file.as_raw_fd());
     let image =
-        doma_pictures::small(Path::new(&path), MAX_SIDE).map_err(|_| io::ErrorKind::InvalidData)?;
+        doma_pictures::small(Path::new(&path), max_side).map_err(|_| io::ErrorKind::InvalidData)?;
     cancel.check()?;
     Ok(Picture {
         width: image.width,

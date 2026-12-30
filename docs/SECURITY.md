@@ -224,6 +224,12 @@ The private Mail folder holds the last inbox lists and unfinished replies with e
 
 **Always get pictures from** checks a single complete From address for this receiving account. A display name, a Reply-To address and a whole domain cannot match. A From address can be forged. This choice allows pictures from sites named in future messages claiming the same sender, even when the sites change. The old permission to format mail never authorizes a request.
 
+**Sender logos** start off for each receiving account. Enabling them permits a separate request to [Icon Horse](https://icon.horse/docs.html) for the main domain of a sender visible in the Inbox. This can include junk that lands there. Mail strips subdomains, skips shared personal mail providers and never sends an email address, search, subject or message. A sender can forge a From address. A logo helps find a message but cannot prove who sent it.
+
+[Icon Horse](https://icon.horse/privacy.html) logs the domain, IP address, time and result. It deletes entries older than 90 days each week. Cloudflare handles the traffic. On a cache miss Icon Horse may contact the site from its own servers, so the site may see the timing of a request. Mail never contacts the sender's site for a logo or follows a redirect. The isolated picture reader decodes the logo. This choice never grants access to external pictures in messages.
+
+The [profile](PROFILES.md#mail-and-rust-builds) keeps the receiving accounts that opted in. The private cache of domains and logo pixels stays on this computer. Removing the account deletes that cache. Turning the setting off stops lookups.
+
 ## The build server
 
 Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only between computers you control. The laptop sends source files and can run a program built by the PC. The local build server uses a private socket. Only allowing builds from other computers opens TCP port 42173 in your session. This leaves the firewall and [Tailscale](#the-private-network) settings alone.

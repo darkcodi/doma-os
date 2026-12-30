@@ -1050,6 +1050,18 @@
             }
           },
           {
+            "key": "logos",
+            "required": false,
+            "value": {
+              "is": "list",
+              "of": {
+                "is": "text",
+                "format": "mail-address"
+              },
+              "ordered": false
+            }
+          },
+          {
             "key": "render",
             "required": false,
             "value": {
