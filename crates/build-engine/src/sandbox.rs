@@ -247,6 +247,9 @@ impl<'a> Sandbox<'a> {
                 variable(sandbox, name, value);
             }
         }
+        for (name, value) in crate::young::known(&self.job.young) {
+            variable(sandbox, name, value);
+        }
         Ok(command)
     }
 

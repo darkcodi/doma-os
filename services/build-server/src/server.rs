@@ -191,6 +191,7 @@ impl Service {
             cwd: request.cwd,
             args: request.args,
             env: request.env,
+            young: crate::young::for_job(request.young),
             toolchain: request.toolchain,
             explicit_toolchain: request.explicit_toolchain,
             interactive: request.interactive,

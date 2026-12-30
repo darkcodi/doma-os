@@ -22,6 +22,7 @@ mod selection;
 mod tools;
 mod usage;
 mod worker;
+pub mod young;
 pub use usage::Usage;
 
 use anyhow::{Result, ensure};
@@ -78,6 +79,8 @@ pub struct Job {
     pub cwd: PathBuf,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// How old a version has to be before Cargo may choose it, see [`young`].
+    pub young: BTreeMap<String, String>,
     pub toolchain: Option<String>,
     pub explicit_toolchain: bool,
     pub interactive: bool,

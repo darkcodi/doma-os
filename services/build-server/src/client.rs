@@ -161,6 +161,7 @@ pub(crate) fn describe(
         args,
         display: record.record.args.clone(),
         env: cargo::environment(),
+        young: crate::young::rule(),
         toolchain: call.toolchain.clone().or_else(|| source.toolchain.clone()),
         explicit_toolchain: call.explicit_toolchain,
         interactive: stderr().is_terminal(),

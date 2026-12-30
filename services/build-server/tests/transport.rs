@@ -2,9 +2,12 @@
 //! front door talks to the real server over TCP. Build doma-build-worker first,
 //! or set DOMA_BUILD_WORKER to a matching binary, for the full server tests.
 
+mod registry;
+
 use anyhow::{Context, Result, ensure};
 use doma_build_engine::Config;
 use doma_build_server::{Service, State};
+use registry::{Registry, Version};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::fs;
 use std::net::TcpListener;
@@ -909,5 +912,58 @@ fn the_private_server_builds_in_place_once_and_never_uploads_files() -> Result<(
     assert!(
         String::from_utf8_lossy(&offline.stderr).contains("Cannot reach the local build server")
     );
+    Ok(())
+}
+
+/// The sandbox can't see the settings of the computer that asks, so they come with the job.
+#[test]
+#[ignore = "requires a built doma-build-worker and Bubblewrap"]
+fn the_server_chooses_new_versions_by_the_rule_of_the_computer_that_asks() -> Result<()> {
+    let registry = Registry::new(&[
+        Version("bar", "1.0.0", 100, &[]),
+        Version("bar", "1.1.0", 1, &[]),
+    ])?;
+    let pair = Pair::new(Some(worker()?))?;
+    let project = pair.project("young")?;
+    let manifest = project.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        format!(
+            "{}[dependencies]\nbar = {{ version = \"1\", registry-index = \"{}\" }}\n",
+            fs::read_to_string(&manifest)?,
+            registry.index()
+        ),
+    )?;
+    // Above the project, as /.cargo/config.toml is.
+    fs::create_dir(pair.root.path().join(".cargo"))?;
+    fs::write(
+        pair.root.path().join(".cargo/config.toml"),
+        "[registry]\nglobal-min-publish-age = \"7 days\"\n",
+    )?;
+    let lock = project.join("Cargo.lock");
+    let has =
+        |version: &str| -> Result<bool> {
+            Ok(fs::read_to_string(&lock)?
+                .contains(&format!("name = \"bar\"\nversion = \"{version}\"")))
+        };
+    pair.cargo(&project, &["check"], 0)?;
+    ensure!(has("1.0.0")?, "The server took a young version.");
+
+    // What Cargo itself advises for one command.
+    fs::remove_file(&lock)?;
+    let output = pair.served(|| {
+        Ok(pair
+            .command(&project)
+            .env("CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE", "allow")
+            .arg("check")
+            .output()?)
+    })?;
+    ensure!(output.status.success() && has("1.1.0")?, "{output:?}");
+
+    // A lock file that names it is enough from then on.
+    for args in [&["check"][..], &["check", "--locked"]] {
+        pair.cargo(&project, args, 0)?;
+        ensure!(has("1.1.0")?, "{args:?} chose another version.");
+    }
     Ok(())
 }
