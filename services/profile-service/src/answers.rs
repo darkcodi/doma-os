@@ -27,17 +27,22 @@ pub struct Seen(Mutex<Option<(PathBuf, String)>>);
 
 /// The answers in the profile. `None`: this computer has no place there.
 fn place(service: &Service, loaded: &Loaded) -> Option<PathBuf> {
+    place_of(service, loaded, ANSWERS)
+}
+
+/// The same for another file in the folder of this computer.
+pub(crate) fn place_of(service: &Service, loaded: &Loaded, file: &str) -> Option<PathBuf> {
     let root = service.places.active();
     let own = root.join("hosts").join(&loaded.computer);
     let is_alone = doma_profile::host_of(&root).is_some() || loaded.profile.computers().is_empty();
     match own.is_dir() {
-        true => Some(own.join(ANSWERS)),
-        false => is_alone.then(|| root.join(ANSWERS)),
+        true => Some(own.join(file)),
+        false => is_alone.then(|| root.join(file)),
     }
 }
 
 /// `None`: it is a link, a folder, too large or no text. Nobody follows a link that came with a repository.
-fn text(path: &Path) -> Result<Option<String>> {
+pub(crate) fn text(path: &Path) -> Result<Option<String>> {
     let open = std::fs::File::options()
         .read(true)
         .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
@@ -62,7 +67,7 @@ fn text(path: &Path) -> Result<Option<String>> {
 }
 
 /// Replaces a file in one step, and returns once that would survive a power cut.
-fn write(path: &Path, text: &[u8], mode: u32) -> Result<()> {
+pub(crate) fn write(path: &Path, text: &[u8], mode: u32) -> Result<()> {
     let folder = path.parent().unwrap_or(Path::new("/"));
     let write = || -> std::io::Result<()> {
         let file = tempfile::Builder::new()

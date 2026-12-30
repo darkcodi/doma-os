@@ -24,6 +24,7 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-build-server = { path = "../build-server" }
 doma-downloads.workspace = true
+doma-guard.workspace = true
 doma-history.workspace = true
 doma-permissions.workspace = true
 doma-pictures.workspace = true
@@ -53,6 +54,7 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
 doma-key-finder = { workspace = true, features = ["fake"] }
 doma-printing = { workspace = true, features = ["fake"] }
 doma-explorer = { path = "../../apps/explorer" }

@@ -127,6 +127,9 @@ fn serve(line: Line) -> Result<()> {
             }
         });
         tokio::spawn(arrivals::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::protected::follow(Arc::clone(
+            &service,
+        )));
         tokio::spawn(upkeep::follow(Arc::clone(&service)));
         tokio::spawn(others::updates::follow(Arc::clone(&service)));
         tokio::spawn(builds::follow(Arc::clone(&service)));
