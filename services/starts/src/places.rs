@@ -18,8 +18,10 @@
 
 use crate::settings::{Format, Setting};
 
-/// What it is, for words and pictures.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// What it is, for words and pictures. What starts without anybody's doing comes first.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum What {
     /// systemd or the message bus starts it.

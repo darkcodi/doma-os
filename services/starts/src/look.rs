@@ -485,6 +485,8 @@ impl Eye<'_> {
             "etc/xdg/systemd/user",
             "share/dbus-1/services",
             "etc/bash_completion.d",
+            "etc/xdg/pipewire",
+            "share/fish/vendor_conf.d",
         ] {
             note(folder, None);
         }

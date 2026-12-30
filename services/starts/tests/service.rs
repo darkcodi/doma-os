@@ -9,11 +9,11 @@ use doma_starts::hand::Hand;
 use doma_starts::keeper::Keeper;
 use doma_starts::kept::Store;
 use doma_starts::look::System;
-use doma_starts::service::{self, Judge};
+use doma_starts::service::{self, Caller, Judge};
 use doma_who::Reader;
 use doma_who::fake::{CLAUDE, Made, SESSION, SHELL, TERMINAL, claude, proc, terminal};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
@@ -21,6 +21,9 @@ use tempfile::TempDir;
 use zbus::Connection;
 use zbus::connection::Builder;
 
+const MANAGER: i32 = 4000;
+/// Terminal, in which the shell runs.
+const TERMINAL_WINDOW: i32 = 2923;
 const BALLOONS: i32 = 4001;
 const PANEL: i32 = 4002;
 const PROFILE: i32 = 4003;
@@ -29,7 +32,7 @@ const LIAR: i32 = 4005;
 const STRANGER: i32 = 4006;
 
 /// The desktop with everybody who could ask.
-fn programs() -> Vec<Made<'static>> {
+fn programs(bin: &Path) -> Vec<Made<'static>> {
     let mut all = claude(3200);
     let typed = terminal(TYPED);
     all.retain(|one| one.pid != SHELL);
@@ -48,8 +51,18 @@ fn programs() -> Vec<Made<'static>> {
             &["doma-notifications"],
             "user@1000.service/session.slice/doma-notifications.service",
         ),
+        // The same session, once more: the one above Terminal has to be in the store, and this one has to be a real file.
         Made {
-            parent: SESSION,
+            parent: 2155,
+            ..store(
+                MANAGER,
+                "/nix/store/x-doma/bin/doma-session-manager",
+                &["doma-session-manager"],
+                "session-3.scope",
+            )
+        },
+        Made {
+            parent: MANAGER,
             ..store(
                 PANEL,
                 "/nix/store/x-doma/bin/doma-settings",
@@ -94,6 +107,16 @@ fn programs() -> Vec<Made<'static>> {
             )
         },
     ]);
+    // Only the very files of this folder are Doma's, wherever others say that they are.
+    fs::create_dir(bin).unwrap();
+    let others = [SESSION, TERMINAL_WINDOW];
+    for one in all.iter_mut().filter(|one| !others.contains(&one.pid)) {
+        if let Some(name) = one.file.strip_prefix("/nix/store/x-doma/bin/") {
+            let file = bin.join(name);
+            fs::write(&file, name).unwrap();
+            one.file = file.to_str().unwrap().to_owned().leak();
+        }
+    }
     all
 }
 
@@ -134,14 +157,15 @@ impl Computer {
         let serving = guard.serve(bus.address()).await.unwrap();
         let who = Arc::new(AtomicI32::new(PANEL));
         let judge: Judge = {
-            let proc = proc(folder.path(), &programs());
+            let bin = folder.path().join("bin");
+            let proc = proc(folder.path(), &programs(&bin));
             let who = who.clone();
             Arc::new(move |_, _| {
-                let reader = Reader::new(proc.clone(), Vec::new());
+                let reader = Reader::new(proc.clone(), vec![bin.clone()]);
                 let chain = reader.of_pid(who.load(Ordering::SeqCst));
                 Box::pin(async move {
                     let held = doma_who::hold(std::process::id() as i32)?;
-                    Some((chain?, held))
+                    Some(Caller::of(&chain?, held))
                 })
             })
         };
@@ -216,8 +240,7 @@ async fn a_click_in_the_balloon_allows_it_without_another_question() {
     let news = computer.news().await.unwrap();
     assert_eq!(
         news.text,
-        "~/.gitconfig and 1 other aren't declared. They were put away."
-            .replace("~/.gitconfig", "The alias st of Git")
+        "~/.zshrc and 1 other aren't declared. They were put away."
     );
     assert!(news.allow.is_empty());
     computer.asker.told(news.ids).await.unwrap();

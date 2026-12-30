@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Longer than any healthy computer needs, and short enough to wait for (`nix/modules/starts.nix` gives the whole step more).
-const PATIENCE: Duration = Duration::from_secs(12);
+const PATIENCE: Duration = Duration::from_secs(8);
 
 /// `/etc/doma/system.json`, as far as it matters here.
 #[derive(Debug, Deserialize)]
@@ -72,7 +72,7 @@ impl Computer {
                     git: settings.git,
                 },
                 owner: Some((owner.uid, group)),
-                program: "/proc/self/exe".into(),
+                program: std::env::current_exe()?,
                 patience: PATIENCE,
             },
         })

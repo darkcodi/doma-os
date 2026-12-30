@@ -180,6 +180,21 @@ fn rank(about: &About) -> (bool, bool, bool, usize) {
     )
 }
 
+/// What a group is called. Several settings of one file aren't only the first of them.
+fn name_of<'a, T>(group: &[&'a T]) -> String
+where
+    About<'a>: From<&'a T>,
+{
+    let first = About::from(group[0]);
+    let settings = group
+        .iter()
+        .filter(|one| About::from(**one).setting.is_some());
+    match settings.count() {
+        0 | 1 => first.name(),
+        many => format!("{many} settings of {}", program(first.path)),
+    }
+}
+
 /// Everything that belongs together, in the order in which it came.
 fn groups<'a, T>(all: &'a [T]) -> Vec<Vec<&'a T>>
 where
@@ -206,7 +221,7 @@ fn away(group: &[&Away]) -> Start {
     let more = group.iter().filter(|one| one.path != first.path).count();
     Start {
         ids: group.iter().map(|one| one.id.clone()).collect(),
-        name: about.name(),
+        name: name_of(group),
         about: about.kind(),
         path: clean(&shown(&first.path), 200),
         file: first.file.as_ref().map(shown),
@@ -237,7 +252,7 @@ pub fn starts(state: Option<&State>) -> Starts {
                 .iter()
                 .map(|one| id(&one.path, one.setting.as_ref()))
                 .collect(),
-            name: about.name(),
+            name: name_of(group),
             about: about.kind(),
             path: clean(&shown(&first.path), 200),
             file: Some(shown(&first.path)),
@@ -263,7 +278,8 @@ pub fn starts(state: Option<&State>) -> Starts {
 
 /// What a balloon says after the sign-in. `None` if there is nothing new.
 pub fn news(state: &State) -> Option<StartsNews> {
-    let new: Vec<Away> = state.away.iter().filter(|one| !one.told).cloned().collect();
+    let mut new: Vec<Away> = state.away.iter().filter(|one| !one.told).cloned().collect();
+    new.sort_by_key(|one| one.what);
     let ids = new.iter().map(|one| one.id.clone()).collect();
     let groups = groups(&new);
     let title = "Something wanted to start by itself".to_owned();
@@ -279,7 +295,7 @@ pub fn news(state: &State) -> Option<StartsNews> {
     let failed = new.iter().any(|one| one.failed.is_some());
     if groups.len() > 1 {
         let others = groups.len() - 1;
-        let name = About::from(first[0]).name();
+        let name = name_of(first);
         let others = match others {
             1 => "1 other".into(),
             others => format!("{others} others"),
@@ -296,18 +312,22 @@ pub fn news(state: &State) -> Option<StartsNews> {
         });
     }
     let one = first[0];
-    let name = About::from(one).name();
+    let name = name_of(first);
     let is_setting = one.setting.is_some();
+    let (are, were, they) = match first.iter().filter(|one| one.setting.is_some()).count() {
+        0 | 1 => ("isn't", "was", "It was"),
+        _ => ("aren't", "were", "They were"),
+    };
     // The words of the picture that the owner chose (docs/SECURITY_OPTIONS.md).
     let where_ = match one.what {
         What::Service => " in your home folder",
         _ => "",
     };
     let text = match (failed, one.changed, one.older.is_some() || is_setting) {
-        (true, ..) => format!("{name}{where_} isn't declared, and it couldn't be put away."),
-        (false, true, true) => format!("{name} was changed. The version from before is back."),
+        (true, ..) => format!("{name}{where_} {are} declared, and couldn't be put away."),
+        (false, true, true) => format!("{name} {were} changed. The version from before is back."),
         (false, true, false) => format!("{name} was changed. It was put away."),
-        (false, false, _) if is_setting => format!("{name} isn't declared. It was taken out."),
+        (false, false, _) if is_setting => format!("{name} {are} declared. {they} taken out."),
         (false, false, _) => format!("{name}{where_} isn't declared. It was put away."),
     };
     Some(StartsNews {
@@ -411,6 +431,16 @@ mod tests {
         assert_eq!(
             says(vec![hook.clone()]).text,
             "A hook of Claude Code isn't declared. It was taken out."
+        );
+        let server = gone(
+            ".claude/settings.json",
+            What::Settings,
+            Some(&["mcpServers", "x"]),
+            None,
+        );
+        assert_eq!(
+            says(vec![hook.clone(), server]).text,
+            "2 settings of Claude Code aren't declared. They were taken out."
         );
         let alias = gone(".gitconfig", What::Settings, Some(&["alias.st"]), None);
         assert_eq!(

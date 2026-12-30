@@ -31,7 +31,8 @@ pub struct Found {
     pub value: Value,
 }
 
-/// What agents write beside a server by themselves, when somebody answers a question of theirs.
+/// What agents write beside a server or a plugin by themselves, when somebody answers a question of theirs or when they look for a new
+/// version.
 const SAYS_NOTHING: &[&str] = &[
     "enabled",
     "tools",
@@ -40,6 +41,8 @@ const SAYS_NOTHING: &[&str] = &[
     "disabled_tools",
     "startup_timeout_sec",
     "tool_timeout_sec",
+    "last_updated",
+    "last_revision",
 ];
 
 impl Found {

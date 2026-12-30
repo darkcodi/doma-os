@@ -32,14 +32,52 @@ const WINDOWS: [&str; 2] = ["doma-notifications", "doma-settings"];
 /// What writes files into the home folder because the owner has asked for it.
 const WRITERS: [&str; 3] = ["doma-profile-service", "doma-settings", "doma-notepad"];
 
-pub type Asking = Pin<Box<dyn Future<Output = Option<(Chain, OwnedFd)>> + Send>>;
+/// Whoever has sent a message.
+pub struct Caller {
+    pub user: u32,
+    /// A click in this part of Doma's desktop, such as `doma-settings`.
+    pub part: Option<String>,
+    /// The owner has typed `doma-starts` in a terminal.
+    pub typed: bool,
+    /// For the log.
+    pub by: By,
+    /// The process itself, for the guard.
+    pub held: OwnedFd,
+}
+
+pub type Asking = Pin<Box<dyn Future<Output = Option<Caller>> + Send>>;
 /// Finds out which program has sent a message.
 pub type Judge = Arc<dyn Fn(Connection, UniqueName<'static>) -> Asking + Send + Sync>;
 
 pub fn judge() -> Judge {
     Arc::new(|bus, sender| {
-        Box::pin(async move { doma_guard::caller(&bus, &Reader::default(), &sender).await })
+        Box::pin(async move {
+            let (chain, held) = doma_guard::caller(&bus, &Reader::default(), &sender).await?;
+            Some(Caller::of(&chain, held))
+        })
     })
+}
+
+impl Caller {
+    pub fn of(chain: &Chain, held: OwnedFd) -> Caller {
+        Caller {
+            user: chain.first().user,
+            part: chain.part_of_doma().map(Into::into),
+            typed: chain.typed_part_of_doma() == Some("doma-starts"),
+            by: By::of(chain),
+            held,
+        }
+    }
+
+    /// Whether the owner does it, by a click in one of these or by typing it.
+    fn is_owner(&self, parts: &[&str]) -> Option<Answer> {
+        match &self.part {
+            Some(part) if parts.contains(&part.as_str()) => Some(Answer::Click),
+            // Root can write the list itself. Whoever has become root was asked before that.
+            _ if self.typed || self.user == 0 => Some(Answer::Typed),
+            _ => None,
+        }
+    }
 }
 
 pub struct Service {
@@ -94,26 +132,13 @@ pub fn write_note(note: &Path, state: Option<&State>) {
 }
 
 impl Service {
-    async fn caller(
-        &self,
-        bus: &Connection,
-        header: &Header<'_>,
-    ) -> Result<(Chain, OwnedFd), Error> {
+    async fn caller(&self, bus: &Connection, header: &Header<'_>) -> Result<Caller, Error> {
         let denied = || Error::Denied("Only the owner of this computer can do that.".into());
         let sender = header.sender().ok_or_else(denied)?.to_owned();
-        let (chain, held) = (self.judge)(bus.clone(), sender).await.ok_or_else(denied)?;
-        match [0, self.user].contains(&chain.first().user) {
-            true => Ok((chain, held)),
+        let caller = (self.judge)(bus.clone(), sender).await.ok_or_else(denied)?;
+        match [0, self.user].contains(&caller.user) {
+            true => Ok(caller),
             false => Err(denied()),
-        }
-    }
-
-    /// Whether the owner does it, by a click in one of these or by typing it.
-    fn is_owner(chain: &Chain, parts: &[&str]) -> Option<Answer> {
-        match chain.part_of_doma() {
-            Some(part) if parts.contains(&part) => Some(Answer::Click),
-            _ if chain.typed_part_of_doma() == Some("doma-starts") => Some(Answer::Typed),
-            _ => None,
         }
     }
 
@@ -139,13 +164,13 @@ impl Service {
     }
 
     /// A line for the owner's log. Without the guard, there is the journal.
-    async fn log(&self, bus: &Connection, chain: &Chain, answer: Answer, what: String) {
+    async fn log(&self, bus: &Connection, caller: &Caller, answer: Answer, what: String) {
         let entry = Entry {
             at: jiff::Timestamp::now(),
             kind: Kind::Start,
             program: "Starts by Itself".into(),
             what,
-            by: By::of(chain),
+            by: caller.by.clone(),
             answer,
             ..Entry::default()
         };
@@ -187,15 +212,15 @@ impl Service {
         #[zbus(connection)] bus: &Connection,
     ) -> Result<(), Error> {
         let _running = Running::new(&self.work);
-        let (chain, _) = self.caller(bus, &header).await?;
+        let caller = self.caller(bus, &header).await?;
         // Another program could make sure that nobody hears about it.
-        if Self::is_owner(&chain, &WINDOWS).is_none() {
+        if caller.is_owner(&WINDOWS).is_none() {
             return Err(Error::Denied("Only Doma's balloons say that.".into()));
         }
         let news = self.state().await?.as_ref().and_then(words::news);
         self.run(move |keeper| keeper.told(&ids)).await?;
         if let Some(news) = news {
-            self.log(bus, &chain, Answer::NotAllowed, news.text).await;
+            self.log(bus, &caller, Answer::NotAllowed, news.text).await;
         }
         self.changed(bus).await;
         Ok(())
@@ -208,7 +233,7 @@ impl Service {
         #[zbus(connection)] bus: &Connection,
     ) -> Result<(), Error> {
         let _running = Running::new(&self.work);
-        let (chain, held) = self.caller(bus, &header).await?;
+        let caller = self.caller(bus, &header).await?;
         if ids.len() > MOST {
             return Err(Error::Refused("That is too much at once.".into()));
         }
@@ -225,7 +250,7 @@ impl Service {
             1 => first.name.clone(),
             many => format!("{} and {} more", first.name, many - 1),
         };
-        let answer = match Self::is_owner(&chain, &WINDOWS) {
+        let answer = match caller.is_owner(&WINDOWS) {
             Some(answer) => answer,
             None => {
                 let question = Question {
@@ -238,7 +263,7 @@ impl Service {
                     what: what.clone(),
                     ..Question::default()
                 };
-                let verdict = Guard::on(bus).await?.ask(&question, &held).await?;
+                let verdict = Guard::on(bus).await?.ask(&question, &caller.held).await?;
                 if !verdict.answer.is_yes() {
                     return Err(Error::Denied(format!("You didn't allow this: {what}.")));
                 }
@@ -248,7 +273,7 @@ impl Service {
         let results = self.run(move |keeper| keeper.allow(&ids)).await?;
         // The guard has already written down what it has asked.
         if answer != Answer::Other {
-            self.log(bus, &chain, answer, what).await;
+            self.log(bus, &caller, answer, what).await;
         }
         self.changed(bus).await;
         match results.into_iter().find_map(Result::err) {
@@ -264,8 +289,8 @@ impl Service {
         #[zbus(connection)] bus: &Connection,
     ) -> Result<(), Error> {
         let _running = Running::new(&self.work);
-        let (chain, _) = self.caller(bus, &header).await?;
-        if Self::is_owner(&chain, &WINDOWS).is_none() {
+        let caller = self.caller(bus, &header).await?;
+        if caller.is_owner(&WINDOWS).is_none() {
             return Err(Error::Denied(
                 "Do this in Control Panel, or type it in Terminal.".into(),
             ));
@@ -291,10 +316,11 @@ impl Service {
         #[zbus(connection)] bus: &Connection,
     ) -> Result<(), Error> {
         let _running = Running::new(&self.work);
-        let (chain, _) = self.caller(bus, &header).await?;
-        if !chain
-            .part_of_doma()
-            .is_some_and(|part| WRITERS.contains(&part))
+        let caller = self.caller(bus, &header).await?;
+        if caller
+            .part
+            .as_deref()
+            .is_none_or(|part| !WRITERS.contains(&part))
         {
             return Err(Error::Denied("Only a window of Doma can say that.".into()));
         }
