@@ -1339,14 +1339,14 @@ mod differences_in_plain_words {
                 "Look for known holes in packages: off",
             ),
             (
-                "",
                 "[security]\nkeys-in-pushes = false",
-                "Ask before a push with a key in it: off",
+                "",
+                "Ask before a push with a key in it: on",
             ),
             (
-                "",
                 "[security]\nnew-projects = false",
-                "Ask before a new project starts something: off",
+                "",
+                "Ask before a new project starts something: on",
             ),
             (
                 "",
