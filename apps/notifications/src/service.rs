@@ -6,10 +6,12 @@
 
 use crate::model::{Asked, Effect, Urgency};
 use crate::picture;
+use crate::starts;
 use doma_bus::{Error, NOTIFICATIONS, SessionProxy};
 use doma_taskbar::installed::{AsOf, Places};
 use doma_taskbar::model::apps::{Catalog, Icon};
 use doma_taskbar::model::tray::Picture;
+use doma_who::Reader;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::path::Path;
@@ -194,6 +196,25 @@ struct Standard {
     apps: Arc<Apps>,
 }
 
+impl Standard {
+    /// Whoever sent the hint has nothing to say about what the balloon says. No number is for no balloon.
+    async fn starts(&self) -> zbus::fdo::Result<u32> {
+        let failed = |error: Error| zbus::fdo::Error::Failed(error.to_string());
+        let Some((asked, ids)) = starts::balloon().await.map_err(failed)? else {
+            return Ok(0);
+        };
+        let (answer, number) = oneshot::channel();
+        self.calls
+            .send(Call::Notify(Box::new(asked), answer))
+            .map_err(|_| gone())?;
+        let number = number.await.map_err(|_| gone())?;
+        if let Err(error) = starts::told(ids).await {
+            tracing::warn!("This balloon comes again after the next sign-in: {error}");
+        }
+        Ok(number)
+    }
+}
+
 fn gone() -> zbus::fdo::Error {
     zbus::fdo::Error::Failed("Doma's notifications are about to end.".into())
 }
@@ -215,6 +236,9 @@ impl Standard {
         #[zbus(connection)] bus: &Connection,
     ) -> zbus::fdo::Result<u32> {
         let mut hints = Hints(hints);
+        if hints.yes(starts::HINT) && self.apps.room(&header, bus).await.is_none() {
+            return self.starts().await;
+        }
         // The owner has let no such app speak for another one, or for Doma. So it neither chooses its name nor leads into Doma's windows.
         let room = self.apps.room(&header, bus).await;
         let is_free = room.is_none();
@@ -269,6 +293,7 @@ impl Standard {
             silent: hints.yes("suppress-sound")
                 || hints.text("sound-name").is_some()
                 || hints.text("sound-file").is_some(),
+            allows: Vec::new(),
         };
         let (answer, number) = oneshot::channel();
         self.calls
@@ -342,7 +367,25 @@ impl ForTaskbar {
         self.calls.send(Call::MarkRead(ids)).map_err(|_| ending())
     }
 
-    async fn answer(&self, id: u32, action: String) -> Result<(), Error> {
+    async fn answer(
+        &self,
+        id: u32,
+        action: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), Error> {
+        if action == starts::ALLOW {
+            // A click in the list of the taskbar, or a program that says so?
+            let sender = header.sender().map(|sender| sender.to_owned());
+            let judged = match &sender {
+                Some(sender) => doma_guard::caller(bus, &Reader::default(), sender).await,
+                None => None,
+            };
+            let part = judged.as_ref().and_then(|(chain, _)| chain.part_of_doma());
+            if part != Some("doma-taskbar") {
+                return Err(Error::Denied("Only a click can allow that.".into()));
+            }
+        }
         let (answer, there) = oneshot::channel();
         self.calls
             .send(Call::Answer(id, action, answer))
@@ -469,6 +512,18 @@ impl Service {
                     tokio::spawn(async move {
                         if let Err(e) = open(&connection, &app, &files, &token).await {
                             tracing::warn!("{app} can't be opened: {e}");
+                        }
+                    });
+                    Ok(())
+                }
+                Effect::AllowStart(ids) => {
+                    let (ids, calls) = (ids.clone(), self.calls.clone());
+                    tokio::spawn(async move {
+                        if let Err(error) = starts::allow(ids).await {
+                            tracing::warn!("Nothing came back: {error}");
+                            let (answer, _) = oneshot::channel();
+                            let asked = Box::new(starts::failure(&error));
+                            let _ = calls.send(Call::Notify(asked, answer));
                         }
                     });
                     Ok(())
