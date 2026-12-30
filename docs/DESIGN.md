@@ -856,7 +856,7 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Keys in your files
 
-![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. Below is a line about the selected one, and the buttons Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
+![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
 
 Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can read. The first look comes two days after the first start or the update, so that it isn't one more thing on the first day. A balloon says how many there are. After that, there is a balloon only for new ones. **Show** opens the window, which is in Control Panel and Search, too. It never opens by itself.
 

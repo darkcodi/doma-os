@@ -979,7 +979,7 @@ label = 76                # "Location:", before its value
 fact = 112                # the column with the names of facts
 
 [size.loose-keys]           # Keys in your files
-width = 540
+width = 532               # and the frame around it, which makes 540
 list = 112                # with room for four keys
 most = 12                 # so many rows it grows to
 what = 140                # its columns
