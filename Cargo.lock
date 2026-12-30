@@ -1939,6 +1939,13 @@ version = "0.2.6"
 [[package]]
 name = "doma-keys-desk"
 version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-guard",
+ "doma-keys",
+ "doma-toolkit",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-keys-firefox"

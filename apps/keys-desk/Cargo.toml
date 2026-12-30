@@ -9,3 +9,13 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# The frame of a question, and the wait before its first click.
+doma-ask = { path = "../ask" }
+doma-guard.workspace = true
+doma-keys.workspace = true
+doma-toolkit.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
