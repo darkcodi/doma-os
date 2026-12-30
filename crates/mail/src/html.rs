@@ -1,8 +1,8 @@
 //! HTML-only messages are read as text. Keep the real destinations of
 //! ordinary web links visible, even for a button labelled simply "Open".
-//! Nothing here can open a URL, download an image or interpret a style.
+//! Nothing here can open a URL or download an image.
 
-use html5gum::{DefaultEmitter, Token, Tokenizer};
+use html5gum::{DefaultEmitter, StartTag, Token, Tokenizer};
 use url::Url;
 
 pub fn destination(href: &[u8]) -> Option<String> {
@@ -64,6 +64,42 @@ pub(crate) fn visible(html: &str) -> String {
     read(html, false)
 }
 
+// Keep search in step with render/images.rs. Only the renderer’s bounded
+// set of literal inline declarations can hide otherwise readable words.
+fn hidden_in_reader(tag: &StartTag<()>) -> bool {
+    matches!(
+        tag.name.as_ref(),
+        b"iframe" | b"object" | b"noscript" | b"canvas" | b"video" | b"audio" | b"math"
+    ) || tag.attributes.contains_key(b"hidden".as_slice())
+        || tag
+            .attributes
+            .get(b"style".as_slice())
+            .and_then(|s| std::str::from_utf8(s).ok())
+            .map(str::trim)
+            .filter(|s| s.len() <= 4096)
+            .is_some_and(|style| {
+                style
+                    .split(';')
+                    .filter_map(|part| part.split_once(':'))
+                    .filter(|(_, value)| !value.contains(['(', ')', '\\', '@']))
+                    .any(|(key, value)| {
+                        let key = key.trim();
+                        let value = value.split('!').next().unwrap_or_default().trim();
+                        key.eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none")
+                            || key.eq_ignore_ascii_case("visibility")
+                                && value.eq_ignore_ascii_case("hidden")
+                            || key.eq_ignore_ascii_case("opacity") && value == "0"
+                    })
+            })
+}
+
+fn block(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" | b"tr" | b"blockquote"
+    )
+}
+
 fn read(html: &str, links: bool) -> String {
     let mut emitter = DefaultEmitter::<()>::default();
     emitter.naively_switch_states(true);
@@ -78,22 +114,7 @@ fn read(html: &str, links: bool) -> String {
                     nested += 1;
                 }
             }
-            Token::StartTag(tag)
-                if !links
-                    && (tag.attributes.contains_key(b"hidden".as_slice())
-                        || tag
-                            .attributes
-                            .get(b"style".as_slice())
-                            .is_some_and(|style| {
-                                let style: String = String::from_utf8_lossy(style)
-                                    .chars()
-                                    .filter(|c| !c.is_whitespace())
-                                    .map(|c| c.to_ascii_lowercase())
-                                    .collect();
-                                style.contains("display:none")
-                                    || style.contains("visibility:hidden")
-                            })) =>
-            {
+            Token::StartTag(tag) if !links && hidden_in_reader(&tag) => {
                 if !tag.self_closing
                     && !matches!(
                         tag.name.as_ref(),
@@ -126,9 +147,8 @@ fn read(html: &str, links: bool) -> String {
                     reader.newline();
                     reader.pre = true;
                 }
-                b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"tr" | b"br" | b"blockquote" => {
-                    reader.newline()
-                }
+                b"br" | b"hr" => reader.newline(),
+                name if block(name) => reader.newline(),
                 b"td" | b"th" => reader.space = true,
                 b"li" => {
                     reader.newline();
@@ -161,9 +181,8 @@ fn read(html: &str, links: bool) -> String {
                     reader.pre = false;
                     reader.newline();
                 }
-                b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"tr" | b"blockquote" | b"li" => {
-                    reader.newline()
-                }
+                b"li" => reader.newline(),
+                name if block(name) => reader.newline(),
                 b"a" if links => {
                     if let Some(url) = link.take()
                         && !reader.text.ends_with(&url)
@@ -183,6 +202,38 @@ fn read(html: &str, links: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_separates_headings_and_rules_but_keeps_inline_words_whole() {
+        let input = concat!(
+            "<h4>Invoice</h4>Balance<h5>Due</h5>Today<hr>Next",
+            "<h6>Pay<b>ment</b></h6><a href='https://example.org/secret'>Details</a>"
+        );
+        assert_eq!(
+            visible(input),
+            "Invoice\nBalance\nDue\nToday\nNext\nPayment\nDetails"
+        );
+        assert!(text(input).ends_with("Details <https://example.org/secret>"));
+    }
+
+    #[test]
+    fn search_skips_only_sections_hidden_by_the_reader() {
+        let input = concat!(
+            "Before<span style='color: red; Opacity: 0 !important'>",
+            "<span>nested</span>hidden</span><br hidden>",
+            "<span style='display: NONE'>hidden</span>",
+            "<span style='visibility : Hidden !important'>hidden</span>",
+            "<img hidden alt='hidden'>",
+            "<span style='opacity:0.5'> still</span>",
+            "<span style='--display:none'> visible</span>"
+        );
+        assert_eq!(visible(input), "Before still visible");
+        for tag in [
+            "iframe", "object", "noscript", "canvas", "video", "audio", "math",
+        ] {
+            assert_eq!(visible(&format!("A<{tag}>hidden</{tag}>B")), "AB", "{tag}");
+        }
+    }
 
     #[test]
     fn block_boundaries_and_destinations_survive_without_tracking_or_local_links() {

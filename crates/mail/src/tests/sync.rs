@@ -15,7 +15,8 @@ const PLAIN: &str = "Caf=E9 tomorrow";
 const HTML: &str = concat!(
     "<script>secret</script><div style='display: none'><div>concealed</div>hidden</div>",
     "<img src='https://example.org/pixel'><a href='https://example.org/track'>",
-    "Seaside &amp; Woods</a>",
+    "Seaside &amp; Woods</a><h4>Invoice</h4>Balance",
+    "<span style='opacity:0'>invisible</span><noscript>fallback</noscript>",
 );
 
 impl Peer {
@@ -114,11 +115,29 @@ fn sync_all_mail_reads_text_sections_only_and_resumes_after_disconnection() {
             let letter = index.read(id).unwrap();
             assert_eq!(letter.header.subject, "Winter planning");
             assert!(letter.header.unread);
-            assert_eq!(letter.body, "Café tomorrow\n\nSeaside & Woods");
+            assert_eq!(
+                letter.body,
+                "Café tomorrow\n\nSeaside & Woods\nInvoice\nBalance"
+            );
             assert!(letter.html.is_none() && letter.attachments.is_empty());
             assert_eq!(letter.reply_to, "reply@example.com");
             assert_eq!(letter.recipients(true).cc, "sea@example.com");
-            for term in ["secret", "concealed", "hidden", "pixel", "track"] {
+            assert_eq!(
+                index
+                    .search("\"invoice\" balance", false, 0, 10)
+                    .unwrap()
+                    .total,
+                1
+            );
+            for term in [
+                "secret",
+                "concealed",
+                "hidden",
+                "pixel",
+                "track",
+                "invisible",
+                "fallback",
+            ] {
                 assert_eq!(index.search(term, false, 0, 10).unwrap().total, 0);
             }
             assert_eq!(
