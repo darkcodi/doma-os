@@ -97,6 +97,56 @@ impl FakeFiles {
         self.world().answers.push_back(answer);
     }
 
+    /// The list, as the bus gets it.
+    pub fn has(&self) -> State {
+        let world = self.world();
+        State {
+            on: world.rules.on,
+            trouble: world.trouble.clone(),
+            rows: rows(&world.rules),
+            rules: world.rules.clone(),
+            began_with: world.began_with.clone(),
+        }
+    }
+
+    /// A step of the owner. `false` if it changes nothing.
+    pub fn does(&self, step: Step) -> bool {
+        let mut world = self.world();
+        let does = world.rules.apply(&step);
+        if does {
+            world.steps.push(step);
+        }
+        does
+    }
+
+    /// See [`FakeFiles::knows`].
+    pub fn sees(&self, program: &str) -> Seen {
+        if let Some(seen) = self.world().seen.get(program) {
+            return seen.clone();
+        }
+        let Some(found) = InStore::of(Path::new(program)) else {
+            return Seen {
+                name: program.rsplit('/').next().unwrap_or(program).into(),
+                why_not:
+                    "Other programs can change this one, so it can only be allowed for a while."
+                        .into(),
+                ..Seen::default()
+            };
+        };
+        let program = found.program();
+        Seen {
+            name: program.short().into(),
+            why_not: program.why_not().into(),
+            careful: program.careful().into(),
+            program: (!program.does_what_others_say()).then_some(program),
+            ..Seen::default()
+        }
+    }
+
+    pub fn are_using(&self) -> Vec<Seen> {
+        self.world().using.clone()
+    }
+
     /// Everything that was changed.
     pub fn steps(&self) -> Vec<Step> {
         self.world().steps.clone()
@@ -129,14 +179,7 @@ impl FakeFiles {
 #[zbus::interface(name = "os.doma.GuardFiles1")]
 impl FakeFiles {
     fn state(&self) -> Result<String, Error> {
-        let world = self.world();
-        json(&State {
-            on: world.rules.on,
-            trouble: world.trouble.clone(),
-            rows: rows(&world.rules),
-            rules: world.rules.clone(),
-            began_with: world.began_with.clone(),
-        })
+        json(&self.has())
     }
 
     async fn change(
@@ -145,38 +188,15 @@ impl FakeFiles {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), Error> {
         let step: Step = read(step)?;
-        {
-            let mut world = self.world();
-            if !world.rules.apply(&step) {
-                return Err(Error::Refused("This changes nothing.".into()));
-            }
-            world.steps.push(step);
+        if !self.does(step) {
+            return Err(Error::Refused("This changes nothing.".into()));
         }
         let _ = FakeFiles::files_changed(&emitter).await;
         Ok(())
     }
 
     fn look(&self, program: &str) -> Result<String, Error> {
-        if let Some(seen) = self.world().seen.get(program) {
-            return json(seen);
-        }
-        let Some(found) = InStore::of(Path::new(program)) else {
-            return json(&Seen {
-                name: program.rsplit('/').next().unwrap_or(program).into(),
-                why_not:
-                    "Other programs can change this one, so it can only be allowed for a while."
-                        .into(),
-                ..Seen::default()
-            });
-        };
-        let program = found.program();
-        json(&Seen {
-            name: program.short().into(),
-            why_not: program.why_not().into(),
-            careful: program.careful().into(),
-            program: (!program.does_what_others_say()).then_some(program),
-            ..Seen::default()
-        })
+        json(&self.sees(program))
     }
 
     fn using(&self, _folder: &str) -> Result<String, Error> {

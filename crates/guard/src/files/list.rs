@@ -180,7 +180,7 @@ pub const FOR_FOLDERS: [(&str, &str, &str); 5] = [
     ("Paint", "paint", "doma-paint:bin/doma-paint"),
     ("Picture Viewer", "viewer", "doma-viewer:bin/doma-viewer"),
     ("Snipping Tool", "cut", "doma-snipping:bin/doma-snipping"),
-    ("Print", "printer", "doma-print:bin/doma-print"),
+    ("Print", "print", "doma-print:bin/doma-print"),
 ];
 
 impl Thing {
