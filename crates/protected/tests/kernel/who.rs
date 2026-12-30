@@ -328,7 +328,7 @@ fn a_process_and_everything_that_it_starts() {
     assert!(!first.reads(&file));
     // The same number and another beginning is somebody else.
     let mut later = process.clone();
-    later.since += Duration::from_nanos(1);
+    later.since += 1;
     protection
         .allow_process(&later, 1, Some(soon * 1000), Reach::Family)
         .unwrap();

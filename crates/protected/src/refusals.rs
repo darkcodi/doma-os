@@ -7,7 +7,6 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::time::Duration;
 
 use crate::{Doubt, Hook, Thing};
 
@@ -44,8 +43,9 @@ pub struct Refusal {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Process {
     pub id: i32,
-    /// How long the computer had been running when it began. With this, nobody takes a later process for it.
-    pub since: Duration,
+    /// When it began, in hundredths of a second since the computer started, as `/proc/PID/stat` has it. With this, nobody takes a later
+    /// process for it.
+    pub since: u64,
     /// At most 15 bytes, and every process can change its own.
     pub name: String,
 }
@@ -53,13 +53,12 @@ pub struct Process {
 impl Process {
     /// Without a thing.
     pub(crate) fn by_itself(&self) -> [u64; 2] {
-        [self.since.as_nanos() as u64, self.id as u64]
+        [self.since, self.id as u64]
     }
 
     /// As the programs in the kernel look for it.
     pub(crate) fn key(&self, thing: Thing) -> [u64; 2] {
-        let beginning = self.since.as_nanos() as u64;
-        [beginning, u64::from(thing) | (self.id as u64) << 32]
+        [self.since, u64::from(thing) | (self.id as u64) << 32]
     }
 }
 
@@ -166,7 +165,7 @@ fn refusal(note: &[u8]) -> Option<Refusal> {
         }
         processes.push(Process {
             id,
-            since: Duration::from_nanos(number(note, at)?),
+            since: number(note, at)?,
             name: String::from_utf8_lossy(text(note.get(at + 16..at + PROCESS)?)).into_owned(),
         });
     }
@@ -190,7 +189,7 @@ fn a_note() {
         .enumerate()
     {
         let at = CHAIN + step * PROCESS;
-        note[at..at + 8].copy_from_slice(&5_000_000_000_u64.to_ne_bytes());
+        note[at..at + 8].copy_from_slice(&500_u64.to_ne_bytes());
         note[at + 8..at + 16].copy_from_slice(&u64::to_ne_bytes(id));
         note[at + 16..at + 16 + name.len()].copy_from_slice(name.as_bytes());
     }
@@ -204,7 +203,7 @@ fn a_note() {
         .map(|one| one.name.as_str())
         .collect();
     assert_eq!(names, ["cargo", "claude", "systemd"]);
-    assert_eq!(refusal.processes[0].since, Duration::from_secs(5));
+    assert_eq!(refusal.processes[0].since, 500);
     assert_eq!(refusal.file, PathBuf::from("/id"));
     assert!(super::refusals::refusal(&note[..100]).is_none());
 }

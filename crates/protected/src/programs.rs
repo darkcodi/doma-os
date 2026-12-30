@@ -269,6 +269,9 @@ impl Silent {
     }
 }
 
+/// `/proc` counts the beginning of a process in hundredths of a second, and so do all of these. No number of a process comes again within one.
+const TICK: i32 = 10_000_000;
+
 /// Mode 2 is to change a process, and to read its memory or take a descriptor from it. Looking at `/proc` is another one.
 const ATTACH: i32 = 2;
 /// Of the mode of an inode.
@@ -560,7 +563,7 @@ impl Writer<'_> {
                 self.code.jump_if_both(1, If::Not, 2, "allow");
                 let since = self.types.field("task_struct", "start_boottime")?;
                 self.code.store(10, -88, 2).load(1, 9, since);
-                self.code.store(10, -96, 1);
+                self.code.divide(1, TICK).store(10, -96, 1);
                 self.with(&self.tables.lost, Remove, -96, -32);
             }
             Silent::Start => {
@@ -701,6 +704,7 @@ impl Writer<'_> {
         self.code
             .load(1, task, leader)
             .load(2, 1, since)
+            .divide(2, TICK)
             .store(10, -96, 2)
             .load_half(2, 1, process)
             .store(10, -88, 2);
@@ -722,7 +726,7 @@ impl Writer<'_> {
                     continue;
                 }
                 let other = format!("{next} {everything}");
-                self.code.load(1, 6, since).store(10, -48, 1);
+                self.code.load(1, 6, since).divide(1, TICK).store(10, -48, 1);
                 self.code.load_half(1, 6, process).upper_half(1);
                 if everything {
                     self.code.or_number(1, EVERYTHING as i32);
@@ -844,7 +848,7 @@ impl Writer<'_> {
         self.code.load(1, 7, leader);
         for step in 0..PROCESSES {
             let place = (CHAIN + step * PROCESS) as i16;
-            self.code.load(2, 1, since).store(6, place, 2);
+            self.code.load(2, 1, since).divide(2, TICK).store(6, place, 2);
             self.code.load_half(2, 1, process).store(6, place + 8, 2);
             self.code.load(2, 1, name).store(6, place + 16, 2);
             self.code.load(2, 1, name + 8).store(6, place + 24, 2);

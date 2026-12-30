@@ -134,6 +134,10 @@ impl Code {
         self.add(0x0f, to, other, 0, 0)
     }
 
+    pub fn divide(&mut self, to: Register, by: i32) -> &mut Code {
+        self.add(0x37, to, 0, 0, by)
+    }
+
     /// How many instructions there are so far.
     pub fn length(&self) -> usize {
         self.all.len()
