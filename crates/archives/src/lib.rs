@@ -13,7 +13,13 @@
 //!
 //! **It belongs into a process of its own.** Reading somebody's archive can take a very long time, a lot of memory, or end the
 //! program with a mistake in one of the libraries. Whoever wants to stop it ends that process, and removes the folder.
+//!
+//! **And that process can do nothing else afterwards.** An archive can also be made to take over the program that reads it. So
+//! [`unpack`] and [`pack`] open what they need, and then the thread that called them gives up everything else for good, before
+//! the first byte is read. Whoever has taken it over holds the open archive and the new folder: no other files, no internet, no
+//! other programs. See [`doma_limits`].
 
+mod limits;
 mod names;
 mod pack;
 pub mod place;
@@ -21,9 +27,12 @@ mod seven;
 pub mod stream;
 mod zipped;
 
+pub use names::shown;
 pub use pack::pack;
 pub use place::only_one;
 
+use jiff::tz::TimeZone;
+use rustix::fd::AsFd;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -99,6 +108,15 @@ pub struct Report {
 }
 
 impl Report {
+    /// The same, if somebody else wrote it who may have been taken over: no more of it than usual, and nothing that can't be shown.
+    pub fn checked(mut self) -> Report {
+        self.left.truncate(MOST_NAMED);
+        for (name, why) in &mut self.left {
+            (*name, *why) = (names::shown(name.as_bytes()), names::shown(why.as_bytes()));
+        }
+        self
+    }
+
     fn leave(&mut self, name: &[u8], why: &str) {
         self.left_count += 1;
         if self.left.len() < MOST_NAMED {
@@ -141,10 +159,13 @@ fn kind_of(head: &[u8]) -> Option<Kind> {
     })
 }
 
-/// Unpacks an archive into a new folder.
+/// Unpacks an archive into a new folder. The thread that calls this can do nothing else afterwards.
 pub fn unpack(order: &Order, tell: Tell) -> Result<Report, Error> {
     let mut file = File::open(&order.archive)?;
     let size = file.metadata()?.len();
+    let mut place = place::Place::new(&order.into, order.most, tell)?;
+    let zone = TimeZone::system();
+    limits::close([], Some(place.root.as_fd()));
     let mut head = Vec::new();
     file.by_ref().take(512).read_to_end(&mut head)?;
     file.seek(SeekFrom::Start(0))?;
@@ -154,9 +175,8 @@ pub fn unpack(order: &Order, tell: Tell) -> Result<Report, Error> {
         name.eq_ignore_ascii_case("zip").then_some(Kind::Zip)
     });
     let kind = kind.ok_or(Error::Unknown)?;
-    let mut place = place::Place::new(&order.into, order.most, tell)?;
     match kind {
-        Kind::Zip => zipped::unpack(BufReader::new(file), order, &mut place)?,
+        Kind::Zip => zipped::unpack(BufReader::new(file), order, &zone, &mut place)?,
         Kind::Seven => seven::unpack(BufReader::new(file), order, &mut place)?,
         Kind::Rar => return Err(Error::Rar),
         Kind::Stream(packing) => {

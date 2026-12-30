@@ -99,6 +99,18 @@ Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and 
 
 **The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
 
+### Doma's own apps
+
+Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
+
+- **The internet and devices at home.** The kernel refuses every connection but those to programs on this computer, and also refuses it to every program that the app starts. Printing still works, because the print service talks to the printer.
+- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The other three start nothing at all.
+- **Looking into other programs** that run, or changing their memory.
+
+**It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
+
+`crates/limits/src/apps.rs` has the list, and the tab [**Permissions**](APP_ISOLATION.md#the-properties-of-an-app) shows it. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
+
 ### Finished programs
 
 Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
@@ -142,7 +154,7 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 **[Flathub](APP_ISOLATION.md#from-flathub) signs what it has, too,** and Doma checks that with the key in its own source (`crates/updates/data/flathub.gpg`). The signature says that a file is from Flathub, and not that the app is harmless.
 
-**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room or in a VM, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives). What it says about itself is cut to one short line, and each question says that it is a download.
+**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room or in a VM, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives), but not yet within its limits: a mistake in what reads it would have the rights of your session. What it says about itself is cut to one short line, and each question says that it is a download.
 
 ### A new password
 
@@ -289,9 +301,13 @@ An archive from the internet can say anything about itself. Explorer has one rul
 | Devices, and programs that run as somebody else | Devices are left out, and that right is taken away |
 | Names that are too long, or have letters that nobody sees | Left out, or with `_` in place of those letters |
 | A few kilobytes that become petabytes, or millions of files | It ends while 5% of the disk, at most 512 MB, are still free, and after 2,000,000 files |
-| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on |
+| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on. If somebody takes it over, it reaches nothing else |
 
-Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust. The process isn't in a sandbox, so a mistake that lets an archive run code would have the rights of Explorer.
+Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust.
+
+**The process gives up everything else before it reads the first byte.** It opens the archive and the new folder, and from then on the kernel refuses all other files (Landlock), the internet, other programs and signals to them (seccomp). An archive with a mistake that lets it run code can write nonsense into the new folder, links that lead outside among it, and learn whether a file with a certain name exists, and that is all. What the process says is cut short and cleaned before Explorer shows it. **Compress** works the same way, and there the process can only read what you have chosen.
+
+A kernel that can't refuse one of these is a warning in the log, and the archive is unpacked all the same. Doma's own kernel can.
 
 ## Agents and tests
 

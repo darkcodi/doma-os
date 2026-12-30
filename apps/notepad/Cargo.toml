@@ -14,6 +14,7 @@ workspace = true
 # Which of the old encodings a text has. Firefox guesses with it, too.
 chardetng = "1"
 doma-beside.workspace = true
+doma-limits.workspace = true
 doma-platform.workspace = true
 doma-printing.workspace = true
 doma-toolkit.workspace = true

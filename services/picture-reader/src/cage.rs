@@ -3,50 +3,11 @@
 //! Whoever takes over a decoder then holds an open picture, a piece of memory to write to, and nothing else: no files, no
 //! network, no other programs, and only so much memory and time.
 
-use std::{collections::BTreeMap, fs::File, io, os::fd::AsFd};
+use std::{fs::File, io, os::fd::AsFd};
 
 use doma_pictures::answer::Want;
 use memmap2::Mmap;
-use rustix::process::{Resource, Rlimit};
-use seccompiler::{
-    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
-    SeccompRule,
-};
-
-/// Everything a decoder may ask of the kernel.
-const ALLOWED: &[libc::c_long] = &[
-    // What is open.
-    libc::SYS_read,
-    libc::SYS_write,
-    libc::SYS_writev,
-    libc::SYS_close,
-    libc::SYS_lseek,
-    // Memory.
-    libc::SYS_mmap,
-    libc::SYS_munmap,
-    libc::SYS_mremap,
-    libc::SYS_mprotect,
-    libc::SYS_madvise,
-    libc::SYS_brk,
-    // Threads of its own. `clone` has a condition below, and `clone3` always fails, so that `clone` is used.
-    libc::SYS_clone3,
-    libc::SYS_futex,
-    libc::SYS_sched_yield,
-    libc::SYS_sched_getaffinity,
-    libc::SYS_set_robust_list,
-    libc::SYS_rseq,
-    libc::SYS_gettid,
-    // Ending, also with a panic.
-    libc::SYS_getpid,
-    libc::SYS_tgkill,
-    libc::SYS_sigaltstack,
-    libc::SYS_rt_sigreturn,
-    libc::SYS_rt_sigprocmask,
-    libc::SYS_rt_sigaction,
-    libc::SYS_getrandom,
-    libc::SYS_exit,
-    libc::SYS_exit_group,
-];
+use rustix::process::Resource;
 
 /// The most memory. Photos of 200 million pixels take 600 MB, and their half on top.
 pub const MEMORY: u64 = 3 << 30;
@@ -72,53 +33,14 @@ fn limits(want: Want) -> [(Resource, u64); 4] {
     ]
 }
 
-/// Closes the cage.
+/// Closes the cage. A decoder needs what is open, memory and threads, and nothing else.
 pub fn close(want: Want) -> io::Result<()> {
-    // If memory runs out, this has to go and not the desktop. Small pictures also wait for whatever else wants to run.
-    // Neither is worth giving up for.
-    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    // Small pictures also wait for whatever else wants to run. That isn't worth giving up for.
     if let Want::Small(_) = want {
         let _ = rustix::process::nice(5);
     }
-    for (what, most) in limits(want) {
-        let limit = Rlimit {
-            current: Some(most),
-            maximum: Some(most),
-        };
-        rustix::process::setrlimit(what, limit)?;
-    }
-    let mut rules: BTreeMap<libc::c_long, Vec<SeccompRule>> =
-        ALLOWED.iter().map(|call| (*call, Vec::new())).collect();
-    // A new thread, never a new process.
-    let thread = libc::CLONE_THREAD as u64;
-    let is_thread = SeccompCondition::new(
-        0,
-        SeccompCmpArgLen::Dword,
-        SeccompCmpOp::MaskedEq(thread),
-        thread,
-    );
-    let is_thread = is_thread.and_then(|is_thread| SeccompRule::new(vec![is_thread]));
-    rules.insert(libc::SYS_clone, vec![is_thread.map_err(io::Error::other)?]);
-    // What `clone3` should do is in memory, where a filter can't look. The C library asks for `clone` if there is none.
-    let only = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
-    let missing = SeccompAction::Errno(libc::ENOSYS as u32);
-    apply(only, SeccompAction::Allow, missing)?;
-    let refused = SeccompAction::Errno(libc::EPERM as u32);
-    apply(rules, refused, SeccompAction::Allow)
-}
-
-fn apply(
-    rules: BTreeMap<libc::c_long, Vec<SeccompRule>>,
-    others: SeccompAction,
-    these: SeccompAction,
-) -> io::Result<()> {
-    let arch = std::env::consts::ARCH
-        .try_into()
-        .map_err(io::Error::other)?;
-    let filter = SeccompFilter::new(rules, others, these, arch).map_err(io::Error::other)?;
-    let filter: BpfProgram = filter.try_into().map_err(io::Error::other)?;
-    // Also sets no_new_privs, which the kernel asks for.
-    seccompiler::apply_filter(&filter).map_err(io::Error::other)
+    doma_limits::at_most(&limits(want))?;
+    doma_limits::only(&[])
 }
 
 /// The file.
@@ -179,13 +101,18 @@ mod tests {
         // Asking for it later is refused, too.
         let parent = rustix::process::getppid().unwrap();
         close(Want::Whole(1)).unwrap();
-        let tries: [&dyn Fn() -> bool; 7] = [
+        let tries: [&dyn Fn() -> bool; 8] = [
             &|| std::fs::read("/etc/passwd").is_ok(),
             &|| std::fs::read_dir("/").is_ok(),
             &|| std::fs::write("/tmp/doma-was-here", "").is_ok(),
             &|| std::net::TcpStream::connect(address).is_ok(),
             &|| Command::new("/bin/true").status().is_ok(),
             &|| rustix::process::test_kill_process(parent).is_ok(),
+            // Another call for signals. A panic needs it for this process itself. SAFETY: signal 0 only asks.
+            &|| unsafe {
+                let parent = parent.as_raw_nonzero().get();
+                libc::syscall(libc::SYS_tgkill, parent, parent, 0) == 0
+            },
             // SAFETY: a copy of this process would end at once.
             &|| match unsafe { libc::syscall(libc::SYS_clone, libc::SIGCHLD, 0, 0, 0, 0) } {
                 0 => std::process::exit(0),

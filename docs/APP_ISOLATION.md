@@ -25,7 +25,7 @@ This page says what you see and what you can rely on. [How it works inside](APP_
 | [An app from before](#apps-from-before) | No, until you want it |
 | An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub or from a file expects another system around it, so it keeps a room, but with all of your files and no questions |
 | [An app that is a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), such as Steam and 1Password | No, because it needs that part |
-| Doma's own apps | No. They are a part of Doma |
+| Doma's own apps | No. They are a part of Doma, and some [give up what they never need](SECURITY.md#domas-own-apps) |
 | Terminal, and everything that you start in it | No. What you type there runs as you. An app from nixpkgs that opens in Terminal, such as `htop`, is a part of that |
 | A program of your own that you have put into the Start menu | No, if it isn't from the Nix store |
 
@@ -123,7 +123,7 @@ Every app has properties, also Doma's own. Right-click it in the Start menu, its
 
 ![The tab Permissions of Explorer's properties](images/app-isolation/app-of-doma.png)
 
-**What can't be isolated** has the same tab, with eight grey answers that say **Yes** and the reason below them. These are Doma's own apps, those that are [a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) such as Steam, and programs that nobody has opened from the Start menu.
+**What can't be isolated** has the same tab, with eight grey answers that say **Yes** and the reason below them. These are Doma's own apps, those that are [a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) such as Steam, and programs that nobody has opened from the Start menu. Some of Doma's own apps [give something up](SECURITY.md#domas-own-apps) each time they open. Those rows say a grey **No**, and the sentence names them: **Internet** and **Devices at home** for Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire, and **Other programs** for all of these but Picture Viewer, which opens pictures in other apps.
 
 #### Single answers
 

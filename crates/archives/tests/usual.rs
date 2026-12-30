@@ -247,6 +247,7 @@ fn what_is_at_the_top_and_how_the_folder_is_called() {
 
 #[test]
 fn what_is_packed_comes_back_as_it_was() {
+    usual_rights();
     let dir = tempfile::tempdir().unwrap();
     let at = |path: &str| dir.path().join(path);
     fs::create_dir_all(at("film/empty")).unwrap();
@@ -265,7 +266,7 @@ fn what_is_packed_comes_back_as_it_was() {
     let out = File::create(at("out")).unwrap();
     let items = ["film", "notes.txt", "other/notes.txt", "gone"].map(at);
     let mut last = Progress::default();
-    let report = pack(&items, &out, ".half", &mut |now| last = now.clone()).unwrap();
+    let report = apart(|| pack(&items, &out, ".half", &mut |now| last = now.clone())).unwrap();
     assert_eq!(left(&report), [("gone", "it isn't there any more")]);
     assert_eq!((last.files, last.bytes), (5, 100_014));
     assert_eq!(last.bytes_done, 100_008, "a link has no content of its own");

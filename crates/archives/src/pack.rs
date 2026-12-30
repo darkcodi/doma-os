@@ -1,9 +1,9 @@
 //! Makes a ZIP file, which every computer can unpack.
 
-use crate::{Error, Progress, Report, Tell, names};
+use crate::{Error, Progress, Report, Tell, limits, names};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use rustix::fs::{Mode, OFlags};
+use rustix::fs::{CWD, Mode, OFlags};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
@@ -28,8 +28,12 @@ const TIME: u16 = 0x5455;
 type Zip<'a> = ZipWriter<BufWriter<&'a File>>;
 
 /// Packs these files and folders, each with everything in it. `hidden` is how the names of half-finished files begin, which
-/// are nobody's business.
+/// are nobody's business. The thread that calls this can do nothing else afterwards.
 pub fn pack(items: &[PathBuf], out: &File, hidden: &str, tell: Tell) -> Result<Report, Error> {
+    let zone = TimeZone::system();
+    // A link is packed as one, so where it leads is nothing to read.
+    let real = |item: &&PathBuf| fs::symlink_metadata(item).is_ok_and(|stat| !stat.is_symlink());
+    limits::close(items.iter().filter(real).cloned(), None);
     let mut work = Work {
         zip: ZipWriter::new(BufWriter::with_capacity(1 << 20, out)),
         report: Report::default(),
@@ -40,6 +44,7 @@ pub fn pack(items: &[PathBuf], out: &File, hidden: &str, tell: Tell) -> Result<R
         tell,
         hidden: hidden.as_bytes().to_owned(),
         taken: HashSet::new(),
+        zone,
     };
     for item in items {
         work.count(item);
@@ -63,6 +68,8 @@ struct Work<'a> {
     hidden: Vec<u8>,
     /// Names that something in the archive has.
     taken: HashSet<String>,
+    /// Of this computer. It is in a file, which is out of reach by now.
+    zone: TimeZone,
 }
 
 impl Work<'_> {
@@ -109,7 +116,7 @@ impl Work<'_> {
         let result = match fs::symlink_metadata(path) {
             Ok(stat) if stat.is_dir() => return self.folder(path, &name, &stat),
             Ok(stat) if stat.is_symlink() => fs::read_link(path).and_then(|to| {
-                let options = options(&stat, CompressionMethod::Stored);
+                let options = options(&stat, CompressionMethod::Stored, &self.zone);
                 let to = to.to_string_lossy().into_owned();
                 Ok(self.zip.add_symlink(name, to, options)?)
             }),
@@ -137,7 +144,7 @@ impl Work<'_> {
     }
 
     fn folder(&mut self, path: &Path, name: &str, stat: &Metadata) -> Result<(), Error> {
-        let options = options(stat, CompressionMethod::Stored);
+        let options = options(stat, CompressionMethod::Stored, &self.zone);
         self.zip
             .add_directory(format!("{name}/"), options)
             .map_err(io::Error::from)?;
@@ -159,7 +166,7 @@ impl Work<'_> {
     fn file(&mut self, path: &Path, name: String, shown: &str) -> Result<(), Error> {
         // A pipe that has taken the place of the file since would wait forever.
         let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        let opened = rustix::fs::open(path, flags, Mode::empty()).map_err(io::Error::from);
+        let opened = rustix::fs::openat(CWD, path, flags, Mode::empty()).map_err(io::Error::from);
         let opened = opened.and_then(|file| {
             let file = File::from(file);
             let stat = file.metadata()?;
@@ -182,7 +189,7 @@ impl Work<'_> {
             false => CompressionMethod::Deflated,
         };
         let large = stat.len() >= LARGE;
-        let options = options(&stat, method).large_file(large);
+        let options = options(&stat, method, &self.zone).large_file(large);
         self.zip
             .start_file(name, options)
             .map_err(io::Error::from)?;
@@ -220,11 +227,12 @@ impl Work<'_> {
 fn options(
     stat: &Metadata,
     method: CompressionMethod,
+    zone: &TimeZone,
 ) -> FileOptions<'static, 'static, ExtendedFileOptions> {
     let options = FileOptions::<ExtendedFileOptions>::default()
         .compression_method(method)
         .unix_permissions(stat.permissions().mode() & 0o777);
-    let options = match dos_time(stat.mtime()) {
+    let options = match dos_time(stat.mtime(), zone) {
         Some(time) => options.last_modified_time(time),
         None => options,
     };
@@ -241,9 +249,9 @@ fn options(
     }
 }
 
-fn dos_time(seconds: i64) -> Option<zip::DateTime> {
+fn dos_time(seconds: i64, zone: &TimeZone) -> Option<zip::DateTime> {
     let time = Timestamp::from_second(seconds).ok()?;
-    let time = time.to_zoned_datetime(TimeZone::system()).datetime();
+    let time = time.to_zoned_datetime(zone.clone()).datetime();
     let part = |part: i8| u8::try_from(part).ok();
     zip::DateTime::from_date_and_time(
         u16::try_from(time.year()).ok()?,

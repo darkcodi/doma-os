@@ -13,9 +13,11 @@ workspace = true
 # All of them are Rust alone: nothing in here runs code in C on a file from a stranger.
 [dependencies]
 bzip2 = "0.6"
+doma-limits.workspace = true
 encoding_rs = "0.8"
 flate2 = "1.1"
 jiff.workspace = true
+libc.workspace = true
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "optimization", "xz"] }
 rustix.workspace = true
 ruzstd = "0.9"
@@ -23,6 +25,7 @@ serde.workspace = true
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"] }
 tar.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 zip = { version = "9.10", default-features = false, features = ["aes-crypto", "bzip2", "deflate-flate2-zlib-rs", "deflate64", "lzma", "ppmd", "xz"] }
 
 [dev-dependencies]

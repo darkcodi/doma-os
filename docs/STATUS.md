@@ -82,6 +82,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - **Printing** from Notepad, Paint and Picture Viewer, on paper or into a PDF file, also with a printer that needs a driver.
 - **Services, Device Manager, Event Viewer and Task Manager,** and My Computer with every disk and how full it is.
 - **A photo of your own** beside your name.
+- **[Limits](SECURITY.md#domas-own-apps) for archives and for six of Doma's own apps,** against tests that try to get out of them.
 - **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced.
 - **Third-party apps:** Firefox, GTK 4 apps and X11 apps, with file dialogs, notifications and sharing one window.
 
@@ -113,6 +114,7 @@ All of these work with made-up devices or services.
 | Task Manager, and [an app that is stuck](DESIGN.md#when-something-is-stuck) | A real browser, whether something is taken for stuck that isn't, and what is said when the memory runs short. A small virtual machine with the real systemd slowed down a made-up app and gave it its priority back |
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
 | Terminal | SSH to another computer, and an input method |
+| [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
 ## The checks
 
@@ -186,6 +188,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
 - **A newer key of Flathub.** The one in Doma ends on 14 June 2027. A Doma from before then can't get anything from Flathub afterwards, so a release has to bring the next one in time.
+- **The newest `zbus`.** With the one in Doma, a program that already runs on your computer can cut a service of Doma off from D-Bus with a single message (RUSTSEC-2026-0724 and -0740). It can't read or change anything that way. The repaired version is from 29 December 2026 and has much new code, so Doma waits until 5 January 2027, in case something is wrong with it.
 - **Reading the controls of third-party apps.**
 - **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
 - **Page Setup, and Doma's print window for Firefox** and other third-party apps. They have their own.

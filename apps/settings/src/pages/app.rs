@@ -12,6 +12,7 @@ use crate::places;
 use crate::program::{Here, Numbers, Program, Programs, shown};
 use crate::service::Fault;
 use crate::view;
+use doma_limits::Limits;
 use doma_permission_windows::rules::{address_in, lasting};
 use doma_permission_windows::{Draft, Permissions as Service, Problem, words};
 use doma_permissions::{App, Change, From, Kind, Level, May, written};
@@ -197,7 +198,20 @@ impl Sheet {
             .is_some_and(|draft| !draft.app().everything)
     }
 
+    /// What one of Doma's own apps gives up by itself each time it opens.
+    pub fn limits(&self) -> Option<&'static Limits> {
+        doma_limits::of(&self.app).filter(|_| !self.is_stranger)
+    }
+
     pub fn level(&self, kind: Kind) -> Level {
+        let is_given_up = self.limits().is_some_and(|limits| match kind {
+            Kind::Internet | Kind::Home => true,
+            Kind::Programs => !limits.opens_others,
+            _ => false,
+        });
+        if is_given_up {
+            return Level::No;
+        }
         self.draft
             .as_ref()
             .map_or(kind.at_first(), |draft| lasting(draft.app(), kind))

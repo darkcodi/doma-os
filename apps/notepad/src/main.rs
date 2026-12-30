@@ -9,6 +9,7 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    doma_limits::give_up("notepad");
     let files = std::env::args()
         .skip(1)
         .map(|file| doma_notepad::absolute(&file));

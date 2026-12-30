@@ -4,5 +4,6 @@
 use doma_solitaire::{APP, Solitaire};
 
 fn main() -> std::process::ExitCode {
+    doma_limits::give_up("solitaire");
     doma_toolkit::run_once(APP, Solitaire::new)
 }

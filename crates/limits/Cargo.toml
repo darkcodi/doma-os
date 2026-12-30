@@ -1,0 +1,23 @@
+[package]
+name = "doma-limits"
+description = "What a program of Doma gives up for good, as soon as it starts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-beside.workspace = true
+doma-log.workspace = true
+landlock = "0.4"
+libc.workspace = true
+rustix.workspace = true
+seccompiler = "0.5"
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

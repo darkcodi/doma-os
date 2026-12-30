@@ -20,6 +20,7 @@ doma-desktop.workspace = true
 doma-devices = { path = "../devices" }
 doma-hardware = { workspace = true, features = ["fake"] }
 doma-layouts.workspace = true
+doma-limits.workspace = true
 doma-lock = { path = "../lock" }
 doma-look.workspace = true
 # Answers that exist only in memory are for virtual screens.

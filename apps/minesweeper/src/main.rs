@@ -3,5 +3,6 @@
 use doma_minesweeper::{APP, Minesweeper};
 
 fn main() -> std::process::ExitCode {
+    doma_limits::give_up("minesweeper");
     doma_toolkit::run_once(APP, Minesweeper::new)
 }

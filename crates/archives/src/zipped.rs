@@ -49,7 +49,12 @@ impl<R: Seek> Seek for Metered<R> {
     }
 }
 
-pub fn unpack(input: impl Read + Seek, order: &Order, place: &mut Place) -> Result<(), Error> {
+pub fn unpack(
+    input: impl Read + Seek,
+    order: &Order,
+    zone: &TimeZone,
+    place: &mut Place,
+) -> Result<(), Error> {
     let may = Rc::new(Cell::new(Some(LIST)));
     let input = Metered {
         inner: input,
@@ -104,7 +109,7 @@ pub fn unpack(input: impl Read + Seek, order: &Order, place: &mut Place) -> Resu
     }
     for at in 0..archive.len() {
         let known = archive.by_index_raw(at).ok();
-        let known = known.map(|entry| (describe(&entry, order), entry.is_dir()));
+        let known = known.map(|entry| (describe(&entry, order, zone), entry.is_dir()));
         let (mut item, folder) = match known {
             Some(known) => known,
             None => {
@@ -187,7 +192,7 @@ impl<R: Read> Read for Exactly<'_, '_, R> {
     }
 }
 
-fn describe<R: Read>(entry: &ZipFile<R>, order: &Order) -> Item {
+fn describe<R: Read>(entry: &ZipFile<R>, order: &Order, zone: &TimeZone) -> Item {
     let raw = entry.name_raw();
     let has_plain_name = std::str::from_utf8(raw).is_ok();
     let mut extra = entry.extra_data_fields();
@@ -220,7 +225,7 @@ fn describe<R: Read>(entry: &ZipFile<R>, order: &Order) -> Item {
             part(time.second())?,
             0,
         );
-        let there = date.ok()?.to_zoned_datetime(TimeZone::system()).ok()?;
+        let there = date.ok()?.to_zoned_datetime(zone.clone()).ok()?;
         Some(there.timestamp().as_second())
     };
     Item {

@@ -103,7 +103,7 @@ impl From<Errno> for No {
 }
 
 pub struct Place<'a> {
-    root: OwnedFd,
+    pub(crate) root: OwnedFd,
     pub report: Report,
     pub progress: Progress,
     tell: Tell<'a>,
@@ -464,13 +464,13 @@ impl<'a> Place<'a> {
         }
         self.keep_links_inside(made)?;
         for (path, changed, mode) in self.folders.iter().rev() {
-            if let Some(times) = self.times(*changed) {
-                let follow = AtFlags::SYMLINK_NOFOLLOW;
-                let _ = rustix::fs::utimensat(&self.root, path, &times, follow);
-            }
+            // Open, and not by their names: the limits of this process hold only what is opened (see `limits.rs`).
+            let Ok(folder) = open_beneath(self.root.as_fd(), path, OFlags::RDONLY) else {
+                continue;
+            };
+            self.set_time(folder.as_fd(), *changed);
             if *mode != 0o755 {
-                let mode = Mode::from_raw_mode(*mode);
-                let _ = rustix::fs::chmodat(&self.root, path, mode, AtFlags::empty());
+                let _ = rustix::fs::fchmod(&folder, Mode::from_raw_mode(*mode));
             }
         }
         self.tell();
@@ -500,10 +500,7 @@ impl<'a> Place<'a> {
             true => None,
             false => self.only_folder()?,
         };
-        let around = match &top {
-            Some(top) => beneath(self.root.as_fd(), top)?,
-            None => self.root.try_clone()?,
-        };
+        let around = beneath(self.root.as_fd(), top.as_deref().unwrap_or(Path::new("")))?;
         let mut left = Vec::new();
         for (path, to) in made {
             let inside = match &top {
@@ -560,12 +557,16 @@ fn joined(parts: &[Vec<u8>]) -> PathBuf {
 
 /// Opens a folder without leaving `root` and without following any link.
 fn beneath(root: BorrowedFd, path: &Path) -> Result<OwnedFd, Errno> {
+    open_beneath(root, path, OFlags::PATH)
+}
+
+fn open_beneath(root: BorrowedFd, path: &Path, how: OFlags) -> Result<OwnedFd, Errno> {
     let path = if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
         path
     };
-    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let flags = how | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
     let mut tries = 0;
     loop {

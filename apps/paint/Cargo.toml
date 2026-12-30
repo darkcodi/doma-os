@@ -15,6 +15,7 @@ name = "doma_paint"
 
 [dependencies]
 doma-beside.workspace = true
+doma-limits.workspace = true
 doma-printing.workspace = true
 doma-bus.workspace = true
 doma-look.workspace = true

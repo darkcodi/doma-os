@@ -154,6 +154,29 @@ fn avif_and_jpeg_xl_show_what_the_others_do() {
     assert_eq!((turned.width, turned.height), (160, 240));
 }
 
+/// The part of the file that turns a picture is as long as one that mirrors it.
+#[test]
+fn a_mirrored_avif_is_the_right_way_round() {
+    let folder = folder();
+    let file = folder.path().join("mirrored.avif");
+    let mut bytes = fs::read(data("turned.avif")).unwrap();
+    let part = bytes.windows(4).position(|name| name == b"irot").unwrap();
+    let mut with = |name: &[u8], value: u8| {
+        bytes[part..part + 4].copy_from_slice(name);
+        bytes[part + 4] = value;
+        fs::write(&file, &bytes).unwrap();
+        small(&file, 240).unwrap()
+    };
+    let plain = with(b"irot", 0);
+    assert_eq!((plain.width, plain.height), (240, 160));
+    // 0 exchanges top and bottom, and 1 left and right.
+    let (upside_down, sideways) = (with(b"imir", 0), with(b"imir", 1));
+    for (x, y) in [(0, 0), (30, 20), (200, 120), (239, 159)] {
+        assert_eq!(at(&upside_down, x, 159 - y), at(&plain, x, y));
+        assert_eq!(at(&sideways, 239 - x, y), at(&plain, x, y));
+    }
+}
+
 #[cfg(feature = "heic")]
 #[test]
 fn photos_of_phones_show_what_the_others_do() {

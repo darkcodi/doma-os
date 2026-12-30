@@ -18,10 +18,11 @@ workspace = true
 
 [dependencies]
 doma-beside.workspace = true
+doma-limits.workspace = true
 doma-pictures.workspace = true
-heifer = { version = "0.2", features = ["image"], optional = true }
+heifer = { version = "0.3.27", features = ["image"], optional = true }
 # Also takes AVIF files apart, which are built the same way.
-heifer-isobmff = "0.2"
+heifer-isobmff = "0.3.27"
 image = { workspace = true, features = ["bmp", "gif", "ico", "tiff", "webp"] }
 # Decodes a JPEG at an eighth of its size, a quarter or half of it.
 jpeg-decoder = { version = "0.3", default-features = false }
@@ -33,7 +34,6 @@ moxcms = "0.8"
 rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
 resvg = { version = "0.51", default-features = false, features = ["raster-images"] }
 rustix.workspace = true
-seccompiler = "0.5"
 usvg = { version = "0.51", default-features = false, features = ["fontdb", "svgz"] }
 
 [dev-dependencies]
