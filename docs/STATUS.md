@@ -53,7 +53,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
-**`vm-rooms` passed as a whole on 29 December 2026,** and so did `vm-third-party` with rooms in place. Both ran by hand, with programs from Cargo laid over those of the machine, and not inside a build of Nix. So the finished package hasn't been through them.
+**`vm-rooms` passes with the finished package,** since 29 December 2026: `nix build .#checks.x86_64-linux.vm-rooms`. It begins with the released 0.2.5 and the very programs that people have, and updates to this source while an app is open. It also forgets the answers of an app in its properties. `vm-third-party` with rooms in place passed only by hand, with programs from Cargo laid over those of the machine.
 
 **On a real system, these haven't been tried,** only on virtual screens or in the tests of the parts: file dialogs out of a room, the camera, the microphone, the screen, apps from Flathub and from files, **Open in VM**, and Firefox in a room.
 
@@ -156,7 +156,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 30. Files that follow you | In part | The same | The same |
 | 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
 | 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
-| 33. Apps that ask | Passes | In a virtual machine only, by hand, with programs from Cargo and not with the finished package | `vm-rooms` |
+| 33. Apps that ask | Passes | In a virtual machine only, with the finished package | `vm-rooms` |
 
 ## The milestones
 
