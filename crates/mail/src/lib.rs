@@ -6,6 +6,7 @@ mod attachment;
 pub use attachment::Attachment;
 mod draft;
 mod gmail;
+pub use gmail::MailSync;
 mod google;
 mod html;
 pub use html::destination;

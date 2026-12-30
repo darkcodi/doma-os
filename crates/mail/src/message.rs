@@ -20,7 +20,7 @@ pub(crate) fn account(address: &str) -> Result<String> {
     Ok(address)
 }
 
-fn printable(c: char) -> bool {
+pub(crate) fn printable(c: char) -> bool {
     !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
@@ -96,7 +96,21 @@ pub(crate) fn attachments<'a>(
 
 pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Message> {
     let mail = MessageParser::default().parse(raw).ok_or(Error::Message)?;
-    let header = sender(&mail, id, unread, date);
+    let mut message = envelope(&mail, id, unread, date);
+    message.attachments = attachments(&mail).map(|(name, _)| name).collect();
+    let (body, html) = body(&mail);
+    message.body = body;
+    message.html = html;
+    Ok(message)
+}
+
+pub(crate) fn envelope(
+    mail: &mail_parser::Message<'_>,
+    id: Id,
+    unread: bool,
+    date: i64,
+) -> Message {
+    let header = sender(mail, id, unread, date);
     let reply_to = mail
         .reply_to()
         .or_else(|| mail.from())
@@ -119,8 +133,17 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         .take(64)
         .map(ToString::to_string)
         .collect();
-    let attachments = attachments(&mail).map(|(name, _)| name).collect();
+    Message {
+        header,
+        reply_to,
+        addresses: Recipients::parse(mail).unwrap_or_default(),
+        message_id,
+        references,
+        ..Message::default()
+    }
+}
 
+fn body(mail: &mail_parser::Message<'_>) -> (String, Option<std::sync::Arc<str>>) {
     let mut body = String::new();
     for index in &mail.text_body {
         let Some(part) = mail.part(*index) else {
@@ -143,16 +166,7 @@ pub(crate) fn parse(raw: &[u8], id: Id, unread: bool, date: i64) -> Result<Messa
         mail_parser::PartType::Html(html) if !html.trim().is_empty() => Some(html.as_ref().into()),
         _ => None,
     });
-    Ok(Message {
-        header,
-        body,
-        html,
-        reply_to,
-        addresses: Recipients::parse(&mail).unwrap_or_default(),
-        message_id,
-        references,
-        attachments,
-    })
+    (body, html)
 }
 
 impl Message {

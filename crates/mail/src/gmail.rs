@@ -15,6 +15,8 @@ use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+mod sync;
+pub use sync::MailSync;
 mod idle;
 pub(crate) use idle::Watch;
 mod undo;

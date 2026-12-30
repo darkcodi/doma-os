@@ -55,14 +55,68 @@ impl Reader {
 }
 
 pub(crate) fn text(html: &str) -> String {
+    read(html, true)
+}
+
+/// A local search should only find words the reader sees. In particular,
+/// never put the tracking identifiers from a link destination in the index.
+pub(crate) fn visible(html: &str) -> String {
+    read(html, false)
+}
+
+fn read(html: &str, links: bool) -> String {
     let mut emitter = DefaultEmitter::<()>::default();
     emitter.naively_switch_states(true);
     let mut reader = Reader::default();
     let mut skip = None;
+    let mut nested = 0;
     let mut link = None;
     for token in Tokenizer::new_with_emitter(html, emitter).flatten() {
         match token {
-            Token::StartTag(tag) if skip.is_none() => match tag.name.as_ref() {
+            Token::StartTag(tag) if skip.is_some() => {
+                if !tag.self_closing && skip.as_ref() == Some(&tag.name) {
+                    nested += 1;
+                }
+            }
+            Token::StartTag(tag)
+                if !links
+                    && (tag.attributes.contains_key(b"hidden".as_slice())
+                        || tag
+                            .attributes
+                            .get(b"style".as_slice())
+                            .is_some_and(|style| {
+                                let style: String = String::from_utf8_lossy(style)
+                                    .chars()
+                                    .filter(|c| !c.is_whitespace())
+                                    .map(|c| c.to_ascii_lowercase())
+                                    .collect();
+                                style.contains("display:none")
+                                    || style.contains("visibility:hidden")
+                            })) =>
+            {
+                if !tag.self_closing
+                    && !matches!(
+                        tag.name.as_ref(),
+                        b"area"
+                            | b"base"
+                            | b"br"
+                            | b"col"
+                            | b"embed"
+                            | b"hr"
+                            | b"img"
+                            | b"input"
+                            | b"link"
+                            | b"meta"
+                            | b"param"
+                            | b"source"
+                            | b"track"
+                            | b"wbr"
+                    )
+                {
+                    skip = Some(tag.name);
+                }
+            }
+            Token::StartTag(tag) => match tag.name.as_ref() {
                 b"head" | b"style" | b"script" | b"title" | b"template" | b"svg" => {
                     if !tag.self_closing {
                         skip = Some(tag.name);
@@ -85,7 +139,7 @@ pub(crate) fn text(html: &str) -> String {
                         reader.words(&String::from_utf8_lossy(alt));
                     }
                 }
-                b"a" => {
+                b"a" if links => {
                     link = tag
                         .attributes
                         .get(b"href".as_slice())
@@ -95,7 +149,11 @@ pub(crate) fn text(html: &str) -> String {
             },
             Token::EndTag(tag) if skip.is_some() => {
                 if skip.as_ref() == Some(&tag.name) {
-                    skip = None;
+                    if nested > 0 {
+                        nested -= 1;
+                    } else {
+                        skip = None;
+                    }
                 }
             }
             Token::EndTag(tag) => match tag.name.as_ref() {
@@ -106,7 +164,7 @@ pub(crate) fn text(html: &str) -> String {
                 b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"tr" | b"blockquote" | b"li" => {
                     reader.newline()
                 }
-                b"a" => {
+                b"a" if links => {
                     if let Some(url) = link.take()
                         && !reader.text.ends_with(&url)
                     {

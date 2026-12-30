@@ -13,6 +13,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
+mod sync;
+
 const USER: &str = "me@gmail.com";
 const OTHER: &str = "other@gmail.com";
 const WAIT: Duration = Duration::from_secs(8);
