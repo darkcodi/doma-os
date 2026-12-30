@@ -109,7 +109,7 @@ Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up wh
 
 **It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
 
-`crates/limits/src/apps.rs` has the list. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
+`crates/limits/src/apps.rs` has the list, and the tab [**Permissions**](APP_ISOLATION.md#the-properties-of-an-app) shows it. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
 
 ### Finished programs
 

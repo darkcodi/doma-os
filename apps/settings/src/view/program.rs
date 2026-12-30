@@ -30,6 +30,14 @@ pub fn free(own: &Sheet, name: &str) -> String {
         format!(
             "{name} wasn't opened from the Start menu, so it isn't isolated and may do everything."
         )
+    } else if let Some(limits) = own.limits() {
+        let what = match limits.opens_others {
+            true => "the internet and devices at home",
+            false => "the internet, devices at home and other programs",
+        };
+        format!(
+            "{name} is a part of Doma, so it isn't isolated. Each time it opens, it gives up {what}. It may do everything else."
+        )
     } else if is_domas(&own.app) {
         format!("{name} is a part of Doma, so it isn't isolated and may do everything.")
     } else {

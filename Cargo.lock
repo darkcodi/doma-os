@@ -2503,6 +2503,7 @@ dependencies = [
  "doma-devices",
  "doma-hardware",
  "doma-layouts",
+ "doma-limits",
  "doma-lock",
  "doma-look",
  "doma-permission-windows",

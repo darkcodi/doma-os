@@ -171,6 +171,42 @@ fn domas_own_apps_have_both_tabs_without_the_permission_service() {
     assert!(screen.app.has_quit());
 }
 
+/// Paint can't do what it never needs. Picture Viewer opens pictures in other apps, so that line says Yes.
+#[test]
+fn an_app_of_doma_that_gives_something_up_says_so() {
+    for (app, given_up, words) in [
+        (
+            "paint",
+            &[Kind::Internet, Kind::Home, Kind::Programs][..],
+            "gives up the internet, devices at home and other programs.",
+        ),
+        (
+            "viewer",
+            &[Kind::Internet, Kind::Home],
+            "gives up the internet and devices at home.",
+        ),
+    ] {
+        let mut screen = open(&format!("doma:settings/app/{app}"));
+        screen.app.wait();
+        screen.click("settings.app.1");
+        assert!(screen.name("settings.app.note").contains(words));
+        for kind in Kind::ALL {
+            let kind_key = doma_permission_windows::words::kind_key(kind);
+            let level = format!("settings.app.level.{kind_key}");
+            let answer = if given_up.contains(&kind) {
+                "No"
+            } else {
+                "Yes"
+            };
+            assert_eq!(screen.value(&level), answer, "{app}: {kind_key}");
+            assert!(screen.app.node(&level).disabled);
+        }
+        screen.pictures(&format!("app-of-doma-{app}"));
+        screen.click("settings.app.ok");
+        assert!(screen.app.has_quit());
+    }
+}
+
 #[test]
 fn the_window_of_a_process_shows_its_own_program() {
     // The same window as from the Start menu.
