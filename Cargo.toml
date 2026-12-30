@@ -22,6 +22,8 @@ backend = "cranelift"
 "registry+https://github.com/rust-lang/crates.io-index#sha3@0.12.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#shake@0.1.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#x-wing@0.1.1" = "llvm"
+# Every virtual screen works out the checksum of its programs, which are some gigabytes. This way it takes seconds and not minutes.
+"registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3" = "llvm"
 # Pictures: what decodes a JPEG, turns its colors into those of the display and makes it smaller.
 "registry+https://github.com/rust-lang/crates.io-index#filtra_kernels@0.1.1" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#moxcms@0.8.2" = "llvm"
