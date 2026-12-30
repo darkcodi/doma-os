@@ -85,16 +85,17 @@ pub fn windows(app: &Minesweeper, look: &Look) -> Vec<WindowSpec> {
 
 fn menus(app: &Minesweeper) -> View {
     let levels = Level::ALL.into_iter().zip(ids::LEVELS);
-    let levels =
-        levels.map(|(level, id)| MenuItem::new(id, level.name()).chosen(app.level == Some(level)));
-    let own = MenuItem::new(ids::OWN, "Custom…").chosen(app.level.is_none());
+    let levels = levels.map(|(level, id)| {
+        MenuItem::new(id, level.name()).chosen(app.choices.level() == Some(level))
+    });
+    let own = MenuItem::new(ids::OWN, "Custom…").chosen(app.choices.level().is_none());
     let game = [MenuItem::new(ids::NEW, "New").keys("F2"), MenuItem::line()]
         .into_iter()
         .chain(levels)
         .chain([
             own,
             MenuItem::line(),
-            MenuItem::new(ids::QUESTIONS, "Marks (?)").checked(app.questions),
+            MenuItem::new(ids::QUESTIONS, "Marks (?)").checked(app.choices.questions),
             MenuItem::line(),
             MenuItem::new(ids::TIMES, "Best times…"),
             MenuItem::line(),

@@ -17,14 +17,13 @@ type App = Harness<Minesweeper>;
 
 const SEED: u64 = 1;
 
-fn start(scale: f32, app: Json) -> App {
+fn start(scale: f32, choices: Json) -> App {
     let args = vec!["--seed".into(), SEED.to_string()];
-    let saved = json!({ "app": app });
-    Harness::with(APP, scale, saved, args, Minesweeper::new)
+    Harness::with_preferences(APP, scale, Json::Null, args, choices, Minesweeper::new)
 }
 
 fn beginner() -> App {
-    start(1.0, Json::Null)
+    start(1.0, json!({}))
 }
 
 fn value(app: &App, id: &str) -> String {
@@ -101,7 +100,8 @@ fn a_game_is_won_with_the_mouse() {
     assert_eq!(value(&app, SECONDS), "12");
 
     // It is still there the next day, and a time that isn't better asks nothing.
-    let mut app = start(1.0, app.saved()["app"].clone());
+    let args = vec!["--seed".into(), SEED.to_string()];
+    let mut app = Harness::with(APP, 1.0, app.saved(), args, Minesweeper::new);
     app.click(&id(size, free(size)[0]));
     app.pass(Duration::from_secs(11));
     win(&mut app, size);
@@ -323,6 +323,60 @@ fn the_clock_wakes_nobody_while_the_window_is_hidden() {
 }
 
 #[test]
+fn profile_changes_keep_the_board_in_play_and_its_best_time_local() {
+    let mut app = beginner();
+    let size = Level::Beginner.size();
+    app.click(&id(size, free(size)[0]));
+    app.set_preferences(json!({"level":"expert","questions":false}));
+    assert_eq!(value(&app, FACE), "running");
+    win(&mut app, size);
+    assert!(app.node("fastest.words").name.contains("beginner"));
+    app.press("Ctrl+A");
+    app.type_text("Ana\n");
+    app.click("best-times.ok");
+    let mut saved = app.saved();
+    assert_eq!(saved["app"]["name"], "Ana");
+    assert_eq!(saved["app"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        app.preferences(),
+        json!({
+            "level":"expert", "own":{"wide":9,"high":9,"mines":10}, "questions":false
+        })
+    );
+
+    saved["app"]["level"] = json!("intermediate");
+    saved["app"]["questions"] = json!(true);
+    app.restart_with(saved);
+    assert_eq!(value(&app, LEFT), "99");
+    let first = field_id(0, 0);
+    app.right_click(&first);
+    app.right_click(&first);
+    assert_eq!(value(&app, &first), "Closed");
+    app.invoke(MAIN, "minesweeper.question-marks", "click", None)
+        .unwrap();
+    app.restart();
+    app.right_click(&first);
+    app.right_click(&first);
+    assert_eq!(value(&app, &first), "Question mark");
+    app.set_preferences(json!({"level":"custom","own":{"wide":13,"high":11,"mines":25}}));
+    app.invoke(MAIN, "minesweeper.custom-board", "click", None)
+        .unwrap();
+    assert_eq!(value(&app, "custom.mines"), "25");
+    app.press("Escape");
+    app.set_preferences(json!({}));
+    assert_eq!(value(&app, &first), "Question mark");
+    app.press("F2");
+    assert_eq!(value(&app, LEFT), "10");
+    app.set_preferences(json!({"level":"intermediate"}));
+    assert_eq!(value(&app, LEFT), "40");
+    app.set_preferences(json!({}));
+    assert_eq!(value(&app, LEFT), "10");
+    app.invoke(MAIN, "minesweeper.show-best-times", "click", None)
+        .unwrap();
+    assert_eq!(app.node("best-times.beginner.name").name, "Ana");
+}
+
+#[test]
 fn a_board_of_your_own_stays_within_its_limits() {
     let mut app = beginner();
     app.invoke(MAIN, "minesweeper.custom-board", "click", None)
@@ -344,6 +398,11 @@ fn a_board_of_your_own_stays_within_its_limits() {
     app.type_text("10");
     assert_eq!(value(&app, "custom.mines"), "261");
     app.click("custom.ok");
+    assert_eq!(app.preferences()["level"], "custom");
+    assert_eq!(
+        app.preferences()["own"],
+        json!({"wide":30,"high":10,"mines":261})
+    );
     assert_eq!(value(&app, LEFT), "261");
     assert!(app.has("minesweeper.field.10.30") && !app.has("minesweeper.field.11.1"));
     // It is there again the next time, and so is a level.
@@ -354,7 +413,7 @@ fn a_board_of_your_own_stays_within_its_limits() {
     app.restart();
     assert_eq!(value(&app, LEFT), "40");
     // Whatever stands in the file, there is a board.
-    let own = json!({ "level": null, "own": { "wide": 0, "high": 9000, "mines": 9000 } });
+    let own = json!({ "level": "custom", "own": { "wide": 0, "high": 9000, "mines": 9000 } });
     let app = start(1.0, own);
     assert_eq!(value(&app, LEFT), "184");
 }
