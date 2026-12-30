@@ -340,9 +340,9 @@ fn what_was_refused_has_a_list_of_its_own() {
     assert!(words(&first).contains("A build script of the project shop"));
     let allowed = app.node("events.allowed").name;
     // The clock of this window isn't that of the made-up lines.
-    let words = "everything that Claude Code in shop starts may open your SSH keys.";
+    let ends = "everything that Claude Code in shop starts may open your SSH keys.";
     assert!(
-        allowed.starts_with("Until ") && allowed.ends_with(words),
+        allowed.starts_with("Until ") && allowed.ends_with(ends),
         "{allowed}"
     );
     picture(&mut app, "protected-files");

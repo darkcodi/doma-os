@@ -14,7 +14,8 @@ const HINT: &str = "x-doma-refused";
 pub async fn follow(session: Connection) {
     let work = async {
         let refused = listen(&Connection::system().await?).await?;
-        zbus::Result::Ok(wake(&session, refused).await)
+        wake(&session, refused).await;
+        zbus::Result::Ok(())
     };
     if let Err(e) = work.await {
         tracing::warn!("nobody says when something protected is refused: {e}");

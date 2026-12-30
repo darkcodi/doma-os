@@ -1,0 +1,41 @@
+# docs/PROTECTED_FILES.md, "The window": one of the usual things is open to all programs, and gets protected again. The profile has it.
+schema = 1
+title = "The GitHub token is open to every program, and protected again"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/protected-files/github-token"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.protected-files.list.1" }
+until = { selected = true }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.protected-files.remove" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.protected-files.remove" }
+until = { name = "Protect" }
+timeout-ms = 20000
+
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/studio/protected-files.toml"
+contains = "open = true"
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.protected-files.remove" }
+
+[[expect]]
+do = "wait"
+target = { id = "settings.protected-files.remove" }
+until = { name = "Remove" }
+timeout-ms = 20000

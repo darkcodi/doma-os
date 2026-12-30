@@ -65,12 +65,13 @@ impl Fake {
         self.world().allowed.push(grant);
     }
 
-    /// Takes the name of the service. It is there for as long as the connection.
+    /// Takes the name of the service. It is there for as long as the connection, or until another one like it takes the name.
     pub async fn serve(&self, bus: &str) -> zbus::Result<zbus::Connection> {
         zbus::connection::Builder::address(bus)
             .serve_at(GUARD.path, self.clone())
             .serve_at(GUARD.path, self.files.clone())
             .name(GUARD.bus)
+            .allow_name_replacements(true)
             .build()
             .await
     }

@@ -1,0 +1,27 @@
+# docs/PROTECTED_FILES.md, "When something is refused": the balloon has the words of the guard, and Show leads to the whole list.
+schema = 1
+title = "A program is refused the SSH keys, and the balloon leads to the list"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake guard-wish refuse ssh-keys"]
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Allow…" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Show" }
+
+[[expect]]
+do = "wait"
+target = { window = "events", id = "events.list" }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "events", id = "events.allowed" }
+timeout-ms = 20000

@@ -34,6 +34,8 @@ impl Bus {
         }
     }
 
+    // Only the notifications use it.
+    #[allow(dead_code)]
     pub fn address(&self) -> &str {
         &self.address
     }

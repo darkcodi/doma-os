@@ -1,0 +1,55 @@
+# docs/PROTECTED_FILES.md: a folder gets onto the list in its properties, and Control Panel shows it.
+schema = 1
+title = "A folder is protected in its properties"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p ~/Taxes"]
+
+[[step]]
+do = "run"
+command = ["explorer"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "explorer.item.Taxes" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "explorer.item.Taxes" }
+
+[[step]]
+do = "press"
+keys = "Alt+Return"
+
+[[step]]
+do = "click"
+target = { id = "properties.2" }
+
+[[step]]
+do = "wait"
+target = { id = "properties.protect" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "properties.protect" }
+
+[[step]]
+do = "click"
+target = { id = "properties.ok" }
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/protected-files/~/Taxes"]
+wait-ready = true
+
+[[expect]]
+do = "wait"
+target = { id = "settings.protected-files.list.6" }
+until = { selected = true }
+timeout-ms = 20000
