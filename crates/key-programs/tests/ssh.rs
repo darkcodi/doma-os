@@ -590,3 +590,23 @@ fn after_a_no_ssh_says_which_key_it_was_and_the_push_ends() {
     ));
     assert_eq!(place.asked().len(), 1);
 }
+
+#[test]
+fn a_server_keeps_its_name_also_where_names_are_checksums() {
+    use doma_key_programs::hosts::names;
+    let place = Place::new(|_| Answer::Once);
+    let file = keygen(place.path(), "server", "ed25519", "");
+    let known = place.path().join("known");
+    fs::write(&known, format!("build.example {}", public(&file))).unwrap();
+    run(place.with("ssh-keygen").args(["-H", "-f"]).arg(&known));
+    let known = fs::read_to_string(&known).unwrap();
+    assert!(known.starts_with("|1|"), "{known}");
+    place.add(&file);
+    let key = place.desk.keys.lock().unwrap()[0].public.clone();
+    assert_eq!(
+        names(&key, &known, Some("build.example")),
+        ["build.example"]
+    );
+    // What a program says about itself has to fit the key.
+    assert_eq!(names(&key, &known, Some("github.com")), [""; 0]);
+}
