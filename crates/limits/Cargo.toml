@@ -11,7 +11,13 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-beside.workspace = true
+doma-log.workspace = true
 landlock = "0.4"
 libc.workspace = true
 rustix.workspace = true
 seccompiler = "0.5"
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

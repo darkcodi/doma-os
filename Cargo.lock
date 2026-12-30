@@ -1346,6 +1346,7 @@ name = "doma-calculator"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-limits",
  "doma-numbers",
  "doma-toolkit",
  "num-rational",
@@ -1800,10 +1801,14 @@ dependencies = [
 name = "doma-limits"
 version = "0.2.6"
 dependencies = [
+ "doma-beside",
+ "doma-log",
  "landlock",
  "libc",
  "rustix 1.1.7",
  "seccompiler",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -1937,6 +1942,7 @@ name = "doma-minesweeper"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-limits",
  "doma-toolkit",
  "jiff",
  "serde",
@@ -1951,6 +1957,7 @@ version = "0.2.6"
 dependencies = [
  "chardetng",
  "doma-beside",
+ "doma-limits",
  "doma-platform",
  "doma-portal",
  "doma-printing",
@@ -2016,6 +2023,7 @@ version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-bus",
+ "doma-limits",
  "doma-look",
  "doma-printing",
  "doma-toolkit",
@@ -2594,6 +2602,7 @@ name = "doma-solitaire"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-limits",
  "doma-toolkit",
  "jiff",
  "serde",
@@ -2844,6 +2853,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-explorer",
+ "doma-limits",
  "doma-picture-reader",
  "doma-pictures",
  "doma-printing",

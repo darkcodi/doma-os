@@ -99,6 +99,18 @@ Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and 
 
 **The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
 
+### Doma's own apps
+
+Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
+
+- **The internet and devices at home.** The kernel refuses every connection but those to programs on this computer, and also refuses it to every program that the app starts. Printing still works, because the print service talks to the printer.
+- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The other three start nothing at all.
+- **Looking into other programs** that run, or changing their memory.
+
+**It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
+
+`crates/limits/src/apps.rs` has the list. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
+
 ### Finished programs
 
 Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.

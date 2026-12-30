@@ -3,12 +3,16 @@
 //!
 //! - [`only`] leaves a program the few calls that it names. That is for whoever reads a file from a stranger.
 //! - [`folders`] leaves it a few files and folders.
+//! - [`give_up`] is the first line of an app that reads files itself. [`of`] has what each of them can do without, and Control Panel
+//!   shows it.
 //!
 //! All of this counts for the thread that calls it, and for those that it starts afterwards. So it comes before there are any.
 
+mod apps;
 mod calls;
 mod folders;
 
+pub use apps::{Limits, give_up, of};
 pub use calls::{Call, only};
 pub use folders::folders;
 

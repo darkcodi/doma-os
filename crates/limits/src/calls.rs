@@ -101,6 +101,24 @@ pub fn only(more: &[Call]) -> io::Result<()> {
     apply(rules, refused(), SeccompAction::Allow)
 }
 
+/// From now on, this thread has only the sockets of this computer, and nothing it starts has others. With `starts`, it may start
+/// programs.
+pub(crate) fn no_internet(starts: bool) -> io::Result<()> {
+    let local = libc::AF_UNIX as u64;
+    let others = rule(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, local)?;
+    let mut rules = BTreeMap::from([
+        (libc::SYS_socket, vec![others]),
+        // A second way to all of this that no filter sees.
+        (libc::SYS_io_uring_setup, Vec::new()),
+    ]);
+    if !starts {
+        rules.insert(libc::SYS_execve, Vec::new());
+        rules.insert(libc::SYS_execveat, Vec::new());
+    }
+    // Calls with the numbers of 32 bits end the program, and those of x32 are in no kernel of Doma.
+    apply(rules, SeccompAction::Allow, refused())
+}
+
 fn refused() -> SeccompAction {
     SeccompAction::Errno(libc::EPERM as u32)
 }

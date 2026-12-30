@@ -17,6 +17,7 @@ name = "doma_viewer"
 doma-bus.workspace = true
 # Explorer says in which order the pictures of a folder come, and puts them into the Trash.
 doma-explorer = { path = "../explorer" }
+doma-limits.workspace = true
 doma-pictures.workspace = true
 doma-printing.workspace = true
 doma-profile.workspace = true

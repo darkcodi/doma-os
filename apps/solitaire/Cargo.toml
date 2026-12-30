@@ -15,6 +15,7 @@ name = "doma_solitaire"
 
 [dependencies]
 doma-bus.workspace = true
+doma-limits.workspace = true
 doma-toolkit.workspace = true
 jiff.workspace = true
 serde.workspace = true
