@@ -46,6 +46,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Letters of a password reach an app, because the lock screen isn't there yet, or because no password was needed yet | The compositor locks in the moment when the shortcut is pressed, and keeps what is typed after it for the lock screen. If a key ends the picture before a password is needed, no app gets what is typed in one go after it | |
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first manual push and warns you. An automatic push waits if Doma cannot verify that the repository is private. Secrets in it are encrypted | 30 |
+| You or an agent push a commit with a key in it, and strangers read it | [Doma looks at every push](#keys-in-a-push) and asks first. `git push --no-verify` goes around it | |
 | Somebody else with access to your repository wants your secrets | Only the recovery key opens them for a new installation, and it isn't in the repository | 20, 30 |
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
@@ -80,6 +81,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Letting programs become root [without a question](#becoming-root)
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
+- No longer asking before a [push with a key in it](#keys-in-a-push)
 - Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
@@ -235,6 +237,25 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 - **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
 - **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
+
+## Keys in a push
+
+**Before a push leaves this computer, Doma looks for keys and passwords in it.** If there is one, the push waits, and [a window](DESIGN.md#a-key-in-a-push) says in which file and line, and whether everybody can read the repository it goes to. This works for every `git push`, by you or by an agent, and for **Push** in [Your changes](DESIGN.md#your-changes).
+
+- **What it looks at:** the lines that are new in the commits that the other side doesn't have. A key that a later commit takes out again is still in the earlier one, so Doma finds it there. For more than 1,000 commits, it looks at the newest 1,000 one by one, and at the files as they were before. After 10 seconds or 300 MB it stops looking, says so, and the push goes on.
+- **What it finds:** private keys, the tokens of about 45 services, such as GitHub, crates.io, AWS and Anthropic, which say by their first letters what they are, and random values with a telling name, such as `password = "..."`. In files such as `.env`, a password that you have thought of counts, too.
+- **What it leaves out:** examples such as `changeme`, and most of what is in tests and in the docs of a project. A real key that you put into a test can slip through, unless it is a token of GitHub or npm.
+- **An agent reads why its push stopped:** the file, the line, the kind of key and the commit. It also reads that a new commit without the key isn't enough. The key itself is in no message and no log, only its first letters.
+- **Push anyway** counts for this key from then on, wherever it is. Doma keeps a salted checksum of it in `~/.local/state/doma/allowed-keys`, and not the key. If the server has closed the connection while you were thinking, push again, and it goes.
+- **Without a desktop,** for example over SSH, nobody can be asked. The push stops, and the text says how to go on.
+
+**It isn't a barrier.** It is there for accidents: `git push --no-verify` goes around it, and so can an agent that wants to. Copying a file with something else than Git goes past it, and so does an app that runs Git in [a room](#what-an-app-sees). A folder on this computer isn't looked at, because nothing leaves. If something in the look itself fails, the push goes on and says so.
+
+**How it works.** `/etc/gitconfig` has a `pre-push` hook, which Git can read from there since version 2.54. It runs beside the hooks that a project has, and replaces none. To find out whether a repository on GitHub is public, Doma tries to read it there without signing in. It asks about no other repository and no other host.
+
+**To turn it off:** `security.keys-in-pushes = false` in your [profile](PROFILES.md#keys-in-a-push), or `git config hook.doma-keys.enabled false` for a single project.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the limits, and what counts as a key)
 
 ## Programs with full rights
 

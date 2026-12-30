@@ -328,6 +328,8 @@ mod rank {
     pub const USER: u8 = 5;
     pub const LOCK: u8 = 6;
     pub const LID: u8 = 7;
+    /// Doma no longer asks about something that could do harm.
+    pub const ASK: u8 = 8;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -1673,6 +1675,7 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         );
         out.push(said.then(": ", on_or_off(new.changes.automatic)));
     }
+    let asks = |on| if on { rank::OWNER } else { rank::ASK };
     if old.security.known_holes != new.security.known_holes {
         let title = "Look for known holes in packages";
         let said = Said::new("security.known-holes", rank::OWNER, title);
@@ -1680,8 +1683,21 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     if old.security.ask_for_root != new.security.ask_for_root {
         let title = "Ask before a program becomes root";
-        let said = Said::new("security.ask-for-root", rank::USER, title);
+        let said = Said::new(
+            "security.ask-for-root",
+            asks(new.security.ask_for_root),
+            title,
+        );
         out.push(said.then(": ", on_or_off(new.security.ask_for_root)));
+    }
+    if old.security.keys_in_pushes != new.security.keys_in_pushes {
+        let title = "Ask before a push with a key in it";
+        let said = Said::new(
+            "security.keys-in-pushes",
+            asks(new.security.keys_in_pushes),
+            title,
+        );
+        out.push(said.then(": ", on_or_off(new.security.keys_in_pushes)));
     }
 }
 

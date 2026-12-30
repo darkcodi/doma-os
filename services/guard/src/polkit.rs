@@ -255,6 +255,7 @@ impl Polkit {
         let agent = Agent {
             polkit: self.clone(),
             owner,
+            bus: bus.clone(),
         };
         let (own, _visit) = if is_root {
             let session = SessionProxy::builder(bus)
@@ -262,6 +263,9 @@ impl Polkit {
                 .build()
                 .await?;
             let scope = session.scope().await?;
+            if scope.is_empty() {
+                return Err("it has no processes of its own".into());
+            }
             let group = format!("/sys/fs/cgroup/user.slice/user-{owner}.slice/{scope}");
             let visit = crate::visit::send(group.as_ref()).await?;
             let stream = visit.bus.try_clone()?;
@@ -358,6 +362,8 @@ trait Session {
 struct Agent {
     polkit: Arc<Polkit>,
     owner: u32,
+    /// The guard's own connection. The one that polkit calls belongs to a process that has ended.
+    bus: zbus::Connection,
 }
 
 impl Agent {
@@ -421,11 +427,18 @@ impl Agent {
             identity.0 == "unix-user" && user == Some(self.owner)
         };
         let identity = identities.iter().find(is_owner).or(identities.first());
-        let authority = AuthorityProxy::new(bus).await?;
-        authority
-            .authentication_agent_response2(0, &cookie, identity.ok_or_else(refused)?)
-            .await?;
-        Ok(())
+        let answered = async {
+            let authority = AuthorityProxy::new(&self.bus).await?;
+            let identity = identity.ok_or(zbus::Error::MissingField)?;
+            // Not who answers, but whose session it is.
+            authority
+                .authentication_agent_response2(self.owner, &cookie, identity)
+                .await
+        };
+        answered.await.map_err(|error| {
+            tracing::error!("polkit doesn't take the owner's yes: {error}");
+            refused()
+        })
     }
 
     /// Whoever wanted it doesn't any more.
@@ -459,7 +472,13 @@ impl Polkit {
                 .trim_end()
                 .to_owned(),
         };
-        let mut wants = clean(message, 300);
+        // Most say `Authentication is required to restart …`, and nobody authenticates here.
+        let message = message
+            .strip_prefix("Authentication is required to ")
+            .unwrap_or(message);
+        let mut letters = message.chars();
+        let first = letters.next().map(|c| c.to_uppercase().to_string());
+        let mut wants = clean(&(first.unwrap_or_default() + letters.as_str()), 300);
         for (name, words) in [("unit", "unit"), ("verb", "what to do")] {
             if let Some(value) = details.get(name) {
                 wants = format!("{wants} ({words}: {})", clean(value, 100));

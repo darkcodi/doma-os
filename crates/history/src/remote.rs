@@ -6,7 +6,7 @@
 use crate::cancel::Cancel;
 use crate::error::{Error, Result, at, at_os};
 use crate::git::{Output, without_passwords};
-use crate::repository::{Options, Repository, Turn, refs};
+use crate::repository::{BeforePush, Options, Outgoing, Repository, Turn, refs};
 use crate::step::Step;
 use crate::tree::Id;
 use doma_bus::types::{IncomingFrom, SharedFile};
@@ -304,14 +304,15 @@ impl Repository {
     ) -> Result<Pushed> {
         const DOING: &str = "push your versions";
         let address = parse(address)?;
-        let (head, branch, versions) = {
+        let (head, there, branch, versions) = {
             let turn = self.turn()?;
             let Some(head) = turn.head()? else {
                 return Ok(Pushed::Done { versions: 0 });
             };
-            let there = turn.there()?.map(|id| format!("^{id}"));
+            let there = turn.there()?;
+            let known_there = there.as_ref().map(|id| format!("^{id}"));
             let mut range = vec![head.as_str()];
-            range.extend(there.as_deref());
+            range.extend(known_there.as_deref());
             let outgoing = turn.log(&range, &[])?;
             if let Some(known) = known {
                 if outgoing.is_empty() {
@@ -329,10 +330,27 @@ impl Repository {
             }
             (
                 head,
+                there,
                 turn.branch()?,
                 u32::try_from(outgoing.len()).unwrap_or(u32::MAX),
             )
         };
+        // It can ask somebody, so nothing else waits for it.
+        if let Some(BeforePush(check)) = self.options.before_push.as_ref().filter(|_| versions > 0)
+        {
+            check(&Outgoing {
+                git: &self.options.git,
+                folder: &self.git.dir,
+                address: address.whole,
+                newest: head.as_str(),
+                there: there.as_ref().map(|id| id.as_str()),
+                cancel,
+            })
+            .map_err(Error::Held)?;
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+        }
         let _network = self.network()?;
         let output = self
             .on_the_network(DOING, &address, cancel)?

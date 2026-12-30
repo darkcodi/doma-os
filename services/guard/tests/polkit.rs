@@ -172,7 +172,10 @@ async fn a_click_answers_polkit() {
         computer.clicks(click);
         assert_eq!(soon("an answer", asking).await.unwrap().is_ok(), agrees);
         let answered = yes.try_recv().ok();
-        assert_eq!(answered, agrees.then(|| (0, click.to_owned())));
+        assert_eq!(
+            answered,
+            agrees.then(|| (rustix::process::getuid().as_raw(), click.to_owned()))
+        );
     }
 
     // Any program can call the agent, and could show one thing for another.

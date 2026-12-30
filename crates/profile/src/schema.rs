@@ -991,6 +991,9 @@ fn current() -> Schema {
         system("security.ask-for-root", Rebuild, Kind::Switch)
             .starts_as(crate::Security::default().ask_for_root)
             .sensitive(),
+        system("security.keys-in-pushes", Live, Kind::Switch)
+            .starts_as(crate::Security::default().keys_in_pushes)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2284,6 +2287,7 @@ mod tests {
                 "startup",
                 "account.name",
                 "security.ask-for-root",
+                "security.keys-in-pushes",
             ]
         );
     }

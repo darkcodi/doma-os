@@ -29,6 +29,7 @@ doma-permissions.workspace = true
 doma-pictures.workspace = true
 doma-printing.workspace = true
 doma-profile.workspace = true
+doma-push-check.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true
 doma-units.workspace = true
@@ -52,6 +53,7 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-key-finder = { workspace = true, features = ["fake"] }
 doma-printing = { workspace = true, features = ["fake"] }
 doma-explorer = { path = "../../apps/explorer" }
 doma-picture-reader.workspace = true

@@ -222,6 +222,15 @@ automatic = false
 
 The third setting controls [getting changes from your repository](ARCHITECTURE.md#getting-changes-from-your-repository). It is independent of both boxes and has no control in the window.
 
+### Keys in a push
+
+```toml
+[security]
+keys-in-pushes = true   # Doma asks before a push takes a key or a password along
+```
+
+`false` turns that [question](SECURITY.md#keys-in-a-push) off, for every project and at once. A program from outside Doma can't do that without your yes. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
+
 ### A photo of your own
 
 The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. No line in `doma.toml` names it.

@@ -33,6 +33,7 @@
     ./firefox.nix
     ./first.nix
     ./guard.nix
+    ./git.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix
