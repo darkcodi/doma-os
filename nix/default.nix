@@ -142,8 +142,28 @@ let
           ]
           ++ lib.optional read.localBuild (
             { config, ... }:
+            let
+              inherit (config.doma) build heic;
+              packages = if read.server then build.forServer heic else build.forFolder heic;
+              system = config.nixpkgs.hostPlatform.system;
+              name = builtins.unsafeDiscardStringContext;
+              needs = map (program: {
+                plan = name program.drvPath;
+                path = name program.outPath;
+              }) packages.serverPrograms;
+            in
             {
-              doma.package = lib.mkOverride 900 (config.doma.build.forFolder config.doma.heic).doma;
+              doma.package = lib.mkOverride 900 packages.doma;
+              doma.finished = lib.mkIf read.server (
+                lib.mkForce {
+                  inherit needs;
+                  programs = listed.${system} or { };
+                  server = {
+                    inherit system heic;
+                    outputs = map (need: need.path) needs;
+                  };
+                }
+              );
             }
           )
           ++ modules
