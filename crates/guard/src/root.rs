@@ -19,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Only root gets to it.
-pub const SOCKET: &str = "/run/doma/guard/root.sock";
+pub const SOCKET: &str = "/run/doma-guard/root.sock";
 
 /// Longer than any command that Linux starts.
 pub const LONGEST: u64 = 8 << 20;
@@ -174,7 +174,7 @@ impl Lines {
 
 /// What a caller has set for the command, without what every command gets. With some of these, `ls` does something else than `ls`.
 pub fn unusual(environment: impl IntoIterator<Item = String>) -> Vec<String> {
-    const USUAL: [&str; 34] = [
+    const USUAL: [&str; 36] = [
         "COLORFGBG",
         "COLORS",
         "COLORTERM",
@@ -185,6 +185,8 @@ pub fn unusual(environment: impl IntoIterator<Item = String>) -> Vec<String> {
         "HOME",
         "HOSTNAME",
         "INPUTRC",
+        "KRB5CCNAME",
+        "XDG_CURRENT_DESKTOP",
         "KDEDIR",
         "LANG",
         "LANGUAGE",

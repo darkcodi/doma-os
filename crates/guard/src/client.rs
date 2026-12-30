@@ -81,6 +81,35 @@ pub async fn caller(
     (ask().await.ok()?.process_id() == Some(pid)).then_some((chain, held))
 }
 
+/// For a service of root that gets a message: whether the owner is behind it. That is so if one of these parts of Doma has sent it, or
+/// a program of Doma that the owner has typed. For anybody else, the owner is asked. `Err` is what the caller should hear.
+pub async fn agrees(
+    bus: &zbus::Connection,
+    sender: &UniqueName<'_>,
+    parts: &[&str],
+    question: &Question,
+) -> Result<(), Error> {
+    let gone = || Error::Denied("Whoever asked for this has ended.".into());
+    let (chain, held) = caller(bus, &Reader::default(), sender)
+        .await
+        .ok_or_else(gone)?;
+    let is_part = chain
+        .part_of_doma()
+        .is_some_and(|name| parts.contains(&name));
+    if is_part || chain.typed_part_of_doma().is_some() {
+        return Ok(());
+    }
+    let guard = Guard::on(bus).await?;
+    let answer = guard.ask(question, &held).await;
+    let answer = answer.map_err(|error| {
+        Error::Unavailable(format!("Doma can't ask the owner about this: {error}"))
+    })?;
+    if answer.answer.is_yes() {
+        return Ok(());
+    }
+    Err(Error::Denied("The owner didn't agree to this.".into()))
+}
+
 pub(crate) fn json(value: &impl serde::Serialize) -> Result<String, Error> {
     serde_json::to_string(value).map_err(|error| Error::Failed(format!("{error}.")))
 }
