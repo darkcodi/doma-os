@@ -878,7 +878,13 @@ impl Core for Service {
                     Role::Window => Typer::Window,
                     _ => Typer::Terminal,
                 };
-                self.unlock(typer, password.reveal().as_bytes());
+                match typer {
+                    // Nobody waits for Argon2 before they see their desktop.
+                    Typer::Screen => self.screen_is_unlocked(password),
+                    _ => {
+                        self.unlock(typer, password.reveal().as_bytes());
+                    }
+                }
                 Ok(Reply::Status(Service::status(self)))
             }
             Request::Lock => {

@@ -9,11 +9,18 @@ use crate::plan::random;
 use crate::programs::Call;
 use crate::secret::Secret;
 use std::path::Path;
-use yescrypt::{PasswordHasher, Yescrypt};
+use yescrypt::{Mode, Params, PasswordHasher, Yescrypt};
 
 /// The password as NixOS stores it. `/etc/shadow` never sees the password itself.
+///
+/// It costs as much to guess as one from `passwd` (`rounds` in `nix/modules/doma-keys.nix`): 128 MB and about 150 ms. The same password opens
+/// Doma Keys, so this must not be the easier place to try it.
 pub(crate) fn password_hash(password: &Secret) -> Result<String> {
-    let hash = Yescrypt::default()
+    let usual = Params::default();
+    let cost = Params::new(Mode::default(), usual.n() << 3, usual.r(), usual.p());
+    let cost =
+        cost.map_err(|error| Error::other(format!("The password can't be stored: {error}.")))?;
+    let hash = Yescrypt::from(cost)
         .hash_password_with_salt(password.expose().as_bytes(), &random::<16>()?)
         .map_err(|error| Error::other(format!("The password can't be stored: {error}.")))?;
     Ok(hash.as_str().to_owned())
@@ -70,8 +77,8 @@ mod tests {
     fn passwords_are_stored_as_nixos_reads_them() {
         let password = Secret::new("geheim");
         let hash = password_hash(&password).unwrap();
-        // The settings that libxcrypt uses by default.
-        assert!(hash.starts_with("$y$j9T$"), "{hash}");
+        // As `mkpasswd -m yescrypt -R 8` has it.
+        assert!(hash.starts_with("$y$jCT$"), "{hash}");
         assert_ne!(hash, password_hash(&password).unwrap());
         assert!(!hash.contains("geheim"));
         // Made with `mkpasswd -m yescrypt`.

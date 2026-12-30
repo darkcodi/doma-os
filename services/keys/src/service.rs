@@ -428,6 +428,21 @@ impl Service {
         state
     }
 
+    /// The same for the lock screen, and it goes on in another thread. Whoever wants an entry waits from now on.
+    pub fn screen_is_unlocked(&self, password: Secret) {
+        let trying = self.begins();
+        let service = self.me();
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let state = service.unlock(Typer::Screen, password.reveal().as_bytes());
+            drop(trying);
+            tracing::info!(
+                "The screen is unlocked: {state:?}, after {} ms",
+                begun.elapsed().as_millis()
+            );
+        });
+    }
+
     fn has_tried(&self, state: State) {
         self.tell_state();
         match state {
