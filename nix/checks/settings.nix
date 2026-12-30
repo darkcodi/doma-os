@@ -1539,7 +1539,9 @@ let
           messenger =
             let
               inherit (plain.environment) etc;
-              manifest = builtins.fromJSON etc."firefox/doma/keys.json".text;
+              manifest = builtins.fromJSON (
+                builtins.unsafeDiscardStringContext etc."firefox/doma/keys.json".text
+              );
             in
             [
               manifest.name
