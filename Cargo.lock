@@ -1928,8 +1928,21 @@ dependencies = [
 name = "doma-keys-app"
 version = "0.2.6"
 dependencies = [
+ "doma-bus",
+ "doma-desktop",
+ "doma-guard",
+ "doma-key-import",
  "doma-keys",
  "doma-toolkit",
+ "futures-util",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zeroize",
 ]
 
 [[package]]

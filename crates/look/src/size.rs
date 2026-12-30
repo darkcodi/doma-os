@@ -51,7 +51,7 @@ sizes! {
         solitaire: SolitaireSize,
         mail: MailSize, builds: BuildsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, known_holes: KnownHolesSize, graph: GraphSize, tasks: TasksSize,
+        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, known_holes: KnownHolesSize, keys: KeysSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
     SharingSize { edge: f32, height: f32, width: f32, group_width: f32, stop: f32, group_stop: f32, side: f32 }
@@ -272,6 +272,13 @@ sizes! {
     /// Known holes.
     KnownHolesSize {
         package: f32, what: f32, fixed: f32, project: f32, about: f32,
+    }
+    /// Doma Keys.
+    KeysSize {
+        window: [f32; 2], least: [f32; 2], side: f32, side_range: [f32; 2], below: f32, below_log: f32, below_range: [f32; 2],
+        items: [f32; 4], log: [f32; 5], allowed: [f32; 5], look_at: [f32; 2], earlier: [f32; 4],
+        button: f32, clock: f32, long_shown: f32, editor: f32, label: f32, note: f32, long: f32, lines: f32, unlock: f32, words: f32,
+        move_in_window: f32, move_in: [f32; 3], move_in_list: f32, move_in_about: f32,
     }
     /// Event Viewer.
     EventsSize {
