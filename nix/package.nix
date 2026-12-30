@@ -926,6 +926,8 @@ in
           "doma-activation-helper"
           "doma-firefox-look"
           "doma-folder-helper"
+          "doma-guard-service"
+          "doma-question"
           "doma-radio-keeper"
           "doma-session-manager"
           "doma-start-words"

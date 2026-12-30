@@ -247,6 +247,20 @@ gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
     answers("esc", None);
     assert_ne!(agent_says().0, 0);
 
+    // A click in a window of Doma without a mouse, such as on **Activate**. Only Search may choose something for the owner.
+    in_session(format!("{OPEN} services 0 ''"));
+    click("services", id("services.row.sample"));
+    let (code, said) = agent(
+        r#"(echo '{"type":"hello","version":1,"app":"search","build":""}'; for id in $(seq 40); do echo "{\"type\":\"run-command\",\"id\":$id,\"command\":\"services.stop\"}"; done; sleep 2) | socat - UNIX:/run/user/1000/doma/desktop.sock"#,
+    );
+    assert_eq!(code, 0, "{said}");
+    machine().wait_until_succeeds("journalctl -b | grep 'Another program than Search wanted'");
+    machine().succeed("systemctl is-active sample");
+    close("services", id("services.row.sample"));
+    // A keyboard of the desktop's own, for input methods. With one, a program could type in Terminal.
+    let (code, said) = agent("WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell wtype x");
+    assert!(code != 0 && said.contains("virtual keyboard"), "{said}");
+
     // Terminals that nobody types in, and chains that are cut off.
     for command in [
         "script -qec 'sudo id -u' /dev/null",

@@ -345,6 +345,36 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
         made.unit = "app-doma-terminal-2923.scope";
     };
     assert_eq!(part(&orphan), None);
+    // systemd starts a program for everybody, under any name, and with any desktop.
+    let with = |line: &'static str| {
+        part(&move |made: &mut Made<'static>| {
+            service(made);
+            made.environment = vec![line].leak();
+        })
+    };
+    for usual in [
+        "XDG_RUNTIME_DIR=/run/user/1000",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus,guid=6a",
+        "WAYLAND_DISPLAY=wayland-doma-0",
+        "WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell",
+        "PATH=/run/current-system/sw/bin",
+    ] {
+        assert!(with(usual).is_some(), "{usual}");
+    }
+    for other in [
+        "XDG_RUNTIME_DIR=/tmp/other",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus2",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus,guid=6a;unix:path=/tmp/bus",
+        "WAYLAND_DISPLAY=/tmp/wayland-0",
+        "WAYLAND_DISPLAY=/run/user/1000/doma/../wayland-9",
+        "WAYLAND_SOCKET=7",
+        "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/bus",
+        "DOMA_SCREEN=x",
+    ] {
+        assert_eq!(with(other), None, "{other}");
+    }
 }
 
 #[test]

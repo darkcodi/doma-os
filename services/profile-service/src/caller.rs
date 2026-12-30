@@ -5,7 +5,6 @@ use crate::error::{Failure, Result};
 use crate::places::Places;
 use doma_bus::types::Ask;
 use doma_profile::Difference;
-use doma_who::Reader;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use zbus::names::{OwnedUniqueName, WellKnownName};
@@ -80,7 +79,7 @@ impl Caller {
     pub async fn is_trusted(&self, places: &Places) -> bool {
         self.name.is_none()
             || self.program().await.is_some_and(|program| {
-                is_ours(&places.programs, &program.path) && is_started_by_the_session(program.pid)
+                is_ours(&places.programs, &program.path) && is_a_real_part(program.pid)
             })
     }
 
@@ -88,8 +87,14 @@ impl Caller {
     async fn who_prompts(&self) -> zbus::Result<(u32, OwnedUniqueName)> {
         let known = zbus::fdo::DBusProxy::new(&self.bus).await?;
         let name = WellKnownName::try_from(doma_bus::CONFIRM.bus)?;
-        known.start_service_by_name(name.clone(), 0).await?;
-        let owner = known.get_name_owner(name.into()).await?;
+        // Starting it is only for a prompt that isn't there. The bus refuses to start one that no file describes, also if it runs.
+        let owner = match known.get_name_owner(name.clone().into()).await {
+            Ok(owner) => owner,
+            Err(_) => {
+                known.start_service_by_name(name.clone(), 0).await?;
+                known.get_name_owner(name.into()).await?
+            }
+        };
         let pid = known.get_connection_unix_process_id(owner.inner().to_owned().into());
         Ok((pid.await?, owner))
     }
@@ -97,7 +102,7 @@ impl Caller {
     /// The confirmation prompt. Any program can take its name on the bus and say yes, so this looks at who has it.
     async fn prompt(&self) -> Result<doma_bus::ConfirmProxy<'static>> {
         let (pid, owner) = self.who_prompts().await?;
-        if !is_started_by_the_session(pid) {
+        if !is_a_real_part(pid) {
             return Err(Failure::unavailable(
                 "Another program pretends to be Doma's confirmation prompt, so Doma can't ask you. Nothing has changed.".to_owned(),
             ));
@@ -151,14 +156,8 @@ impl Caller {
 }
 
 /// Whether the owner's session has started this program. Any program can start one of Doma's in a desktop of its own, and click in there.
-/// Where this service itself isn't a part of an installed system, as on a virtual screen, there is nothing to compare with.
-fn is_started_by_the_session(pid: u32) -> bool {
-    let reader = Reader::default();
-    let part = |pid: u32| {
-        let chain = i32::try_from(pid).ok().and_then(|pid| reader.of_pid(pid));
-        chain.is_some_and(|chain| chain.part_of_doma().is_some())
-    };
-    !part(std::process::id()) || part(pid)
+fn is_a_real_part(pid: u32) -> bool {
+    i32::try_from(pid).is_ok_and(|pid| doma_who::is_fellow_part(pid, None))
 }
 
 /// Whether this is one of the programs that came with this one. `programs` can have links to them, and a program that runs is

@@ -24,6 +24,7 @@ doma-pointers.workspace = true
 doma-profile.workspace = true
 # Only what both have to agree on.
 doma-session-manager = { path = "../services/session-manager", default-features = false }
+doma-who.workspace = true
 # Only the server and its types. The feature `cases` would bring in all of `doma test`.
 doma-screens = { workspace = true, default-features = false }
 # Only the code that lays out text and draws. Title bars look like everything else.

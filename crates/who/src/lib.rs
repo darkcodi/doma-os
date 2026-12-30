@@ -55,6 +55,9 @@ pub struct Program {
     unit: String,
     /// It is one of Doma's own files, and nothing else was loaded into it. Its name alone says nothing.
     is_real: bool,
+    /// Its environment names the desktop, the bus and the folder that every program of its user has. Whoever asks systemd to start a
+    /// program can name others, with a desktop behind them that clicks by itself.
+    is_at_home: bool,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
     /// the kernel names for it.
     is_elsewhere: bool,
@@ -210,6 +213,7 @@ impl Reader {
             stat,
             unit: String::new(),
             is_real: false,
+            is_at_home: false,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
                 .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
@@ -227,9 +231,11 @@ impl Reader {
     fn look_closer(&self, program: Program, folder: &Path) -> Program {
         let environment = read_up_to(&folder.join("environ"), LONGEST);
         let mut lines = environment.split(|byte| *byte == 0);
-        let is_changed = lines.any(|line| line.starts_with(b"LD_"));
+        let is_changed = lines.clone().any(|line| line.starts_with(b"LD_"));
+        let is_at_home = lines.all(|line| is_usual(line, program.user));
         Program {
             unit: self.unit(program.pid),
+            is_at_home,
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -338,6 +344,48 @@ fn user(folder: &Path) -> Option<u32> {
         return None;
     };
     Some(real.max(now))
+}
+
+/// Whether a line of an environment leads to nothing but the desktop, the bus and the folder of this user.
+fn is_usual(line: &[u8], user: u32) -> bool {
+    let line = String::from_utf8_lossy(line);
+    let Some((name, value)) = line.split_once('=') else {
+        return true;
+    };
+    let folder = format!("/run/user/{user}");
+    match name {
+        "XDG_RUNTIME_DIR" => value == folder,
+        "DBUS_SESSION_BUS_ADDRESS" => {
+            let rest = value.strip_prefix(&format!("unix:path={folder}/bus"));
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(',') && !rest.contains(';'))
+        }
+        "WAYLAND_DISPLAY" => {
+            let private = value.strip_prefix(&format!("{folder}/doma/"));
+            let name = private.unwrap_or(value);
+            name.starts_with("wayland-") && !name.contains('/')
+        }
+        "WAYLAND_SOCKET" | "DBUS_SYSTEM_BUS_ADDRESS" | "DOMA_SCREEN" | "DOMA_FOREIGN" => false,
+        _ => true,
+    }
+}
+
+/// For a part of Doma that hears from another process: whether that one is a real part, too, and has this name, if one is given. Then a click
+/// in it is a click of the owner.
+///
+/// Where this program itself isn't a part of an installed system, as on a virtual screen, there is nothing to compare with, and everybody
+/// counts.
+pub fn is_fellow_part(pid: i32, named: Option<&str>) -> bool {
+    let reader = Reader::default();
+    let part = |pid: i32, named: Option<&str>| {
+        let chain = reader.of_pid(pid);
+        chain.is_some_and(|chain| {
+            chain
+                .part_of_doma()
+                .is_some_and(|name| named.is_none_or(|named| named == name))
+        })
+    };
+    let own = i32::try_from(std::process::id()).unwrap_or_default();
+    !part(own, None) || part(pid, named)
 }
 
 /// Whoever types in a terminal, runs an app or builds something decides what these do.
@@ -547,7 +595,11 @@ impl Chain {
         let started = match self.end {
             End::Desktop => last.name == "doma-session-manager",
             // systemd has started it, which anybody can ask for. But a program whose starter has ended is in no service of its name.
-            End::Background => last.unit == format!("{}.service", last.name),
+            End::Background => {
+                last.unit == format!("{}.service", last.name)
+                    && last.is_at_home
+                    && program.is_at_home
+            }
             _ => false,
         };
         started.then_some(name)

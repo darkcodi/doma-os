@@ -1133,7 +1133,7 @@ help = 530
 text = 220                 # how high the text for help is
 root-time = 92              # the columns of the list As root
 root-program = 92
-root-by = 140
+root-by = 152
 root-answer = 116
 
 [size.services]             # Services

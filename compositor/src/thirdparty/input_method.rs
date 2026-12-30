@@ -26,7 +26,7 @@ use smithay::{
     },
 };
 
-use crate::{clients::is_part, seat::Input, state::State};
+use crate::{clients::is_real_part, seat::Input, state::State};
 
 #[derive(Debug)]
 pub struct InputMethod {
@@ -41,8 +41,8 @@ impl InputMethod {
     pub(super) fn new(display: &DisplayHandle) -> Self {
         InputMethod {
             _text_input: TextInputManagerState::new::<State>(display),
-            _manager: InputMethodManagerState::new::<State, _>(display, is_part),
-            _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(display, is_part),
+            _manager: InputMethodManagerState::new::<State, _>(display, is_real_part),
+            _virtual_keyboard: VirtualKeyboardManagerState::new::<State, _>(display, is_real_part),
             keymap: None,
         }
     }
