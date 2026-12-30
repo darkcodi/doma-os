@@ -18,7 +18,7 @@ use tokio::process::Command;
 const LAST_LINES: usize = 40;
 /// A longer line is cut. Compilers print some that would fill the memory.
 const LONGEST_LINE: usize = 16 * 1024;
-/// No answer the helper waits for is longer.
+/// The usual upper bound on an answer from another program.
 const LONGEST_ANSWER: u64 = 1024 * 1024;
 
 /// One run of a program.
@@ -49,7 +49,17 @@ impl Job {
     /// Runs the program to its end and passes on each line of its messages.
     ///
     /// Dropping the future ends the program.
-    pub async fn run(self, places: &Places, mut line: impl FnMut(&str)) -> Result<Finished> {
+    pub async fn run(self, places: &Places, line: impl FnMut(&str)) -> Result<Finished> {
+        self.run_with_answer_limit(places, line, LONGEST_ANSWER)
+            .await
+    }
+
+    pub async fn run_with_answer_limit(
+        self,
+        places: &Places,
+        mut line: impl FnMut(&str),
+        limit: u64,
+    ) -> Result<Finished> {
         let unit = self.unit();
         let mut command = self.command(places, &unit, true);
         command
@@ -77,7 +87,7 @@ impl Job {
         let mut messages = VecDeque::new();
         let mut out_of_memory = false;
         let reading_answer = async {
-            let mut stdout = stdout.take(LONGEST_ANSWER);
+            let mut stdout = stdout.take(limit);
             stdout.read_to_end(&mut answer).await?;
             // Whatever comes after that is read and dropped, or the program would wait for it forever.
             tokio::io::copy(&mut stdout.into_inner(), &mut tokio::io::sink()).await
@@ -429,7 +439,7 @@ mod tests {
     async fn endless_output_neither_blocks_nor_fills_the_memory() {
         let places = inside(Path::new("/x"));
         let script = "i=0; while [ $i -lt 3000 ]; do echo $i >&2; i=$((i+1)); done; \
-                      head -c 3000000 /dev/zero; head -c 100000 /dev/zero | tr '\\0' x >&2";
+                      printf '%3000000s' x; printf '%100000s' x >&2";
         let finished = job(script).run(&places, |_| {}).await.unwrap();
         assert!(finished.success);
         assert_eq!(finished.answer.len() as u64, LONGEST_ANSWER);

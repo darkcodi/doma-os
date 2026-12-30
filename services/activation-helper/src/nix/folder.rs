@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+mod recipes;
+
 const MAX_LIST: u64 = 8 * 1024 * 1024;
 const MAX_TOTAL: u64 = 16 * 1024 * 1024 * 1024;
 
@@ -277,20 +279,6 @@ fn options(hook: &Path, caches: &str) -> Vec<OsString> {
 }
 
 impl Nix {
-    /// Check that the paths reported by the evaluation really are the
-    /// outputs of those derivations before giving any of them to the peer.
-    async fn verify_recipes(&self, listed: &Listed, all: &Server) -> Result<()> {
-        let mut args: Vec<_> = ["--query", "--outputs"].map(OsString::from).into();
-        args.extend(listed.needs().map(|(drv, _)| drv.into()));
-        let done = self.ask("nix-store", args).await?;
-        let paths = std::str::from_utf8(&done.answer).map_err(retry)?;
-        let paths: BTreeSet<_> = paths.lines().map(Path::new).collect();
-        if !done.success || paths != all.outputs.iter().map(PathBuf::as_path).collect() {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-
     async fn import_programs(&self, cache: &Path, caches: &str, paths: &Paths) -> Result<()> {
         let hook = cache.join("no-builds");
         guard(&self.places, &hook, &BTreeSet::new())?;
@@ -347,7 +335,7 @@ impl Nix {
     ) -> Result<PathBuf> {
         let listed = plan.listed.as_ref().ok_or_else(invalid)?;
         let all = expected(&self.places, listed, platform)?;
-        self.verify_recipes(listed, all).await?;
+        let recipes = self.verify_recipes(listed).await?;
         crate::files::new_folder(cache)?;
         let caches = self.other_caches(false).await?;
         let caches = caches
@@ -378,6 +366,7 @@ impl Nix {
             {
                 return Err(invalid());
             }
+            recipes.check_references(listed, &paths)?;
             self.import_programs(cache, &caches, &paths).await?;
             paths
         };

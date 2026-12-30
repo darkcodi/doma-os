@@ -770,6 +770,11 @@ impl Nix {
     }
 
     async fn run(&self, job: Job, line: impl FnMut(&str)) -> Result<Finished> {
+        self.prepare_job(&job).await;
+        job.run(&self.places, line).await
+    }
+
+    async fn prepare_job(&self, job: &Job) {
         // Doma's NixOS modules can say the same about the slice. But this library also runs where they don't, such as on
         // a computer that Doma is developed on. Without it, Nix still works, only less politely.
         if job.limits.contains(&in_the_slice())
@@ -777,7 +782,6 @@ impl Nix {
         {
             tracing::warn!("{error}");
         }
-        job.run(&self.places, line).await
     }
 
     /// Settings of the unit that nearly every run of Nix gets.
