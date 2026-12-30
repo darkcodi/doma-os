@@ -79,7 +79,7 @@ doma-project = { path = "services/project" }
 doma-screens = { path = "crates/screens" }
 doma-secrets = { path = "crates/secrets" }
 doma-snapshot = { path = "crates/snapshot" }
-doma-starts = { path = "crates/starts" }
+doma-project-starts = { path = "crates/project-starts" }
 
 age = { version = "0.13", features = ["armor"] }
 anyhow = "1"

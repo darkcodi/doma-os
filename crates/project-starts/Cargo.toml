@@ -1,5 +1,5 @@
 [package]
-name = "doma-starts"
+name = "doma-project-starts"
 description = "What a project starts without saying so, and blocking it"
 version.workspace = true
 edition.workspace = true

@@ -135,7 +135,7 @@ why = "what goes to GitHub for computers to download"
 packages = ["doma-fakes"]
 
 [[map]]
-files = ["nix/modules/projects.bash", "crates/starts/src/ask.rs", "apps/question/src/kinds/project.rs"]
+files = ["nix/modules/projects.bash", "crates/project-starts/src/ask.rs", "apps/question/src/kinds/project.rs"]
 why = "a project of somebody else: how the shell looks at it, and what the window hears about it"
 packages = ["doma-project", "doma-question"]
 

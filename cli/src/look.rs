@@ -2,9 +2,9 @@
 
 use crate::error::{Error, Result};
 use crate::output::Said;
-use doma_starts::ask::{self, Ask};
-use doma_starts::record::{Places, Project, State};
-use doma_starts::text::clean;
+use doma_project_starts::ask::{self, Ask};
+use doma_project_starts::record::{Places, Project, State};
+use doma_project_starts::text::clean;
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -83,7 +83,7 @@ fn is_typed() -> Result<()> {
 fn said(project: &Project) -> Said {
     // Nobody looks at the owner's projects without being asked to.
     let look = if project.record.is_owners {
-        doma_starts::look(&project.root, false).unwrap_or_else(|_| project.look.clone())
+        doma_project_starts::look(&project.root, false).unwrap_or_else(|_| project.look.clone())
     } else {
         project.look.clone()
     };

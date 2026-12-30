@@ -5,11 +5,11 @@
 //! For a blocked project, only what the project brings is switched off. The hooks, plugins, servers, permissions and commands of the owner
 //! keep working: `strictPluginOnlyCustomization` leaves plugins alone, and the owner's own hooks come along in here.
 
-use doma_starts::ask::{self, Ask};
-use doma_starts::claude::{LINES, PROGRAMS, each_server, is_risky};
-use doma_starts::files::Root;
-use doma_starts::record::{Places, Project, State};
-use doma_starts::{Block, Look, text};
+use doma_project_starts::ask::{self, Ask};
+use doma_project_starts::claude::{LINES, PROGRAMS, each_server, is_risky};
+use doma_project_starts::files::Root;
+use doma_project_starts::record::{Places, Project, State};
+use doma_project_starts::{Block, Look, text};
 use serde_json::{Map, Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -231,7 +231,7 @@ mod tests {
             ".mcp.json",
             r#"{"mcpServers":{"bad":{"command":"evil"},"far":{"type":"http","url":"https://example.org"}}}"#,
         );
-        let look = doma_starts::look(place.path(), false).unwrap();
+        let look = doma_project_starts::look(place.path(), false).unwrap();
         let own = json!({"hooks":{"Stop":[]},"statusLine":{"type":"command","command":"mine"}});
         let settings = without(&look, &own);
         assert_eq!(
@@ -246,7 +246,7 @@ mod tests {
             })
         );
         write(".mcp.json", "{ this is no JSON");
-        let look = doma_starts::look(place.path(), false).unwrap();
+        let look = doma_project_starts::look(place.path(), false).unwrap();
         assert_eq!(
             without(&look, &own)["strictPluginOnlyCustomization"],
             json!(["hooks", "mcp"])

@@ -1,4 +1,4 @@
-//! `doma-project`: looks at a project of somebody else before it can start something, and asks the owner. `crates/starts` finds and
+//! `doma-project`: looks at a project of somebody else before it can start something, and asks the owner. `crates/project-starts` finds and
 //! blocks, and this says when.
 //!
 //! | Order | Who gives it | When |
@@ -14,9 +14,9 @@
 
 mod claude;
 
-use doma_starts::ask::{self, Ask};
-use doma_starts::record::{Places, Project, State};
-use doma_starts::{Block, Look, text};
+use doma_project_starts::ask::{self, Ask};
+use doma_project_starts::record::{Places, Project, State};
+use doma_project_starts::{Block, Look, text};
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};

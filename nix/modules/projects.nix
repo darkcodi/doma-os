@@ -1,4 +1,4 @@
-# Projects of somebody else: what they would start without saying so waits for the owner's answer. `crates/starts` finds and blocks it,
+# Projects of somebody else: what they would start without saying so waits for the owner's answer. `crates/project-starts` finds and blocks it,
 # and `services/project` is the program that everything here starts.
 #
 # Nothing of this changes a file of the owner. Git and Claude Code read these places for the whole computer, and what the owner sets for

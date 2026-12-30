@@ -18,7 +18,7 @@ fn main() -> ExitCode {
             .any(|part| part.as_os_str() == "node_modules")
     });
     if let (Some(package), Some(line)) = (&own, words.last())
-        && doma_starts::node::is_event(&event)
+        && doma_project_starts::node::is_event(&event)
         && is_refused(["script".as_ref(), package.as_os_str(), line])
     {
         return ExitCode::SUCCESS;
