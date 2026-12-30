@@ -140,12 +140,14 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **2 agent-hours, first night**
 
-<img src="images/security-options/root-tab.png" width="680" alt="Terminal with three tabs. The one that is root has a red mark and a red line below the tabs, and the one on another computer has its name and a blue mark">
+<img src="images/security-options/root-tab.png" width="680" alt="Terminal with three tabs. The one that is root has a red mark with a # in it and a red line below the tabs, and the one on another computer has its name and a blue mark with an arrow">
 
-- **What:** A tab that is root gets a red mark, and one on another computer gets its name and a color.
+**Built.** [Security](SECURITY.md#root-and-other-computers-in-terminal) says how it knows, and what it can't know.
+
+- **What:** A tab that is root gets a red mark, and one on another computer gets its name and a color. A window without tabs has the same in its menu bar.
 - **You notice:** The mark, each time you use root or SSH.
 - **For:** In 2017, somebody at GitLab deleted the database on the wrong server.
-- **Against:** Against mistakes, not against attackers.
+- **Against:** Against mistakes, not against attackers. Inside of `tmux`, nobody can tell, and there is no mark.
 
 ## Second night
 

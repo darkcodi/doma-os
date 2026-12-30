@@ -9,6 +9,7 @@
 //! | `feed`, `guard` | The thread of each tab that reads and writes, and what it holds back |
 //! | `keys`, `mouse` | What a program gets for them |
 //! | `screen`, `colors` | From the cells of the emulation to those that are drawn |
+//! | `who` | Whether that is root, or on another computer |
 //! | `links`, `find` | Addresses and files under the pointer, and searching |
 //! | `session` | One tab: all of the above, and where the person is in it |
 //! | `pane` | The control: typing, pointing, selecting, scrolling |
@@ -44,6 +45,7 @@ mod session;
 mod settings;
 mod shell;
 mod view;
+mod who;
 mod words;
 
 use std::path::PathBuf;
@@ -52,6 +54,7 @@ pub use app::{APP, Terminal};
 pub use open::{Ask, Wish, desktop};
 pub use risk::{Source, Tool};
 pub use shell::Order;
+pub use who::Facts;
 
 /// What the arguments of the program say:
 ///

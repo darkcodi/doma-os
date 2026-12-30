@@ -16,6 +16,7 @@ use crate::{
     session::Session,
     settings::Settings,
     shell::Order,
+    who::Facts,
     words,
 };
 
@@ -37,6 +38,8 @@ const MOST_BLINKS: u32 = 19;
 const REST: Duration = Duration::from_millis(100);
 /// After something was written, the name of the tab is looked up once, and not for each line.
 const SOON: Duration = Duration::from_millis(250);
+/// While `sudo` waits for the password, somebody looks again after twice as long each time, which makes a minute in all.
+const MOST_WAITED: u32 = 7;
 
 pub enum Msg {
     Call(u64, Call),
@@ -46,6 +49,8 @@ pub enum Msg {
     Listen(u64),
     /// Time to look what runs in a tab.
     LookInside(u64),
+    /// The same if nobody has looked since, and `sudo` still waited at the time.
+    LookAgain(u64, u32),
     Blink,
     /// A word under the pointer is the name of a file, or not.
     IsFile {
@@ -100,6 +105,7 @@ pub struct Terminal {
     pub(crate) settings: Settings,
     /// The rest of the desktop.
     outside: Ask,
+    facts: Rc<Facts>,
     pub(crate) palette: Rc<Palette>,
     pub(crate) asking: Option<Asking>,
     pub(crate) trouble: Option<String>,
@@ -141,6 +147,11 @@ const KEYS: [&str; 14] = [
 impl Terminal {
     /// A window with one tab.
     pub fn new(order: Order, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
+        Terminal::knowing(Facts::here(), order, ask, cx)
+    }
+
+    /// The same with other facts about what runs.
+    pub fn knowing(facts: Facts, order: Order, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
         let settings = cx.preferences_as::<Settings>().checked();
         let palette = Rc::new(Palette::new(settings.ground, Look::built_in()));
         let mut own = Terminal {
@@ -151,6 +162,7 @@ impl Terminal {
             next: 1,
             settings,
             outside: ask,
+            facts: Rc::new(facts),
             palette,
             asking: None,
             trouble: None,
@@ -175,7 +187,8 @@ impl Terminal {
         self.next += 1;
         let call = move |call| sender.send(Msg::Call(number, call));
         let palette = self.palette.clone();
-        match Session::start(number, order, &self.settings, &palette, call) {
+        let facts = self.facts.clone();
+        match Session::start(number, order, &self.settings, &palette, facts, call) {
             Ok(session) => {
                 self.ask(Wish::Group(session.shell()), cx);
                 let at = (self.front + 1).min(self.tabs.len());
@@ -403,6 +416,34 @@ impl Terminal {
         }
     }
 
+    /// Finds out what runs in a tab. `waited` says how often that was done for a `sudo` that waits.
+    pub(crate) fn look_inside(&mut self, number: u64, waited: u32, cx: &mut Cx<Msg>) {
+        let Some(at) = self.place(number) else { return };
+        let tab = &self.tabs[at];
+        if at == self.front {
+            tab.look_inside();
+        } else {
+            tab.look_from_behind();
+        }
+        // With the right password, a program can start without a word.
+        let waited = if tab.asks() && waited < MOST_WAITED {
+            waited + 1
+        } else {
+            0
+        };
+        tab.waited.set(waited);
+        if waited > 0 {
+            cx.after(SOON * (1 << waited), Msg::LookAgain(number, waited));
+        }
+    }
+
+    pub(crate) fn look_again(&mut self, number: u64, waited: u32, cx: &mut Cx<Msg>) {
+        let tab = self.place(number).map(|at| &self.tabs[at]);
+        if tab.is_some_and(|tab| tab.waited.get() == waited) {
+            self.look_inside(number, waited, cx);
+        }
+    }
+
     pub(crate) fn called(&mut self, number: u64, call: Call, cx: &mut Cx<Msg>) {
         let Some(at) = self.place(number) else { return };
         if call == Call::Output {
@@ -410,6 +451,11 @@ impl Terminal {
             if at == self.front {
                 self.wake_cursor(cx);
             }
+            return;
+        }
+        if call == Call::Gone {
+            self.tabs[at].is_gone();
+            self.look_soon(number, cx);
             return;
         }
         cx.after(REST, Msg::Listen(number));
@@ -523,6 +569,8 @@ impl Terminal {
                 }
                 if let Some(tab) = self.tab().filter(|_| has) {
                     tab.rang.set(false);
+                    // Perhaps a window about `sudo` was in front, and has its answer.
+                    self.look_soon(tab.number, cx);
                 }
                 self.wake_cursor(cx);
             }

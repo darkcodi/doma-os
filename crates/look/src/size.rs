@@ -117,7 +117,7 @@ sizes! {
     }
     /// Property sheets.
     SheetSize {
-        tab_least: f32, tab_most: f32, tab_close: f32, tab_mark: f32,
+        tab_least: f32, tab_most: f32, tab_close: f32, tab_mark: f32, tab_sign: f32,
         tab: f32, tab_padding: f32, tab_front: f32, tabs_left: f32, page: f32, around: [f32; 2],
     }
     /// Scroll bars.
@@ -195,7 +195,7 @@ sizes! {
     }
     /// The cells of Terminal.
     TerminalSize {
-        letter: f32, wide: f32, high: f32, line: f32, rule: f32, inset: [f32; 2],
+        letter: f32, wide: f32, high: f32, line: f32, rule: f32, inset: [f32; 2], root: f32,
     }
     /// Control Panel.
     SettingsSize {

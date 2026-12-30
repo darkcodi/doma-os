@@ -181,6 +181,18 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 **Where the password goes:** from the dialog through one pipe to `doma-check-password` and through another to `passwd`. It is never in a command line, in the environment, on the bus, in the profile or in what Control Panel remembers. No log has what somebody types in Doma, even if `DOMA_LOG` asks for everything. The memory it was in is wiped once it isn't needed any more. From the first letter until the dialog closes, no other program of yours can look into the memory of Control Panel. A crash leaves no copy of it on the disk, afterwards neither. `passwd` gets an answer only to a question for the old or the new password. If it asks for anything else, it gets none, and the old one stays. No program of Doma has new rights for this: `passwd` is the one of NixOS.
 
+### Root and other computers in Terminal
+
+A tab of Terminal in which root runs something [is red](DESIGN.md#terminal), and one on another computer has its name. That is against mistakes, such as a command in the wrong tab, and not against attackers.
+
+- **The kernel says it, and not the program.** Terminal asks which programs have the keyboard in the tab, and who runs them. Titles and prompts count for nothing, because every program can write those.
+- **Root is root of this computer.** That is so for `sudo`, `su`, `doas`, `pkexec` and `run0`, once they have started something, and not while they wait for a password. `sudo -u postgres` isn't root, and neither is root in a container without rights or in a namespace of its own.
+- **Another computer is one that gets what you type.** Git, `scp`, `rsync` and a tunnel also use `ssh`, and have no mark. The name is what stands in the command, so with an address or a name from `~/.ssh/config` that is what you see.
+- **What can't be known has no mark.** What runs inside of `tmux` or `screen` belongs to their server, and Terminal sees only the window to it. Nobody here knows who you are on the other computer, or whether you go on from there to a third one. `machinectl shell` isn't recognized.
+- **The mark can be a moment late.** Terminal looks a quarter of a second after something was written, when the program that it saw has ended, and when the window gets the keyboard. While `sudo` waits for a password, it looks a few more times within a minute. A script that waits without a word and then starts `sudo` without a word can be missed until the next line. At rest, nothing looks.
+
+**View > Settings** in Terminal turns the marks off.
+
 ## Secrets
 
 Some files and passwords should be there again after a new installation and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and nobody else can read them.

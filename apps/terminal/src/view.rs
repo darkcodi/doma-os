@@ -18,6 +18,7 @@ use crate::{
     session::Session,
     settings::{KEPT, SIZES, Settings, Shape},
     shell::{Order, Room},
+    who::Who,
     words,
 };
 
@@ -146,6 +147,7 @@ impl Terminal {
             total: seen.total,
             opens,
             ours: self.ours.clone(),
+            is_root: matches!(tab.who(), Who::Root(_)),
         };
         let mut view = View::of(SCREEN, Kit::Terminal, pane)
             .name(tab.name())
@@ -216,6 +218,7 @@ impl Terminal {
                 id: format!("terminal.tab.{}", tab.number),
                 text: tab.name(),
                 marked: tab.rang.get(),
+                sign: sign_of(&tab.who()),
             });
             open_tabs(TABS, self.front, names, screen).margins(4.0, 0.0, 0.0, 0.0)
         } else {
@@ -225,9 +228,15 @@ impl Terminal {
             0 => content,
             count => with_sign(content, left_out(count)),
         };
+        let mut menus = self.menus();
+        // One tab alone has no name but in the title.
+        if let Some(sign) = sign_of(&tab.who()).filter(|_| self.tabs.len() == 1) {
+            let own = sign.beside_menus("terminal.who", tab.name());
+            menus = row([menus.grow(), own]).align(Align::Start);
+        }
         let search = tab.search.borrow();
         let finder = search.as_ref().map(|search| self.finder(search));
-        column([self.menus(), content].into_iter().chain(finder))
+        column([menus, content].into_iter().chain(finder))
     }
 
     fn question(&self, asking: &Asking) -> View {
@@ -332,6 +341,14 @@ impl Terminal {
                         KEPT.map(lines),
                     ),
                 ),
+                line(
+                    "",
+                    check_box(
+                        "terminal.settings.marks",
+                        "Mark root and other computers",
+                        own.marks,
+                    ),
+                ),
             ])
             .label_width(Track::Fit),
             buttons([button("terminal.settings.close", "Close")
@@ -370,6 +387,7 @@ impl Terminal {
                 checks_paste: on,
                 ..own
             },
+            ("marks", Value::Bool(on)) => Settings { marks: on, ..own },
             _ => own,
         };
         self.set(new);
@@ -652,6 +670,23 @@ fn risky_paste(own: &Pasting, risk: &Risk, hidden: Option<View>) -> View {
     view
 }
 
+/// The mark of a tab. Its shape says it, too, for whoever can't tell the colors apart.
+fn sign_of(who: &Who) -> Option<TabSign> {
+    match who {
+        Who::Person => None,
+        Who::Root(_) => Some(TabSign {
+            glyph: "terminal-root",
+            paint: Paint::Root,
+            says: "This runs as root, who may change everything on this computer.".into(),
+        }),
+        Who::Away(computer) => Some(TabSign {
+            glyph: "terminal-away",
+            paint: Paint::Away,
+            says: format!("What you type goes to another computer: {computer}"),
+        }),
+    }
+}
+
 fn listed(programs: &[String]) -> String {
     const MOST: usize = 4;
     let (last, front) = programs.split_last().expect("there are several");
@@ -845,12 +880,9 @@ impl App for Terminal {
             }
             Msg::LookInside(number) => {
                 self.looking.retain(|own| *own != number);
-                match self.place(number) {
-                    Some(at) if at == self.front => _ = self.tabs[at].look_inside(),
-                    Some(at) => self.tabs[at].look_from_behind(),
-                    None => {}
-                }
+                self.look_inside(number, 0, cx);
             }
+            Msg::LookAgain(number, waited) => self.look_again(number, waited, cx),
             Msg::Blink => self.blink(cx),
             Msg::IsFile { tab, word, file } => self.found_file(tab, &word, file),
             Msg::Ask(wish) => self.ask(wish, cx),

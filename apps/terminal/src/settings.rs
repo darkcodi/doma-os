@@ -42,6 +42,8 @@ pub struct Settings {
     pub kept: u32,
     /// Ask before a paste that runs something from the internet, and leave out of each one what nobody can see.
     pub checks_paste: bool,
+    /// Tabs with root and those on other computers have a mark.
+    pub marks: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +55,7 @@ impl Default for Settings {
             blinks: false,
             kept: KEPT[1],
             checks_paste: true,
+            marks: true,
         }
     }
 }
