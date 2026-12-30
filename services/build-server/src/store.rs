@@ -200,7 +200,9 @@ impl Store {
                         } else {
                             ensure!(
                                 files::digest(File::open(&path)?)? == *hash,
-                                "A file changed while preparing the build. Try again."
+                                files::Changed(
+                                    "A file changed while preparing the build. Try again.".into()
+                                )
                             );
                         }
                         output.metadata()?.len()
@@ -310,6 +312,58 @@ mod tests {
         store.receive(&mut bytes.as_slice(), &files, &wanted)?;
         store.prepare(&files)?;
         Ok(wanted.len())
+    }
+
+    #[test]
+    fn a_racing_edit_restarts_the_whole_copy_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let (_laptop, pc) = peers()?;
+        let store = Store::acquire(
+            &state,
+            &"a".repeat(64),
+            &"1".repeat(64),
+            &pc,
+            || unreachable!(),
+        )?;
+        let root = File::open(dir.path())?;
+        let write = |value: &str| -> Result<()> {
+            fs::write(dir.path().join("first"), value)?;
+            fs::write(dir.path().join("second"), value)?;
+            Ok(())
+        };
+        for keep_editing in [false, true] {
+            write("start")?;
+            let mut attempts = 0;
+            let result = files::retry_changed(|| {
+                attempts += 1;
+                if attempts == 2 {
+                    fs::write(dir.path().join("first"), "edit1")?;
+                }
+                let mut index = Index::default();
+                let mut files = Manifest::new();
+                for name in ["first", "second"] {
+                    files.insert(name.into(), index.file(&root, Path::new(name))?);
+                }
+                // The second file no longer matches its hash. A retry must
+                // discard even the first file, already copied successfully.
+                if attempts == 1 || keep_editing {
+                    fs::write(dir.path().join("second"), format!("edit{attempts}"))?;
+                }
+                store.prepare_view(&files, Some(&root))
+            });
+            assert_eq!(attempts, 2);
+            if keep_editing {
+                assert!(result.unwrap_err().is::<files::Changed>());
+                assert!(store.previous().is_none());
+            } else {
+                result?;
+                for name in ["first", "second"] {
+                    assert_eq!(fs::read_to_string(store.source.join(name))?, "edit1");
+                }
+            }
+        }
+        Ok(())
     }
 
     #[test]

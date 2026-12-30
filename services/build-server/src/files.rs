@@ -20,6 +20,35 @@ pub(crate) type Manifest = BTreeMap<PathBuf, Item>;
 pub(crate) const MAX_FILES: usize = 250_000;
 const MAX_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 
+#[derive(Debug)]
+pub(crate) struct Changed(pub(crate) String);
+
+impl std::fmt::Display for Changed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Changed {}
+
+// An editor can rename or remove a file between enumeration and open, or
+// write to it while we hash it. Restart the whole snapshot at most once.
+// Never use this around a transfer stream or a command that can run code.
+pub(crate) fn retry_changed<T>(mut snapshot: impl FnMut() -> Result<T>) -> Result<T> {
+    match snapshot() {
+        Err(error)
+            if error.is::<Changed>()
+                || error.downcast_ref::<rustix::io::Errno>() == Some(&rustix::io::Errno::NOENT)
+                || error
+                    .downcast_ref::<io::Error>()
+                    .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+        {
+            snapshot()
+        }
+        result => result,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Item {
     File {
@@ -180,8 +209,10 @@ impl Index {
             let hash = digest(&mut file)?;
             ensure!(
                 Stamp::from(file.metadata()?) == stamp,
-                "{} changed during the build. Try again.",
-                path.display()
+                Changed(format!(
+                    "{} changed during the build. Try again.",
+                    path.display()
+                ))
             );
             hash
         };
@@ -310,7 +341,7 @@ pub(crate) fn checked_copy(input: &mut dyn Read, output: &mut File, hash: &str) 
     }
     ensure!(
         hex::encode(digest.finalize()) == hash,
-        "A file changed during the transfer. Try the build again."
+        Changed("A file changed during the transfer. Try the build again.".into())
     );
     Ok(())
 }
