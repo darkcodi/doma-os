@@ -88,7 +88,6 @@ struct Body {
     spans: Vec<Span>,
     space: bool,
     style: Style,
-    link: Option<String>,
     text_bytes: usize,
     pictures: usize,
 }
@@ -229,11 +228,14 @@ impl Body {
                 self.add("• ");
             }
             b"a" => {
-                self.link = tag
+                // Keep the sender's label here. The selectable plain text
+                // already includes web addresses for HTML-only mail.
+                if tag
                     .attributes
                     .get(b"href".as_slice())
-                    .and_then(|href| doma_mail_core::destination(href));
-                if self.link.is_some() {
+                    .and_then(|href| doma_mail_core::destination(href))
+                    .is_some()
+                {
                     style.ink = Some(Paint::Link);
                     style.underline = true;
                 }
@@ -262,13 +264,6 @@ impl Body {
             b"p" | b"pre" => self.line(true),
             b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" | b"div" | b"tr" | b"li"
             | b"blockquote" => self.line(false),
-            b"a" => {
-                if let Some(url) = self.link.take()
-                    && !self.words.ends_with(&url)
-                {
-                    self.add(&format!(" <{url}>"));
-                }
-            }
             _ => {}
         }
     }

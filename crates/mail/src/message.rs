@@ -382,6 +382,21 @@ mod tests {
     }
 
     #[test]
+    fn html_only_mail_keeps_the_link_destination_in_selectable_text() {
+        let raw = concat!(
+            "From: Birch Press <shop@birch.example>\r\n",
+            "Content-Type: text/html\r\n\r\n",
+            "<a href='https://dispatch.example/receipt?a=1&amp;b=2'>Download receipt</a>"
+        );
+        let mail = parse(raw.as_bytes(), id(), false, 0).unwrap();
+        assert!(mail.html.is_some());
+        assert_eq!(
+            mail.body,
+            "Download receipt <https://dispatch.example/receipt?a=1&b=2>"
+        );
+    }
+
+    #[test]
     fn only_readable_text_and_a_name_survive_an_html_message_with_an_attachment() {
         let mail = concat!(
             "From: Alice <a@example.org>\r\n",

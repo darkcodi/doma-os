@@ -213,6 +213,26 @@ mod tests {
     }
 
     #[test]
+    fn formatted_links_keep_labels_and_written_addresses_without_appending_targets() {
+        let html = concat!(
+            "<a href='https://birch.example'><img src='https://assets.example/logo' alt='Birch Press'></a>",
+            "<a href='https://dispatch.example/receipt'><b>Download receipt</b></a>",
+            "<p>Also at https://shop.example/</p>",
+            "<a href='https://other.example/path'>https://other.example/path</a>"
+        );
+        let blocks = body::blocks(html, 400).unwrap();
+        let [body::Block::Image(logo), body::Block::Words(words)] = &blocks[..] else {
+            panic!("a linked picture must not create a line for its address")
+        };
+        assert_eq!(logo.alt, "Birch Press");
+        assert_eq!(
+            words.text.as_ref(),
+            "Download receipt\n\nAlso at https://shop.example/\n\nhttps://other.example/path"
+        );
+        assert!(words.spans[0].underline);
+    }
+
+    #[test]
     fn the_helper_cannot_read_files_use_inherited_handles_or_open_a_socket() {
         const CASE: &str =
             "render::tests::the_helper_cannot_read_files_use_inherited_handles_or_open_a_socket";

@@ -943,7 +943,7 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 
 **Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
 
-**Reading formatted mail.** Mail shows headings, emphasis, lists, quotes and other supported formatting as soon as you open a message. **Message > Show plain text** returns to selectable text. If the isolated drawing process fails, Mail leaves the plain text in place.
+**Reading formatted mail.** Mail shows headings, emphasis, lists, quotes and other supported formatting as soon as you open a message. Links show the words or picture the sender chose. **Message > Show plain text** returns to selectable text. If the sender supplied only HTML, the plain text includes web addresses you can copy. If the isolated drawing process fails, Mail leaves the plain text in place.
 
 **Get pictures…** appears in a yellow strip when a message has external pictures it can load. Click it to see which sites would receive a request. **Cancel** closes this list without contacting any of them. **Load pictures** starts the download. The initial choice is **Only this message**. To remember the exact sender for this account, choose **Always for** before loading. Clear the check mark in **Message > Always get pictures from** to stop.
 
