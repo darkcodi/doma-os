@@ -1,7 +1,7 @@
 //! Only ordinary Gmail activity schedules a sync. A slow initial download
 //! must leave both interactive commands and local searches available.
 
-use super::{Msg, News, Receipt, Request, Sender};
+use super::{Action, Msg, News, Receipt, Request, Sender, Write};
 use doma_mail_core::{Error, MailSync};
 use std::{
     sync::{
@@ -15,6 +15,7 @@ use std::{
 pub(super) struct Sync {
     account: String,
     task: Option<Task>,
+    interrupted: bool,
 }
 
 struct Task {
@@ -36,6 +37,16 @@ impl Sync {
                 self.task = None;
                 self.account.clone_from(address);
             }
+            // Mail updates the local index on confirmation, including when a
+            // reply marks its original as read. Stop its other writer first.
+            Request::Change(id, action) if id.all_mail && *action != Action::Undo => {
+                self.interrupted = self.task.take().is_some();
+            }
+            Request::Write {
+                letter,
+                how: Write::Send,
+                ..
+            } if letter.header.id.all_mail => self.interrupted = self.task.take().is_some(),
             _ => {}
         }
     }
@@ -44,10 +55,13 @@ impl Sync {
         if self.account.is_empty() {
             return;
         }
+        let interrupted = std::mem::take(&mut self.interrupted);
         match news {
             News::Inbox(_, Ok(_)) => {}
             News::Change(id, _, Ok(())) if id.account == self.account => self.task = None,
             News::Written(_, _, Ok(Receipt::Sent(_))) => self.task = None,
+            // A failed command must not strand an interrupted initial download.
+            _ if interrupted => {}
             _ => return,
         }
         // Coalesce a burst of IDLE notifications into one follow-up pass.

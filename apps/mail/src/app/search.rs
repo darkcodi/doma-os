@@ -120,11 +120,12 @@ impl Window {
     }
 
     pub fn updated_index(&mut self, result: Result<SearchProgress>, done: bool) {
+        let committed = result.is_ok();
         if let Ok(progress) = result {
             self.search.coverage = Some(progress);
         }
         self.indexed = Some((result, done));
-        if self.search.active() {
+        if committed && self.search.active() {
             // Keep an already running search useful during the first download.
             // Multiple committed batches ask for at most one extra query.
             if self.search.pending {
@@ -239,6 +240,10 @@ impl Window {
         // Inbox headers instead of guessing which one to update.
         self.check_pending = true;
         let Some(index) = self.search.rows.messages.iter().position(|h| h.id == *id) else {
+            // A different query may still be reading the pre-command snapshot.
+            if self.search.active() && self.search.pending {
+                self.find();
+            }
             return;
         };
         // A query against the snapshot before this action must not put a

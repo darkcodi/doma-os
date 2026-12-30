@@ -892,6 +892,81 @@ fn an_address_only_change_survives_a_restart_and_conflicts_with_another_change()
 }
 
 #[test]
+fn confirmed_search_actions_survive_disconnect_before_the_next_sync() {
+    use crate::{SearchRecord, SearchState};
+    with_mail(
+        |peer| {
+            peer.inbox(1);
+            peer.answer(
+                r"UID STORE 103 +FLAGS (\Seen)",
+                "* 1 FETCH (UID 103 FLAGS (\\Seen))\r\n",
+            );
+            peer.answer(
+                "LIST \"\" \"*\"",
+                concat!(
+                    "* LIST (\\All) \"/\" \"All Mail\"\r\n",
+                    "* LIST (\\Trash) \"/\" \"Trash\"\r\n",
+                    "* LIST (\\Junk) \"/\" \"Spam\"\r\n",
+                ),
+            );
+            peer.answer(
+                "SELECT \"All Mail\"",
+                "* 3 EXISTS\r\n* OK [UIDVALIDITY 50] current\r\n",
+            );
+            peer.answer(
+                r"UID STORE 103 +FLAGS (\Seen)",
+                "* 3 FETCH (UID 103 FLAGS (\\Seen))\r\n",
+            );
+            peer.number(102, 1102);
+            peer.answer("UID MOVE 102 \"Trash\"", "* 2 EXPUNGE\r\n");
+            peer.number(101, 1101);
+            peer.answer("UID MOVE 101 \"Spam\"", "* 1 EXPUNGE\r\n");
+        },
+        |mail| {
+            let states: Vec<_> = (101..=103)
+                .map(|uid| SearchState {
+                    uid,
+                    number: u64::from(uid) + 1000,
+                    unread: true,
+                    inbox: false,
+                })
+                .collect();
+            let records: Vec<_> = states
+                .iter()
+                .map(|state| {
+                    let mut message = original();
+                    message.header.id.all_mail = true;
+                    message.header.id.uid = state.uid;
+                    SearchRecord {
+                        message,
+                        number: state.number,
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            let mut index = mail.index(USER).unwrap();
+            index.reconcile(50, &states).unwrap();
+            index.commit(&records).unwrap();
+            let all = &records[2].message.header.id;
+            mail.mark_read(&id()).unwrap();
+            index.reload().unwrap();
+            assert!(index.read(all).unwrap().header.unread);
+            mail.mark_read(all).unwrap();
+            mail.trash(&records[1].message.header.id).unwrap();
+            mail.spam(&records[0].message.header.id).unwrap();
+            let offline = mail.index(USER).unwrap();
+            let results = offline.search("Wednesday", false, 0, 10).unwrap();
+            assert_eq!(results.total, 1);
+            assert_eq!(&results.hits[0].header.id, all);
+            assert!(!results.hits[0].header.unread);
+            assert!(!offline.read(all).unwrap().header.unread);
+            assert_eq!(offline.progress().total, 1);
+        },
+        None,
+    );
+}
+
+#[test]
 fn all_mail_and_inbox_numbers_never_alias_even_with_identical_validity() {
     with_mail(
         |peer| {

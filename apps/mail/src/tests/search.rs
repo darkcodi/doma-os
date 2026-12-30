@@ -133,6 +133,33 @@ fn search_uses_the_last_edit_and_previews_from_disk_then_restores_the_exact_inbo
 }
 
 #[test]
+fn search_defers_formatting_a_late_inbox_preview_until_clear() {
+    let (mut desk, requests) = fixture();
+    desk.app.click("mail.letter.42.99");
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    desk.app.press("Ctrl+F");
+    desk.app.type_text("train");
+    let (ticket, _) = last_query(&requests);
+    found(&mut desk, ticket, rows());
+    deliver(&mut desk, read(&requests));
+    let mut letter = example(&id);
+    std::sync::Arc::make_mut(&mut letter.message).html = Some("<b>Inbox</b>".into());
+    desk.done(News::Preview(id, Ok(letter)));
+    assert_eq!(desk.app.node("mail.subject").name, "Found 100");
+    desk.idle();
+    assert!(desk.downloads.try_recv().is_err());
+
+    desk.app.click("mail.clear");
+    desk.frame(&["https://example.org/photo"], 0);
+    assert!(desk.app.has("mail.formatted"));
+    assert!(desk.app.has("pictures.get"));
+    assert!(desk.downloads.try_recv().is_err());
+    desk.idle();
+}
+
+#[test]
 fn search_changes_scope_updates_partial_results_and_ignores_late_answers_across_accounts() {
     let (mut desk, requests) = fixture();
     desk.app.press("Ctrl+F");
@@ -159,8 +186,9 @@ fn search_changes_scope_updates_partial_results_and_ignores_late_answers_across_
     assert_eq!(query.text, "travel");
     found(&mut desk, fresh, rows());
     let preview = read(&requests);
-    desk.notify(Msg::Indexed(HOME.into(), Err(Error::Offline), true));
+    desk.notify(Msg::Indexed(HOME.into(), Ok(PARTIAL), false));
     let (late, _) = last_query(&requests);
+    desk.notify(Msg::Indexed(HOME.into(), Err(Error::Offline), true));
     assert_eq!(
         desk.app.node("mail.status").name,
         "Offline. 18,420 of 27,000 messages available to search."
@@ -212,6 +240,9 @@ fn search_inbox_refresh_does_not_replace_a_result_and_actions_use_the_all_mail_u
     deliver(&mut desk, read(&requests));
     assert_eq!(desk.app.node("mail.subject").name, "Found 99");
     assert!(desk.app.has("mail.undo"));
+    desk.notify(Msg::Indexed(HOME.into(), Err(Error::Offline), true));
+    assert!(requests.try_recv().is_err());
+    assert_eq!(desk.app.node("mail.matches").name, "2 results");
     desk.done(News::Inbox(ticket, Ok(letters(HOME))));
     desk.app.click("mail.clear");
     assert_eq!(desk.app.node("mail.subject").name, "Saturday at the lake");

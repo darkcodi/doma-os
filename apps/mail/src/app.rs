@@ -497,7 +497,11 @@ impl Window {
             }
             "mail.retry-read" if self.search.active() => self.select_result(self.search.selected),
             "mail.retry-read" => self.select(self.selected),
-            "mail.once" => self.show_formatting(cx),
+            "mail.once" => {
+                if let Some(preview) = &mut self.preview {
+                    preview.show_formatting(cx);
+                }
+            }
             "mail.logos" if self.address().is_some() && self.prefs.current.is_some() => {
                 self.dialog = Some(Dialog::Logos(self.logos_enabled()));
             }
@@ -636,21 +640,20 @@ impl Window {
                         .and_then(|at| self.inbox.messages.get(at))
                         .is_some_and(|h| h.id == id) =>
             {
-                if self.search.active() {
+                let (preview, error) = if self.search.active() {
                     self.search.needs_preview = false;
-                    match result {
-                        Ok(letter) => self.search.saved = Some(Preview::new(letter)),
-                        Err(error) => self.search.error = Some(error),
-                    }
-                    return;
-                }
+                    (&mut self.search.saved, &mut self.search.error)
+                } else {
+                    (&mut self.preview, &mut self.preview_error)
+                };
                 match result {
                     Ok(letter) => {
-                        self.preview_error = None;
-                        self.preview = Some(Preview::new(letter));
-                        self.show_formatting(cx);
+                        *error = None;
+                        // Layout will request a render only once this Inbox
+                        // message is back in the reading pane.
+                        preview.insert(Preview::new(letter)).show_formatting(cx);
                     }
-                    Err(e) => self.preview_error = Some(e),
+                    Err(e) => *error = Some(e),
                 }
             }
             News::Rendered(ticket, result) => self.formatted(ticket, result),
