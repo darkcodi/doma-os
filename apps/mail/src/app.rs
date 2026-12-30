@@ -67,7 +67,7 @@ impl Preview {
             body,
             attachment: 0,
             opening: false,
-            pictures: Default::default(),
+            pictures: pictures::Pictures::with(letter.pictures),
             rendered: None,
         }
     }
@@ -462,6 +462,7 @@ impl Window {
                 });
                 self.search.cancel(true);
                 self.logos.reset();
+                self.cancel_pictures();
                 self.ask(Request::Remove(address));
             }
             ("mail.cancel", What::Activate) | (_, What::Close | What::Cancel) => self.dialog = None,

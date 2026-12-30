@@ -6,7 +6,7 @@ use crate::{
     render::Pane,
     worker::{Msg, Request},
 };
-use doma_mail_core::{Error, Result};
+use doma_mail_core::{Error, Message, PictureCache, Result};
 use doma_toolkit::{Cx, Event, Picture, Sender, Value, What};
 use std::{
     cell::Cell,
@@ -34,6 +34,12 @@ pub struct Pictures {
 }
 
 impl Pictures {
+    pub fn with(images: Images) -> Self {
+        let mut pictures = Self::default();
+        pictures.images = images;
+        pictures
+    }
+
     // A move between displays can change the scale without a resize event.
     // Only the real reading pane asks for work, and only when its size changes.
     pub fn fit(&self, pane: Pane) {
@@ -72,6 +78,7 @@ pub struct Batch {
 }
 
 pub struct Download {
+    pub message: Arc<Message>,
     pub ticket: u64,
     pub urls: Vec<String>,
     pub stop: Arc<fetch::Cancel>,
@@ -92,43 +99,105 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Download> {
         .name("Mail pictures".into())
         .spawn(move || {
             for batch in receive {
-                let mut available = batch.available;
-                let end = Instant::now() + Duration::from_secs(60);
-                let count = batch.urls.len();
-                for (index, url) in batch.urls.into_iter().enumerate() {
-                    if batch.stop.cancelled() {
-                        break;
-                    }
-                    let image = if Instant::now() < end && available != 0 {
-                        fetch::get(&url, &batch.stop).ok().and_then(|picture| {
-                            available = available.checked_sub(picture.pixels.len() * 4)?;
-                            Some((url, picture))
-                        })
-                    } else {
-                        None
-                    };
-                    if batch.stop.cancelled() {
-                        break;
-                    }
-                    let last = index + 1 == count || available == 0 || Instant::now() >= end;
-                    tell.send(Msg::Picture(Update {
-                        ticket: batch.ticket,
-                        image,
-                        last,
-                    }));
-                    if last {
-                        break;
-                    }
+                if !batch.stop.cancelled() {
+                    let cache = PictureCache::open(&batch.message.header.id);
+                    batch.run(cache, fetch::get, |update| tell.send(Msg::Picture(update)));
                 }
             }
         });
     send
 }
 
+fn checked(cache: &PictureCache, url: &str, available: usize) -> Option<Picture> {
+    let saved = cache.picture(url, available)?;
+    Some(Picture {
+        width: saved.width,
+        height: saved.height,
+        pixels: saved.pixels.into(),
+    })
+}
+
+/// The Gmail worker supplies only pixels for visible sources in this exact
+/// message. Search uses a different, text-only reader. No request is made.
+pub fn cached(message: &Message, cache: &PictureCache) -> Images {
+    let mut images = Images::new();
+    let Some(html) = &message.html else {
+        return images;
+    };
+    if html.len() > crate::render::INPUT || !cache.available_for(&message.header.id) {
+        return images;
+    }
+    let mut available = LIMIT;
+    for url in crate::render::sources(html) {
+        if fetch::host(&url).is_some()
+            && let Some(picture) = checked(cache, &url, available)
+        {
+            available -= picture.bytes().len();
+            images.insert(url, picture);
+        }
+    }
+    images
+}
+
+impl Download {
+    pub fn run(
+        self,
+        mut cache: Option<PictureCache>,
+        mut get: impl FnMut(&str, &fetch::Cancel) -> std::io::Result<(Picture, Option<u64>)>,
+        mut notify: impl FnMut(Update),
+    ) {
+        let mut available = self.available;
+        let end = Instant::now() + Duration::from_secs(60);
+        let count = self.urls.len();
+        for (index, url) in self.urls.into_iter().enumerate() {
+            if self.stop.cancelled() {
+                break;
+            }
+            // A previous visit may have finished saving after this preview
+            // was prepared. Check again before even resolving the host.
+            let image = cache
+                .as_ref()
+                .and_then(|c| checked(c, &url, available))
+                .map(|picture| (picture, None))
+                .or_else(|| {
+                    (Instant::now() < end && available != 0 && !self.stop.cancelled())
+                        .then(|| get(&url, &self.stop).ok())
+                        .flatten()
+                })
+                .and_then(|(picture, until)| {
+                    available = available.checked_sub(picture.bytes().len())?;
+                    if let (Some(cache), Some(until)) = (&mut cache, until)
+                        && !self.stop.cancelled()
+                    {
+                        let _ = cache.save(
+                            &self.message,
+                            &url,
+                            (picture.width, picture.height, &picture.pixels),
+                            until,
+                        );
+                    }
+                    Some((url, picture))
+                });
+            if self.stop.cancelled() {
+                break;
+            }
+            let last = index + 1 == count || available == 0 || Instant::now() >= end;
+            notify(Update {
+                ticket: self.ticket,
+                image,
+                last,
+            });
+            if last {
+                break;
+            }
+        }
+    }
+}
+
 impl Preview {
     pub fn show_formatting(&mut self, cx: &Cx<Msg>) {
         if self.rendered.is_some() {
-            self.pictures = Pictures::default();
+            self.pictures = Pictures::with(std::mem::take(&mut self.pictures.images));
             self.rendered = None;
         } else if self.message.html.is_some() {
             self.pictures.reflow = Some(cx.sender());
@@ -177,7 +246,7 @@ impl Window {
         }
         let Ok((frame, urls)) = result else {
             preview.rendered = None;
-            preview.pictures = Pictures::default();
+            preview.pictures = Pictures::with(std::mem::take(&mut preview.pictures.images));
             self.warning = Some(Error::Render.to_string());
             return;
         };
@@ -190,6 +259,9 @@ impl Window {
                     pictures.links.push(url);
                 }
             }
+            pictures
+                .images
+                .retain(|url, _| pictures.links.contains(url));
             if self.always() {
                 self.load_pictures();
             }
@@ -244,6 +316,7 @@ impl Window {
 
     fn load_pictures(&mut self) {
         let Some(Preview {
+            message,
             rendered: Some(_),
             pictures,
             ..
@@ -251,7 +324,11 @@ impl Window {
         else {
             return;
         };
-        if pictures.active.is_some() || self.prefs.changing() {
+        if message.header.id.all_mail
+            || self.search.active()
+            || pictures.active.is_some()
+            || self.prefs.changing()
+        {
             return;
         }
         let urls: Vec<_> = pictures.missing().cloned().collect();
@@ -263,6 +340,7 @@ impl Window {
         let stop = Arc::default();
         let bytes: usize = pictures.images.values().map(|p| p.pixels.len() * 4).sum();
         let request = Download {
+            message: Arc::clone(message),
             ticket,
             urls,
             stop: Arc::clone(&stop),

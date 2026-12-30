@@ -971,6 +971,8 @@ The first time you open an account, Mail needs a connection to get the text. The
 
 The strip shows progress and **Cancel** stops the remaining requests. Pictures appear as they arrive. **Try again** requests only the pictures that failed. Once all the pictures have arrived, the strip goes away. None of this marks the message as read.
 
+When you return to the same message, Mail shows saved pictures without contacting those sites again, even after a restart or while offline. **Only this message** grants no further downloads. If any pictures are missing or have expired, **Get pictures…** lists just the sites still needed. A sender you chose under **Always for** can still load missing pictures automatically.
+
 **Adding an account.** The first time, Mail asks for your email address. For another account, choose **File > Add account…**.
 
 - Turn on 2-Step Verification in your Google Account. Choose **Create an app password** in Mail. On [Google's page](https://myaccount.google.com/apppasswords), make one for Mail and paste the 16 characters into **Google app password**. Spaces are fine. Keep your ordinary Google password out of Mail.

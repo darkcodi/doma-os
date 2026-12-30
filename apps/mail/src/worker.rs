@@ -68,6 +68,7 @@ pub enum Request {
 pub struct Letter {
     pub message: Arc<Message>,
     pub body: Prepared,
+    pub pictures: Images,
 }
 
 impl Letter {
@@ -76,6 +77,7 @@ impl Letter {
         Self {
             message: Arc::new(message),
             body,
+            pictures: Images::new(),
         }
     }
 }
@@ -257,7 +259,15 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
             News::Inbox(ticket, result)
         }
         Request::Preview(id) => {
-            let result = mail.read(&id).map(Letter::new);
+            let result = mail.read(&id).map(|message| {
+                let mut letter = Letter::new(message);
+                if letter.message.html.is_some()
+                    && let Some(cache) = doma_mail_core::PictureCache::open(&id)
+                {
+                    letter.pictures = crate::app::pictures::cached(&letter.message, &cache);
+                }
+                letter
+            });
             News::Preview(id, result)
         }
         Request::Render(ticket, html, pane, images) => {

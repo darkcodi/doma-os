@@ -1834,3 +1834,154 @@ fn sync_progress_does_not_complete_a_gmail_request_or_open_a_preview() {
     assert!(desk.app.node("mail.letter.42.99").selected);
     desk.idle();
 }
+
+#[test]
+fn picture_cache_reopens_after_one_message_consent_and_only_asks_for_misses() {
+    use crate::app::pictures::cached;
+    use doma_mail_core::PictureCache;
+    use std::sync::Arc;
+    let folder = tempfile::tempdir().unwrap();
+    let cache = |id: &Id| PictureCache::in_account(folder.path(), id).unwrap();
+    let open = |settings, expected| {
+        let (mut desk, saved) = profile_desk();
+        desk.profile(settings);
+        let Request::Inbox { ticket, .. } = desk.next() else {
+            panic!()
+        };
+        desk.done(News::Inbox(ticket, Ok(letters(WORK))));
+        let Request::Preview(id) = desk.next() else {
+            panic!()
+        };
+        let mut letter = example(&id);
+        Arc::make_mut(&mut letter.message).html =
+            Some(format!("<img src='{}'><img src='{}'>", LINKS[0], LINKS[1]).into());
+        letter.pictures = cached(&letter.message, &cache(&id));
+        desk.done(News::Preview(id, Ok(letter)));
+        if expected > 0 {
+            assert!(!desk.app.has("pictures.get"));
+        }
+        desk.frame(&LINKS, expected);
+        (desk, saved)
+    };
+    let mut calls = Vec::new();
+    let (mut desk, saved) = open(choices(), 0);
+    assert!(desk.downloads.try_recv().is_err());
+    desk.app.click("pictures.get");
+    desk.app.click("pictures.allow");
+    let batch = desk.downloads.try_recv().unwrap();
+    let id = batch.message.header.id.clone();
+    batch.run(
+        Some(cache(&id)),
+        |url, _| {
+            calls.push(url.to_owned());
+            if url == LINKS[1] {
+                return Err(std::io::ErrorKind::NotConnected.into());
+            }
+            Ok((test_picture(12), Some(u64::MAX)))
+        },
+        |update| desk.notify(Msg::Picture(update)),
+    );
+    assert_eq!(calls, LINKS);
+    desk.frame(&LINKS, 1);
+    assert!(desk.app.has("pictures.retry"));
+    assert!(saved.try_recv().is_err());
+    drop(desk);
+
+    let mut allowed = choices();
+    allowed
+        .pictures
+        .insert(WORK.into(), vec!["vera.morozova@example.org".into()]);
+    let (mut revoked, _) = open(allowed.clone(), 1);
+    let automatic = revoked.downloads.try_recv().unwrap();
+    assert_eq!(automatic.urls, [LINKS[1]]);
+    revoked.notify(Msg::Profile("other".into(), choices()));
+    assert!(automatic.stop.cancelled());
+    revoked.downloaded(automatic.ticket, Some(LINKS[1]), true);
+    assert!(revoked.app.has("pictures.get"));
+    assert!(revoked.downloads.try_recv().is_err());
+    revoked.idle();
+    drop(revoked);
+
+    // A fresh window and cache handle have no one-message permission left.
+    // One saved image is in the first render. Only the failed site is listed.
+    let (mut desk, _) = open(choices(), 1);
+    assert!(desk.downloads.try_recv().is_err());
+    desk.app.click("pictures.get");
+    assert_eq!(desk.app.node("pictures.host.0").name, "cdn.example.org");
+    assert!(!desk.app.has("pictures.host.1"));
+    desk.app.click("pictures.allow");
+    let batch = desk.downloads.try_recv().unwrap();
+    assert_eq!(batch.urls, [LINKS[1]]);
+    batch.run(
+        Some(cache(&id)),
+        |url, _| {
+            calls.push(url.to_owned());
+            Ok((test_picture(14), Some(u64::MAX)))
+        },
+        |update| desk.notify(Msg::Picture(update)),
+    );
+    desk.frame(&LINKS, 2);
+    assert_eq!(calls, [LINKS[0], LINKS[1], LINKS[1]]);
+    drop(desk);
+
+    for settings in [choices(), allowed] {
+        let (mut desk, _) = open(settings, 2);
+        assert!(!desk.app.has("pictures.get"));
+        assert!(!desk.app.has("pictures.retry"));
+        assert!(desk.downloads.try_recv().is_err());
+        desk.app.click("mail.message");
+        desk.app.click("mail.once");
+        assert!(!desk.app.has("pictures.get"));
+        desk.app.click("mail.message");
+        desk.app.click("mail.once");
+        desk.frame(&LINKS, 2);
+        assert!(desk.downloads.try_recv().is_err());
+        desk.idle();
+    }
+}
+
+#[test]
+fn picture_cache_rechecks_before_fetch_and_skips_cancelled_and_nonreusable_results() {
+    use crate::app::pictures::Download;
+    use doma_mail_core::PictureCache;
+    let folder = tempfile::tempdir().unwrap();
+    let id = letters(WORK).messages[0].id.clone();
+    let mut letter = example(&id);
+    std::sync::Arc::make_mut(&mut letter.message).html = Some("<p>Message</p>".into());
+    let batch = || Download {
+        ticket: 1,
+        message: letter.message.clone(),
+        stop: Default::default(),
+        urls: LINKS.iter().map(|s| s.to_string()).collect(),
+        available: 1 << 20,
+    };
+    let cache = || PictureCache::in_account(folder.path(), &id);
+    let mut calls = Vec::new();
+    for _ in 0..2 {
+        let mut seen = 0;
+        batch().run(
+            cache(),
+            |url, _| {
+                calls.push(url.to_owned());
+                Ok((test_picture(12), (url == LINKS[0]).then_some(u64::MAX)))
+            },
+            |update| {
+                assert!(update.image.is_some());
+                seen += 1;
+            },
+        );
+        assert_eq!(seen, 2);
+    }
+    assert_eq!(calls, [LINKS[0], LINKS[1], LINKS[1]]);
+    let mut cancelled = batch();
+    cancelled.urls.remove(0);
+    cancelled.run(
+        cache(),
+        |_, stop| {
+            stop.cancel();
+            Ok((test_picture(12), Some(u64::MAX)))
+        },
+        |_| panic!("cancelled download was displayed"),
+    );
+    assert!(cache().unwrap().picture(LINKS[1], 1 << 20).is_none());
+}

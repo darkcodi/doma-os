@@ -8,9 +8,7 @@ pub fn strip(pictures: &Pictures, cx: &ViewCx) -> Option<View> {
     let size = &cx.look().size;
     let unit = size.unit;
     let total = pictures.links.len();
-    if total == pictures.images.len() {
-        return None;
-    }
+    pictures.missing().next()?;
     let (words, action) = if let Some(batch) = &pictures.active {
         (
             row([

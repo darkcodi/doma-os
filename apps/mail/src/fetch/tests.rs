@@ -215,3 +215,34 @@ fn logos_go_through_the_isolated_reader_at_the_requested_size() {
     assert_eq!((icon.width, icon.height), (64, 64));
     assert_eq!(icon.pixel(32, 32), original.pixel(64, 64));
 }
+
+#[test]
+fn picture_cache_honors_private_lifetimes_and_never_saves_a_forbidden_response() {
+    use ureq::http::HeaderMap;
+    let now = 1_700_000_000;
+    let mut headers = HeaderMap::new();
+    assert_eq!(reusable_until(&headers, now), Some(u64::MAX));
+    headers.insert("Cache-Control", "private, max-age=300".parse().unwrap());
+    headers.insert("Age", "100".parse().unwrap());
+    assert_eq!(reusable_until(&headers, now), Some(now + 200));
+    headers.append("Cache-Control", "No-Store".parse().unwrap());
+    assert_eq!(reusable_until(&headers, now), None);
+    for (name, value) in [
+        ("Cache-Control", "no-cache"),
+        ("Cache-Control", "public, NO-CACHE=\"X-User\""),
+        ("Cache-Control", "max-age=0"),
+        ("Cache-Control", "must-revalidate"),
+        ("Cache-Control", "max-age=10, max-age=20"),
+        ("Pragma", "no-cache"),
+        ("Vary", "Accept, *"),
+        ("Expires", "Thu, 01 Jan 1970 00:00:00 GMT"),
+        ("Expires", "0"),
+    ] {
+        headers.clear();
+        headers.insert(name, value.parse().unwrap());
+        assert_eq!(reusable_until(&headers, now), None);
+    }
+    headers.clear();
+    headers.insert("Expires", "Tue, 14 Nov 2023 22:14:00 GMT".parse().unwrap());
+    assert_eq!(reusable_until(&headers, now), Some(now + 40));
+}

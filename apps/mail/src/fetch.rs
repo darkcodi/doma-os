@@ -90,13 +90,17 @@ fn client() -> Agent {
 
 /// Blocking. Errors deliberately don't include URLs, which can contain a
 /// recipient identifier even if the filename just looks like a picture.
-pub(crate) fn get(source: &str, cancel: &Cancel) -> io::Result<Picture> {
+pub(crate) fn get(source: &str, cancel: &Cancel) -> io::Result<(Picture, Option<u64>)> {
     let url = address::parse(source).ok_or(io::ErrorKind::InvalidInput)?;
     cancel.check()?;
     let agent = cancel.client.get_or_init(client);
     cancel.check()?;
     let response = request(agent, &url)?;
-    decode(response, cancel)
+    let until = reusable_until(
+        response.headers(),
+        jiff::Timestamp::now().as_second() as u64,
+    );
+    Ok((decode(response, cancel)?, until))
 }
 
 fn request(agent: &Agent, url: &Url) -> io::Result<Response<Body>> {
@@ -194,4 +198,57 @@ fn limited(
         height: image.height,
         pixels: image.pixels.into(),
     })
+}
+
+/// A private copy of this message may display a fresh picture without any
+/// network traffic. Never send a validator or contact a site to refresh one.
+fn reusable_until(headers: &ureq::http::HeaderMap, now: u64) -> Option<u64> {
+    for value in headers.get_all("Vary") {
+        if value.to_str().ok()?.split(',').any(|v| v.trim() == "*") {
+            return None;
+        }
+    }
+    let mut lifetime = None;
+    let mut must_revalidate = false;
+    for field in ["Cache-Control", "Pragma"] {
+        for value in headers.get_all(field) {
+            for directive in value.to_str().ok()?.split(',') {
+                let mut parts = directive.trim().splitn(2, '=');
+                let name = parts.next()?.trim();
+                if name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache") {
+                    return None;
+                }
+                must_revalidate |= name.eq_ignore_ascii_case("must-revalidate");
+                if name.eq_ignore_ascii_case("max-age") {
+                    let seconds: u64 = parts.next()?.trim().trim_matches('"').parse().ok()?;
+                    if lifetime.replace(seconds).is_some() {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    let date = |name: &str| {
+        let value = headers.get(name)?;
+        let stamp = jiff::fmt::rfc2822::DateTimeParser::new()
+            .parse_timestamp(value.as_bytes())
+            .ok()?;
+        u64::try_from(stamp.as_second()).ok()
+    };
+    let age: u64 = match headers.get("Age") {
+        Some(age) => age.to_str().ok()?.trim().parse().ok()?,
+        None => 0,
+    };
+    let start = date("Date").unwrap_or(now).min(now.saturating_sub(age));
+    let end = if let Some(seconds) = lifetime {
+        start.saturating_add(seconds)
+    } else if headers.contains_key("Expires") {
+        let origin = date("Date").unwrap_or(now);
+        start.saturating_add(date("Expires")?.saturating_sub(origin))
+    } else if must_revalidate {
+        return None;
+    } else {
+        u64::MAX
+    };
+    (end > now).then_some(end)
 }

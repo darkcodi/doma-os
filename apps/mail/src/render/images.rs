@@ -136,7 +136,7 @@ pub(super) fn source(tag: &StartTag<()>) -> Option<&str> {
     Some(url)
 }
 
-pub(super) fn sources(html: &str) -> Vec<String> {
+pub(crate) fn sources(html: &str) -> Vec<String> {
     let mut list = Vec::new();
     for token in visible(html) {
         if let Token::StartTag(tag) = token

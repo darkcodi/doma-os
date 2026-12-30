@@ -3,6 +3,7 @@
 //! files, and the window accepts only a bounded rectangle of opaque pixels.
 mod body;
 mod images;
+pub(crate) use images::sources;
 mod layout;
 
 use doma_toolkit::Picture;
@@ -22,7 +23,7 @@ use std::{
 
 type Images = std::collections::BTreeMap<String, Picture>;
 
-const INPUT: usize = 2 << 20;
+pub(crate) const INPUT: usize = 2 << 20;
 const OUTPUT: usize = 32 << 20;
 const WIDTH: std::ops::RangeInclusive<u32> = 128..=4096;
 const HEIGHT: u32 = 32_768;
