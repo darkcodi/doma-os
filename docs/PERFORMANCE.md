@@ -49,6 +49,8 @@ Some parts of Doma look at what other programs, the clock or the computer do. No
 
 **Task Manager** reads everything once a second, but only while somebody can see it. A minimized window and one behind a locked screen read nothing, and the case `tasks.end` counts 0 frames and 0 wakeups for it.
 
+**The daily look for [known holes](DESIGN.md#known-holes)** starts once a day by a timer of systemd, at the lowest priority for the processor and the disk, and ends. Through 40 projects and 146,000 files it took 1.4 seconds on the PC on 30 December 2026, with a program that wasn't optimized. The list is fetched only when it has changed, and then it is 700 kB.
+
 **While nobody is there,** the lock screen wakes up once a minute, when the clock goes on, and makes the picture anew: about 50 ms of a processor at 1920 × 1080, on a thread of its own. Once the displays are off, it doesn't wake up at all. Photos that change faster than once a minute need a timer of their own, also only while the displays are on. In Display Properties, the small monitor is drawn once and kept. The case `lock.at-rest` counts.
 
 **Batteries** are never looked at by a timer. UPower says when something is new, and the session manager and the taskbar listen. There is one timer, for the minute before an empty battery puts the computer to sleep, and one for the seconds in the message about it. The cases `taskbar.battery-at-rest` and `settings.display-at-rest` count 0 frames and 0 wakeups.

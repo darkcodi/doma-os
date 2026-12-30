@@ -46,6 +46,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Letters of a password reach an app, because the lock screen isn't there yet, or because no password was needed yet | The compositor locks in the moment when the shortcut is pressed, and keeps what is typed after it for the lock screen. If a key ends the picture before a password is needed, no app gets what is typed in one go after it | |
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first manual push and warns you. An automatic push waits if Doma cannot verify that the repository is private. Secrets in it are encrypted | 30 |
+| You or an agent push a commit with a key in it, and strangers read it | [Doma looks at every push](#keys-in-a-push) and asks first. `git push --no-verify` goes around it | |
 | Somebody else with access to your repository wants your secrets | Only the recovery key opens them for a new installation, and it isn't in the repository | 20, 30 |
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
@@ -79,6 +80,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
+- No longer asking before a [push with a key in it](#keys-in-a-push)
 - Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
@@ -207,6 +209,25 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 - **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
 - **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
 
+## Keys in a push
+
+**Before a push leaves this computer, Doma looks for keys and passwords in it.** If there is one, the push waits, and [a window](DESIGN.md#a-key-in-a-push) says in which file and line, and whether everybody can read the repository it goes to. This works for every `git push`, by you or by an agent, and for **Push** in [Your changes](DESIGN.md#your-changes).
+
+- **What it looks at:** the lines that are new in the commits that the other side doesn't have. A key that a later commit takes out again is still in the earlier one, so Doma finds it there. For more than 1,000 commits, it looks at the newest 1,000 one by one, and at the files as they were before. After 10 seconds or 300 MB it stops looking, says so, and the push goes on.
+- **What it finds:** private keys, the tokens of about 45 services, such as GitHub, crates.io, AWS and Anthropic, which say by their first letters what they are, and random values with a telling name, such as `password = "..."`. In files such as `.env`, a password that you have thought of counts, too.
+- **What it leaves out:** examples such as `changeme`, and most of what is in tests and in the docs of a project. A real key that you put into a test can slip through, unless it is a token of GitHub or npm.
+- **An agent reads why its push stopped:** the file, the line, the kind of key and the commit. It also reads that a new commit without the key isn't enough. The key itself is in no message and no log, only its first letters.
+- **Push anyway** counts for this key from then on, wherever it is. Doma keeps a salted checksum of it in `~/.local/state/doma/allowed-keys`, and not the key. If the server has closed the connection while you were thinking, push again, and it goes.
+- **Without a desktop,** for example over SSH, nobody can be asked. The push stops, and the text says how to go on.
+
+**It isn't a barrier.** It is there for accidents: `git push --no-verify` goes around it, and so can an agent that wants to. Copying a file with something else than Git goes past it, and so does an app that runs Git in [a room](#what-an-app-sees). A folder on this computer isn't looked at, because nothing leaves. If something in the look itself fails, the push goes on and says so.
+
+**How it works.** `/etc/gitconfig` has a `pre-push` hook, which Git can read from there since version 2.54. It runs beside the hooks that a project has, and replaces none. To find out whether a repository on GitHub is public, Doma tries to read it there without signing in. It asks about no other repository and no other host.
+
+**To turn it off:** `security.keys-in-pushes = false` in your [profile](PROFILES.md#keys-in-a-push), or `git config hook.doma-keys.enabled false` for a single project.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the limits, and what counts as a key)
+
 ## Programs with full rights
 
 Four programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in and one remembers which radios are off. [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The last one takes no requests at all, and can write to nothing but its own folder and the switches of the radios.
@@ -267,11 +288,25 @@ Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only betwe
 The installed worker accepts only a list of expected program outputs and supported source files. The client cannot choose a shell command, a Nix expression or a store on the server. The worker uses a private store and a sandbox. The receiving computer checks the request, transfer and program hashes, paths and references against the local plan. The import is limited to that update. Pairing does not add a system-wide trusted cache.
 
 - Each new pairing needs a one-time code from the PC, even over Tailscale. It expires after ten minutes or one successful pairing. Generating another code invalidates the previous one. The connection is encrypted. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
-- The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. A program can print a secret into its output.
+- The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. The computer where a build was started also notes who started it, such as Claude Code, and in which folder, for [`doma hit`](#was-i-hit). A program can print a secret into its output.
 - The PC fetches dependencies separately. Bubblewrap gives build scripts, compiler plug-ins and tests their own home folder, processes and temporary files. By default they cannot reach the network, desktop or the computer's devices. A [Doma task](#agents-and-tests) can submit builds through its coordinator without receiving the PC's keys or a general network connection.
 - On the computer that builds a project, you can allow the network, KVM or FUSE for that project. Network access includes local services. KVM exposes only `/dev/kvm` and FUSE only `/dev/fuse`. These choices apply to the next build, including its dependencies, scripts and tests. They follow the workspace across Git worktrees of the same computer. Another client with the same project name gets its own settings. Only the owner can make these choices in Build server. A project manifest cannot grant access.
 
 The [profile](PROFILES.md#mail-and-rust-builds) keeps the destination and build settings. A restored address cannot authorize a connection. The pairing keys, a copy of the current choices and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
+
+## Known holes in packages
+
+Once a day, Doma compares the lock files of your projects with the public list of [RustSec](https://rustsec.org). If a package has a known hole, a balloon says so, with the version that repairs it. That is plain code without AI. [Known holes](DESIGN.md#known-holes) is the window for it, and `doma holes` the command.
+
+- **What it reads.** The lock files of Cargo, npm, pnpm, uv and pip, in Git repositories and other folders with such a file below your home folder. It leaves out links, hidden folders, caches, `target`, `node_modules` and what isn't on a disk of this computer. A worktree counts as its repository.
+- **What it compares.** Only Rust packages from crates.io, because the list has only those. Entries that say that nobody looks after a package any more, or that its code breaks a rule of Rust, are no holes. `doma holes` names them below the others.
+- **What leaves the computer.** One request for the list, which is the same for everybody. It says nothing about your projects. The list comes from GitHub over HTTPS and has 700 kB. It comes again only when it has changed. Without a network, the list from before counts.
+- **What strangers can do with it.** Lock files and entries of the list are only read, never run. They have a limit in size, and what isn't a plain name or version is left out. A title is cleaned before it shows. The address of a page is made from the number of the entry, so the list can't send you anywhere else.
+- **Copy for the agent** puts text of strangers in front of an agent: the titles of the entries. They are short, in quotes, and the text says that they are no instruction. The longer descriptions stay out.
+
+**What it can't do.** It knows only what somebody has reported, and it can't tell whether your program ever uses the broken part. A package that was copied into a project, or comes from a Git repository, isn't compared. Whoever can change your files can also turn this off or have a hole ignored.
+
+Turn it off with **Look once a day** in the window, or in the [profile](PROFILES.md#looking-for-known-holes).
 
 ## Printing
 
@@ -393,6 +428,34 @@ By default an agent has no access to your live desktop. You can share a single w
 - Nothing from a live window is saved in test results.
 
 Letting an agent control the live desktop is deferred.
+
+## Was I hit?
+
+Sooner or later, somebody finds out that a crate or another package was bad for a while. `doma hit arrayref@0.3.10` says in a few seconds whether that version was ever on this computer:
+
+- **Lock files,** those in your projects now and every version of them that Git still has: all branches, stashes, and commits that no branch leads to any more. With the dates and the commits.
+- **What was really there:** Cargo's cache and what it notes about it, build folders, the reports of the [build server](#the-build-server), the caches of npm, pnpm and uv, and the Nix store.
+- **What it is in now:** programs from nixpkgs that name their crates, whether they run at this moment, and each version of Doma on the disk.
+
+Then it says what the package could read and which keys to replace. `--all` lists each trace with its place, its dates and its commits, and `--json` is for agents. It takes several packages at once, ranges such as `'arrayref@>=0.3.10, <0.3.12'`, `npm:` and `pypi:` for other lists, and an ID of [RustSec](https://rustsec.org) instead of a name. The exit code is 1 for a yes, 0 for a no, and 9 if nothing was found but something couldn't be read.
+
+**What each finding means:**
+
+| It says | It means |
+| --- | --- |
+| In shop, from … to … | A lock file of that project named it. That alone runs nothing |
+| Downloaded | Its files were on the disk. Nothing of them ran yet |
+| Built | It was compiled. Its code ran if somebody then started the program or its tests |
+| Its own code ran while it was built | It has a build script or a macro, and that ran as a program of yours |
+| Part of … | It is in a finished program. If that runs as root, or is Doma itself, it could read everything |
+
+**A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
+
+**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too.
+
+**A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
+
+The command only reads, sends nobody the names of your projects, and never opens a file with a key. It stays offline, except for an ID that the list on this computer doesn't have yet. Then it gets the whole list anew, as the daily look does. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
 
 ## What Doma can't protect you from
 

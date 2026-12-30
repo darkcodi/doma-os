@@ -62,6 +62,12 @@ pub const FOLDERS: Name = Name {
     path: "/os/doma/Folders",
     interface: "os.doma.Folders1",
 };
+/// The guard, on the system bus. Runs as root. Asks the owner when a program wants root or a key, and keeps the log of that.
+pub const GUARD: Name = Name {
+    bus: "os.doma.Guard",
+    path: "/os/doma/Guard",
+    interface: "os.doma.Guard1",
+};
 /// Doma's notifications, on the session bus, beside the standard interface `org.freedesktop.Notifications` that apps use.
 pub const NOTIFICATIONS: Name = Name {
     bus: "org.freedesktop.Notifications",
@@ -554,6 +560,28 @@ pub trait Folders {
         total: u64,
         detail: String,
     ) -> zbus::Result<()>;
+}
+
+/// The types are in `doma-guard`, as JSON.
+#[zbus::proxy(
+    interface = "os.doma.Guard1",
+    default_service = "os.doma.Guard",
+    default_path = "/os/doma/Guard"
+)]
+pub trait Guard {
+    /// Asks the owner, if nothing allows it yet. Takes `Question` and the process that wants it, and returns `Verdict`. It ends as soon as
+    /// that process does. Only for root, and for the vault of Doma Keys.
+    fn ask(&self, question: &str, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// Adds an `Entry` to the log. For the same ones.
+    fn write(&self, entry: &str) -> zbus::Result<()>;
+    /// Returns a list of `Entry`, the newest first. `kind` is one of `Kind`, or empty for all.
+    fn log(&self, kind: &str) -> zbus::Result<String>;
+    /// Returns a list of `Grant`: what is allowed right now.
+    fn allowed(&self) -> zbus::Result<String>;
+    fn take_back(&self, id: u64) -> zbus::Result<()>;
+    /// The log or what is allowed has something new.
+    #[zbus(signal)]
+    fn guard_changed(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(

@@ -1,0 +1,180 @@
+//! What travels between the guard and those who ask it, as JSON. **Only add fields, with a default,** because older programs read
+//! them.
+
+use doma_who::Chain;
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+/// What something is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    /// A command as root.
+    Root,
+    /// An entry of Doma Keys.
+    Key,
+    /// A protected file.
+    File,
+    /// Something that starts by itself.
+    Start,
+    /// From a newer program.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// What the owner is asked. The guard finds out itself who wants it, and whoever asks here can't say so.
+///
+/// `Claude Code wants to push to GitHub.` comes from `wants: "push to GitHub"`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Question {
+    pub kind: Kind,
+    /// In the title of the window: `Root`, `Key for GitHub`.
+    pub title: String,
+    /// The name of an icon of Doma: `terminal`, `key`.
+    pub icon: String,
+    /// After the name of the program, without a period.
+    pub wants: String,
+    /// The exact command, for [`Kind::Root`]. It stands below the sentence.
+    pub command: String,
+    /// More lines, such as `("Key", "“PC”, which stays here")`. The window adds who has started it.
+    pub facts: Vec<(String, String)>,
+    /// What an answer is about: the ID of a key, or nothing for root. A longer permission is only for this.
+    pub item: String,
+    /// Offers **Everything it starts, for …** beside **Once**. 0 doesn't.
+    pub minutes: u32,
+    /// For the log, in the words of [`Entry`].
+    pub program: String,
+    pub what: String,
+}
+
+/// What came of a question or of something that nobody had to be asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Answer {
+    /// A click on **Allow**, with **Once**.
+    Once,
+    /// It was allowed for a while, by this question or by an earlier one.
+    Until,
+    /// A click on **Don't allow**, or the window was closed.
+    No,
+    /// The owner typed it, so nobody asked.
+    Typed,
+    /// It was the click itself that did it, in a part of Doma.
+    Click,
+    /// A rule says no, and nobody asked.
+    NotAllowed,
+    /// The question was open for too long, or nobody is signed in.
+    Nobody,
+    /// From a newer program. It is no yes.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl Answer {
+    pub fn is_yes(self) -> bool {
+        matches!(
+            self,
+            Answer::Once | Answer::Until | Answer::Typed | Answer::Click
+        )
+    }
+}
+
+/// The answer to a [`Question`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Verdict {
+    pub answer: Answer,
+    /// Until when everything that the program starts may do the same.
+    pub until: Option<Timestamp>,
+}
+
+/// Who did it, for a list. Nothing in it is needed for a decision.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct By {
+    /// `Claude Code`, `A build script of shop`.
+    pub name: String,
+    /// The last part of the folder that it works in: `doma-os`.
+    pub place: String,
+    /// `claude › bash › sudo`
+    pub line: String,
+    /// The owner has typed it.
+    pub is_owner: bool,
+}
+
+impl By {
+    /// With all names cleaned, because they come from strangers.
+    pub fn of(chain: &Chain) -> By {
+        let asker = chain.asker();
+        let folder = asker.folder.as_deref().or(chain.first().folder.as_deref());
+        let place = folder.and_then(|folder| folder.file_name());
+        By {
+            name: crate::clean(&asker.people(), 60),
+            place: crate::clean(&place.unwrap_or_default().to_string_lossy(), 60),
+            line: crate::clean(&chain.line(), 300),
+            is_owner: chain.typed(),
+        }
+    }
+
+    /// `Claude Code in doma-os`, or `You`.
+    pub fn words(&self) -> String {
+        if self.is_owner {
+            return "You".into();
+        }
+        match (self.name.as_str(), self.place.as_str()) {
+            ("", _) => "A program".into(),
+            (name, "") => name.into(),
+            (name, place) if name.ends_with(place) => name.into(),
+            (name, place) => format!("{name} in {place}"),
+        }
+    }
+}
+
+/// A line of the log.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Entry {
+    pub at: Timestamp,
+    pub kind: Kind,
+    /// What ran, or what opened a file: `systemctl`.
+    pub program: String,
+    /// What it did or wanted, exactly: `restart tailscaled`, `~/.ssh/id_ed25519`, `3 commits to fix-tray`.
+    pub what: String,
+    /// The folder it was in.
+    pub folder: String,
+    pub by: By,
+    pub answer: Answer,
+    pub until: Option<Timestamp>,
+    /// As in [`Question::item`].
+    pub item: String,
+    /// What was used, in words for people: `PC`. Empty for root.
+    pub used: String,
+}
+
+/// What the guard hands to the window: the question, and what it found out about whoever asks.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Shown {
+    pub question: Question,
+    pub by: By,
+    /// Where it runs, with `~` for the owner's home.
+    pub folder: String,
+}
+
+/// Something that is allowed right now.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Grant {
+    pub id: u64,
+    pub kind: Kind,
+    pub item: String,
+    /// `run as root`, `push to GitHub`: the words of the question.
+    pub wants: String,
+    pub by: By,
+    pub pid: i32,
+    pub since: Timestamp,
+    pub until: Timestamp,
+}

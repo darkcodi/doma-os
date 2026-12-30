@@ -60,6 +60,6 @@ pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};
 pub use merge::{KeyHolder, NoKey, Side};
 pub use remote::Pushed;
-pub use repository::{Options, Repository};
+pub use repository::{BeforePush, Options, Outgoing, Repository};
 pub use versions::{FileVersion, Listed, Overview};
 pub use visit::Arrived;

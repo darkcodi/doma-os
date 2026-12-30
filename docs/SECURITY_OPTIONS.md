@@ -82,12 +82,15 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **2 agent-hours, first night**
 
-<img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
+<img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os: one message can cut a program off from D-Bus or use up its memory. Fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
+
+**This is built.** [Known holes](DESIGN.md#known-holes) shows it, and [Security](SECURITY.md#known-holes-in-packages) says what it can't do.
 
 - **What:** Once a day, Doma compares the lock files of your projects with the public list of bad and broken crates ([RustSec](https://rustsec.org)). That is plain code without AI. The sentence in the balloon is the title of the entry in that list, which people have written.
 - **You notice:** A balloon, only when there is one.
 - **For:** It has already paid off: Doma uses `zbus` 6.8.0, which has two known holes, one of them published on the day this was written. 6.10.0 fixes both, and Doma [takes it on 5 January](STATUS.md#what-is-missing). **Copy for the agent** makes the repair one paste.
 - **Against:** It only knows what somebody has reported, and can't tell whether your program ever uses the broken part.
+- **Different from the draft:** The sentence is longer than in the first picture, because the title of the entry is. **Show** opens a small window with everything that was found, and `doma holes` shows it in a terminal. Projects with npm, pnpm, uv and pip are found and read, but the list has only Rust packages, so nothing is compared there yet.
 
 ### G. Nothing starts by itself
 
@@ -129,10 +132,13 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/key-in-a-commit.png" width="438" alt="A window before a push to GitHub: this commit has a key in it, in src/config.rs, line 12, on its way to a public repository. The buttons are Don't push, Show the line and Push anyway">
 
-- **What:** Doma looks at what you're about to push and stops if there is a password or key in it.
-- **You notice:** A window, rarely, and sometimes wrongly.
+**It is built.** [Keys in a push](SECURITY.md#keys-in-a-push) describes it, and the picture is the finished window.
+
+- **What:** Doma looks at what you're about to push and stops if there is a password or key in it. It looks at every commit that goes along, so a key that you took out again in a later one is found, too.
+- **You notice:** A window, rarely. In the source of about 5,000 other projects, it found 17 different keys. Nine of them had been published on purpose, and eight were examples that look like real ones.
 - **For:** Commits made with Claude Code leak keys about twice as often, says GitGuardian.
-- **Against:** GitHub does that already for public repositories, so this mostly helps with private ones. An agent can go around it.
+- **Against:** GitHub does that already for public repositories, so this mostly helps with private ones. An agent can go around it with `git push --no-verify`, and a key in a test can slip through.
+- **What turned out differently:** After **Show the line**, the question becomes an ordinary window, because it would cover Notepad otherwise. Several keys are one window with a list.
 
 ### O. A tab that shows root
 
@@ -178,12 +184,15 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **3 agent-hours, second night**
 
-<img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No">
+<img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No, with where Doma looked and what it can't know">
 
-- **What:** One command for the day when the news breaks. It looks through the lock files in Git's history, Cargo's cache and the Nix store.
+**This piece is built.** [Security](SECURITY.md#was-i-hit) says what it finds and what it can't know. The picture is a real one, with made-up projects.
+
+- **What:** One command for the day when the news breaks. It looks through the lock files in Git's history, Cargo's cache, build folders, the reports of the build server, the Nix store and the programs in it.
 - **You notice:** Something only when you ask.
-- **For:** Yes or no in seconds, with the dates. The picture shows a yes. For the real Doma, the answer is no: we looked by hand.
-- **Against:** It can only name the keys to replace once you have [F](#f-doma-keys).
+- **For:** Yes or no in seconds, with the dates. The picture shows a yes. For the real Doma, the answer is no: the command says so, too.
+- **Against:** A no is only as good as the traces. It can't know about deleted projects, emptied caches, containers and other computers, and it says that below each no.
+- **Different from the plan:** Without [F](#f-doma-keys), it names the places of keys that a program could have read, such as `~/.config/gh/hosts.yml`. Who has built something is known for the build server from version 0.3.0 on. For a build without it, only the folder and the date are known.
 
 ### Q. Keys that lie around
 

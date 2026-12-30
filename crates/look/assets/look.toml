@@ -1148,6 +1148,13 @@ label = 76                  # "What it does:", before its value
 time = 54                   # before a line of the journal
 line = 16                   # how high such a line is
 
+[size.known-holes]          # Known holes
+package = 110               # its columns
+what = 220
+fixed = 62
+project = 104
+about = 132                 # how high the text about the chosen one is
+
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
 makers = 116                # the list of makers for a printer that needs a driver, and how high both lists are
@@ -1188,6 +1195,7 @@ devices = [440, 420]      # Device Manager
 printers = [492, 345]      # Printers
 services = [914, 442]      # Services
 service = [402, 448]       # the properties of one
+known-holes = [600, 440]   # Known holes
 queue = [632, 190]         # what waits for a printer
 printer = [320, 345]       # the properties of a printer
 add-printer = [388, 345]

@@ -1,0 +1,517 @@
+//! Which programs have started a process, up to where somebody signed in, and whether the owner typed it.
+//!
+//! ```no_run
+//! let chain = doma_who::Reader::default().of_pid(4711).expect("it runs");
+//! chain.typed(); // The owner has typed it in Terminal, and no program or script is in between.
+//! chain.asker().people(); // "Claude Code", for a sentence.
+//! chain.line(); // "claude › bash › sudo"
+//! ```
+//!
+//! **What it rests on:** a program can choose its own name and words, but not who has started it. When a program ends, what it had
+//! started belongs to systemd. So a chain with a hole in it ends there, and nobody typed that.
+//!
+//! **What it can't see:** a program that turns into another one (`exec`) leaves no trace. So `./program`, typed in Terminal, can
+//! turn into `sudo rm`, and that looks as if somebody had typed it. What such a program starts is seen.
+
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
+mod kind;
+mod stat;
+
+pub use kind::Kind;
+pub use stat::Stat;
+
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use std::fs;
+use std::net::IpAddr;
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+/// Nobody starts programs that deep, except on purpose.
+const DEEPEST: usize = 256;
+/// So much of the words of a program is read.
+const LONGEST: usize = 64 * 1024;
+
+/// One program in a chain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    pub pid: i32,
+    /// See [`Stat::start`]. Together with the number, it names one process for good.
+    pub start: u64,
+    /// Who runs it, which is root for `sudo`.
+    pub user: u32,
+    /// The file it runs. None if this reader may not know, because the program belongs to somebody else.
+    pub file: Option<PathBuf>,
+    /// The words it was started with.
+    pub words: Vec<String>,
+    /// The folder it works in.
+    pub folder: Option<PathBuf>,
+    pub kind: Kind,
+    /// As in a chain: `claude`, `install.sh`, `build script of ring`. It comes from strangers, so clean it before it is shown.
+    pub name: String,
+    stat: Stat,
+    /// For a program of Doma: the service of systemd that it belongs to, such as `doma-notifications.service`.
+    unit: String,
+    /// It is one of Doma's own files, and nothing else was loaded into it. Its name alone says nothing.
+    is_real: bool,
+}
+
+impl Program {
+    pub fn key(&self) -> (i32, u64) {
+        (self.pid, self.start)
+    }
+
+    /// For a sentence: `Claude Code`, `A build script of shop`, `install.sh`. Clean it before it is shown.
+    pub fn people(&self) -> String {
+        kind::for_people(&self.kind, &self.name)
+    }
+
+    fn is_root(&self) -> bool {
+        self.user == 0
+    }
+}
+
+/// Where a chain ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// Doma's session manager, which the sign-in has started.
+    Desktop,
+    /// Somebody has signed in on a console.
+    Console,
+    /// Somebody has signed in over the network. `None` if it came from this computer itself, or nobody knows.
+    Ssh(Option<IpAddr>),
+    /// A service of the system or of the owner, or whoever started it has ended. Nobody can tell these apart for sure.
+    Background,
+    /// Something in it can't be read.
+    Unknown,
+}
+
+/// A process and all that have started it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chain {
+    /// The process itself first, then the one that has started it, and so on. Never empty. Without what is in [`Chain::end`].
+    pub programs: Vec<Program>,
+    pub end: End,
+}
+
+pub struct Reader {
+    proc: PathBuf,
+    /// The folders with the programs of Doma.
+    own: Vec<PathBuf>,
+}
+
+impl Default for Reader {
+    fn default() -> Reader {
+        Reader::new("/proc", of_systems())
+    }
+}
+
+impl Reader {
+    /// `proc` is `/proc`, or another folder in tests. `own` are the folders with the programs of Doma. [`Reader::default`] takes those
+    /// of the systems that root has installed here. On a virtual screen, it is the one that its programs come from.
+    pub fn new(proc: impl Into<PathBuf>, own: Vec<PathBuf>) -> Reader {
+        Reader {
+            proc: proc.into(),
+            own,
+        }
+    }
+
+    /// The chain of the process that has this number now. `None` if there is none.
+    pub fn of_pid(&self, pid: i32) -> Option<Chain> {
+        self.chain(self.program(pid)?)
+    }
+
+    /// The chain of this very process, and `None` if its number belongs to another one by now.
+    pub fn of(&self, pid: i32, start: u64) -> Option<Chain> {
+        self.chain(self.program(pid).filter(|program| program.start == start)?)
+    }
+
+    /// The same for a process that somebody holds on to. This is the way without any doubt about the number.
+    pub fn of_pidfd(&self, held: BorrowedFd<'_>) -> Option<Chain> {
+        let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", held.as_raw_fd())).ok()?;
+        let number = |info: &str| {
+            let line = info.lines().find_map(|line| line.strip_prefix("Pid:"))?;
+            line.trim().parse::<i32>().ok().filter(|pid| *pid > 0)
+        };
+        let chain = self.of_pid(number(&info)?)?;
+        // It is -1 once the process has ended.
+        let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", held.as_raw_fd())).ok()?;
+        (number(&info) == Some(chain.programs[0].pid)).then_some(chain)
+    }
+
+    /// Whether this process still runs.
+    pub fn is_there(&self, (pid, start): (i32, u64)) -> bool {
+        self.stat(pid)
+            .is_some_and(|stat| stat.start == start && !stat.has_ended())
+    }
+
+    fn folder(&self, pid: i32) -> PathBuf {
+        self.proc.join(pid.to_string())
+    }
+
+    fn stat(&self, pid: i32) -> Option<Stat> {
+        Stat::read(&self.folder(pid))
+    }
+
+    fn program(&self, pid: i32) -> Option<Program> {
+        let folder = self.folder(pid);
+        let stat = Stat::read(&folder)?;
+        let file = fs::read_link(folder.join("exe")).ok();
+        let words = read_up_to(&folder.join("cmdline"), LONGEST);
+        let words: Vec<String> = words
+            .split(|byte| *byte == 0)
+            .map(|word| String::from_utf8_lossy(word).into_owned())
+            .collect();
+        let words = match words.split_last() {
+            Some((last, rest)) if last.is_empty() => rest.to_vec(),
+            _ => words,
+        };
+        let (kind, name) = kind::of(&stat.name, file.as_deref(), &words);
+        let program = Program {
+            pid,
+            start: stat.start,
+            user: user(&folder)?,
+            folder: fs::read_link(folder.join("cwd")).ok(),
+            file,
+            words,
+            kind,
+            name,
+            stat,
+            unit: String::new(),
+            is_real: false,
+        };
+        let program = if program.name.starts_with("doma-") {
+            self.look_closer(program, &folder)
+        } else {
+            program
+        };
+        // Between the first line and this one, the number could have gone to another process.
+        self.is_there(program.key()).then_some(program)
+    }
+
+    /// What only matters for a part of Doma.
+    fn look_closer(&self, program: Program, folder: &Path) -> Program {
+        let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
+        let unit = group.trim_end().rsplit('/').next();
+        let environment = read_up_to(&folder.join("environ"), LONGEST);
+        let mut lines = environment.split(|byte| *byte == 0);
+        let is_changed = lines.any(|line| line.starts_with(b"LD_"));
+        Program {
+            unit: unit.unwrap_or_default().to_owned(),
+            is_real: !is_changed && self.is_own(&program.name, &folder.join("exe")),
+            ..program
+        }
+    }
+
+    /// Whether this is the very file that Doma has under this name. Everybody can put files into the Nix store, and let their programs
+    /// see something else at the same place. So it is the number of the file on the disk that counts, and not what it is called.
+    fn is_own(&self, name: &str, file: &Path) -> bool {
+        let number = |file: &Path| fs::metadata(file).ok().map(|file| (file.dev(), file.ino()));
+        let Some(running) = number(file) else {
+            return false;
+        };
+        self.own.iter().any(|folder| {
+            let Ok(file) = folder.join(name).canonicalize() else {
+                return false;
+            };
+            let inside = file.with_file_name(format!(".{name}-wrapped"));
+            number(&file) == Some(running) || number(&inside) == Some(running)
+        })
+    }
+
+    fn chain(&self, first: Program) -> Option<Chain> {
+        let mut programs = vec![first];
+        let end = loop {
+            let last = &programs[programs.len() - 1];
+            if programs.len() > DEEPEST {
+                break End::Unknown;
+            }
+            if last.stat.parent <= 1 {
+                break End::Background;
+            }
+            let Some(parent) = self.program(last.stat.parent) else {
+                break End::Unknown;
+            };
+            // As long as it is still its parent, all of the above was about the parent.
+            let still = self.stat(last.pid);
+            if still.is_none_or(|now| now.start != last.start || now.parent != parent.pid)
+                || parent.start > last.start
+            {
+                // Its parent has just ended, and what was read is about who knows whom.
+                break if self.is_there(last.key()) {
+                    End::Unknown
+                } else {
+                    return None;
+                };
+            }
+            if let Some(end) = self.end(&programs, &parent) {
+                break end;
+            }
+            programs.push(parent);
+        };
+        let mut chain = Chain { programs, end };
+        chain.name_projects();
+        Some(chain)
+    }
+
+    /// Whether the chain ends with this parent, and what it means.
+    fn end(&self, below: &[Program], parent: &Program) -> Option<End> {
+        if parent.stat.parent == 1 && parent.name == "systemd" {
+            return Some(End::Background);
+        }
+        let last = below.last()?;
+        // Nobody but root can start a program as root under a name that it doesn't have. Below it is whoever has signed in.
+        if !parent.is_root() || last.is_root() {
+            return None;
+        }
+        match parent.name.as_str() {
+            "greetd" if last.name == "doma-session-manager" => Some(End::Desktop),
+            "login" => Some(End::Console),
+            name if name.starts_with("sshd") => {
+                let shell = below.iter().rev().find(|p| !p.name.starts_with("sshd"))?;
+                Some(End::Ssh(self.caller_over_ssh(shell)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The other computer. sshd says it to the first program that it starts.
+    fn caller_over_ssh(&self, program: &Program) -> Option<IpAddr> {
+        let folder = self.folder(program.pid);
+        let environment = read_up_to(&folder.join("environ"), LONGEST);
+        let line = environment
+            .split(|byte| *byte == 0)
+            .find_map(|line| line.strip_prefix(b"SSH_CONNECTION="))?;
+        let line = String::from_utf8_lossy(line);
+        let words: Vec<&str> = line.split(' ').collect();
+        let (from, to): (IpAddr, IpAddr) =
+            (words.first()?.parse().ok()?, words.get(2)?.parse().ok()?);
+        // Any program here can sign in to this computer, if the owner's key allows that.
+        (!from.to_canonical().is_loopback() && from != to).then_some(from)
+    }
+}
+
+/// Not whom the folder belongs to: that is root for every program that doesn't want to be looked at. For a program that got the rights
+/// of root from its file, it counts who has started it.
+fn user(folder: &Path) -> Option<u32> {
+    let status = fs::read_to_string(folder.join("status")).ok()?;
+    let line = status.lines().find_map(|line| line.strip_prefix("Uid:"))?;
+    let users: Vec<u32> = line
+        .split_whitespace()
+        .filter_map(|user| user.parse().ok())
+        .collect();
+    let [real, now, ..] = users[..] else {
+        return None;
+    };
+    Some(real.max(now))
+}
+
+/// Enough for a program whose starter is known, and it lets the owner try another build of Doma.
+fn is_in_the_store(program: &Program) -> bool {
+    let file = program.file.as_deref();
+    file.is_some_and(|file| file.starts_with("/nix/store"))
+}
+
+/// The programs in each system that root has installed: the one that runs now, the one that has started, and all that are in the menu
+/// before the start. The session can still be of an earlier one after an update.
+fn of_systems() -> Vec<PathBuf> {
+    let installed = fs::read_dir("/nix/var/nix/profiles").into_iter().flatten();
+    let installed = installed.flatten().filter(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with("system-") && name.ends_with("-link")
+    });
+    ["/run/current-system", "/run/booted-system"]
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(installed.map(|entry| entry.path()))
+        .map(|system| system.join("sw/bin"))
+        .collect()
+}
+
+fn read_up_to(path: &Path, most: usize) -> Vec<u8> {
+    use std::io::Read;
+    let mut read = Vec::new();
+    if let Ok(file) = fs::File::open(path) {
+        let _ = file.take(most as u64).read_to_end(&mut read);
+    }
+    read
+}
+
+impl Chain {
+    /// The process that this is about.
+    pub fn first(&self) -> &Program {
+        &self.programs[0]
+    }
+
+    /// Whether the owner typed the command of the first process: only shells that wait for somebody are between it and a terminal,
+    /// and it has the keyboard there.
+    pub fn typed(&self) -> bool {
+        self.typed_at(0)
+    }
+
+    /// The same for one further up. For `git push`, which starts `ssh`, that is `git`.
+    pub fn typed_at(&self, at: usize) -> bool {
+        let Some(program) = self.programs.get(at) else {
+            return false;
+        };
+        let above = &self.programs[at + 1..];
+        let waits = |p: &&Program| matches!(p.kind, Kind::Shell { interactive: true });
+        let shells = above.iter().take_while(waits).count();
+        let (shells, rest) = above.split_at(shells);
+        let on = &program.stat;
+        let Some(shell) = shells.first().filter(|_| on.terminal != 0) else {
+            return false;
+        };
+        // A shell gives every command a job of its own, and the one that somebody waits for has the keyboard.
+        if on.group != on.foreground
+            || on.group == shell.stat.group
+            || shells.iter().any(|s| s.stat.terminal != on.terminal)
+        {
+            return false;
+        }
+        match self.end {
+            End::Desktop => {
+                matches!(rest, [terminal, manager]
+                    if terminal.kind == Kind::Terminal
+                        && is_in_the_store(terminal)
+                        && is_in_the_store(manager)
+                        && manager.name == "doma-session-manager")
+            }
+            End::Console => rest.is_empty(),
+            End::Ssh(from) => from.is_some() && rest.iter().all(|p| p.name.starts_with("sshd")),
+            End::Background | End::Unknown => false,
+        }
+    }
+
+    /// Who wants something, for the sentence in a question, and the one that a longer permission is for: the outermost program that
+    /// isn't a terminal or a shell in it. For `claude › bash › sudo` that is Claude Code. A build script comes first, because it is
+    /// mostly somebody else's and nobody has called it.
+    pub fn asker(&self) -> &Program {
+        let script = |p: &&Program| matches!(p.kind, Kind::BuildScript { .. });
+        if let Some(script) = self.programs.iter().find(script) {
+            return script;
+        }
+        let around = |p: &&Program| {
+            !matches!(
+                p.kind,
+                Kind::Terminal | Kind::KeepsShells | Kind::Shell { interactive: true }
+            ) && !(p.name == "doma-session-manager" || p.name.starts_with("sshd"))
+        };
+        // The first process is what it does, and not who wants it.
+        let above = &self.programs[1.min(self.programs.len() - 1)..];
+        let inside = above.iter().rev().find(around);
+        inside
+            .or_else(|| above.iter().rev().find(|p| p.kind == Kind::KeepsShells))
+            .unwrap_or(&above[0])
+    }
+
+    /// `claude › bash › sudo`: from the outermost program to the process itself, without the terminal around it. Clean it before it
+    /// is shown.
+    pub fn line(&self) -> String {
+        let around = |p: &&Program| {
+            matches!(p.kind, Kind::Terminal | Kind::Shell { interactive: true })
+                || p.name == "doma-session-manager"
+                || p.name.starts_with("sshd")
+        };
+        let mut names: Vec<&str> = self
+            .programs
+            .iter()
+            .rev()
+            .skip_while(around)
+            .map(|p| p.name.as_str())
+            .collect();
+        // What somebody typed has only shells around it.
+        if names.len() < 2 && self.programs.len() > 1 {
+            names.insert(0, &self.programs[1].name);
+        }
+        names.dedup();
+        names.join(" › ")
+    }
+
+    /// Whether this program is the first process or has started it, also over others.
+    pub fn is_below(&self, key: (i32, u64)) -> bool {
+        self.programs.iter().any(|program| program.key() == key)
+    }
+
+    /// A permission for "everything it starts" covers this process. What a build script does isn't covered, because whoever clicked
+    /// meant the program, and not each crate that it builds.
+    pub fn is_covered_by(&self, key: (i32, u64)) -> bool {
+        let at = self.programs.iter().position(|p| p.key() == key);
+        at.is_some_and(|at| {
+            let below = &self.programs[..at];
+            !below
+                .iter()
+                .any(|p| matches!(p.kind, Kind::BuildScript { .. }))
+        })
+    }
+
+    /// The name of the first process, such as `doma-settings`, if it is a real part of Doma's desktop: one of its own files that the
+    /// session or systemd has started, and nobody else. Then a click in it is a click of the owner.
+    ///
+    /// Not those that do what others tell them: `doma` itself, Terminal, and what runs apps and builds.
+    pub fn part_of_doma(&self) -> Option<&str> {
+        self.part_of_doma_at(0)
+    }
+
+    /// The same for one further up. For `sudo`, that is whoever has started it.
+    pub fn part_of_doma_at(&self, at: usize) -> Option<&str> {
+        const FOR_OTHERS: [&str; 5] = [
+            "doma-terminal",
+            "doma-room",
+            "doma-cargo",
+            "doma-dev",
+            "doma-downloads",
+        ];
+        let program = self.programs.get(at)?;
+        let name = program.name.as_str();
+        if !program.is_real {
+            return None;
+        }
+        if FOR_OTHERS.contains(&name) || name.starts_with("doma-build-") || name == "doma" {
+            return None;
+        }
+        let started = match (&self.programs[at + 1..], self.end) {
+            // systemd has started it, which anybody can ask for. But a program whose starter has ended is in no service of its name.
+            ([], End::Background) => program.unit == format!("{name}.service"),
+            // The session manager itself.
+            ([], End::Desktop) => true,
+            ([manager], End::Desktop) => manager.is_real && manager.name == "doma-session-manager",
+            _ => false,
+        };
+        started.then_some(name)
+    }
+
+    /// Cargo works in the project, and a build script in the folder of its crate.
+    fn name_projects(&mut self) {
+        for at in 0..self.programs.len() {
+            if !matches!(self.programs[at].kind, Kind::BuildScript { .. }) {
+                continue;
+            }
+            let cargo = self.programs[at..]
+                .iter()
+                .find(|p| p.kind == Kind::Cargo)
+                .and_then(|cargo| cargo.folder.clone());
+            // `~/shop/target/debug/build/…`
+            let target = self.programs[at].file.as_ref().and_then(|file| {
+                let mut above = file.ancestors();
+                above.find(|folder| folder.ends_with("target"))?.parent()
+            });
+            let folder = cargo.or(target.map(Path::to_owned));
+            let name = folder.as_deref().and_then(Path::file_name);
+            let name = name.unwrap_or_default().to_string_lossy().into_owned();
+            if let Kind::BuildScript { project, .. } = &mut self.programs[at].kind {
+                *project = name;
+            }
+        }
+    }
+}
+
+/// Holds on to a process, so that its number can't go to another one. `None` if it has ended.
+pub fn hold(pid: i32) -> Option<OwnedFd> {
+    pidfd_open(Pid::from_raw(pid)?, PidfdFlags::empty()).ok()
+}
+
+#[cfg(test)]
+mod tests;

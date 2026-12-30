@@ -1084,6 +1084,34 @@ let
         false
       ];
     };
+    # A look goes last, and its timer waits until somebody has settled in.
+    a-look-once-a-day = {
+      expr =
+        let
+          unit = plain.systemd.user.services.doma-lookout-holes;
+          timer = plain.systemd.user.timers.doma-lookout-holes;
+        in
+        [
+          unit.unitConfig.ConditionUser
+          unit.serviceConfig.CPUSchedulingPolicy
+          unit.serviceConfig.IOSchedulingClass
+          (unit.serviceConfig.ExecStart == "${plain.doma.package}/bin/doma-lookout holes")
+          unit.wantedBy
+          timer.wantedBy
+          timer.timerConfig.OnActiveSec
+          timer.timerConfig.OnCalendar
+        ];
+      expected = [
+        "amber"
+        "idle"
+        "idle"
+        true
+        [ ]
+        [ "doma-session.target" ]
+        "10min"
+        "*-*-* 13:00:00"
+      ];
+    };
     who-goes-first = {
       expr = [
         plain.systemd.user.slices.session.sliceConfig.CPUWeight
@@ -1312,6 +1340,32 @@ let
         true
         true
       ];
+    };
+
+    # Every push goes past `services/push-check`, and what the owner has set for Git stays.
+    git-looks-for-keys = {
+      expr =
+        let
+          text = config: config.environment.etc.gitconfig.text;
+          has = part: config: lib.hasInfix part (text config);
+          own = configWith {
+            more.programs.git = {
+              enable = true;
+              config.init.defaultBranch = "trunk";
+            };
+          };
+          hook = has ''
+            [hook "doma-keys"]
+            	command = "test ! -x '';
+        in
+        {
+          plain = hook plain && has "event = \"pre-push\"" plain;
+          own = hook own && has "defaultBranch = \"trunk\"" own;
+        };
+      expected = {
+        plain = true;
+        own = true;
+      };
     };
 
     # The journal is in persistent storage, so something has to say how large it may be.
@@ -1707,6 +1761,7 @@ let
         "desktop"
         true
         [
+          "Cargo.lock"
           "apps"
           "cargo/bin/cargo"
           "flake.lock"
