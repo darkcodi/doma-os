@@ -66,9 +66,7 @@ impl Around for Live {
         cx.listen(move |sender| async move {
             let application = Application::new({
                 let sender = sender.clone();
-                move |typed: Option<String>| {
-                    sender.send(Msg::In(typed.map_or(Input::Toggle, Input::Begin)));
-                }
+                move |input| sender.send(Msg::In(input))
             });
             let follow = async {
                 let services = services.get_or_try_init(Services::connect).await?;

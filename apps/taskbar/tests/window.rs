@@ -990,6 +990,28 @@ fn super_opens_the_menu_and_a_letter_there_opens_search() {
 }
 
 #[test]
+fn search_gets_the_display_of_the_start_menu() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    desk.says(ToProgram::Super);
+    desk.orders();
+    desk.app.press("f");
+    let search = |files: &[&str]| Order::Open {
+        app: "search".into(),
+        files: files.iter().map(|file| (*file).into()).collect(),
+    };
+    assert_eq!(
+        desk.orders(),
+        [search(&["doma:search/f", "doma:search-on/eDP-1"])]
+    );
+
+    desk.app.activate_window("taskbar@Dell 1");
+    desk.app.click("taskbar.start");
+    desk.orders();
+    desk.app.click("menu.search");
+    assert_eq!(desk.orders(), [search(&["doma:search-on/Dell%201"])]);
+}
+
+#[test]
 fn a_button_shows_and_minimizes_its_window() {
     let mut desk = Desk::new();
     desk.app.told_desktop.clear();
