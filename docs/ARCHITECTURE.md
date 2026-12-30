@@ -255,6 +255,8 @@ The picture downloader has a separate thread. A blocked site cannot hold up a Gm
 
 A reply is saved locally while you type. After a pause or on closing, Mail compares the draft in Gmail with the one it last saw. It adds a replacement before retiring the old copy. If both drafts changed, it keeps both until you choose. [Security](SECURITY.md#mail) describes what stays here.
 
+Sender logos have their own worker. When the Inbox is active, Mail calculates the visible rows from the scroll position and the viewport after layout. It leaves out the extra rows prepared for scrolling. A change of view cancels obsolete work. Each batch has up to 32 distinct domains, with at most 40 requests a minute. Mail checks its private cache before making any request. It keeps up to 256 entries per account, with checked pixels for 30 days and missing logos for one day. It uses no timer for expiry or retries.
+
 ## Printing
 
 CUPS prints. Doma's own programs talk to it in IPP over its socket, `/run/cups/cups.sock`, without its libraries (`crates/printing`). Three things make sure that a computer with a printer rests as well as one without:

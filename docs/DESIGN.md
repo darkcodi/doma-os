@@ -969,6 +969,8 @@ The strip shows progress and **Cancel** stops the remaining requests. Pictures a
 
 If you're offline, you can keep writing. Open the reply again when you're connected. Before you choose **File > Remove account…**, make sure any drafts you want have reached Gmail. Removing the account leaves Gmail alone and discards any drafts saved only here.
 
+**Sender logos.** Choose **View > Sender logos…** and turn on **Look up sender logos automatically** for the current account. It starts off. Mail looks up [the main domain](SECURITY.md#mail) for companies visible in the Inbox. A colored initial stands for a person. If Mail has no logo or initial, it shows an envelope of the same size. A bold subject still means unread.
+
 ### Notepad
 
 The Notepad of Windows 2000, for a shopping list, a letter, or `doma.toml`. It is in the Start menu under **Programs**, **System apps**, Search finds it as *text editor*, too, and it opens every file with plain text unless you have chosen another app for them.

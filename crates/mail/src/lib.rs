@@ -19,6 +19,7 @@ mod recipients;
 pub use recipients::Recipients;
 mod storage;
 pub use google::{Cancel, Google};
+pub use storage::logo_folder;
 
 use serde::{Deserialize, Serialize};
 

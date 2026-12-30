@@ -169,6 +169,16 @@ fn body(mail: &mail_parser::Message<'_>) -> (String, Option<std::sync::Arc<str>>
     (body, html)
 }
 
+impl Header {
+    /// Only a single intact From mailbox qualifies. Names and Reply-To are
+    /// neither sender identities nor sources for external requests.
+    pub fn sender_domain(&self) -> Option<String> {
+        let address = account(&self.from).ok()?;
+        let (name, domain) = address.split_once('@')?;
+        (!name.is_empty() && !domain.contains('@')).then(|| domain.to_owned())
+    }
+}
+
 impl Message {
     /// Match a single complete From address. Do not fold dots, remove plus
     /// tags, match domains or follow the address used for replies.

@@ -40,6 +40,7 @@ impl Drop for Login {
 }
 
 pub enum Dialog {
+    Logos(bool),
     Pictures { remember: bool },
     Login(Login),
     Remove { busy: bool, error: Option<String> },
@@ -56,6 +57,7 @@ pub struct Preview {
 }
 
 pub struct Window {
+    pub logos: crate::logos::Logos,
     pub downloads: Option<mpsc::Sender<pictures::Download>>,
     pub prefs: Preferences,
     pub outbox: Outbox,
@@ -93,6 +95,7 @@ impl Window {
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> Self {
         let mut window = Self::start(start, worker::connect(cx.sender()));
         window.downloads = Some(pictures::connect(cx.sender()));
+        window.logos = crate::logos::Logos::connect(cx.sender());
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
             window.prefs.following = true;
             preferences::follow(cx);
@@ -113,6 +116,7 @@ impl Window {
         let saved = start.saved.unwrap_or_default();
         Self {
             downloads: None,
+            logos: Default::default(),
             prefs: Preferences::default(),
             outbox: Outbox::new(send),
             ready: false,
@@ -189,6 +193,7 @@ impl Window {
     }
 
     pub fn switch(&mut self, index: usize, cx: &mut Cx<Msg>) {
+        self.logos.reset();
         self.moved = None;
         self.account = if index < self.accounts.len() {
             index
@@ -415,6 +420,7 @@ impl Window {
                     busy: true,
                     error: None,
                 });
+                self.logos.reset();
                 self.ask(Request::Remove(address));
             }
             ("mail.cancel", What::Activate) | (_, What::Close | What::Cancel) => self.dialog = None,
@@ -446,6 +452,9 @@ impl Window {
             }
             "mail.retry-read" => self.select(self.selected),
             "mail.once" => self.show_formatting(cx),
+            "mail.logos" if self.address().is_some() && self.prefs.current.is_some() => {
+                self.dialog = Some(Dialog::Logos(self.logos_enabled()));
+            }
             "pictures.get" => self.request_pictures(),
             "pictures.retry" => self.retry_pictures(),
             "pictures.cancel" => self.cancel_pictures(),
@@ -630,6 +639,7 @@ impl Window {
 impl Window {
     fn handle_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         match event.window.as_str() {
+            crate::logos::DIALOG => return self.logo_dialog(event, cx),
             view::PICTURES => return self.picture_dialog(event, cx),
             view::LOGIN => return self.sign_in(event, cx),
             view::REMOVE => return self.remove(event),
@@ -698,12 +708,17 @@ impl App for Window {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
             Msg::Picture(update) => self.downloaded(update),
+            Msg::Logo(event) => self.logos.received(event),
             Msg::Reflow => self.draw_message(),
             Msg::Profile(settings) => {
                 self.prefs.receive(settings);
                 if self.prefs.changing() {
+                    self.logos.reset();
                     self.cancel_pictures();
-                    if matches!(self.dialog, Some(Dialog::Pictures { .. })) {
+                    if matches!(
+                        self.dialog,
+                        Some(Dialog::Pictures { .. } | Dialog::Logos(_))
+                    ) {
                         self.dialog = None;
                     }
                 }

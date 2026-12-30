@@ -108,6 +108,7 @@ pub enum News {
 }
 
 pub enum Msg {
+    Logo(crate::logos::Notice),
     Reflow,
     Picture(Update),
     Done(News),

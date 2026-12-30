@@ -24,6 +24,9 @@ pub fn windows(app: &Window) -> Vec<WindowSpec> {
     let mut windows = vec![WindowSpec::new(MAIN, "Mail", w, h).min_size(min_w, min_h)];
     if let Some(dialog) = &app.dialog {
         windows.push(match dialog {
+            Dialog::Logos(_) => {
+                WindowSpec::dialog(crate::logos::DIALOG, "Sender logos", MAIN, size.account)
+            }
             Dialog::Pictures { .. } => WindowSpec::dialog(PICTURES, "Mail", MAIN, size.account),
             Dialog::Login(login) => {
                 let title = if login.replacing {
@@ -52,6 +55,9 @@ pub fn windows(app: &Window) -> Vec<WindowSpec> {
 
 pub fn show(app: &Window, window: &str, cx: &ViewCx) -> View {
     match (window, &app.dialog) {
+        (crate::logos::DIALOG, Some(Dialog::Logos(enabled))) => {
+            crate::logos::settings(app, *enabled, cx)
+        }
         (PICTURES, Some(Dialog::Pictures { remember })) => pictures::confirm(app, *remember, cx),
         (LOGIN, Some(Dialog::Login(login))) => setup(login, app.google, cx),
         (REMOVE, Some(Dialog::Remove { busy, error })) => remove(app, *busy, error.as_deref()),
@@ -153,6 +159,9 @@ fn menus(app: &Window) -> View {
                 MenuItem::new("mail.older", "Show older messages").enabled(
                     current && !app.fetching && app.inbox.messages.len() < app.inbox.total,
                 ),
+                MenuItem::line(),
+                MenuItem::new("mail.logos", "Sender logos...")
+                    .enabled(current && app.prefs.current.is_some()),
             ],
         ),
     ])
@@ -327,6 +336,7 @@ fn status(app: &Window, cx: &ViewCx) -> View {
 }
 
 fn list(app: &Window, cx: &ViewCx) -> View {
+    app.logos.watch(app, cx);
     let size = &cx.look().size;
     let count = app.inbox.messages.len();
     let list = List::new(LIST, count)
@@ -342,7 +352,7 @@ fn list(app: &Window, cx: &ViewCx) -> View {
                 .rigid()
                 .paddings(0.0, size.list.padding, 0.0, size.list.padding),
         ]))
-        .show(cx, |at| letter(&app.inbox.messages[at], cx))
+        .show(cx, |at| letter(app, &app.inbox.messages[at], cx))
         .bar_when_needed()
         .surface(Part::Sunk)
         .first_focus();
@@ -392,11 +402,10 @@ fn when(header: &Header, cx: &ViewCx, full: bool) -> String {
     time.strftime(format).to_string()
 }
 
-fn letter(header: &Header, cx: &ViewCx) -> View {
+fn letter(app: &Window, header: &Header, cx: &ViewCx) -> View {
     let size = &cx.look().size;
     let title = subject(header);
     let who = sender(header);
-    let image = if header.unread { "mail" } else { "mail-read" };
     let heading = text(title).cut_end();
     let heading = if header.unread {
         heading.strong()
@@ -409,7 +418,7 @@ fn letter(header: &Header, cx: &ViewCx) -> View {
     ])
     .gap(size.unit);
     let details = column([top, heading]).grow();
-    row([icon(image, size.icon_small), details])
+    row([app.logos.mark(header, cx), details])
         .align(Align::Center)
         .gap(size.list.padding)
         .paddings(0.0, size.list.padding, 0.0, size.list.padding)
