@@ -9,6 +9,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::mpsc, time::Duration};
 const HOME: &str = "sasha.volkov@gmail.com";
 const WORK: &str = "sasha.at.work@gmail.com";
 const FIRST: &str = "mail.letter.42.100";
+mod search;
 
 struct Desk {
     app: Harness<Window>,
@@ -74,6 +75,10 @@ fn example(id: &Id) -> Letter {
 
 impl Desk {
     fn start() -> Self {
+        Self::start_with(|_, _| {})
+    }
+
+    fn start_with(install: impl Fn(&mut Window, Sender<Msg>) + 'static) -> Self {
         let (send, requests) = mpsc::channel();
         let (pictures, downloads) = mpsc::channel();
         let cell = Rc::new(RefCell::new(None));
@@ -81,6 +86,7 @@ impl Desk {
         let app = Harness::new(APP, move |start, cx| {
             *share.borrow_mut() = Some(cx.sender());
             let mut window = Window::with(start, send.clone());
+            install(&mut window, cx.sender());
             window.downloads = Some(pictures.clone());
             window
         });

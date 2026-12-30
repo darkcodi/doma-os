@@ -11,11 +11,14 @@ use doma_toolkit::*;
 
 pub const MAIN: &str = "main";
 pub const LIST: &str = "mail.list";
+pub const RESULTS: &str = "mail.results";
+pub const FIND: &str = "mail.find";
 pub const LOGIN: &str = "login";
 pub const REMOVE: &str = "remove";
 pub const REPLY: &str = "reply";
 pub const PICTURES: &str = "pictures";
 mod pictures;
+mod search;
 
 pub fn windows(app: &Window) -> Vec<WindowSpec> {
     let size = &Look::built_in().size.mail;
@@ -152,12 +155,18 @@ fn menus(app: &Window) -> View {
             "mail.view",
             "View",
             [
+                MenuItem::new("mail.search", "Search mail")
+                    .keys("Ctrl+F")
+                    .enabled(current),
                 MenuItem::new("mail.refresh", "Refresh")
                     .keys("F5")
                     .icon("refresh")
                     .enabled(current && !app.fetching),
                 MenuItem::new("mail.older", "Show older messages").enabled(
-                    current && !app.fetching && app.inbox.messages.len() < app.inbox.total,
+                    current
+                        && !app.search.active()
+                        && !app.fetching
+                        && app.inbox.messages.len() < app.inbox.total,
                 ),
                 MenuItem::line(),
                 MenuItem::new("mail.logos", "Sender logos...")
@@ -224,6 +233,7 @@ fn main(app: &Window, cx: &ViewCx) -> View {
                 .align(Align::Stretch)
                 .rigid(),
         );
+        parts.push(search::bar(app, cx));
         if let Some(warning) = &app.warning {
             let mut controls = vec![paragraph(warning).id("mail.warning").grow()];
             if app.fetch_error == Some(Error::SignIn) {
@@ -239,9 +249,14 @@ fn main(app: &Window, cx: &ViewCx) -> View {
                     .rigid(),
             );
         }
+        let messages = if app.search.active() {
+            search::search_list(app, cx)
+        } else {
+            list(app, cx)
+        };
         parts.push(
             row([
-                list(app, cx).width(left).rigid(),
+                messages.width(left).rigid(),
                 splitter("mail.split", left, size.mail.narrow..=max),
                 reading(app, cx, left).grow(),
             ])
@@ -286,23 +301,31 @@ fn tools(app: &Window, compact: bool) -> View {
 }
 
 fn status(app: &Window, cx: &ViewCx) -> View {
-    let shown = app.inbox.messages.len();
-    let total = app.inbox.total;
+    let rows = if app.search.active() {
+        &app.search.rows
+    } else {
+        &app.inbox
+    };
+    let shown = rows.messages.len();
+    let total = rows.total;
+    let progress = search::progress(app);
     let words = match app.changing {
         Some(Action::Read) => "Marking as read...".into(),
         Some(Action::Spam) => "Moving to Spam...".into(),
         Some(Action::Trash) => "Moving to Trash...".into(),
         Some(Action::Undo) => "Moving back to Inbox...".into(),
-        None if app.fetching => "Getting messages...".into(),
+        None if app.fetching && !app.search.active() => "Getting messages...".into(),
         None if app.note.is_some() => app.note.clone().unwrap_or_default(),
         None if app.accounts.is_empty() => String::new(),
+        None if let Some(progress) = progress => progress,
+        None if app.search.active() => search::count(total),
         None if app.fetch_error.is_some() && shown == 0 => "Couldn't get messages".into(),
         None if app.fetch_error.is_some() => "Showing saved messages".into(),
         None if shown < total => format!("{shown} of {total} messages"),
         None if total == 1 => "1 message".into(),
         None => format!("{total} messages"),
     };
-    let unread = app.inbox.messages.iter().filter(|h| h.unread).count();
+    let unread = rows.messages.iter().filter(|h| h.unread).count();
     let count = if app.accounts.is_empty() {
         String::new()
     } else if shown < total {
@@ -310,7 +333,7 @@ fn status(app: &Window, cx: &ViewCx) -> View {
     } else {
         format!("{unread} unread")
     };
-    let status = label("mail.status", words);
+    let status = label("mail.status", &words).tooltip(words).cut_end();
     let status = if let Some((_, action)) = &app.moved {
         let title = if *action == Action::Spam {
             "Undo Spam"
@@ -339,7 +362,7 @@ fn list(app: &Window, cx: &ViewCx) -> View {
     app.logos.watch(app, cx);
     let size = &cx.look().size;
     let count = app.inbox.messages.len();
-    let list = List::new(LIST, count)
+    let mut list = List::new(LIST, count)
         .name("Inbox")
         .selection(&Selection::maybe(app.selected))
         .menu_on_rows()
@@ -356,6 +379,11 @@ fn list(app: &Window, cx: &ViewCx) -> View {
         .bar_when_needed()
         .surface(Part::Sunk)
         .first_focus();
+    if !cx.is_trial()
+        && let Some(scroll) = &mut list.scroll
+    {
+        scroll.to = app.search.scroll.take().map(|y| cx.px(y));
+    }
     let older = (count < app.inbox.total).then(|| {
         row([link("mail.older", "Show older messages")
             .disabled(app.fetching || app.changing.is_some())])
@@ -438,6 +466,9 @@ fn letter(app: &Window, header: &Header, cx: &ViewCx) -> View {
 fn reading(app: &Window, cx: &ViewCx, left: f32) -> View {
     let size = &cx.look().size;
     let Some(header) = app.header() else {
+        if app.search.active() {
+            return search::empty_results(app).surface(Part::Sunk);
+        }
         let (what, more) = if app.fetching {
             ("Getting messages...", "")
         } else if app.inbox.messages.is_empty() {
@@ -538,6 +569,7 @@ fn reading(app: &Window, cx: &ViewCx, left: f32) -> View {
         }
     } else if let Some(error) = &app.preview_error {
         let help = match error {
+            _ if app.search.active() => link("mail.retry-search", "Try again"),
             Error::Changed => link("mail.refresh-inbox", "Refresh the inbox"),
             Error::SignIn => link("mail.sign-in-again", "Sign in again..."),
             _ => link("mail.retry-read", "Try again"),
@@ -563,9 +595,15 @@ fn reading(app: &Window, cx: &ViewCx, left: f32) -> View {
         .paddings(size.unit, inset, size.unit, inset)
         .surface(Part::Panel)
         .rigid();
+    // At the smallest size a wrapped picture warning and the address lines
+    // can fill the pane. Keep at least one line of message text visible.
     column([
-        heading,
-        column([body]).padding(inset).surface(Part::Sunk).grow(),
+        scroll("mail.details", heading).bar_when_needed().share(0.0),
+        column([body])
+            .padding(inset)
+            .min_height(size.row + 2.0 * inset)
+            .surface(Part::Sunk)
+            .grow(),
     ])
 }
 
