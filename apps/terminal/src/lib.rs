@@ -42,7 +42,6 @@ use std::path::PathBuf;
 
 pub use app::{APP, Terminal};
 pub use open::{Ask, Wish, desktop};
-pub use settings::file as settings_file;
 pub use shell::Order;
 
 /// What the arguments of the program say:

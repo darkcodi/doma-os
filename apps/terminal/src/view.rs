@@ -508,6 +508,19 @@ fn listed(programs: &[String]) -> String {
 
 impl App for Terminal {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "terminal";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.settings)
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let settings = cx.preferences_as::<Settings>().checked();
+        if self.settings != settings {
+            self.set(settings);
+            self.wake_cursor(cx);
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = Vec::new();
@@ -593,6 +606,7 @@ impl App for Terminal {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        let before = self.settings;
         match (event.id.as_str(), event.what) {
             ("", What::Close) => match event.window.as_str() {
                 MAIN => self.close_all(),
@@ -600,7 +614,6 @@ impl App for Terminal {
                 "asks" => self.asking = None,
                 _ => self.trouble = None,
             },
-            ("", What::Active(true)) if event.window == MAIN => self.read_settings(cx),
             (SCREEN, What::Custom(did)) => {
                 if let Ok(did) = serde_json::from_value::<Did>(did) {
                     self.event_of_screen(did, cx);
@@ -644,6 +657,10 @@ impl App for Terminal {
                 self.command(&id, cx);
             }
             _ => {}
+        }
+        if self.settings != before {
+            cx.preferences_changed();
+            self.wake_cursor(cx);
         }
     }
 

@@ -71,8 +71,6 @@ pub struct Terminal {
     pub(crate) front: usize,
     next: u64,
     pub(crate) settings: Settings,
-    /// Where the settings are.
-    file: Option<PathBuf>,
     /// The rest of the desktop.
     outside: Ask,
     pub(crate) palette: Rc<Palette>,
@@ -112,8 +110,8 @@ const KEYS: [&str; 14] = [
 
 impl Terminal {
     /// A window with one tab.
-    pub fn new(order: Order, file: Option<PathBuf>, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
-        let settings = file.as_deref().map(Settings::read).unwrap_or_default();
+    pub fn new(order: Order, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
+        let settings = cx.preferences_as::<Settings>().checked();
         let palette = Rc::new(Palette::new(settings.ground, Look::built_in()));
         let mut own = Terminal {
             png_only: false,
@@ -122,7 +120,6 @@ impl Terminal {
             front: 0,
             next: 1,
             settings,
-            file,
             outside: ask,
             palette,
             asking: None,
@@ -288,30 +285,11 @@ impl Terminal {
             return;
         }
         self.settings = settings;
-        self.dress();
-        if let Some(file) = &self.file
-            && let Err(error) = settings.write(file)
-        {
-            tracing::warn!("{} can't be written: {error}", file.display());
-        }
-    }
-
-    fn dress(&mut self) {
         let palette = Rc::new(Palette::new(self.settings.ground, Look::built_in()));
         self.palette = palette.clone();
         self.tabs
             .iter()
             .for_each(|tab| tab.set(&self.settings, &palette));
-    }
-
-    /// Another window may have changed them.
-    pub(crate) fn read_settings(&mut self, cx: &mut Cx<Msg>) {
-        let read = self.file.as_deref().map(Settings::read);
-        if let Some(read) = read.filter(|read| *read != self.settings) {
-            self.settings = read;
-            self.dress();
-            self.wake_cursor(cx);
-        }
     }
 
     // --- What programs do -------------------------------------------------------------------------------------------

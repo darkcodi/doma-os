@@ -10,8 +10,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let file = doma_terminal::settings_file();
     doma_toolkit::run(doma_terminal::APP, |_, cx| {
-        doma_terminal::Terminal::new(order, file, doma_terminal::desktop(), cx)
+        doma_terminal::Terminal::new(order, doma_terminal::desktop(), cx)
     })
 }

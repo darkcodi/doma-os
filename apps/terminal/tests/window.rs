@@ -9,6 +9,7 @@ use std::{
 use doma_desktop::ToCompositor;
 use doma_terminal::{APP, Ask, Order, Terminal, Wish};
 use doma_toolkit::{Cursor, Harness, Input, Mods, MouseButton};
+use serde_json::json;
 use tempfile::TempDir;
 
 const SCREEN: &str = "terminal.screen";
@@ -33,7 +34,6 @@ fn with(command: Vec<String>) -> Desk {
     let folder = tempfile::tempdir().unwrap();
     let own = folder.path().join("Projects");
     std::fs::create_dir(&own).unwrap();
-    let settings = folder.path().join("settings.json");
     let asked = Arc::<Mutex<Vec<Wish>>>::default();
     let groups = Arc::<Mutex<Vec<u32>>>::default();
     let (heard, separated) = (asked.clone(), groups.clone());
@@ -49,7 +49,7 @@ fn with(command: Vec<String>) -> Desk {
             command: command.clone(),
             folder: Some(own.clone()),
         };
-        Terminal::new(order, Some(settings.clone()), ask.clone(), cx)
+        Terminal::new(order, ask.clone(), cx)
     });
     Desk {
         app,
@@ -514,8 +514,9 @@ fn a_file_opens_if_it_is_there() {
 }
 
 #[test]
-fn settings_stay_and_other_windows_follow() {
+fn profile_keeps_settings_and_other_windows_follow_without_losing_the_shell() {
     let mut desk = desk();
+    let defaults = desk.app.preferences();
     let light = desk.app.picture();
     // Alt with a letter belongs to the program, and Alt alone to the menus.
     desk.app.tap_alt();
@@ -526,28 +527,38 @@ fn settings_stay_and_other_windows_follow() {
     desk.app.click("terminal.settings.black");
     desk.app.click("terminal.settings.blinks");
     desk.app.click("terminal.settings.close");
-    let file: PathBuf = desk.folder.path().join("settings.json");
-    let text = std::fs::read_to_string(&file).unwrap();
-    assert!(
-        text.contains("\"black\"") && text.contains("\"blinks\": true"),
-        "{text}"
-    );
+    let settings = desk.app.preferences();
+    assert_eq!(settings["ground"], "black");
+    assert_eq!(settings["blinks"], true);
     assert_ne!(light.pixels, desk.app.picture_of("main").pixels);
+    assert!(desk.app.saved()["app"].get("ground").is_none());
+    desk.app
+        .restart_with(json!({"app": {"ground": "white", "blinks": false}}));
+    desk.until("$");
+    assert_eq!(desk.app.preferences(), settings);
 
-    // Another window has chosen the largest letters now. This one sees it once somebody uses it.
+    // Another window has chosen the largest letters. This one follows at once.
     desk.run("seq 30", "30\n$");
     let rows = |desk: &Desk| desk.text().lines().count();
     let before = rows(&desk);
-    std::fs::write(&file, text.replace("13", "40")).unwrap();
-    desk.app.leave_window("main");
-    desk.app.activate_window("main");
+    desk.app
+        .set_preferences(json!({"size": 40, "kept": 20000, "cursor": "bar"}));
     assert!(rows(&desk) < before / 2, "{} of {before}", rows(&desk));
     desk.app.press("Ctrl+0");
     assert_eq!(rows(&desk), before);
+    assert_eq!(
+        desk.app.preferences(),
+        json!({
+            "ground": "white", "size": 13, "cursor": "bar", "blinks": false, "kept": 20000
+        })
+    );
+    desk.app.set_preferences(json!({}));
+    assert_eq!(desk.app.preferences(), defaults);
+    assert!(desk.text().contains("29\n30\n$"));
 }
 
 #[test]
-fn a_cursor_that_blinks_stops_when_nothing_happens() {
+fn profile_cursor_that_blinks_stops_when_nothing_happens() {
     let mut desk = desk();
     let quiet = |desk: &mut Desk, time: u64| {
         let before = desk.app.counts().views;
@@ -556,10 +567,7 @@ fn a_cursor_that_blinks_stops_when_nothing_happens() {
     };
     desk.app.pass(Duration::from_secs(2));
     assert_eq!(quiet(&mut desk, 3600), 0, "at rest, nothing wakes up");
-    let file = desk.folder.path().join("settings.json");
-    std::fs::write(&file, r#"{"blinks": true}"#).unwrap();
-    desk.app.leave_window("main");
-    desk.app.activate_window("main");
+    desk.app.set_preferences(json!({"blinks": true}));
     assert!(quiet(&mut desk, 5) >= 8);
     desk.app.pass(Duration::from_secs(10));
     assert_eq!(quiet(&mut desk, 3600), 0);

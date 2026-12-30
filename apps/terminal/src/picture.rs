@@ -120,12 +120,8 @@ mod tests {
                 .to_vec(),
                 folder: Some(folder.clone()),
             };
-            let mut terminal = Terminal::new(
-                order.clone(),
-                None,
-                Arc::new(|_| Box::pin(async { Ok(()) })),
-                cx,
-            );
+            let mut terminal =
+                Terminal::new(order.clone(), Arc::new(|_| Box::pin(async { Ok(()) })), cx);
             terminal.runtime = Some(folder.clone());
             terminal.open(&order, cx);
             terminal
