@@ -9,6 +9,7 @@ pub use schedule::Cancellation;
 mod automatic;
 mod broker;
 mod cache;
+mod cold;
 mod downloads;
 mod output;
 mod policy;
@@ -67,6 +68,8 @@ pub struct Permissions {
 
 #[derive(Debug, Default)]
 pub struct Job {
+    /// Workspace identity assigned by the server, scoped to the authenticated client.
+    pub project_key: String,
     pub tools: ToolPreferences,
     pub workspace: PathBuf,
     pub target: PathBuf,
@@ -230,10 +233,15 @@ impl Engine {
         let start = std::time::Instant::now();
         let request = request::Request::parse(job)?;
         emit(Event::Stage("Waiting for the build server".into()))?;
-        let permit = self.queue.enter(job.interactive, stop)?;
+        let cold = if self.config.cache_gib > 0 {
+            cold::key(job, &request).filter(|_| cold::available())
+        } else {
+            None
+        };
+        let permit = self.queue.enter(job.interactive, cold, stop)?;
         let mut output = output::Output::default();
         output.report.queued_ms = process::elapsed_ms(start);
-        let Some(permit) = permit else {
+        let Some(mut permit) = permit else {
             output.report.cancelled = true;
             output.report.status = 130;
             output.report.elapsed_ms = output.report.queued_ms;
@@ -329,11 +337,12 @@ impl Engine {
                 locks = request.locks(&sandbox.scratch.path().join("changed"));
             }
             if sandbox.cache && output.report.status == 0 {
-                cache::publish(
+                let added = cache::publish(
                     &sandbox.scratch.path().join("entries"),
                     &self.state.join("cache"),
                     self.config.cache_gib,
                 );
+                permit.warm = added || output.report.cache_hits > 0;
             }
         }
         let artifacts = if stop.cancelled() {

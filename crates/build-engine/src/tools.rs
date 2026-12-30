@@ -41,6 +41,12 @@ fn system(path: &Path) -> bool {
     .any(|prefix| path.starts_with(prefix))
 }
 
+pub(crate) fn usable(name: &str) -> Option<PathBuf> {
+    find(name)
+        .and_then(|p| p.canonicalize().ok())
+        .filter(|p| system(p))
+}
+
 pub(crate) struct Tools {
     pub host: String,
     pub version: String,
@@ -185,11 +191,6 @@ impl Tools {
                 folders.push(path);
             }
         }
-        let usable = |name| {
-            find(name)
-                .and_then(|p| p.canonicalize().ok())
-                .filter(|p| system(p))
-        };
         Ok(Self {
             host,
             version: text.lines().next().unwrap_or(version).to_string(),

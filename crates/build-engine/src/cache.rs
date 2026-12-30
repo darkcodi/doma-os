@@ -28,7 +28,7 @@ pub(crate) fn prepare(root: &Path, gib: u32) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn publish(from: &Path, into: &Path, gib: u32) {
+pub(crate) fn publish(from: &Path, into: &Path, gib: u32) -> bool {
     let budget = bytes(gib);
     let mut added = 0;
     for entry in WalkDir::new(from).max_depth(5).into_iter().flatten() {
@@ -64,6 +64,7 @@ pub(crate) fn publish(from: &Path, into: &Path, gib: u32) {
     if added > 0 {
         trim(into, budget);
     }
+    added > 0
 }
 
 fn trim(root: &Path, budget: u64) {
@@ -93,6 +94,22 @@ fn trim(root: &Path, budget: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_publication_reports_only_entries_actually_added() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let private = temp.path().join("private");
+        let shared = temp.path().join("shared");
+        fs::create_dir(&private)?;
+        fs::write(private.join("unfinished"), "partial")?;
+        assert!(!publish(&private, &shared, 1));
+        let name = "a".repeat(64);
+        fs::write(private.join(&name), "finished")?;
+        assert!(publish(&private, &shared, 1));
+        assert_eq!(fs::read(shared.join(name))?, b"finished");
+        assert!(!publish(&private, &shared, 1));
+        Ok(())
+    }
 
     #[test]
     fn lowering_the_shared_cache_budget_leaves_project_outputs_alone() -> Result<()> {

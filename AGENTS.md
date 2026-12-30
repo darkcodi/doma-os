@@ -66,6 +66,7 @@ tests/queue.sh cargo test -p doma-explorer
 - **Only commands that end by themselves,** because each one keeps its place until then. A session of `tests/run-screen.sh` stays outside.
 - **One part of several? Then no Nix from you.** Whoever works on one part tests that part: `cargo test` for its packages, clippy, its cases. `tests/nix.sh` and the tests of whole systems compile all of Doma from nothing and keep a place for 10 to 15 minutes. Whoever puts the parts together runs them once, for all.
 - **Several agents at once:** each sets a `CARGO_TARGET_DIR` of its own and deletes it at the end. In a shared one, Cargo lets only one of them build. These folders grow to many gigabytes.
+- **Several new worktrees with the same dependencies.** Start one needed build or named test early while the others edit. Keep the compiler, linker, features and flags alike where the checks allow it. After success, the other jobs can reuse finished libraries. Keep ready work moving, including warm or unrelated jobs. [How the first build helps](docs/DEVELOPMENT.md#building-rust-on-another-computer).
 
 ## The same five commands for every part
 
