@@ -7,6 +7,8 @@
 use crate::model::Asked;
 use doma_bus::types::StartsNews;
 use doma_bus::{Error, STARTS, StartsProxy};
+use doma_taskbar::model::apps::Icon;
+use doma_taskbar::model::tray::Picture;
 use std::time::Duration;
 use zbus::Connection;
 
@@ -41,6 +43,7 @@ fn asked(news: &StartsNews) -> Asked {
         // Names of files are in it, and the text of a notification can have marks.
         text: news.text.replace('&', "&amp;").replace('<', "&lt;"),
         actions,
+        picture: Some(Picture::Icon(Icon::look("shield-warning"))),
         timeout: SHOWN,
         allows: news.allow.clone(),
         ..Asked::default()
@@ -70,6 +73,7 @@ pub fn failure(error: &Error) -> Asked {
     Asked {
         app: "Doma".into(),
         address: Some(LIST.into()),
+        picture: Some(Picture::Icon(Icon::look("shield-warning"))),
         title: "It couldn't come back".into(),
         text: text.replace('&', "&amp;").replace('<', "&lt;"),
         ..Asked::default()

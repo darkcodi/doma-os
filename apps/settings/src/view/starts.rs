@@ -24,9 +24,11 @@ fn columns(page: &Starts, tab: usize) -> Columns {
         _ => "Allowed",
     };
     let fresh = Columns::new([
-        Column::new("name", "Name", 176.0).least(60.0).unsorted(),
-        Column::new("about", "What", 150.0).least(40.0).unsorted(),
-        Column::new("when", last, 82.0).least(40.0).unsorted(),
+        Column::growing("name", "Name", 150.0)
+            .least(60.0)
+            .unsorted(),
+        Column::new("about", "What", 176.0).least(40.0).unsorted(),
+        Column::new("when", last, 96.0).least(40.0).unsorted(),
     ]);
     match &page.columns[tab] {
         Some(own) => fresh.restored(&own.saved()),
@@ -67,7 +69,7 @@ fn list(page: &Starts, tab: usize, desk: &Desk, cx: &ViewCx) -> View {
         AWAY => (AWAY_LIST, "Put away"),
         _ => (ALLOWED_LIST, "Allowed"),
     };
-    let columns = columns(page, tab);
+    let columns = columns(page, tab).fit(cx, id);
     let list = table(
         cx,
         id,
