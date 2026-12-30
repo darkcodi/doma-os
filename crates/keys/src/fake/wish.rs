@@ -19,6 +19,7 @@ pub const WISHES: &str = "\
   hint WHAT                              still-at-host, not-confirmed, went-back or old-passwords
   list                                   The list at a field of shop.example, at the pointer
   save                                   The balloon after a sign-in at npmjs.com
+  passkey WHAT                           The window for a passkey: use, make, has or unlock
   add TITLE                              An entry comes from the other computer";
 
 impl Fake {
@@ -77,6 +78,20 @@ impl Fake {
                     Choice::new(What::Open),
                 ],
             ),
+            ("passkey", what) => {
+                let what = match what {
+                    "" | "use" => What::Passkey,
+                    "make" => What::NewPasskey,
+                    "has" => What::HasPasskey,
+                    "unlock" => What::Unlock,
+                    _ => return Err(odd()),
+                };
+                let mut choices = vec![Choice::of(what, "sam"), Choice::new(What::AnotherWay)];
+                if what == What::Passkey {
+                    choices.insert(1, Choice::of(what, "sam-bot"));
+                }
+                self.offers(Place::Window, "shop.example", "", choices)
+            }
             ("save", _) => self.offers(
                 Place::Balloon,
                 "npmjs.com",
