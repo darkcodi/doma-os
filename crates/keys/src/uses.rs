@@ -882,6 +882,10 @@ mod tests {
                 "Firefox used the passkey for github.com.",
             ]
         );
+        let before = content::log_before(&content::now());
+        let refused = before.iter().filter(|line| !line.answer.is_yes()).count();
+        assert_eq!((before.len(), refused), (206, 2));
+        assert!(before.is_sorted_by_key(|line| std::cmp::Reverse(line.at)));
         let log = content::log(&content::now());
         assert_eq!(what_it_saw(&log[0]), "PC. The program never saw it.");
         assert_eq!(what_it_saw(&log[2]), "shop. The program has seen it.");
