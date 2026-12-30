@@ -1,0 +1,560 @@
+//! A Folder request names outputs, never a command, an expression or a store.
+//! Only the installed recipe sees the frozen workspace. The private store and
+//! its roots live under the authenticated client's exclusive Folder lease.
+//! Bubblewrap keeps Nix away from the session and daemon. Inside it Nix must
+//! also sandbox each builder, including every build script and compiler plug-in.
+
+use crate::folder::{Plan, Work};
+use anyhow::{Context, Result, bail, ensure};
+use doma_build_engine::Cancellation;
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::retry_on_intr;
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::env;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::symlink;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use walkdir::WalkDir;
+
+const INPUTS: [&str; 9] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "flake.lock",
+    "apps",
+    "cli",
+    "compositor",
+    "crates",
+    "services",
+];
+
+// Only the signed public cache and fixed-output downloads from the installed
+// inputs have a network. A kernel that cannot isolate builders must refuse.
+const CONFIG: &str = "experimental-features = nix-command
+build-users-group =
+sandbox = true
+sandbox-fallback = false
+require-drop-supplementary-groups = false
+builders =
+allow-import-from-derivation = false
+substituters = https://cache.nixos.org/
+require-sigs = true
+fallback = false
+connect-timeout = 5
+stalled-download-timeout = 30
+ssl-cert-file = /etc/ssl/certs/ca-bundle.crt
+keep-outputs = true
+keep-derivations = true
+";
+
+struct Installed {
+    source: PathBuf,
+    recipe: PathBuf,
+    nix: PathBuf,
+    bwrap: PathBuf,
+}
+
+impl Installed {
+    fn get() -> Result<Self> {
+        let path = |key| {
+            env::var_os(key)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .context(
+                    "This build server needs an update before it can build Doma from a folder.",
+                )
+        };
+        Ok(Self {
+            source: path("DOMA_FOLDER_SOURCE")?,
+            recipe: path("DOMA_FOLDER_RECIPE")?,
+            nix: path("DOMA_FOLDER_NIX")?,
+            bwrap: path("DOMA_FOLDER_BWRAP")?,
+        })
+    }
+}
+
+// Manifests can change download locations, paths read by the recipe and
+// generated shell fragments. Never let a client supply any of those choices.
+fn check_workspace(source: &Path, installed: &Path) -> Result<()> {
+    let mut pinned: BTreeSet<PathBuf> = INPUTS[..4].iter().map(PathBuf::from).collect();
+    for parent in ["apps", "crates", "services"] {
+        for item in fs::read_dir(installed.join(parent))? {
+            let item = item?;
+            if item.file_type()?.is_dir() {
+                pinned.insert(Path::new(parent).join(item.file_name()).join("Cargo.toml"));
+            }
+        }
+    }
+    pinned.extend(["cli/Cargo.toml".into(), "compositor/Cargo.toml".into()]);
+
+    for item in INPUTS
+        .into_iter()
+        .flat_map(|name| WalkDir::new(source.join(name)).follow_root_links(false))
+    {
+        let item = item?;
+        let file = item.path().strip_prefix(source)?;
+        let kind = item.file_type();
+        ensure!(
+            (kind.is_file() || kind.is_dir()) && item.file_name() != ".cargo",
+            "The Doma source contains a link, a special file or custom Cargo settings."
+        );
+        if pinned.remove(file) {
+            let expected = installed.join(file);
+            ensure!(
+                kind.is_file()
+                    && item.metadata()?.len() == expected.metadata()?.len()
+                    && fs::read(item.path())? == fs::read(&expected)?,
+                "The build server uses different Doma dependencies or manifests ({}). Update it and try again.",
+                file.display()
+            );
+        } else {
+            ensure!(
+                item.file_name() != "Cargo.toml",
+                "The build server doesn't know this Doma package."
+            );
+        }
+        // Cargo also discovers binaries by file name. These names are used
+        // as arguments in the installed recipe.
+        if file.parent().is_some_and(|p| p.ends_with("src/bin")) {
+            ensure!(
+                item.file_name()
+                    .as_encoded_bytes()
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(b)),
+                "A Doma program has an unsupported file name."
+            );
+        }
+    }
+    ensure!(
+        pinned.is_empty(),
+        "The build server and this folder have different Doma packages."
+    );
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Package {
+    path: String,
+    plan: String,
+}
+
+fn requested<'a>(all: &'a [Package], outputs: &[String]) -> Result<Vec<&'a Package>> {
+    let mut unique = BTreeSet::new();
+    ensure!(
+        !outputs.is_empty() && outputs.len() <= all.len(),
+        "Invalid list of Doma programs."
+    );
+    outputs
+        .iter()
+        .map(|path| {
+            ensure!(unique.insert(path), "A Doma program was requested twice.");
+            all.iter()
+                .find(|pkg| &pkg.path == path)
+                .context("The build server uses a different Doma recipe. Update it and try again.")
+        })
+        .collect()
+}
+
+struct Job<'a> {
+    installed: &'a Installed,
+    private: &'a Path,
+    stop: &'a Cancellation,
+    work: Work,
+}
+
+impl<'a> Job<'a> {
+    fn new(installed: &'a Installed, private: &'a Path, stop: &'a Cancellation) -> Result<Self> {
+        crate::state::private(private)?;
+        Ok(Self {
+            installed,
+            private,
+            stop,
+            work: Work {
+                reused: Vec::new(),
+                cpu_ms: None,
+                peak_kib: 0,
+            },
+        })
+    }
+
+    fn command(&self, network: bool) -> Command {
+        let mut cmd = Command::new(&self.installed.bwrap);
+        cmd.env_clear()
+            .args([
+                "--unshare-all",
+                "--die-with-parent",
+                "--new-session",
+                "--clearenv",
+                "--ro-bind",
+                "/nix/store",
+                "/nix/store",
+                "--proc",
+                "/proc",
+                "--dev",
+                "/dev",
+                "--tmpfs",
+                "/tmp",
+                "--setenv",
+                "HOME",
+                "/tmp",
+                "--setenv",
+                "NIX_CONFIG",
+                CONFIG,
+            ])
+            .arg("--bind")
+            .arg(self.private)
+            .arg("/private");
+        if network {
+            let cert = "/etc/ssl/certs/ca-bundle.crt";
+            cmd.args([
+                "--share-net",
+                "--ro-bind",
+                "/etc/resolv.conf",
+                "/etc/resolv.conf",
+                "--ro-bind",
+                cert,
+                cert,
+                "--setenv",
+                "NIX_SSL_CERT_FILE",
+                cert,
+                "--setenv",
+                "SSL_CERT_FILE",
+                cert,
+            ]);
+        }
+        cmd
+    }
+
+    fn nix(&self, cmd: &mut Command, action: &str) {
+        cmd.arg(self.installed.nix.join("nix"))
+            .args([action, "--store", "local?root=/private"]);
+    }
+
+    fn evaluate(&mut self, source: &Path, heic: bool) -> Result<Vec<Package>> {
+        let mut cmd = self.command(false);
+        cmd.args(["--dir", "/project"]);
+        for name in INPUTS {
+            cmd.arg("--ro-bind")
+                .arg(source.join(name))
+                .arg(Path::new("/project").join(name));
+        }
+        cmd.arg("--ro-bind")
+            .arg(self.installed.source.join("nix"))
+            .arg("/project/nix")
+            .arg("--ro-bind")
+            .arg(&self.installed.recipe)
+            .arg("/recipe.nix");
+        self.nix(&mut cmd, "eval");
+        cmd.args(["--impure", "--json", "--expr"]).arg(if heic {
+            "import /recipe.nix { heic = true; }"
+        } else {
+            "import /recipe.nix { heic = false; }"
+        });
+        let mut file = tempfile::tempfile()?;
+        self.run(&mut cmd, file.try_clone()?)?;
+        file.rewind()?;
+        Ok(serde_json::from_reader(file)?)
+    }
+
+    fn run(&mut self, command: &mut Command, stdout: impl Into<Stdio>) -> Result<()> {
+        ensure!(!self.stop.cancelled(), "The Folder build was stopped.");
+        let mut log = tempfile::tempfile()?;
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(stdout)
+            .stderr(log.try_clone()?)
+            .spawn()
+            .context("Could not start the isolated Doma builder.")?;
+        let ready = wait(&child, self.stop);
+        if ready.is_err() {
+            let _ = child.kill();
+        }
+        let status = measure(&mut child, &mut self.work)?;
+        ready?;
+        if !status.success() {
+            let from = log.metadata()?.len().saturating_sub(4096);
+            log.seek(SeekFrom::Start(from))?;
+            let mut last = Vec::new();
+            log.read_to_end(&mut last)?;
+            bail!(
+                "The build server couldn't make the Doma programs. {}",
+                String::from_utf8_lossy(&last).trim()
+            );
+        }
+        Ok(())
+    }
+
+    // Keep a single generation of build inputs, including compiled libraries.
+    // Even the paths used for roots come from the fixed recipe, never the peer.
+    fn keep(&mut self, packages: &[Package]) -> Result<()> {
+        let roots = self.private.join("nix/var/nix/gcroots/doma");
+        fs::create_dir_all(&roots)?;
+        let mut old = fs::read_dir(&roots)?
+            .map(|entry| entry.map(|v| v.file_name()))
+            .collect::<std::io::Result<BTreeSet<_>>>()?;
+        for pkg in packages {
+            let name = Path::new(&pkg.plan)
+                .file_name()
+                .context("Missing Doma build plan.")?;
+            if !old.remove(name) {
+                symlink(&pkg.plan, roots.join(name))?;
+            }
+        }
+        for obsolete in old {
+            fs::remove_file(roots.join(obsolete))?;
+        }
+        let mut cmd = self.command(false);
+        self.nix(&mut cmd, "store");
+        cmd.arg("gc");
+        self.run(&mut cmd, Stdio::null())
+    }
+}
+
+fn wait(child: &Child, stop: &Cancellation) -> Result<()> {
+    let exited = pidfd_open(Pid::from_child(child), PidfdFlags::empty())?;
+    let mut fds = [
+        PollFd::new(&exited, PollFlags::IN),
+        PollFd::new(stop.fd()?, PollFlags::IN),
+    ];
+    retry_on_intr(|| poll(&mut fds, None))?;
+    ensure!(!stop.cancelled(), "The Folder build was stopped.");
+    Ok(())
+}
+
+// Bubblewrap is the only direct child of this job. wait4 includes descendants
+// that its supervisor reaped, without counting any simultaneous Cargo jobs.
+fn measure(child: &mut Child, work: &mut Work) -> Result<ExitStatus> {
+    let mut status = 0;
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    loop {
+        // SAFETY: both output buffers live for the call, for this child's PID only.
+        if unsafe { libc::wait4(child.id() as _, &mut status, 0, usage.as_mut_ptr()) } > 0 {
+            break;
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error.into());
+        }
+    }
+    // SAFETY: wait4 initialized usage when it returned the child's PID.
+    let usage = unsafe { usage.assume_init() };
+    let micros = |time: libc::timeval| time.tv_sec as u64 * 1_000_000 + time.tv_usec as u64;
+    let ms = (micros(usage.ru_utime) + micros(usage.ru_stime)) / 1000;
+    work.cpu_ms = Some(work.cpu_ms.unwrap_or(0) + ms);
+    work.peak_kib = work.peak_kib.max(usage.ru_maxrss as u64);
+    Ok(ExitStatus::from_raw(status))
+}
+
+pub(crate) fn build(
+    source: &Path,
+    cache: &Path,
+    plan: &Plan,
+    output: &Path,
+    threads: usize,
+    stop: &Cancellation,
+    stage: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<Work> {
+    ensure!(
+        plan.system == format!("{}-linux", env::consts::ARCH),
+        "The build server and this computer need different kinds of Doma programs."
+    );
+    let installed = Installed::get()?;
+    stage("Checking the Doma source")?;
+    check_workspace(source, &installed.source)?;
+    let private = cache.join("nix-v1");
+    let mut job = Job::new(&installed, &private, stop)?;
+    let packages = job.evaluate(source, plan.heic)?;
+    let wanted = requested(&packages, &plan.outputs)?;
+    for pkg in &wanted {
+        if private.join(pkg.path.trim_start_matches('/')).exists() {
+            job.work.reused.push(pkg.path.clone());
+        }
+    }
+    stage("Building Doma programs")?;
+    let mut cmd = job.command(true);
+    job.nix(&mut cmd, "build");
+    cmd.args(["--no-link", "--max-jobs", "1", "--cores"])
+        .arg(threads.max(1).to_string());
+    cmd.args(wanted.iter().map(|pkg| format!("{}^out", pkg.plan)));
+    job.run(&mut cmd, Stdio::null())?;
+    stage("Preparing the Doma programs for transfer")?;
+    let mut info = job.command(false);
+    job.nix(&mut info, "path-info");
+    info.args(["--json", "--json-format", "1"])
+        .args(&plan.outputs);
+    job.run(&mut info, File::create_new(output.join("paths.json"))?)?;
+    for pkg in wanted {
+        let name = pkg
+            .path
+            .strip_prefix("/nix/store/")
+            .context("Unexpected program location.")?;
+        let hash = name.get(..32).context("Unexpected program name.")?;
+        let mut dump = job.command(false);
+        dump.arg(installed.nix.join("nix-store"))
+            .args(["--store", "local?root=/private", "--dump"])
+            .arg(format!("/private/{}", pkg.path.trim_start_matches('/')));
+        job.run(
+            &mut dump,
+            File::create_new(output.join(format!("{hash}.nar")))?,
+        )?;
+    }
+    job.keep(&packages)?;
+    Ok(job.work)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn workspace(root: &Path) -> Result<()> {
+        for name in &INPUTS[..4] {
+            fs::write(root.join(name), name)?;
+        }
+        for top in [
+            "apps/editor",
+            "cli",
+            "compositor",
+            "crates/library",
+            "services/helper",
+        ] {
+            fs::create_dir_all(root.join(top))?;
+            fs::write(root.join(top).join("Cargo.toml"), top)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_source_edits_but_only_the_installed_inputs_and_safe_names() -> Result<()> {
+        let trusted = tempfile::tempdir()?;
+        let frozen = tempfile::tempdir()?;
+        let source = frozen.path();
+        workspace(trusted.path())?;
+        workspace(source)?;
+        let bin = source.join("apps/editor/src/bin");
+        fs::create_dir_all(&bin)?;
+        fs::write(bin.join("write.rs"), b"an uncommitted edit")?;
+        let check = || check_workspace(source, trusted.path());
+        check()?;
+        for name in [
+            "flake.lock",
+            "Cargo.lock",
+            "apps/editor/Cargo.toml",
+            "rust-toolchain.toml",
+        ] {
+            let path = source.join(name);
+            let original = fs::read(&path)?;
+            fs::write(&path, vec![0; original.len()])?;
+            assert!(check().is_err());
+            fs::write(path, original)?;
+        }
+        for name in [
+            "apps/editor/src/bin/x$().rs",
+            "cli/src/Cargo.toml",
+            "crates/.cargo/config.toml",
+        ] {
+            let path = source.join(name);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(&path, [])?;
+            assert!(check().is_err());
+            fs::remove_file(path)?;
+        }
+        fs::remove_dir(source.join("crates/.cargo"))?;
+        symlink("/etc/passwd", bin.join("link.rs"))?;
+        assert!(check().is_err());
+        fs::remove_file(bin.join("link.rs"))?;
+        check()?;
+        fs::remove_dir_all(source.join("apps/editor"))?;
+        assert!(check().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn only_exact_independently_evaluated_outputs_can_be_built() -> Result<()> {
+        let packages = [
+            Package {
+                path: "/nix/store/first".into(),
+                plan: "first.drv".into(),
+            },
+            Package {
+                path: "/nix/store/second".into(),
+                plan: "second.drv".into(),
+            },
+        ];
+        assert_eq!(
+            requested(&packages, &["/nix/store/second".into()])?[0].plan,
+            "second.drv"
+        );
+        assert!(requested(&packages, &[]).is_err());
+        assert!(requested(&packages, &["--expr".into()]).is_err());
+        assert!(requested(&packages, &["/nix/store/other".into()]).is_err());
+        assert!(
+            requested(
+                &packages,
+                &["/nix/store/first".into(), "/nix/store/first".into()]
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    // Run with the installed worker environment and a plan from an independent
+    // Folder evaluation. Exercise the real sandbox with the cheap identity file,
+    // including garbage collection, reuse and NAR transport, without compiling.
+    #[test]
+    #[ignore = "needs a configured Folder builder and DOMA_TEST_FOLDER_PLAN"]
+    fn installed_recipe_returns_the_same_nar_after_collection() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let installed = Installed::get()?;
+        let files = crate::folder::snapshot(&installed.source)?;
+        let state = crate::State::new(dir.path().join("state"), dir.path().join("cache"));
+        let client = "a".repeat(64);
+        let stop = Cancellation::default();
+        let frozen = File::open(&installed.source)?;
+        let view = crate::store::Store::acquire(&state, &client, &client, &frozen, || Ok(()))?;
+        view.prepare_view(&files, Some(&frozen))?;
+        let mut plan: Plan =
+            serde_json::from_reader(File::open(env::var("DOMA_TEST_FOLDER_PLAN")?)?)?;
+        // Every output has to match the full local source after the transport
+        // filtered the workspace and reconstructed all the executable bits.
+        let private = view.target.join("nix-v1");
+        let mut job = Job::new(&installed, &private, &stop)?;
+        let all = job.evaluate(&view.source, plan.heic)?;
+        assert_eq!(
+            plan.outputs,
+            all.into_iter().map(|pkg| pkg.path).collect::<Vec<_>>()
+        );
+        plan.outputs
+            .retain(|path| path.ends_with("-doma-folder-base"));
+        assert_eq!(plan.outputs.len(), 1);
+        let folder = plan.outputs[0].strip_prefix("/nix/store/").unwrap();
+        let mut previous = None;
+        for attempt in 0..2 {
+            let output = tempfile::tempdir()?;
+            let work = build(
+                &view.source,
+                &view.target,
+                &plan,
+                output.path(),
+                1,
+                &stop,
+                &mut |_| Ok(()),
+            )?;
+            assert_eq!(work.reused.len(), attempt);
+            let info: serde_json::Value =
+                serde_json::from_reader(File::open(output.path().join("paths.json"))?)?;
+            let nar = fs::read(output.path().join(format!("{}.nar", &folder[..32])))?;
+            assert_eq!(info[&plan.outputs[0]]["narSize"], nar.len());
+            assert_eq!(info[&plan.outputs[0]]["references"], serde_json::json!([]));
+            if let Some(before) = previous {
+                assert_eq!(nar, before);
+            }
+            previous = Some(nar);
+        }
+        Ok(())
+    }
+}
