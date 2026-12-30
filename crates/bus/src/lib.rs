@@ -176,6 +176,16 @@ pub trait Pointers {
 pub trait Profile {
     /// The setup of this computer. Returns `doma_profile::Setup`.
     fn setup(&self) -> zbus::Result<String>;
+    /// The selected profile and computer as an opaque token, and the settings of this app as JSON.
+    fn preferences(&self, app: &str) -> zbus::Result<(String, String)>;
+    /// Apply just the fields the owner changed, provided the same profile and computer are still selected.
+    fn apply_preferences(
+        &self,
+        app: &str,
+        target: &str,
+        before: &str,
+        after: &str,
+    ) -> zbus::Result<()>;
     /// **Start fresh**: creates the first profile, with this name for the computer.
     fn create(&self, name: &str, computer: &str) -> zbus::Result<()>;
     /// Everything wrong with the files right now, after an edit by hand. Returns a list of `doma_profile::Problem`.
