@@ -283,7 +283,7 @@ impl Request {
             custom_linker: config.linker,
             project_linker: config.project,
             custom_runner,
-            release: has("--release") || has("-r") || has("--profile"),
+            release: has("--release") || has("-r") || has("--profile") || config.profile,
             timings: has("--timings"),
             custom_sources: config.sources,
         };

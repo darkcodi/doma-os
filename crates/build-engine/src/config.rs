@@ -13,8 +13,18 @@ pub(crate) struct Settings {
     pub runner: bool,
     pub sources: bool,
     pub targets: Vec<String>,
+    pub profile: bool,
     // Only settings from the project belong in Control Panel.
     pub project: Option<(PathBuf, String, Linker)>,
+    // Cargo takes rustc and rustdoc flags independently, first from the
+    // environment, then matching targets, then the build section.
+    flags: [Flags; 2],
+}
+
+#[derive(Default)]
+struct Flags {
+    target: bool,
+    linker: Option<Linker>,
 }
 
 fn matches_host(key: &str, host: &str) -> bool {
@@ -58,7 +68,7 @@ fn flags<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<Option<Linker>> 
                 .trim_start_matches('='),
         };
         ensure!(
-            option != "target-cpu=native",
+            !matches!(option, "target-cpu=native" | "target_cpu=native"),
             "The build server has a different processor. Choose a specific target CPU or remove target-cpu=native."
         );
         match option.split_once('=') {
@@ -66,7 +76,7 @@ fn flags<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<Option<Linker>> 
             Some(("linker-flavor" | "linker-features" | "link-self-contained", _)) => {
                 choice = Some(Linker::Project)
             }
-            Some(("link-arg" | "link-args", value)) => {
+            Some(("link-arg" | "link-args" | "link_arg" | "link_args", value)) => {
                 for arg in value.split_ascii_whitespace() {
                     if let Some(path) = arg
                         .strip_prefix("-fuse-ld=")
@@ -89,21 +99,39 @@ impl Settings {
     }
 
     fn section(&mut self, name: &str, table: &Value, file: Option<&Path>) -> Result<()> {
-        self.runner |= table.get("runner").is_some();
-        for key in ["linker", "rustflags", "rustdocflags"] {
+        let target = name != "build";
+        if target {
+            self.runner |= table.get("runner").is_some();
+            if let Some(value) = table.get("linker") {
+                let found = value.as_str().map_or(Linker::Project, linker);
+                self.linker = Some(found);
+                if let Some(file) = file {
+                    self.project = Some((file.into(), format!("{name}.linker"), found));
+                }
+            }
+        }
+        for (stored, key) in self.flags.iter_mut().zip(["rustflags", "rustdocflags"]) {
             let Some(value) = table.get(key) else {
                 continue;
             };
+            if stored.target && !target {
+                continue;
+            }
+            // Strings replace previous values. Arrays from matching sections
+            // are concatenated, so earlier linker arguments still count.
+            if value.is_str() || (target && !stored.target) {
+                stored.linker = None;
+            }
+            stored.target = target;
             let found = match value {
-                Value::String(s) if key == "linker" => Some(linker(s)),
                 Value::String(s) => flags(s.split_ascii_whitespace())?,
-                Value::Array(a) if key != "linker" && a.iter().all(Value::is_str) => {
+                Value::Array(a) if a.iter().all(Value::is_str) => {
                     flags(a.iter().filter_map(Value::as_str))?
                 }
                 _ => Some(Linker::Project),
             };
             if let Some(found) = found {
-                self.linker = Some(found);
+                stored.linker = Some(found);
                 if let Some(file) = file {
                     self.project = Some((file.into(), format!("{name}.{key}"), found));
                 }
@@ -125,6 +153,7 @@ impl Settings {
         }
         if let Some(build) = doc.get("build") {
             self.section("build", build, file)?;
+            self.profile |= build.get("profile").is_some();
             if let Some(target) = build.get("target") {
                 self.targets = match target {
                     Value::String(s) => vec![s.clone()],
@@ -135,6 +164,17 @@ impl Settings {
                         .collect(),
                     _ => vec![],
                 };
+                // Do not forward an arbitrary path from an untrusted config
+                // to the separate download step. Cargo resolves custom
+                // target files only in the build sandbox.
+                if self.targets.is_empty()
+                    || self.targets.iter().any(|t| {
+                        t != "host-tuple" && targets::get_builtin_target_by_triple(t).is_none()
+                    })
+                {
+                    self.targets.clear();
+                    self.unknown();
+                }
             }
         }
         if let Some(targets) = doc.get("target").and_then(Value::as_table) {
@@ -197,17 +237,178 @@ pub(crate) fn inspect(job: &Job, before: &[String]) -> Result<Settings> {
             }
         }
     }
-    for name in ["RUSTFLAGS", "RUSTDOCFLAGS"] {
+    for (stored, name) in settings.flags.iter().zip(["RUSTFLAGS", "RUSTDOCFLAGS"]) {
         let found = if let Some(encoded) = job.env.get(&format!("CARGO_ENCODED_{name}")) {
             flags(encoded.split('\x1f'))?
         } else if let Some(value) = job.env.get(name) {
             flags(value.split_ascii_whitespace())?
         } else {
-            None
+            stored.linker
         };
         if found.is_some() {
             settings.linker = found;
         }
     }
     Ok(settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ToolProject, request::Request, selection::Selection};
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    fn project() -> Result<(tempfile::TempDir, Job)> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("work");
+        fs::create_dir_all(root.join(".cargo"))?;
+        fs::create_dir(root.join("member"))?;
+        fs::write(root.join("Cargo.toml"), "[workspace]")?;
+        let job = Job {
+            target: temp.path().join("target"),
+            workspace: root,
+            cwd: "member".into(),
+            args: vec!["test".into()],
+            ..Default::default()
+        };
+        Ok((temp, job))
+    }
+
+    #[test]
+    fn cargo_config_matches_keys_and_active_targets_not_text() -> Result<()> {
+        let (_tmp, mut job) = project()?;
+        fs::write(
+            job.workspace.join(".cargo/config.toml"),
+            r#"
+            # linker, runner and replace-with in comments have no effect
+            [target.wasm32-unknown-unknown]
+            linker = "other"
+            [target.'cfg(any(windows, target_os = "android"))']
+            runner = "unrelated"
+            [env]
+            TOOL = "linker=wild"
+        "#,
+        )?;
+        job.args = [
+            "--config=env.TZDIR='runner'",
+            "test",
+            "--config",
+            "env.OTHER='-fuse-ld=mold target-cpu=native'",
+            "--config=build.rustflags=['--cfg','linker=\"wild\"']",
+            "--",
+            "--config=target.'cfg(unix)'.runner='ignored'",
+        ]
+        .map(String::from)
+        .into();
+        let project = ToolProject::inspect(&job, "", "", false)?;
+        assert!(project.config_linker.is_none());
+        let request = Request::parse(&job)?;
+        let selection = Selection::new(&job, &request, &project, true)?;
+        assert_eq!(selection.linker, Linker::Mold);
+        assert!(request.automatic && !request.custom_runner && !request.custom_sources);
+        assert!(request.fetch("host").iter().all(|a| !a.contains("config")));
+        fs::write(
+            job.workspace.join(".cargo/config"),
+            r#"
+            [target.'cfg(all(unix, target_os = "linux"))']
+            runner = ["env", "CHECK=1"]
+        "#,
+        )?;
+        let request = Request::parse(&job)?;
+        assert!(request.custom_runner && !request.automatic);
+        assert!(request.custom_linker.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_config_honors_rustflags_precedence_and_linker_conflicts() -> Result<()> {
+        let (_tmp, mut job) = project()?;
+        fs::write(
+            job.workspace.join(".cargo/config.toml"),
+            "[build]\nrustflags=['-C','linker=custom']",
+        )?;
+        let project = ToolProject::inspect(&job, "", "", false)?;
+        assert_eq!(project.config_linker, Some(Linker::Project));
+        job.args
+            .push("--config=target.'cfg(unix)'.rustflags=['-Cdebuginfo=1']".into());
+        assert!(Request::parse(&job)?.custom_linker.is_none());
+        job.args
+            .push("--config=target.'cfg(unix)'.rustflags=['-Clink-arg=-fuse-ld=wild']".into());
+        let request = Request::parse(&job)?;
+        assert_eq!(request.custom_linker, Some(Linker::Wild));
+        assert!(request.automatic);
+        job.args.insert(0, "--doma-linker=mold".into());
+        assert!(Selection::new(&job, &Request::parse(&job)?, &project, true).is_err());
+        job.env.insert(
+            "RUSTFLAGS".into(),
+            "--codegen linker=/usr/bin/not-mold".into(),
+        );
+        assert_eq!(Request::parse(&job)?.custom_linker, Some(Linker::Project));
+        job.env.insert(
+            "CARGO_ENCODED_RUSTFLAGS".into(),
+            "-C\x1flink-args=-s -fuse-ld=mold".into(),
+        );
+        let request = Request::parse(&job)?;
+        assert_eq!(request.custom_linker, Some(Linker::Mold));
+        assert_eq!(
+            Selection::new(&job, &request, &project, true)?.linker,
+            Linker::Project
+        );
+        job.env.insert(
+            "CARGO_ENCODED_RUSTFLAGS".into(),
+            "-Ctarget-cpu=native".into(),
+        );
+        assert!(Request::parse(&job).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_config_files_stay_inside_the_snapshot_and_out_of_project_preferences() -> Result<()> {
+        let (tmp, mut job) = project()?;
+        fs::write(
+            job.workspace.join("extra.toml"),
+            "[target.'cfg(unix)']\nlinker='cc'\n",
+        )?;
+        for path in ["../extra.toml", "/workspace/extra.toml"] {
+            job.args = vec!["test".into(), "--config".into(), path.into()];
+            let request = Request::parse(&job)?;
+            assert_eq!(request.custom_linker, Some(Linker::Project));
+            assert!(request.automatic && request.project_linker.is_none());
+        }
+        let outside = tmp.path().join("outside.toml");
+        fs::write(&outside, "[env]\nTZDIR='private'")?;
+        symlink(&outside, job.workspace.join("linked.toml"))?;
+        fs::write(
+            job.workspace.join("large.toml"),
+            " ".repeat(1024 * 1024 + 1),
+        )?;
+        for value in [
+            "../../outside.toml",
+            outside.to_str().unwrap(),
+            "../linked.toml",
+            "../large.toml",
+            "missing.toml",
+            "env.bad=[",
+            "include=['more.toml']",
+        ] {
+            job.args = vec!["test".into(), format!("--config={value}")];
+            let request = Request::parse(&job)?;
+            assert!(request.custom_runner && !request.automatic, "{value}");
+            assert_eq!(request.custom_linker, Some(Linker::Project));
+        }
+        job.args = vec![
+            "test".into(),
+            "--config=build.target='/tmp/custom.json'".into(),
+        ];
+        let request = Request::parse(&job)?;
+        assert!(!request.automatic);
+        assert!(
+            request
+                .fetch("host")
+                .iter()
+                .all(|s| !s.contains("custom.json"))
+        );
+        Ok(())
+    }
 }
