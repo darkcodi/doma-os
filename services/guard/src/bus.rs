@@ -4,7 +4,7 @@ use crate::guard::Guard;
 use crate::look;
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
-use doma_guard::{Entry, Kind, Question};
+use doma_guard::{Entry, Kind, Question, Who};
 use std::os::fd::AsFd;
 use std::sync::Arc;
 use zbus::message::Header;
@@ -90,6 +90,20 @@ impl Interface {
         let entry: Entry = read(entry)?;
         self.guard.write(entry);
         Ok(())
+    }
+
+    async fn who(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        who: zbus::OwnedFd,
+    ) -> Result<String, Error> {
+        self.is_asker(bus, &header).await?;
+        let reader = &self.guard.reader;
+        let chain = reader.of_pidfd(who.as_fd());
+        let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
+        let unit = reader.unit(chain.first().pid);
+        json(&Who::of(&chain, unit))
     }
 
     async fn look(

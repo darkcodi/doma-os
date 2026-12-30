@@ -1339,9 +1339,9 @@ mod differences_in_plain_words {
                 "Look for known holes in packages: off",
             ),
             (
-                "",
                 "[security]\nask-for-root = false",
-                "Ask before a program becomes root: off",
+                "",
+                "Ask before a program becomes root: on",
             ),
             (
                 "[security]\nkeys-in-pushes = false",

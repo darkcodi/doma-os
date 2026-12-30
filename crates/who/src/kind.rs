@@ -227,6 +227,8 @@ pub(crate) fn for_people(kind: &Kind, short: &str) -> String {
             format!("A build script of {package}")
         }
         Kind::BuildScript { project, .. } => format!("A build script of {project}"),
+        // Everybody can call a program like that.
+        Kind::Doma => format!("A program named {short}"),
         _ if short.is_empty() => "A program".into(),
         _ => short.into(),
     }

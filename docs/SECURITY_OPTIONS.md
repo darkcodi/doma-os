@@ -85,12 +85,15 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **2 agent-hours, first night**
 
-<img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
+<img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os: one message can cut a program off from D-Bus or use up its memory. Fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
+
+**This is built.** [Known holes](DESIGN.md#known-holes) shows it, and [Security](SECURITY.md#known-holes-in-packages) says what it can't do.
 
 - **What:** Once a day, Doma compares the lock files of your projects with the public list of bad and broken crates ([RustSec](https://rustsec.org)). That is plain code without AI. The sentence in the balloon is the title of the entry in that list, which people have written.
 - **You notice:** A balloon, only when there is one.
 - **For:** It has already paid off: Doma uses `zbus` 6.8.0, which has two known holes, one of them published on the day this was written. 6.10.0 fixes both, and Doma [takes it on 5 January](STATUS.md#what-is-missing). **Copy for the agent** makes the repair one paste.
 - **Against:** It only knows what somebody has reported, and can't tell whether your program ever uses the broken part.
+- **Different from the draft:** The sentence is longer than in the first picture, because the title of the entry is. **Show** opens a small window with everything that was found, and `doma holes` shows it in a terminal. Projects with npm, pnpm, uv and pip are found and read, but the list has only Rust packages, so nothing is compared there yet.
 
 ### G. Nothing starts by itself
 

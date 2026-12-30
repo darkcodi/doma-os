@@ -9,7 +9,7 @@
 //! ```
 
 use crate::files::fake::FakeFiles;
-use crate::{Answer, By, Entry, Grant, Kind, Question, Verdict};
+use crate::{Answer, By, Entry, Grant, Kind, Question, Verdict, Who};
 use doma_bus::{Error, GUARD};
 use jiff::{Timestamp, ToSpan};
 use std::collections::VecDeque;
@@ -22,6 +22,7 @@ struct World {
     asked: Vec<Question>,
     log: Vec<Entry>,
     allowed: Vec<Grant>,
+    looks: Option<String>,
 }
 
 /// Says what it is told to, and without that **Once**.
@@ -53,6 +54,11 @@ impl Fake {
     /// Something that happened before, for the lists.
     pub fn has_logged(&self, entry: Entry) {
         self.world().log.push(entry);
+    }
+
+    /// What `look` answers.
+    pub fn will_show(&self, json: &str) {
+        self.world().looks = Some(json.into());
     }
 
     pub fn has_allowed(&self, grant: Grant) {
@@ -114,6 +120,8 @@ impl Fake {
                 answer,
                 until,
                 item: question.item.clone(),
+                used: question.used.clone(),
+                seen: question.seen && answer.is_yes(),
                 ..Entry::default()
             });
             world.asked.push(question);
@@ -121,6 +129,21 @@ impl Fake {
         };
         let _ = Fake::guard_changed(&emitter).await;
         crate::client::json(&verdict)
+    }
+
+    /// The real chain of that process, because a test holds a real one.
+    fn who(&self, who: zbus::OwnedFd) -> Result<String, Error> {
+        use std::os::fd::AsFd;
+        let reader = doma_who::Reader::default();
+        let chain = reader.of_pidfd(who.as_fd());
+        let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
+        crate::client::json(&Who::of(&chain, reader.unit(chain.first().pid)))
+    }
+
+    /// What a test has put in here.
+    fn look(&self, _who: zbus::OwnedFd) -> Result<String, Error> {
+        let looks = self.world().looks.clone();
+        looks.ok_or_else(|| Error::Unavailable("Nothing can be seen.".into()))
     }
 
     async fn write(

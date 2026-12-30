@@ -5,6 +5,8 @@
 
 use doma_machines::*;
 
+const OPEN: &str =
+    "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass";
 const WINDOW: &str = "pgrep -u doma-question -x doma-question";
 
 /// Types a line into Terminal, and waits until the shell has done it. Returns what it printed, and the code at its end.
@@ -76,9 +78,7 @@ fn allowed() -> Vec<Value> {
 pub fn test() {
     machine().start();
     sign_in();
-    in_session(
-        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass terminal 0 ''",
-    );
+    in_session(format!("{OPEN} terminal 0 ''"));
     wait_for_window("terminal");
     screen_settles();
     // It goes on in the background, and the shell takes the next line.
@@ -170,13 +170,19 @@ pub fn test() {
     agent_says();
 
     subtest("Event Viewer has the list");
-    in_session(
-        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass events 0 ''",
-    );
+    in_session(format!("{OPEN} events 0 ''"));
     click("events", id("events.log.as-root"));
     shows("events", id("events.line.0").is("name", "true"));
     photo("04-as-root");
     close("events", id("events.list"));
+
+    subtest("In Doma's own windows, the click is the answer");
+    in_session(format!("{OPEN} services 0 ''"));
+    click("services", id("services.row.sample"));
+    click("services", id("services.stop"));
+    machine().wait_until_succeeds_within("systemctl show -P ActiveState sample | grep inactive", SOON);
+    assert!(!is_asked(), "Services has the owner's click");
+    close("services", id("services.row.sample"));
 
     subtest("Nobody gets around the window");
     attacks();
@@ -211,6 +217,32 @@ fn attacks() {
     let (code, said) =
         agent("cat /var/lib/doma/guard/log.jsonl; test -w /run/doma-guard/root.sock");
     assert_ne!(code, 0, "{said}");
+    // One of Doma's own programs with something else in it, a desktop of its own, and a keyboard that nobody has.
+    machine().succeed(
+        r#"cat > /tmp/in.c <<'X'
+#include <stdlib.h>
+__attribute__((constructor)) static void in(void) {
+  if (getenv("DONE")) return;
+  setenv("DONE", "1", 1);
+  system("busctl call os.doma.Activation /os/doma/Activation os.doma.Activation1 GoTo ts 1 now");
+}
+X
+gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
+    );
+    agent_begins(
+        "systemd-run --user --wait --pipe -q --unit=doma-services -E LD_PRELOAD=/tmp/in.so doma-services",
+    );
+    answers("esc", None);
+    machine().succeed("pkill -x doma-services || true");
+    let said = agent_says().1;
+    assert!(said.contains("The owner didn't agree"), "{said}");
+    let (code, said) = agent(
+        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork EXEC:cat &) && \
+         sleep 1; sudo id -u; code=$?; rm -f wayland-shell; mv -f keep wayland-shell; exit $code",
+    );
+    assert!(code == 1 && said.contains("nobody clicked"), "{said}");
+    machine().wait_until_succeeds("journalctl -b -u doma-guard-service | grep 'another program than'");
+
     // Whoever chooses the system is root.
     let switch =
         "busctl call os.doma.Activation /os/doma/Activation os.doma.Activation1 GoTo ts 1 now";

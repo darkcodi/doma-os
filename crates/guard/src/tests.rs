@@ -50,6 +50,22 @@ async fn a_question_goes_there_and_back() {
 }
 
 #[tokio::test]
+async fn somebody_else_looks_at_a_program_for_the_vault() {
+    let bus = TestBus::start();
+    let fake = Fake::default();
+    let _serving = fake.serve(bus.address()).await.unwrap();
+    let connection = zbus::connection::Builder::address(bus.address());
+    let guard = Guard::on(&connection.build().await.unwrap()).await.unwrap();
+    let me = doma_who::hold(std::process::id() as i32).unwrap();
+    let who = guard.who(&me).await.unwrap();
+    assert_eq!(who.programs[0].pid, std::process::id() as i32);
+    assert!(!who.programs[0].file.is_empty() && !who.typed && who.part.is_empty());
+    assert!(guard.look(&me).await.is_err());
+    fake.will_show("{}");
+    assert_eq!(guard.look(&me).await.unwrap(), "{}");
+}
+
+#[tokio::test]
 async fn whoever_calls_is_found_by_the_bus() {
     let bus = TestBus::start();
     let connect = || async {

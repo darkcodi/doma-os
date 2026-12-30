@@ -53,6 +53,8 @@ pub struct Question {
     /// For the log, in the words of [`Entry`].
     pub program: String,
     pub what: String,
+    pub used: String,
+    pub seen: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.
@@ -163,6 +165,74 @@ pub struct Entry {
     /// How often in a row, if it was more than once.
     #[serde(skip_serializing_if = "is_once")]
     pub times: u32,
+    /// The program got the value itself and may have kept it. After a bad crate, a token that `cargo` saw has to be replaced, and a key
+    /// that never left its vault hasn't.
+    pub seen: bool,
+}
+
+/// Who is at the other end of a socket, for the vault of Doma Keys: its user may not look at the owner's programs.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Who {
+    pub by: By,
+    /// The name of a real part of Doma's desktop, as [`Chain::part_of_doma`] has it, or empty.
+    pub part: String,
+    /// The session manager has started it. So nobody could choose its environment, as with `systemd-run --user`.
+    pub from_session: bool,
+    /// The owner has typed it. That says nothing about what it sends.
+    pub typed: bool,
+    /// The name of a program of Doma that the owner has typed, or empty.
+    pub typed_part: String,
+    /// The process first, and then what has started it.
+    pub programs: Vec<Program>,
+    /// The last part of its group: `app-doma-firefox-4123.scope`.
+    pub unit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Program {
+    pub pid: i32,
+    /// With the number, it names one process for good.
+    pub start: u64,
+    /// Cleaned, because it comes from strangers.
+    pub name: String,
+    /// The file it runs, or empty.
+    pub file: String,
+    pub folder: String,
+    /// The owner has typed this one.
+    pub typed: bool,
+}
+
+impl Who {
+    /// So many programs of the chain are named.
+    const MOST: usize = 16;
+
+    /// `unit` as [`doma_who::Reader::unit`] has it.
+    pub fn of(chain: &Chain, unit: String) -> Who {
+        let path = |path: &Option<std::path::PathBuf>| {
+            let path = path.as_deref().unwrap_or("".as_ref());
+            path.to_string_lossy().into_owned()
+        };
+        let programs = chain.programs.iter().take(Self::MOST).enumerate();
+        let programs = programs.map(|(at, program)| Program {
+            pid: program.pid,
+            start: program.start,
+            name: crate::clean(&program.name, 60),
+            file: path(&program.file),
+            folder: path(&program.folder),
+            typed: chain.typed_at(at),
+        });
+        Who {
+            by: By::of(chain),
+            part: chain.part_of_doma().unwrap_or_default().into(),
+            from_session: chain.end == doma_who::End::Desktop,
+            typed: chain.typed(),
+            typed_part: chain.typed_part_of_doma().unwrap_or_default().into(),
+            programs: programs.collect(),
+            unit,
+        }
+    }
 }
 
 /// What the guard hands to the window: the question, and what it found out about whoever asks.

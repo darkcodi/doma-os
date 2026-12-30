@@ -1,6 +1,6 @@
 //! Asking the service over the system bus.
 
-use crate::{Entry, Grant, Kind, Question, Verdict};
+use crate::{Entry, Grant, Kind, Question, Verdict, Who};
 use doma_bus::{Error, GuardProxy};
 use doma_who::{Chain, Reader};
 use serde::de::DeserializeOwned;
@@ -36,6 +36,18 @@ impl Guard {
     pub async fn ask(&self, question: &Question, who: impl AsFd) -> Result<Verdict, Error> {
         let answer = self.proxy.ask(&json(question)?, who.as_fd().into()).await;
         read(&answer.map_err(Error::from)?)
+    }
+
+    /// Who this process is, and who has started it. For the same ones: a system user may not look at the owner's programs itself. An error if
+    /// it has ended.
+    pub async fn who(&self, who: impl AsFd) -> Result<Who, Error> {
+        read(&self.proxy.who(who.as_fd().into()).await?)
+    }
+
+    /// What this program of the owner is about to do, as `doma-key-look` says it in JSON. That runs as the owner, so nobody may take it for
+    /// proof. For the same ones.
+    pub async fn look(&self, who: impl AsFd) -> Result<String, Error> {
+        Ok(self.proxy.look(who.as_fd().into()).await?)
     }
 
     /// Adds a line to the log, for something that nobody was asked about. For the same ones.

@@ -128,10 +128,13 @@ impl Guard {
             program: question.program.clone(),
             what: question.what.clone(),
             folder: folder.map(|folder| self.short(folder)).unwrap_or_default(),
-            by: self.by(chain),
+            by: self.by_for(question.kind, chain),
             answer: verdict.answer,
             until: verdict.until,
             item: question.item.clone(),
+            used: question.used.clone(),
+            // Whoever hears a no gets nothing.
+            seen: question.seen && verdict.answer.is_yes(),
             ..Entry::default()
         });
         verdict
@@ -161,6 +164,15 @@ impl Guard {
     /// Who it was, for the log and for the window.
     pub fn by(&self, chain: &Chain) -> By {
         let by = By::of(chain);
+        // `sudo` that Task Manager has started, and Task Manager itself.
+        let part = chain.part_of_doma_at(1).or_else(|| chain.part_of_doma());
+        if let Some(part) = part {
+            return By {
+                name: doma_who::name_of_part(part).into(),
+                place: String::new(),
+                ..by
+            };
+        }
         let asker = chain.asker().folder.as_deref();
         By {
             // Not the name of the owner.
@@ -171,6 +183,19 @@ impl Guard {
             },
             ..by
         }
+    }
+
+    /// `sudo` whose starter has ended says nothing about who wanted it.
+    fn by_for(&self, kind: Kind, chain: &Chain) -> By {
+        let by = self.by(chain);
+        if kind == Kind::Root && chain.programs.len() == 1 {
+            return By {
+                name: "A program".into(),
+                place: String::new(),
+                ..by
+            };
+        }
+        by
     }
 
     fn patience(&self) -> MutexGuard<'_, Patience> {
@@ -207,7 +232,7 @@ impl Guard {
             }
             let shown = Shown {
                 question: question.clone(),
-                by: self.by(chain),
+                by: self.by_for(question.kind, chain),
                 folder: chain
                     .first()
                     .folder
@@ -224,9 +249,9 @@ impl Guard {
                 Ok(answer @ (Answer::Once | Answer::No)) => only(answer),
                 Ok(Answer::Until) if question.minutes > 0 => {
                     let (kind, item) = (question.kind, &question.item);
-                    let until =
-                        self.grants
-                            .give(chain, kind, item, &question.wants, question.minutes);
+                    let (by, wants) = (self.by(chain), &question.wants);
+                    let minutes = question.minutes;
+                    let until = self.grants.give(chain, by, kind, item, wants, minutes);
                     Verdict {
                         answer: Answer::Until,
                         until,
