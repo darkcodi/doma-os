@@ -40,6 +40,8 @@ pub struct Settings {
     pub cursor: Shape,
     pub blinks: bool,
     pub kept: u32,
+    /// Ask before a paste that runs something from the internet, and leave out of each one what nobody can see.
+    pub checks_paste: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +52,7 @@ impl Default for Settings {
             cursor: Shape::default(),
             blinks: false,
             kept: KEPT[1],
+            checks_paste: true,
         }
     }
 }

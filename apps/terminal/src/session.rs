@@ -28,7 +28,7 @@ use crate::{
     mouse,
     screen::{self, Light, Over, Shown},
     settings::Settings,
-    shell::{Inside, Order, Room, Shell},
+    shell::{self, Inside, Order, Room, Shell},
     words,
 };
 
@@ -570,13 +570,22 @@ impl Session {
             });
     }
 
-    /// Whether this text could do something in there that nobody has seen: it has several lines or signs that nobody sees,
-    /// and the program would take each line for a command.
-    pub fn needs_question(&self, text: &str) -> bool {
+    /// Whether the program in there takes each line of a paste for something that was typed, and runs it at once.
+    pub fn runs_each_line(&self) -> bool {
         !self.mode().contains(TermMode::BRACKETED_PASTE)
-            && text
-                .chars()
-                .any(|sign| sign != '\t' && !words::is_plain(sign))
+    }
+
+    /// Whether a shell gets what is pasted. An editor or Claude Code only takes it as a text.
+    pub fn feeds_shell(&self) -> bool {
+        if self.runs_each_line() {
+            return true;
+        }
+        let Some(name) = self.inside.busy_with() else {
+            return true;
+        };
+        // Behind `ssh`, something that fills the screen is no shell.
+        let fills = self.mode().contains(TermMode::ALT_SCREEN);
+        shell::leads_to_shell(&name) && (!fills || shell::is_many(&name))
     }
 
     /// The link at this place, if there is one.

@@ -13,15 +13,21 @@
 //! | `session` | One tab: all of the above, and where the person is in it |
 //! | `pane` | The control: typing, pointing, selecting, scrolling |
 //! | `picture` | A private copy of a pasted PNG in the runtime folder |
+//! | `hidden` | Leaves out of a paste what nobody can see in it |
+//! | `commands`, `risk` | Reads a paste as a shell does, and finds out whether it runs something from the internet |
+//! | `address`, `script` | Where that comes from, and the script as a text to read |
 //! | `app`, `view` | The window |
 //!
 //! Every window is a program of its own. Whatever goes wrong in one leaves the others alone.
 
+mod address;
 mod app;
 mod colors;
+mod commands;
 mod feed;
 mod find;
 mod guard;
+mod hidden;
 mod keys;
 mod links;
 mod mouse;
@@ -31,7 +37,9 @@ mod picture;
 mod reader;
 #[cfg(test)]
 mod recordings;
+mod risk;
 mod screen;
+mod script;
 mod session;
 mod settings;
 mod shell;
@@ -42,6 +50,7 @@ use std::path::PathBuf;
 
 pub use app::{APP, Terminal};
 pub use open::{Ask, Wish, desktop};
+pub use risk::{Source, Tool};
 pub use shell::Order;
 
 /// What the arguments of the program say:

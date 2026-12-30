@@ -281,6 +281,36 @@ fn name_of(pid: Pid) -> Option<String> {
     Some(crate::words::plain(name, 40)).filter(|name| !name.is_empty())
 }
 
+/// Whether a program in front may have a shell in it that gets what somebody types: on another computer, as somebody else, or
+/// in a container.
+pub fn leads_to_shell(name: &str) -> bool {
+    is_shell(name)
+        || is_many(name)
+        || [
+            "ssh",
+            "mosh",
+            "mosh-client",
+            "sudo",
+            "su",
+            "doas",
+            "run0",
+            "pkexec",
+            "docker",
+            "podman",
+            "distrobox",
+            "toolbox",
+            "machinectl",
+            "nsenter",
+            "script",
+        ]
+        .contains(&name)
+}
+
+/// Whether it has several terminals in it, and so always looks like a program that fills the screen.
+pub fn is_many(name: &str) -> bool {
+    ["tmux", "tmux: client", "screen", "zellij"].contains(&name)
+}
+
 fn is_shell(name: &str) -> bool {
     let known = [
         "sh", "bash", "zsh", "fish", "dash", "ash", "ksh", "mksh", "nu", "elvish", "xonsh",
