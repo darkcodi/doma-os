@@ -1425,6 +1425,7 @@ dependencies = [
  "doma-screens",
  "doma-session-manager",
  "doma-toolkit",
+ "doma-who",
  "drm-ffi",
  "image",
  "libc",

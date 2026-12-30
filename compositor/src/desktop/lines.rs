@@ -563,6 +563,14 @@ impl State {
                 id: window,
                 command,
             } => {
+                // It clicks on anything in any window, such as **Activate**. So it has to come from Search, where somebody has chosen it.
+                let pid = i32::try_from(lines.programs[&id].pid).unwrap_or_default();
+                if !doma_who::is_fellow_part(pid, Some("doma-search")) {
+                    tracing::warn!(
+                        "Another program than Search wanted to choose \"{command}\" in a window."
+                    );
+                    return;
+                }
                 if let Some(info) = self.windows.wm.info(WindowId(window)) {
                     self.pass_on(&info, What::Run(command));
                 }
