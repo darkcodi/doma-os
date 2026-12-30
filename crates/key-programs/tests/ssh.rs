@@ -1,51 +1,74 @@
-//! The real `ssh`, `ssh-add`, `ssh-keygen` and `git` with Doma's agent, against real servers on this computer.
+//! The language of the SSH agent with the real `ssh`, `ssh-add` and `ssh-keygen`, against real servers on this computer. What Doma Keys makes of
+//! it, such as questions, is in `services/keys/tests/ssh.rs`.
 
 mod common;
 
 use common::{Sshd, command, find, keygen, run, text};
-use doma_key_programs::fake::{Answer, Desk};
-use doma_key_programs::keys::Key;
+use doma_key_programs::agent::{Asked, Server, Store, Talk, Use};
+use doma_key_programs::keys::{Key, checksum, kind_of, public_of, tidy};
+use doma_key_programs::wire::Writer;
+use doma_keys::{Kind, NewEntry, Secret, field};
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// Says yes to everybody, and keeps in mind what they wanted.
+#[derive(Default)]
+struct Keys {
+    keys: Mutex<Vec<Key>>,
+    asked: Mutex<Vec<(Use, usize)>>,
+}
+
+impl Store for Keys {
+    fn keys(&self, _: Option<&Server>, _: &[Server]) -> Vec<(Vec<u8>, String)> {
+        let keys = self.keys.lock().unwrap();
+        let keys = keys
+            .iter()
+            .map(|key| (key.public.clone(), key.comment.clone()));
+        keys.collect()
+    }
+
+    fn allow(&self, asked: &Asked) -> Option<Key> {
+        let asks = (asked.what.clone(), asked.through.len());
+        self.asked.lock().unwrap().push(asks);
+        let keys = self.keys.lock().unwrap();
+        keys.iter().find(|key| key.public == asked.key).cloned()
+    }
+
+    fn keep(&self, key: Key) -> bool {
+        self.keys.lock().unwrap().push(key);
+        true
+    }
+}
 
 struct Place {
     folder: tempfile::TempDir,
-    desk: Arc<Desk>,
+    keys: Arc<Keys>,
 }
 
 impl Place {
-    fn new(answer: impl Fn(&str) -> Answer + Send + Sync + 'static) -> Place {
+    fn new() -> Place {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(folder.path().join("authorized"), "").unwrap();
-        fs::write(folder.path().join("known"), "").unwrap();
-        fs::write(folder.path().join("ssh_config"), "").unwrap();
-        let desk = Desk::new(answer);
-        desk.agent(&folder.path().join("agent"));
-        Place { folder, desk }
+        for name in ["authorized", "known", "ssh_config"] {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        let keys = Arc::new(Keys::default());
+        let listener = UnixListener::bind(folder.path().join("agent")).unwrap();
+        let store = keys.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let store = store.clone();
+                std::thread::spawn(move || Talk::default().run(stream, &*store));
+            }
+        });
+        Place { folder, keys }
     }
 
     fn path(&self) -> &Path {
         self.folder.path()
-    }
-
-    fn add(&self, file: &Path) {
-        run(self.with("ssh-add").arg("-q").arg(file));
-    }
-
-    fn let_in(&self, line: &str) {
-        let authorized = self.path().join("authorized");
-        fs::write(
-            &authorized,
-            fs::read_to_string(&authorized).unwrap() + line + "\n",
-        )
-        .unwrap();
-    }
-
-    fn knows(&self, line: &str) {
-        fs::write(self.path().join("known"), line).unwrap();
-        *self.desk.known_hosts.lock().unwrap() = line.into();
     }
 
     fn with(&self, program: &str) -> Command {
@@ -54,103 +77,65 @@ impl Place {
         command
     }
 
-    fn ssh_options(&self) -> Vec<String> {
-        let known = self.path().join("known");
-        [
-            "-F".into(),
-            self.path().join("ssh_config").display().to_string(),
-        ]
-        .into_iter()
-        .chain([
-            "-o".into(),
-            format!("UserKnownHostsFile={}", known.display()),
-        ])
-        .chain([
-            "-o".into(),
-            "GlobalKnownHostsFile=/dev/null".into(),
-            "-o".into(),
-            "BatchMode=yes".into(),
-        ])
-        .collect()
+    fn add(&self, file: &Path) {
+        run(self.with("ssh-add").arg("-q").arg(file));
     }
 
     fn ssh(&self, server: &Sshd) -> Command {
         let mut ssh = self.with("ssh");
-        ssh.args(self.ssh_options())
+        let known = self.path().join("known");
+        ssh.arg("-F")
+            .arg(self.path().join("ssh_config"))
+            .arg("-o")
+            .arg(format!("UserKnownHostsFile={}", known.display()))
+            .args(["-o", "GlobalKnownHostsFile=/dev/null"])
+            .args(["-o", "BatchMode=yes"])
             .args(["-p", &server.port.to_string(), "127.0.0.1"]);
         ssh
-    }
-
-    fn asked(&self) -> Vec<String> {
-        self.desk.asked.lock().unwrap().clone()
-    }
-
-    fn log(&self) -> Vec<String> {
-        self.desk.log.lock().unwrap().clone()
-    }
-
-    /// A project with a server for its commits.
-    fn project(&self, server: &Sshd) -> PathBuf {
-        let there = self.path().join("sam/shop.git");
-        run(self
-            .with("git")
-            .args(["init", "-q", "--bare", "-b", "main"])
-            .arg(&there));
-        let project = self.path().join("shop");
-        run(self
-            .with("git")
-            .args(["init", "-q", "-b", "main"])
-            .arg(&project));
-        let url = format!("ssh://127.0.0.1:{}{}", server.port, there.display());
-        let ssh = format!("ssh {}", self.ssh_options().join(" "));
-        for (name, value) in [
-            ("user.name", "Sam"),
-            ("user.email", "sam@example.org"),
-            ("remote.origin.url", &url),
-            ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
-            ("core.sshCommand", &ssh),
-        ] {
-            run(self
-                .with("git")
-                .arg("-C")
-                .arg(&project)
-                .args(["config", name, value]));
-        }
-        project
-    }
-
-    fn git(&self, project: &Path, words: &[&str]) -> std::process::Output {
-        self.with("git")
-            .current_dir(project)
-            .args(words)
-            .output()
-            .unwrap()
     }
 }
 
 fn public(file: &Path) -> String {
-    fs::read_to_string(file.with_extension("pub")).unwrap()
+    fs::read_to_string(format!("{}.pub", file.display())).unwrap()
+}
+
+/// `ssh-keygen` 10.6 makes one that holds against a quantum computer, and older ones don't know it.
+fn new_kind(folder: &Path, name: &str) -> Option<PathBuf> {
+    let path = folder.join(name);
+    let mut make = Command::new("ssh-keygen");
+    make.args(["-q", "-t", "mldsa44-ed25519", "-N", "", "-C", name, "-f"]);
+    let made = make.arg(&path).output().unwrap().status.success();
+    if !made {
+        eprintln!("this ssh-keygen has no mldsa44-ed25519");
+    }
+    made.then_some(path)
 }
 
 #[test]
 fn every_kind_of_key_signs_in_and_comes_back_out() {
-    let place = Place::new(|_| Answer::Once);
+    let place = Place::new();
     let server = Sshd::start(place.path(), "a", "");
-    place.knows(&server.known_as(&format!("[127.0.0.1]:{}", server.port)));
-    for (name, kind) in [
+    let known = server.known_as(&format!("[127.0.0.1]:{}", server.port));
+    fs::write(place.path().join("known"), known).unwrap();
+    let mut files: Vec<PathBuf> = [
         ("e", "ed25519"),
         ("r.2048", "rsa"),
         ("s.4096", "rsa"),
         ("p.256", "ecdsa"),
         ("p.384", "ecdsa"),
         ("p.521", "ecdsa"),
-    ] {
+    ]
+    .iter()
+    .map(|(name, kind)| keygen(place.path(), name, kind, ""))
+    .collect();
+    files.extend(new_kind(place.path(), "both"));
+    let mut kinds = Vec::new();
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
         // `ssh-add` reads the file, also an old one, so Doma has no code for that.
-        let path = keygen(place.path(), name, kind, "");
-        let line = fs::read_to_string(format!("{}.pub", path.display())).unwrap();
+        let line = public(&path);
         fs::write(place.path().join("authorized"), &line).unwrap();
-        place.desk.keys.lock().unwrap().clear();
-        place.desk.fits.lock().unwrap().clear();
+        place.keys.keys.lock().unwrap().clear();
         place.add(&path);
         assert_eq!(run(place.with("ssh-add").arg("-L")).trim(), line.trim());
         assert_eq!(
@@ -158,29 +143,72 @@ fn every_kind_of_key_signs_in_and_comes_back_out() {
             "in",
             "{name}"
         );
-        // The way back to a file.
+        let key = place.keys.keys.lock().unwrap()[0].clone();
+        kinds.push(kind_of(&key.public));
+        assert_eq!(public_of(&line).as_ref(), Some(&key.public));
+        assert!(line.starts_with(&key.line()), "{name}");
+        let shown = run(place.with("ssh-keygen").arg("-lf").arg(&path));
+        assert!(shown.contains(&checksum(&key.public)), "{shown}");
+
+        // The way back to a file, and the same key always has the same text.
         let out = place.path().join(format!("{name}-out"));
-        let file = place.desk.keys.lock().unwrap()[0].file().unwrap();
+        let file = key.file().unwrap();
         fs::write(&out, &**file).unwrap();
         run(Command::new("chmod").arg("600").arg(&out));
         let read = run(place.with("ssh-keygen").args(["-y", "-f"]).arg(&out));
-        assert_eq!(
-            read.split(' ').nth(1).unwrap().trim(),
-            line.split(' ').nth(1).unwrap(),
-            "{name}"
-        );
+        assert_eq!(read.trim(), key.line(), "{name}");
+        let back = Key::from_file(&file).unwrap();
+        assert_eq!(back.public, key.public);
+        assert_eq!(back.file().unwrap(), file);
+        // Written by OpenSSH, with a name and a random number in it.
+        let theirs = fs::read_to_string(&path).unwrap();
+        assert_eq!(Key::from_file(&theirs).unwrap().file().unwrap(), file);
     }
-    let asked = place.asked();
-    assert!(asked[0].contains("wants to run echo in as"), "{asked:?}");
-    assert!(
-        asked[0].ends_with(&format!("at [127.0.0.1]:{}", server.port)),
-        "{asked:?}"
+    assert_eq!(
+        kinds[..6],
+        [
+            "Ed25519",
+            "RSA, 2048 bits",
+            "RSA, 4096 bits",
+            "ECDSA, 256 bits",
+            "ECDSA, 384 bits",
+            "ECDSA, 521 bits"
+        ]
     );
+}
+
+/// GitLab has such a key, and `ssh` 10.6 asks for it first. Without it, nobody would know that it is GitLab.
+#[test]
+fn a_server_with_a_newer_kind_of_key_proves_who_it_is() {
+    let place = Place::new();
+    let Some(host_key) = new_kind(place.path(), "newer") else {
+        return;
+    };
+    let server = Sshd::start(
+        place.path(),
+        "a",
+        &format!("HostKey {}", host_key.display()),
+    );
+    let line = public(&host_key);
+    fs::write(
+        place.path().join("known"),
+        format!("[127.0.0.1]:{} {line}", server.port),
+    )
+    .unwrap();
+    let key = Key::new("PC").unwrap();
+    fs::write(place.path().join("authorized"), key.line()).unwrap();
+    place.keys.keys.lock().unwrap().push(key);
+    run(place.ssh(&server).arg("true"));
+    let asked = place.keys.asked.lock().unwrap();
+    let Use::SignIn { server, .. } = &asked[0].0 else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(server.as_ref(), public_of(&line).as_ref());
 }
 
 #[test]
 fn a_key_with_a_passphrase_is_taken_over_by_ssh_add() {
-    let place = Place::new(|_| Answer::Once);
+    let place = Place::new();
     let path = keygen(place.path(), "locked", "ed25519", "a long word");
     let ask = place.path().join("ask");
     fs::write(&ask, "#!/bin/sh\necho a long word\n").unwrap();
@@ -191,197 +219,71 @@ fn a_key_with_a_passphrase_is_taken_over_by_ssh_add() {
         .env("SSH_ASKPASS_REQUIRE", "force")
         .arg("-q")
         .arg(&path));
-    assert_eq!(
-        place.desk.keys.lock().unwrap()[0].line(),
-        public(&path).trim()
-    );
+    let keys = place.keys.keys.lock().unwrap();
+    assert!(public(&path).starts_with(&keys[0].line()));
+    assert!(Key::from_file(&fs::read_to_string(&path).unwrap()).is_none());
+}
+
+/// Whatever comes along as the public half, the origin and the form of the file: an entry is about the private key in it.
+#[test]
+fn an_entry_says_what_its_key_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = keygen(folder.path(), "one", "ed25519", "");
+    let theirs = fs::read_to_string(&file).unwrap();
+    let other = Key::new("other").unwrap();
+    let mut entry = NewEntry::ssh_key("One", Secret::new(theirs.as_str()))
+        .with(field::PUBLIC_KEY, &other.line());
+    tidy(&mut entry).unwrap();
+    let key = Key::from_file(&theirs).unwrap();
+    assert_eq!(entry.plain(field::PUBLIC_KEY), key.line());
+    assert_eq!(entry.plain(field::FROM), key.origin());
+    assert_eq!(entry.plain(field::TITLE), "One");
+    let same = entry.clone();
+    tidy(&mut entry).unwrap();
+    assert_eq!(entry, same);
+    for broken in [
+        "made-up private key",
+        &theirs.replace("b3Bl", "c3Bl"),
+        &theirs[..theirs.len() / 2],
+    ] {
+        let mut entry = NewEntry::ssh_key("One", Secret::new(broken));
+        let error = tidy(&mut entry).unwrap_err();
+        assert!(!error.contains("made-up"), "{error}");
+    }
+    let mut token = NewEntry::new(Kind::Token, "x");
+    tidy(&mut token).unwrap();
 }
 
 #[test]
-fn of_nine_keys_only_the_right_one_goes_to_a_known_server() {
-    let place = Place::new(|_| Answer::Once);
-    let server = Sshd::start(place.path(), "a", "MaxAuthTries 6");
-    place.knows(&server.known_as(&format!("[127.0.0.1]:{}", server.port)));
-    let keys: Vec<Key> = (0..9)
-        .map(|n| Key::new(&format!("key {n}")).unwrap())
-        .collect();
-    place.let_in(&keys[8].line());
-    *place.desk.keys.lock().unwrap() = keys;
-    let offered = || {
-        text(&place.ssh(&server).args(["-v", "true"]).output().unwrap())
-            .matches("Offering public key")
-            .count()
-    };
-    // OpenSSH 10.6 and GitHub take all of them, but older servers stop after six.
-    assert_eq!(offered(), 9);
-    // A server only says no to eight of them, so there is one window.
-    assert_eq!(place.asked().len(), 1);
-
-    // The usual way to help oneself: the public key in a file, and nothing else.
-    let file = place.path().join("right.pub");
-    fs::write(&file, place.desk.keys.lock().unwrap()[8].line()).unwrap();
-    let only = ["-o", "IdentitiesOnly=yes", "-i", file.to_str().unwrap()];
-    let mut ssh = place.with("ssh");
-    ssh.args(place.ssh_options()).args(only).args([
-        "-p",
-        &server.port.to_string(),
-        "127.0.0.1",
-        "true",
-    ]);
-    run(&mut ssh);
-
-    // The agent knows which one fits, before it says which ones it has.
-    assert_eq!(offered(), 1);
-    assert_eq!(place.asked().len(), 3);
-}
-
-#[test]
-fn another_computer_can_not_use_the_keys() {
-    let place = Place::new(|_| Answer::ForAWhile);
+fn another_computer_is_told_from_this_one() {
+    let place = Place::new();
     let first = Sshd::start(place.path(), "first", "AllowAgentForwarding yes");
     let second = Sshd::start(place.path(), "second", "");
     let name = |server: &Sshd| server.known_as(&format!("[127.0.0.1]:{}", server.port));
-    place.knows(&(name(&first) + &name(&second)));
+    fs::write(place.path().join("known"), name(&first) + &name(&second)).unwrap();
     let key = Key::new("PC").unwrap();
-    place.let_in(&key.line());
-    place.desk.keys.lock().unwrap().push(key);
+    fs::write(place.path().join("authorized"), key.line()).unwrap();
+    place.keys.keys.lock().unwrap().push(key);
     let onward = format!(
-        "{} {} -p {} 127.0.0.1 echo two",
+        "{} -F none -o UserKnownHostsFile={} -o BatchMode=yes -p {} 127.0.0.1 echo two",
         find("ssh").display(),
-        place.ssh_options().join(" "),
+        place.path().join("known").display(),
         second.port
     );
     let output = place.ssh(&first).args(["-A", &onward]).output().unwrap();
-    assert!(
-        !output.status.success() && text(&output).contains("Permission denied"),
-        "{}",
-        text(&output)
-    );
-    let log = place.log();
-    assert!(
-        log.iter()
-            .any(|line| line.starts_with("refused, because it came from another computer")),
-        "{log:?}"
-    );
-}
-
-#[test]
-fn a_push_is_asked_about_in_plain_words_and_only_once_in_a_while() {
-    let place = Place::new(|_| Answer::ForAWhile);
-    let server = Sshd::start(place.path(), "a", "");
-    // As with GitHub, but for this test only.
-    place.knows(&server.known_as(&format!("[127.0.0.1]:{},github.test", server.port)));
-    let key = Key::new("PC").unwrap();
-    place.let_in(&key.line());
-    place.desk.keys.lock().unwrap().push(key);
-    let project = place.project(&server);
-    let git = |words: &[&str]| {
-        let output = place.git(&project, words);
-        assert!(output.status.success(), "{words:?}: {}", text(&output));
-    };
-    git(&["commit", "-q", "--allow-empty", "-m", "One"]);
-    git(&["push", "-q", "origin", "main"]);
-    git(&["checkout", "-q", "-b", "fix-tray"]);
-    for n in 0..3 {
-        git(&["commit", "-q", "--allow-empty", "-m", &n.to_string()]);
-    }
-    git(&["push", "-q", "-u", "origin", "fix-tray"]);
-    git(&["commit", "-q", "--allow-empty", "-m", "More"]);
-    git(&["push", "-q"]);
-    git(&["commit", "-q", "--amend", "--allow-empty", "-m", "Else"]);
-    git(&["push", "-q", "--force-with-lease"]);
-    git(&["push", "-q", "origin", "main:old"]);
-    git(&["push", "-q", "origin", ":old"]);
-    git(&["fetch", "-q"]);
-    println!("{:#?}", place.log());
-    let log = place.log().join("\n");
-    assert!(log.contains("push 1 commits to main of "), "{log}");
-    assert!(log.contains("push 3 commits to fix-tray of "), "{log}");
-    assert!(log.contains(", and replace what is there"), "{log}");
-    // This test is what started all of them.
-    assert_eq!(place.asked().len(), 1);
-}
-
-#[test]
-fn what_a_commit_says_is_proven_and_a_lie_is_not_repeated() {
-    let place = Place::new(|_| Answer::ForAWhile);
-    let server = Sshd::start(place.path(), "a", "");
-    let key = Key::new("PC").unwrap();
-    let project = place.project(&server);
-    let signing = format!("key::{}", key.line());
-    let allowed = place.path().join("signers");
-    fs::write(&allowed, format!("sam@example.org {}\n", key.line())).unwrap();
-    place.desk.keys.lock().unwrap().push(key);
-    for (name, value) in [
-        ("gpg.format", "ssh"),
-        ("user.signingkey", &signing),
-        ("commit.gpgSign", "true"),
-        ("tag.gpgSign", "true"),
-        ("gpg.ssh.allowedSignersFile", allowed.to_str().unwrap()),
-    ] {
-        run(place
-            .with("git")
-            .current_dir(&project)
-            .args(["config", name, value]));
-    }
-    run(place.with("git").current_dir(&project).args([
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "Fix the tray",
-        "-m",
-        "More.",
-    ]));
-    run(place
-        .with("git")
-        .current_dir(&project)
-        .args(["tag", "-m", "Out", "v1"]));
-    let log = place.log();
-    println!("{log:#?}");
-    assert!(
-        log[0].ends_with("wants to sign the commit \"Fix the tray\" by Sam"),
-        "{log:?}"
-    );
-    assert!(
-        log[1].ends_with("wants to sign the tag \"v1\" by Sam"),
-        "{log:?}"
-    );
-    let checked = run(place
-        .with("git")
-        .current_dir(&project)
-        .args(["log", "--format=%G? %GS"]));
-    assert_eq!(checked.trim(), "G sam@example.org");
-
-    // Without a file that it could be read from.
-    let public = place.path().join("PC.pub");
-    fs::write(&public, place.desk.keys.lock().unwrap()[0].line()).unwrap();
-    let words = "echo anything | ssh-keygen -Y sign -n git -f \"$1\"";
-    let _ = place
-        .with("sh")
-        .args(["-c", words, "sh"])
-        .arg(&public)
-        .output()
-        .unwrap();
-    let log = place.log();
-    println!("{log:#?}");
-    assert!(
-        log.last()
-            .unwrap()
-            .ends_with("wants to sign something for git"),
-        "{log:?}"
-    );
+    assert!(output.status.success(), "{}", text(&output));
+    let asked = place.keys.asked.lock().unwrap();
+    let through: Vec<usize> = asked.iter().map(|(_, through)| *through).collect();
+    assert_eq!(through, [0, 1]);
 }
 
 #[test]
 fn a_program_that_names_no_server_or_a_wrong_one_can_not_pretend() {
-    use doma_key_programs::wire::{Reader, Writer};
-    use std::io::{Read, Write};
-    let place = Place::new(|_| Answer::ForAWhile);
+    let place = Place::new();
     let key = Key::new("PC").unwrap();
     let public = key.public.clone();
-    place.desk.keys.lock().unwrap().push(key);
-    let mut agent = std::os::unix::net::UnixStream::connect(place.path().join("agent")).unwrap();
+    place.keys.keys.lock().unwrap().push(key);
+    let mut agent = UnixStream::connect(place.path().join("agent")).unwrap();
     let mut say = |message: Writer| {
         agent
             .write_all(&Writer::default().string(&message.0).0)
@@ -407,14 +309,11 @@ fn a_program_that_names_no_server_or_a_wrong_one_can_not_pretend() {
             .number(0)
     };
     // Something that nobody can explain.
-    assert_eq!(
-        say(Writer::default()
-            .byte(13)
-            .string(&public)
-            .string(b"anything")
-            .number(0)),
-        5
-    );
+    let anything = Writer::default().byte(13).string(&public);
+    assert_eq!(say(anything.string(b"anything").number(0)), 5);
+    // Nothing at all, and what comes from a newer one.
+    assert_eq!(say(Writer::default()), 5);
+    assert_eq!(say(Writer::default().byte(99)), 5);
     assert_eq!(say(request(b"one")), 14);
     let server = Key::new("server").unwrap();
     let reached = |session: &[u8], signed: &[u8]| {
@@ -432,181 +331,24 @@ fn a_program_that_names_no_server_or_a_wrong_one_can_not_pretend() {
     assert_eq!(say(request(b"one")), 14);
     // There is no second server after one that doesn't forward.
     assert_eq!(say(reached(b"two", b"two")), 5);
-    let log = place.log();
-    assert_eq!(log.len(), 2, "{log:?}");
-    assert!(
-        log[0].ends_with("sign in as git at a server that it doesn't name"),
-        "{log:?}"
-    );
-    assert!(
-        log[1].ends_with("sign in as git at a server that Doma doesn't know"),
-        "{log:?}"
-    );
-    let _ = Reader::new(b"");
-}
-
-/// Cargo has an SSH library of its own, which knows nothing of `session-bind@openssh.com`. So nobody can prove which server it means.
-#[test]
-#[ignore = "needs a cargo that may use the network"]
-fn cargo_gets_a_crate_from_a_private_repository() {
-    let place = Place::new(|_| Answer::Once);
-    let server = Sshd::start(place.path(), "a", "");
-    let known = server.known_as(&format!("[127.0.0.1]:{}", server.port));
-    place.knows(&known);
-    fs::create_dir(place.path().join(".ssh")).unwrap();
-    fs::write(place.path().join(".ssh/known_hosts"), &known).unwrap();
-    let key = Key::new("PC").unwrap();
-    place.let_in(&key.line());
-    place.desk.keys.lock().unwrap().push(key);
-    let project = place.project(&server);
-    let manifest = "[package]\nname = \"shop\"\nversion = \"1.0.0\"\nedition = \"2024\"\n";
-    fs::create_dir(project.join("src")).unwrap();
-    fs::write(project.join("src/lib.rs"), "").unwrap();
-    fs::write(project.join("Cargo.toml"), manifest).unwrap();
-    for words in [
-        &["add", "."][..],
-        &["commit", "-q", "-m", "One"],
-        &["push", "-q", "origin", "main"],
-    ] {
-        assert!(place.git(&project, words).status.success());
-    }
-    let user = run(place.with("id").arg("-un"));
-    let other = place.path().join("other");
-    fs::create_dir_all(other.join("src")).unwrap();
-    fs::write(other.join("src/lib.rs"), "").unwrap();
-    let there = place.path().join("sam/shop.git");
-    let from = format!(
-        "ssh://{}@127.0.0.1:{}{}",
-        user.trim(),
-        server.port,
-        there.display()
-    );
-    let uses = manifest.replace("shop", "other")
-        + &format!("[dependencies]\nshop = {{ git = \"{from}\" }}\n");
-    fs::write(other.join("Cargo.toml"), uses).unwrap();
-    let mut fetch = place.with("cargo");
-    let fetched = fetch
-        .env("CARGO_HOME", place.path().join("cargo"))
-        .env("CARGO_NET_OFFLINE", "false")
-        .current_dir(&other)
-        .arg("generate-lockfile")
-        .output()
-        .unwrap();
-    println!("{}\n{:#?}", text(&fetched), place.log());
-    assert!(fetched.status.success());
-    let log = place.log();
-    assert!(
-        log.last().unwrap().ends_with(&format!(
-            "sign in as {} at a server that it doesn't name",
-            user.trim()
-        )),
-        "{log:?}"
-    );
-
-    // With Git instead of that library, everything is as with `git fetch`.
-    fs::remove_dir_all(place.path().join("cargo")).unwrap();
-    let options = place.ssh_options().join(" ");
-    let mut fetch = place.with("cargo");
-    fetch
-        .env("CARGO_HOME", place.path().join("cargo"))
-        .env("CARGO_NET_OFFLINE", "false")
-        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true");
-    run(fetch
-        .env("GIT_SSH_COMMAND", format!("ssh {options}"))
-        .current_dir(&other)
-        .arg("fetch"));
-    println!("{:#?}", place.log());
-    assert!(place.log().last().unwrap().contains(" wants to get "));
+    let asked = place.keys.asked.lock().unwrap();
+    let servers: Vec<bool> = asked
+        .iter()
+        .map(|(what, _)| matches!(what, Use::SignIn { server: Some(_), user } if user == "git"))
+        .collect();
+    assert_eq!(servers, [false, true]);
 }
 
 #[test]
 fn a_push_to_an_address_with_https_goes_through_the_key() {
-    let place = Place::new(|_| Answer::Once);
+    let place = Place::new();
     let settings = "[url \"git@github.com:\"]\n\tpushInsteadOf = https://github.com/\n";
     fs::write(place.path().join(".gitconfig"), settings).unwrap();
     run(place.with("git").args(["init", "-q", "p"]));
     let git = |words: &[&str]| run(place.with("git").arg("-C").arg("p").args(words));
     git(&["remote", "add", "origin", "https://github.com/sam/shop.git"]);
     assert_eq!(
-        git(&["remote", "get-url", "origin"]).trim(),
-        "https://github.com/sam/shop.git"
-    );
-    assert_eq!(
         git(&["remote", "get-url", "--push", "origin"]).trim(),
         "git@github.com:sam/shop.git"
     );
-}
-
-/// As many have it in their settings: one key for GitHub, named by its private file. Once Doma Keys has it, only the public one is left.
-#[test]
-fn settings_that_name_a_private_file_still_work_without_it() {
-    let place = Place::new(|_| Answer::ForAWhile);
-    let server = Sshd::start(place.path(), "a", "");
-    place.knows(&server.known_as(&format!("[127.0.0.1]:{}", server.port)));
-    let file = keygen(place.path(), "maple", "ed25519", "");
-    place.let_in(&public(&file));
-    place
-        .desk
-        .keys
-        .lock()
-        .unwrap()
-        .push(Key::new("another").unwrap());
-    place.add(&file);
-    fs::remove_file(&file).unwrap();
-    let settings = format!(
-        "Host *\n  User {}\n  IdentityFile {}\n  IdentitiesOnly yes\n",
-        run(place.with("id").arg("-un")).trim(),
-        file.display()
-    );
-    fs::write(place.path().join("ssh_config"), settings).unwrap();
-    let output = place.ssh(&server).args(["-v", "echo in"]).output().unwrap();
-    assert!(
-        output.status.success() && text(&output).matches("Offering public key").count() == 1,
-        "{}",
-        text(&output)
-    );
-    assert!(place.asked()[0].contains("wants to run echo in"));
-}
-
-#[test]
-fn after_a_no_ssh_says_which_key_it_was_and_the_push_ends() {
-    let place = Place::new(|_| Answer::No);
-    let server = Sshd::start(place.path(), "a", "");
-    place.knows(&server.known_as(&format!("[127.0.0.1]:{}", server.port)));
-    let key = Key::new("PC, in Doma Keys").unwrap();
-    place.let_in(&key.line());
-    place.desk.keys.lock().unwrap().push(key);
-    let project = place.project(&server);
-    assert!(
-        place
-            .git(&project, &["commit", "-q", "--allow-empty", "-m", "One"])
-            .status
-            .success()
-    );
-    let output = place.git(&project, &["push", "origin", "main"]);
-    println!("{}", text(&output));
-    assert!(text(&output).contains(
-        "signing failed for ED25519 \"PC, in Doma Keys\" from agent: agent refused operation"
-    ));
-    assert_eq!(place.asked().len(), 1);
-}
-
-#[test]
-fn a_server_keeps_its_name_also_where_names_are_checksums() {
-    use doma_key_programs::hosts::names;
-    let place = Place::new(|_| Answer::Once);
-    let file = keygen(place.path(), "server", "ed25519", "");
-    let known = place.path().join("known");
-    fs::write(&known, format!("build.example {}", public(&file))).unwrap();
-    run(place.with("ssh-keygen").args(["-H", "-f"]).arg(&known));
-    let known = fs::read_to_string(&known).unwrap();
-    assert!(known.starts_with("|1|"), "{known}");
-    place.add(&file);
-    let key = place.desk.keys.lock().unwrap()[0].public.clone();
-    assert_eq!(
-        names(&key, &known, Some("build.example")),
-        ["build.example"]
-    );
-    // What a program says about itself has to fit the key.
-    assert_eq!(names(&key, &known, Some("github.com")), [""; 0]);
 }

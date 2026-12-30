@@ -145,7 +145,7 @@ mod tests {
             panic!("it has a code");
         };
         assert_eq!(digits.digits.reveal(), "492031");
-        assert!((15..=18).contains(&digits.left), "{}", digits.left);
+        assert_eq!(digits.left, 18);
     }
 
     #[test]

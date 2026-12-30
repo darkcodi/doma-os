@@ -153,6 +153,12 @@ impl Entry {
             .map(|(name, _)| name.as_str())
     }
 
+    /// Every field that there is or was, with all of its values, the newest one first.
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &[Value])> {
+        let fields = self.fields.iter();
+        fields.map(|(name, values)| (name.as_str(), values.as_slice()))
+    }
+
     /// What the field had before, the newest first.
     pub fn earlier(&self, field: &str) -> &[Value] {
         match self.fields.get(field).map(Vec::as_slice) {

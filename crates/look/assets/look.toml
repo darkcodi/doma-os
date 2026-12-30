@@ -1155,6 +1155,38 @@ fixed = 62
 project = 104
 about = 132                 # how high the text about the chosen one is
 
+[size.keys]                 # Doma Keys
+window = [752, 498]
+least = [640, 380]
+side = 158                  # the tree at the left
+side-apps = 168             # and with the passwords of apps
+side-range = [100, 300]
+below = 221                 # the lower half for an entry
+below-log = 134             # and for a line of the log
+below-range = [90, 460]
+around = 74                 # the menus, the tools and the status bar
+strip = 42                  # a line above the list that says something
+list-least = 66
+items = [158, 134, 118, 130]           # the columns: Name, For, Used last, By
+log = [62, 152, 154, 76, 100]          # Time, Program, What, Entry, Answer
+allowed = [140, 180, 84, 76, 80]       # Program, May, Entry, Since, Until
+look-at = [320, 120]                   # What, Entry
+earlier = [104, 100, 100, 70]          # What, From, Until, On
+button = 62                 # Show, Copy
+clock = 13                  # how much of the time of a code is left
+long-shown = 96             # a secret of several lines
+editor = 460
+label = 100                 # before each field of the editor
+note = 48
+long = 200                  # the text of a note
+lines = 330                 # the fields of the editor, if there are many
+unlock = 390
+words = 50                  # the field for the 24 words
+move-in-window = 520
+move-in = [212, 96, 150]               # Key, Sort, Where it is
+move-in-list = 148
+move-in-about = 62
+
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
 makers = 116                # the list of makers for a printer that needs a driver, and how high both lists are

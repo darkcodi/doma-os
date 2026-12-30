@@ -1,21 +1,29 @@
 //! SSH keys: made in here or taken over, and what they sign.
 //!
-//! A key is kept as `ssh-add` hands it over, which is also how it stands in a file of OpenSSH. So nothing in here has to read such
-//! files or ask for their passphrase: `ssh-add` does that, and the way back to a file is short.
+//! A key is kept as `ssh-add` hands it over, which is also how it stands in a file of OpenSSH. So nothing in here has to know older files or
+//! ask for a passphrase: `ssh-add` does that, see `move_in.rs`.
 
 use crate::wire::{Reader, Writer};
+use aws_lc_rs::digest::{SHA256, SHA512, digest};
 use aws_lc_rs::rand::{self, SystemRandom};
 use aws_lc_rs::signature::{
     self, ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED,
     ECDSA_P384_SHA384_FIXED_SIGNING, ECDSA_P521_SHA512_FIXED, ECDSA_P521_SHA512_FIXED_SIGNING,
     EcdsaKeyPair, EcdsaSigningAlgorithm, EcdsaVerificationAlgorithm, Ed25519KeyPair, KeyPair,
-    RsaKeyPair, RsaPublicKeyComponents,
+    ML_DSA_44, ML_DSA_44_SIGNING, ParsedPublicKey, PqdsaKeyPair, PqdsaVerifier, RsaKeyPair,
+    RsaPublicKeyComponents,
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use doma_keys::{NewEntry, Secret, field};
 use zeroize::Zeroizing;
 
 const ED25519: &str = "ssh-ed25519";
 const RSA: &str = "ssh-rsa";
+/// Two keys in one, of which the first also holds against a quantum computer. `ssh` 10.6 asks a server for this one first, and GitLab has it
+/// (`draft-miller-sshm-mldsa44-ed25519-composite-sigs`).
+const BOTH: &str = "ssh-mldsa44-ed25519";
+const BOTH_NAME: &[u8] = b"COMPSIG-MLDSA44-Ed25519-SHA512";
 /// What a program may ask for in the flags of a request.
 pub const RSA_SHA256: u32 = 2;
 pub const RSA_SHA512: u32 = 4;
@@ -52,6 +60,65 @@ fn curve(kind: &str) -> Option<Curve> {
     CURVES.into_iter().find(|curve| curve.0 == name)
 }
 
+/// `SHA256:…`, as `ssh-keygen -l` shows a public key.
+pub fn checksum(public: &[u8]) -> String {
+    let sum = digest(&SHA256, public);
+    format!("SHA256:{}", STANDARD_NO_PAD.encode(sum.as_ref()))
+}
+
+/// The bytes in the line of a public key: `ssh-ed25519 AAAA… name`.
+pub fn public_of(line: &str) -> Option<Vec<u8>> {
+    let mut words = line.split_whitespace();
+    let (kind, text) = (words.next()?, words.next()?);
+    let public = STANDARD.decode(text).ok()?;
+    (Reader::new(&public).text()? == kind).then_some(public)
+}
+
+/// `Ed25519`, `RSA, 4096 bits`
+pub fn kind_of(public: &[u8]) -> String {
+    let mut read = Reader::new(public);
+    let kind = read.text().unwrap_or_default();
+    match kind {
+        ED25519 => "Ed25519".into(),
+        BOTH => "ML-DSA with Ed25519".into(),
+        RSA => {
+            let modulus = read.large().and_then(|_| read.large()).unwrap_or_default();
+            format!("RSA, {} bits", modulus.len() * 8)
+        }
+        kind => match kind.strip_prefix("ecdsa-sha2-nistp") {
+            Some(bits) => format!("ECDSA, {bits} bits"),
+            None => kind.into(),
+        },
+    }
+}
+
+/// Brings an SSH key into the one form in which it is kept, before anything is compared: [`Key::file`], the public half that belongs to it,
+/// whatever came along, and [`Key::origin`] if nobody says where it is from.
+pub fn tidy(entry: &mut NewEntry) -> Result<(), String> {
+    let private = entry.get(field::PRIVATE_KEY).cloned();
+    let Some(private) = private.filter(|_| entry.kind == doma_keys::Kind::SshKey) else {
+        return Ok(());
+    };
+    let key = Key::from_file(private.reveal());
+    let file = key.as_ref().and_then(Key::file);
+    let (Some(key), Some(file)) = (key, file) else {
+        return Err("Doma Keys can't read this SSH key. It has to be a file of OpenSSH.".into());
+    };
+    let origin = match entry.get(field::FROM) {
+        Some(origin) => origin.clone(),
+        None => Secret::new(key.origin()),
+    };
+    for (name, value) in [
+        (field::PRIVATE_KEY, Secret::new(file.as_str())),
+        (field::PUBLIC_KEY, Secret::new(key.line())),
+        (field::FROM, origin),
+    ] {
+        entry.fields.retain(|(field, _)| field != name);
+        entry.fields.push((name.into(), value));
+    }
+    Ok(())
+}
+
 /// A private key. Nothing outside of this file sees the bytes, except [`Key::file`].
 #[derive(Clone)]
 pub struct Key {
@@ -72,12 +139,32 @@ impl Key {
         Key::from_parts(ED25519, &fields, comment)
     }
 
-    /// Reads a key and its comment from a message of `ssh-add`, up to where its limits begin. A key that can't sign is refused right here.
+    /// Reads a file of OpenSSH without a passphrase, as [`Key::file`] writes it.
+    pub fn from_file(text: &str) -> Option<Key> {
+        let (_, text) = text.split_once("-----BEGIN OPENSSH PRIVATE KEY-----")?;
+        let (text, _) = text.split_once("-----END OPENSSH PRIVATE KEY-----")?;
+        let mut packed = Zeroizing::new(String::with_capacity(text.len()));
+        packed.extend(text.split_whitespace());
+        // It never grows, so no copy of the key stays behind.
+        let mut bytes = Zeroizing::new(vec![0; packed.len() / 4 * 3 + 3]);
+        let count = STANDARD.decode_slice(&*packed, &mut bytes).ok()?;
+        let mut read = Reader::new(bytes[..count].strip_prefix(b"openssh-key-v1\0")?);
+        let is_open = read.text()? == "none" && read.text()? == "none";
+        let (_, keys, public) = (read.string()?, read.number()?, read.string()?);
+        let mut secret = Reader::new(read.string()?);
+        if !is_open || keys != 1 || secret.number()? != secret.number()? {
+            return None;
+        }
+        Key::read(&mut secret).filter(|key| key.public == public)
+    }
+
+    /// Reads a key and its comment from a message of `ssh-add`, up to where its limits begin. A key that can't sign is refused right here, and
+    /// so is one whose halves don't belong together.
     pub fn read(from: &mut Reader) -> Option<Key> {
         let kind = from.text()?;
         let start = from.rest();
         let fields = match kind {
-            ED25519 => 2,
+            ED25519 | BOTH => 2,
             RSA => 6,
             _ if curve(kind).is_some() => 3,
             _ => return None,
@@ -88,15 +175,15 @@ impl Key {
         let fields = &start[..start.len() - from.rest().len()];
         let comment = String::from_utf8_lossy(from.string()?).into_owned();
         let key = Key::from_parts(kind, fields, &comment)?;
-        key.sign(b"", RSA_SHA256)?;
-        Some(key)
+        let signature = key.sign(b"", RSA_SHA256)?;
+        signed_by(&key.public, &signature, b"").then_some(key)
     }
 
     fn from_parts(kind: &str, fields: &[u8], comment: &str) -> Option<Key> {
         let mut read = Reader::new(fields);
         let public = Writer::default().string(kind.as_bytes());
         let public = match kind {
-            ED25519 => public.string(read.string()?),
+            ED25519 | BOTH => public.string(read.string()?),
             RSA => {
                 let (modulus, exponent) = (read.large()?, read.large()?);
                 public.large(exponent).large(modulus)
@@ -121,6 +208,18 @@ impl Key {
                 let pair =
                     Ed25519KeyPair::from_seed_and_public_key(both.get(..32)?, public).ok()?;
                 (ED25519, pair.sign(data).as_ref().to_vec())
+            }
+            BOTH => {
+                let (_, seeds) = (read.string()?, read.string()?);
+                let (first, second) = seeds.split_at_checked(32)?;
+                let whole = for_both(data);
+                let pair = PqdsaKeyPair::from_seed(&ML_DSA_44_SIGNING, first).ok()?;
+                let mut signature = vec![0; ML_DSA_44_SIGNING.signature_len()];
+                pair.sign_with_context(&whole, BOTH_NAME, &mut signature)
+                    .ok()?;
+                let pair = Ed25519KeyPair::from_seed_unchecked(second).ok()?;
+                signature.extend(pair.sign(&whole).as_ref());
+                (BOTH, signature)
             }
             RSA => {
                 let (name, how) = match flags {
@@ -169,34 +268,36 @@ impl Key {
         RsaKeyPair::from_components(&components).ok()
     }
 
-    /// The line that a server or GitHub wants.
+    /// The line that a server or GitHub wants, without a name behind it.
     pub fn line(&self) -> String {
-        format!(
-            "{} {} {}",
-            self.kind,
-            STANDARD.encode(&self.public),
-            self.comment
-        )
+        format!("{} {}", self.kind, STANDARD.encode(&self.public))
     }
 
-    /// The whole key as a file of OpenSSH without a passphrase, for the export.
+    /// [`field::FROM`] of its entry. The same key is the same entry, wherever it comes from.
+    pub fn origin(&self) -> String {
+        format!("ssh:{}", checksum(&self.public))
+    }
+
+    /// The whole key as a file of OpenSSH without a passphrase and without a name. **The same key always has the same text,** so two computers
+    /// that both have it don't take it for two. OpenSSH puts a random number in there, which only tells it whether a passphrase was right.
     pub fn file(&self) -> Option<Zeroizing<String>> {
-        let mut check = [0u8; 4];
-        rand::fill(&mut check).ok()?;
-        let check = u32::from_be_bytes(check);
-        let mut secret = Writer::default()
-            .number(check)
-            .number(check)
-            .string(self.kind.as_bytes());
+        let check = digest(&SHA256, &self.public);
+        let check = check.as_ref().get(..4)?;
+        // Room for all of it, so that it never moves and leaves a copy behind.
+        let room = |bytes: usize| Writer(Vec::with_capacity(bytes));
+        let mut secret = room(self.fields.len() + 128);
+        secret.0.extend([check, check].concat());
+        let mut secret = secret.string(self.kind.as_bytes());
         secret.0.extend(&*self.fields);
-        let mut secret = Zeroizing::new(secret.string(self.comment.as_bytes()).0);
+        let mut secret = Zeroizing::new(secret.string(b"").0);
         let mut filler = 1;
         while !secret.len().is_multiple_of(8) {
             secret.push(filler);
             filler += 1;
         }
-        let mut all = Writer(b"openssh-key-v1\0".to_vec());
-        all = all
+        let mut all = room(secret.len() + self.public.len() + 128);
+        all.0.extend(b"openssh-key-v1\0");
+        let all = all
             .string(b"none")
             .string(b"none")
             .string(b"")
@@ -204,7 +305,8 @@ impl Key {
             .string(&self.public)
             .string(&secret);
         let text = Zeroizing::new(STANDARD.encode(Zeroizing::new(all.0)));
-        let mut file = Zeroizing::new("-----BEGIN OPENSSH PRIVATE KEY-----\n".to_owned());
+        let mut file = Zeroizing::new(String::with_capacity(text.len() * 71 / 70 + 128));
+        file.push_str("-----BEGIN OPENSSH PRIVATE KEY-----\n");
         for line in text.as_bytes().chunks(70) {
             file.push_str(std::str::from_utf8(line).ok()?);
             file.push('\n');
@@ -212,6 +314,19 @@ impl Key {
         file.push_str("-----END OPENSSH PRIVATE KEY-----\n");
         Some(file)
     }
+}
+
+/// What both halves of [`BOTH`] sign.
+fn for_both(data: &[u8]) -> Vec<u8> {
+    let sum = digest(&SHA512, data);
+    [
+        &b"CompositeAlgorithmSignatures2025"[..],
+        BOTH_NAME,
+        // No context.
+        &[0],
+        sum.as_ref(),
+    ]
+    .concat()
 }
 
 /// What is left of `number` after dividing by `prime - 1`. `ssh-add` leaves this out, and the library wants it.
@@ -250,6 +365,17 @@ pub fn signed_by(public: &[u8], signature: &[u8], data: &[u8]) -> bool {
             ED25519 if how == ED25519 => {
                 signature::UnparsedPublicKey::new(&signature::ED25519, public.string()?)
                     .verify(data, signature)
+            }
+            BOTH if how == BOTH => {
+                let public = public.string()?;
+                let (first, second) =
+                    public.split_at_checked(ML_DSA_44_SIGNING.public_key_len())?;
+                let (one, two) = signature.split_at_checked(ML_DSA_44_SIGNING.signature_len())?;
+                let whole = for_both(data);
+                let key = ParsedPublicKey::new(&ML_DSA_44, first).ok()?;
+                let holds = PqdsaVerifier::new(&key).ok()?;
+                holds.verify_with_context(&whole, BOTH_NAME, one).ok()?;
+                signature::UnparsedPublicKey::new(&signature::ED25519, second).verify(&whole, two)
             }
             RSA => {
                 let how = match how {
