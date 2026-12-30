@@ -115,9 +115,13 @@ impl Own {
         text_of(&self.seed)
     }
 
+    pub fn sign_bytes(&self, statement: &[u8]) -> String {
+        hex::encode(self.signer.sign(statement).to_bytes())
+    }
+
     /// Vouches that this name belongs to this key.
     pub fn vouch(&self, role: Role, name: &str, public: &Public) -> String {
-        hex::encode(self.signer.sign(&statement(role, name, public)).to_bytes())
+        self.sign_bytes(&statement(role, name, public))
     }
 }
 
@@ -160,6 +164,10 @@ impl Public {
 
     /// Whether this key vouched for that one.
     pub fn vouched(&self, role: Role, name: &str, public: &Public, proof: &str) -> bool {
+        self.has_signed(&statement(role, name, public), proof)
+    }
+
+    pub fn has_signed(&self, statement: &[u8], proof: &str) -> bool {
         let Some(bytes) = hex::decode(proof)
             .ok()
             .and_then(|b| <[u8; 64]>::try_from(b).ok())
@@ -167,10 +175,7 @@ impl Public {
             return false;
         };
         self.verifier
-            .verify_strict(
-                &statement(role, name, public),
-                &Signature::from_bytes(&bytes),
-            )
+            .verify_strict(statement, &Signature::from_bytes(&bytes))
             .is_ok()
     }
 
