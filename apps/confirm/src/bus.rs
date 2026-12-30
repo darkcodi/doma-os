@@ -50,6 +50,10 @@ pub async fn serve(
 
 #[zbus::interface(name = "os.doma.Confirm1")]
 impl Prompt {
+    async fn prove(&self, #[zbus(connection)] connection: &zbus::Connection) {
+        doma_guard::prove(connection, doma_guard::proof::Bus::Session).await;
+    }
+
     /// Shows a question and waits for the click. Closing the window means `no`.
     async fn ask(
         &self,

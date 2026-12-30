@@ -24,6 +24,8 @@ pub struct Made<'a> {
     pub foreground: i32,
     pub start: u64,
     pub unit: &'a str,
+    /// How many bytes it may have in message queues.
+    pub limit: u64,
     pub environment: &'a [&'a str],
     /// 0 for root.
     pub user: u32,
@@ -44,6 +46,7 @@ impl Default for Made<'_> {
             foreground: -1,
             start: 0,
             unit: "session-3.scope",
+            limit: 819_200,
             environment: &[],
             user: 1000,
         }
@@ -91,6 +94,11 @@ pub fn write(proc: &Path, all: &[Made<'_>]) {
             format!("0::/user.slice/{}\n", made.unit),
         )
         .unwrap();
+        let limits = format!(
+            "Max msgqueue size         {0}               {0}               bytes     \n",
+            made.limit
+        );
+        fs::write(folder.join("limits"), limits).unwrap();
         if !made.file.is_empty() {
             symlink(made.file, folder.join("exe")).unwrap();
         }

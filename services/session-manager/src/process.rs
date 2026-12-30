@@ -112,6 +112,7 @@ pub fn start(program: &Program) -> io::Result<Started> {
     let ours = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap_or_default();
     let mark = program.rank.mark(ours.trim().parse().unwrap_or(0));
     let may_be_on_time = program.rank == Rank::Compositor;
+    let is_doma = program.rank != Rank::App;
     let us = rustix::process::getpid();
     let prepare = move || {
         for &fd in &descriptors {
@@ -127,6 +128,17 @@ pub fn start(program: &Program) -> io::Result<Started> {
                 maximum: Some(0),
             };
             let _ = setrlimit(Resource::Rtprio, none);
+        }
+        if !is_doma {
+            // The guard believes parts of Doma that the owner has clicked. An app could turn into one, after somebody else got its
+            // connections. This stays with it (`crates/who`).
+            let mut limit = rustix::process::getrlimit(Resource::Msgqueue);
+            let lower = |most: Option<u64>| {
+                Some(most.map_or(doma_who::MARK, |most| most.min(doma_who::MARK)))
+            };
+            limit.current = lower(limit.current);
+            limit.maximum = lower(limit.maximum);
+            setrlimit(Resource::Msgqueue, limit)?;
         }
         if let Some(mark) = &mark {
             put(c"/proc/self/oom_score_adj", mark.as_bytes());

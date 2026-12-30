@@ -53,6 +53,8 @@ pub struct Question {
     pub seen: bool,
     /// As in [`Entry::private`].
     pub private: bool,
+    /// Nobody is asked: only what is allowed already counts. For the time while the screen is locked and nobody could answer.
+    pub quiet: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.
@@ -175,6 +177,9 @@ pub struct Who {
     pub part: String,
     /// The session manager has started it. So nobody could choose its environment, as with `systemd-run --user`.
     pub from_session: bool,
+    /// The name of a service of Doma that systemd has started, such as `doma-profile-service`, as [`Chain::service_of_doma`] has it.
+    /// **That alone is no proof:** the connection has to be its own, too.
+    pub service: String,
     /// The owner has typed it. That says nothing about what it sends.
     pub typed: bool,
     /// The name of a program of Doma that the owner has typed, or empty.
@@ -230,6 +235,7 @@ impl Who {
             by: By::of(chain),
             part: chain.part_of_doma().unwrap_or_default().into(),
             from_session: chain.end == doma_who::End::Desktop,
+            service: chain.service_of_doma().unwrap_or_default().into(),
             typed: chain.typed(),
             typed_part: chain.typed_part_of_doma().unwrap_or_default().into(),
             programs: programs.collect(),
