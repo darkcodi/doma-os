@@ -14,14 +14,13 @@ use doma_units::systemd;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::watch;
 
 /// The computer around the window.
 struct Studio {
     bus: Bus,
     systemd: FakeSystemd,
-    known: Mutex<Known>,
-    changed: Notify,
+    known: watch::Sender<Known>,
     /// What was written into the profile, and whether it was built.
     written: Mutex<Vec<(Vec<Change>, bool)>>,
     opened: Mutex<Vec<String>>,
@@ -36,6 +35,8 @@ impl Outside for Pretended {
         let studio = self.0.clone();
         cx.listen(|sender| async move {
             let bus = studio.bus.connect().await.unwrap();
+            // The listeners mustn't keep the test's bus alive.
+            drop(studio);
             let tell = |services| {
                 sender.send(Msg::Services(false, services));
                 true
@@ -43,12 +44,14 @@ impl Outside for Pretended {
             let _ = systemd::follow(&bus, tell).await;
             sender.send(Msg::Services(false, None));
         });
-        let studio = self.0.clone();
+        let mut profile = self.0.known.subscribe();
         cx.listen(|sender| async move {
             loop {
-                let known = studio.known.lock().unwrap().clone();
+                let known = profile.borrow_and_update().clone();
                 sender.send(Msg::Known(Some(Box::new(known))));
-                studio.changed.notified().await;
+                if profile.changed().await.is_err() {
+                    break;
+                }
             }
         });
     }
@@ -94,7 +97,7 @@ impl Outside for Pretended {
     }
 
     fn write(&mut self, changes: Vec<Change>, build: bool, cx: &mut Cx<Msg>) {
-        let mut known = self.0.known.lock().unwrap();
+        let mut known = self.0.known.borrow().clone();
         for change in &changes {
             let (key, value) = match change {
                 Change::Set { key, value, .. } => (key, Some(value.clone())),
@@ -132,7 +135,7 @@ impl Outside for Pretended {
             known.pending.extend(build.then_some(pending));
         }
         self.0.written.lock().unwrap().push((changes, build));
-        self.0.changed.notify_one();
+        self.0.known.send_replace(known);
         cx.spawn(async { Msg::Written(Ok(())) });
     }
 
@@ -172,11 +175,10 @@ fn studio(units: Vec<(&str, Unit)>) -> Arc<Studio> {
     Arc::new(Studio {
         bus,
         systemd: systemd.recv_timeout(Duration::from_secs(20)).unwrap(),
-        known: Mutex::new(Known {
+        known: watch::Sender::new(Known {
             setup,
             pending: Vec::new(),
         }),
-        changed: Notify::new(),
         written: Mutex::default(),
         opened: Mutex::default(),
         looks: Mutex::default(),
@@ -249,6 +251,46 @@ fn state(app: &App, unit: &str) -> String {
     app.node(&format!("services.row.{unit}"))
         .value
         .unwrap_or_default()
+}
+
+#[test]
+fn profile_has_the_list_choices_but_a_link_only_reveals_one_service() {
+    let studio = studio(usual());
+    let mut app = open_at(&studio, &["doma:services/NetworkManager"]);
+    let defaults = json!({"system":false, "columns":{"widths":{}}});
+    assert!(app.has("services.row.NetworkManager"));
+    assert_eq!(app.preferences(), defaults);
+    app.click("services.list.column.name");
+    let sorted = app.preferences();
+    assert_eq!(sorted["columns"]["backwards"], true);
+    assert_eq!(sorted["system"], false);
+    app.set_preferences(sorted);
+    assert!(app.has("services.row.NetworkManager"));
+
+    app.click("services.system");
+    app.click("services.menu.view");
+    app.click("services.system.menu");
+    let choices = app.preferences();
+    assert_eq!(choices["system"], true);
+    assert!(app.saved()["app"].is_null());
+    app.restart_with(json!({"app":{"system":false, "columns":{"sort":"memory"}}}));
+    app.wait_until("the list is there", |app| app.has("services.list"));
+    assert!(app.has("services.row.NetworkManager"));
+    assert_eq!(app.preferences(), choices);
+    app.set_preferences(json!({}));
+    assert!(!app.has("services.row.NetworkManager"));
+    assert_eq!(app.preferences(), defaults);
+    app.set_preferences(json!({"system":true, "columns":{"widths":{"state":120.0}}}));
+    assert!(app.has("services.row.NetworkManager"));
+    assert_eq!(app.preferences()["columns"]["widths"]["state"], 120.0);
+    app.click("services.system");
+    assert_eq!(app.preferences()["system"], false);
+    assert!(studio.written.lock().unwrap().is_empty());
+    drop(app);
+    assert!(
+        Arc::try_unwrap(studio).is_ok(),
+        "a listener kept the bus alive"
+    );
 }
 
 #[test]
@@ -430,12 +472,7 @@ fn what_the_computer_cant_do_without_always_starts() {
     let own = ("polkit".to_owned(), "never".to_owned());
     studio
         .known
-        .lock()
-        .unwrap()
-        .setup
-        .service_start
-        .extend([own]);
-    studio.changed.notify_one();
+        .send_modify(|known| known.setup.service_start.extend([own]));
     app.wait_until("it can be changed", |app| {
         !app.node("service.starts.by-itself").disabled
     });
