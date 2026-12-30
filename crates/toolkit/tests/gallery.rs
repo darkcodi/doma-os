@@ -59,6 +59,14 @@ fn every_usable_control_has_an_id_a_role_and_a_name() {
 }
 
 #[test]
+fn the_design_clock_starts_at_the_same_time_everywhere() {
+    Harness::new(APP, |start, cx| {
+        assert_eq!(cx.now().to_string(), "2026-12-24T14:05:00+00:00[UTC]");
+        Gallery::new(start, cx)
+    });
+}
+
+#[test]
 fn a_picture_is_the_same_every_time() {
     for scale in [1.0, 1.25, 1.5, 2.0] {
         for window in ["controls", "history"] {
