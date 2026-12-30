@@ -17,7 +17,9 @@ mod request;
 mod sandbox;
 mod selection;
 mod tools;
+mod usage;
 mod worker;
+pub use usage::Usage;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -82,6 +84,8 @@ pub enum Event {
     Stdout(Vec<u8>),
     Stderr(Vec<u8>),
     Stage(String),
+    /// Present only while a job sandbox runs. Each metric may be unavailable.
+    Usage(Option<Usage>),
 }
 
 #[derive(Debug)]
@@ -298,7 +302,7 @@ impl Engine {
                 &mut sandbox.fetch()?,
                 stop,
                 span("fetch", "cargo fetch"),
-                |err, line, _| output.line(&request, err, line, None, &mut emit),
+                |update| output.update(&request, false, update, &mut emit),
             )?;
             output.report.fetch_ms = got.elapsed_ms;
             output.account(got, &measurements);
@@ -315,20 +319,9 @@ impl Engine {
             ))?;
             let mut command = sandbox.build(self.queue.processors, permit.threads, zero)?;
             let serial = request.serial.unwrap_or(permit.threads == 1);
-            let built = process::run(
-                &mut command,
-                stop,
-                span("cargo", "Cargo"),
-                |err, line, time| {
-                    output.line(
-                        &request,
-                        err,
-                        line,
-                        if serial { time } else { None },
-                        &mut emit,
-                    )
-                },
-            )?;
+            let built = process::run(&mut command, stop, span("cargo", "Cargo"), |update| {
+                output.update(&request, serial, update, &mut emit)
+            })?;
             output.report.build_ms = built.elapsed_ms;
             output.account(built, &measurements);
             output.telemetry(&measurements);

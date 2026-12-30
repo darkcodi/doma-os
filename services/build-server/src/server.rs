@@ -115,6 +115,7 @@ impl Service {
                 commit: request.commit.clone(),
                 client: request.client.clone(),
                 server: computer(),
+                server_id: "local".into(),
                 args: request.display.clone(),
                 stage: "Waiting for the worktree".to_owned(),
                 ..Record::default()
@@ -217,6 +218,7 @@ impl Service {
         store.prepare(&names)?;
         record.record.transfer.prepare_ms = start.elapsed().as_millis() as u64;
         wire.send(&Message::Ready(record.record.transfer.clone()))?;
+        let live_usage = request.live_usage;
         let job = self.job(
             peer,
             request,
@@ -229,6 +231,13 @@ impl Service {
                 Event::Stage(name) => {
                     record.stage(&name)?;
                     Message::Stage(name)
+                }
+                Event::Usage(sample) => {
+                    record.usage(sample)?;
+                    if !live_usage {
+                        return Ok(());
+                    }
+                    Message::Usage(sample)
                 }
                 Event::Stdout(data) => output(record, false, data)?,
                 Event::Stderr(data) => output(record, true, data)?,

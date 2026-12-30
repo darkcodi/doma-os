@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Request {
+    /// Older peers ignore new request fields and cannot decode new replies.
+    #[serde(default)]
+    pub(crate) live_usage: bool,
     pub(crate) project: String,
     pub(crate) client: String,
     pub(crate) branch: String,
@@ -179,6 +182,7 @@ pub(crate) enum Message {
     Missing(Vec<PathBuf>),
     Ready(Transfer),
     Stage(String),
+    Usage(Option<doma_build_engine::Usage>),
     Output {
         stderr: bool,
         text: String,

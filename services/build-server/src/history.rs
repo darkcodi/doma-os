@@ -4,7 +4,7 @@
 
 use crate::state::{State, atomic, millis, private, remove};
 use anyhow::{Context, Result, ensure};
-use doma_build_engine::{Cancellation, Report};
+use doma_build_engine::{Cancellation, Report, Usage};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::net::sockopt::socket_peercred;
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,15 @@ pub struct Record {
     pub commit: String,
     pub client: String,
     pub server: String,
+    /// Local jobs and incoming builds share one computer. Outgoing jobs
+    /// use the paired public key, since display names need not be unique.
+    pub server_id: String,
+    /// None outside the sandbox phase, including queueing and delivery.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    #[doc(hidden)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_updated_ms: Option<u64>,
     pub args: Vec<String>,
     pub started_ms: u64,
     pub elapsed_ms: u64,
@@ -164,6 +173,10 @@ impl State {
             } else {
                 record.elapsed_ms = millis().saturating_sub(record.started_ms);
             }
+        }
+        if record.status.is_some() {
+            record.usage = None;
+            record.usage_updated_ms = None;
         }
         Ok(Some(record))
     }
@@ -393,11 +406,35 @@ impl Recorder {
     }
 
     pub(crate) fn stage(&mut self, name: &str) -> Result<()> {
+        // A server predating live readings still announces the sandbox
+        // stages. Count its work as unmeasured in a total, never as zero.
+        match name {
+            "Getting dependencies" | "Building" | "Building and running tests" => {
+                self.record.usage = Some(Usage::default());
+                self.record.usage_updated_ms = None;
+            }
+            "Returning files" | "Saving the results" => {
+                self.record.usage = None;
+                self.record.usage_updated_ms = None;
+            }
+            _ => {}
+        }
         self.record.stage = name.to_owned();
         self.save()
     }
 
+    pub(crate) fn usage(&mut self, sample: Option<Usage>) -> Result<()> {
+        if self.record.usage == sample && sample == Some(Usage::default()) {
+            return Ok(());
+        }
+        self.record.usage = sample;
+        self.record.usage_updated_ms = sample.map(|_| millis());
+        self.save()
+    }
+
     pub(crate) fn finish(&mut self, status: i32) -> Result<()> {
+        self.record.usage = None;
+        self.record.usage_updated_ms = None;
         self.record.status = Some(status);
         let _ = remove(&self.running);
         self.stage(match status {

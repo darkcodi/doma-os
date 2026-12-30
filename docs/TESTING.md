@@ -144,6 +144,13 @@ The last three try a real build, concurrent worktrees, cancellation from the mon
 
 The cases `builds.settings` and `taskbar.folders` check the initial off state and the way in through Programs. The window harness checks address entry and required pairing codes. The check `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` exercises the installed launcher and the PC's tools. A loopback run can't check a Tailscale connection between two real computers.
 
+The named `live_usage` tests in `doma-build-engine` and `doma-build-server` check readings, totals and the paired connection on the configured build server. The additional test for a silent job starts Bubblewrap itself. Where a second sandbox cannot start inside the first, have the build server return the test program and run that one case on a computer with Bubblewrap. It uses a private process list and needs no nested Cargo command. Set `test_program` to the executable path reported for `doma_build_engine` by the first command.
+
+```sh
+tests/queue.sh cargo test -p doma-build-engine --lib --no-run --message-format=json
+tests/queue.sh "$test_program" --ignored --exact process::tests::live_usage_reaches_the_server_during_a_silent_job_and_ends_on_cancel
+```
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.

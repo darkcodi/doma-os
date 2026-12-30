@@ -37,6 +37,13 @@ pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32>
                 Route::Direct(server) => server.name.clone(),
                 Route::Task(_) => "Build server".to_owned(),
             },
+            server_id: match route {
+                Route::Local => "local".into(),
+                Route::Direct(server) => server.key.clone(),
+                // A sandbox has a single channel. The outside coordinator,
+                // which owns the real history, uses the paired computer's key.
+                Route::Task(_) => "task".into(),
+            },
             project: cwd
                 .file_name()
                 .unwrap_or_default()
@@ -143,6 +150,7 @@ pub(crate) fn describe(
         "Sending changes"
     })?;
     let request = Request {
+        live_usage: true,
         project: source.project.clone(),
         client: computer(),
         branch: source.branch.clone(),
@@ -194,6 +202,7 @@ fn exchange<L: Link>(
                 ready = true;
             }
             Message::Stage(stage) if ready => record.stage(&stage)?,
+            Message::Usage(sample) if ready && artifacts.is_none() => record.usage(sample)?,
             Message::Output { stderr, text } if ready => {
                 let text = local_paths(text, &source.base, &source.target, stderr);
                 emit(record, stderr, text.as_bytes())?;

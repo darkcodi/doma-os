@@ -63,7 +63,7 @@ fn variable(command: &mut Command, key: &str, value: impl AsRef<OsStr>) {
     command.arg("--setenv").arg(key).arg(value);
 }
 
-fn system_files(sandbox: &mut Command, exists: impl Fn(&Path) -> bool) {
+pub(super) fn system_files(sandbox: &mut Command, exists: impl Fn(&Path) -> bool) {
     for name in [
         "/bin",
         "/usr",

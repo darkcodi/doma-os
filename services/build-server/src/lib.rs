@@ -20,9 +20,11 @@ mod source;
 mod state;
 mod store;
 mod tool_settings;
+mod usage;
 mod wire;
-pub use doma_build_engine::{Backend, Linker, ToolChoice, ToolPackage, ToolProject};
+pub use doma_build_engine::{Backend, Linker, ToolChoice, ToolPackage, ToolProject, Usage};
 pub use tool_settings::ToolSettings;
+pub use usage::{UsageTotal, usage_totals};
 
 pub use cargo::{active, builds_remotely, launch};
 pub use channel::{Destination, TASK_CHANNEL, TaskChannel};

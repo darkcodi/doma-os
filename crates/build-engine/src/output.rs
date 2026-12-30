@@ -95,6 +95,22 @@ fn plain(bytes: &[u8]) -> String {
 }
 
 impl Output {
+    pub fn update(
+        &mut self,
+        request: &Request,
+        serial: bool,
+        update: crate::process::Update,
+        emit: &mut impl FnMut(Event) -> Result<()>,
+    ) -> Result<()> {
+        use crate::process::Update;
+        match update {
+            Update::Line(err, bytes, time) => {
+                self.line(request, err, bytes, if serial { time } else { None }, emit)
+            }
+            Update::Usage(sample) => emit(Event::Usage(sample)),
+        }
+    }
+
     pub fn line(
         &mut self,
         request: &Request,

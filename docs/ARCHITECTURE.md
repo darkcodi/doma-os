@@ -290,6 +290,10 @@ Cargo reuses the worktree's incremental build. Across projects the server keeps 
 
 **The tray follows live reports.** The worker reads Cargo's progress line and test suite counts and sends them with the stage updates. Each active report has a marker in `history/running` for the lifetime of its recorder. The taskbar watches for settings changes, report replacements and closing markers. It checks the recorder's process and start time before showing a job, and leaves past reports and logs alone.
 
+**Live CPU and memory belong to a job.** Once a second while Cargo runs, the supervisor reads the private process list in that job's sandbox. CPU is the change in processor time since the last reading, including children that have already exited and been collected by a parent. As in Task Manager, 100.00% means one logical processor. Memory is the sum of proportional resident sizes, so each process pays only its share of shared pages. The supervisor stops sampling when Cargo exits.
+
+The server sends readings over the build connection when the launcher supports them. A reading expires after three seconds. Totals cover running sandboxes in this history, grouped by build computer. Each total carries the number of jobs measured for CPU and for memory. Waiting and transferring files are separate from running Cargo. Finished reports keep CPU time and peak memory.
+
 ## Where a setting can be
 
 A change can be in your profile without being active, committed or pushed. [Your changes](DESIGN.md#your-changes) shows each gap on its own, because closing one doesn't close the others.
