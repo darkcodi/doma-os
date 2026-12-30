@@ -1,0 +1,43 @@
+//! Looks through the whole history of repositories, without any limit, and prints what it finds without the keys. For a look at false
+//! alarms:
+//!
+//! `tests/queue.sh cargo run --release -p doma-push-check --example history -- REPOSITORY...`
+
+use doma_push_check::{git::Git, leaving::Leaving, look};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+fn main() {
+    for folder in std::env::args().skip(1) {
+        let git = Git::at(Path::new("git"), &Path::new(&folder).join(".git"));
+        let head = git.line(&["rev-parse", "HEAD"]).expect("a repository");
+        let leaving = Leaving {
+            new: vec![head],
+            ..Leaving::default()
+        };
+        let limits = look::Limits {
+            commits: usize::MAX - 1,
+            bytes: u64::MAX,
+            time: Duration::MAX,
+        };
+        let start = Instant::now();
+        let looked = look::look(&git, &leaving, &limits).expect("Git reads its own commits");
+        for key in &looked.keys {
+            let at = &key.places[0];
+            println!(
+                "{:?}\t{}\t{}:{}\t{}\t{}",
+                key.sure,
+                key.kind.name(),
+                String::from_utf8_lossy(&at.path),
+                at.line,
+                &at.commit[..8],
+                key.shown
+            );
+        }
+        eprintln!(
+            "{folder}: {} keys in {:?}",
+            looked.keys.len(),
+            start.elapsed()
+        );
+    }
+}
