@@ -26,6 +26,19 @@ pub(crate) enum Route {
     Task(PathBuf),
 }
 
+/// Whose command this is, by the programs that have started it. Empty if nobody can tell, such as in a sandbox.
+fn started_by() -> String {
+    let own = i32::try_from(std::process::id()).unwrap_or_default();
+    match doma_who::Reader::default().of_pid(own) {
+        Some(chain) if chain.typed() => "you".into(),
+        Some(chain) if chain.programs.len() > 1 => {
+            let name = chain.asker().people();
+            name.chars().filter(|c| !c.is_control()).take(60).collect()
+        }
+        _ => String::new(),
+    }
+}
+
 pub(crate) fn build(state: &State, route: &Route, call: Call) -> Result<i32> {
     let cwd = env::current_dir()?;
     let mut recorder = Recorder::start(
@@ -50,6 +63,8 @@ pub(crate) fn build(state: &State, route: &Route, call: Call) -> Result<i32> {
                 .to_string_lossy()
                 .into_owned(),
             args: call.display.clone(),
+            by: started_by(),
+            folder: Some(cwd.clone()),
             stage: "Connecting".into(),
             ..Record::default()
         },
