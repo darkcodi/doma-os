@@ -1947,6 +1947,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "doma-desktop",
+ "doma-keys",
  "doma-toolkit",
  "p256",
  "psl",
@@ -1955,6 +1956,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "zeroize",
  "zip",
 ]
 
@@ -1968,10 +1970,13 @@ version = "0.2.6"
 dependencies = [
  "argon2",
  "chacha20poly1305",
+ "doma-guard",
  "doma-keys",
+ "doma-keys-firefox",
  "doma-log",
  "doma-secrets",
  "doma-vault",
+ "doma-who",
  "hex",
  "jiff",
  "oo7",

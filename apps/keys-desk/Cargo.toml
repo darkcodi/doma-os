@@ -9,3 +9,20 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+doma-bus.workspace = true
+doma-desktop.workspace = true
+doma-guard.workspace = true
+doma-keys.workspace = true
+doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+rustix = { workspace = true, features = ["event", "fs"] }
+serde_json.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
+doma-screens.workspace = true
+tempfile.workspace = true

@@ -1,0 +1,266 @@
+//! The list, with a made-up Doma Keys behind it and the test in place of the desktop.
+
+use super::*;
+use doma_desktop::{Done, Rect, Window};
+use doma_keys::fake::Fake;
+use doma_keys::firefox::Choice;
+use doma_keys::{Core, Event as Keys, Role};
+use doma_toolkit::Harness;
+use std::sync::mpsc::{Receiver, channel};
+
+const FIREFOX: i32 = 4711;
+
+struct Trial {
+    desk: Harness<Desk>,
+    to: doma_toolkit::Sender<Msg>,
+    keys: Fake,
+    _folder: tempfile::TempDir,
+}
+
+fn trial() -> Trial {
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("owner");
+    let keys = Fake::new();
+    keys.serve(&socket, Role::Desk).unwrap();
+    let link = Link::at(Some(socket));
+    let (tells, hears) = channel();
+    let desk = Harness::new(APP, move |_, cx| {
+        let _ = tells.send(cx.sender());
+        Desk::new(link.clone())
+    });
+    Trial {
+        desk,
+        to: hears.recv().unwrap(),
+        keys,
+        _folder: folder,
+    }
+}
+
+fn choices() -> Vec<Choice> {
+    vec![
+        Choice::of(Row::Login, "sam@example.org"),
+        Choice::of(Row::Login, "sam-bot"),
+        Choice::of(Row::Passkey, "sam"),
+        Choice::new(Row::NewPassword),
+        Choice::new(Row::Open),
+        Choice::new(Row::NotNow),
+    ]
+}
+
+fn front(pid: i32) -> Front {
+    let window = serde_json::json!({
+        "id": 1, "app": "firefox", "title": "Sign in", "bounds": Rect { x: 100.0, y: 50.0, width: 620.0, height: 420.0 },
+        "shadow": [26.0, 23.0], "active": true, "visible": true, "pid": pid, "has-tree": false,
+    });
+    Front {
+        window: Some(serde_json::from_value::<Window>(window).unwrap()),
+        pointer: (400.0, 90.0),
+        display: Rect {
+            width: 1280.0,
+            height: 800.0,
+            ..Rect::default()
+        },
+        scale: 2.0,
+    }
+}
+
+impl Trial {
+    /// The service wants a list. Returns who waits for the click.
+    fn offers(&mut self, offer: &Offer) -> Receiver<Option<usize>> {
+        let feed = self.keys.desk(Vec::new());
+        let (tells, hears) = channel();
+        let (keys, mine) = (self.keys.clone(), offer.clone());
+        std::thread::spawn(move || tells.send(keys.offer(mine)));
+        let Some(event) = feed.next() else { panic!() };
+        self.says(event);
+        hears
+    }
+
+    /// The service says something.
+    fn says(&mut self, event: Keys) {
+        self.to.send(Msg::Keys(event));
+        self.desk.settle();
+    }
+
+    fn shows(&mut self, offer: &Offer) -> Receiver<Option<usize>> {
+        let hears = self.offers(offer);
+        self.is_front(offer, &front(FIREFOX));
+        hears
+    }
+
+    fn is_front(&mut self, offer: &Offer, front: &Front) {
+        let done = Done::new(offer.number, Ok(front));
+        self.desk.from_desktop(&ToProgram::Done(done));
+    }
+
+    fn key(&mut self, key: ListKey) {
+        self.desk.from_desktop(&ToProgram::ListKey { key });
+    }
+
+    fn has_list(&self) -> bool {
+        !self.desk.windows().is_empty()
+    }
+}
+
+fn list() -> Offer {
+    Offer::new(Place::Field([500.0, 300.0, 520.0, 58.0]), FIREFOX, "shop.example", choices())
+}
+
+fn heard(hears: &Receiver<Option<usize>>) -> Option<usize> {
+    hears.recv_timeout(Duration::from_secs(10)).expect("nobody said what was clicked")
+}
+
+#[test]
+fn a_click_says_which_row_it_was() {
+    let mut trial = trial();
+    let offer = list();
+    let hears = trial.shows(&offer);
+    let names: Vec<String> = [0, 1, 2, 3, 4]
+        .iter()
+        .map(|at| trial.desk.node(&format!("keys-desk.row.{at}")).name)
+        .collect();
+    assert_eq!(names, ["sam@example.org", "sam-bot", "Passkey: sam", "New password...", "Open Doma Keys"]);
+    assert_eq!(trial.desk.node("keys-desk.site").name, "For shop.example");
+    assert!(!trial.desk.has("keys-desk.row.5"));
+    // Whoever is typing or clicking hasn't seen it yet.
+    trial.desk.click("keys-desk.row.1");
+    trial.key(ListKey::Enter);
+    trial.desk.pass(Duration::from_millis(400));
+    trial.desk.click("keys-desk.row.1");
+    assert!(trial.has_list() && hears.try_recv().is_err());
+    trial.desk.pass(Duration::from_millis(200));
+    trial.desk.click("keys-desk.row.1");
+    assert_eq!(heard(&hears), Some(1));
+    assert!(!trial.has_list());
+}
+
+#[test]
+fn the_keys_of_the_real_keyboard_go_through_it() {
+    let mut trial = trial();
+    let hears = trial.shows(&list());
+    let marked = |trial: &Trial| (0..5).find(|at| trial.desk.node(&format!("keys-desk.row.{at}")).selected);
+    assert_eq!(marked(&trial), Some(0));
+    trial.key(ListKey::Up);
+    assert_eq!(marked(&trial), Some(4));
+    for _ in 0..3 {
+        trial.key(ListKey::Down);
+    }
+    assert_eq!(marked(&trial), Some(2));
+    trial.desk.pass(Duration::from_secs(1));
+    trial.key(ListKey::Enter);
+    assert_eq!(heard(&hears), Some(2));
+}
+
+#[test]
+fn escape_is_another_answer_than_going_on() {
+    let mut trial = trial();
+    let hears = trial.shows(&list());
+    trial.key(ListKey::Escape);
+    assert_eq!(heard(&hears), Some(5));
+    let hears = trial.shows(&list());
+    trial.key(ListKey::Away);
+    assert_eq!(heard(&hears), None);
+    assert!(!trial.has_list());
+}
+
+#[test]
+fn a_firefox_that_isnt_in_front_shows_nothing() {
+    let mut trial = trial();
+    let offer = list();
+    let hears = trial.offers(&offer);
+    // Another program is in front, or none at all.
+    trial.is_front(&offer, &front(1));
+    assert_eq!(heard(&hears), None);
+    let offer = list();
+    let hears = trial.offers(&offer);
+    let nothing = Front {
+        window: None,
+        ..front(FIREFOX)
+    };
+    trial.is_front(&offer, &nothing);
+    assert_eq!(heard(&hears), None);
+    // An older desktop says nothing.
+    let hears = trial.offers(&list());
+    trial.desk.pass(Duration::from_secs(2));
+    assert_eq!(heard(&hears), None);
+    assert!(!trial.has_list());
+}
+
+#[test]
+fn it_closes_when_the_screen_locks_and_when_the_service_says_so() {
+    let mut trial = trial();
+    let hears = trial.shows(&list());
+    trial.desk.from_desktop(&ToProgram::Lock {
+        state: doma_desktop::LockState::Locked,
+    });
+    assert_eq!(heard(&hears), None);
+    let offer = list();
+    let _hears = trial.shows(&offer);
+    assert!(trial.has_list());
+    trial.says(Keys::Gone { offer: offer.number });
+    assert!(!trial.has_list());
+}
+
+#[test]
+fn it_is_at_the_field() {
+    let offer = list();
+    let front = front(FIREFOX);
+    // 100 + 500 / 2 - 26, and 50 + (300 + 58) / 2 - 23.
+    let list = List::at(&offer, &front).unwrap();
+    let place = |list: &List| match list.window(&offer).kind {
+        doma_toolkit::Kind::Bar(bar) => (bar.sides, bar.margins),
+        _ => panic!("no list"),
+    };
+    let (sides, margins) = place(&list);
+    assert_eq!(sides, [true, false, false, true]);
+    assert_eq!((margins[0], margins[3]), (206.0.into(), 324.0.into()));
+    // Without room below, it is above the field, and rows that come later are at the top.
+    let mut low = front.clone();
+    low.window.as_mut().unwrap().bounds.y = 500.0;
+    let above = List::at(&offer, &low).unwrap();
+    let (sides, margins) = place(&above);
+    assert_eq!(sides, [false, false, true, true]);
+    assert_eq!(margins[2], (800.0_f32 - (500.0 + 150.0 - 23.0)).into());
+    // On a second display at the right.
+    let mut right = front.clone();
+    right.display.x = 90.0;
+    let right = List::at(&offer, &right).unwrap();
+    assert_eq!(place(&right).1[3], 234.0.into());
+    // At the pointer, and never off the display.
+    let pointer = Offer {
+        place: Place::Pointer,
+        ..offer.clone()
+    };
+    let mut corner = front.clone();
+    corner.pointer = (1270.0, 20.0);
+    let list = List::at(&pointer, &corner).unwrap();
+    assert_eq!(place(&list).1[3], 1040.0.into());
+}
+
+#[test]
+fn a_row_that_comes_later_moves_no_other_one() {
+    let mut trial = trial();
+    let offer = list();
+    let hears = trial.shows(&offer);
+    let place = |trial: &Trial, at: usize| trial.desk.node(&format!("keys-desk.row.{at}")).bounds;
+    let before: Vec<Rect> = (0..5).map(|at| place(&trial, at)).collect();
+    let more = vec![Choice::of(Row::Login, "sam-phone")];
+    trial.keys.add_rows(offer.number, more.clone());
+    trial.says(Keys::Rows {
+        offer: offer.number,
+        more,
+    });
+    let after: Vec<Rect> = (0..5).map(|at| place(&trial, at)).collect();
+    assert_eq!(before, after);
+    trial.desk.pass(Duration::from_secs(1));
+    trial.desk.click("keys-desk.row.6");
+    assert_eq!(heard(&hears), Some(6));
+}
+
+#[test]
+fn a_program_is_found_below_the_one_that_started_it() {
+    let own = std::process::id() as i32;
+    let parent = std::os::unix::process::parent_id() as i32;
+    assert!(list::is_below(own, own) && list::is_below(own, parent));
+    assert!(!list::is_below(parent, own) && !list::is_below(-1, 5));
+}
