@@ -25,6 +25,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [Profiles](PROFILES.md) | The file format, what a profile holds, folders to keep, snapshots |
 | [Installer](INSTALLER.md) | Bootable images, the live desktop and installation |
 | [Security](SECURITY.md) | What each step can reach, what could go wrong and what prevents it |
+| [Doma Keys](DOMA_KEYS.md) | Passwords, SSH keys and tokens: what you get, and how it works inside |
 | [App isolation](APP_ISOLATION.md) | Apps that ask before they get what is yours, what you can rely on, and where apps come from |
 | [App isolation inside](APP_ISOLATION_DESIGN.md) | How that works, part by part, and what was left out |
 | [App isolation: the options](APP_ISOLATION_OPTIONS.md) | Every window that was shown, also those that weren't chosen, and what other systems do |
