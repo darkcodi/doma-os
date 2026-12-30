@@ -34,7 +34,7 @@ pub enum Menu {
     /// Who sees displays or windows.
     Sharing,
     /// The month, which a click on the clock opens.
-    Clock,
+    Clock(clock::Calendar),
     /// What the other mouse button opens there.
     AboutClock,
     /// What it opens where the taskbar is empty.
@@ -238,8 +238,8 @@ impl Taskbar {
             Menu::Battery => self.battery(),
             Menu::Awake => self.awake(),
             Menu::Sharing => self.sharing_menu(),
-            Menu::Clock => vec![
-                Entry::only(Kind::Month(clock::month(self.now())), ""),
+            Menu::Clock(calendar) => vec![
+                Entry::only(Kind::Month(clock::month(self.now(), *calendar)), ""),
                 Entry::separator(),
                 adjust_clock(),
             ],

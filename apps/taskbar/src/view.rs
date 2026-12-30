@@ -694,7 +694,7 @@ impl Shown<'_> {
             ])
             .gap(7.0)
             .paddings(2.0, 12.0, 2.0, 10.0),
-            Sort::Month(month) => calendar(month),
+            Sort::Month(month) => calendar(month, look.size.control),
             Sort::Message {
                 text,
                 when,
@@ -1061,7 +1061,28 @@ fn level(entry: &Entry, value: u8, silent: bool) -> View {
     .width(196.0)
 }
 
-fn calendar(month: &Month) -> View {
+fn calendar(month: &Month, button: f32) -> View {
+    let arrow = |id: &str, name: &str, sign| {
+        row([View::of("", Role::None, Mark(sign))])
+            .justify(Justify::Center)
+            .align(Align::Center)
+            .surface(Part::Button)
+            .size(button, button)
+            .id(id)
+            .role(Kit::Button)
+            .name(name)
+            .tooltip(name)
+            .clickable()
+            .rigid()
+    };
+    let heading = row([
+        arrow("taskbar.clock.previous", "Previous month", signs::LEFT),
+        row([label("taskbar.month", month.title.as_str()).strong()])
+            .justify(Justify::Center)
+            .grow(),
+        arrow("taskbar.clock.next", "Next month", signs::RIGHT),
+    ])
+    .align(Align::Center);
     let cell = |words: View| row([words]).justify(Justify::Center).size(26.0, 18.0);
     let names = WEEKDAYS.iter().map(|day| cell(text(*day)));
     let names = row(names)
@@ -1073,7 +1094,7 @@ fn calendar(month: &Month) -> View {
             None => View::new(),
             Some(day) => {
                 let words = text(day.to_string()).text(Type::Number);
-                if *day == month.today {
+                if Some(*day) == month.today {
                     cell(words)
                         .surface(Part::MenuItem)
                         .selected(true)
@@ -1089,10 +1110,11 @@ fn calendar(month: &Month) -> View {
     let columns = vec![Track::Is(26.0.into()); 7];
     let days = column([names, grid(columns, cells).paddings(3.0, 4.0, 4.0, 4.0)]);
     column([
-        row([label("taskbar.date", month.title.as_str()).strong()])
-            .justify(Justify::Center)
-            .margins(0.0, 0.0, 6.0, 0.0),
+        heading,
         days.surface(Part::Sunk).padding(2.0),
+        row([link("taskbar.date", month.date.as_str()).tooltip("Go to today")])
+            .justify(Justify::Center),
     ])
+    .gap(6.0)
     .paddings(7.0, 8.0, 8.0, 8.0)
 }

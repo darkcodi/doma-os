@@ -295,10 +295,11 @@ fn the_clock_leads_to_its_page_in_settings() {
     let menu = bar.menu_of("taskbar.clock").unwrap();
     assert_eq!(lines(&bar.menu(&menu)), ["Adjust date and time"]);
     // The same line is below the month, which a click opens.
-    let month = bar.menu(&Menu::Clock);
+    let clock = Menu::Clock(Default::default());
+    let month = bar.menu(&clock);
     assert!(matches!(month[0].kind, Kind::Month(_)));
     assert_eq!(lines(&month[1..]), ["-", "Adjust date and time"]);
-    for menu in [menu, Menu::Clock] {
+    for menu in [menu, clock] {
         let (_, order) = one(bar.choose(&menu, "taskbar.clock.adjust"));
         assert_eq!(
             order,
