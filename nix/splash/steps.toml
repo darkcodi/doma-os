@@ -23,7 +23,7 @@ words = "Preparing the network"
 
 [[starting]]
 after = "NetworkManager.service"
-units = ["doma-folders-boot.service", "doma-arrival.service"]
+units = ["doma-folders-boot.service", "doma-starts-boot.service", "doma-arrival.service"]
 words = "Getting your folders ready"
 
 [[starting]]

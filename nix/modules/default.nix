@@ -50,6 +50,7 @@
     ./session.nix
     ./setup.nix
     ./splash.nix
+    ./starts.nix
     ./storage.nix
     ./store.nix
     ./vm.nix

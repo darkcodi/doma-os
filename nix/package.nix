@@ -345,6 +345,7 @@ let
   asRoot = {
     "os.doma.Activation" = "doma-activation-helper";
     "os.doma.Folders" = "doma-folder-helper";
+    "os.doma.Starts" = "doma-starts";
   };
 
   # What is beside the programs. The same in every build, so changing one of these files compiles nothing.
