@@ -21,6 +21,42 @@ use tempfile::TempDir;
 
 use crate::Result;
 
+/// Where this computer keeps its kernel and its programs.
+struct Computer {
+    kernel: PathBuf,
+    /// The folder with the version of the kernel as its name.
+    modules: PathBuf,
+    /// /usr in the machine.
+    usr: PathBuf,
+    /// The system that runs, on NixOS and so on Doma. Nothing is in the usual folders there, and all programs need /nix.
+    system: Option<PathBuf>,
+}
+
+impl Computer {
+    fn this() -> Result<Computer> {
+        let version = kernel();
+        let usual = Path::new("/lib/modules").join(&version);
+        if usual.exists() {
+            return Ok(Computer {
+                kernel: usual.join("vmlinuz"),
+                modules: usual,
+                usr: "/usr".into(),
+                system: None,
+            });
+        }
+        let system = Path::new("/run/booted-system").canonicalize()?;
+        Ok(Computer {
+            kernel: system.join("kernel").canonicalize()?,
+            modules: system
+                .join("kernel-modules/lib/modules")
+                .join(version)
+                .canonicalize()?,
+            usr: system.join("sw").canonicalize()?,
+            system: Some(system),
+        })
+    }
+}
+
 /// What it needs to get to the shared folders.
 const TOOLS: [&str; 8] = [
     "bash",
@@ -114,6 +150,7 @@ fn write(path: &Path, content: &str) -> io::Result<()> {
 }
 
 pub struct Machine {
+    computer: Computer,
     arguments: Vec<OsString>,
     ports: u32,
 }
@@ -121,7 +158,9 @@ pub struct Machine {
 impl Machine {
     /// `words` are more of them for the kernel.
     pub fn new(words: &str) -> Result<Machine> {
+        let computer = Computer::this()?;
         let mut machine = Machine {
+            computer,
             arguments: Vec::new(),
             ports: 0,
         };
@@ -145,7 +184,8 @@ impl Machine {
             "-vga",
             "none",
         ]);
-        machine.add(["-kernel", &format!("/lib/modules/{}/vmlinuz", kernel())]);
+        let kernel = machine.computer.kernel.clone();
+        machine.add(["-kernel".as_ref(), kernel.as_os_str()]);
         let words = format!("console=ttyS0 quiet selinux=0 audit=0 panic=-1 {words}");
         machine.add(["-append", &words]);
         Ok(machine)
@@ -185,17 +225,27 @@ impl Machine {
     }
 
     /// Everything that every machine has.
-    pub fn share(&mut self, shared: &Shared) {
-        self.share_folder("usr", Path::new("/usr"), true);
+    pub fn share(&mut self, shared: &Shared) -> Result {
+        let usr = self.computer.usr.clone();
+        self.share_folder("usr", &usr, true);
+        if let Some(system) = &self.computer.system {
+            shared.write("has-nix", "")?;
+            shared.write("system", &system.to_string_lossy())?;
+            self.share_folder("nix", Path::new("/nix"), true);
+        }
         self.share_folder("work", &shared.work, true);
         self.share_folder("out", &shared.out, false);
+        Ok(())
     }
 
     /// Runs until the machine turns itself off, and prints what its tests said. `true` if all of them passed.
     pub fn run(mut self, shared: Shared, seconds: u64, wakes: bool) -> Result<bool> {
         let (control, console) = (shared.folder().join("control"), shared.out.join("console"));
         let listener = UnixListener::bind(&control)?;
-        self.add(["-initrd".as_ref(), first_disk(shared.folder())?.as_os_str()]);
+        self.add([
+            "-initrd".as_ref(),
+            first_disk(&self.computer, shared.folder())?.as_os_str(),
+        ]);
         self.add([
             "-chardev",
             &format!("socket,id=control,path={}", control.display()),
@@ -369,7 +419,7 @@ fn kernel() -> String {
 }
 
 /// What the machine starts with: just enough to reach the shared folders.
-fn first_disk(folder: &Path) -> Result<PathBuf> {
+fn first_disk(computer: &Computer, folder: &Path) -> Result<PathBuf> {
     let root = folder.join("first");
     for name in [
         "proc",
@@ -387,7 +437,7 @@ fn first_disk(folder: &Path) -> Result<PathBuf> {
     symlink("usr/lib64", root.join("lib64"))?;
     symlink("usr/lib", root.join("lib"))?;
     for tool in TOOLS {
-        let paths = ["/usr/bin", "/usr/sbin"].map(|folder| Path::new(folder).join(tool));
+        let paths = ["bin", "sbin"].map(|folder| computer.usr.join(folder).join(tool));
         let path = paths
             .iter()
             .find(|path| path.exists())
@@ -402,31 +452,46 @@ fn first_disk(folder: &Path) -> Result<PathBuf> {
         {
             let library = Path::new(library);
             let name = library.file_name().ok_or("a library without a name")?;
-            fs::copy(library, root.join("usr/lib64").join(name))?;
+            let mut targets = vec![root.join("usr/lib64").join(name)];
+            // A program of Nix asks for each one by its whole path.
+            if library.starts_with("/nix") {
+                targets.push(root.join(library.strip_prefix("/")?));
+            }
+            for target in targets {
+                copied(library, &target)?;
+            }
         }
     }
     let kernel = kernel();
     let modules = Path::new("usr/lib/modules").join(&kernel);
     fs::create_dir_all(root.join(&modules))?;
-    for entry in fs::read_dir(Path::new("/").join(&modules))? {
+    for entry in fs::read_dir(&computer.modules)? {
         let name = entry?.file_name();
         if name.as_encoded_bytes().starts_with(b"modules.") {
             fs::copy(
-                Path::new("/").join(&modules).join(&name),
+                computer.modules.join(&name),
                 root.join(&modules).join(&name),
             )?;
         }
     }
+    let from = computer
+        .system
+        .as_deref()
+        .map_or("/".into(), |system| system.join("kernel-modules"));
+    let from = from.to_string_lossy();
+    let real = computer.modules.canonicalize()?;
     for module in MODULES {
-        let listed = output("modprobe", ["-S", &kernel, "--show-depends", module])?;
+        let listed = output(
+            "modprobe",
+            ["-d", &from, "-S", &kernel, "--show-depends", module],
+        )?;
         for path in listed
             .lines()
             .filter_map(|line| line.strip_prefix("insmod "))
         {
             let path = Path::new(path.split(' ').next().unwrap_or_default()).canonicalize()?;
-            let target = root.join(path.strip_prefix("/")?);
-            fs::create_dir_all(target.parent().ok_or("a module without a folder")?)?;
-            fs::copy(&path, target)?;
+            let target = root.join(&modules).join(path.strip_prefix(&real)?);
+            copied(&path, &target)?;
         }
     }
     write(&root.join("init"), include_str!("first.sh"))?;
@@ -441,6 +506,15 @@ fn first_disk(folder: &Path) -> Result<PathBuf> {
         .current_dir(&root);
     fed(&mut cpio, &names, fs::File::create(&disk)?.into())?;
     Ok(disk)
+}
+
+/// Several tools need the same file, and in the store of Nix nobody may write to it.
+fn copied(from: &Path, to: &Path) -> Result {
+    if !to.exists() {
+        fs::create_dir_all(to.parent().ok_or("a file without a folder")?)?;
+        fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 /// What a program says.
