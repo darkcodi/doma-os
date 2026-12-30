@@ -8,7 +8,7 @@ use doma_toolkit::*;
 use std::{rc::Rc, sync::Arc};
 
 /// What is inside of the frame, in every window.
-const WIDTH: f32 = 430.0;
+pub const WIDTH: f32 = 430.0;
 /// The frame and its title beside that.
 const FRAME: f32 = 8.0;
 /// So high are the approved windows inside. A question with less in it is as high as the smallest one.
@@ -79,9 +79,31 @@ impl Control for Clicks {
     }
 }
 
-/// An icon, what is asked, and buttons at the lower right, in a frame like that of a window.
-fn ask(
+/// An icon, what is asked, and buttons at the lower right, in a frame like that of a window. `doma-question` has it, too.
+pub fn frame(
     title: &str,
+    picture: &Icon,
+    head: &str,
+    body: Vec<View>,
+    buttons: Vec<View>,
+    height: f32,
+    ready: bool,
+) -> View {
+    let inside = inside(picture, head, body, buttons, height, ready);
+    let mut window = framed("app", title, inside).closes(CLOSE);
+    if let Some(small) = window
+        .children
+        .first_mut()
+        .and_then(|title| title.children.first_mut())
+    {
+        *small = picture.show(16.0);
+    }
+    window.sound = Some("question");
+    window.name(head).role(Kit::AlertDialog)
+}
+
+/// The same without the frame, for a window that has one already.
+pub fn inside(
     picture: &Icon,
     head: &str,
     body: Vec<View>,
@@ -110,16 +132,7 @@ fn ask(
         inside.control = Some(Rc::new(Clicks));
         inside = inside.id("ask.sheet");
     }
-    let mut window = framed("app", title, inside).closes(CLOSE);
-    if let Some(small) = window
-        .children
-        .first_mut()
-        .and_then(|title| title.children.first_mut())
-    {
-        *small = picture.show(16.0);
-    }
-    window.sound = Some("question");
-    window.name(head).role(Kit::AlertDialog)
+    inside
 }
 
 /// The window for a question. `ready`: its buttons can be used.
@@ -155,7 +168,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                 let view = button(format!("ask.{}", own.id), own.words.as_str()).enabled(ready);
                 view.when(own.is_default, View::on_return)
             });
-            ask(
+            frame(
                 &sheet.title,
                 picture,
                 &sheet.head,
@@ -185,7 +198,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                 row([text(*what).width(WHAT).rigid(), marks])
             });
             let table = column(std::iter::once(row(heads)).chain(rows)).gap(6.0);
-            ask(
+            frame(
                 &app,
                 picture,
                 &format!("{app} starts for the first time. What may it do?"),
@@ -203,7 +216,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
 
 /// **Open in VM** for a download. Its app has no name yet, so it is Explorer that asks.
 pub fn open_in_vm(file: &str, internet: bool, ready: bool) -> View {
-    ask(
+    frame(
         "Explorer",
         &Icon::Look("computer".into()),
         &format!("Open {} in a VM?", words::name(file)),
@@ -234,20 +247,23 @@ pub fn tick_id(tick: Tick) -> &'static str {
 fn exactly(what: &Exactly) -> View {
     match what {
         Exactly::Line(line) => label("ask.exactly", line.as_str()).cut_middle(),
-        Exactly::Whole(all) if all.chars().count() <= FEW => paragraph(breakable(all))
-            .id("ask.exactly")
-            .name(all.as_str()),
-        Exactly::Whole(all) => {
-            let lines = Look::built_in().size.row * 5.0;
-            let words = paragraph(breakable(all)).name(all.as_str()).rigid();
-            scroll("ask.exactly", column([words]).paddings(3.0, 6.0, 3.0, 6.0))
-                .name(all.as_str())
-                .bar_when_needed()
-                .height(lines)
-                .rigid()
-                .surface(Part::Sunk)
-        }
+        Exactly::Whole(all) => whole(all),
     }
+}
+
+/// All of a command. A long one scrolls.
+pub fn whole(all: &str) -> View {
+    if all.chars().count() <= FEW {
+        return paragraph(breakable(all)).id("ask.exactly").name(all);
+    }
+    let lines = Look::built_in().size.row * 5.0;
+    let words = paragraph(breakable(all)).name(all).rigid();
+    scroll("ask.exactly", column([words]).paddings(3.0, 6.0, 3.0, 6.0))
+        .name(all)
+        .bar_when_needed()
+        .height(lines)
+        .rigid()
+        .surface(Part::Sunk)
 }
 
 fn reaches(sheet: &Sheet, on: usize) -> View {

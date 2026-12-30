@@ -1,0 +1,6 @@
+{
+  "title": "Push to GitHub",
+  "head": "This commit has a key in it.",
+  "keys": [{ "file": "src/config.rs", "line": 12, "key": "AWS_SECRET = \"wJal...\"" }],
+  "to": "darkcodi/shop, which is public"
+}

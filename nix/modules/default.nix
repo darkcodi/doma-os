@@ -32,11 +32,13 @@
     ./dbus.nix
     ./firefox.nix
     ./first.nix
+    ./git.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix
     ./journal.nix
     ./keys.nix
+    ./lookout.nix
     ./nix.nix
     ./options.nix
     ./power.nix
