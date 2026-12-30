@@ -994,6 +994,14 @@ fn current() -> Schema {
         system("security.keys-in-pushes", Live, Kind::Switch)
             .starts_as(crate::Security::default().keys_in_pushes)
             .sensitive(),
+        // `nix/modules/doma-keys.nix` puts these three into the system.
+        system("security.doma-keys", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().doma_keys)
+            .sensitive(),
+        system("keys.firefox", Rebuild, Kind::Switch).starts_as(crate::Keys::default().firefox),
+        system("keys.close-with-screen", Rebuild, Kind::Switch)
+            .starts_as(crate::Keys::default().close_with_screen)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2288,6 +2296,8 @@ mod tests {
                 "account.name",
                 "security.ask-for-root",
                 "security.keys-in-pushes",
+                "security.doma-keys",
+                "keys.close-with-screen",
             ]
         );
     }
