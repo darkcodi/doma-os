@@ -342,6 +342,37 @@ mod tests {
         }
     }
 
+    /// The guard tells apps from parts of Doma by it (`crates/who`), also after they have turned into something else.
+    #[tokio::test]
+    async fn an_app_never_gets_rid_of_its_mark() {
+        let folder = tempfile::tempdir().unwrap();
+        let environment = Environment::new();
+        let limit = async |rank: Rank| {
+            let script = r#"ulimit -Hq unlimited 2>/dev/null || true
+exec /bin/sh -c 'while read -r line; do case $line in "Max msgqueue"*) echo "$line" >limit ;; esac; done </proc/self/limits'"#;
+            let started = start(&Program {
+                path: Path::new("/bin/sh"),
+                arguments: &["-c".into(), script.into()],
+                environment: &environment,
+                folder: folder.path(),
+                descriptors: &[],
+                belongs_to_us: false,
+                rank,
+            })
+            .unwrap();
+            end_of(started.end).await;
+            collect(started.pid);
+            let line = std::fs::read_to_string(folder.path().join("limit")).unwrap();
+            line.split_whitespace().nth(4).unwrap().to_owned()
+        };
+        assert_eq!(limit(Rank::App).await, doma_who::MARK.to_string());
+        let own = rustix::process::getrlimit(Resource::Msgqueue).maximum;
+        for ours in [Rank::Own, Rank::Part] {
+            let kept = limit(ours).await;
+            assert_eq!(kept.parse().ok(), own, "{kept}");
+        }
+    }
+
     #[tokio::test]
     async fn a_group_ends_together() {
         let (read, write) = std::io::pipe().unwrap();

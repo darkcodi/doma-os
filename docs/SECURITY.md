@@ -159,7 +159,7 @@ Until version 0.2.7, every program that ran as you could become root without a q
 - **Nobody there?** After 5 minutes the answer is no. A refused program reads on its error output that it was refused and shouldn't try again. After three no in a row, Doma doesn't ask about that program for a minute, then two, then four. If nobody was there, the pause is never longer than 8 minutes.
 - **Everything gets into a list,** also what you type: **As root** in Event Viewer. It is in `/var/lib/doma/guard`, only root can read it there, and it keeps half a year or 4 MB. What Doma's own services do for you as root, such as activating a version or restarting a service, is in the log **Doma** instead.
 - **If the guard is missing or stuck,** what you type still works, and a program gets a no. If its part in `sudo` can't be loaded, `sudo` doesn't start at all. Then choose an earlier version [before the start](ARCHITECTURE.md#from-the-menu-before-the-start).
-- **Turn it off** with [`security.ask-for-root`](PROFILES.md#security).
+- **Turn it off** with [`security.ask-for-root`](PROFILES.md#security). On the [live system](INSTALLER.md#starting-from-the-drive), it is off.
 
 **The other doors to root:**
 
