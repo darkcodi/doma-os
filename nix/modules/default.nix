@@ -39,6 +39,7 @@
     ./keys.nix
     ./nix.nix
     ./options.nix
+    ./packages.nix
     ./power.nix
     ./printing.nix
     ./radios.nix
