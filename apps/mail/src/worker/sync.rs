@@ -31,7 +31,7 @@ impl Drop for Task {
 impl Sync {
     pub(super) fn before(&mut self, request: &Request) {
         match request {
-            Request::Open | Request::Profile(_) | Request::Remove(_) => *self = Self::default(),
+            Request::Profile(_) | Request::Remove(_) => *self = Self::default(),
             Request::Inbox { address, .. } if *address != self.account => {
                 self.task = None;
                 self.account.clone_from(address);

@@ -40,7 +40,6 @@ pub enum Write {
 /// No Debug on the requests, replies or window state. Dialogs and error logs must
 /// never include app passwords, sign-in URLs or the text of a reply by accident.
 pub enum Request {
-    Open,
     Profile(Vec<String>),
     Add(String, Option<Zeroizing<String>>),
     PasswordPage,
@@ -199,16 +198,11 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
             let mut sync = sync::Sync::default();
             for request in receive {
                 sync.before(&request);
-                let news = if matches!(request, Request::Open | Request::Profile(_)) {
+                let news = if let Request::Profile(accounts) = request {
                     // Drop every connection to the previous profile before
                     // opening the new one. Its keyring and drafts stay intact.
                     mail = None;
-                    let opened = if let Request::Profile(accounts) = request {
-                        Mail::in_profile(accounts)
-                    } else {
-                        Mail::open()
-                    };
-                    News::Open(opened.map(|new| {
+                    News::Open(Mail::in_profile(accounts).map(|new| {
                         let accounts = new.accounts().to_vec();
                         mail = Some(new);
                         (accounts, Google::configured())
@@ -227,7 +221,7 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
 
 fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
     match request {
-        Request::Open | Request::Profile(_) => unreachable!(),
+        Request::Profile(_) => unreachable!(),
         Request::PasswordPage => News::PasswordPage(browse(PASSWORDS)),
         Request::Add(address, Some(password)) => {
             News::Added(mail.add(&address, &password).map_err(|e| e.to_string()))

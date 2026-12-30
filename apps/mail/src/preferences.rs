@@ -30,7 +30,6 @@ type Save = Box<dyn Fn(&mut Cx<Msg>, MailSettings)>;
 
 pub struct Preferences {
     pub current: Option<MailSettings>,
-    pub following: bool,
     pub opening: bool,
     pub save: Save,
     // A modal editor must finish saving into the account in which it opened.
@@ -44,7 +43,6 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             current: None,
-            following: false,
             opening: false,
             save: Box::new(|cx, settings| {
                 cx.spawn(async move {
