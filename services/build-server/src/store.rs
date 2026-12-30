@@ -19,6 +19,7 @@ pub(crate) struct Store {
     blobs: PathBuf,
     manifest: PathBuf,
     lease: File,
+    pub(crate) waited: bool,
     pub(crate) source: PathBuf,
     pub(crate) target: PathBuf,
 }
@@ -35,6 +36,7 @@ impl Store {
         client: &str,
         worktree: &str,
         socket: &impl AsFd,
+        queued: impl FnMut() -> Result<()>,
     ) -> Result<Self> {
         ensure!(key(client) && key(worktree), "Invalid build directory.");
         let owner = state.cache.join("clients").join(client);
@@ -50,20 +52,26 @@ impl Store {
             .open(&path)?;
         let target = folder.join("target");
         private(&target)?;
-        let store = Self {
+        let mut store = Self {
             blobs,
             manifest: folder.join("source.json"),
             source: folder.join("source"),
             target,
             lease,
+            waited: false,
         };
-        store.wait_for_turn(&path, socket)?;
+        store.wait_for_turn(&path, socket, queued)?;
         Ok(store)
     }
 
     // A monitor on the PC interrupts the read half of this connection. A
     // laptop can also go away while a different job still owns the tree.
-    fn wait_for_turn(&self, path: &Path, socket: &impl AsFd) -> Result<()> {
+    fn wait_for_turn(
+        &mut self,
+        path: &Path,
+        socket: &impl AsFd,
+        mut queued: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
         let mut changes = None;
         loop {
             match self.lease.try_lock() {
@@ -72,6 +80,8 @@ impl Store {
                 Err(TryLockError::Error(error)) => return Err(error.into()),
             }
             let Some(watch) = &changes else {
+                self.waited = true;
+                queued()?;
                 let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
                 inotify::add_watch(&watch, path, inotify::WatchFlags::CLOSE_WRITE)?;
                 changes = Some(watch);
@@ -260,12 +270,12 @@ mod tests {
         let (owner, tree) = ("a".repeat(64), "b".repeat(64));
         let (_first_client, first_pc) = peers()?;
         for on_pc in [true, false] {
-            let first = Store::acquire(&state, &owner, &tree, &first_pc)?;
+            let first = Store::acquire(&state, &owner, &tree, &first_pc, || unreachable!())?;
             let (laptop, pc) = peers()?;
             let (done, wait) = mpsc::channel();
             thread::scope(|scope| -> Result<()> {
                 scope.spawn(|| {
-                    let result = Store::acquire(&state, &owner, &tree, &pc);
+                    let result = Store::acquire(&state, &owner, &tree, &pc, || Ok(()));
                     let _ = done.send(result);
                 });
                 if on_pc {
@@ -308,10 +318,10 @@ mod tests {
         let state = State::new(dir.path().join("state"), dir.path().join("cache"));
         let owner = "a".repeat(64);
         let (_laptop, pc) = peers()?;
-        let a = Store::acquire(&state, &owner, &"1".repeat(64), &pc)?;
-        let b = Store::acquire(&state, &owner, &"2".repeat(64), &pc)?;
+        let a = Store::acquire(&state, &owner, &"1".repeat(64), &pc, || unreachable!())?;
+        let b = Store::acquire(&state, &owner, &"2".repeat(64), &pc, || unreachable!())?;
         assert_ne!(a.target, b.target);
-        assert!(Store::acquire(&state, &owner, "../outside", &pc).is_err());
+        assert!(Store::acquire(&state, &owner, "../outside", &pc, || unreachable!()).is_err());
         fs::write(dir.path().join("a"), "same")?;
         fs::write(dir.path().join("b"), "same")?;
         assert_eq!(send(&a, dir.path(), &["a", "b"])?, 1);
