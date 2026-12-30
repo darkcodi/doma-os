@@ -100,9 +100,13 @@ fn run(options: Options) -> Result<()> {
     match options.act {
         Act::Hand => hand::serve()?,
         Act::Boot => {
+            // Whoever ends this in the middle, because it takes too long, leaves this file. Then the owner should hear about it.
+            let unfinished = service::unfinished(&options.note);
+            std::fs::write(&unfinished, "")?;
             let (keeper, _) = keeper()?;
             let gone = keeper.boot();
             service::write_note(&options.note, keeper.state().ok().flatten().as_ref());
+            std::fs::remove_file(&unfinished)?;
             gone?;
         }
         Act::Off => Store::new(options.store).forget()?,

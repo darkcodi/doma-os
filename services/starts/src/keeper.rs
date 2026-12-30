@@ -386,6 +386,7 @@ impl Keeper {
         for one in &mut state.away {
             one.told |= ids.contains(&one.id);
         }
+        state.trouble = None;
         self.store.write(&state)
     }
 }

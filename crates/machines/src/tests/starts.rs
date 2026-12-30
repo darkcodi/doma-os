@@ -77,8 +77,8 @@ pub fn test() {
     let away = amber("cat .local/state/doma/put-away/*-evil.service");
     assert!(away.contains("evil-ran"));
     machine().succeed("test -e /run/doma-starts/news");
-    let news = news();
-    assert!(news.contains("3 others"), "{news}");
+    let new = news();
+    assert!(new.contains("3 others"), "{new}");
     let list = machine().succeed("doma-starts list");
     assert!(list.contains("evil.service"), "{list}");
 
@@ -101,4 +101,5 @@ pub fn test() {
     machine().succeed("systemctl is-active greetd");
     assert_eq!((runs("evil"), runs("backup")), (2, 4));
     machine().succeed("mv /persistent/doma/starts/put-aside /persistent/doma/starts/state.json");
+    assert!(news().contains("couldn't check"), "{}", news());
 }

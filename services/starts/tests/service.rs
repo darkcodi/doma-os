@@ -315,6 +315,23 @@ async fn a_program_can_neither_hide_the_news_nor_say_that_doma_wrote_something()
 }
 
 #[tokio::test]
+async fn a_start_that_was_cut_off_is_no_secret() {
+    let computer = Computer::start().await;
+    computer.is(BALLOONS);
+    let news = computer.news().await.unwrap();
+    let unfinished = service::unfinished(&computer.folder.path().join("news"));
+    fs::write(&unfinished, "").unwrap();
+    computer.asker.told(news.ids).await.unwrap();
+    assert_eq!(computer.news().await, None, "one balloon is enough");
+    fs::write(&unfinished, "").unwrap();
+    assert!(computer.list().await.trouble);
+    let news = computer.news().await.unwrap();
+    assert!(news.title.contains("couldn't check") && news.allow.is_empty());
+    computer.asker.told(Vec::new()).await.unwrap();
+    assert!(!computer.list().await.trouble && !unfinished.exists());
+}
+
+#[tokio::test]
 async fn control_panel_allows_and_takes_back_and_the_profile_service_declares() {
     let computer = Computer::start().await;
     computer.is(PROFILE);

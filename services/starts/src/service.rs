@@ -117,6 +117,11 @@ fn failed(error: impl Display) -> Error {
     Error::Failed(format!("{error}"))
 }
 
+/// Is there while the start of the computer is looked at, and after that only if nobody has got to the end.
+pub fn unfinished(note: &Path) -> PathBuf {
+    note.with_file_name("unfinished")
+}
+
 /// Tells a session that there is something to say, without starting any program for it (`nix/modules/starts.nix`).
 pub fn write_note(note: &Path, state: Option<&State>) {
     let has_news = state.is_some_and(|state| words::news(state).is_some());
@@ -153,7 +158,13 @@ impl Service {
     }
 
     async fn state(&self) -> Result<Option<State>, Error> {
-        self.run(Keeper::state).await
+        let mut state = self.run(Keeper::state).await?;
+        if let Some(state) = &mut state
+            && unfinished(&self.note).exists()
+        {
+            state.trouble = Some("It took too long.".into());
+        }
+        Ok(state)
     }
 
     async fn changed(&self, bus: &Connection) {
@@ -218,6 +229,7 @@ impl Service {
             return Err(Error::Denied("Only Doma's balloons say that.".into()));
         }
         let news = self.state().await?.as_ref().and_then(words::news);
+        let _ = std::fs::remove_file(unfinished(&self.note));
         self.run(move |keeper| keeper.told(&ids)).await?;
         if let Some(news) = news {
             self.log(bus, &caller, Answer::NotAllowed, news.text).await;

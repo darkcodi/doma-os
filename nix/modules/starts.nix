@@ -116,7 +116,10 @@ in
     unitConfig = {
       ConditionUser = owner;
       # Most starts have nothing to say, and then no program runs.
-      ConditionPathExists = "/run/doma-starts/news";
+      ConditionPathExists = [
+        "|/run/doma-starts/news"
+        "|/run/doma-starts/unfinished"
+      ];
     };
     serviceConfig = {
       Type = "oneshot";

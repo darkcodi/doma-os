@@ -5,8 +5,7 @@
 
 use doma_machines::*;
 
-const OPEN: &str =
-    "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass";
+const OPEN: &str = "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass";
 const WINDOW: &str = "pgrep -u doma-question -x doma-question";
 
 /// Types a line into Terminal, and waits until the shell has done it. Returns what it printed, and the code at its end.
@@ -180,7 +179,8 @@ pub fn test() {
     in_session(format!("{OPEN} services 0 ''"));
     click("services", id("services.row.sample"));
     click("services", id("services.stop"));
-    machine().wait_until_succeeds_within("systemctl show -P ActiveState sample | grep inactive", SOON);
+    machine()
+        .wait_until_succeeds_within("systemctl show -P ActiveState sample | grep inactive", SOON);
     assert!(!is_asked(), "Services has the owner's click");
     close("services", id("services.row.sample"));
 
@@ -241,7 +241,8 @@ gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
          sleep 1; sudo id -u; code=$?; rm -f wayland-shell; mv -f keep wayland-shell; exit $code",
     );
     assert!(code == 1 && said.contains("nobody clicked"), "{said}");
-    machine().wait_until_succeeds("journalctl -b -u doma-guard-service | grep 'another program than'");
+    machine()
+        .wait_until_succeeds("journalctl -b -u doma-guard-service | grep 'another program than'");
 
     // Whoever chooses the system is root.
     let switch =
