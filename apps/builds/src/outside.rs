@@ -7,6 +7,7 @@ use crate::{Message, News};
 use anyhow::{Context, Result};
 use doma_build_server::{Record, Server, Settings, State, ToolProject, ToolSettings};
 use doma_toolkit::{Cx, Sender, Words};
+use notify::event::{AccessKind, AccessMode, EventKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::os::unix::fs::DirBuilderExt;
@@ -49,10 +50,11 @@ impl Pending {
 
     fn watch(&self, state: &State, sender: Sender<Message>) -> Result<RecommendedWatcher> {
         let history = state.history_dir();
+        let running = history.join("running");
         std::fs::DirBuilder::new()
             .mode(0o700)
             .recursive(true)
-            .create(&history)?;
+            .create(&running)?;
         let directory = history.parent().context("No settings folder")?;
         let catalog = directory.join("tool-projects");
         std::fs::DirBuilder::new()
@@ -61,13 +63,20 @@ impl Pending {
             .create(&catalog)?;
         let pending = self.clone();
         let projects = catalog.clone();
+        let markers = running.clone();
         let handler = move |event: notify::Result<notify::Event>| {
             let mut changes = pending.0.lock().unwrap();
             let send = changes.empty();
             match event {
-                Ok(event) if event.kind.is_access() => return,
                 Ok(event) if !event.need_rescan() => {
+                    let closed = matches!(
+                        event.kind,
+                        EventKind::Access(AccessKind::Close(AccessMode::Write))
+                    );
                     for file in event.paths {
+                        if event.kind.is_access() && !(closed && file.parent() == Some(&markers)) {
+                            continue;
+                        }
                         if file.parent() == Some(&projects)
                             || file.file_name().is_some_and(|name| name == "tools.json")
                         {
@@ -90,6 +99,11 @@ impl Pending {
                             continue;
                         }
                         match file.extension().and_then(|n| n.to_str()) {
+                            // The marker closes even if the launcher was
+                            // killed before writing a final report.
+                            None if closed && file.parent() == Some(&markers) => {
+                                changes.jobs.insert(name.to_owned());
+                            }
                             Some("json") => {
                                 changes.jobs.insert(name.to_string());
                             }
@@ -110,6 +124,7 @@ impl Pending {
         let mut watcher = RecommendedWatcher::new(handler, config)?;
         watcher.watch(directory, RecursiveMode::NonRecursive)?;
         watcher.watch(&history, RecursiveMode::NonRecursive)?;
+        watcher.watch(&running, RecursiveMode::NonRecursive)?;
         watcher.watch(&catalog, RecursiveMode::NonRecursive)?;
         Ok(watcher)
     }

@@ -3,24 +3,9 @@
 
 use crate::report::{self, MISSING, bytes, command, duration, state_icon, status, when};
 use crate::table::{Bar, Page};
-use crate::{LIST, Monitor};
+use crate::{Monitor, jobs};
 use doma_build_server::Record;
 use doma_toolkit::*;
-
-pub(crate) fn columns() -> Columns {
-    let s = &Look::built_in().size.builds;
-    Columns::new([
-        Column::growing("project", "Project", s.project),
-        Column::new("status", "Status", s.state).gives(s.time),
-        Column::new("time", "Elapsed", s.time).right(),
-        Column::new("args", "Command", s.command).gives(s.machine),
-        Column::new("started", "Started", s.date).gives(s.machine),
-        Column::new("branch", "Branch", s.branch),
-        Column::new("client", "From", s.machine),
-        Column::new("server", "Server", s.machine),
-    ])
-    .sorted_backwards_by("started")
-}
 
 pub(crate) fn actions(app: &Monitor) -> Vec<MenuItem> {
     let none = app.selected().is_none();
@@ -83,56 +68,8 @@ fn tools(app: &Monitor) -> View {
     ])
 }
 
-fn history(app: &Monitor, cx: &ViewCx) -> View {
-    let columns = app.columns.fit(cx, LIST);
-    let selected = app
-        .records
-        .iter()
-        .position(|item| Some(&item.id) == app.current.as_ref());
-    List::new(LIST, app.records.len())
-        .name("Current and past builds")
-        .columns(&columns)
-        .selection(&Selection::maybe(selected))
-        .menu_on_rows()
-        .show(cx, |at| {
-            let item = &app.records[at];
-            let title = status(item);
-            let words = command(&item.args);
-            let project = row([
-                icon(state_icon(item), 16.0),
-                item_name(&item.project)
-                    .cut_end()
-                    .tooltip(&item.project)
-                    .grow(),
-            ])
-            .gap(cx.look().size.builds.gap)
-            .align(Align::Center);
-            let cells = [
-                project,
-                text(title).cut_end().tooltip(title),
-                text(duration(item.elapsed_ms)).cut_end(),
-                text(&words).cut_end().tooltip(&words),
-                text(when(item, cx.now(), false))
-                    .cut_end()
-                    .tooltip(when(item, cx.now(), true)),
-                text(&item.branch).cut_end().tooltip(&item.branch),
-                text(&item.client).cut_end().tooltip(&item.client),
-                text(&item.server).cut_end().tooltip(&item.server),
-            ];
-            columns
-                .row(cx, cells)
-                .id(format!("builds.job.{}", item.id))
-                .name(&item.project)
-                .value(format!("{title}, {words}"))
-                .with_menu()
-        })
-        .bar_when_needed()
-        .first_focus()
-}
-
 fn footer(app: &Monitor, cx: &ViewCx) -> View {
     let s = &cx.look().size.builds;
-    let active = app.records.iter().filter(|r| r.status.is_none()).count();
     let total = app.records.len();
     let pending = app
         .busy
@@ -140,15 +77,14 @@ fn footer(app: &Monitor, cx: &ViewCx) -> View {
         .or_else(|| app.warning.clone())
         .unwrap_or_else(|| {
             if total == 1 {
-                "1 build".into()
+                "1 job".into()
             } else {
-                format!("{total} builds")
+                format!("{total} jobs")
             }
         });
     let destination = app.options.destination();
     status_bar([
         label("builds.count", &pending).tooltip(&pending).cut_end(),
-        label("builds.running", format!("{active} running")).width(s.machine),
         label("builds.destination", &destination)
             .tooltip(&destination)
             .width(s.graph)
@@ -181,15 +117,7 @@ pub(crate) fn main(app: &Monitor, cx: &ViewCx) -> View {
         };
         views.push(blank.surface(Part::Sunk).grow());
     } else {
-        let min = s.history[1];
-        let max = (cx.window_size().1 - s.report).max(min);
-        let split = app.split.clamp(min, max);
-        views.push(
-            column([history(app, cx).surface(Part::Sunk).grow()])
-                .height(split)
-                .rigid(),
-        );
-        views.push(splitter_down("builds.split", split, min..=max));
+        views.extend(jobs::view::lists(app, cx));
         let content = app
             .selected()
             .map(|r| details(app, cx, r))

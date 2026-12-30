@@ -2,6 +2,7 @@
 //! a time. `outside` is the only part that talks to the computer. `view` and
 //! `settings` make windows, `report` and `table` interpret measured work.
 
+mod jobs;
 mod layout;
 mod outside;
 mod report;
@@ -23,6 +24,7 @@ pub const APP: AppInfo = AppInfo {
 };
 const MAIN: &str = "main";
 const LIST: &str = "builds.history";
+const LIVE: &str = "builds.live";
 const SETTINGS: &str = "builds.settings";
 const ADD: &str = "builds.add";
 const PROBLEM: &str = "builds.problem";
@@ -37,6 +39,7 @@ enum News {
     ),
     Action(Result<Done, String>),
     Expire(u64),
+    ReadingExpired(std::time::Instant),
     Opened(Result<(), String>),
     Layout(doma_profile::BuildMonitorSettings),
     ProfileUnavailable(String),
@@ -76,7 +79,9 @@ pub struct Monitor {
     current: Option<String>,
     previous: Option<String>,
     columns: Columns,
-    split: f32,
+    live_columns: Columns,
+    expiry: Option<std::time::Instant>,
+    split: Option<f32>,
     page: Page,
     grid: Grid,
     suites: bool,
@@ -104,13 +109,6 @@ impl Monitor {
         set_settings: fn(&State, &Host) -> anyhow::Result<()>,
     ) -> Self {
         let settings = settings_requested(&start.args);
-        let saved = start.saved.unwrap_or_default();
-        let sizes = &Look::built_in().size.builds;
-        let split = saved["split"]
-            .as_f64()
-            .map(|v| v as f32)
-            .filter(|v| v.is_finite() && *v >= sizes.history[1])
-            .unwrap_or(sizes.history[0]);
         let mut app = Self {
             preferences: layout::Preferences::default(),
             ready: false,
@@ -125,13 +123,15 @@ impl Monitor {
             records: vec![],
             current: None,
             previous: None,
-            columns: view::columns().restored(&saved["columns"]),
-            split,
+            columns: jobs::view::columns(false, false),
+            live_columns: jobs::view::columns(true, false),
+            expiry: None,
+            split: None,
             page: Page::Overview,
             grid: Grid::default(),
             suites: false,
             log: None,
-            wrap: saved["wrap"].as_bool().unwrap_or(false),
+            wrap: false,
         };
         match state {
             Ok(state) => app.reader = Some(Reader::new(state)),
@@ -221,23 +221,6 @@ impl Monitor {
         self.grid = grid;
     }
 
-    fn sort(&mut self) {
-        let (by, reverse) = self.columns.sort().unwrap_or(("started", true));
-        self.records.sort_by(|a, b| {
-            let order = match by {
-                "project" => a.project.cmp(&b.project),
-                "args" => a.args.cmp(&b.args),
-                "branch" => a.branch.cmp(&b.branch),
-                "server" => a.server.cmp(&b.server),
-                "client" => a.client.cmp(&b.client),
-                "status" => report::status(a).cmp(report::status(b)),
-                "time" => a.elapsed_ms.cmp(&b.elapsed_ms),
-                _ => a.started_ms.cmp(&b.started_ms),
-            };
-            if reverse { order.reverse() } else { order }
-        });
-    }
-
     fn apply(&mut self, updates: Updates, cx: &mut Cx<Message>) {
         if let Some((projects, saved)) = updates.catalog {
             self.options.update_catalog(projects, saved);
@@ -259,6 +242,8 @@ impl Monitor {
                 }
             }
         }
+        let first = self.records.is_empty();
+        let was_live = self.selected().is_some_and(|r| r.status.is_none());
         let mut changed = updates.all;
         let mut refresh = updates.all;
         if updates.all {
@@ -279,14 +264,21 @@ impl Monitor {
             changed = true;
         }
         if changed {
-            self.sort();
+            self.readings(cx);
             if self.selected().is_none() {
-                self.current = self.records.first().map(|r| r.id.clone());
+                // A removed report must never transfer a pending Cancel to
+                // the job that took its place.
+                self.current = self.records.first().filter(|_| first).map(|r| r.id.clone());
                 self.log = None;
                 self.previous = None;
                 self.suites = false;
                 self.read_details(false, cx);
-            } else if refresh || self.page == Page::Compare && self.previous.is_none() {
+            } else if was_live && self.selected().is_some_and(|r| r.status.is_some()) {
+                self.reveal_selection(cx);
+                self.read_details(true, cx);
+            } else if refresh && self.page != Page::Output
+                || self.page == Page::Compare && self.previous.is_none()
+            {
                 self.read_details(true, cx);
             }
         }
@@ -298,8 +290,8 @@ impl Monitor {
         }
     }
 
-    fn select(&mut self, index: usize, cx: &mut Cx<Message>) {
-        let Some(item) = self.records.get(index) else {
+    fn select(&mut self, list: &str, index: usize, cx: &mut Cx<Message>) {
+        let Some(item) = self.jobs(list).get(index) else {
             return;
         };
         if self.current.as_ref() == Some(&item.id) {
@@ -501,38 +493,26 @@ impl Monitor {
                 }
             }
             ("builds.split", What::Change(Value::Number(size))) => {
-                self.split = size as f32;
+                self.split = Some(size as f32);
                 self.layout_changed(cx);
             }
-            (LIST, What::Select(selection)) => {
+            (id @ (LIST | LIVE), What::Select(selection)) => {
                 if let Some(n) = selection.lead {
-                    self.select(n, cx);
+                    self.select(id, n, cx);
                 }
             }
-            (LIST, What::Open(index)) => {
-                self.select(index, cx);
-                self.switch(Page::Output, cx);
-            }
-            (LIST, What::Columns(columns)) => {
-                // Sorting returns the widths fitted to the current window.
-                // Keep the owner's chosen widths when only the order changes.
-                if self.columns.sort() != columns.sort() {
-                    let mut choices = columns.saved();
-                    choices["widths"] = self.columns.saved()["widths"].take();
-                    self.columns = view::columns().restored(&choices);
-                } else {
-                    self.columns = columns;
-                }
-                self.sort();
-                self.layout_changed(cx);
-                if let Some(n) = self
-                    .records
-                    .iter()
-                    .position(|r| Some(&r.id) == self.current.as_ref())
+            (id @ (LIST | LIVE), What::Open(index)) => {
+                // The first click selected a job. If that row moved before
+                // the second press, don't open the replacement's log.
+                if self
+                    .jobs(id)
+                    .get(index)
+                    .is_some_and(|r| Some(&r.id) == self.current.as_ref())
                 {
-                    cx.reveal(MAIN, LIST, n);
+                    self.switch(Page::Output, cx);
                 }
             }
+            (id @ (LIST | LIVE), What::Columns(columns)) => self.change_columns(id, columns, cx),
             ("builds.tabs", What::Change(Value::Choice(i))) => {
                 if let Some(page) = Page::ALL.get(i) {
                     self.switch(*page, cx);
@@ -684,6 +664,11 @@ impl App for Monitor {
                 self.options.invitation = None
             }
             News::Expire(_) => {}
+            News::ReadingExpired(deadline) if self.expiry == Some(deadline) => {
+                self.expiry = None;
+                self.readings(cx);
+            }
+            News::ReadingExpired(_) => {}
         }
     }
 
@@ -700,7 +685,12 @@ impl App for Monitor {
     }
 
     fn menu(&self, window: &str, id: &str) -> Vec<MenuItem> {
-        if window == MAIN && id.starts_with("builds.job.") {
+        if window == MAIN
+            && self
+                .current
+                .as_deref()
+                .is_some_and(|selected| id.strip_prefix("builds.job.") == Some(selected))
+        {
             view::actions(self)
         } else {
             Vec::new()
@@ -708,19 +698,8 @@ impl App for Monitor {
     }
 
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
-        (list == LIST)
-            .then(|| {
-                self.records
-                    .iter()
-                    .position(|r| r.project == name || r.id == name)
-            })
-            .flatten()
-    }
-
-    fn save(&self) -> serde_json::Value {
-        if self.uses_profile() {
-            return serde_json::Value::Null;
-        }
-        serde_json::json!({"columns":self.columns.saved(),"split":self.split,"wrap":self.wrap})
+        self.jobs(list)
+            .iter()
+            .position(|r| r.project == name || r.id == name)
     }
 }

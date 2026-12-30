@@ -51,9 +51,20 @@ pub fn when(item: &Record, now: &ZonedDateTime, full: bool) -> String {
 
 /// Lossless display and copy of already redacted arguments, including empty ones.
 pub fn command(args: &[String]) -> String {
-    let mut line = "cargo".to_string();
+    let args = arguments(args.iter());
+    if args.is_empty() {
+        "cargo".into()
+    } else {
+        format!("cargo {args}")
+    }
+}
+
+pub(super) fn arguments<'a>(args: impl Iterator<Item = &'a String>) -> String {
+    let mut line = String::new();
     for arg in args {
-        line.push(' ');
+        if !line.is_empty() {
+            line.push(' ');
+        }
         if !arg.is_empty()
             && arg
                 .bytes()

@@ -315,3 +315,25 @@ fn app_preferences_omitting_an_empty_map_keeps_unseen_additions() {
         }]
     );
 }
+
+#[test]
+fn the_build_queue_has_its_own_columns_and_accepts_older_layouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut profile = Profile::create(dir.path(), "Test", "1.0").unwrap();
+    let mut old = json!({"columns":{"widths":{"status":140.0},"sort":"time"}});
+    profile.apply(&set("build-monitor", old.clone())).unwrap();
+    let settings = profile.setup(None).unwrap().build_monitor.unwrap();
+    assert!(settings.live_columns.is_none());
+    old["live-columns"] = json!({"sort":"cpu","backwards":true,"widths":{"ram":120.0}});
+    profile.apply(&set("build-monitor", old.clone())).unwrap();
+    profile.save().unwrap();
+    let loaded = Profile::load(dir.path(), None).unwrap();
+    let settings = loaded.setup(None).unwrap().build_monitor.unwrap();
+    assert_eq!(settings.columns.sort.as_deref(), Some("time"));
+    let live = settings.live_columns.unwrap();
+    assert_eq!(live.sort.as_deref(), Some("cpu"));
+    assert!(live.backwards);
+    assert_eq!(live.widths["ram"], 120.0);
+    old["live-columns"]["widths"]["ram"] = json!(-1);
+    assert!(profile.apply(&set("build-monitor", old)).is_err());
+}

@@ -851,6 +851,12 @@ Click the hammer to see the jobs. Each shows the project, branch and Cargo comma
 
 Open **Start > Programs > System apps > Build Monitor**, or choose **Build Monitor** in [Build server](DEVELOPMENT.md#building-rust-on-another-computer). Either computer can follow a job and **Cancel build**. Each computer keeps its own history of 300 jobs by default. Drag the divider to see more runs or more of the report. The profile remembers the divider position, column widths, sort order and whether to wrap output lines. Build records and their logs stay on the computer.
 
+Running jobs come first, followed by those waiting. **History** scrolls and sorts separately. Its heading counts failures. A selected job stays selected when it finishes and moves to History. **Task and arguments** says what was asked for. A **Test** can still be compiling. **Build tests** means `cargo test --no-run`. **Overview** and **Copy command** give the full command.
+
+![Four running builds and tests, two waiting and the latest failures in History](images/builds/queue.png)
+
+The heading adds up the live **CPU** and **RAM** readings for builds on each computer separately. As in [Task Manager](#task-manager), **100.00%** means one logical processor. Four busy processors can therefore show **400.00%**. Shared pages count in proportion to each process’s share. A dash means that the job is outside the build sandbox, for example while queued. **Unavailable** means a reading is missing or more than three seconds old. A count such as **2 of 3** tells how many jobs contributed to that total.
+
 Under **Build server**, choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
 
 ![Build Monitor with a sample test run selected and the time spent at each step](images/builds/overview.png)
