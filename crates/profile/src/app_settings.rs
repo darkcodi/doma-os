@@ -60,10 +60,10 @@ pub(super) fn entries() -> Vec<Entry> {
         ),
         preferences(
             "settings",
-            vec![may_have(
-                "shape",
-                choice(&["large", "small", "list", "details"]),
-            )],
+            vec![
+                may_have("shape", choice(&["large", "small", "list", "details"])),
+                may_have("show-each-battery", Switch),
+            ],
         ),
         preferences(
             "printers",

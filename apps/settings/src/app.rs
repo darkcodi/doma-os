@@ -3,6 +3,7 @@
 use crate::frame::{Frame, Msg};
 use crate::page::{self, AnyPage, Wish};
 use crate::pages::display;
+use crate::pages::power::Power;
 use crate::pages::users::{
     Users,
     recovery::{RECOVERY, Step},
@@ -31,10 +32,11 @@ pub const MAIN: &str = "main";
 /// The question that comes before a change while an earlier version is in place.
 const KEEP_FIRST: &str = "keep-first";
 
-#[derive(Default, serde::Deserialize)]
-#[serde(default)]
+#[derive(Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default, rename_all = "kebab-case")]
 struct Choices {
     shape: panel::Shape,
+    show_each_battery: Option<bool>,
 }
 
 pub struct ControlPanel {
@@ -75,6 +77,13 @@ impl ControlPanel {
 
     pub fn frame(&self) -> &Frame {
         &self.frame
+    }
+
+    fn choices(&self) -> Choices {
+        Choices {
+            shape: self.state.shape,
+            show_each_battery: self.frame.page::<Power>().map(|page| page.each),
+        }
     }
 
     /// Does something, and hands on what it leads to.
@@ -239,7 +248,6 @@ impl ControlPanel {
     fn show_as(&mut self, view: &str, cx: &mut Cx<Msg>) {
         if let Some((shape, ..)) = panel::Shape::ALL.into_iter().find(|(_, id, _)| *id == view) {
             self.state.shape = shape;
-            cx.preferences_changed();
             self.arrived(cx);
             if let Some(at) = self.state.row() {
                 cx.reveal(MAIN, LIST, at);
@@ -443,11 +451,17 @@ impl App for ControlPanel {
     const PREFERENCES: &'static str = "settings";
 
     fn preferences(&self) -> serde_json::Value {
-        serde_json::json!({"shape": self.state.shape})
+        serde_json::json!(self.choices())
     }
 
     fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
-        self.state.shape = cx.preferences_as::<Choices>().shape;
+        let choices: Choices = cx.preferences_as();
+        self.state.shape = choices.shape;
+        self.act(cx, |frame, cx| {
+            frame.on::<Power>(cx, |page, _, _| {
+                page.each = choices.show_each_battery.unwrap_or(true);
+            });
+        });
     }
 
     fn windows(&self) -> Vec<WindowSpec> {
@@ -493,6 +507,7 @@ impl App for ControlPanel {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        let before = self.choices();
         let is_sheet = self.frame.page_named(&event.window).is_some();
         if is_sheet || event.window == MAIN {
             self.state.front = event.window.clone();
@@ -518,6 +533,9 @@ impl App for ControlPanel {
             _ if event.window == KEEP_FIRST && self.question_event(&event, cx) => {}
             _ if is_sheet && self.sheet_event(&event, cx) => {}
             _ => self.act(cx, |frame, cx| frame.event(&event, cx)),
+        }
+        if self.choices() != before {
+            cx.preferences_changed();
         }
         self.after(cx);
     }

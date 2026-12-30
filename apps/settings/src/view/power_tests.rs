@@ -216,6 +216,35 @@ fn an_alarm_says_what_it_does() {
 }
 
 #[test]
+fn show_each_battery_follows_the_profile_and_ignores_old_window_choices() {
+    use serde_json::json;
+
+    let mut screen = laptop();
+    screen.tab(2);
+    assert!(screen.all_words().contains("battery 1"));
+    screen.click("settings.power.each");
+    assert_eq!(screen.app.preferences()["show-each-battery"], false);
+    let mut saved = screen.app.saved();
+    let power = &mut saved["app"]["pages"]["power"];
+    assert!(power.get("each").is_none());
+    assert_eq!(power["battery"], true);
+    power["each"] = json!(true);
+    screen.app.restart_with(saved);
+    screen.app.wait();
+    assert!(!screen.all_words().contains("battery 1"));
+    screen
+        .app
+        .set_preferences(json!({"show-each-battery":true}));
+    assert!(screen.all_words().contains("battery 1"));
+    screen
+        .app
+        .set_preferences(json!({"show-each-battery":false}));
+    assert!(!screen.all_words().contains("battery 1"));
+    screen.app.set_preferences(json!({}));
+    assert!(screen.all_words().contains("battery 1"));
+}
+
+#[test]
 fn the_meter_follows_the_battery() {
     let mut screen = laptop();
     screen.tab(2);

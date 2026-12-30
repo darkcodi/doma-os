@@ -178,7 +178,7 @@ Remove a choice and the app uses its usual value again. A missing table gives th
 | `paint` | Tool, colors, palette, drawing and text options, grid and how to mark a screenshot |
 | `tasks`, `watcher`, `services`, `events`, `devices` | Tabs, columns, grouping, filters, log choice, refresh speed, disabled startup entries, automatic priority lowering and the apps it leaves alone |
 | `printers`, `print` | Folder view, queue status bars, installed printers and the default for this computer, and each calling app's paper, margins, two-sided printing, header and footer |
-| `settings`, `software`, `updates` | Control Panel icon view, showing installed apps only, expanding update details |
+| `settings`, `software`, `updates` | Control Panel icon view, **Show each battery** in Power Options, showing installed apps only, expanding update details |
 | `minesweeper`, `solitaire` | Level, custom board size and mine count, question marks, card back, rules and status bar |
 
 **Names can be private.** Anyone who can read the repository can see the folder names and icon names in Explorer settings, the apps you exempted from automatic priority lowering and disabled startup commands. Earlier commits keep earlier choices. The profile doesn't include open windows, folder history, the last folder in a file dialog, files being edited, drafts, terminal contents, print jobs, journal entries, games in progress or scores.

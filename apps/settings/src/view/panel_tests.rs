@@ -114,7 +114,10 @@ fn profile_preferences_choose_the_view_without_changing_the_selection() {
     screen.click("settings.page.git");
     screen.click("settings.views");
     screen.click("settings.view.details");
-    assert_eq!(screen.app.preferences(), json!({"shape": "details"}));
+    assert_eq!(
+        screen.app.preferences(),
+        json!({"shape": "details", "show-each-battery": true})
+    );
     let mut saved = screen.app.saved();
     let window = &mut saved["app"]["window"];
     assert!(window.get("shape").is_none());

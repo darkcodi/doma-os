@@ -1526,6 +1526,13 @@
                 "details"
               ]
             }
+          },
+          {
+            "key": "show-each-battery",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
           }
         ]
       }
