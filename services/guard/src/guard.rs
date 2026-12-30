@@ -240,6 +240,7 @@ impl Guard {
                     .as_deref()
                     .map(|folder| self.short(folder))
                     .unwrap_or_default(),
+                waiting: self.waiting.load(Ordering::Relaxed).saturating_sub(1),
             };
             let kind = if question.kind == Kind::Key {
                 "key"
