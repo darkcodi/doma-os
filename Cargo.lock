@@ -2640,6 +2640,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-starts"
+version = "0.2.6"
+dependencies = [
+ "clap",
+ "doma-bus",
+ "doma-log",
+ "futures-util",
+ "hex",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml_edit",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-switches"
 version = "0.2.6"
 dependencies = [
