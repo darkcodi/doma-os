@@ -118,9 +118,10 @@ pub fn test() {
         .map(|step| expected(&format!("start-{step}")))
         .collect();
     let begin = Instant::now();
-    while begin.elapsed() < Duration::from_secs(15) {
+    wait_until(PATIENCE, "the greeter doesn't appear", || {
         let at = begin.elapsed().as_secs_f64();
-        seen.push(((at * 10.0).round() / 10.0, light().round()));
+        let bright = light().round();
+        seen.push(((at * 10.0).round() / 10.0, bright));
         let line = part(20, 170, 364, 14);
         let is_it = |step: &Picture| line.part(0, 0, step.width, step.height) == *step;
         // One may be the beginning of another one.
@@ -130,8 +131,9 @@ pub fn test() {
         if seen.len() % 6 == 0 {
             machine().screenshot(&format!("04-{:03}", seen.len()));
         }
-        sleep(Duration::from_millis(100));
-    }
+        // Even on a slow start, watch until it is day and the white password field replaces the line (see start.rs).
+        bright > 250.0 && line.at(230, 4) == [255; 3]
+    });
     machine().log(&format!("how bright it was: {seen:?}"));
     greeter();
     let lines = lines(&said);
