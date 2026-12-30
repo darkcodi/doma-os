@@ -1,16 +1,18 @@
-//! The aggregate counters in Nix's internal-json stream, as in the activation
-//! helper. A path starting or stopping says nothing about whether it succeeded.
+//! Nix's internal-json stream has separate counters for progress and start/stop
+//! pairs for elapsed time. A stop never counts as a successful package.
 
-use crate::folder::WorkerEvent;
+use crate::folder::{MAX_BUILDS, WorkerEvent, store_parts};
 use anyhow::Result;
-use doma_build_engine::Event;
+use doma_build_engine::{Event, Span};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 // From Nix's logging.hh. A result of type 105 may also be a byte count on
 // an individual transfer. Only trust IDs introduced by these two starts.
 const DOWNLOADS: u64 = 103;
 const BUILDS: u64 = 104;
+const BUILD: u64 = 105;
 const PROGRESS: u64 = 105;
 const LOG_LINE: u64 = 101;
 const DIAGNOSTIC: usize = 4096;
@@ -28,6 +30,8 @@ pub(super) struct Watch {
     downloads: Counter,
     sent: Option<((u64, u64), Instant)>,
     tail: Vec<u8>,
+    active: BTreeMap<u64, (Instant, String)>,
+    pub(super) spans: Vec<(Instant, Span)>,
 }
 
 impl Watch {
@@ -83,12 +87,41 @@ impl Watch {
             self.log(line);
             return;
         };
+        self.message(&json, Instant::now());
+    }
+
+    fn message(&mut self, json: &Value, now: Instant) {
         let fields = &json["fields"];
         match (
             json["action"].as_str(),
             json["type"].as_u64(),
             json["id"].as_u64(),
         ) {
+            (Some("start"), Some(BUILD), Some(id)) => {
+                // Only the derivation's package name belongs in history.
+                // Text, logs, paths, machine names and other fields stay out.
+                if self.active.len() + self.spans.len() < MAX_BUILDS
+                    && let Some(path) = fields[0].as_str().and_then(|p| p.strip_suffix(".drv"))
+                    && let Some((_, name)) = store_parts(path)
+                {
+                    self.active.insert(id, (now, name.to_owned()));
+                }
+            }
+            (Some("stop"), _, Some(id)) => {
+                if let Some((start, name)) = self.active.remove(&id) {
+                    self.spans.push((
+                        start,
+                        Span {
+                            kind: "Build".into(),
+                            name,
+                            elapsed_ms: now.duration_since(start).as_millis() as u64,
+                            // Nix reports neither resource use nor exit status
+                            // for this interval, only for the enclosing command.
+                            ..Default::default()
+                        },
+                    ));
+                }
+            }
             (Some("start"), Some(kind @ (BUILDS | DOWNLOADS)), Some(id)) => {
                 let counter = if kind == BUILDS {
                     &mut self.builds
@@ -140,6 +173,78 @@ impl Watch {
 mod tests {
     use super::*;
     use doma_build_engine::Usage;
+    use serde_json::json;
+
+    #[test]
+    fn folder_timings_match_overlapping_builds_by_id_and_keep_only_package_names() {
+        let mut watch = Watch::default();
+        let zero = Instant::now();
+        let activity = |id, name: &str| {
+            json!({
+                "action": "start", "id": id, "type": 105, "text": "private details",
+                "fields": [format!("/nix/store/{}-{name}.drv", "a".repeat(32)), "private host", 1, 1]
+            })
+        };
+        let mut send = |ms, message| watch.message(&message, zero + Duration::from_millis(ms));
+        send(10, activity(7, "doma-editor-1.0"));
+        send(11, activity(9, "doma-library"));
+        send(12, activity(12, "unmatched"));
+        send(
+            13,
+            json!({"action":"result", "type":105, "id":7, "fields":[50, 60]}),
+        );
+        send(14, json!({"action":"stop","id":9}));
+        send(15, json!({"action":"stop","id":9}));
+        send(120, json!({"action":"stop","id":7}));
+        assert_eq!(watch.spans.len(), 2);
+        let (start, inner) = &watch.spans[0];
+        assert_eq!(*start, zero + Duration::from_millis(11));
+        assert_eq!(inner.name, "doma-library");
+        assert_eq!(inner.elapsed_ms, 3);
+        let (start, outer) = &watch.spans[1];
+        assert_eq!(*start, zero + Duration::from_millis(10));
+        assert_eq!(outer.name, "doma-editor-1.0");
+        assert_eq!(outer.kind, "Build");
+        assert_eq!(
+            (outer.elapsed_ms, outer.cpu_ms, outer.peak_kib),
+            (110, 0, 0)
+        );
+        assert_eq!(watch.counts(), None);
+    }
+
+    #[test]
+    fn folder_timings_bound_open_and_finished_builds_and_ignore_untrusted_text() {
+        let mut watch = Watch::default();
+        let now = Instant::now();
+        let build = |id: usize, path: &str| {
+            json!({
+                "action": "start", "id": id, "type": 105, "fields": [path]
+            })
+        };
+        let base = format!("/nix/store/{}-", "a".repeat(32));
+        for path in [
+            "/private/credentials.drv".into(),
+            format!("{base}no-suffix"),
+            format!("{base}private/credentials.drv"),
+            format!("{base}bad\nname.drv"),
+            format!("{base}{}.drv", "b".repeat(212)),
+        ] {
+            watch.message(&build(1, &path), now);
+            watch.message(&json!({"action":"stop","id":1}), now);
+        }
+        assert!(watch.spans.is_empty());
+        let path = format!("{base}doma-editor.drv");
+        for id in 0..=MAX_BUILDS {
+            watch.message(&build(id, &path), now);
+        }
+        assert_eq!(watch.active.len(), MAX_BUILDS);
+        for id in 0..=MAX_BUILDS {
+            watch.message(&json!({"action":"stop","id":id}), now);
+        }
+        watch.message(&build(1, &path), now);
+        assert!(watch.active.is_empty());
+        assert_eq!(watch.spans.len(), MAX_BUILDS);
+    }
 
     #[test]
     fn folder_progress_counts_finished_packages_and_excludes_transfer_bytes() -> Result<()> {
