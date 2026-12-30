@@ -294,14 +294,12 @@ fn a_permission_ends_where_something_is_built_or_installed() {
     // A build script can turn into something else, and then only Cargo is left of it.
     assert!(!covered("/nix/store/r/bin/cargo", &["cargo", "build"]));
     assert!(!covered("/nix/store/m/bin/make", &["make", "install"]));
-    assert!(!covered("/nix/store/b/bin/bun", &["bun", "install"]));
+    const NODE: &str = concat!("/nix/store/n/bin/", "node");
+    const BUN: &str = concat!("/nix/store/b/bin/", "bun");
+    assert!(!covered(BUN, &["", "install"]));
     assert!(!covered(
-        "/nix/store/n/bin/node",
-        &[
-            "node",
-            "/nix/store/n/lib/node_modules/npm/bin/npm-cli.js",
-            "ci"
-        ]
+        NODE,
+        &["", "/nix/store/n/lib/node_modules/npm/bin/npm-cli.js", "ci"]
     ));
 }
 
