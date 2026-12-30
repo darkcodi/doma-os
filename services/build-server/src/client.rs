@@ -129,7 +129,13 @@ pub(crate) fn describe(
     record.stage("Finding changes")?;
     let start = Instant::now();
     let source = files::retry_changed(|| {
-        Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())
+        Source::scan(
+            state,
+            cwd,
+            call.manifest.as_deref(),
+            call.target.as_deref(),
+            &call.args,
+        )
     })?;
     let args = call.prepared_args(&source);
     let previous = state.cache.join("sent").join(&source.key);
@@ -407,7 +413,7 @@ mod tests {
         )?;
         fs::write(project.join("changed"), "before")?;
         fs::write(project.join("removed"), "before")?;
-        let old = Source::scan(state, &project, None, None)?;
+        let old = Source::scan(state, &project, None, None, &[])?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let (route, peer) = if local {
             fs::write(
@@ -511,7 +517,7 @@ mod tests {
         assert_eq!(fs::read_to_string(view.join("changed"))?, "after!");
         assert_eq!(fs::read_to_string(view.join("added"))?, "new");
         assert!(!view.join("removed").exists());
-        let fresh = Source::scan(state, &project, None, None)?;
+        let fresh = Source::scan(state, &project, None, None, &[])?;
         assert_eq!(record.record.transfer.source_bytes, fresh.bytes);
         assert_eq!(record.record.transfer.files, fresh.files.len() as u64);
         assert_eq!(
