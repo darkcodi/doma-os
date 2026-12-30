@@ -99,6 +99,17 @@ pub(crate) fn lines(answer: &Answer, now: Timestamp, zone: &TimeZone) -> Vec<Str
     }
 }
 
+/// `The histories of a, b and 3 more are cut off.`
+pub(crate) fn without_history(names: &[String], one: &str, many: &str) -> Option<String> {
+    let names: BTreeSet<String> = names.iter().cloned().collect();
+    let (of, end) = match names.len() {
+        0 => return None,
+        1 => ("history", one),
+        _ => ("histories", many),
+    };
+    Some(format!("The {of} of {} {end}.", list(names, 3)))
+}
+
 /// Where Doma looked, what it couldn't read, and what nobody can tell.
 pub(crate) fn about(
     asked: &[Asked],

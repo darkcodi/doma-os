@@ -231,6 +231,10 @@ pub(crate) struct Part {
     looked: Looked,
     gaps: Vec<String>,
     unknown: Vec<String>,
+    /// Projects that were fetched without their whole history.
+    cut_off: Vec<String>,
+    /// Those whose history is gone, such as a worktree of a repository that somebody has deleted.
+    lost: Vec<String>,
 }
 
 impl Part {
@@ -238,6 +242,8 @@ impl Part {
         self.traces.extend(other.traces);
         self.gaps.extend(other.gaps);
         self.unknown.extend(other.unknown);
+        self.cut_off.extend(other.cut_off);
+        self.lost.extend(other.lost);
         let (all, new) = (&mut self.looked, other.looked);
         for (all, new) in [
             (&mut all.projects, new.projects),
@@ -578,7 +584,13 @@ fn answers(
             .collect();
         all.into_iter().collect()
     };
-    let (gaps, unknown) = (sorted(whole.gaps), sorted(whole.unknown));
+    let (gaps, mut unknown) = (sorted(whole.gaps), sorted(whole.unknown));
+    unknown.extend(words::without_history(
+        &whole.cut_off,
+        "is cut off",
+        "are cut off",
+    ));
+    unknown.extend(words::without_history(&whole.lost, "is gone", "are gone"));
     let one = |(index, asked): (usize, &Asked)| {
         let mut traces: Vec<Trace> = whole
             .traces

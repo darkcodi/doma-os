@@ -394,8 +394,7 @@ pub(crate) fn look(asked: &[Asked], project: &Project, program: &Path, ends: Ins
             .ask(&["rev-parse", "--git-common-dir"], Vec::new())
             .is_some();
         if !is_there && !project.folder.join(".git/objects").exists() {
-            part.unknown
-                .push(format!("{name} has no history any more."));
+            part.lost.push(name);
             return part;
         }
         part.gaps
@@ -410,9 +409,7 @@ pub(crate) fn look(asked: &[Asked], project: &Project, program: &Path, ends: Ins
         changes_seen.extend(changes(&log, &ecosystems));
     }
     if project.folder.join(".git/shallow").exists() {
-        part.unknown.push(format!(
-            "The history of {name} is cut off, because it was fetched that way."
-        ));
+        part.cut_off.push(name.clone());
     }
 
     let mut files = BTreeMap::new();

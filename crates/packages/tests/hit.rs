@@ -364,7 +364,7 @@ fn what_nobody_can_read_is_no_no() {
     let answers = computer.hit("arrayref@0.3.10");
     assert_eq!(answers.answers[0].answer, Verdict::Unsure);
     assert_eq!(answers.gaps, ["Git can't read the history of broken."]);
-    assert_eq!(answers.unknown, ["empty has no history any more."]);
+    assert_eq!(answers.unknown, ["The history of empty is gone."]);
 
     // And one that takes forever.
     let mut computer = Computer::new();
