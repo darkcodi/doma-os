@@ -501,18 +501,21 @@ fn apps(reach: Option<&Reach>, extra: &Extra, cx: &ViewCx) -> View {
 /// Which programs may open what is in the folder, if not all of them may.
 fn protected(own: &Protects) -> View {
     let there = own.gone.is_none();
-    let words = note(own.gone.as_deref().unwrap_or(&own.tick.note)).id("properties.protect.note");
-    let tick = column([
-        check_box(
-            "properties.protect",
-            "Only these programs may open what is in here:",
-            own.tick.on,
-        )
-        .enabled(there && !own.tick.fixed),
-        words.margins(2.0, 0.0, 0.0, 19.0),
-    ])
-    .margins(0.0, 0.0, 8.0, 0.0)
-    .rigid();
+    let words = own.gone.as_deref().unwrap_or(&own.tick.note);
+    let words = (!words.is_empty()).then(|| {
+        note(words)
+            .id("properties.protect.note")
+            .margins(2.0, 0.0, 0.0, 19.0)
+    });
+    let tick = check_box(
+        "properties.protect",
+        "Only these programs may open what is in here:",
+        own.tick.on,
+    )
+    .enabled(there && !own.tick.fixed);
+    let tick = column([tick].into_iter().chain(words))
+        .margins(0.0, 0.0, 8.0, 0.0)
+        .rigid();
     let can = there && own.tick.on && !own.tick.fixed;
     column([
         tick,

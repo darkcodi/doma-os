@@ -117,7 +117,7 @@ impl Who {
                 .rigid()
         });
         let mut lines: Vec<View> = boxes.collect();
-        if lines.is_empty() {
+        if lines.is_empty() && enabled {
             let words = "Only you, in Explorer. Every program is refused.";
             lines.push(label(format!("{id}.nobody"), words).soft().wrapped());
         }
