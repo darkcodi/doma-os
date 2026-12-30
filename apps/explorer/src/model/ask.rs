@@ -10,9 +10,13 @@ use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
 use crate::model::{Answers, Fullness, Openers, Rights};
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
+use doma_guard::files::Seen;
 use doma_profile::{Change, Setup};
+use doma_protected_windows::Apps;
+use doma_protected_windows::picker::Wanted;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// A sentence for the owner about what went wrong.
 pub type Sentence = String;
@@ -214,6 +218,24 @@ pub enum Ask {
         turn: u64,
     },
     ChangeApps(Box<Rights>),
+    /// Changes the list of protected files.
+    Protect(Vec<doma_guard::files::Step>),
+    /// Who has something open in a folder that may get onto it.
+    Using {
+        folder: PathBuf,
+        turn: u64,
+    },
+    /// Which programs there are, for the window that picks one.
+    Programs,
+    /// Whether this one can be on the list.
+    LookAt {
+        window: String,
+        turn: u64,
+        apps: Arc<Apps>,
+        wanted: Wanted,
+    },
+    /// These are in the Trash now, and stay protected there: what they belonged to, and where they are.
+    Trashed(Vec<(String, PathBuf)>),
     /// Ends an app and opens it again.
     RestartApp(String),
     BringBack {
@@ -459,6 +481,20 @@ pub enum News {
     },
     /// Some app may do something else now.
     RightsChanged,
+    /// Which files are protected. An error if the guard is gone.
+    Protection(Result<Box<doma_guard::files::State>, Sentence>),
+    /// [`Ask::Protect`] is done, or can't be.
+    Protected(Result<(), Sentence>),
+    Using {
+        turn: u64,
+        using: Vec<Seen>,
+    },
+    Programs(Arc<Apps>),
+    LookedAt {
+        window: String,
+        turn: u64,
+        seen: Result<Seen, Sentence>,
+    },
     /// These run and have to be started again for all of it to count: IDs and names.
     AppsChanged(Result<Vec<(String, String)>, Sentence>),
     BroughtBack {

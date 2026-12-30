@@ -1,7 +1,7 @@
 //! The property sheets: General with the attributes, Apps of a folder, and Earlier versions.
 
 use super::window::{Extra, app_icon};
-use crate::model::{Earlier, Explorer, Of, Openers, Properties, Reach, Tab, Tick};
+use crate::model::{Earlier, Explorer, Of, Openers, Properties, Protects, Reach, Tab, Tick};
 use crate::rules::{Lasting, Repo};
 use crate::words::{self, Now};
 use doma_permission_windows::words as rights;
@@ -51,6 +51,7 @@ pub fn sheet(
     let page = match (&properties.of, properties.front(), properties.one()) {
         (Of::Files, Tab::Earlier, Some(_)) => earlier(files, properties, extra, cx),
         (Of::Files, Tab::Apps, Some(_)) => apps(properties.reach.as_ref(), extra, cx),
+        (Of::Files, Tab::Protected, Some(_)) => protected(&files.protects(properties)),
         (Of::Files, ..) => general(files, key, properties, extra, cx),
         (Of::Drive(id), ..) => drive(files, properties, id, cx),
         (Of::Trash, ..) => trash(files),
@@ -492,6 +493,39 @@ fn apps(reach: Option<&Reach>, extra: &Extra, cx: &ViewCx) -> View {
                 .into_iter()
                 .chain(note),
         )
+        .rigid(),
+    ])
+    .grow()
+}
+
+/// Which programs may open what is in the folder, if not all of them may.
+fn protected(own: &Protects) -> View {
+    let there = own.gone.is_none();
+    let words = note(own.gone.as_deref().unwrap_or(&own.tick.note)).id("properties.protect.note");
+    let tick = column([
+        check_box(
+            "properties.protect",
+            "Only these programs may open what is in here:",
+            own.tick.on,
+        )
+        .enabled(there && !own.tick.fixed),
+        words.margins(2.0, 0.0, 0.0, 19.0),
+    ])
+    .margins(0.0, 0.0, 8.0, 0.0)
+    .rigid();
+    let can = there && own.tick.on && !own.tick.fixed;
+    column([
+        tick,
+        own.who.view("properties.protect.who", can).grow(),
+        note("You can always open it in Explorer. All other programs are refused, also Claude Code and cargo.")
+            .margins(8.0, 0.0, 0.0, 0.0)
+            .rigid(),
+        row([
+            button("properties.protect.allow", "Allow a program…").enabled(can),
+            button("properties.protect.list", "All protected files…").enabled(there),
+        ])
+        .gap(6.0)
+        .margins(10.0, 0.0, 0.0, 0.0)
         .rigid(),
     ])
     .grow()

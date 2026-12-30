@@ -45,6 +45,13 @@ pub struct Apps {
     programs: Vec<PathBuf>,
 }
 
+/// Only for whoever keeps one in something that is compared.
+impl PartialEq for Apps {
+    fn eq(&self, other: &Apps) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
 impl Apps {
     /// Reads the disk, so it belongs beside the interface.
     pub fn read(places: Places, home: PathBuf, programs: Vec<PathBuf>) -> Apps {

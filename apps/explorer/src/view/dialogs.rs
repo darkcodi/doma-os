@@ -32,6 +32,7 @@ pub fn window(files: &Explorer, window: &Window, extra: &Extra, cx: &ViewCx) -> 
     match &window.what {
         Show::OpenWith(question) => open_with(question, extra, cx),
         Show::Right(question) => right(question, cx),
+        Show::Pick(pick) => pick.picker.view(pick.apps.as_deref(), cx),
         Show::Alert(alert) => message(alert, cx),
         Show::Include(include) => include_view(include, cx),
         Show::Unlock(unlock) => unlock_view(unlock, cx),
