@@ -516,6 +516,66 @@ fn laptop() -> Desk {
 }
 
 #[test]
+fn the_hammer_counts_running_and_queued_jobs_like_the_bell() {
+    use doma_look::{Look, Paint};
+    let mut desk = laptop();
+    let red = Look::built_in().color(Paint::Unread).to_array();
+    for count in [0, 1, 3, 2, 1, 0, 99, 100] {
+        let jobs = (0..count)
+            .map(|i| Build {
+                id: i.to_string(),
+                project: "doma-os".into(),
+                command: "cargo build".into(),
+                stage: if i < 2 { "Building" } else { "Queued" }.into(),
+                progress: None,
+                queued: i >= 2,
+            })
+            .collect();
+        desk.hear(News::Builds(Some(jobs)));
+        if count == 3 {
+            assert_eq!(
+                desk.app.node("tray.builds").value.as_deref(),
+                Some("2 running, 1 queued")
+            );
+            desk.save("build-server-active");
+            // Let the laptop's announcement about uncommitted changes finish.
+            desk.app.pass(Duration::from_secs(60));
+            let rest = desk.app.counts();
+            desk.app.pass(Duration::from_secs(3600));
+            assert_eq!(desk.app.counts().frames, rest.frames);
+            assert_eq!(desk.app.counts().wakeups, rest.wakeups);
+        }
+        desk.hear(News::Missed(
+            (1..=count)
+                .map(|i| mail(i, "Message", "Hello", true))
+                .collect(),
+        ));
+        let pixels = desk.app.picture();
+        let icon = |id| {
+            let area = desk.app.node(id).bounds;
+            let mut dots = Vec::new();
+            for y in 0..area.height as u32 {
+                for x in 0..area.width as u32 {
+                    dots.push(pixels.pixel(area.x as u32 + x, area.y as u32 + y));
+                }
+            }
+            dots
+        };
+        let hammer = icon("tray.builds");
+        let bell = icon("taskbar.missed");
+        assert!(hammer != bell, "each button must keep its own icon");
+        assert_eq!(hammer.contains(&red), count > 0);
+        let badge = |pixel| pixel == &red;
+        assert!(
+            hammer.iter().map(badge).eq(bell.iter().map(badge)),
+            "{count} jobs"
+        );
+    }
+    desk.hear(News::Builds(None));
+    assert!(!desk.app.has("tray.builds"));
+}
+
+#[test]
 fn the_build_server_sign_only_appears_when_enabled_and_opens_a_live_list() {
     let mut desk = laptop();
     assert!(!desk.app.has("tray.builds"));
@@ -987,6 +1047,28 @@ fn super_opens_the_menu_and_a_letter_there_opens_search() {
             files: vec!["doma:search/f".into()]
         }]
     );
+}
+
+#[test]
+fn search_gets_the_display_of_the_start_menu() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    desk.says(ToProgram::Super);
+    desk.orders();
+    desk.app.press("f");
+    let search = |files: &[&str]| Order::Open {
+        app: "search".into(),
+        files: files.iter().map(|file| (*file).into()).collect(),
+    };
+    assert_eq!(
+        desk.orders(),
+        [search(&["doma:search/f", "doma:search-on/eDP-1"])]
+    );
+
+    desk.app.activate_window("taskbar@Dell 1");
+    desk.app.click("taskbar.start");
+    desk.orders();
+    desk.app.click("menu.search");
+    assert_eq!(desk.orders(), [search(&["doma:search-on/Dell%201"])]);
 }
 
 #[test]

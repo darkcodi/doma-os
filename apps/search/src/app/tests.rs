@@ -51,9 +51,46 @@ fn open() -> (Window, FakeAround) {
 #[test]
 fn it_goes_on_with_what_was_typed_in_the_main_menu() {
     let (mut app, around) = closed();
-    around.ask(&mut app, Input::Begin("b".into()));
+    around.ask(
+        &mut app,
+        Input::Begin {
+            typed: "b".into(),
+            display: None,
+        },
+    );
     app.type_text("le");
     assert_eq!(app.node(ids::INPUT).value.as_deref(), Some("ble"));
+}
+
+#[test]
+fn only_the_search_opened_from_start_uses_its_display() {
+    let (mut app, around) = closed();
+    let display = |app: &Window| {
+        let doma_toolkit::Kind::Bar(bar) = &app.windows()[0].kind else {
+            panic!("Search has to be a bar");
+        };
+        bar.display.clone()
+    };
+    let begin = || Input::Begin {
+        typed: "b".into(),
+        display: Some("Dock".into()),
+    };
+    around.ask(
+        &mut app,
+        Input::Displays(vec!["Panel".into(), "Dock".into()]),
+    );
+    around.ask(&mut app, begin());
+    assert_eq!(display(&app).as_deref(), Some("Dock"));
+    app.press("Escape");
+    around.ask(&mut app, Input::Toggle);
+    assert_eq!(display(&app), None);
+    app.press("Escape");
+    around.ask(&mut app, begin());
+    around.ask(&mut app, Input::Displays(vec!["Panel".into()]));
+    assert!(app.windows().is_empty());
+    // A request that was already on its way mustn't wait for the missing display.
+    around.ask(&mut app, begin());
+    assert_eq!(display(&app), None);
 }
 
 fn told(app: &mut Window) -> Vec<ToCompositor> {

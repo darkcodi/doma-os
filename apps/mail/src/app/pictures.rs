@@ -3,11 +3,13 @@
 use super::{Dialog, Preview, Window};
 use crate::{
     fetch,
+    render::Pane,
     worker::{Msg, Request},
 };
 use doma_mail_core::{Error, Result};
-use doma_toolkit::{Cx, Event, Look, Picture, Sender, Value, What};
+use doma_toolkit::{Cx, Event, Picture, Sender, Value, What};
 use std::{
+    cell::Cell,
     collections::BTreeMap,
     sync::{Arc, mpsc},
     time::{Duration, Instant},
@@ -24,12 +26,25 @@ pub struct Pictures {
     pub images: Images,
     pub active: Option<Batch>,
     pub failed: bool,
-    pub rendering: Option<u64>,
+    pub rendering: Option<(u64, Pane)>,
+    reflow: Option<Sender<Msg>>,
+    pane: Cell<Option<Pane>>,
     // Many pictures can arrive while the helper draws the previous ones.
     drawn: usize,
 }
 
 impl Pictures {
+    // A move between displays can change the scale without a resize event.
+    // Only the real reading pane asks for work, and only when its size changes.
+    pub fn fit(&self, pane: Pane) {
+        if let Some(tell) = &self.reflow
+            && self.pane.replace(Some(pane)) != Some(pane)
+            && self.rendering.is_none()
+        {
+            tell.send(Msg::Reflow);
+        }
+    }
+
     pub fn stop(&mut self) {
         if let Some(batch) = self.active.take() {
             batch.stop.cancel();
@@ -111,15 +126,15 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Download> {
 }
 
 impl Window {
-    pub fn show_formatting(&mut self) {
+    pub fn show_formatting(&mut self, cx: &Cx<Msg>) {
         let Some(preview) = &mut self.preview else {
             return;
         };
         if preview.rendered.is_some() {
             preview.pictures = Pictures::default();
             preview.rendered = None;
-        } else {
-            self.draw_message();
+        } else if preview.message.html.is_some() {
+            preview.pictures.reflow = Some(cx.sender());
         }
     }
 
@@ -133,28 +148,34 @@ impl Window {
         let Some(html) = preview.message.html.clone() else {
             return;
         };
-        let size = &Look::built_in().size;
-        let pane = (self.window_width - self.width - size.pane.divider).max(size.mail.reading);
-        let width = (pane - size.scroll.width - size.unit * 5.0).clamp(128., 4096.) as u32;
+        let Some(pane) = preview.pictures.pane.get() else {
+            return;
+        };
         self.serial += 1;
         let ticket = self.serial;
-        preview.pictures.rendering = Some(ticket);
+        preview.pictures.rendering = Some((ticket, pane));
         preview.pictures.drawn = preview.pictures.images.len();
         let images = preview.pictures.images.clone();
-        self.ask(Request::Render(ticket, html, width, images));
+        self.ask(Request::Render(ticket, html, pane, images));
     }
 
     pub fn formatted(&mut self, ticket: u64, result: Result<Frame>) {
-        let Some(preview) = self
-            .preview
-            .as_mut()
-            .filter(|p| p.pictures.rendering == Some(ticket))
-        else {
+        let Some(preview) = self.preview.as_mut() else {
+            return;
+        };
+        let Some((current, pane)) = preview.pictures.rendering else {
+            return;
+        };
+        if current != ticket {
             return;
         };
         let first = preview.rendered.is_none();
         let pictures = &mut preview.pictures;
         pictures.rendering = None;
+        if pictures.pane.get() != Some(pane) {
+            self.draw_message();
+            return;
+        }
         let Ok((frame, urls)) = result else {
             preview.rendered = None;
             preview.pictures = Pictures::default();

@@ -54,8 +54,12 @@ pub struct Command {
 pub enum Input {
     /// Somebody asked for Search, or for putting it away.
     Toggle,
-    /// Somebody has begun to type elsewhere, and goes on here: a letter in the main menu.
-    Begin(String),
+    /// From the Start menu, with what was typed there and the display it was on.
+    Begin {
+        typed: String,
+        display: Option<String>,
+    },
+    Displays(Vec<String>),
     /// `Esc`, a click elsewhere, or the lock screen.
     Close,
     Type(String),
@@ -175,6 +179,8 @@ pub enum Status {
 
 pub struct Model {
     open: bool,
+    displays: Vec<String>,
+    pub(crate) display: Option<String>,
     locked: bool,
     typed: String,
     query: Query,
@@ -218,6 +224,8 @@ impl Model {
         let saved = saved.unwrap_or(&Value::Null);
         let mut model = Model {
             open: false,
+            displays: Vec::new(),
+            display: None,
             locked: false,
             typed: String::new(),
             query: Query::default(),
@@ -330,10 +338,10 @@ impl Model {
         let mut effects = Vec::new();
         match input {
             Input::Toggle if self.open => self.close(&mut effects),
-            Input::Toggle => self.show(&mut effects),
-            Input::Begin(typed) => {
+            Input::Toggle => self.show(None, &mut effects),
+            Input::Begin { typed, display } => {
                 if !self.open {
-                    self.show(&mut effects);
+                    self.show(display, &mut effects);
                 }
                 if self.open {
                     self.set_text(&typed);
@@ -360,6 +368,17 @@ impl Model {
             Input::Apps(apps) => {
                 self.apps = Apps::new(apps);
                 self.rebuild();
+            }
+            Input::Displays(displays) => {
+                // A bar bound to a missing display would stay invisible until it came back.
+                if self
+                    .display
+                    .as_ref()
+                    .is_some_and(|name| !displays.contains(name))
+                {
+                    self.close(&mut effects);
+                }
+                self.displays = displays;
             }
             Input::Windows(windows) => {
                 self.windows = windows;
@@ -422,11 +441,13 @@ impl Model {
         effects
     }
 
-    fn show(&mut self, effects: &mut Vec<Effect>) {
+    fn show(&mut self, display: Option<String>, effects: &mut Vec<Effect>) {
         if self.locked {
             return;
         }
         self.open = true;
+        self.display =
+            display.filter(|name| self.displays.is_empty() || self.displays.contains(name));
         self.set_text("");
         self.front = self.last_active;
         effects.push(Effect::Opened);
@@ -446,6 +467,7 @@ impl Model {
             return;
         }
         self.open = false;
+        self.display = None;
         self.set_text("");
         // What was found is out of date the next time, and only takes up memory until then.
         self.rows = Vec::new();

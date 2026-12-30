@@ -1,0 +1,73 @@
+# The window in front can be on another display than the Start menu.
+schema = 1
+title = "Search opens where the Start menu was"
+fixture = "studio"
+
+[[step]]
+do = "set-displays"
+displays = [
+  { name = "Panel", width = 1920, height = 1080, scale = 1.5, rotation = 0, refresh = 60000, x = 0, y = 0 },
+  { name = "Dock", width = 1440, height = 900, scale = 1.0, rotation = 0, refresh = 60000, x = 1280, y = 300 },
+]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar@Dock", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "press"
+keys = "Super+Shift+Right"
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar@Panel", id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "blue"
+
+[[step]]
+do = "wait"
+target = { window = "search@Panel", id = "search.input" }
+until = { focused = true, value = "blue" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.input" }
+until = { gone = true }
+timeout-ms = 10000
+
+# Move the window back and use the Start button on the other display.
+[[step]]
+do = "press"
+keys = "Super+Shift+Left"
+
+[[step]]
+do = "click"
+target = { window = "taskbar@Dock", id = "taskbar.start" }
+
+[[step]]
+do = "click"
+target = { window = "taskbar@Dock", id = "menu.search" }
+
+[[expect]]
+do = "wait"
+target = { window = "search@Dock", id = "search.input" }
+until = { focused = true, value = "" }
+timeout-ms = 10000

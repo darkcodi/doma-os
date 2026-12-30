@@ -77,7 +77,6 @@ pub struct Window {
     pub warning: Option<String>,
     pub dialog: Option<Dialog>,
     pub width: f32,
-    window_width: f32,
     /// Distinguish repeated requests for the same account or draft.
     pub serial: u64,
     ticket: u64,
@@ -135,7 +134,6 @@ impl Window {
                 .as_f64()
                 .map(|n| n as f32)
                 .unwrap_or(Look::built_in().size.mail.inbox),
-            window_width: Look::built_in().size.mail.window[0],
             serial: 0,
             ticket: 0,
             limit: PAGE,
@@ -444,7 +442,7 @@ impl Window {
                 }
             }
             "mail.retry-read" => self.select(self.selected),
-            "mail.once" => self.show_formatting(),
+            "mail.once" => self.show_formatting(cx),
             "pictures.get" => self.request_pictures(),
             "pictures.retry" => self.retry_pictures(),
             "pictures.cancel" => self.cancel_pictures(),
@@ -587,7 +585,7 @@ impl Window {
                             pictures: Default::default(),
                             rendered: None,
                         });
-                        self.draw_message();
+                        self.show_formatting(cx);
                     }
                     Err(e) => self.preview_error = Some(e),
                 }
@@ -644,7 +642,6 @@ impl Window {
         }
         match (event.id.as_str(), event.what) {
             (_, What::Close) => self.quit(cx),
-            (_, What::Resized { width, .. }) => self.window_width = width,
             (view::LIST, What::Select(rows)) => {
                 let at = rows.single();
                 if at != self.selected {
@@ -698,6 +695,7 @@ impl App for Window {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
             Msg::Picture(update) => self.downloaded(update),
+            Msg::Reflow => self.draw_message(),
             Msg::Profile(settings) => {
                 self.prefs.receive(settings);
                 if self.prefs.changing() {

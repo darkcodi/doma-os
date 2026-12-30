@@ -1029,16 +1029,37 @@ fn a_window_that_is_pulled_off_a_half_gets_its_size_back_below_the_pointer() {
 }
 
 #[test]
-fn between_two_displays_the_pointer_goes_across_and_a_goal_is_on_its_own_display() {
+fn a_drag_can_cross_a_shared_edge_in_either_direction_and_keep_going() {
+    let mut desk = with_dock();
+    let a = desk.open("a");
+    let original = desk.content(a).size();
+    for (near, over, onward, outline) in [
+        (1599, 1605, 2100, Rect::new(800, 0, 800, 970)),
+        (1600, 1594, 900, Rect::new(1600, 0, 640, 800)),
+    ] {
+        assert!(desk.wm.begin_move(a, desk.title(a)));
+        for x in [near, over] {
+            desk.wm.drag_to(Point::new(x, 500));
+            assert_eq!(desk.wm.outline(), Some(outline));
+        }
+        let to = Point::new(onward, 500);
+        desk.wm.drag_to(to);
+        assert_eq!(desk.wm.outline(), None);
+        desk.wm.end_drag();
+        desk.turn();
+        assert_eq!(desk.title(a), to);
+        assert_eq!(desk.content(a).size(), original);
+        assert_eq!(desk.info(a).half, None);
+    }
+}
+
+#[test]
+fn a_goal_is_on_its_own_display_and_goes_away_with_it() {
     let mut desk = with_dock();
     let a = desk.open("a");
     let before = desk.content(a);
     let title = desk.title(a);
     assert!(desk.wm.begin_move(a, title));
-    for x in [1599, 1600] {
-        desk.wm.drag_to(Point::new(x, 500));
-        assert_eq!(desk.wm.outline(), None);
-    }
     desk.wm.drag_to(Point::new(1599, 900));
     assert!(desk.wm.outline().is_some(), "the other display ends above");
     desk.wm.drag_to(Point::new(1600 + 1279, 500));

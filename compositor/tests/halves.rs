@@ -234,7 +234,31 @@ fn the_outline_is_as_wide_as_an_edge_and_leaves_nothing_behind() {
 }
 
 #[test]
-fn between_two_displays_there_is_no_outline() {
+fn both_halves_at_a_shared_edge_accept_a_drag_that_skips_over_the_edge() {
+    for (start, over, wanted) in [
+        (200, 806.5, Rect::new(400, 0, 400, 600)),
+        (1000, 793.5, Rect::new(800, 100, 400, 600)),
+    ] {
+        let session = with_frames(&["800x600+0+0", "1200x900*1.5+800+100"]);
+        let mut app = session.app();
+        app.window("One", (300, 200), RED);
+        session.put("One", start, 200);
+        let (x, y) = title(&session, "One");
+        session.inputs([motion(x, y), press(LEFT), motion(over, 300.0)]);
+        let outline = || session.call(|state| state.windows.wm.outline());
+        assert_eq!(outline(), Some(wanted));
+        // Another event on the far side mustn't change the half under our hands.
+        session.input(motion(over, 310.0));
+        assert_eq!(outline(), Some(wanted));
+        session.input(release(LEFT));
+        app.roundtrip();
+        app.roundtrip();
+        assert_eq!(outer(&session, "One"), wanted);
+    }
+}
+
+#[test]
+fn a_window_can_go_straight_across_a_shared_edge_or_back_to_it() {
     let session = with_frames(&["800x600+0+0", "1200x900*1.5+800+100"]);
     let mut app = session.app();
     app.window("One", (300, 200), RED);
@@ -245,9 +269,11 @@ fn between_two_displays_there_is_no_outline() {
         session.input(motion(x, y));
         session.call(|state| state.windows.wm.outline())
     };
-    assert_eq!(outline(799.99, 300.0), None);
-    assert_eq!(outline(800.0, 300.0), None);
     let left = Rect::new(400, 0, 400, 600);
+    assert_eq!(outline(796.0, 300.0), Some(left));
+    assert_eq!(outline(800.0, 300.0), Some(left));
+    assert_eq!(outline(950.0, 300.0), None);
+    assert_eq!(outline(804.0, 300.0), Some(Rect::new(800, 100, 400, 600)));
     assert_eq!(outline(799.99, 50.0), Some(left), "nothing is beside it");
     let right = Rect::new(1200, 100, 400, 600);
     assert_eq!(outline(1599.99, 300.0), Some(right));

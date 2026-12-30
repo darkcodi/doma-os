@@ -63,6 +63,35 @@ fn variable(command: &mut Command, key: &str, value: impl AsRef<OsStr>) {
     command.arg("--setenv").arg(key).arg(value);
 }
 
+fn system_files(sandbox: &mut Command, exists: impl Fn(&Path) -> bool) {
+    for name in [
+        "/bin",
+        "/usr",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/lib32",
+        "/nix/store",
+        "/run/current-system/sw",
+        "/run/opengl-driver",
+        "/etc/ld.so.cache",
+        "/etc/fonts",
+        "/etc/localtime",
+        // Doma keeps named time zones here instead of under /usr.
+        "/etc/zoneinfo",
+        "/etc/os-release",
+        "/etc/protocols",
+        "/etc/services",
+        "/etc/nsswitch.conf",
+        "/etc/ssl/certs/ca-bundle.crt",
+        "/etc/ssl/certs/ca-certificates.crt",
+    ] {
+        if exists(Path::new(name)) {
+            sandbox.args(["--ro-bind", name, name]);
+        }
+    }
+}
+
 impl<'a> Sandbox<'a> {
     pub fn new(
         state: &'a Path,
@@ -132,30 +161,7 @@ impl<'a> Sandbox<'a> {
         if network {
             sandbox.arg("--share-net");
         }
-        for name in [
-            "/bin",
-            "/usr",
-            "/sbin",
-            "/lib",
-            "/lib64",
-            "/lib32",
-            "/nix/store",
-            "/run/current-system/sw",
-            "/run/opengl-driver",
-            "/etc/ld.so.cache",
-            "/etc/fonts",
-            "/etc/localtime",
-            "/etc/os-release",
-            "/etc/protocols",
-            "/etc/services",
-            "/etc/nsswitch.conf",
-            "/etc/ssl/certs/ca-bundle.crt",
-            "/etc/ssl/certs/ca-certificates.crt",
-        ] {
-            if Path::new(name).exists() {
-                sandbox.args(["--ro-bind", name, name]);
-            }
-        }
+        system_files(sandbox, Path::exists);
         if network {
             for name in ["/etc/hosts", "/etc/resolv.conf"] {
                 sandbox.args(["--ro-bind-try", name, name]);
@@ -394,6 +400,25 @@ impl Drop for Sandbox<'_> {
             if entry.file_type().is_dir() {
                 let _ = fs::set_permissions(entry.path(), fs::Permissions::from_mode(0o700));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_time_zones_are_read_only_without_sharing_all_of_etc() {
+        for dir in ["/etc/zoneinfo", "/usr"] {
+            let mut command = Command::new("bwrap");
+            system_files(&mut command, |path| {
+                path == Path::new(dir) || path == Path::new("/etc")
+            });
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                ["--ro-bind", dir, dir]
+            );
         }
     }
 }

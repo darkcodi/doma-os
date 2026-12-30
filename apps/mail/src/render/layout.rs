@@ -2,13 +2,13 @@
 //! rights. Use Doma's own text engine, built-in fonts and decoded pixels.
 
 use super::{
-    Images,
+    Images, Pane,
     body::{self, Block, Slot},
 };
 use doma_look::{Icons, LookPlace};
 use doma_toolkit::{
     Canvas, Drawn, IconState, Look, Op, Paint, Painter, Point, Rect, Region, Size, TextAlign,
-    TextEngine, TextSpec, Type, resize,
+    TextEngine, TextSpec, Type, px, resize,
 };
 use std::sync::Arc;
 
@@ -18,12 +18,13 @@ struct Page {
     icons: Icons,
     ops: Vec<Op>,
     width: i32,
+    scale: f32,
     y: i32,
 }
 
 impl Page {
     fn text(&mut self, spec: &TextSpec, at: Point, color: Paint) -> i32 {
-        let text = self.engine.layout(spec, self.look, 1.0);
+        let text = self.engine.layout(spec, self.look, self.scale);
         let height = text.size().height;
         self.ops.push(Op::Text {
             text,
@@ -36,14 +37,19 @@ impl Page {
         height
     }
 
-    fn image(&mut self, slot: &Slot, images: &Images, left: i32, space: i32) -> i32 {
-        let gap = self.look.size.unit.round() as i32;
+    fn fits(&self, bottom: i32) -> Option<()> {
+        (bottom <= super::HEIGHT as i32
+            && self.width as usize * bottom as usize * 4 <= super::OUTPUT)
+            .then_some(())
+    }
+
+    fn image(&mut self, slot: &Slot, images: &Images, left: i32, space: i32) -> Option<i32> {
+        let gap = px(self.look.size.unit, self.scale);
         let picture = images.get(&slot.url);
-        let target = slot
-            .width
-            .or_else(|| picture.map(|p| p.width as i32))
-            .unwrap_or(space);
-        let width = target.clamp(1, space);
+        // An image's natural width is in CSS pixels. Cap any enlargement
+        // at the display scale, independent of sender-supplied dimensions.
+        let natural = picture.map_or(space, |p| px(p.width as f32, self.scale));
+        let width = slot.width.unwrap_or(natural).clamp(1, space.min(natural));
         let x = left
             + match slot.align {
                 TextAlign::Start => 0,
@@ -51,10 +57,9 @@ impl Page {
                 TextAlign::End => space - width,
             };
         if let Some(picture) = picture {
-            // Keep the aspect ratio. Never allocate a bitmap larger than
-            // the decoded source for a sender-supplied size.
-            let width = width.min(picture.width as i32);
             let height = (picture.height as i32 * width / picture.width as i32).max(1);
+            // Check the output budget before allocating enlarged pixels.
+            self.fits(self.y + height)?;
             let size = Size::new(width, height);
             let scaled = if width == picture.width as i32 {
                 picture.clone()
@@ -66,20 +71,22 @@ impl Page {
                 rect: Rect::new(x, self.y, width, height),
                 opacity: 1.0,
             });
-            return height;
+            return Some(height);
         }
         let side = self.look.size.icon_small;
-        let icon = side as i32;
-        let height = self.look.text(Type::Body).line as i32 * 3;
+        let icon = px(side, self.scale);
+        let height = px(self.look.text(Type::Body).line, self.scale) * 3;
         self.ops.push(Op::Outline {
             rect: Rect::new(x, self.y, width, height),
-            width: 1,
+            width: px(1., self.scale),
             radius: 0.0,
             color: self.look.color(Paint::Face),
         });
         if width >= icon + 2 * gap {
             self.ops.push(Op::Picture {
-                picture: self.icons.icon("image", side, 1.0, IconState::default()),
+                picture: self
+                    .icons
+                    .icon("image", side, self.scale, IconState::default()),
                 rect: Rect::new(x + gap, self.y + gap, icon, icon),
                 opacity: 1.0,
             });
@@ -93,11 +100,11 @@ impl Page {
                 Paint::InkSoft,
             );
         }
-        height
+        Some(height)
     }
 
     fn compose(&mut self, blocks: Vec<Block>, images: &Images) -> Option<()> {
-        let gap = self.look.size.unit.round().max(1.0) as i32 * 2;
+        let gap = px(self.look.size.unit, self.scale) * 2;
         let mut blocks = blocks.into_iter().peekable();
         while let Some(block) = blocks.next() {
             if self.y > 0 {
@@ -122,24 +129,22 @@ impl Page {
                         slots.push(next);
                     }
                     let column = (self.width + gap) / slots.len() as i32;
-                    slots
-                        .iter()
-                        .enumerate()
-                        .map(|(i, slot)| self.image(slot, images, i as i32 * column, column - gap))
-                        .max()?
+                    let mut height = 0;
+                    for (i, slot) in slots.iter().enumerate() {
+                        let left = i as i32 * column;
+                        height = height.max(self.image(slot, images, left, column - gap)?);
+                    }
+                    height
                 }
             };
-            if self.y > super::HEIGHT as i32
-                || self.width as usize * self.y as usize * 4 > super::OUTPUT
-            {
-                return None;
-            }
+            self.fits(self.y)?;
         }
         Some(())
     }
 }
 
-pub(super) fn draw(html: &str, width: u32, images: &Images) -> Option<Vec<u8>> {
+pub(super) fn draw(html: &str, pane: Pane, images: &Images) -> Option<Vec<u8>> {
+    let Pane { width, scale } = pane;
     let look = Look::built_in();
     let place = LookPlace::built_in();
     let mut page = Page {
@@ -148,9 +153,10 @@ pub(super) fn draw(html: &str, width: u32, images: &Images) -> Option<Vec<u8>> {
         icons: Icons::new(look, &place),
         ops: Vec::new(),
         width: width as i32,
+        scale,
         y: 0,
     };
-    page.compose(body::blocks(html, page.width)?, images)?;
+    page.compose(body::blocks(html, pane)?, images)?;
     let height = page.y as u32;
     let count = width as usize * height as usize * 4;
     if height == 0 || count > super::OUTPUT {

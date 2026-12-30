@@ -73,7 +73,7 @@ In this sketch, `(t)` stands for the small clock on the icon of a temporary item
 
 - **Double-click the title** to maximize the window, and again to restore it. A double-click on its icon closes it.
 - **Drag a maximized window by its title,** and it gets its size back below the pointer and comes along.
-- **Drag a title to the left or right edge of the screen** until the pointer is at the edge, and a line shows half of the screen. Let go, and the window has that half. At the upper edge, the line goes around everything, and the window is maximized. The line looks like the one that a window was moved with in Windows 2000. Between two displays the pointer just goes across, and `Esc` puts the window back.
+- **Drag a title to the left or right edge of a display** and a line shows half of that display. Let go, and the window has that half. Where two displays meet, the line stays on the side you came from even if the pointer goes a little past the edge. Keep dragging to take the window across. At the upper edge, the line goes around everything, and the window is maximized. The line looks like the one that a window was moved with in Windows 2000. `Esc` puts the window back.
 - **A window on a half** is beside the taskbar and not under it, and keeps its frame. An app that needs more than that gets it, from the edge on. Drag an edge of the window, and it is a window like any other again. Drag its title, and it gets its size back below the pointer. **Restore** takes it back to where it was before, also after an update or when it opens the next time. If another window of the same app has that half already, a new one opens beside it.
 - **Right-click the title,** or the button in the taskbar, for the window menu: **Restore**, **Move**, **Size**, **Minimize**, **Maximize** and **Close**. With more than one display, it also has **Move to the other display**.
 - **A maximized window** fills everything above the taskbar and keeps its title bar. Only a full screen, such as a film, covers the taskbar too.
@@ -839,7 +839,11 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Build Monitor
 
-Click the steel hammer in the tray to see what is running and what is waiting. Each job shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
+The steel hammer in the tray counts running and queued jobs together. Like the bell, it shows the number in red at the lower right, **99+** above 99 and no number when idle. Point at the hammer to see how many jobs are running and how many are waiting.
+
+![The hammer counts three builds while the bell shows one unread notification](images/builds/hammer.png)
+
+Click the hammer to see the jobs. Each shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
 
 ![The build server list with two jobs running and one queued](images/builds/tray.png)
 
@@ -943,7 +947,7 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 
 **Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
 
-**Reading formatted mail.** Mail shows headings, emphasis, lists, quotes and other supported formatting as soon as you open a message. **Message > Show plain text** returns to selectable text. If the isolated drawing process fails, Mail leaves the plain text in place.
+**Reading formatted mail.** Mail shows headings, emphasis, lists, quotes and other supported formatting as soon as you open a message. Links show the words or picture the sender chose. **Message > Show plain text** returns to selectable text. If the sender supplied only HTML, the plain text includes web addresses you can copy. If the isolated drawing process fails, Mail leaves the plain text in place.
 
 **Get pictures…** appears in a yellow strip when a message has external pictures it can load. Click it to see which sites would receive a request. **Cancel** closes this list without contacting any of them. **Load pictures** starts the download. The initial choice is **Only this message**. To remember the exact sender for this account, choose **Always for** before loading. Clear the check mark in **Message > Always get pictures from** to stop.
 
