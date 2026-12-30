@@ -5,8 +5,10 @@ use std::future::pending;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use doma_bus::preferences::Section;
 use doma_bus::types::{Deed, Noticed, Sign, Trouble};
 use doma_bus::{SessionProxy, WATCHER};
 use doma_desktop::{Client, ClientEvent, ToCompositor, ToProgram, Topic};
@@ -21,6 +23,7 @@ use zbus::object_server::SignalEmitter;
 use crate::first::First;
 use crate::groups::{self, Priority, USUAL};
 use crate::judge::{self, Case, Look, Verdict, Window};
+use crate::policy::{self, Edit, Policy, Reply, Settings};
 use crate::state::{State, did};
 use crate::timers::{Alarms, Shortage, Starts, Timer};
 use crate::words;
@@ -53,12 +56,11 @@ const AT_ONCE: Duration = Duration::from_secs(1);
 const AGAIN: Duration = Duration::from_secs(3);
 
 /// What somebody asks for over the bus.
-#[derive(Debug)]
-pub enum Wish {
+pub(super) enum Wish {
     State(oneshot::Sender<String>),
-    Lowers(bool),
+    Edit(Edit, Reply),
+    Settings(Option<Settings>, Option<Reply>),
     PutBack(u32),
-    LeaveAlone { app: String, name: String, on: bool },
     Clear,
 }
 
@@ -73,16 +75,21 @@ impl Service {
         answer.await.map_err(|_| ends())
     }
 
-    fn set_lowers(&self, on: bool) -> Result<(), doma_bus::Error> {
-        self.wish(Wish::Lowers(on))
+    async fn set_lowers(&self, on: bool) -> Result<(), doma_bus::Error> {
+        self.edit(Edit::Lowers(on)).await
     }
 
     fn put_back(&self, id: u32) -> Result<(), doma_bus::Error> {
         self.wish(Wish::PutBack(id))
     }
 
-    fn leave_alone(&self, app: String, name: String, on: bool) -> Result<(), doma_bus::Error> {
-        self.wish(Wish::LeaveAlone { app, name, on })
+    async fn leave_alone(
+        &self,
+        app: String,
+        name: String,
+        on: bool,
+    ) -> Result<(), doma_bus::Error> {
+        self.edit(Edit::LeaveAlone { app, name, on }).await
     }
 
     fn clear(&self) -> Result<(), doma_bus::Error> {
@@ -94,6 +101,12 @@ impl Service {
 }
 
 impl Service {
+    async fn edit(&self, edit: Edit) -> Result<(), doma_bus::Error> {
+        let (done, answer) = oneshot::channel();
+        self.wish(Wish::Edit(edit, done))?;
+        answer.await.map_err(|_| ends())?
+    }
+
     fn wish(&self, wish: Wish) -> Result<(), doma_bus::Error> {
         self.0.send(wish).map_err(|_| ends())
     }
@@ -137,6 +150,9 @@ pub struct Watcher {
     /// `None` where no apps have groups.
     place: Option<PathBuf>,
     state: State,
+    policy: Policy,
+    settings: Option<Arc<Settings>>,
+    edits: mpsc::UnboundedSender<(Arc<Settings>, Edit, Reply)>,
     watched: HashMap<i32, Watched>,
     suspects: HashMap<i32, Suspect>,
     /// Those that somebody has given their priority back.
@@ -158,16 +174,27 @@ pub struct Watcher {
 pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> {
     let (tell, mut wishes) = mpsc::unbounded_channel();
     let bus = zbus::connection::Builder::session()
-        .serve_at(WATCHER.path, Service(tell))
+        .serve_at(WATCHER.path, Service(tell.clone()))
         .name(WATCHER.bus)
         .build()
         .await?;
+    let section = Section::subscribe(&bus, "watcher").await?;
+    let settings = Settings::read(&section).await;
+    let (edits, receive) = mpsc::unbounded_channel();
+    let following = policy::follow(section, receive, tell);
+    tokio::pin!(following);
     let mut watcher = Watcher {
         place: groups::place(&bus).await,
         bus,
         pace,
         reader: Reader::default(),
         state: State::open(State::place()),
+        policy: settings
+            .as_ref()
+            .map(|s| s.policy.clone())
+            .unwrap_or_default(),
+        settings: settings.map(Arc::new),
+        edits,
         watched: HashMap::new(),
         suspects: HashMap::new(),
         pardoned: HashSet::new(),
@@ -214,6 +241,12 @@ pub async fn run(pace: Pace, end: impl Future<Output = ()>) -> zbus::Result<()> 
         };
         tokio::select! {
             () = &mut end => break,
+            result = &mut following => {
+                if let Err(error) = result {
+                    tracing::warn!("The profile service can't be followed: {error}");
+                }
+                break;
+            }
             pid = alarms.next() => watcher.time_is_up(pid?),
             told = next_start(&mut starts) => {
                 (starts, tells_starts) = (None, told.is_ok());
@@ -325,7 +358,7 @@ impl Watcher {
             let app = groups::app_of(&unit);
             !judge::is_build(&process.name)
                 && !self.pardoned.contains(&process.key())
-                && !self.state.watched.left_alone.contains_key(&app)
+                && !self.policy.left_alone.contains_key(&app)
         });
         let look = process.as_ref().and_then(|process| {
             let look = Look::at(self.reader.proc(), pid, process.memory)?;
@@ -606,7 +639,7 @@ impl Watcher {
             ..Noticed::default()
         };
         // An app that has started another one shares its group with it. The other one has done nothing.
-        if self.state.watched.lowers && apps.len() < 2 && self.lower(unit).await {
+        if self.policy.lowers && apps.len() < 2 && self.lower(unit).await {
             noticed.lowered = true;
             noticed.did.push(did(Deed::Lowered));
         }
@@ -792,7 +825,7 @@ impl Watcher {
         let Some((pid, _)) = largest else { return };
         let app = groups::app_of(&unit);
         let Some(process) = look.get(pid) else { return };
-        if self.state.watched.left_alone.contains_key(&app) {
+        if self.policy.left_alone.contains_key(&app) {
             return;
         }
         self.reminded = Some(Instant::now() + REMINDS);
@@ -823,15 +856,35 @@ impl Watcher {
     async fn do_wish(&mut self, wish: Wish) {
         match wish {
             Wish::State(tell) => {
-                let state = serde_json::to_string(&self.state.watched).unwrap_or_default();
+                let watched = self.policy.watched(&self.state.watched.noticed);
+                let state = serde_json::to_string(&watched).unwrap_or_default();
                 let _ = tell.send(state);
                 return;
             }
-            Wish::Lowers(on) => {
-                self.state.watched.lowers = on;
-                if !on {
-                    self.put_all_back(Deed::BackAsked).await;
+            Wish::Edit(edit, done) => {
+                if let Some(current) = self.settings.clone() {
+                    let _ = self.edits.send((current, edit, done));
+                } else {
+                    let _ = done.send(Err(policy::unavailable()));
                 }
+                return;
+            }
+            Wish::Settings(settings, done) => {
+                self.settings = settings.map(Arc::new);
+                if let Some(current) = &self.settings
+                    && self.policy != current.policy
+                {
+                    self.set_policy(current.policy.clone()).await;
+                }
+                if let Some(done) = done {
+                    let _ = done.send(
+                        self.settings
+                            .as_ref()
+                            .map(|_| ())
+                            .ok_or_else(policy::unavailable),
+                    );
+                }
+                return;
             }
             Wish::PutBack(id) => {
                 // The whole app gets it back, whoever else in it is stuck.
@@ -841,18 +894,37 @@ impl Watcher {
                     self.pardon(|other, _| other == unit).await;
                 }
             }
-            Wish::LeaveAlone { app, name, on } => {
-                let left_alone = &mut self.state.watched.left_alone;
-                if on {
-                    left_alone.insert(app.clone(), name);
-                    self.pardon(|unit, _| groups::app_of(unit) == app).await;
-                } else {
-                    left_alone.remove(&app);
-                }
-            }
             Wish::Clear => self.state.clear(),
         }
         self.changed().await;
+    }
+
+    /// A restored profile can also give a running app its priority back. An
+    /// exception ends when removed, unlike a manual pardon of one process.
+    async fn set_policy(&mut self, policy: Policy) {
+        let before = std::mem::replace(&mut self.policy, policy);
+        if before.lowers && !self.policy.lowers {
+            self.put_all_back(Deed::BackAsked).await;
+        }
+        let exempt = self.suspects.iter().filter_map(|(pid, suspect)| {
+            let app = groups::app_of(&suspect.unit);
+            self.policy
+                .left_alone
+                .contains_key(&app)
+                .then_some((*pid, suspect.noticed))
+        });
+        for (pid, noticed) in exempt.collect::<Vec<_>>() {
+            if let Some(id) = noticed {
+                self.acquit(pid, id, Deed::BackAsked).await;
+            } else {
+                self.suspects.remove(&pid);
+                self.trust(pid, 1);
+            }
+        }
+        if self.suspects.is_empty() {
+            self.desktop = None;
+        }
+        self.announce().await;
     }
 
     /// Somebody knows better. These are never lowered again.
@@ -869,6 +941,10 @@ impl Watcher {
 
     async fn changed(&mut self) {
         self.state.save();
+        self.announce().await;
+    }
+
+    async fn announce(&self) {
         if let Ok(signals) = SignalEmitter::new(&self.bus, WATCHER.path) {
             let _ = Service::state_changed(&signals).await;
         }
