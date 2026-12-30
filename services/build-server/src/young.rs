@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 /// The settings of Cargo in the order of `RULES`, whose names they have in the environment.
 const KEYS: [[&str; 3]; 3] = [
@@ -89,16 +89,17 @@ pub(crate) fn for_job(sent: BTreeMap<String, String>) -> BTreeMap<String, String
     }
 }
 
-/// `cargo update zbus --precise 6.10.0`.
+/// `cargo update`, or `cargo update zbus --precise 6.10.0`.
 #[derive(Debug, PartialEq)]
-struct Precise {
-    package: String,
-    version: String,
+struct Update {
+    /// By their names, without a version. Empty for all.
+    packages: Vec<String>,
+    version: Option<String>,
     /// The options that have to stay for another command about the same project.
     place: Vec<OsString>,
 }
 
-impl Precise {
+impl Update {
     fn parse(args: &[OsString]) -> Option<Self> {
         let mut words = args.iter().map(|arg| arg.to_str());
         let mut place = Vec::new();
@@ -129,25 +130,20 @@ impl Precise {
                     }
                 }
                 _ if word.starts_with('+') && place.is_empty() && !update => {
-                    place.push(word.into())
+                    place.push(word.into());
                 }
                 "-v" | "-vv" | "--verbose" | "-q" | "--quiet" => {}
-                // Anything else, such as `--recursive`, is a command that isn't about one version.
+                // Anything else, such as `--dry-run` or `--recursive`, stays between Cargo and whoever typed it.
                 _ if word.starts_with('-') => return None,
                 "update" if !update => update = true,
                 _ if update => packages.push(word),
                 _ => return None,
             }
         }
-        let [package] = packages[..] else {
-            return None;
-        };
-        Some(Self {
-            package: package
-                .split_once('@')
-                .map_or(package, |(name, _)| name)
-                .into(),
-            version: version?,
+        let name = |package: &str| package.split('@').next().unwrap_or(package).to_owned();
+        update.then(|| Self {
+            packages: packages.into_iter().map(name).collect(),
+            version,
             place,
         })
     }
@@ -169,47 +165,137 @@ fn exceptions() -> Result<BTreeSet<String>> {
 
 type Packages = BTreeSet<(String, String)>;
 
-/// The name and version of a package in a `Cargo.lock`, if it is from a registry.
-fn id(package: &toml::Value) -> Option<(String, String)> {
-    let field = |name| package.get(name).and_then(toml::Value::as_str);
-    let source = field("source")?;
-    (source.starts_with("registry+") || source.starts_with("sparse+"))
-        .then_some((field("name")?.to_owned(), field("version")?.to_owned()))
-}
-
 fn as_lock(text: Option<&[u8]>) -> Result<toml::Table> {
     let text = std::str::from_utf8(text.unwrap_or_default())?;
     Ok(toml::from_str(text)?)
 }
 
-fn packages(lock: &toml::Table) -> Packages {
-    let all = lock.get("package").and_then(toml::Value::as_array);
-    all.into_iter().flatten().filter_map(id).collect()
+/// The name and version of a package in a `Cargo.lock`, if `from` accepts where it is from. A part of the project has no source.
+fn id(package: &toml::Value, from: impl Fn(&str) -> bool) -> Option<(String, String)> {
+    let field = |name| package.get(name).and_then(toml::Value::as_str);
+    from(field("source")?).then_some((field("name")?.to_owned(), field("version")?.to_owned()))
 }
 
-fn read(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("Cannot read {}", path.display())),
+/// Only a registry says when it published something.
+fn registry(source: &str) -> bool {
+    source.starts_with("registry+") || source.starts_with("sparse+")
+}
+
+fn packages(lock: &toml::Table, from: impl Fn(&str) -> bool) -> Packages {
+    let all = lock.get("package").and_then(toml::Value::as_array);
+    let all = all.into_iter().flatten();
+    all.filter_map(|package| id(package, &from)).collect()
+}
+
+/// `zbus@6.10.0`, as Cargo and the profile write it.
+fn spec((name, version): &(String, String)) -> String {
+    format!("{name}@{version}")
+}
+
+/// 6.10.0 is more than 6.9.0. What comes behind a hyphen makes no difference here.
+fn numbers(version: &str) -> Vec<u64> {
+    let numbers = version.split(['-', '+']).next().unwrap_or_default();
+    numbers.split('.').map_while(|n| n.parse().ok()).collect()
+}
+
+/// A project whose `Cargo.lock` is about to change.
+struct Project<'a> {
+    cargo: &'a OsStr,
+    /// What says which project it is, and which toolchain.
+    place: &'a [OsString],
+    lock: PathBuf,
+}
+
+impl<'a> Project<'a> {
+    fn find(cargo: &'a OsStr, place: &'a [OsString]) -> Result<Self> {
+        let mut project = Self {
+            cargo,
+            place,
+            lock: PathBuf::new(),
+        };
+        let found = project
+            .command(&["locate-project", "--workspace", "--message-format=plain"])
+            .stderr(Stdio::inherit())
+            .output()?;
+        ensure!(found.status.success(), "Cargo can't find the project.");
+        let manifest = PathBuf::from(std::str::from_utf8(&found.stdout)?.trim_end());
+        project.lock = manifest.with_file_name("Cargo.lock");
+        Ok(project)
+    }
+
+    fn command(&self, words: &[&str]) -> Command {
+        let toolchain = self
+            .place
+            .iter()
+            .take_while(|word| word.as_encoded_bytes().starts_with(b"+"));
+        let mut command = Command::new(self.cargo);
+        command
+            .args(toolchain.clone())
+            .args(words)
+            .args(self.place.iter().skip(toolchain.count()));
+        command
+    }
+
+    /// Runs Cargo and keeps what it says, which looks as it would have on the terminal.
+    fn quietly(command: &mut Command) -> Result<Output> {
+        if std::io::stderr().is_terminal() && env::var_os("NO_COLOR").is_none() {
+            command.env("CARGO_TERM_COLOR", "always");
+        }
+        Ok(command.output()?)
+    }
+
+    fn read(&self) -> Result<Option<Vec<u8>>> {
+        match fs::read(&self.lock) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => {
+                Err(error).with_context(|| format!("Cannot read {}", self.lock.display()))
+            }
+        }
+    }
+
+    /// In place, so that the file keeps its rights.
+    fn write(&self, text: Option<&[u8]>) -> Result<()> {
+        match text {
+            Some(text) => Ok(fs::write(&self.lock, text)?),
+            None => crate::state::remove(&self.lock),
+        }
+    }
+
+    fn packages(&self) -> Result<Packages> {
+        Ok(packages(&as_lock(self.read()?.as_deref())?, registry))
+    }
+
+    /// Has these packages chosen again, by the usual rule. For that they first leave `Cargo.lock`, because Cargo keeps
+    /// whatever is in there.
+    fn choose_again(&self, these: &Packages) -> Result<Output> {
+        let mut lock = as_lock(self.read()?.as_deref())?;
+        if let Some(all) = lock.get_mut("package").and_then(toml::Value::as_array_mut) {
+            all.retain(|package| id(package, registry).is_none_or(|id| !these.contains(&id)));
+        }
+        self.write(Some(toml::to_string(&lock)?.as_bytes()))?;
+        Self::quietly(self.command(&["update", "--workspace"]).env_remove(ALLOW))
+    }
+
+    /// Which of these packages there is no old enough version for. Tries one after the other.
+    fn needed(&self, others: &Packages) -> Result<Packages> {
+        for package in others {
+            let now = self.read()?;
+            let one = Packages::from([package.clone()]);
+            if !self.choose_again(&one)?.status.success() {
+                self.write(now.as_deref())?;
+            }
+        }
+        // One that only another young one needed is gone by now.
+        Ok(self.packages()?.intersection(others).cloned().collect())
     }
 }
 
-/// Runs `cargo update` for a version that the profile lets in although it is young. `None` is for all other commands, which go to
-/// Cargo as they are.
-///
-/// Cargo can only let in every version or none. So it may do that for this one command, and right afterwards each other
-/// package that came along is chosen again, by the usual rule. For that it first leaves `Cargo.lock`, because Cargo keeps
-/// whatever is in there. If nothing else is old enough, `Cargo.lock` is as before.
+/// `cargo update` with the exceptions of the profile. `None` is for all other commands, which go to Cargo as they are.
 pub(crate) fn update(cargo: &OsStr, args: &[OsString]) -> Result<Option<i32>> {
-    let Some(wanted) = Precise::parse(args) else {
+    let Some(update) = Update::parse(args) else {
         return Ok(None);
     };
-    let Precise {
-        package,
-        version,
-        place,
-    } = &wanted;
     let exceptions = match exceptions() {
         Ok(exceptions) => exceptions,
         Err(error) => {
@@ -219,62 +305,132 @@ pub(crate) fn update(cargo: &OsStr, args: &[OsString]) -> Result<Option<i32>> {
             return Ok(None);
         }
     };
-    if !exceptions.contains(&format!("{package}@{version}")) {
+    if exceptions.is_empty() {
         return Ok(None);
     }
-    let again = |words: &[&str]| {
-        let toolchain = place
-            .iter()
-            .take_while(|word| word.as_encoded_bytes().starts_with(b"+"));
-        let mut command = Command::new(cargo);
-        command
-            .args(toolchain.clone())
-            .args(words)
-            .args(place.iter().skip(toolchain.count()));
-        command
-    };
-    let found = again(&["locate-project", "--workspace", "--message-format=plain"])
-        .stderr(Stdio::inherit())
-        .output()?;
-    ensure!(found.status.success(), "Cargo can't find the project.");
-    let manifest = PathBuf::from(std::str::from_utf8(&found.stdout)?.trim_end());
-    let lock = manifest.with_file_name("Cargo.lock");
-    let before = read(&lock)?;
+    let project = || Project::find(cargo, &update.place);
+    match (&update.packages[..], &update.version) {
+        ([], None) => update_all(&project()?, args, &exceptions),
+        ([package], Some(version)) if exceptions.contains(&format!("{package}@{version}")) => {
+            update_one(&project()?, args, package, version, &exceptions)
+        }
+        _ => Ok(None),
+    }
+}
 
-    let status = Command::new(cargo)
+/// Without a package, Cargo forgets what is locked and takes only what is old enough. A fix that the profile let in would be
+/// gone again. If that happens, every other package is updated by its name instead.
+fn update_all(
+    project: &Project,
+    args: &[OsString],
+    exceptions: &BTreeSet<String>,
+) -> Result<Option<i32>> {
+    let before = project.read()?;
+    let old = as_lock(before.as_deref())?;
+    let let_in = packages(&old, registry);
+    let let_in: Vec<_> = let_in
+        .into_iter()
+        .filter(|package| exceptions.contains(&spec(package)))
+        .collect();
+    if let_in.is_empty() {
+        return Ok(None);
+    }
+    let output = Project::quietly(Command::new(project.cargo).args(args))?;
+    let now = project.packages()?;
+    // One that has moved on is old enough by now, and nothing has to hold it.
+    let back: Packages = let_in
+        .into_iter()
+        .filter(|(name, version)| {
+            !now.iter()
+                .any(|(other, now)| other == name && numbers(now) >= numbers(version))
+        })
+        .collect();
+    if !output.status.success() || back.is_empty() {
+        std::io::stderr().write_all(&output.stderr)?;
+        return Ok(Some(output.status.code().unwrap_or(101)));
+    }
+    project.write(before.as_deref())?;
+    let others: Vec<String> = packages(&old, |_| true)
+        .difference(&back)
+        .map(spec)
+        .collect();
+    if others.is_empty() {
+        return Ok(Some(0));
+    }
+    let mut words = vec!["update"];
+    words.extend(others.iter().map(String::as_str));
+    let status = project.command(&words).status()?;
+    Ok(Some(status.code().unwrap_or(101)))
+}
+
+/// Updates one package to a version that the profile lets in although it is young.
+///
+/// Cargo can only let in every version or none. So it may do that for this one command, and right afterwards every other
+/// package that came along is chosen again. If one of them has nothing old enough, `Cargo.lock` is as before.
+fn update_one(
+    project: &Project,
+    args: &[OsString],
+    package: &str,
+    version: &str,
+    exceptions: &BTreeSet<String>,
+) -> Result<Option<i32>> {
+    let before = project.read()?;
+    let status = Command::new(project.cargo)
         .args(args)
         .env(ALLOW, "allow")
         .status()?;
     if !status.success() {
         return Ok(Some(status.code().unwrap_or(101)));
     }
-    let old = packages(&as_lock(before.as_deref())?);
-    let mut now = as_lock(read(&lock)?.as_deref())?;
-    let others: Packages = packages(&now)
+    let old = packages(&as_lock(before.as_deref())?, registry);
+    let young = project.read()?;
+    let others: Packages = project
+        .packages()?
         .difference(&old)
-        .filter(|(name, version)| !exceptions.contains(&format!("{name}@{version}")))
+        .filter(|package| !exceptions.contains(&spec(package)))
         .cloned()
         .collect();
     if others.is_empty() {
         return Ok(Some(0));
     }
-    if let Some(all) = now.get_mut("package").and_then(toml::Value::as_array_mut) {
-        all.retain(|package| id(package).is_none_or(|id| !others.contains(&id)));
-    }
-    // Written in place, so that the file keeps its rights.
-    fs::write(&lock, toml::to_string(&now)?)?;
-    let kept = again(&["update", "--workspace"]).env_remove(ALLOW).status();
-    if kept.as_ref().is_ok_and(|status| status.success()) {
+    let needed = project.choose_again(&others).and_then(|output| {
+        if output.status.success() {
+            std::io::stderr().write_all(&output.stderr)?;
+            return Ok(None);
+        }
+        project.write(young.as_deref())?;
+        let needed = project.needed(&others)?;
+        if needed.is_empty() {
+            // Something else is wrong, such as the way to the registry.
+            std::io::stderr().write_all(&output.stderr)?;
+        }
+        Ok(Some(needed))
+    });
+    if let Ok(None) = needed {
         return Ok(Some(0));
     }
-    match before {
-        Some(text) => fs::write(&lock, text)?,
-        None => crate::state::remove(&lock)?,
-    }
-    kept?;
+    project.write(before.as_deref())?;
+    let needed = needed?.unwrap_or_default();
+    ensure!(
+        !needed.is_empty(),
+        "Cargo.lock is as it was before, because Cargo couldn't choose the other versions."
+    );
+    let lines: String = needed
+        .iter()
+        .map(|other| {
+            format!(
+                "    doma profile set packages.exceptions.{} '{package} {version} needs it'\n",
+                spec(other)
+            )
+        })
+        .collect();
+    let others = match needed.len() {
+        1 => "another version that is".to_owned(),
+        n => format!("{n} other versions that are"),
+    };
     bail!(
-        "{package} {version} may be new, but it needs another version that is too new as well. Cargo.lock is as it was before. \
-         If that version is right, too, let it in with:\n    doma profile set packages.exceptions.NAME@VERSION 'REASON'"
+        "{package} {version} can't come alone, so Cargo.lock is as it was before. It also needs {others} too new. \
+         If they are right, let them in and update again:\n{lines}    cargo update {package} --precise {version}"
     )
 }
 
@@ -282,13 +438,13 @@ pub(crate) fn update(cargo: &OsStr, args: &[OsString]) -> Result<Option<i32>> {
 mod tests {
     use super::*;
 
-    fn parse(line: &str) -> Option<Precise> {
+    fn parse(line: &str) -> Option<Update> {
         let args: Vec<_> = line.split_whitespace().map(OsString::from).collect();
-        Precise::parse(&args)
+        Update::parse(&args)
     }
 
     #[test]
-    fn only_an_update_of_one_package_to_one_version_can_be_an_exception() {
+    fn an_update_says_which_packages_and_version_it_is_about() {
         for line in [
             "update zbus --precise 6.10.0",
             "update --precise=6.10.0 zbus@6.8.0",
@@ -296,25 +452,31 @@ mod tests {
             "update --package=zbus --precise 6.10.0 --quiet",
         ] {
             let found = parse(line).unwrap_or_else(|| panic!("{line}"));
-            assert_eq!((&*found.package, &*found.version), ("zbus", "6.10.0"));
+            assert_eq!(found.packages, ["zbus"]);
+            assert_eq!(found.version.as_deref(), Some("6.10.0"));
             assert!(found.place.is_empty(), "{line}");
         }
-        let found = parse("+nightly update zbus --precise 6.10.0 --manifest-path a/Cargo.toml");
-        assert_eq!(
-            found.unwrap().place,
-            ["+nightly", "--manifest-path", "a/Cargo.toml"]
-        );
+        let found = parse("+nightly update --manifest-path a/Cargo.toml -v").unwrap();
+        assert!(found.packages.is_empty() && found.version.is_none());
+        assert_eq!(found.place, ["+nightly", "--manifest-path", "a/Cargo.toml"]);
         for line in [
-            "update",
-            "update zbus",
-            "update zbus serde --precise 6.10.0",
+            "update --dry-run",
+            "update --workspace",
             "update --recursive zbus --precise 6.10.0",
+            "update zbus --precise",
             "add zbus@6.10.0",
             "build --precise 6.10.0",
-            "update zbus --precise",
+            "",
         ] {
             assert_eq!(parse(line), None, "{line}");
         }
+    }
+
+    #[test]
+    fn versions_go_by_their_numbers() {
+        assert!(numbers("6.10.0") > numbers("6.9.12"));
+        assert!(numbers("1.0.0") < numbers("1.0.1"));
+        assert!(numbers("6.10.0-rc.1") >= numbers("6.10.0+1"));
     }
 
     #[test]

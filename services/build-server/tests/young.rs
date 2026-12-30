@@ -23,7 +23,8 @@ impl Computer {
             Version("bar", "1.0.0", 100, &[]),
             Version("bar", "1.1.0", 1, &[]),
             Version("helper", "1.0.0", 100, &[]),
-            Version("helper", "1.1.0", 1, &[]),
+            Version("helper", "1.1.0", 1, &[("extra", "1")]),
+            Version("extra", "1.0.0", 1, &[]),
             Version("web", "1.0.0", 100, &[]),
             Version(
                 "web",
@@ -31,7 +32,9 @@ impl Computer {
                 1,
                 &[("web_macros", "=1.1.0"), ("helper", "1")],
             ),
-            Version("web_macros", "1.1.0", 1, &[]),
+            Version("web_macros", "1.1.0", 1, &[("web_core", "1.1")]),
+            Version("web_core", "1.0.0", 100, &[]),
+            Version("web_core", "1.1.0", 1, &[]),
         ])?;
         let root = tempfile::tempdir()?;
         fs::create_dir(root.path().join(".cargo"))?;
@@ -159,21 +162,40 @@ fn an_exception_lets_in_nothing_else_that_is_young() -> Result<()> {
     computer.exceptions("\"web@1.1.0\" = \"Fixes a known hole\"\n")?;
     let (worked, said) = computer.cargo(&project, update)?;
     assert!(!worked, "{said}");
-    // The agent learns which one is missing, and how to go on.
-    assert!(said.contains("web_macros"), "{said}");
-    assert!(
-        said.contains("doma profile set packages.exceptions."),
+    assert_eq!(fs::read(project.join("Cargo.lock"))?, before);
+    // The agent learns all that are missing at once. `helper` can stay old, and then nothing needs `extra`.
+    let commands: Vec<_> = said
+        .lines()
+        .filter_map(|l| l.strip_prefix("    "))
+        .collect();
+    let commands: Vec<_> = commands
+        .into_iter()
+        .filter(|line| line.starts_with("doma ") || line.starts_with("cargo "))
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "doma profile set packages.exceptions.web_core@1.1.0 'web 1.1.0 needs it'",
+            "doma profile set packages.exceptions.web_macros@1.1.0 'web 1.1.0 needs it'",
+            "cargo update web --precise 1.1.0",
+        ],
         "{said}"
     );
-    assert_eq!(fs::read(project.join("Cargo.lock"))?, before);
 
-    computer.exceptions(
-        "\"web@1.1.0\" = \"Fixes a known hole\"\n\"web_macros@1.1.0\" = \"web needs it\"\n",
-    )?;
+    let needs = "= \"web 1.1.0 needs it\"\n";
+    computer.exceptions(&format!(
+        "\"web@1.1.0\" = \"Fixes a known hole\"\n\"web_core@1.1.0\" {needs}\"web_macros@1.1.0\" {needs}"
+    ))?;
     computer.works(&project, update)?;
     assert_eq!(
         locked(&project)?,
-        "helper 1.0.0, web 1.1.0, web_macros 1.1.0"
+        "helper 1.0.0, web 1.1.0, web_core 1.1.0, web_macros 1.1.0"
+    );
+    // Cargo alone would go back to the version with the hole here.
+    computer.works(&project, "update")?;
+    assert_eq!(
+        locked(&project)?,
+        "helper 1.0.0, web 1.1.0, web_core 1.1.0, web_macros 1.1.0"
     );
     Ok(())
 }
