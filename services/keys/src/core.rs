@@ -88,10 +88,8 @@ mod tests {
     #[test]
     fn an_entry_of_the_vault_is_a_line_of_the_list() {
         let folder = tempfile::tempdir().unwrap();
-        let (set, state) = (folder.path().join("set"), folder.path().join("state"));
-        std::fs::create_dir_all(&state).unwrap();
-        let words = doma_secrets::RecoveryKey::generate();
-        let mut vault = Vault::set_up(&set, &state, "pc", &words).unwrap();
+        let own = std::sync::Arc::new(doma_vault::InMemory::default());
+        let mut vault = Vault::new(&folder.path().join("set"), own, "pc").unwrap();
         let at = |time| Stamp {
             time,
             by: "pc".into(),
