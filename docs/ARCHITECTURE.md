@@ -123,7 +123,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
 | A way to keep the computer awake | Four of them, see [When nobody is there](#when-nobody-is-there) |
 | A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
-| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it [on trial](DECISIONS.md#to-evaluate). An app in a room can't reach it, because it has the passwords of all apps |
+| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it until [Doma Keys](SECURITY_OPTIONS.md#f-doma-keys) is built and replaces it. An app in a room can't reach it, because it has the passwords of all apps |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
 **1Password copies through a second Wayland connection.** Doma recognizes the executable beside the system package’s launcher and checks that the connection and the window with the keyboard belong to the same running process. For an app behind the proxy, only a proxy started by the session manager from an installed system can vouch for that process. An older proxy can still vouch for windows it kept open across an update. An X11 window or a helper in another process does not qualify.
