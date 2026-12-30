@@ -282,16 +282,17 @@ pub fn news(state: &State) -> Option<StartsNews> {
     new.sort_by_key(|one| one.what);
     let ids = new.iter().map(|one| one.id.clone()).collect();
     let groups = groups(&new);
-    let title = "Something wanted to start by itself".to_owned();
-    let Some(first) = groups.first() else {
-        state.trouble.as_ref()?;
+    // What an earlier start has put away can wait for the next balloon.
+    if state.trouble.is_some() {
         return Some(StartsNews {
             title: "Doma couldn't check what starts by itself".into(),
             text: "At this start, something new may have started. Restart to try again.".into(),
             show: "Show it".into(),
             ..StartsNews::default()
         });
-    };
+    }
+    let title = "Something wanted to start by itself".to_owned();
+    let first = groups.first()?;
     let failed = new.iter().any(|one| one.failed.is_some());
     if groups.len() > 1 {
         let others = groups.len() - 1;
@@ -457,6 +458,7 @@ mod tests {
         assert_eq!(news(&State::default()), None);
         let trouble = State {
             trouble: Some("x".into()),
+            away: vec![gone(".zshrc", What::Shell, None, None)],
             ..State::default()
         };
         assert!(news(&trouble).unwrap().title.contains("couldn't check"));
