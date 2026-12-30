@@ -1789,6 +1789,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-known-holes"
+version = "0.2.6"
+dependencies = [
+ "doma-download",
+ "doma-log",
+ "doma-packages",
+ "flate2",
+ "jiff",
+ "semver",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
 name = "doma-layouts"
 version = "0.2.6"
 dependencies = [
