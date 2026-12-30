@@ -18,6 +18,9 @@ pub struct MailSettings {
     /// Receiving account to exact sender addresses approved for downloads.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: BTreeMap<String, Vec<String>>,
+    /// Receiving accounts that may look up sender logos in the Inbox.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub logos: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

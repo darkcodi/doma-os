@@ -10,6 +10,44 @@ fn set(key: &str, value: serde_json::Value) -> Change {
 }
 
 #[test]
+fn sender_logos_follow_only_the_chosen_receiving_accounts() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut profile = Profile::create(folder.path(), "Test", "1.0").unwrap();
+    let accounts = ["one@example.org", "two@example.org"];
+    let save = |profile: &mut Profile, settings| {
+        profile.apply(&set("mail", settings)).unwrap();
+        profile.save().unwrap();
+        Profile::load(folder.path(), None)
+            .unwrap()
+            .setup(None)
+            .unwrap()
+            .mail
+            .unwrap()
+    };
+    let old = save(
+        &mut profile,
+        json!({"accounts":accounts,"pictures":{(accounts[0]):["friend@example.org"]}}),
+    );
+    assert!(old.logos.is_empty());
+    let restored = save(
+        &mut profile,
+        json!({"accounts":accounts,"logos":[accounts[1]]}),
+    );
+    assert_eq!(restored.logos, [accounts[1]]);
+    assert!(restored.pictures.is_empty());
+    assert!(
+        profile
+            .apply(&set("mail", json!({"logos":["example.org"]})))
+            .is_err()
+    );
+    assert!(
+        save(&mut profile, json!({"accounts":accounts}))
+            .logos
+            .is_empty()
+    );
+}
+
+#[test]
 fn mail_and_build_choices_round_trip_but_credentials_and_bad_limits_do_not() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("doma.toml");

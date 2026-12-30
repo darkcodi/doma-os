@@ -1142,6 +1142,7 @@ fn choices() -> doma_profile::MailSettings {
         width: Some(361.),
         render: [(HOME.into(), vec!["vera.morozova@example.org".into()])].into(),
         pictures: Default::default(),
+        logos: Vec::new(),
     }
 }
 
