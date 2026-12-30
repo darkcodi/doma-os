@@ -404,6 +404,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     apps(old, new, titles, out);
     services(old, new, out);
     service_start(old, new, out);
+    packages(old, new, out);
     printer_drivers(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
@@ -709,6 +710,40 @@ fn service_start(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         out.push(Said::new(
             format!("service-start.{name}"),
             rank::SERVICE,
+            what,
+        ));
+    }
+}
+
+fn packages(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (old, new) = (&old.packages, &new.packages);
+    if old.minimum_days != new.minimum_days {
+        let days = match new.minimum_days {
+            0 => "any age".into(),
+            1 => "1 day".into(),
+            days => format!("{days} days"),
+        };
+        // To wait longer than before opens nothing.
+        let rank = if new.minimum_days < old.minimum_days {
+            rank::COMMAND
+        } else {
+            rank::SYSTEM
+        };
+        out.push(
+            Said::new("packages.minimum-days", rank, "Minimum age of new packages")
+                .then(": ", days),
+        );
+    }
+    let names: BTreeSet<&String> = old.exceptions.keys().chain(new.exceptions.keys()).collect();
+    for name in names {
+        let what = match (old.exceptions.get(name), new.exceptions.get(name)) {
+            (None, Some(why)) => format!("{} may be new: {}", plain(name), plain(why)),
+            (Some(_), None) => format!("{} has to be old enough again", plain(name)),
+            _ => continue,
+        };
+        out.push(Said::new(
+            format!("packages.exceptions.{name}"),
+            rank::SYSTEM,
             what,
         ));
     }

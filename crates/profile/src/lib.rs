@@ -32,7 +32,7 @@ pub use load::*;
 pub use merge::*;
 pub use model::{
     Account, Appearance, Away, AwayOnBattery, Cache, Changes, Disk, Display, FileRule, Fit, Git,
-    Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, Percent, Portrait, Power,
+    Hardware, Keep, Kernel, Minutes, Network, NightLight, Nix, Packages, Percent, Portrait, Power,
     PowerAction, PowerMode, PowerOnBattery, Projection, SCHEMA, Scene, ScreenSaver, Setup,
     Shortcut, Software, Startup, Storage as Retention, System, Taskbar, Wallpaper, Wifi,
 };

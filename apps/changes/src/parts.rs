@@ -120,7 +120,7 @@ pub fn app_icon(app: &str) -> &'static str {
 pub fn change_icon(key: &str) -> &'static str {
     let table = key.split('.').next().unwrap_or(key);
     match table {
-        "software" => "software",
+        "software" | "packages" => "software",
         "shortcut" => "shortcuts",
         "appearance" => "appearance",
         "display" | "displays" | "projection" => "displays",
