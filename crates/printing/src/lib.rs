@@ -18,6 +18,7 @@ mod here;
 mod http;
 pub mod ipp;
 mod page;
+pub mod queues;
 pub mod window;
 pub mod words;
 

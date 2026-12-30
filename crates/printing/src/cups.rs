@@ -565,8 +565,20 @@ impl Cups {
     ) -> Result<String, Trouble> {
         let look = self.look().await?;
         let id = free_id(name, &look.printers);
+        self.install(&id, address, name, place, description).await?;
+        Ok(id)
+    }
+
+    pub(crate) async fn install(
+        &self,
+        id: &str,
+        address: &str,
+        name: &str,
+        place: &str,
+        description: &str,
+    ) -> Result<(), Trouble> {
         let request = Message::request(op::ADD_PRINTER)
-            .with(printer_uri(&id))
+            .with(printer_uri(id))
             .with(Attribute::text(tag::NAME, "ppd-name", description))
             .group(Group::new(
                 tag::PRINTER,
@@ -592,8 +604,8 @@ impl Cups {
             0x0400 | 0x0404 | 0x040A | 0x040B | 0x0500 | 0x0501 => Err(Trouble::NeedsDriver),
             _ => {
                 went_well(&answer)?;
-                self.keep_address(&id, address).await;
-                Ok(id)
+                self.keep_address(id, address).await;
+                Ok(())
             }
         }
     }
@@ -949,7 +961,7 @@ fn document(group: &Group) -> Option<Document> {
 }
 
 /// Whether a printer at this address says by itself what it can do.
-fn is_driverless(address: &str) -> bool {
+pub(crate) fn is_driverless(address: &str) -> bool {
     let address = address.to_ascii_lowercase();
     let is_ipp = address.starts_with("ipp://") || address.starts_with("ipps://");
     let is_named = address.starts_with("dnssd://")
