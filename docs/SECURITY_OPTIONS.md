@@ -176,7 +176,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **3 agent-hours, second night**
 
-<img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No">
+<img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No, with where Doma looked and what it can't know">
 
 **This piece is built.** [Security](SECURITY.md#was-i-hit) says what it finds and what it can't know. The picture is a real one, with made-up projects.
 

@@ -1707,6 +1707,7 @@ let
         "desktop"
         true
         [
+          "Cargo.lock"
           "apps"
           "cargo/bin/cargo"
           "flake.lock"
