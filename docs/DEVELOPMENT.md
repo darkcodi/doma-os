@@ -50,6 +50,10 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 
 **Worktrees and agents.** There is no need to commit or push. Each worktree sends its current files, including staged and unstaged edits and new files that Git doesn't ignore. For example, give Codex and Claude separate worktrees. The PC builds [several worktrees at once](ARCHITECTURE.md#rust-builds). For `doma dev check`, the [selected tree](#commit-what-was-tested) still decides which edits count. Keep a working development environment on the laptop for `cargo metadata`, `cargo fmt` and the dependencies that `doma dev` fetches locally. Nix builds of the system stay separate.
 
+**When several worktrees are new.** Start one of the builds you need while the others are still editing. For example, if the team needs the build engine's test programs, run `tests/queue.sh cargo test -p doma-build-engine --lib --no-run` in the first ready worktree. After a successful job the server can share finished libraries with the others. Each worktree still compiles its own changes. Reuse works best with the same compiler, linker, features and flags. Check the compiler cache hits and misses in Build Monitor. A job that only runs `cargo check` or Clippy doesn't fill this cache.
+
+If everyone is ready, submit the jobs. Waiting for the first can delay the last result on a lightly loaded PC. A busy server gives other waiting work a turn when two new worktrees ask for the same build. Free places stay available.
+
 **If it doesn't work**
 
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
