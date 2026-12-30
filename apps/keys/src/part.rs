@@ -11,8 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 /// What slow work sends back to the app.
 pub enum Msg {
-    /// The first thing that a part hears, right after it has opened.
-    Opened,
+
     /// Something has happened in the service. Every open part hears it.
     Happened(doma_keys::Event),
     /// The answer to [`ask`]. `to` is the [`Part::key`] of whoever has asked, or `keys` for the main window, and `what` is theirs.
@@ -48,6 +47,11 @@ pub trait Part {
     fn key(&self) -> &'static str;
 
     fn window(&self) -> WindowSpec;
+
+    /// Once, before the first [`view`](Part::view): asks for what the window needs.
+    fn opened(&mut self, cx: &mut Cx<Msg>) {
+        let _ = cx;
+    }
 
     fn view(&self, cx: &ViewCx) -> View;
 

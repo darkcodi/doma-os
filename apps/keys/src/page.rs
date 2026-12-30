@@ -21,6 +21,26 @@ pub const EARLIER: usize = 3;
 pub const FIELD: &str = "keys.field.";
 pub const SHOW: &str = "keys.show.";
 pub const COPY: &str = "keys.copy.";
+/// What a field is called in the ID of its controls. The toolkit keeps the ID of the one with the keyboard in a file in the home folder, and
+/// what somebody has called a hidden value is nobody's business.
+pub fn key_of(details: &Details, name: &str) -> String {
+    let own = [field::HIDDEN, field::MORE];
+    let Some(own) = own.into_iter().find(|own| name.starts_with(own)) else {
+        return name.into();
+    };
+    let is_of_its_sort = |field: &&Field| field.name.starts_with(own);
+    let mut sort = details.fields.iter().filter(is_of_its_sort);
+    let at = sort.position(|field| field.name == name);
+    format!("{own}{}", at.unwrap_or_default())
+}
+
+/// The other way round: the name of the field.
+pub fn name_of(details: &Details, key: &str) -> Option<String> {
+    let mut fields = details.fields.iter();
+    let field = fields.find(|field| key_of(details, &field.name) == key)?;
+    Some(field.name.clone())
+}
+
 /// The website with this number, counted from 0.
 pub const SITE: &str = "keys.site.";
 
@@ -106,7 +126,7 @@ fn general(app: &Keys, details: &Details, cx: &ViewCx) -> View {
     let head = lower::head(rows::icon(&row.kind), &title, below_title(row, cx), buttons);
     let mut lines: Vec<[View; 2]> = Vec::new();
     for field in rows::in_order(&row.kind, &details.fields) {
-        lines.extend(line(app, row, field, cx));
+        lines.extend(line(app, details, field, cx));
     }
     let form = form(lines).label_width(Track::Fit).gap(12.0).line_gap(5.0);
     let words = about(row);
@@ -152,11 +172,12 @@ fn small(id: String, words: &str, cx: &ViewCx) -> View {
 }
 
 /// One field: what it is called, what it is, and **Show** and **Copy**.
-fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> {
-    let name = field.name.as_str();
+fn line(app: &Keys, details: &Details, field: &Field, cx: &ViewCx) -> Option<[View; 2]> {
+    let (row, name) = (&details.row, field.name.as_str());
+    let key = key_of(details, name);
     let parts = |parts: Vec<View>| self::row(parts).gap(6.0).align(Align::Center);
     let plain = field.value.as_deref();
-    let copy = || small(format!("{COPY}{name}"), "Copy", cx);
+    let copy = || small(format!("{COPY}{key}"), "Copy", cx);
     let title = clean(label(name), 40);
     if let Some(number) = name.strip_prefix(field::PASSKEY) {
         let passkey = row
@@ -186,7 +207,7 @@ fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> 
         let is_page = app.address(plain?).is_some() && row.kind == Kind::Login;
         let what = match is_page {
             true => link(format!("{SITE}{at}"), shown),
-            false => text(shown).id(format!("{FIELD}{name}")),
+            false => text(shown).id(format!("{FIELD}{key}")),
         };
         let words = match (&row.kind, is_first) {
             (_, false) => "",
@@ -206,7 +227,7 @@ fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> 
         return Some([label, parts(vec![icon(picture, 16.0), what])]);
     }
     let fixed = |text: &str| {
-        let field = text_field(format!("{FIELD}{name}"), text)
+        let field = text_field(format!("{FIELD}{key}"), text)
             .read_only()
             .name(title.as_str());
         field.min_width(40.0).grow()
@@ -224,7 +245,7 @@ fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> 
             let label = if first { self::words(&title) } else { text("") };
             Some([
                 label,
-                paragraph(clean(plain?, 200)).id(format!("{FIELD}{name}")),
+                paragraph(clean(plain?, 200)).id(format!("{FIELD}{key}")),
             ])
         }
         field::WAS => Some([self::words("Was"), text(clean(plain?, 100))]),
@@ -239,7 +260,7 @@ fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> 
             };
             Some([
                 self::words("Ends on"),
-                text(words).id(format!("{FIELD}{name}")),
+                text(words).id(format!("{FIELD}{key}")),
             ])
         }
         field::SIGNS => None,
@@ -261,7 +282,7 @@ fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> 
             ])
         }
         field::PRIVATE_KEY => {
-            let stays = text("Stays in here").id(format!("{FIELD}{name}")).grow();
+            let stays = text("Stays in here").id(format!("{FIELD}{key}")).grow();
             Some([
                 self::words("Private key"),
                 parts(vec![icon("lock", 16.0), stays, copy()]),
@@ -271,10 +292,10 @@ fn line(app: &Keys, row: &Row, field: &Field, cx: &ViewCx) -> Option<[View; 2]> 
             self::words("One-time code"),
             parts(vec![code(app, row, cx), copy()]),
         ]),
-        _ if is_secret(&row.kind, name) => Some(secret(app, row, name, &title, cx)),
+        _ if is_secret(&row.kind, name) => Some(secret(app, row, (name, &key), &title, cx)),
         field::NOTE => Some([
             self::words("Note").align_self(Align::Start),
-            paragraph(lines_of(plain?)).id(format!("{FIELD}{name}")),
+            paragraph(lines_of(plain?)).id(format!("{FIELD}{key}")),
         ]),
         _ => Some([
             self::words(&title),
@@ -299,8 +320,8 @@ fn lines_of(text: &str) -> String {
 }
 
 /// Dots until somebody clicks **Show**, and again after a minute.
-fn secret(app: &Keys, row: &Row, name: &str, title: &str, cx: &ViewCx) -> [View; 2] {
-    let id = format!("{FIELD}{name}");
+fn secret(app: &Keys, row: &Row, (name, key): (&str, &str), title: &str, cx: &ViewCx) -> [View; 2] {
+    let id = format!("{FIELD}{key}");
     let shown = app.values.shown(&current(row, name));
     let is_long = shown.is_some_and(|text| text.contains('\n'));
     let done = |view: View| view.name(title).min_width(40.0).grow();
@@ -313,8 +334,8 @@ fn secret(app: &Keys, row: &Row, name: &str, title: &str, cx: &ViewCx) -> [View;
         None => done(password_field(id, "x".repeat(SECRET)).read_only()),
     };
     let words = if shown.is_some() { "Hide" } else { "Show" };
-    let show = small(format!("{SHOW}{name}"), words, cx);
-    let copy = small(format!("{COPY}{name}"), "Copy", cx);
+    let show = small(format!("{SHOW}{key}"), words, cx);
+    let copy = small(format!("{COPY}{key}"), "Copy", cx);
     let label = match is_long {
         true => self::words(title)
             .align_self(Align::Start)

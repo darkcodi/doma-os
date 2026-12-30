@@ -214,6 +214,8 @@ pub struct Keys {
     lead: Option<Id>,
     /// This one is chosen as soon as it is there.
     wants: Option<Id>,
+    /// The list goes to this row.
+    reveals: Option<usize>,
     pub(crate) details: Option<Details>,
     pub(crate) tab: usize,
     pub(crate) used_at: Option<usize>,
@@ -334,6 +336,7 @@ impl Keys {
             marked: Vec::new(),
             lead: None,
             wants: None,
+            reveals: None,
             details: None,
             tab: saved.tab.min(page::TABS.len() - 1),
             used_at: None,
@@ -515,6 +518,29 @@ impl Keys {
         }
     }
 
+    /// Everything that shows was read since it is open. Before that, nobody may say that there is nothing.
+    pub(crate) fn has_read(&self) -> bool {
+        self.has_read
+    }
+
+    /// The list has nothing that could be chosen.
+    pub(crate) fn is_empty(&self) -> bool {
+        match self.place {
+            Where::Log => self.log_rows.is_empty(),
+            Where::Allowed => self.allowed.is_empty(),
+            Where::ToLookAt => self.look_rows.is_empty(),
+            _ => self.list.is_empty(),
+        }
+    }
+
+    /// How wide the tree is. **Passwords of apps** needs a little more.
+    pub(crate) fn side(&self) -> f32 {
+        match self.shows_apps {
+            true => self.side.max(Look::built_in().size.keys.side_apps),
+            false => self.side,
+        }
+    }
+
     /// How high the lower half is. The sentence about a line of the log needs less room than an entry.
     pub(crate) fn below(&self) -> f32 {
         match self.place.has_entries() {
@@ -685,6 +711,7 @@ impl Keys {
             rows.clear();
         }
         self.look_lines.clear();
+        self.has_read = false;
         self.guarded = None;
         self.allowed.clear();
         self.details = None;
@@ -785,9 +812,9 @@ impl Keys {
         match self.parts.iter().any(|open| open.key() == part.key()) {
             true => cx.raise(part.key()),
             false => {
-                let key = part.key();
+                let mut part = part;
+                part.opened(cx);
                 self.parts.push(part);
-                self.with_part(key, cx, |part, cx| part.message(Msg::Opened, cx));
             }
         }
     }
@@ -811,6 +838,7 @@ impl Keys {
         if let Some(at) = self.wants.as_ref().and_then(at_of) {
             self.marked = self.wants.take().into_iter().collect();
             self.selection = Selection::one(at);
+            self.reveals = Some(at);
         } else {
             let marked: Vec<usize> = self.marked.iter().filter_map(at_of).collect();
             let lead = self
@@ -894,6 +922,9 @@ impl Keys {
         self.arrange();
         if !self.is_open() || !self.has_read {
             return;
+        }
+        if let Some(at) = self.reveals.take() {
+            cx.reveal(MAIN, view::ITEMS, at);
         }
         let shown = self.details.as_ref().map(|details| &details.row.id);
         match &self.lead {
@@ -1556,13 +1587,15 @@ impl Keys {
             self.earlier(id, cx);
         } else {
             // The lower half says which entry it is about: the list can be one step ahead.
-            let Some(row) = self.details.as_ref().map(|details| details.row.clone()) else {
+            let Some(details) = self.details.clone() else {
                 return false;
             };
-            if let Some(name) = after(page::SHOW) {
-                self.turn(view::current(&row, name), cx);
-            } else if let Some(name) = after(page::COPY) {
-                self.copy_field(&row, name, cx);
+            let row = &details.row;
+            let named = |start: &str| page::name_of(&details, after(start)?);
+            if let Some(name) = named(page::SHOW) {
+                self.turn(view::current(row, &name), cx);
+            } else if let Some(name) = named(page::COPY) {
+                self.copy_field(row, &name, cx);
             } else if let Some(at) = after(page::SITE).and_then(|at| at.parse::<usize>().ok()) {
                 let address = row.websites.get(at).and_then(|site| self.address(site));
                 if let Some(address) = address {
@@ -1911,7 +1944,7 @@ impl App for Keys {
             Msg::Answer { to, .. } | Msg::Done { to, .. } => {
                 self.with_part(to, cx, |part, cx| part.message(message, cx));
             }
-            Msg::Opened => {}
+
             Msg::GoTo(place) => self.go(place, cx),
             Msg::Made(password) => {
                 let is_taken = self
