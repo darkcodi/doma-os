@@ -164,6 +164,7 @@ impl View {
     /// after `Return`, and when the app shows another text. For an address, which is mostly replaced.
     pub fn click_selects_all(self) -> View {
         self.with_control::<Field>(|field| field.whole = true)
+            .with_control::<super::LongText>(|area| area.whole = true)
     }
 
     /// How far `Up` and `Down` go in a [`number_field`].

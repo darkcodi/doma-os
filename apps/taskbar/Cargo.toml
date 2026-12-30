@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-beside.workspace = true
 anyhow.workspace = true
 doma-build-server = { path = "../../services/build-server" }
 notify.workspace = true

@@ -136,6 +136,8 @@ pub trait Permissions {
     fn chosen(&self, run: &str, files: &str) -> zbus::Result<()>;
     /// What an app has used since the last time, for **Last used**. Takes a list of `Request`.
     fn used(&self, run: &str, requests: &str) -> zbus::Result<()>;
+    /// The profile has answers that this computer doesn't have yet, in `.arriving.json`. The caller only says so, so anybody may.
+    fn arrived(&self) -> zbus::Result<()>;
 
     /// The answers of this app are different now. Empty: what counts for all apps.
     #[zbus(signal)]
@@ -254,6 +256,9 @@ pub trait Profile {
     fn activate(&self, snapshot: &str) -> zbus::Result<String>;
     /// Undoes the change behind a failed build.
     fn undo(&self, change: &str) -> zbus::Result<()>;
+    /// The permission service has written new answers. The profile service reads them itself and brings the lasting ones into the
+    /// profile. Returns before that has happened. The caller only says so, so anybody may.
+    fn answers_changed(&self) -> zbus::Result<()>;
     /// The apps that came as a file. Returns a list of `doma_downloads::Download`.
     fn downloads(&self) -> zbus::Result<String>;
     /// Unpacks an AppImage, a `.deb` or a `.rpm`, by its whole path. Returns a job ID. The job ends with `{"id": "download.…"}`, and then

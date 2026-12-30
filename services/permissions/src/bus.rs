@@ -170,6 +170,11 @@ impl Interface {
         Ok(())
     }
 
+    async fn arrived(&self) {
+        let _busy = self.service.busy().await;
+        self.service.arrived();
+    }
+
     #[zbus(signal)]
     pub async fn permissions_changed(emitter: &SignalEmitter<'_>, app: String) -> zbus::Result<()>;
 }

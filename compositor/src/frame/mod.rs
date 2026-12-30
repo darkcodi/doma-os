@@ -42,7 +42,7 @@ use self::{
     bar::{Button, Buttons, Title, icon_area},
     edges::{Edges, insets},
     icons::{Icons, News},
-    menu::Menu,
+    menu::{Menu, Offers},
     outline::Outline,
     pen::Pen,
     style::Style,
@@ -510,18 +510,11 @@ impl Decor for Frames {
         controls
     }
 
-    fn menu(
-        &mut self,
-        dress: &Dress,
-        minimized: bool,
-        pinned: Option<bool>,
-        properties: bool,
-    ) -> Option<Menu> {
+    fn menu(&mut self, dress: &Dress, minimized: bool, offers: Offers) -> Option<Menu> {
         Some(Menu::new(
             dress,
             minimized,
-            pinned,
-            properties,
+            offers,
             &self.style,
             &mut self.pen,
         ))

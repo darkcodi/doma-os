@@ -109,17 +109,16 @@ let
   };
   # The hands of the test aren't a part of Doma, so they come from this source.
   inherit ((import ../../package.nix { inherit pkgs crane; }).doma-quick) inside;
+  doma = build.doma // {
+    inherit inside;
+  };
 in
 {
-  inherit version;
+  inherit version doma;
 
   # For a computer in a test, like `in-a-test.nix`.
   modules = [
-    (import "${release}/nix/tests/lib/in-a-test.nix" {
-      desktop = build.doma // {
-        inherit inside;
-      };
-    })
+    (import "${release}/nix/tests/lib/in-a-test.nix" { desktop = doma; })
     { doma.build = lib.mkForce build; }
   ];
 }

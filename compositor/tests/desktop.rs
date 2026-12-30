@@ -3320,6 +3320,7 @@ mod lines {
                     id: two,
                     pinned: None,
                     properties: false,
+                    explorer: false,
                 },
                 "One",
             ),

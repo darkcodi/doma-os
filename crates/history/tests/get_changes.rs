@@ -797,3 +797,55 @@ fn an_edit_in_the_home_folder_that_nobody_copied_yet() {
     desktop.push(&shared);
     assert_eq!(thinkpad.questions(&shared)[0].about, "~/notes.txt");
 }
+
+/// Somebody has changed on GitHub what the apps of this computer may do.
+#[test]
+fn answers_about_apps_are_put_together_and_shown_first() {
+    const FILE: &str = "hosts/thinkpad/permissions.toml";
+    let (shared, desktop, thinkpad) = two_computers();
+    let secret = "app.blender.folder.\"~/Secret\" = \"no\"\n";
+    let first = format!("{secret}app.blender.internet = \"ask\"\n");
+    // No setting names it, so a Doma that doesn't know it reads the profile as before.
+    let before = setup(&thinkpad);
+    thinkpad.write(FILE, &first);
+    assert_eq!(setup(&thinkpad), before);
+    thinkpad.commit("");
+    thinkpad.push(&shared);
+    desktop.get(&shared);
+    let more = first.replace("\"no\"", "\"read\"");
+    desktop.write(FILE, format!("{more}app.gimp.internet = \"yes\"\n"));
+    desktop.edit("doma.toml", "firefox", "krita");
+    desktop.commit("More for the laptop");
+    desktop.push(&shared);
+    thinkpad.look(&shared);
+    let incoming = thinkpad.repository.incoming(&doma_history::NoKey).unwrap();
+    let said: Vec<_> = incoming
+        .differences
+        .iter()
+        .map(|one| (one.sensitive, &*one.text))
+        .collect();
+    assert_eq!(
+        said[..2],
+        [
+            (true, "What Blender may do: ~/Secret Read"),
+            (true, "What GIMP may do: Internet Yes"),
+        ]
+    );
+    // Another answer here meanwhile, and one about the same folder.
+    thinkpad.write(
+        FILE,
+        first
+            .replace("\"no\"", "\"empty-folder\"")
+            .replace("ask", "no"),
+    );
+    let questions = thinkpad.questions(&shared);
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0].about, "What Blender may do: ~/Secret");
+    thinkpad.answer(&[(&questions[0].id, "here")]);
+    let text = thinkpad.read(FILE);
+    let answers = doma_history::Answers::read(&text);
+    assert!(answers.unsure.is_empty(), "{text}");
+    assert_eq!(answers.apps["blender"]["folder ~/Secret"], "empty-folder");
+    assert_eq!(answers.apps["blender"]["internet"], "no");
+    assert_eq!(answers.apps["gimp"]["internet"], "yes");
+}

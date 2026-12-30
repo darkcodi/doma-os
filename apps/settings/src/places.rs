@@ -31,7 +31,7 @@ const MOVED: &[(&str, &str, &str)] = &[
     ("computers", "users", "recovery-key"),
 ];
 
-/// The properties of a single app: `doma:settings/app/firefox`, and `doma:settings/app/firefox?internet` for one of the tabs. Nobody can
+/// The properties of a single app: `doma:settings/app/firefox`, and `doma:settings/app/firefox?internet` for one of its lists. Nobody can
 /// search for them, because they are behind the app.
 pub const APP: &str = "app";
 

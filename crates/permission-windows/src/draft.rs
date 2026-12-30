@@ -78,6 +78,8 @@ impl Draft {
 fn told(app: &App) -> App {
     let mut app = app.clone();
     app.noes.clear();
+    // Whoever takes it back and gives it again has changed nothing that a window shows.
+    app.from_before = None;
     for kind in Kind::ALL {
         app.levels.entry(kind).or_insert(kind.at_first());
     }
@@ -168,11 +170,14 @@ mod tests {
         let before = App {
             decided: true,
             everything: true,
+            // As the service says it.
+            from_before: Some(false),
             ..App::default()
         };
         let asked = App {
             levels: Kind::ALL.map(|kind| (kind, Level::Ask)).into(),
             everything: false,
+            from_before: None,
             ..before.clone()
         };
         for (app, first) in [(before, false), (asked, true)] {

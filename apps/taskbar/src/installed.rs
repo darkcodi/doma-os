@@ -4,6 +4,7 @@
 use crate::model::apps::{App, Catalog, Icon, Kind};
 use crate::model::programs::Group;
 use crate::model::{Recent, plain};
+use crate::program::{Came, Unknown};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ pub struct Places {
     programs: Vec<PathBuf>,
     /// Which names to prefer, the best first: `de_AT`, `de`.
     languages: Vec<String>,
+    /// The programs of the build that this one belongs to.
+    own: Option<PathBuf>,
 }
 
 /// What [`Places::as_of`] says.
@@ -33,6 +36,16 @@ pub struct Opener {
     /// Whether it does anything with a file.
     pub takes_files: bool,
     pub in_terminal: bool,
+}
+
+/// What an app starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Starts {
+    /// Where its program was found, mostly a link.
+    pub program: Result<PathBuf, Unknown>,
+    /// What the app says about itself.
+    pub about: String,
+    pub came: Came,
 }
 
 impl Places {
@@ -65,13 +78,28 @@ impl Places {
             data,
             programs: list("PATH"),
             languages: languages(&language),
+            own: doma_beside::build().map(|build| build.join("bin")),
         }
     }
 
     /// Everything that has a desktop file. Reads the disk, so it belongs beside the interface.
     pub fn read(&self) -> Catalog {
-        let apps = self.each(|id, path| Some(self.app(id, self.entry(path)?)));
-        Catalog::new(apps).on_a_drive(doma_platform::drives::brings_doma())
+        let mut missing = Vec::new();
+        for app in Catalog::own_apps() {
+            if self.own_program(&app.id).is_none() {
+                missing.push(app.id);
+            }
+        }
+        let apps = self.each(|id, path| {
+            let entry = self.entry(path)?;
+            let has_program = self.named(id, path, &entry.exec).program.is_ok();
+            Some((self.app(id, entry), has_program))
+        });
+        let without = apps.iter().filter(|(_, has_program)| !has_program);
+        missing.extend(without.map(|(app, _)| app.id.clone()));
+        Catalog::new(apps.into_iter().map(|(app, _)| app).collect())
+            .on_a_drive(doma_platform::drives::brings_doma())
+            .without_program(missing)
     }
 
     /// Where the lists of apps are and when they have changed. For as long as this is the same, so is what
@@ -121,6 +149,60 @@ impl Places {
             }
         }
         found.into_values().flatten().collect()
+    }
+
+    /// What the app with this ID starts: one of Doma's own, or one with a desktop file. Reads the disk, too.
+    pub fn starts(&self, id: &str) -> Option<Starts> {
+        let entry = self.each(|known, path| (known == id).then(|| path.to_owned()));
+        let entry = entry.into_iter().next().and_then(|path| {
+            let entry = Entry::read(&read(&path)?, &self.languages)?;
+            Some(Starts {
+                about: entry.about,
+                ..self.named(id, &path, &entry.exec)
+            })
+        });
+        if Catalog::own(id).is_none() {
+            return entry;
+        }
+        Some(Starts {
+            program: self.own_program(id).ok_or(Unknown::Missing),
+            about: entry.map(|entry| entry.about).unwrap_or_default(),
+            came: Came::Usual,
+        })
+    }
+
+    /// What the entry in this file starts, by its ID and its command.
+    fn named(&self, id: &str, path: &Path, exec: &str) -> Starts {
+        let came = Came::of(id, path);
+        let program = match (&came, words(exec)) {
+            (Some(came), Some(words)) => came.program(&words, |name| self.program(name)),
+            (Some(_), None) => Err(Unknown::NoCommand),
+            (None, _) => Err(Unknown::Missing),
+        };
+        Starts {
+            program,
+            about: String::new(),
+            came: came.unwrap_or_default(),
+        }
+    }
+
+    /// Where the program of one of Doma's own apps is: in the build that runs here, or where any other is.
+    pub fn own_program(&self, id: &str) -> Option<PathBuf> {
+        let name = format!("doma-{id}");
+        let own = self.own.as_ref().map(|own| own.join(&name));
+        own.filter(|own| own.is_file())
+            .or_else(|| self.program(&name))
+    }
+
+    /// Where the program with this name is, as whoever starts it finds it.
+    pub(crate) fn program(&self, name: &str) -> Option<PathBuf> {
+        if name.starts_with('/') {
+            return Some(PathBuf::from(name)).filter(|path| path.is_file());
+        }
+        // The session manager starts nothing that is named from where it stands.
+        let is_name = !name.is_empty() && !name.contains('/');
+        let mut places = self.programs.iter().map(|folder| folder.join(name));
+        places.find(|path| is_name && path.is_file())
     }
 
     /// The files that were opened last. Reads the disk as well.
@@ -329,6 +411,9 @@ struct Entry {
     kinds: Vec<String>,
     takes_files: bool,
     in_terminal: bool,
+    exec: String,
+    /// A few words about the app, without a language.
+    about: String,
 }
 
 impl Entry {
@@ -374,8 +459,13 @@ impl Entry {
                 "Exec" => {
                     let codes = ["%f", "%F", "%u", "%U"];
                     entry.takes_files = codes.iter().any(|code| value.contains(code));
+                    entry.exec = unescape(value);
                 }
                 "Terminal" => entry.in_terminal = yes,
+                "Comment" => entry.about = plain(&unescape(value), 200),
+                "GenericName" if entry.about.is_empty() => {
+                    entry.about = plain(&unescape(value), 200);
+                }
                 "Icon" => entry.icon = Some(unescape(value)).filter(|icon| !icon.is_empty()),
                 "StartupWMClass" => entry.class = Some(unescape(value)).filter(|c| !c.is_empty()),
                 "TryExec" => entry.only_with = Some(unescape(value)).filter(|p| !p.is_empty()),
@@ -400,6 +490,29 @@ impl Entry {
         }
         (is_app && !entry.name.is_empty()).then_some(entry)
     }
+}
+
+/// The words of a command, split as the session manager does that. `None` if a quote never ends.
+fn words(exec: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut letters = exec.chars();
+    while let Some(c) = letters.next() {
+        match c {
+            ' ' | '\t' | '\n' => words.extend(word.take()),
+            '"' => loop {
+                let word = word.get_or_insert_default();
+                match letters.next()? {
+                    '"' => break,
+                    '\\' => word.push(letters.next()?),
+                    c => word.push(c),
+                }
+            },
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    Some(words)
 }
 
 fn unescape(value: &str) -> String {
@@ -446,6 +559,20 @@ mod tests {
                 _ => return None,
             })
         })
+    }
+
+    #[test]
+    fn says_what_an_entry_starts() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let entry = root.join("system/applications/brush.desktop");
+        let text = "[Desktop Entry]\nType=Application\nName=Paint\nGenericName=Pictures\nExec=env A=b \"brush\" --new %F\n[Desktop Action new]\nExec=other\n";
+        write(entry, text);
+        write(root.join("bin/brush"), "");
+        let starts = places(root, "C").starts("brush").unwrap();
+        assert_eq!(starts.program, Ok(root.join("bin/brush")));
+        assert_eq!(starts.about, "Pictures");
+        assert_eq!(places(root, "C").starts("nothing"), None);
     }
 
     #[test]

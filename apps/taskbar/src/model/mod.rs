@@ -74,8 +74,13 @@ pub enum News {
     Places(Places),
     Pins(Option<Vec<String>>),
     PinWindow(u64, bool),
-    /// **Properties** in the menu of a window.
-    AppProperties(u64),
+    /// **Properties** in the menu of a window, or **Open in Explorer**.
+    AppProperties {
+        id: u64,
+        /// The process of the window. `None` if its app is certain, or if nobody knows the process.
+        process: Option<u32>,
+        explorer: bool,
+    },
     Status(Box<Status>),
     Job(Box<Job>),
     /// The profile service has stopped, and hasn't come back.
@@ -162,12 +167,19 @@ pub enum Order {
     Window(u64, WindowUse),
     /// Ends the app of a window that doesn't answer, by the number of its process.
     End(u32),
+    /// Shows the program of an app in its folder, or that of the process of a window.
+    ShowProgram {
+        app: String,
+        process: Option<u32>,
+    },
     /// The menu of a window, at the pointer.
     WindowMenu {
         id: u64,
         pinned: Option<bool>,
-        /// Whether its app has properties: what it may do.
-        properties: bool,
+        /// Whether the program of its app is known, for **Open in Explorer**.
+        explorer: bool,
+        /// Otherwise, this process may say which one it is.
+        process: Option<u32>,
     },
     /// Types with this one of the keyboard layouts from now on.
     Layout(u32),
@@ -276,6 +288,8 @@ pub enum Act {
     Open(String),
     /// A page of Control Panel.
     Settings(String),
+    /// **Open in Explorer** for this app.
+    ShowProgram(String),
     /// What waits for a printer.
     Queue(String),
     /// Opens Search with this text.
@@ -932,11 +946,11 @@ impl Taskbar {
                     return self.act(Act::Pin(app, pinned));
                 }
             }
-            News::AppProperties(id) => {
-                if let Some(page) = self.app_page(id) {
-                    return self.act(Act::Settings(page));
-                }
-            }
+            News::AppProperties {
+                id,
+                process,
+                explorer,
+            } => return self.about_window(id, process, explorer),
             News::Status(status) => {
                 self.known.status = Some(*status);
                 self.known.gone = false;
@@ -1149,6 +1163,9 @@ impl Taskbar {
                 )
             }
             Order::System(Wish::Print(_)) => "The printer didn't do that".into(),
+            Order::ShowProgram { app, .. } => {
+                format!("{} can't be shown in Explorer", self.apps.name_of(app))
+            }
             Order::End(_) => "The app is still there".into(),
             Order::Ssh(_) => "The terminal didn't open".into(),
             Order::System(Wish::Tailscale(true)) => "Tailscale didn't connect".into(),
@@ -1246,6 +1263,7 @@ impl Taskbar {
                 app: "settings".into(),
                 files: vec![format!("doma:settings/{page}")],
             }),
+            Act::ShowProgram(app) => self.one(Order::ShowProgram { app, process: None }),
             Act::Search(text) => self.one(Order::Open {
                 app: "search".into(),
                 files: match text.as_str() {
@@ -1272,10 +1290,14 @@ impl Taskbar {
             }
             Act::WindowMenu(id) => {
                 let pinned = self.pinnable_window(id).map(|app| self.is_pinned(&app));
+                let window = self.windows.get(id);
+                let app = window.and_then(|window| self.apps.find(&window.app));
+                let known = app.is_some_and(|app| self.apps.has_program(&app.id));
                 self.one(Order::WindowMenu {
                     id,
                     pinned,
-                    properties: self.app_page(id).is_some(),
+                    explorer: known,
+                    process: window.and_then(|window| window.pid),
                 })
             }
             Act::Pin(..) | Act::MovePin(..) => {
