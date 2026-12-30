@@ -69,6 +69,8 @@ pub struct Apps {
     core: Arc<dyn Core>,
     /// Whether passwords of apps are open.
     open: watch::Sender<bool>,
+    /// Whether what oo7 had is still on its way in here.
+    comes: watch::Sender<bool>,
     patience: Duration,
     sessions: Mutex<HashMap<OwnedObjectPath, Arc<Session>>>,
     /// Which sessions and prompts each program has.
@@ -198,6 +200,7 @@ impl Apps {
         let apps = Arc::new(Apps {
             patience,
             open: watch::Sender::new(core.status().apps_open),
+            comes: watch::Sender::new(false),
             sessions: Mutex::default(),
             left: Mutex::default(),
             given: Mutex::default(),
@@ -236,10 +239,17 @@ impl Apps {
         let bus = UnixStream::from(files.next().ok_or_else(missing)?);
         let old = files.filter_map(|file| read(File::from(file)));
         let old: Vec<OldFile> = old.collect();
-        // Before anybody can ask for what is in there.
-        let core = self.core.clone();
-        let taken = tokio::task::spawn_blocking(move || core.take_old(old)).await;
-        taken.map_err(|error| zbus::Error::Failure(error.to_string()))?;
+        // Nobody hears anything before that is done. The desk can be here before somebody has signed in, and then it waits, too.
+        self.comes.send_replace(true);
+        let apps = self.clone();
+        tokio::spawn(async move {
+            let opened = apps.open.subscribe().wait_for(|open| *open).await.is_ok();
+            let core = apps.core.clone();
+            if opened && let Err(why) = beside(move || core.take_old(old)).await {
+                tracing::error!("What oo7 has isn't taken over: {why}");
+            }
+            apps.comes.send_replace(false);
+        });
 
         // The bus belongs to the owner, and lets nobody else in. Whoever has opened this connection was the owner.
         let owner = rustix::net::sockopt::socket_peercred(&bus)
@@ -284,10 +294,13 @@ impl Apps {
     }
 
     async fn open(&self) -> Result<(), Error> {
-        let mut open = self.open.subscribe();
-        let opens = open.wait_for(|open| *open);
+        let (mut open, mut comes) = (self.open.subscribe(), self.comes.subscribe());
+        let opens = async {
+            open.wait_for(|open| *open).await?;
+            comes.wait_for(|comes| !*comes).await.map(drop)
+        };
         match tokio::time::timeout(self.patience, opens).await {
-            Ok(Ok(_)) => Ok(()),
+            Ok(Ok(())) => Ok(()),
             _ => Err(Error::IsLocked("Doma Keys is locked.".into())),
         }
     }

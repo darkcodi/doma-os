@@ -1,9 +1,11 @@
 //! The Secret Service for a trial with real apps, on the session bus that is there. `trial/box/in-keys.sh` runs it in a closed box, with an app
-//! that isn't Doma's. **It keeps everything in memory, and answers each question itself,** as `ANSWER` says: `once`, `until` or `no`.
+//! that isn't Doma's. **It keeps everything in memory, and answers each question itself,** as `ANSWER` says, such as `no,no,once`.
+//!
+//! With `FROM=another`, everything that an app saves belongs to `another` right away, so its next start is a question.
 //!
 //! `OLD` names a file of oo7 that it takes over first, with the password `amber`.
 
-use doma_guard::{Answer, Who};
+use doma_guard::Who;
 use doma_keys::fake::Fake;
 use doma_keys::{Asker, Core, Kind, NewEntry, OldFile, Secret, field};
 use doma_keys_service::saved::Saved;
@@ -20,9 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let who = Who::of(&chain, reader.unit(chain.first().pid));
         Some(Asker::of(who, Some(process)))
     });
-    let answer: Answer = serde_json::from_value(std::env::var("ANSWER")?.into())?;
-    for _ in 0..100 {
-        keys.will_say(answer);
+    for answer in std::env::var("ANSWER")?.split(',') {
+        keys.will_say(serde_json::from_value(answer.into())?);
     }
     if let Some(old) = std::env::var_os("OLD") {
         take_over(&keys, &std::fs::read(old)?)?;
@@ -47,6 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             said = log.len();
             for entry in watched.apps().unwrap_or_default() {
+                if let Ok(other) = std::env::var("FROM")
+                    && entry.row.about != other
+                {
+                    let _ = watched.give_to_app(&entry.row.id, &other);
+                }
                 println!("  there: {:?} of {:?}", entry.row.title, entry.row.about);
             }
         }
