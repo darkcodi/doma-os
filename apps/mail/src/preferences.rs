@@ -74,6 +74,18 @@ impl Preferences {
         if let Some(selected) = &mut settings.selected {
             selected.make_ascii_lowercase();
         }
+        // Compare effective choices, including on an echo of our own write.
+        // Older profiles can omit either of these even after an unrelated edit.
+        settings
+            .width
+            .get_or_insert(Look::built_in().size.mail.inbox);
+        if settings
+            .selected
+            .as_ref()
+            .is_none_or(|selected| !settings.accounts.contains(selected))
+        {
+            settings.selected = settings.accounts.first().cloned();
+        }
         for account in &mut settings.logos {
             account.make_ascii_lowercase();
         }
@@ -140,10 +152,6 @@ impl Window {
         let reopen = !self.ready || self.accounts != settings.accounts;
         self.prefs.target = target;
         self.prefs.loaded = settings.clone();
-        // Compare the effective choices, including defaults, so selecting an
-        // inbox doesn't also save a divider or overwrite another window's edit.
-        self.prefs.loaded.width = Some(self.width);
-        self.prefs.loaded.selected = settings.accounts.get(index).cloned();
         self.prefs.current = Some(settings);
         if reopen {
             self.ready = false;

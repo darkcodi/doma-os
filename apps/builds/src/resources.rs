@@ -70,6 +70,30 @@ impl Monitor {
 }
 
 impl Resources {
+    /// Keep only the fields being edited while the window is open. The
+    /// profile can change another limit before the owner clicks Apply.
+    pub(super) fn refresh(&mut self, before: Limits, after: Limits) {
+        let Some(mut pending) = self.changed else {
+            return;
+        };
+        if pending.parallel == before.parallel {
+            pending.parallel = after.parallel;
+        }
+        if pending.cpu_percent == before.cpu_percent {
+            pending.cpu_percent = after.cpu_percent;
+        }
+        if pending.memory_percent == before.memory_percent {
+            pending.memory_percent = after.memory_percent;
+        }
+        if pending.history == before.history {
+            pending.history = after.history;
+        }
+        if pending.cache_gib == before.cache_gib {
+            pending.cache_gib = after.cache_gib;
+        }
+        self.changed = (pending != after).then_some(pending);
+    }
+
     pub(super) fn saved(&mut self, saved: Limits) {
         if self.changed == Some(saved) {
             self.changed = None;
@@ -198,5 +222,31 @@ impl Resources {
             choose, allowed,
             paragraph("All three are off by default. Changes apply to the next build, including builds in other worktrees of this project."),
         ]).gap(gap)).bar_when_needed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_parallel_limit_preserves_the_other_windows_processor_limit() {
+        let old = Limits::default();
+        let next = Limits {
+            cpu_percent: 70,
+            ..old
+        };
+        let mut edits = Resources {
+            changed: Some(Limits { parallel: 4, ..old }),
+            ..Default::default()
+        };
+        edits.refresh(old, next);
+        let merged = Limits {
+            parallel: 4,
+            ..next
+        };
+        assert_eq!(edits.changed, Some(merged));
+        edits.refresh(next, merged);
+        assert!(edits.changed.is_none());
     }
 }

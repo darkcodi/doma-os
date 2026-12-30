@@ -1320,16 +1320,20 @@ fn account_changes_are_serialized_and_a_failed_save_is_visible() {
     let (mut desk, stored) = profile_desk();
     let mut settings = choices();
     settings.render.clear();
+    settings.width = None;
     desk.profile(settings);
     desk.html(WORK);
     desk.app.click("mail.account");
     desk.app.click("mail.account.0");
-    let first = stored.try_recv().unwrap();
+    let mut first = stored.try_recv().unwrap();
     desk.html(HOME);
     desk.app.click("mail.account");
     desk.app.click("mail.account.1");
     desk.html(WORK);
     assert!(stored.try_recv().is_err());
+    // The writer saves only the change of account, leaving the profile's
+    // implicit default width alone. Its echo must not discard the next edit.
+    first.width = None;
     desk.notify(Msg::Profile(String::new(), first));
     desk.notify(Msg::Stored(true));
     assert_eq!(stored.try_recv().unwrap().selected.as_deref(), Some(WORK));
