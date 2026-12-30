@@ -46,7 +46,7 @@ async fn the_entries_and_the_log_belong_together() {
 
     let guard = Guard::on(&screen.connection).await.unwrap();
     let log = guard.log(Some(Kind::Key)).await.unwrap();
-    assert_eq!((log.len(), log[0].used.as_str()), (8, "PC"));
+    assert_eq!((log.len(), log[0].used.as_str()), (214, "PC"));
     assert_eq!(log[0].program, "Push to github.com");
     assert_eq!(log[0].answer, Answer::Once);
     assert!(log.iter().all(|line| entry_of(&line.item).is_some()));

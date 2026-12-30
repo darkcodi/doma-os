@@ -235,6 +235,9 @@ impl Guard {
         if let Some(verdict) = allowed() {
             return verdict;
         }
+        if question.quiet {
+            return only(Answer::NotAllowed);
+        }
         let asker = format!("{:?}", chain.asker().key());
         let turned_away = self.patience().pauses(&asker, Instant::now()).is_some();
         if turned_away || self.waiting.load(Ordering::Relaxed) >= MOST {
@@ -257,6 +260,7 @@ impl Guard {
                     .as_deref()
                     .map(|folder| self.short(folder))
                     .unwrap_or_default(),
+                waiting: self.waiting.load(Ordering::Relaxed).saturating_sub(1),
             };
             let kind = if question.kind == Kind::Key {
                 "key"

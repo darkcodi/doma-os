@@ -53,6 +53,8 @@ pub struct Question {
     pub seen: bool,
     /// As in [`Entry::private`].
     pub private: bool,
+    /// Nobody is asked: only what is allowed already counts. For the time while the screen is locked and nobody could answer.
+    pub quiet: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.
@@ -175,6 +177,9 @@ pub struct Who {
     pub part: String,
     /// The session manager has started it. So nobody could choose its environment, as with `systemd-run --user`.
     pub from_session: bool,
+    /// The name of a service of Doma that systemd has started, such as `doma-profile-service`, as [`Chain::service_of_doma`] has it.
+    /// **That alone is no proof:** the connection has to be its own, too.
+    pub service: String,
     /// The owner has typed it. That says nothing about what it sends.
     pub typed: bool,
     /// The name of a program of Doma that the owner has typed, or empty.
@@ -193,6 +198,9 @@ pub struct Program {
     pub start: u64,
     /// Cleaned, because it comes from strangers.
     pub name: String,
+    /// What it was started with, as the kernel keeps it: `ssh`, `git@github.com`, `git-receive-pack 'sam/shop.git'`. They come from strangers and
+    /// aren't cleaned, and there can be a password among them, so **never log them**. Long ones are cut, and `…` is at the end then.
+    pub words: Vec<String>,
     /// The file it runs, or empty.
     pub file: String,
     pub folder: String,
@@ -207,6 +215,16 @@ pub struct Program {
 impl Who {
     /// So many programs of the chain are named.
     const MOST: usize = 16;
+    /// So many words of a program, and so many bytes of each.
+    const WORDS: (usize, usize) = (64, 4096);
+
+    pub(crate) fn words(words: &[String]) -> Vec<String> {
+        let (most, longest) = Self::WORDS;
+        let is_cut = words.len() > most || words.iter().any(|word| word.len() > longest);
+        let short = |word: &String| word[..word.floor_char_boundary(longest)].to_owned();
+        let words = words.iter().take(most).map(short);
+        words.chain(is_cut.then(|| "…".into())).collect()
+    }
 
     /// `unit` as [`doma_who::Reader::unit`] has it.
     pub fn of(chain: &Chain, unit: String) -> Who {
@@ -219,6 +237,7 @@ impl Who {
             pid: program.pid,
             start: program.start,
             name: crate::clean(&program.name, 60),
+            words: Self::words(&program.words),
             file: path(&program.file),
             folder: path(&program.folder),
             typed: chain.typed_at(at),
@@ -230,6 +249,7 @@ impl Who {
             by: By::of(chain),
             part: chain.part_of_doma().unwrap_or_default().into(),
             from_session: chain.end == doma_who::End::Desktop,
+            service: chain.service_of_doma().unwrap_or_default().into(),
             typed: chain.typed(),
             typed_part: chain.typed_part_of_doma().unwrap_or_default().into(),
             programs: programs.collect(),
@@ -246,6 +266,8 @@ pub struct Shown {
     pub by: By,
     /// Where it runs, with `~` for the owner's home.
     pub folder: String,
+    /// So many other questions wait behind this one.
+    pub waiting: usize,
 }
 
 /// Something that is allowed right now.
