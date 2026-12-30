@@ -867,6 +867,8 @@ Once a day, Doma compares the packages in your projects with [the public list of
 - **Nothing is said twice.** A hole that was repaired and comes back is new.
 - **Look once a day** turns the daily look off, and **Look now** doesn't wait for it.
 
+![The window Known holes: a list with zbus 6.8.0, what is wrong, the version 6.10.0 that repairs it and the project doma-os. Below it is the text of the entry, then Show ignored ones, Open the page, Copy for the agent and Ignore this one, and at the bottom Look once a day, Look now and Close](images/known-holes.png)
+
 The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
 
 ### Build Monitor
