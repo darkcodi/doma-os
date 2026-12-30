@@ -3685,9 +3685,9 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "heifer"
-version = "0.2.1"
+version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c87c6adf14227997cd3503f1dae865f9369a98b74be19432b1bcfa15cec9494"
+checksum = "d5420d5cba154b0935c61f4dd7ec2aabeba7404ff152ca596ce9749044fa545f"
 dependencies = [
  "heifer-hevc-dec",
  "heifer-hevc-enc",
@@ -3698,18 +3698,18 @@ dependencies = [
 
 [[package]]
 name = "heifer-hevc-dec"
-version = "0.2.1"
+version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "235665ca96deaaa6b71126b95e4dc544cdbd81ebd898e881bc9afa7c69944af5"
+checksum = "7c36ca251dfd39fc93efbbcc62d6fab711a5804a292ad4fc9da5eda2f53201cb"
 dependencies = [
  "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "heifer-hevc-enc"
-version = "0.2.1"
+version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e27be817539700666137e614b95635626dd830d193244a21e3e84dea625b45c2"
+checksum = "89fa84c884d6fb563fba19f21c55269900597e094ebfa926d0e935b3fa0a70dd"
 dependencies = [
  "heifer-hevc-dec",
  "thiserror 2.0.24",
@@ -3717,9 +3717,9 @@ dependencies = [
 
 [[package]]
 name = "heifer-isobmff"
-version = "0.2.1"
+version = "0.3.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8319d99e5923129ee77d3a90bc5f5acef622b925fe832acaf68ffc63ac228bc"
+checksum = "b27b16e149716f4395bd86ebb5e7872f8de5aed9a833a03fd7820eb55b43d4d9"
 dependencies = [
  "thiserror 2.0.24",
 ]
