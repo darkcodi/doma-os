@@ -1,7 +1,7 @@
 //! What is allowed for a while: which program, what for, and until when. Only in memory, so a restart of the computer ends all of them.
 
 use crate::guard::Changed;
-use doma_guard::{By, Grant, Kind};
+use doma_guard::{By, Grant, Kind, Question};
 use doma_who::{Chain, Reader};
 use jiff::{Timestamp, ToSpan};
 use rustix::time::{ClockId, clock_gettime};
@@ -64,16 +64,8 @@ impl Grants {
     }
 
     /// Allows it for the program that asked, until the time is over or the program ends. `None` if it has ended already.
-    #[allow(clippy::too_many_arguments)]
-    pub fn give(
-        &self,
-        chain: &Chain,
-        by: By,
-        kind: Kind,
-        item: &str,
-        wants: &str,
-        minutes: u32,
-    ) -> Option<Timestamp> {
+    pub fn give(&self, chain: &Chain, by: By, question: &Question) -> Option<Timestamp> {
+        let minutes = question.minutes;
         let asker = chain.asker();
         let who = asker.key();
         let held = doma_who::hold(asker.pid)?;
@@ -89,14 +81,14 @@ impl Grants {
             list.given.push(Given {
                 grant: Grant {
                     id: list.last,
-                    kind,
-                    item: item.into(),
-                    wants: wants.into(),
+                    kind: question.kind,
+                    item: question.item.clone(),
+                    wants: question.wants.clone(),
                     by,
                     pid: asker.pid,
                     since,
                     until,
-                    ..Grant::default()
+                    private: question.private,
                 },
                 who,
                 until: now() + long,

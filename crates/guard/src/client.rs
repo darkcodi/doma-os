@@ -1,10 +1,12 @@
 //! Asking the service over the system bus.
 
+use crate::proof::{Bus, Connection, SOCKET, say};
 use crate::{Entry, Grant, Kind, Question, Verdict, Who};
 use doma_bus::{Error, GuardProxy};
 use doma_who::{Chain, Reader};
 use serde::de::DeserializeOwned;
 use std::os::fd::{AsFd, OwnedFd};
+use std::path::Path;
 use zbus::names::UniqueName;
 
 /// The service, for whoever asks it.
@@ -105,10 +107,11 @@ pub async fn agrees(
     let (chain, held) = caller(bus, &Reader::default(), sender)
         .await
         .ok_or_else(gone)?;
-    let is_part = chain
-        .part_of_doma()
-        .is_some_and(|name| parts.contains(&name));
-    if is_part || chain.typed_part_of_doma().is_some() {
+    let is_meant = |name: Option<&str>| name.is_some_and(|name| parts.contains(&name));
+    if is_meant(chain.part_of_doma()) || chain.typed_part_of_doma().is_some() {
+        return Ok(());
+    }
+    if is_meant(chain.service_of_doma()) && is_proven(bus, Bus::System, sender).await {
         return Ok(());
     }
     let guard = Guard::on(bus).await?;
@@ -120,6 +123,59 @@ pub async fn agrees(
         return Ok(());
     }
     Err(Error::Denied("The owner didn't agree to this.".into()))
+}
+
+/// For a service of Doma: proves that this connection is its own, see [`proof`](crate::proof). Whoever hears from it asks [`is_proven`]
+/// then. So call this before each request that only Doma may make, because a guard that has started again has forgotten it. Without the
+/// guard, nothing happens.
+pub async fn prove(connection: &zbus::Connection, bus: Bus) {
+    let Some(name) = connection.unique_name() else {
+        return;
+    };
+    let own = Connection {
+        bus,
+        name: name.to_string(),
+    };
+    // It answers at once, or never. Nothing else of this program waits for that.
+    let said = tokio::task::spawn_blocking(move || say(Path::new(SOCKET), &own)).await;
+    tracing::debug!("Whether the guard believes that {name} is ours: {said:?}");
+}
+
+/// Whether the service of Doma that has this name on that bus has proven it. `system` is a connection to the bus of the system.
+///
+/// If there is no guard at all, nobody can prove anything, and the owner still has to get at their computer. No program of theirs can end it.
+pub async fn is_proven(system: &zbus::Connection, bus: Bus, name: &str) -> bool {
+    let connection = Connection {
+        bus,
+        name: name.to_owned(),
+    };
+    let (Ok(guard), Ok(connection)) = (Guard::on(system).await, json(&connection)) else {
+        return false;
+    };
+    // The bus starts the guard first, if it has to.
+    match guard.proxy.proven(&connection).await {
+        Ok(proven) => proven,
+        Err(error) if is_missing(&error) => {
+            tracing::warn!(
+                "The guard can't be started, so {name} is believed without a proof: {error}"
+            );
+            true
+        }
+        // One of an earlier version can't say.
+        Err(_) => false,
+    }
+}
+
+/// Whether nobody has this name on the bus, and nobody can be started for it.
+fn is_missing(error: &zbus::Error) -> bool {
+    let zbus::Error::MethodError(name, ..) = error else {
+        return false;
+    };
+    let name = name.as_str();
+    let ends = ["ServiceUnknown", "NameHasNoOwner"];
+    name.strip_prefix("org.freedesktop.DBus.Error.")
+        .is_some_and(|end| ends.contains(&end) || end.starts_with("Spawn."))
+        || name.starts_with("org.freedesktop.systemd1.")
 }
 
 pub(crate) fn json(value: &impl serde::Serialize) -> Result<String, Error> {
