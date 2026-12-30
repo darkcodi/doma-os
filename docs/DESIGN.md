@@ -149,6 +149,7 @@ When a program wants to run something as root, a window asks first. What you typ
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
 - **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
 - **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+
 ### A key in a push
 
 When a `git push` or **Push** in [Your changes](#your-changes) would take [a key or a password](SECURITY.md#keys-in-a-push) along, it waits, and Doma asks.

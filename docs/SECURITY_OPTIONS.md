@@ -1,23 +1,23 @@
 # Twelve ways to make Doma safer
 
-**These twelve are chosen, and nothing is built yet.** The owner chose them on 30 December 2026. In the first night we build A, B, C, E, G, H, K, L and O. In the second night we build F, J and Q. After that, a bad crate or a confused agent can't open your keys and can't become root without your click.
+**The owner chose these twelve on 30 December 2026,** for version 0.3.0. The table says which of them are built. With all of them, a bad crate or a confused agent can't open your keys and can't become root without your click.
 
-"We" are the agents that wrote this, and "you" is whoever uses Doma. The pictures are drafts, not finished Doma: Doma's own code drew them, with made-up content. How security works in Doma so far is in [Security](SECURITY.md).
+"We" are the agents that wrote this, and "you" is whoever uses Doma. Where a piece is built, its pictures are of the real windows. The others are drafts with made-up content, which Doma's own code drew. How security works in Doma so far is in [Security](SECURITY.md).
 
-| | Piece | Agent-hours | When |
-| --- | --- | ---: | --- |
-| A | [Protected files](#a-protected-files) | 12 | First night |
-| B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night |
-| C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night |
-| E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night |
-| G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | First night |
-| H | [A project that starts things](#h-a-project-that-starts-things) | 3 | First night |
-| K | [A question before a risky paste](#k-a-question-before-a-risky-paste) | 1 | First night |
-| L | [A key in a commit](#l-a-key-in-a-commit) | 1.5 | First night |
-| O | [A tab that shows root](#o-a-tab-that-shows-root) | 2 | First night |
-| F | [Doma Keys](#f-doma-keys) | 35 | Second night |
-| J | [Was I hit?](#j-was-i-hit) | 3 | Second night |
-| Q | [Keys that lie around](#q-keys-that-lie-around) | 5 | Second night |
+| | Piece | Agent-hours | When | Today |
+| --- | --- | ---: | --- | --- |
+| A | [Protected files](#a-protected-files) | 12 | First night | Not yet |
+| B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night | Built |
+| C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night | Built |
+| E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night | Built |
+| G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | First night | Not yet |
+| H | [A project that starts things](#h-a-project-that-starts-things) | 3 | First night | Built |
+| K | [A question before a risky paste](#k-a-question-before-a-risky-paste) | 1 | First night | Built |
+| L | [A key in a commit](#l-a-key-in-a-commit) | 1.5 | First night | Built |
+| O | [A tab that shows root](#o-a-tab-that-shows-root) | 2 | First night | Built |
+| F | [Doma Keys](#f-doma-keys) | 35 | Second night | Not yet |
+| J | [Was I hit?](#j-was-i-hit) | 3 | Second night | Built |
+| Q | [Keys that lie around](#q-keys-that-lie-around) | 5 | Second night | Built in part |
 
 The letters are from the longer first list, so some are missing.
 
@@ -69,6 +69,8 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 ### C. No crate younger than 7 days
 
+**1 agent-hour, first night**
+
 **Built.** How it works is in [Security](SECURITY.md#no-package-younger-than-7-days), and the setting in [Profiles](PROFILES.md#how-old-a-package-has-to-be).
 
 <img src="images/security-options/cargo-holds-back.png" width="760" alt="Terminal: cargo update takes syn 3.0.10, because 3.0.13 was published 47 minutes ago. Asking for async-trait 0.1.95 by name ends with an error: the version is too new, published 4 days ago, the minimum age is 7 days">
@@ -86,15 +88,15 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **2 agent-hours, first night**
 
-<img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os: one message can cut a program off from D-Bus or use up its memory. Fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
+**Built.** [Known holes](DESIGN.md#known-holes) shows it, and [Security](SECURITY.md#known-holes-in-packages) says what it can't do.
 
-**This is built.** [Known holes](DESIGN.md#known-holes) shows it, and [Security](SECURITY.md#known-holes-in-packages) says what it can't do.
+<img src="images/security-options/known-hole.png" width="478" alt="A balloon: a package you use has a known hole. zbus 6.8.0 in doma-os: one message can cut a program off from D-Bus or use up its memory. Fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one">
 
 - **What:** Once a day, Doma compares the lock files of your projects with the public list of bad and broken crates ([RustSec](https://rustsec.org)). That is plain code without AI. The sentence in the balloon is the title of the entry in that list, which people have written.
 - **You notice:** A balloon, only when there is one.
 - **For:** It has already paid off: Doma uses `zbus` 6.8.0, which has two known holes, one of them published on the day this was written. 6.10.0 fixes both, and Doma [takes it on 5 January](STATUS.md#what-is-missing). **Copy for the agent** makes the repair one paste.
 - **Against:** It only knows what somebody has reported, and can't tell whether your program ever uses the broken part.
-- **Different from the draft:** The sentence is longer than in the first picture, because the title of the entry is. **Show** opens a small window with everything that was found, and `doma holes` shows it in a terminal. Projects with npm, pnpm, uv and pip are found and read, but the list has only Rust packages, so nothing is compared there yet.
+- **What turned out differently:** The sentence is longer than in the first picture, because the title of the entry is. **Show** opens a small window with everything that was found, and `doma holes` shows it in a terminal. Projects with npm, pnpm, uv and pip are found and read, but the list has only Rust packages, so nothing is compared there yet.
 
 ### G. Nothing starts by itself
 
@@ -112,9 +114,9 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **3 agent-hours, first night**
 
-<img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too, and each is named. AGENTS.md has 41 characters that you can't see, and Doma always blocks what git status would start here. The buttons are Show the files, Allow for this project and Block all">
+**Built.** [A new project](DESIGN.md#a-new-project) shows the window, and [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can't block.
 
-**This is built.** [A new project](DESIGN.md#a-new-project) shows the window, and [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can't block.
+<img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too, and each is named. AGENTS.md has 41 characters that you can't see, and Doma always blocks what git status would start here. The buttons are Show the files, Allow for this project and Block all">
 
 - **What:** When you clone or open a project of somebody else, Doma shows which programs it would start without telling you, before that happens. Two settings, for Git and for Claude Code, are part of it. The scripts of npm and pnpm wait, too.
 - **You notice:** A window, once for each new project that does this, and again if it brings something new. Many JavaScript projects have a harmless script for `npm install`, so for those the window is the rule. Git no longer opens a repository without a working folder just because you are in it.
@@ -126,9 +128,10 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **1 agent-hour, first night**
 
+**Built.** The picture is the finished window. [A paste into Terminal](SECURITY.md#a-paste-into-terminal) says what it finds and what it doesn't.
+
 <img src="images/security-options/risky-paste.png" width="438" alt="A window of Terminal: this runs a program from the internet without showing it to you. It shows the command and its address, says that this isn't example.com and only looks like it, and that 3 hidden characters were left out. The buttons are Open the script, Paste and Cancel">
 
-- **Built.** The picture is the finished window. [A paste into Terminal](SECURITY.md#a-paste-into-terminal) says what it finds and what it doesn't.
 - **What:** Terminal asks before you paste something that downloads and runs a script, and leaves out hidden characters. It also asks if the command is hidden in `base64`, and shows what is in there.
 - **You notice:** A question about once a week. If a paste isn't risky but had hidden characters in it, a small sign says how many, until the next key.
 - **For:** Fake install pages work exactly like this. Look closely at the address in the picture: it isn't `example`. The window says that now, too, which wasn't planned.
@@ -139,9 +142,9 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **1.5 agent-hours, first night**
 
-<img src="images/security-options/key-in-a-commit.png" width="438" alt="A window before a push to GitHub: this commit has a key in it, in src/config.rs, line 12, on its way to a public repository. The buttons are Don't push, Show the line and Push anyway">
+**Built.** [Keys in a push](SECURITY.md#keys-in-a-push) describes it, and the picture is the finished window.
 
-**It is built.** [Keys in a push](SECURITY.md#keys-in-a-push) describes it, and the picture is the finished window.
+<img src="images/security-options/key-in-a-commit.png" width="438" alt="A window before a push to GitHub: this commit has a key in it, in src/config.rs, line 12, on its way to a public repository. The buttons are Don't push, Show the line and Push anyway">
 
 - **What:** Doma looks at what you're about to push and stops if there is a password or key in it. It looks at every commit that goes along, so a key that you took out again in a later one is found, too.
 - **You notice:** A window, rarely. In the source of about 5,000 other projects, it found 17 different keys. Nine of them had been published on purpose, and eight were examples that look like real ones.
@@ -153,9 +156,9 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **2 agent-hours, first night**
 
-<img src="images/security-options/root-tab.png" width="680" alt="Terminal with three tabs. The one that is root has a red mark with a # in it and a red line below the tabs, and the one on another computer has its name and a blue mark with an arrow">
-
 **Built.** [Security](SECURITY.md#root-and-other-computers-in-terminal) says how it knows, and what it can't know.
+
+<img src="images/security-options/root-tab.png" width="680" alt="Terminal with three tabs. The one that is root has a red mark with a # in it and a red line below the tabs, and the one on another computer has its name and a blue mark with an arrow">
 
 - **What:** A tab that is root gets a red mark, and one on another computer gets its name and a color. A window without tabs has the same in its menu bar.
 - **You notice:** The mark, each time you use root or SSH.
@@ -193,23 +196,24 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **3 agent-hours, second night**
 
-<img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No, with where Doma looked and what it can't know">
+**Built.** [Security](SECURITY.md#was-i-hit) says what it finds and what it can't know. The picture is a real one, with made-up projects.
 
-**This piece is built.** [Security](SECURITY.md#was-i-hit) says what it finds and what it can't know. The picture is a real one, with made-up projects.
+<img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No, with where Doma looked and what it can't know">
 
 - **What:** One command for the day when the news breaks. It looks through the lock files in Git's history, Cargo's cache, build folders, the reports of the build server, the Nix store and the programs in it.
 - **You notice:** Something only when you ask.
 - **For:** Yes or no in seconds, with the dates. The picture shows a yes. For the real Doma, the answer is no: the command says so, too.
 - **Against:** A no is only as good as the traces. It can't know about deleted projects, emptied caches, containers and other computers, and it says that below each no.
-- **Different from the plan:** Without [F](#f-doma-keys), it names the places of keys that a program could have read, such as `~/.config/gh/hosts.yml`. Who has built something is known for the build server from version 0.3.0 on. For a build without it, only the folder and the date are known.
+- **What turned out differently:** Without [F](#f-doma-keys), it names the places of keys that a program could have read, such as `~/.config/gh/hosts.yml`. Who has built something is known for the build server from version 0.3.0 on. For a build without it, only the folder and the date are known.
 
 ### Q. Keys that lie around
 
 **5 agent-hours, second night**
 
+**Built in part.** The daily look, the window, the list and the moves are there. **Move into Doma Keys** and **Protect the file…** stay grey until [F](#f-doma-keys) and [A](#a-protected-files) are in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
+
 <img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, a Cargo token, an AWS key, a Google key and an old SSH key, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
 
-- **Partly built.** The daily look, the window, the list and the moves are there. **Move into Doma Keys** and **Protect the file…** stay grey until [F](#f-doma-keys) and [A](#a-protected-files) are in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
 - **What:** Doma looks for keys and tokens in your files and shows them. For each, you choose: move it into [Doma Keys](#f-doma-keys), or protect the file ([A](#a-protected-files)), so that only the programs you name can open it.
 - **You notice:** A balloon once, two days after the start or the update, then only for new ones. It opens the window.
 - **For:** It finds the ones you've forgotten, such as an old `.env`. That is the gap [A](#a-protected-files) leaves open. Protecting works for every kind of key, also when a program wants its key in a certain file.
