@@ -27,7 +27,9 @@ pub fn columns() -> Columns {
     let sizes = &Look::built_in().size.loose_keys;
     Columns::new([
         Column::new("what", "What", sizes.what).unsorted(),
-        Column::new("where", "Where", sizes.place).unsorted(),
+        Column::new("where", "Where", sizes.place[0])
+            .gives(sizes.place[1])
+            .unsorted(),
         Column::new("since", "Since", sizes.since).unsorted(),
     ])
 }

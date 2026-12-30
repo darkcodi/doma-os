@@ -244,7 +244,7 @@ sizes! {
     }
     /// Keys in your files.
     LooseKeysSize {
-        width: f32, list: f32, most: f32, what: f32, place: f32, since: f32,
+        width: f32, list: f32, most: f32, what: f32, place: [f32; 2], since: f32,
     }
     /// Printers.
     PrintersSize {

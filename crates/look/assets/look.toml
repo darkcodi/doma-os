@@ -983,7 +983,7 @@ width = 532               # and the frame around it, which makes 540
 list = 112                # with room for four keys
 most = 12                 # so many rows it grows to
 what = 140                # its columns
-place = 240
+place = [240, 180]        # the least, once a bar needs room
 since = 110
 
 [size.settings]
