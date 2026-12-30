@@ -23,7 +23,11 @@ sha2.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
-doma-desktop.workspace = true
+doma-addon-signing = { path = "../../crates/addon-signing" }
+doma-guard.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-service = { path = "../keys" }
+doma-screens.workspace = true
+doma-who.workspace = true
 rustix.workspace = true
-zip = { version = "9.10", default-features = false }
 tempfile.workspace = true

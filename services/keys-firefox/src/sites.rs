@@ -106,7 +106,8 @@ impl Site {
             let is_same = own == self.host && port == self.port;
             return is_same.then_some(Fits::Exactly);
         }
-        if port.is_some() && port != self.port || scheme.is_some_and(|scheme| scheme.contains("ssh"))
+        if port.is_some() && port != self.port
+            || scheme.is_some_and(|scheme| scheme.contains("ssh"))
         {
             return None;
         }
@@ -141,9 +142,17 @@ mod tests {
     fn an_entry_belongs_to_its_host_and_what_is_below() {
         use Fits::*;
         for (origin, website, result) in [
-            ("https://shop.example", "https://shop.example/login", Some(Exactly)),
+            (
+                "https://shop.example",
+                "https://shop.example/login",
+                Some(Exactly),
+            ),
             ("https://shop.example", "shop.example", Some(Exactly)),
-            ("https://SHOP.example.", "https://sam@Shop.Example:443", Some(Exactly)),
+            (
+                "https://SHOP.example.",
+                "https://sam@Shop.Example:443",
+                Some(Exactly),
+            ),
             ("https://www.npmjs.com", "npmjs.com", Some(Exactly)),
             ("https://npmjs.com", "https://www.npmjs.com/", Some(Exactly)),
             ("https://shop.example.org", "example.org", Some(Above)),
@@ -159,7 +168,11 @@ mod tests {
             ("https://nas", "nas", Some(Exactly)),
             ("https://a.nas", "nas", None),
             // Another port is only the same if the entry names none.
-            ("https://shop.example:8443", "https://shop.example", Some(Exactly)),
+            (
+                "https://shop.example:8443",
+                "https://shop.example",
+                Some(Exactly),
+            ),
             ("https://shop.example", "https://shop.example:8443", None),
             // Not encrypted.
             ("http://shop.example", "shop.example", None),
@@ -167,7 +180,11 @@ mod tests {
             ("", "", None),
             ("file:///home/sam/x.html", "x", None),
             // This computer.
-            ("http://localhost:3000", "http://localhost:3000/login", Some(Exactly)),
+            (
+                "http://localhost:3000",
+                "http://localhost:3000/login",
+                Some(Exactly),
+            ),
             ("http://localhost:3000", "http://localhost:4000", None),
             ("http://localhost:3000", "localhost", None),
             ("http://localhost", "localhost", Some(Exactly)),
@@ -188,9 +205,15 @@ mod tests {
     fn a_site_has_a_name_for_people() {
         let name = |origin| Site::of(origin).map(|site| (site.name(), site.short_name()));
         let both = |a: &str, b: &str| Some((a.to_owned(), b.to_owned()));
-        assert_eq!(name("https://www.npmjs.com"), both("www.npmjs.com", "npmjs.com"));
+        assert_eq!(
+            name("https://www.npmjs.com"),
+            both("www.npmjs.com", "npmjs.com")
+        );
         assert_eq!(name("https://www.com"), both("www.com", "www.com"));
-        assert_eq!(name("http://localhost:3000"), both("localhost:3000", "localhost:3000"));
+        assert_eq!(
+            name("http://localhost:3000"),
+            both("localhost:3000", "localhost:3000")
+        );
         assert_eq!(name("https://a b"), None);
     }
 }

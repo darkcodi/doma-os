@@ -36,6 +36,9 @@ const FIRST: Duration = Duration::from_millis(500);
 /// An older desktop doesn't say what is in front.
 const ANSWERS: Duration = Duration::from_secs(1);
 
+/// A finished build has no switches for tests.
+const IS_A_TRIAL: bool = cfg!(debug_assertions);
+
 pub enum Msg {
     /// The service says something.
     Keys(doma_keys::Event),
@@ -165,8 +168,10 @@ impl Desk {
             return;
         };
         let window = front.window.as_ref().and_then(|window| window.pid);
+        // `doma-fake keys-wish` has no Firefox.
+        let is_wish = IS_A_TRIAL && offer.firefox == 0;
         let is_theirs = window.is_some_and(|pid| list::is_below(pid as i32, offer.firefox));
-        if !is_theirs {
+        if !is_theirs && !is_wish {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
         }
@@ -238,7 +243,11 @@ impl App for Desk {
                 }
             }
             Msg::Balloon(offer, row) => {
-                if self.balloon.take_if(|balloon| balloon.offer == offer).is_some() {
+                if self
+                    .balloon
+                    .take_if(|balloon| balloon.offer == offer)
+                    .is_some()
+                {
                     self.says(offer, row, cx);
                 }
             }

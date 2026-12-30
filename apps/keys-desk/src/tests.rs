@@ -103,11 +103,18 @@ impl Trial {
 }
 
 fn list() -> Offer {
-    Offer::new(Place::Field([500.0, 300.0, 520.0, 58.0]), FIREFOX, "shop.example", choices())
+    Offer::new(
+        Place::Field([500.0, 300.0, 520.0, 58.0]),
+        FIREFOX,
+        "shop.example",
+        choices(),
+    )
 }
 
 fn heard(hears: &Receiver<Option<usize>>) -> Option<usize> {
-    hears.recv_timeout(Duration::from_secs(10)).expect("nobody said what was clicked")
+    hears
+        .recv_timeout(Duration::from_secs(10))
+        .expect("nobody said what was clicked")
 }
 
 #[test]
@@ -119,7 +126,16 @@ fn a_click_says_which_row_it_was() {
         .iter()
         .map(|at| trial.desk.node(&format!("keys-desk.row.{at}")).name)
         .collect();
-    assert_eq!(names, ["sam@example.org", "sam-bot", "Passkey: sam", "New password...", "Open Doma Keys"]);
+    assert_eq!(
+        names,
+        [
+            "sam@example.org",
+            "sam-bot",
+            "Passkey: sam",
+            "New password...",
+            "Open Doma Keys"
+        ]
+    );
     assert_eq!(trial.desk.node("keys-desk.site").name, "For shop.example");
     assert!(!trial.desk.has("keys-desk.row.5"));
     // Whoever is typing or clicking hasn't seen it yet.
@@ -138,7 +154,8 @@ fn a_click_says_which_row_it_was() {
 fn the_keys_of_the_real_keyboard_go_through_it() {
     let mut trial = trial();
     let hears = trial.shows(&list());
-    let marked = |trial: &Trial| (0..5).find(|at| trial.desk.node(&format!("keys-desk.row.{at}")).selected);
+    let marked =
+        |trial: &Trial| (0..5).find(|at| trial.desk.node(&format!("keys-desk.row.{at}")).selected);
     assert_eq!(marked(&trial), Some(0));
     trial.key(ListKey::Up);
     assert_eq!(marked(&trial), Some(4));
@@ -197,7 +214,9 @@ fn it_closes_when_the_screen_locks_and_when_the_service_says_so() {
     let offer = list();
     let _hears = trial.shows(&offer);
     assert!(trial.has_list());
-    trial.says(Keys::Gone { offer: offer.number });
+    trial.says(Keys::Gone {
+        offer: offer.number,
+    });
     assert!(!trial.has_list());
 }
 

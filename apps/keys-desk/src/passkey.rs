@@ -4,7 +4,12 @@ use doma_keys::firefox::Offer;
 use doma_toolkit::{Event, View, ViewCx, WindowSpec};
 
 pub fn window(offer: &Offer) -> WindowSpec {
-    WindowSpec::new(format!("passkey {}", offer.number), "Doma Keys", 300.0, 100.0)
+    WindowSpec::new(
+        format!("passkey {}", offer.number),
+        "Doma Keys",
+        300.0,
+        100.0,
+    )
 }
 
 pub fn view(_offer: &Offer, _cx: &ViewCx) -> View {

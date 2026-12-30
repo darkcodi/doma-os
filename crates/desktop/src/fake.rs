@@ -23,8 +23,8 @@
 //! ```
 
 use crate::{
-    Clicks, Command, Commands, Front, LockState, Refusal, Screen, Seen, Server, ServerEvent, ToCompositor,
-    ToProgram, Token, Topic, VERSION, WindowAction, code,
+    Clicks, Command, Commands, Front, LockState, Refusal, Screen, Seen, Server, ServerEvent,
+    ToCompositor, ToProgram, Token, Topic, VERSION, WindowAction, code,
 };
 use crate::{Mode, ProgramId};
 use doma_profile::{Display, Projection};

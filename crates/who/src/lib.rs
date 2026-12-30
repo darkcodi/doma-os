@@ -508,7 +508,11 @@ fn is_in_the_store(program: &Program) -> bool {
 /// longer one starts, such as Firefox: after an update, that one goes on with what it has begun with.
 pub fn is_in_a_system(file: &Path, name: &str) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let number = |file: &Path| fs::metadata(file).ok().map(|about| (about.dev(), about.ino()));
+    let number = |file: &Path| {
+        fs::metadata(file)
+            .ok()
+            .map(|about| (about.dev(), about.ino()))
+    };
     let own = number(file);
     let mut systems = of_systems().into_iter();
     own.is_some() && systems.any(|programs| number(&programs.join(name)) == own)

@@ -39,6 +39,9 @@ pub const PASSWORD: &str = "amber";
 /// What an encrypted copy of this one is.
 const SEALED_COPY: &[u8] = b"made-up sealed copy";
 
+/// Finds out who somebody is, as the guard does.
+type Finds = Arc<dyn Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync>;
+
 /// One value, since when, and from which computer. `None` if the field was taken away.
 type Value = (Timestamp, String, Option<Secret>);
 
@@ -161,6 +164,7 @@ struct World {
     buses: VecDeque<Vec<OwnedFd>>,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
+    finds: Option<Finds>,
     seen: Option<String>,
     /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
     spent: BTreeSet<(i32, u64)>,
@@ -291,6 +295,14 @@ impl Fake {
     /// Everybody whom a front end asks about is this one. Without that, it is Claude Code in the folder `shop`.
     pub fn everybody_is(&self, asker: Asker) {
         self.world().somebody = Some(asker);
+    }
+
+    /// Really looks at everybody whom a front end asks about, for a trial with real programs.
+    pub fn everybody_is_found(
+        &self,
+        by: impl Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync + 'static,
+    ) {
+        self.world().finds = Some(Arc::new(by));
     }
 
     /// What `doma-key-look` says about everybody.
@@ -556,6 +568,10 @@ impl Core for Fake {
     }
 
     fn who(&self, process: Arc<OwnedFd>) -> Option<Asker> {
+        let finds = self.world().finds.clone();
+        if let Some(finds) = finds {
+            return finds(process);
+        }
         let somebody = self.world().somebody.clone();
         let somebody = somebody.unwrap_or_else(|| asker(Role::Program));
         Some(Asker {

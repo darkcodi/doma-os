@@ -83,7 +83,9 @@ impl Firefox {
 
     /// The next message for the page, without what says who is meant.
     fn hears(&self) -> Value {
-        let (mut heard, _) = receive::<Value>(&self.stream, LONGEST).unwrap().expect("it hung up");
+        let (mut heard, _) = receive::<Value>(&self.stream, LONGEST)
+            .unwrap()
+            .expect("it hung up");
         heard.as_object_mut().unwrap().remove("page");
         heard
     }
@@ -109,10 +111,16 @@ impl Firefox {
 
     /// Somebody signs in, and the site takes it.
     fn signs_in(&self, origin: &str, form: u64, user: &str, password: &str) {
-        self.says_at(origin, json!({ "ask": "field", "quiet": true, "at": 1, "fields": login() }));
+        self.says_at(
+            origin,
+            json!({ "ask": "field", "quiet": true, "at": 1, "fields": login() }),
+        );
         assert_eq!(self.hears()["do"], "watch");
         let values = [pack(user), pack(password)];
-        self.says_at(origin, json!({ "ask": "sent", "form": form, "fields": login(), "values": values }));
+        self.says_at(
+            origin,
+            json!({ "ask": "sent", "form": form, "fields": login(), "values": values }),
+        );
         self.says_at(origin, json!({ "ask": "gone", "form": form }));
     }
 }
@@ -135,15 +143,35 @@ fn a_click_in_the_list_fills_in_this_login_and_nothing_else() {
     let heard = firefox.hears();
     assert_eq!(heard["do"], "fill");
     assert_eq!(heard["values"][0], filled["values"][0]);
-    assert_eq!(firefox.hears(), json!({ "do": "button", "tab": 1, "text": "2" }));
+    assert_eq!(
+        firefox.hears(),
+        json!({ "do": "button", "tab": 1, "text": "2" })
+    );
     let offer = &firefox.offers(1)[0];
-    assert_eq!((offer.head().as_str(), offer.firefox), ("For shop.example", 101));
+    assert_eq!(
+        (offer.head().as_str(), offer.firefox),
+        ("For shop.example", 101)
+    );
     assert_eq!(offer.place, Place::Field([10.0, 20.0, 200.0, 24.0]));
     let words: Vec<_> = offer.choices.iter().filter_map(Choice::words).collect();
-    assert_eq!(words, ["sam@example.org", "sam-bot", "New password...", "Open Doma Keys"]);
-    assert_eq!(firefox.keys.revealed(), ["shop.example: user", "shop.example: password"]);
+    assert_eq!(
+        words,
+        [
+            "sam@example.org",
+            "sam-bot",
+            "New password...",
+            "Open Doma Keys"
+        ]
+    );
+    assert_eq!(
+        firefox.keys.revealed(),
+        ["shop.example: user", "shop.example: password"]
+    );
     let line = &firefox.keys.logged()[0];
-    assert_eq!((line.program.as_str(), line.by.name.as_str()), ("Filled in at shop.example", "Firefox"));
+    assert_eq!(
+        (line.program.as_str(), line.by.name.as_str()),
+        ("Filled in at shop.example", "Firefox")
+    );
 }
 
 #[test]
@@ -193,7 +221,10 @@ fn a_field_that_nobody_can_see_stays_empty() {
     trap["fields"][1]["seen"] = json!(false);
     firefox.says(trap);
     firefox.hears();
-    assert_eq!(firefox.hears()["values"], json!([[0, pack("sam@example.org")]]));
+    assert_eq!(
+        firefox.hears()["values"],
+        json!([[0, pack("sam@example.org")]])
+    );
 }
 
 #[test]
@@ -214,7 +245,9 @@ fn after_escape_it_stays_away_from_this_field() {
     for more in [json!({ "at": 1 }), json!({ "by-key": true })] {
         firefox.keys.will_click(None);
         let mut asks = click();
-        asks.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        asks.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
         firefox.says(asks);
         firefox.hears();
     }
@@ -225,7 +258,11 @@ fn after_escape_it_stays_away_from_this_field() {
 fn nobody_else_is_heard() {
     let liars = [
         chain(&[("doma-keys-firefox", false), ("bash", true)]),
-        chain(&[("doma-keys-firefox", false), ("bash", false), ("firefox", false)]),
+        chain(&[
+            ("doma-keys-firefox", false),
+            ("bash", false),
+            ("firefox", false),
+        ]),
         chain(&[("firefox", false), ("firefox", false)]),
         chain(&[("curl", false), ("firefox", false)]),
         chain(&[("doma-keys-firefox", false)]),
@@ -251,7 +288,12 @@ fn only_the_one_that_has_connected_speaks() {
     let bytes = [&(text.len() as u32).to_ne_bytes()[..], text.as_bytes()].concat();
     let said = std::process::Command::new("sh")
         .args(["-c", "printf '%b' \"$0\" >&1"])
-        .arg(bytes.iter().map(|byte| format!("\\0{byte:03o}")).collect::<String>())
+        .arg(
+            bytes
+                .iter()
+                .map(|byte| format!("\\0{byte:03o}"))
+                .collect::<String>(),
+        )
         .stdout(std::os::fd::OwnedFd::from(stream))
         .status()
         .unwrap();
@@ -272,7 +314,10 @@ fn a_firefox_under_control_gets_nothing() {
         firefox.says(json!({ "ask": "get-passkey", "number": 77, "is-driven": !by_messenger }));
         assert_eq!(firefox.hears(), json!({ "do": "answer", "number": 77 }));
         firefox.says(json!({ "ask": "ready", "number": 78, "is-driven": !by_messenger }));
-        assert_eq!(firefox.hears(), json!({ "do": "ready", "number": 78, "passkeys": false }));
+        assert_eq!(
+            firefox.hears(),
+            json!({ "do": "ready", "number": 78, "passkeys": false })
+        );
         assert!(keys.offered().is_empty());
     }
 }
@@ -323,7 +368,12 @@ fn a_login_that_comes_meanwhile_is_at_the_end_of_the_list() {
     let desk = firefox.keys.desk(Vec::new());
     firefox.says(click());
     assert!(matches!(desk.next(), Some(Event::Offer(_))));
-    let id = firefox.keys.add(NewEntry::login("shop", "shop.example", "sam-phone", "from the phone".into()));
+    let id = firefox.keys.add(NewEntry::login(
+        "shop",
+        "shop.example",
+        "sam-phone",
+        "from the phone".into(),
+    ));
     let Some(Event::Rows { offer, more }) = desk.next() else {
         panic!("no row");
     };
@@ -333,7 +383,10 @@ fn a_login_that_comes_meanwhile_is_at_the_end_of_the_list() {
     let chosen = doma_keys::Request::Chosen { offer, row };
     doma_keys::door::answer(&firefox.keys, &by, chosen).unwrap();
     firefox.hears();
-    assert_eq!(firefox.hears()["values"][1], json!([1, pack("from the phone")]));
+    assert_eq!(
+        firefox.hears()["values"][1],
+        json!([1, pack("from the phone")])
+    );
     assert!(firefox.keys.value(&id, field::PASSWORD).is_some());
 }
 
@@ -345,13 +398,35 @@ fn what_is_new_is_offered_once_the_site_took_it() {
     firefox.keys.will_click(Some(0));
     firefox.signs_in("https://www.npmjs.com", 2, "sam", "right-horse");
     let offer = &firefox.offers(1)[0];
-    assert_eq!((offer.place, whats(offer)), (Place::Balloon, vec![Save, NotForThisSite]));
-    assert_eq!((offer.site.as_str(), offer.user.as_str()), ("www.npmjs.com", "sam"));
-    let saved = || firefox.keys.rows().into_iter().find(|row| row.title == "npmjs.com");
+    assert_eq!(
+        (offer.place, whats(offer)),
+        (Place::Balloon, vec![Save, NotForThisSite])
+    );
+    assert_eq!(
+        (offer.site.as_str(), offer.user.as_str()),
+        ("www.npmjs.com", "sam")
+    );
+    let saved = || {
+        firefox
+            .keys
+            .rows()
+            .into_iter()
+            .find(|row| row.title == "npmjs.com")
+    };
     firefox.until(|| saved().is_some());
     let row = saved().unwrap();
-    assert_eq!((row.user.as_str(), row.websites[0].as_str()), ("sam", "https://www.npmjs.com"));
-    assert_eq!(firefox.keys.value(&row.id, field::PASSWORD).unwrap().reveal(), "right-horse");
+    assert_eq!(
+        (row.user.as_str(), row.websites[0].as_str()),
+        ("sam", "https://www.npmjs.com")
+    );
+    assert_eq!(
+        firefox
+            .keys
+            .value(&row.id, field::PASSWORD)
+            .unwrap()
+            .reveal(),
+        "right-horse"
+    );
     // The next time, it is known.
     firefox.signs_in("https://www.npmjs.com", 3, "sam", "right-horse");
     firefox.hears_nothing();
@@ -367,7 +442,12 @@ fn a_wrong_password_isnt_offered() {
         panic!("no balloon");
     };
     firefox.says_at("https://npmjs.com", json!({ "ask": "back", "form": 2 }));
-    assert_eq!(desk.next(), Some(Event::Gone { offer: offer.number }));
+    assert_eq!(
+        desk.next(),
+        Some(Event::Gone {
+            offer: offer.number
+        })
+    );
     assert_eq!(firefox.keys.rows().len(), 2);
 }
 
@@ -382,9 +462,18 @@ fn a_changed_password_needs_a_click_that_no_program_can_make() {
     firefox.keys.will_click(None);
     firefox.signs_in("https://shop.example", 2, "sam@example.org", "a new one");
     let offers = firefox.offers(2);
-    assert_eq!((offers[0].place, whats(&offers[0])[0]), (Place::Balloon, Replace));
-    assert_eq!((offers[1].place, whats(&offers[1])[0]), (Place::Pointer, ReplaceIt));
-    assert_eq!(offers[1].choices[0].words().unwrap(), "Replace the password of sam@example.org");
+    assert_eq!(
+        (offers[0].place, whats(&offers[0])[0]),
+        (Place::Balloon, Replace)
+    );
+    assert_eq!(
+        (offers[1].place, whats(&offers[1])[0]),
+        (Place::Pointer, ReplaceIt)
+    );
+    assert_eq!(
+        offers[1].choices[0].words().unwrap(),
+        "Replace the password of sam@example.org"
+    );
     assert!(is(old.reveal()));
     for _ in 0..2 {
         firefox.keys.will_click(Some(0));
@@ -406,7 +495,12 @@ fn nobody_can_try_passwords() {
     let firefox = firefox();
     for guess in 0..12 {
         firefox.keys.will_click(None);
-        firefox.signs_in("https://shop.example", 2 + guess, "sam@example.org", &format!("guess {guess}"));
+        firefox.signs_in(
+            "https://shop.example",
+            2 + guess,
+            "sam@example.org",
+            &format!("guess {guess}"),
+        );
         firefox.until(|| firefox.keys.offered().len() == SAVES.min(guess as usize + 1));
     }
     firefox.hears_nothing();
@@ -435,9 +529,13 @@ fn a_private_window_and_a_site_that_isnt_wanted_are_left_alone() {
     firefox.signs_in("https://npmjs.com", 2, "sam", "x");
     firefox.until(|| firefox.keys.never_saves("npmjs.com"));
     // Nobody even hears what is typed there.
-    firefox.says_at("https://www.npmjs.com", json!({ "ask": "field", "quiet": true, "at": 1, "fields": login() }));
+    firefox.says_at(
+        "https://www.npmjs.com",
+        json!({ "ask": "field", "quiet": true, "at": 1, "fields": login() }),
+    );
     let page = json!({ "tab": 1, "document": "p", "origin": "https://a.example", "private": true });
-    firefox.says(json!({ "ask": "field", "quiet": true, "at": 1, "fields": login(), "page": page }));
+    firefox
+        .says(json!({ "ask": "field", "quiet": true, "at": 1, "fields": login(), "page": page }));
     firefox.hears_nothing();
 }
 
@@ -445,26 +543,50 @@ fn a_private_window_and_a_site_that_isnt_wanted_are_left_alone() {
 fn a_new_password_is_kept_before_the_page_gets_it() {
     let firefox = firefox();
     let origin = "https://new.example";
-    let fields = json!([field("email", "mail"), field("password", "a"), field("password", "b")]);
+    let fields = json!([
+        field("email", "mail"),
+        field("password", "a"),
+        field("password", "b")
+    ]);
     firefox.keys.will_click(Some(0));
     firefox.says_at(origin, json!({ "ask": "field", "at": 1, "fields": fields }));
     assert_eq!(whats(&firefox.offers(1)[0]), [NewPassword, Open, NotNow]);
     firefox.hears();
     let filled = firefox.hears();
-    let row = firefox.keys.rows().into_iter().find(|row| row.title == "new.example").unwrap();
+    let row = firefox
+        .keys
+        .rows()
+        .into_iter()
+        .find(|row| row.title == "new.example")
+        .unwrap();
     let made = firefox.keys.value(&row.id, field::NEW_PASSWORD).unwrap();
-    assert_eq!(filled["values"], json!([[1, pack(made.reveal())], [2, pack(made.reveal())]]));
+    assert_eq!(
+        filled["values"],
+        json!([[1, pack(made.reveal())], [2, pack(made.reveal())]])
+    );
     assert!(firefox.keys.value(&row.id, field::PASSWORD).is_none());
     // Then the site takes it.
     firefox.hears();
     firefox.keys.will_click(Some(0));
-    let values = [pack("sam@example.org"), pack(made.reveal()), pack(made.reveal())];
-    firefox.says_at(origin, json!({ "ask": "sent", "form": 2, "fields": fields, "values": values }));
+    let values = [
+        pack("sam@example.org"),
+        pack(made.reveal()),
+        pack(made.reveal()),
+    ];
+    firefox.says_at(
+        origin,
+        json!({ "ask": "sent", "form": 2, "fields": fields, "values": values }),
+    );
     firefox.says_at(origin, json!({ "ask": "gone", "form": 2 }));
     assert_eq!(whats(&firefox.offers(2)[1])[0], Save);
     firefox.until(|| firefox.keys.value(&row.id, field::PASSWORD).as_ref() == Some(&made));
     assert!(firefox.keys.value(&row.id, field::NEW_PASSWORD).is_none());
-    let row = firefox.keys.rows().into_iter().find(|row| row.title == "new.example").unwrap();
+    let row = firefox
+        .keys
+        .rows()
+        .into_iter()
+        .find(|row| row.title == "new.example")
+        .unwrap();
     assert_eq!(row.user, "sam@example.org");
 }
 
@@ -474,14 +596,26 @@ fn two_steps_are_one_login() {
     let firefox = firefox();
     let origin = "https://two.example";
     let name = json!([field("email", "identifier")]);
-    firefox.says_at(origin, json!({ "ask": "field", "quiet": true, "fields": name }));
+    firefox.says_at(
+        origin,
+        json!({ "ask": "field", "quiet": true, "fields": name }),
+    );
     firefox.hears();
-    firefox.says_at(origin, json!({ "ask": "sent", "form": 2, "fields": name, "values": [pack("sam")] }));
+    firefox.says_at(
+        origin,
+        json!({ "ask": "sent", "form": 2, "fields": name, "values": [pack("sam")] }),
+    );
     let password = json!([field("password", "pw")]);
-    firefox.says_at(origin, json!({ "ask": "field", "quiet": true, "fields": password }));
+    firefox.says_at(
+        origin,
+        json!({ "ask": "field", "quiet": true, "fields": password }),
+    );
     firefox.hears();
     firefox.keys.will_click(Some(0));
-    firefox.says_at(origin, json!({ "ask": "sent", "form": 3, "fields": password, "values": [pack("x-1")] }));
+    firefox.says_at(
+        origin,
+        json!({ "ask": "sent", "form": 3, "fields": password, "values": [pack("x-1")] }),
+    );
     firefox.says_at(origin, json!({ "ask": "gone", "form": 3 }));
     assert_eq!(firefox.offers(1)[0].user, "sam");
 }
@@ -492,7 +626,10 @@ fn a_code_goes_into_its_field() {
     let firefox = start(&keys, in_firefox(), false);
     keys.will_click(Some(0));
     let fields = json!([{ "type": "text", "autocomplete": "one-time-code", "seen": true }]);
-    firefox.says_at("https://github.com", json!({ "ask": "field", "fields": fields }));
+    firefox.says_at(
+        "https://github.com",
+        json!({ "ask": "field", "fields": fields }),
+    );
     let offer = &firefox.offers(1)[0];
     assert_eq!(whats(offer), [Code, Open, NotNow]);
     let filled = firefox.hears();

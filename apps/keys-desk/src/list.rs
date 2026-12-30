@@ -133,8 +133,14 @@ impl List {
     pub fn window(&self, offer: &Offer) -> WindowSpec {
         let edge = self.from_edge.into();
         let (sides, margins) = match self.is_above {
-            true => ([false, false, true, true], [0.0.into(), 0.0.into(), edge, self.left.into()]),
-            false => ([true, false, false, true], [edge, 0.0.into(), 0.0.into(), self.left.into()]),
+            true => (
+                [false, false, true, true],
+                [0.0.into(), 0.0.into(), edge, self.left.into()],
+            ),
+            false => (
+                [true, false, false, true],
+                [edge, 0.0.into(), 0.0.into(), self.left.into()],
+            ),
         };
         let bar = Bar {
             name: NAME.into(),

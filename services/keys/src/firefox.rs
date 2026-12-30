@@ -108,7 +108,9 @@ fn is_messenger(program: &Program) -> bool {
 /// Whether this is a Firefox that somebody has installed, and not only a program with this name.
 fn is_firefox(program: &Program) -> bool {
     let is_installed = program.of_system
-        || ["/nix/store/", "/app/"].iter().any(|place| program.file.starts_with(place));
+        || ["/nix/store/", "/app/"]
+            .iter()
+            .any(|place| program.file.starts_with(place));
     FIREFOX.contains(&plain(&program.name)) && (is_installed || IS_A_TRIAL)
 }
 
@@ -175,7 +177,9 @@ impl Known {
     /// A balloon can be clicked by every program. So one after the other can't push a good password out of the earlier ones.
     fn may_change(&self, id: &Id) -> bool {
         let mut known = self.lock();
-        known.changed.retain(|_, time| time.elapsed() < CHANGES_AFTER);
+        known
+            .changed
+            .retain(|_, time| time.elapsed() < CHANGES_AFTER);
         let is_first = !known.changed.contains_key(id);
         known.changed.entry(id.clone()).or_insert_with(Instant::now);
         is_first
@@ -428,7 +432,9 @@ impl Visit {
             return;
         }
         if let Some(document) = self.document(asked) {
-            let signs_in = kinds.iter().any(|kind| *kind != For::Other && *kind != For::Code);
+            let signs_in = kinds
+                .iter()
+                .any(|kind| *kind != For::Other && *kind != For::Code);
             if signs_in && !asked.page.private && !self.core.never_saves(&site.short_name()) {
                 push(&mut self.known.lock().used, document);
                 self.send(&ToPage::Watch {
@@ -465,7 +471,8 @@ impl Visit {
         };
         if !shows(&rows) {
             // Something may be on its way from another place, such as from the phone.
-            if !self.core.looks_elsewhere(&site.short_name()) || !self.something_comes(&asks, &mut rows)
+            if !self.core.looks_elsewhere(&site.short_name())
+                || !self.something_comes(&asks, &mut rows)
             {
                 return;
             }
@@ -488,7 +495,10 @@ impl Visit {
 
     fn offer(&self, asked: &FromPage, site: &str, rows: &[Line]) -> Offer {
         let [_, _, width, height] = asked.place;
-        let is_somewhere = asked.place.iter().all(|one| one.is_finite() && one.abs() < 1e5)
+        let is_somewhere = asked
+            .place
+            .iter()
+            .all(|one| one.is_finite() && one.abs() < 1e5)
             && width >= 1.0
             && height >= 1.0;
         let place = match is_somewhere {
@@ -547,10 +557,15 @@ impl Visit {
             });
             let end = Instant::now() + ELSEWHERE;
             let mut found = false;
-            while !found && hears.recv_timeout(end.saturating_duration_since(Instant::now())).is_ok()
+            while !found
+                && hears
+                    .recv_timeout(end.saturating_duration_since(Instant::now()))
+                    .is_ok()
             {
                 *rows = self.rows(asks);
-                found = rows.iter().any(|row| matches!(row.does, Does::Fill(_) | Does::Code(_)));
+                found = rows
+                    .iter()
+                    .any(|row| matches!(row.does, Does::Fill(_) | Does::Code(_)));
             }
             news.close();
             found
@@ -584,12 +599,20 @@ impl Visit {
         let logins = self.logins(asks.site);
         let is_code = asks.at == For::Code;
         let mut rows: Vec<Line> = Vec::new();
-        for (fits, row) in logins.iter().filter(|(_, row)| !is_code || row.has_code).take(ROWS) {
+        for (fits, row) in logins
+            .iter()
+            .filter(|(_, row)| !is_code || row.has_code)
+            .take(ROWS)
+        {
             let own = |row: &Row| match row.user.trim() {
                 "" => row.title.clone(),
                 user => user.to_owned(),
             };
-            let is_twice = logins.iter().filter(|(_, other)| own(other) == own(row)).count() > 1;
+            let is_twice = logins
+                .iter()
+                .filter(|(_, other)| own(other) == own(row))
+                .count()
+                > 1;
             let name = match is_twice && !row.user.trim().is_empty() {
                 true => format!("{}, {}", own(row), row.title),
                 false => own(row),
@@ -742,7 +765,8 @@ impl Visit {
         let what = Use::Save { site };
         let tab = self.tab(asks.asked, asks.site);
         // A form with the old password next to the new one is about a login that is there. Otherwise it is a new account.
-        let is_change = asks.kinds.contains(&For::Password) && asks.kinds.contains(&For::NewPassword);
+        let is_change =
+            asks.kinds.contains(&For::Password) && asks.kinds.contains(&For::NewPassword);
         let logins = self.logins(asks.site);
         let last = self.known.name(&tab).and_then(|(_, id)| id);
         let login = match (is_change, &logins[..]) {
@@ -754,7 +778,9 @@ impl Visit {
         let kept = match &login {
             Some(id) => {
                 let new = vec![(field::NEW_PASSWORD.to_owned(), Some(password.clone()))];
-                self.core.change(&self.by, id, new, &what).map(|()| id.clone())
+                self.core
+                    .change(&self.by, id, new, &what)
+                    .map(|()| id.clone())
             }
             None => {
                 let new = NewEntry::new(Kind::Login, &asks.site.short_name())
@@ -767,7 +793,11 @@ impl Visit {
         match kept {
             Ok(id) if !is_change => self.known.has_name(tab, "", Some(id)),
             Ok(_) => {}
-            Err(why) => return tracing::warn!("The new password can't be saved, so the page doesn't get it: {why}"),
+            Err(why) => {
+                return tracing::warn!(
+                    "The new password can't be saved, so the page doesn't get it: {why}"
+                );
+            }
         }
         let into = match asks.kinds.contains(&For::NewPassword) {
             true => For::NewPassword,
@@ -821,7 +851,11 @@ impl Visit {
                 name
             }
             // It was on the page before.
-            None => self.known.name(&tab).map(|(name, _)| name).unwrap_or_default(),
+            None => self
+                .known
+                .name(&tab)
+                .map(|(name, _)| name)
+                .unwrap_or_default(),
         };
         let Some(password) = value(For::NewPassword).or_else(|| value(For::Password)) else {
             return;
@@ -837,7 +871,8 @@ impl Visit {
         if here.pending.len() >= WAITING {
             here.pending.clear();
         }
-        here.pending.insert((asked.page.document, asked.form), pending);
+        here.pending
+            .insert((asked.page.document, asked.form), pending);
     }
 
     /// The field has come back, so the site didn't take it.
@@ -854,7 +889,11 @@ impl Visit {
     fn gone(&self, asked: &FromPage) {
         let form = (asked.page.document.clone(), asked.form);
         let mut here = self.here();
-        let Some(one) = here.pending.get_mut(&form).filter(|one| one.offer.is_none()) else {
+        let Some(one) = here
+            .pending
+            .get_mut(&form)
+            .filter(|one| one.offer.is_none())
+        else {
             return;
         };
         let mut offer = Offer::new(Place::Balloon, self.firefox, &one.site.name(), Vec::new());
@@ -890,7 +929,9 @@ impl Visit {
         let done = match news {
             News::New => {
                 let new = NewEntry::login(&short, &origin, &user, password);
-                self.core.keep(&self.by, new, false, &what, None).map(|_| ())
+                self.core
+                    .keep(&self.by, new, false, &what, None)
+                    .map(|_| ())
             }
             News::Made(row) if self.known.may_change(&row.id) => {
                 let mut fields = vec![
@@ -904,7 +945,10 @@ impl Visit {
             }
             News::Other(row) => {
                 // Every program can click in a balloon, but not in this list.
-                let choices = vec![Choice::of(What::ReplaceIt, &asks_for), Choice::new(What::NotNow)];
+                let choices = vec![
+                    Choice::of(What::ReplaceIt, &asks_for),
+                    Choice::new(What::NotNow),
+                ];
                 let list = Offer::new(Place::Pointer, self.firefox, &site.name(), choices);
                 if self.core.offer(list) != Some(0) || !self.known.may_change(&row.id) {
                     return;
@@ -928,7 +972,10 @@ impl Visit {
             return Some(News::Made(row.clone()));
         }
         let is_theirs = |row: &Row| user.is_empty() || row.user.trim().eq_ignore_ascii_case(user);
-        let mut own = logins.iter().map(|(_, row)| row).filter(|row| is_theirs(row));
+        let mut own = logins
+            .iter()
+            .map(|(_, row)| row)
+            .filter(|row| is_theirs(row));
         if own.clone().any(|row| has(row, field::PASSWORD)) {
             return None;
         }

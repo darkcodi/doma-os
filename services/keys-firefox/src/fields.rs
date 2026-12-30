@@ -65,34 +65,34 @@ const WORDS: &[(For, &[&str])] = &[
 
 /// What it is for, by itself.
 fn is_for(field: &Field) -> For {
-        let words: Vec<&str> = field.autocomplete.split_ascii_whitespace().collect();
-        let says = |word| {
-            words
-                .iter()
-                .any(|one: &&str| one.eq_ignore_ascii_case(word))
-        };
-        if says("one-time-code") {
-            return For::Code;
-        }
-        if field.r#type == "password" {
-            return if says("new-password") {
-                For::NewPassword
-            } else {
-                For::Password
-            };
-        }
-        if says("username") || says("webauthn") {
-            return For::User;
-        }
-        let all = format!("{} {} {}", field.name, field.id, field.label).to_lowercase();
-        let found = WORDS
+    let words: Vec<&str> = field.autocomplete.split_ascii_whitespace().collect();
+    let says = |word| {
+        words
             .iter()
-            .find(|(_, words)| words.iter().any(|word| all.contains(word)));
-        match found {
-            Some((is, _)) => *is,
-            None if says("email") || field.r#type == "email" => For::User,
-            None => For::Other,
-        }
+            .any(|one: &&str| one.eq_ignore_ascii_case(word))
+    };
+    if says("one-time-code") {
+        return For::Code;
+    }
+    if field.r#type == "password" {
+        return if says("new-password") {
+            For::NewPassword
+        } else {
+            For::Password
+        };
+    }
+    if says("username") || says("webauthn") {
+        return For::User;
+    }
+    let all = format!("{} {} {}", field.name, field.id, field.label).to_lowercase();
+    let found = WORDS
+        .iter()
+        .find(|(_, words)| words.iter().any(|word| all.contains(word)));
+    match found {
+        Some((is, _)) => *is,
+        None if says("email") || field.r#type == "email" => For::User,
+        None => For::Other,
+    }
 }
 
 /// What each is for, seen together. Two empty passwords are a new one and the same again. The field before a password is the name.

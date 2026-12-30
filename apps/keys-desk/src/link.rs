@@ -58,7 +58,9 @@ impl Link {
                         }
                     }
                     if !was_there && let Err(why) = wait_for(&socket) {
-                        return tracing::warn!("Doma Keys isn't there, and nobody says when it comes: {why}");
+                        return tracing::warn!(
+                            "Doma Keys isn't there, and nobody says when it comes: {why}"
+                        );
                     }
                 }
             });
@@ -70,7 +72,8 @@ impl Link {
     /// Says which row was clicked. `None` if the list was closed.
     pub fn chosen(&self, offer: u64, row: Option<usize>) {
         let Some(socket) = &self.socket else { return };
-        let said = Client::at(socket).and_then(|mut keys| keys.ask(&Request::Chosen { offer, row }));
+        let said =
+            Client::at(socket).and_then(|mut keys| keys.ask(&Request::Chosen { offer, row }));
         if let Err(why) = said {
             tracing::warn!("Doma Keys didn't hear what was clicked: {why}");
         }

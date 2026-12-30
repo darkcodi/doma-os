@@ -68,7 +68,8 @@ impl State {
             return false;
         }
         // A program can't choose. Its keys go where they always go.
-        if self.desktop.list.by_program || self.desktop.list.left.as_ref() == Some(list.wl_surface())
+        if self.desktop.list.by_program
+            || self.desktop.list.left.as_ref() == Some(list.wl_surface())
         {
             return false;
         }
@@ -98,7 +99,9 @@ impl State {
                 let under = self.under(self.seat.pointer_location());
                 matches!(under, Under::Surface { of: Owner::Layer(root), .. } if self.is_list(&root))
             }
-            InputEvent::TouchDown { .. } | InputEvent::TabletToolTip { .. } => self.list().is_some(),
+            InputEvent::TouchDown { .. } | InputEvent::TabletToolTip { .. } => {
+                self.list().is_some()
+            }
             _ => false,
         }
     }
