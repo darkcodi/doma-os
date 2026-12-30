@@ -431,19 +431,11 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     };
     let mut call = Call::parse(args, index)?;
     call.toolchain = call.toolchain.or_else(|| env::var("RUSTUP_TOOLCHAIN").ok());
-    // CARGO_TARGET_DIR is Cargo's special override. The ordinary
-    // CARGO_BUILD_TARGET_DIR follows command-line configuration.
-    let folder = |name| {
-        env::var_os(name)
+    call.target = call.target.or_else(|| {
+        env::var_os("CARGO_TARGET_DIR")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-    };
-    let cwd = env::current_dir()?;
-    call.target = call
-        .target
-        .or_else(|| folder("CARGO_TARGET_DIR"))
-        .or_else(|| crate::source::config_target(&cwd, &call.args))
-        .or_else(|| folder("CARGO_BUILD_TARGET_DIR"));
+    });
     crate::client::build(&state, &destination, call)
 }
 
@@ -462,7 +454,7 @@ mod tests {
         fs::write(&config, "[env]\nA='b'")?;
         let excluded = root.join(".env");
         fs::write(&excluded, "secret")?;
-        let source = Source::scan(&state, &root, None, None)?;
+        let source = Source::scan(&state, &root, None, None, &[])?;
         let config = config.to_str().unwrap();
         let private = excluded.to_str().unwrap();
         let args = [

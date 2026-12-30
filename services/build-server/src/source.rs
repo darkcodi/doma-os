@@ -144,13 +144,37 @@ fn target_dir(config: &toml::Value) -> Option<&str> {
 
 // Cargo resolves paths in a configuration file from the parent of the
 // directory containing it, even for a file passed with --config.
-fn file_target(path: &Path) -> Option<PathBuf> {
-    let config = as_toml(path)?;
+fn file_target(path: &Path, config: &toml::Value) -> Option<PathBuf> {
     let parent = path.parent()?;
-    Some(parent.parent().unwrap_or(parent).join(target_dir(&config)?))
+    Some(parent.parent().unwrap_or(parent).join(target_dir(config)?))
 }
 
-pub(crate) fn config_target(cwd: &Path, args: &[String]) -> Option<PathBuf> {
+// A command-line file must stay inside this checkout, even when a directory
+// is replaced by a link between inspecting the arguments and opening it.
+fn project_target(root: &Path, path: &Path) -> Option<PathBuf> {
+    let mut relative = PathBuf::new();
+    for part in path.strip_prefix(root).ok()?.components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(name) => relative.push(name),
+            Component::ParentDir if relative.pop() => {}
+            _ => return None,
+        }
+    }
+    if !visible(&relative) {
+        return None;
+    }
+    let file = files::open(&File::open(root).ok()?, &relative).ok()?;
+    let mut text = String::new();
+    const LIMIT: u64 = 1024 * 1024;
+    file.take(LIMIT + 1).read_to_string(&mut text).ok()?;
+    if text.len() as u64 > LIMIT {
+        return None;
+    }
+    file_target(&root.join(relative), &toml::from_str(&text).ok()?)
+}
+
+fn config_target(root: &Path, cwd: &Path, args: &[String]) -> Option<PathBuf> {
     let mut args = args.iter().map(String::as_str).take_while(|s| *s != "--");
     let mut target = None;
     while let Some(arg) = args.next() {
@@ -166,7 +190,7 @@ pub(crate) fn config_target(cwd: &Path, args: &[String]) -> Option<PathBuf> {
                 .ok()
                 .and_then(|config| target_dir(&config).map(PathBuf::from))
         } else {
-            file_target(&cwd.join(value))
+            project_target(root, &cwd.join(value))
         };
         if path.is_some() {
             target = path;
@@ -184,7 +208,8 @@ fn default_target(cwd: &Path, workspace: &Path) -> PathBuf {
         for name in ["config", "config.toml"] {
             let path = dir.join(name);
             if path.is_file() {
-                if let Some(target) = file_target(&path) {
+                if let Some(target) = as_toml(&path).and_then(|config| file_target(&path, &config))
+                {
                     return target;
                 }
                 // When both exist, Cargo uses the extensionless file.
@@ -478,6 +503,7 @@ impl Source {
         cwd: &Path,
         manifest: Option<&Path>,
         target: Option<&Path>,
+        args: &[String],
     ) -> Result<Self> {
         let cwd = cwd.canonicalize()?;
         let manifest = match manifest {
@@ -505,8 +531,16 @@ impl Source {
             manifest.starts_with(root),
             "The manifest is outside the workspace."
         );
+        // The launcher's --target-dir or CARGO_TARGET_DIR takes precedence.
+        // Ordinary CARGO_BUILD_TARGET_DIR follows command-line configuration.
         let target = target
             .map(|t| cwd.join(t))
+            .or_else(|| config_target(root, &cwd, args).map(|t| cwd.join(t)))
+            .or_else(|| {
+                env::var_os("CARGO_BUILD_TARGET_DIR")
+                    .filter(|v| !v.is_empty())
+                    .map(|t| cwd.join(t))
+            })
             .unwrap_or_else(|| default_target(&cwd, &workspace));
         let target = target.canonicalize().unwrap_or(target);
         ensure!(
@@ -606,6 +640,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cargo_config_output_paths_only_come_from_regular_project_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("project");
+        let cwd = root.join("member");
+        fs::create_dir_all(&cwd)?;
+        fs::create_dir(root.join(".cargo"))?;
+        let inside = root.join(".cargo/extra.toml");
+        let outside = temp.path().join("private.toml");
+        for path in [&inside, &outside, &root.join(".env")] {
+            fs::write(path, "[build]\ntarget-dir='out'")?;
+        }
+        std::os::unix::fs::symlink(temp.path(), root.join("alias"))?;
+        let target = |value: &str| config_target(&root, &cwd, &["--config".into(), value.into()]);
+        assert_eq!(target("../.cargo/extra.toml"), Some(root.join("out")));
+        assert_eq!(target(inside.to_str().unwrap()), Some(root.join("out")));
+        for path in [
+            "../alias/private.toml",
+            "../.env",
+            "../../private.toml",
+            outside.to_str().unwrap(),
+        ] {
+            assert!(target(path).is_none(), "{path}");
+        }
+        let args = [
+            "--config=build.target-dir='a'",
+            "--config",
+            "env.TZDIR='z'",
+            "--config=build.target-dir='b'",
+            "--",
+            "--config=build.target-dir='c'",
+        ]
+        .map(String::from);
+        assert_eq!(config_target(&root, &cwd, &args), Some("b".into()));
+        Ok(())
+    }
+
+    #[test]
     fn only_the_published_studio_example_can_cross_even_if_edited_during_upload() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
@@ -618,7 +689,7 @@ mod tests {
             .join(STUDIO);
         fs::copy(published, &fixture)?;
         check_frozen(&root)?;
-        let scan = Source::scan(&state, &root, None, None)?;
+        let scan = Source::scan(&state, &root, None, None, &[])?;
         let name = Path::new(STUDIO);
         assert!(scan.files.contains_key(name));
         // The PC asks for this file only after the user has edited it.
@@ -639,7 +710,7 @@ mod tests {
         assert_eq!(received, EXAMPLE);
         assert!(check_frozen(&root).is_err());
         assert!(
-            !Source::scan(&state, &root, None, None)?
+            !Source::scan(&state, &root, None, None, &[])?
                 .files
                 .contains_key(name)
         );
@@ -736,7 +807,7 @@ mod tests {
         fs::write(dir.join("src/new.rs"), "new")?;
         fs::write(dir.join("ignored"), "ignore")?;
         fs::remove_file(dir.join("gone"))?;
-        let scan = Source::scan(&state, &dir.join("src"), None, None)?;
+        let scan = Source::scan(&state, &dir.join("src"), None, None, &[])?;
         assert_eq!(scan.working, Path::new("src"));
         assert_eq!(scan.files.len(), 4);
         assert!(scan.files.contains_key(Path::new("src/new.rs")));
@@ -744,7 +815,10 @@ mod tests {
             panic!()
         };
         assert_eq!(hash, &files::digest(&b"unstaged"[..])?);
-        assert_eq!(scan.files, Source::scan(&state, &dir, None, None)?.files);
+        assert_eq!(
+            scan.files,
+            Source::scan(&state, &dir, None, None, &[])?.files
+        );
         Ok(())
     }
 
@@ -761,7 +835,7 @@ mod tests {
             app.join("Cargo.toml"),
             "[dependencies]\nlib={path='../lib'}",
         )?;
-        let scan = Source::scan(&state, &app, None, None)?;
+        let scan = Source::scan(&state, &app, None, None, &[])?;
         assert_eq!(scan.base, tmp.path());
         assert_eq!(scan.working, Path::new("app"));
         assert_eq!(scan.files.len(), 2);
