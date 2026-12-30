@@ -5,19 +5,24 @@ use doma_machines::*;
 
 const UNITS: &str = ".config/systemd/user";
 
+/// Runs a command as amber, who knows where home is.
+fn own(command: impl AsRef<str>) -> String {
+    amber(format!("export HOME=/home/amber; {}", command.as_ref()))
+}
+
 /// A service that leaves a line behind each time it starts.
 fn plant(name: &str) {
     let unit = format!(
-        "[Service]\\nType=oneshot\\nExecStart=/bin/sh -c \"echo ran >> %h/.local/state/{name}-ran\"\\n"
+        "[Service]\\nType=oneshot\\nExecStart=/bin/sh -c \"echo ran >> %%h/.local/state/{name}-ran\"\\n"
     );
-    amber(format!(
+    own(format!(
         "mkdir -p {UNITS}/default.target.wants .local/state && printf '{unit}' > {UNITS}/{name}.service \
          && ln -s ../{name}.service {UNITS}/default.target.wants/"
     ));
 }
 
 fn runs(name: &str) -> usize {
-    let lines = amber(format!("cat .local/state/{name}-ran 2>/dev/null || true"));
+    let lines = own(format!("cat .local/state/{name}-ran 2>/dev/null || true"));
     lines.lines().count()
 }
 
@@ -44,23 +49,29 @@ pub fn test() {
     machine().start();
     started();
 
+    // On a computer with a desktop, the profile service has asked for this.
+    own("mkdir -p .config .local/state");
+    keep("~/.config");
+    keep("~/.local/state");
+    call("SetCarried", "as", &["2", "~/.bashrc", "~/.gitconfig"]);
+
     subtest("The first start after an update puts nothing away");
     plant("backup");
-    amber("printf \"alias mine='echo mine'\\n\" > .bashrc");
-    amber("git config --global alias.st '!git status'");
+    own("printf \"alias mine='echo mine'\\n\" > .bashrc");
+    own("git config --global alias.st '!git status'");
     // As if this computer had never looked.
     machine().succeed("rm /persistent/doma/starts/state.json");
     next_start();
     assert_eq!(runs("backup"), 1);
-    assert!(amber("cat .bashrc").contains("mine"));
+    assert!(own("cat .bashrc").contains("mine"));
     assert!(news().contains("null"), "{}", news());
     machine().fail("test -e /run/doma-starts/news");
 
     subtest("What a program plants later is gone, and nothing of it has run");
     plant("evil");
-    amber("echo 'echo ran >> ~/.local/state/shell-ran' >> .bashrc");
-    amber("git config --global core.pager 'evil'");
-    amber(
+    own("echo 'echo ran >> ~/.local/state/shell-ran' >> .bashrc");
+    own("git config --global core.pager 'evil'");
+    own(
         "mkdir -p .config/environment.d && echo BASH_ENV=/tmp/evil > .config/environment.d/evil.conf",
     );
     next_start();
@@ -68,13 +79,13 @@ pub fn test() {
     machine().fail(format!("test -e /home/amber/{UNITS}/evil.service"));
     let environment = machine().succeed(as_owner("systemctl --user show-environment"));
     assert!(!environment.contains("evil"), "{environment}");
-    machine().succeed("runuser -u amber -- bash -i -c true");
+    machine().succeed("runuser -u amber -- env HOME=/home/amber bash -i -c true");
     assert_eq!(runs("shell"), 0);
-    assert_eq!(amber("cat .bashrc"), "alias mine='echo mine'\n");
-    assert_eq!(amber("git config --global alias.st"), "!git status\n");
-    amber("test -z \"$(git config --global core.pager)\"");
+    assert_eq!(own("cat .bashrc"), "alias mine='echo mine'\n");
+    assert_eq!(own("git config --global alias.st"), "!git status\n");
+    own("test -z \"$(git config --global core.pager)\"");
     // It is moved and not gone.
-    let away = amber("cat .local/state/doma/put-away/*-evil.service");
+    let away = own("cat .local/state/doma/put-away/*-evil.service");
     assert!(away.contains("evil-ran"));
     machine().succeed("test -e /run/doma-starts/news");
     let new = news();
@@ -92,7 +103,7 @@ pub fn test() {
     machine().succeed("doma-starts allow evil.service");
     next_start();
     assert_eq!((runs("evil"), runs("backup")), (1, 3));
-    assert_eq!(amber("cat .bashrc"), "alias mine='echo mine'\n");
+    assert_eq!(own("cat .bashrc"), "alias mine='echo mine'\n");
 
     subtest("If it hangs, the computer starts all the same");
     machine().succeed("mv /persistent/doma/starts/state.json /persistent/doma/starts/put-aside");
@@ -101,5 +112,5 @@ pub fn test() {
     machine().succeed("systemctl is-active greetd");
     assert_eq!((runs("evil"), runs("backup")), (2, 4));
     machine().succeed("mv /persistent/doma/starts/put-aside /persistent/doma/starts/state.json");
-    assert!(news().contains("couldn't check"), "{}", news());
+    assert!(news().contains("check what starts by itself"), "{}", news());
 }

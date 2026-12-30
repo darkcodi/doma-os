@@ -930,6 +930,7 @@ in
           "doma-radio-keeper"
           "doma-session-manager"
           "doma-start-words"
+          "doma-starts"
         ]
       ) programs;
       deps = devDeps;
