@@ -1692,7 +1692,11 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     if old.security.new_projects != new.security.new_projects {
         let title = "Ask before a new project starts something";
-        let said = Said::new("security.new-projects", asks(new.security.new_projects), title);
+        let said = Said::new(
+            "security.new-projects",
+            asks(new.security.new_projects),
+            title,
+        );
         out.push(said.then(": ", on_or_off(new.security.new_projects)));
     }
 }

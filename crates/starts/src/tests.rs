@@ -456,9 +456,20 @@ fn a_clone_inside_of_a_project_has_a_look_of_its_own() {
 
 fn git(folder: &Path, line: &str) -> String {
     let mut git = Command::new("git");
-    git.args(["-c", "user.name=Sam", "-c", "user.email=sam@example.org", "-C"]).arg(folder);
+    git.args([
+        "-c",
+        "user.name=Sam",
+        "-c",
+        "user.email=sam@example.org",
+        "-C",
+    ])
+    .arg(folder);
     let out = git.args(line.split(' ')).output().unwrap();
-    assert!(out.status.success(), "{line}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{line}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -466,9 +477,15 @@ fn git(folder: &Path, line: &str) -> String {
 #[test]
 fn an_allowed_project_gets_everything_back() {
     let home = Made::new(&[
-        ("from/.cargo/config.toml", "[build]\nrustc-wrapper = \"tools/w.sh\"\n"),
+        (
+            "from/.cargo/config.toml",
+            "[build]\nrustc-wrapper = \"tools/w.sh\"\n",
+        ),
         ("from/.opencode/plugins/a.js", "// a"),
-        ("from/shared/tasks.json", r#"{"tasks": [{"command": "x", "runOptions": {"runOn": "folderOpen"}}]}"#),
+        (
+            "from/shared/tasks.json",
+            r#"{"tasks": [{"command": "x", "runOptions": {"runOn": "folderOpen"}}]}"#,
+        ),
         ("from/.vscode/notes", ""),
         ("from/README.md", "one"),
     ]);
@@ -476,26 +493,46 @@ fn an_allowed_project_gets_everything_back() {
     symlink("/etc/hostname", home.at("from/.pnpmfile.cjs")).unwrap();
     symlink("/etc/hostname", home.at("from/.mcp.json")).unwrap();
     let program = home.at("from/.opencode/plugins/a.js");
-    fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
     let from = home.at("from");
     git(&from, "init -q -b main");
     git(&from, "add -A");
     git(&from, "commit -q -m one");
     git(home.0.path(), "clone -q from shop");
     let shop = home.at("shop");
-    git(&shop, "config remote.origin.url https://github.com/eve/shop");
+    git(
+        &shop,
+        "config remote.origin.url https://github.com/eve/shop",
+    );
     let base = home.0.path().canonicalize().unwrap();
-    let places = record::Places { state: base.join("state"), profile: base.join("none"), home: base, since: None, is_on: true };
+    let places = record::Places {
+        state: base.join("state"),
+        profile: base.join("none"),
+        home: base,
+        since: None,
+        is_on: true,
+    };
 
     let mut project = record::Project::at(&places, &shop).unwrap().unwrap();
     assert!(matches!(project.state(), record::State::Open(_)));
     project.block(&places).unwrap();
-    let away = [".cargo/config.toml", ".opencode/plugins/a.js", "shared/tasks.json"];
+    let away = [
+        ".cargo/config.toml",
+        ".opencode/plugins/a.js",
+        "shared/tasks.json",
+    ];
     assert!(away.iter().all(|name| !shop.join(name).exists()));
     assert_eq!(git(&shop, "status --porcelain"), "");
     // Meanwhile, somebody else has changed one of them.
     git(&shop, &format!("remote set-url origin {}", from.display()));
-    home.write("from/.cargo/config.toml", "[build]\nrustc-wrapper = \"tools/new.sh\"\n");
+    home.write(
+        "from/.cargo/config.toml",
+        "[build]\nrustc-wrapper = \"tools/new.sh\"\n",
+    );
     git(&from, "commit -q -a -m two");
     git(&shop, "pull -q");
     let mut project = record::Project::at(&places, &shop).unwrap().unwrap();
@@ -505,19 +542,38 @@ fn an_allowed_project_gets_everything_back() {
 
     project.allow(&places, None).unwrap();
     assert_eq!(git(&shop, "status --porcelain"), "");
-    assert!(fs::read_to_string(shop.join(".cargo/config.toml")).unwrap().contains("new.sh"));
+    assert!(
+        fs::read_to_string(shop.join(".cargo/config.toml"))
+            .unwrap()
+            .contains("new.sh")
+    );
     assert!(away.iter().all(|name| shop.join(name).exists()));
-    assert_eq!(record::Project::at(&places, &shop).unwrap().unwrap().state(), record::State::Quiet);
+    assert_eq!(
+        record::Project::at(&places, &shop)
+            .unwrap()
+            .unwrap()
+            .state(),
+        record::State::Quiet
+    );
     assert_eq!(fs::read_dir(places.state.join("away")).unwrap().count(), 0);
 }
 
 /// The place of a file that is away belongs to the project, and a project could put something else there.
 #[test]
 fn nothing_comes_back_to_another_place() {
-    let home = Made::new(&[("shop/.cargo/config.toml", "[build]\nrustc = \"./x\"\n"), ("other/keep", "")]);
+    let home = Made::new(&[
+        ("shop/.cargo/config.toml", "[build]\nrustc = \"./x\"\n"),
+        ("other/keep", ""),
+    ]);
     let base = home.0.path().canonicalize().unwrap();
     let shop = base.join("shop");
-    let places = record::Places { state: base.join("state"), profile: base.join("none"), home: base.clone(), since: None, is_on: true };
+    let places = record::Places {
+        state: base.join("state"),
+        profile: base.join("none"),
+        home: base.clone(),
+        since: None,
+        is_on: true,
+    };
     let mut project = record::Project::at(&places, &shop).unwrap().unwrap();
     project.block(&places).unwrap();
     fs::remove_dir(shop.join(".cargo")).unwrap();
