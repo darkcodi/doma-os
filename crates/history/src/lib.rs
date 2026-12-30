@@ -44,6 +44,7 @@ mod incoming;
 mod layers;
 mod merge;
 mod parts;
+mod protected;
 mod remote;
 mod repository;
 mod setups;
@@ -59,6 +60,9 @@ pub use error::{Error, Result};
 pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};
 pub use merge::{KeyHolder, NoKey, Side};
+pub use protected::{
+    KEY as PROTECTED_KEY, PROTECTED, read as read_protected, write as write_protected,
+};
 pub use remote::Pushed;
 pub use repository::{BeforePush, Options, Outgoing, Repository};
 pub use versions::{FileVersion, Listed, Overview};

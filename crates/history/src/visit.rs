@@ -8,6 +8,7 @@ use crate::disk::Disk;
 use crate::error::{Error, Result};
 use crate::layers::{self, LOCK, Layer, Layers};
 use crate::parts::{Address, take};
+use crate::protected;
 use crate::repository::{Repository, Turn, refs};
 use crate::step::Step;
 use crate::tree::{Entry, Kind, Name, Store, Tree};
@@ -34,13 +35,14 @@ pub(crate) fn travels(key: &str) -> bool {
     setting_for(key).is_none_or(|setting| setting.scope == Scope::System)
 }
 
-/// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name, what apps may do and
-/// everything about other computers don't.
+/// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name, what apps may do, which
+/// files are protected and everything about other computers don't.
 fn file_travels(name: &Name, computer: Option<&str>) -> bool {
     if matches!(name.as_str(), Some("installation" | "hardware.toml")) {
         return false;
     }
-    let is_of_owner = layers::is_photo(name) || layers::is_answers(name);
+    let is_of_owner =
+        layers::is_photo(name) || layers::is_answers(name) || layers::is_protected(name);
     if is_of_owner || layers::is_file_of_owner(name) || layers::is_secret(name) {
         return false;
     }
@@ -141,14 +143,17 @@ impl Turn<'_> {
         names.sort();
         names.dedup();
         let is_here = |name: &Name| {
-            layers::is_answers(name)
+            (layers::is_answers(name) || layers::is_protected(name))
                 && layers::computer_of(name).is_none_or(|of| Some(of.as_str()) == self.computer())
         };
         for name in names.into_iter().filter(|name| is_here(name)) {
             if from.get(name) == to.get(name) {
                 continue;
             }
-            found.extend(answers::differences(store, name, from, to));
+            match layers::is_protected(name) {
+                true => found.extend(protected::difference(store, name, from, to)),
+                false => found.extend(answers::differences(store, name, from, to)),
+            }
         }
         // What could do harm comes first, the build before everything else.
         found.sort_by_key(|one| (one.key != "build", !one.sensitive));
@@ -524,6 +529,8 @@ mod tests {
             "secrets/keys.toml",
             "hosts/thinkpad/hardware.toml",
             "hosts/thinkpad/home/a",
+            "hosts/thinkpad/permissions.toml",
+            "hosts/thinkpad/protected-files.toml",
             "hosts/thinkpad/secrets/b.age",
             "hosts/desktop/doma.toml",
             "hosts/desktop/assets/c.jpg",

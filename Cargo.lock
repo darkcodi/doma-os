@@ -1753,6 +1753,7 @@ name = "doma-history"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-permissions",
  "doma-profile",
  "rustix 1.1.7",

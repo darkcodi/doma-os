@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::layers::{self, KEYS, LOCK, Layer, Layers, beside, home_path};
 use crate::merge::label;
 use crate::parts::{Address, take};
+use crate::protected;
 use crate::repository::{Repository, Turn};
 use crate::step::Step;
 use crate::tree::{Entry, Kind, Name, Store, Tree, differing};
@@ -64,6 +65,8 @@ pub(crate) struct Changes<'t> {
     after: Layers,
     changes: Vec<Change>,
     answers: BTreeMap<Name, Both>,
+    /// What is different about which files only some programs may open.
+    protected: BTreeMap<Name, Difference>,
 }
 
 /// What every profile needs.
@@ -107,7 +110,13 @@ impl<'t> Changes<'t> {
             after: Layers::of(store, new)?,
             changes: Vec::new(),
             answers: BTreeMap::new(),
+            protected: BTreeMap::new(),
         };
+        for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_protected(name)) {
+            let difference = protected::difference(store, name, old, new);
+            let difference = difference.map(|difference| (name.clone(), difference));
+            changes.protected.extend(difference);
+        }
         for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_answers(name)) {
             let both = Both::of(store, name, old, new).filter(|both| !both.is_unsure());
             changes
@@ -502,6 +511,8 @@ impl<'t> Changes<'t> {
                 difference(key, format!("{what} {how}{on}"), Activation::Rebuild)
             } else if layers::is_photo(file) {
                 difference(PICTURE_KEY, self.photo(file, setups), Activation::Live)
+            } else if let Some(known) = self.protected.get(file) {
+                known.clone()
             } else {
                 difference(
                     format!("file.{shown}"),
@@ -1073,10 +1084,18 @@ impl Repository {
 }
 
 /// A message made of the changes themselves: "Blender installed" or "Blender installed and 2 more".
+/// Without the folders and the apps in it, because others can read the names of versions.
+fn for_a_message(change: &Difference) -> &str {
+    match change.key == protected::KEY {
+        true => protected::NAME,
+        false => answers::for_a_message(change),
+    }
+}
+
 fn suggested(changes: &[Difference]) -> String {
     match changes {
         [] => "Changes".into(),
-        [one] => answers::for_a_message(one).to_owned(),
-        [one, more @ ..] => format!("{} and {} more", answers::for_a_message(one), more.len()),
+        [one] => for_a_message(one).to_owned(),
+        [one, more @ ..] => format!("{} and {} more", for_a_message(one), more.len()),
     }
 }
