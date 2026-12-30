@@ -1084,6 +1084,34 @@ let
         false
       ];
     };
+    # A look goes last, and its timer waits until somebody has settled in.
+    a-look-once-a-day = {
+      expr =
+        let
+          unit = plain.systemd.user.services.doma-lookout-holes;
+          timer = plain.systemd.user.timers.doma-lookout-holes;
+        in
+        [
+          unit.unitConfig.ConditionUser
+          unit.serviceConfig.CPUSchedulingPolicy
+          unit.serviceConfig.IOSchedulingClass
+          (unit.serviceConfig.ExecStart == "${plain.doma.package}/bin/doma-lookout holes")
+          unit.wantedBy
+          timer.wantedBy
+          timer.timerConfig.OnActiveSec
+          timer.timerConfig.OnCalendar
+        ];
+      expected = [
+        "amber"
+        "idle"
+        "idle"
+        true
+        [ ]
+        [ "doma-session.target" ]
+        "10min"
+        "*-*-* 13:00:00"
+      ];
+    };
     who-goes-first = {
       expr = [
         plain.systemd.user.slices.session.sliceConfig.CPUWeight
@@ -1119,6 +1147,23 @@ let
         [ "root" ]
       ];
     };
+    # What the owner types needs nothing, and a program needs a click, through `sudo` and through polkit. One switch turns off both.
+    a-program-has-to-ask-for-root =
+      let
+        both = config: [
+          (config.environment.etc ? "sudo.conf")
+          (lib.hasInfix "doma-guard-service" config.security.polkit.extraConfig)
+          (lib.hasInfix "--polkit" config.systemd.services.doma-guard-service.serviceConfig.ExecStart)
+        ];
+      in
+      {
+        expr = both plain;
+        expected = [
+          true
+          true
+          true
+        ];
+      };
 
     disk = {
       expr = [
@@ -1757,7 +1802,8 @@ let
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
       ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages
-      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program;
+      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program
+      ++ [ plain.doma.build.sudoGate ];
       expected = finished;
     };
     # Doma's selection of firmware isn't there, so anything made from it would be made on every computer.

@@ -136,6 +136,19 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 ([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
 
+### A program that wants root
+
+When a program wants to run something as root, a window asks first. What you type yourself in Terminal runs at once. [Security](SECURITY.md#becoming-root) says what counts as typed.
+
+<img src="images/security-options/root-question.png" width="438" alt="The window Root: Claude Code wants to run systemctl restart tailscaled as root. Below are the folder and what has started it, the choices Once and Everything it starts, for 15 minutes, and the buttons Allow and Don't allow">
+
+- **It works as [the question about an app](#a-question-about-an-app):** everything behind it goes dark, nothing covers it, and in the first moment nothing in it can be clicked.
+- **The bold sentence names the program that is behind it,** such as Claude Code, a script or a build script of a project, and not the shell in between. **Started by** has the whole way.
+- **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it.
+- **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
+- **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
+- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
+- **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
 ### A key in a push
 
 When a `git push` or **Push** in [Your changes](#your-changes) would take [a key or a password](SECURITY.md#keys-in-a-push) along, it waits, and Doma asks.
@@ -372,19 +385,20 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 ### Control Panel
 
-[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under five headings.
+[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under six headings.
 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
-- **System and maintenance** has Build server, Event Viewer, Power Options, Services, Starts by Itself, Storage and System Properties.
+- **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
+- **Security** has Known holes and Starts by Itself.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
+- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
@@ -839,6 +853,7 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 | Log | What is in it |
 | --- | --- |
 | Apps | What your own programs have written, and that one of them has crashed |
+| As root | What has become root, and who allowed it. [Below](#as-root) |
 | Doma | Doma's desktop, apps and services |
 | Security | Signing in and out, wrong passwords, `sudo`, and what the kernel watches |
 | System | The kernel and all other services |
@@ -852,6 +867,18 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 - **Refresh** shows what is new. As in Windows 2000, the list doesn't change by itself: a line that one reads doesn't move away, and at rest the window does nothing. Older lines come when one scrolls.
 
 **Copy for help** makes a text for whoever helps: the minute around a line, the last hour, everything since the start, or what the list shows. Names, addresses and passwords are [left out](SECURITY.md#a-text-for-whoever-helps), and the window shows the whole text before anything is copied.
+
+#### As root
+
+This list isn't from the journal. The guard keeps it, because only it knows [who was behind a command](SECURITY.md#becoming-root).
+
+<img src="images/security-options/everything-as-root.png" width="760" alt="Event Viewer with the list As root: time, program, command, who started it, and the answer, which is Allowed once, No or Typed">
+
+- **Answer** says how it came to that: **Allowed once**, **Until 17:40**, **No**, **Typed**, **Your click** in one of Doma's windows, **Nobody answered**, or **Not allowed**, if a program had heard no too often.
+- **The properties** have the whole command, its folder, and the way from the first program to the last.
+- **What is allowed right now** stands above the list, such as *Until 17:40, everything that Claude Code in doma-os starts may be root.* **Take back** ends it.
+- **Filter** looks for words and days, and **Save** writes the list into a file.
+- **Event Viewer opens with a log again** the next time, and not with this list.
 
 The owner of the computer may read all of the journal. Somebody who isn't in the group `wheel` sees only what their own programs have written, and a line above the list says that. Lines stay for three months, and take 1 GB at most.
 
@@ -867,6 +894,22 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 - **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
+
+### Known holes
+
+![A balloon at the tray: a package you use has a known hole. zbus 6.8.0 in doma-os, one message can cut a program off from D-Bus or use up its memory, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one](images/security-options/known-hole.png)
+
+Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). If there is something new, one balloon says so, however many there are. For one package, its text is the title of the entry in that list, with the project and the version that repairs it.
+
+- **Show** opens the window **Known holes**, which is in Control Panel and Search, too. It has a list with each package, what is wrong, where it is repaired and in which projects it is. Below that is what the list says about the selected one.
+- **Copy for the agent** copies what an agent needs for the repair: the package, the project, the entries, the commands for Cargo, and how to take a version that is younger than a week.
+- **Ignore this one** is about this entry in this project. In the window, **Show ignored ones** brings it back into the list, in grey, and **Warn again** undoes it.
+- **Nothing is said twice.** A hole that was repaired and comes back is new.
+- **Look once a day** turns the daily look off, and **Look now** doesn't wait for it.
+
+![The window Known holes: a list with zbus 6.8.0, what is wrong, the version 6.10.0 that repairs it and the project doma-os. Below it is the text of the entry, then Show ignored ones, Open the page, Copy for the agent and Ignore this one, and at the bottom Look once a day, Look now and Close](images/known-holes.png)
+
+The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
 
 ### Build Monitor
 

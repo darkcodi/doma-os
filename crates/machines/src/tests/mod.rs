@@ -27,6 +27,7 @@ mod firefox;
 mod first;
 mod from_linux;
 mod going_back;
+mod guard;
 mod install;
 mod installer_disks;
 mod kept;
@@ -74,6 +75,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     first
     from_linux
     going_back
+    guard
     install
     installer_disks
     kept

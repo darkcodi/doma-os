@@ -154,7 +154,7 @@ impl Services {
 
         let mut machine =
             Machine::new("net.ifnames=0 mem_sleep_default=deep systemd.unit=doma-test.target")?;
-        machine.share(&shared);
+        machine.share(&shared)?;
         // restrict: QEMU gives out an address, and nothing goes any further.
         machine.add(["-netdev", "user,id=cable,restrict=on"]);
         machine.plug("e1000e,netdev=cable,id=socket");

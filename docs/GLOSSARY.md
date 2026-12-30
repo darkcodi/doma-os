@@ -69,6 +69,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
+**Guard.** The service that decides as root [what a program may do](SECURITY.md#becoming-root) with your consent, such as becoming root. It shows the window for that, and keeps the list **As root**.
+
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
 **Host.** The computer whose [setup](PROFILES.md#one-setup-for-one-computer) is in a folder such as `hosts/thinkpad/`. Each computer has one of its own.
@@ -81,9 +83,11 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
+**Known hole.** A mistake in a published package that somebody can use against you, and that is on a public list. [Known holes](SECURITY.md#known-holes-in-packages) says how Doma finds them.
+
 **Link to your apps.** It says which app set counts.
 
-**Lock file.** `flake.lock`, which records the exact version of every input.
+**Lock file.** `flake.lock`, which records the exact version of every input. In a project, the file that does the same for its packages, such as `Cargo.lock`.
 
 **Mail.** Doma's app for reading and answering Gmail. Its program is `doma-mail`.
 

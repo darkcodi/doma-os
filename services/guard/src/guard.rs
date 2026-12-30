@@ -5,9 +5,11 @@ use crate::log::Log;
 use crate::window::Window;
 use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict};
 use doma_permissions::Patience;
-use doma_who::{Chain, Reader};
+use doma_who::{Chain, Program, Reader};
 use jiff::Timestamp;
+use std::ffi::OsStr;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -126,18 +128,51 @@ impl Guard {
             program: question.program.clone(),
             what: question.what.clone(),
             folder: folder.map(|folder| self.short(folder)).unwrap_or_default(),
-            by: self.by(chain),
+            by: self.by_for(question.kind, chain),
             answer: verdict.answer,
             until: verdict.until,
             item: question.item.clone(),
+            used: question.used.clone(),
+            // Whoever hears a no gets nothing.
+            seen: question.seen && verdict.answer.is_yes(),
             ..Entry::default()
         });
         verdict
     }
 
+    /// What a program is called: `systemctl`, or its whole path if it isn't one of the system. So `~/bin/ls` can't pass for `ls`.
+    pub fn name(&self, program: &Program) -> String {
+        let Some(file) = &program.file else {
+            return program.name.clone();
+        };
+        if !is_of_the_system(program) {
+            return self.short(file);
+        }
+        // One file can have several names, and does something else under each: `run0` is `systemd-run`.
+        let called = program
+            .words
+            .first()
+            .map(Path::new)
+            .and_then(Path::file_name);
+        let called = called.filter(|name| is_the_system_file(program, name));
+        called.map_or_else(
+            || program.name.clone(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+
     /// Who it was, for the log and for the window.
     pub fn by(&self, chain: &Chain) -> By {
         let by = By::of(chain);
+        // `sudo` that Task Manager has started, and Task Manager itself.
+        let part = chain.part_of_doma_at(1).or_else(|| chain.part_of_doma());
+        if let Some(part) = part {
+            return By {
+                name: doma_who::name_of_part(part).into(),
+                place: String::new(),
+                ..by
+            };
+        }
         let asker = chain.asker().folder.as_deref();
         By {
             // Not the name of the owner.
@@ -148,6 +183,19 @@ impl Guard {
             },
             ..by
         }
+    }
+
+    /// `sudo` whose starter has ended says nothing about who wanted it.
+    fn by_for(&self, kind: Kind, chain: &Chain) -> By {
+        let by = self.by(chain);
+        if kind == Kind::Root && chain.programs.len() == 1 {
+            return By {
+                name: "A program".into(),
+                place: String::new(),
+                ..by
+            };
+        }
+        by
     }
 
     fn patience(&self) -> MutexGuard<'_, Patience> {
@@ -184,7 +232,7 @@ impl Guard {
             }
             let shown = Shown {
                 question: question.clone(),
-                by: self.by(chain),
+                by: self.by_for(question.kind, chain),
                 folder: chain
                     .first()
                     .folder
@@ -201,9 +249,9 @@ impl Guard {
                 Ok(answer @ (Answer::Once | Answer::No)) => only(answer),
                 Ok(Answer::Until) if question.minutes > 0 => {
                     let (kind, item) = (question.kind, &question.item);
-                    let until =
-                        self.grants
-                            .give(chain, kind, item, &question.wants, question.minutes);
+                    let (by, wants) = (self.by(chain), &question.wants);
+                    let minutes = question.minutes;
+                    let until = self.grants.give(chain, by, kind, item, wants, minutes);
                     Verdict {
                         answer: Answer::Until,
                         until,
@@ -216,9 +264,13 @@ impl Guard {
                 }
             }
         };
+        let open = match question.seconds {
+            0 => self.open,
+            seconds => self.open.min(Duration::from_secs(seconds.into())),
+        };
         let verdict = tokio::select! {
             verdict = answer => verdict,
-            () = tokio::time::sleep(self.open) => only(Answer::Nobody),
+            () = tokio::time::sleep(open) => only(Answer::Nobody),
             () = gone(chain, who) => only(Answer::Nobody),
         };
         if verdict.answer != Answer::Nobody {
@@ -227,6 +279,35 @@ impl Guard {
         }
         verdict
     }
+}
+
+/// The programs that root has installed for everybody.
+pub const OF_THE_SYSTEM: [&str; 5] = [
+    "/run/current-system/sw/bin",
+    "/run/wrappers/bin",
+    "/usr/bin",
+    "/usr/sbin",
+    "/bin",
+];
+
+/// Whether it runs one of these, whatever it calls itself.
+pub fn is_of_the_system(program: &Program) -> bool {
+    let file = program.file.as_deref().and_then(Path::file_name);
+    let mut names = file.into_iter().chain([OsStr::new(&program.name)]);
+    names.any(|name| is_the_system_file(program, name))
+}
+
+/// Whether the system has this very file under this name.
+fn is_the_system_file(program: &Program, name: &OsStr) -> bool {
+    let number = |file: &Path| {
+        let file = std::fs::metadata(file).ok()?;
+        Some((file.dev(), file.ino()))
+    };
+    let running = number(Path::new(&format!("/proc/{}/exe", program.pid)));
+    let mut places = OF_THE_SYSTEM
+        .iter()
+        .map(|folder| Path::new(folder).join(name));
+    running.is_some() && places.any(|place| number(&place) == running)
 }
 
 /// Whoever asked has ended, or the program that waits for it. Nobody can end a `sudo` that waits, because it belongs to root, but an

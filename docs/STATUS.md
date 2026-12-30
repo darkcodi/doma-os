@@ -100,6 +100,7 @@ All of these work with made-up devices or services.
 | [Printers](DESIGN.md#printers) and [the print window](DESIGN.md#the-print-window) | Paper. How Doma's font looks in print, whether margins, both sides, landscape and colors come out as the window shows them, and what a real printer says when it has no paper or is switched off |
 | A printer that needs a driver | A real Brother, Samsung or Epson: whether a page comes out right, what it says about itself over USB and in the network, and how long **Install** takes |
 | [Services](DESIGN.md#services) | Stopping a service of a real Doma computer, or turning one off for good. Some may show up as added by you although NixOS brought them: then they are missing in `crates/units/services.toml` |
+| [Known holes](DESIGN.md#known-holes) | The timer after a real sign-in, and how long a look through a large home folder takes on the laptop. An agent that repairs something with the copied text |
 | My Computer | Its numbers on a Doma computer. They were right on a PC with an encrypted Btrfs. A real Windows partition, above all one of a Windows that was put to sleep instead of shut down, a real USB drive, and Doma that runs from one |
 | [A photo of your own](DESIGN.md#users-and-passwords) | A photo from a phone, and the sign-in of a real computer with it |
 | [A new password](DESIGN.md#users-and-passwords) | Changing it on a real computer. The real `passwd` and PAM did it in a small virtual machine |
@@ -116,6 +117,7 @@ All of these work with made-up devices or services.
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
 | Terminal | SSH to another computer, and an input method |
 | [Nothing starts by itself](SECURITY.md#nothing-starts-by-itself) | The first start after the update on a computer with years of files, and how long the step takes there. How often the balloon comes in a normal week with Claude Code and Codex |
+| [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
 ## The checks

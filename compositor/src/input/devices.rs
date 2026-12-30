@@ -55,6 +55,12 @@ fn is_from_outside(device: &Device) -> bool {
     matches!(bus.trim(), USB | BLUETOOTH)
 }
 
+/// Whether a program has made it, with `/dev/uinput`. Tools that give keys another meaning do that, and so could a program that wants to
+/// answer a question by itself. Keyboards and mice on Bluetooth are made up in another place, and count as real.
+pub fn is_made_up(place: &std::path::Path) -> bool {
+    place.starts_with("/sys/devices/virtual/input")
+}
+
 /// One setting of one device.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tweak {
@@ -340,6 +346,20 @@ fn apply(device: &mut Device, tweak: Tweak) -> DeviceConfigResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_a_program_has_made_is_made_up() {
+        let made_up = |place: &str| is_made_up(std::path::Path::new(place));
+        assert!(made_up("/sys/devices/virtual/input/input33/event27"));
+        // On USB, built in, and on Bluetooth.
+        for real in [
+            "/sys/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0/0003:046D:C52B.0003/input/input20/event5",
+            "/sys/devices/platform/i8042/serio0/input/input3/event3",
+            "/sys/devices/virtual/misc/uhid/0005:05AC:0267.0004/input/input30/event20",
+        ] {
+            assert!(!made_up(real), "{real}");
+        }
+    }
 
     #[test]
     fn a_touchpad_scrolls_like_paper_and_a_wheel_does_not() {

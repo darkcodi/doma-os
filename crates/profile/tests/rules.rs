@@ -1344,9 +1344,14 @@ mod differences_in_plain_words {
                 "Put away what starts by itself: on",
             ),
             (
+                "[security]\nask-for-root = false",
                 "",
+                "Ask before a program becomes root: on",
+            ),
+            (
                 "[security]\nkeys-in-pushes = false",
-                "Ask before a push with a key in it: off",
+                "",
+                "Ask before a push with a key in it: on",
             ),
             (
                 "",
@@ -1503,6 +1508,7 @@ mod differences_in_plain_words {
             "[changes]\nautomatic = true",
             "[security]\nknown-holes = false",
             "[security]\nnothing-by-itself = false",
+            "[security]\nask-for-root = false",
             "[security]\nkeys-in-pushes = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
@@ -1578,6 +1584,7 @@ mod differences_in_plain_words {
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "security.nothing-by-itself" => with("[security]\nnothing-by-itself = false"),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.ask-for-root" => with("[security]\nask-for-root = false"),
                 "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
@@ -1616,6 +1623,7 @@ mod differences_in_plain_words {
             ("[storage]\nversions-days = 30", Activation::Live),
             ("[security]\nknown-holes = false", Activation::Live),
             ("[security]\nnothing-by-itself = false", Activation::Rebuild),
+            ("[security]\nask-for-root = false", Activation::Rebuild),
             ("[security]\nkeys-in-pushes = false", Activation::Live),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),

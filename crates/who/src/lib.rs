@@ -2,7 +2,7 @@
 //!
 //! ```no_run
 //! let chain = doma_who::Reader::default().of_pid(4711).expect("it runs");
-//! chain.typed(); // The owner has typed it in Terminal, and no program or script is in between.
+//! chain.typed(); // The owner has typed it in Terminal, and no program or script is in between. That says nothing about what it does.
 //! chain.asker().people(); // "Claude Code", for a sentence.
 //! chain.line(); // "claude › bash › sudo"
 //! ```
@@ -55,6 +55,9 @@ pub struct Program {
     unit: String,
     /// It is one of Doma's own files, and nothing else was loaded into it. Its name alone says nothing.
     is_real: bool,
+    /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
+    /// the kernel names for it.
+    is_elsewhere: bool,
 }
 
 impl Program {
@@ -97,6 +100,8 @@ pub struct Chain {
 
 pub struct Reader {
     proc: PathBuf,
+    /// The user namespace that this program is in, as the kernel names it.
+    here: Option<PathBuf>,
     /// The folders with the programs of Doma.
     own: Vec<PathBuf>,
 }
@@ -111,8 +116,10 @@ impl Reader {
     /// `proc` is `/proc`, or another folder in tests. `own` are the folders with the programs of Doma. [`Reader::default`] takes those
     /// of the systems that root has installed here. On a virtual screen, it is the one that its programs come from.
     pub fn new(proc: impl Into<PathBuf>, own: Vec<PathBuf>) -> Reader {
+        let proc = proc.into();
         Reader {
-            proc: proc.into(),
+            here: fs::read_link(proc.join("self/ns/user")).ok(),
+            proc,
             own,
         }
     }
@@ -144,6 +151,29 @@ impl Reader {
     pub fn is_there(&self, (pid, start): (i32, u64)) -> bool {
         self.stat(pid)
             .is_some_and(|stat| stat.start == start && !stat.has_ended())
+    }
+
+    /// The last part of its group of the kernel: `app-doma-firefox-4123.scope`, or `doma-notifications.service`.
+    pub fn unit(&self, pid: i32) -> String {
+        let group = fs::read_to_string(self.folder(pid).join("cgroup")).unwrap_or_default();
+        let unit = group.trim_end().rsplit('/').next();
+        unit.unwrap_or_default().to_owned()
+    }
+
+    /// What this process has started and what still runs. Only for a moment, because others can come.
+    pub fn children(&self, pid: i32) -> Vec<i32> {
+        let tasks = fs::read_dir(self.folder(pid).join("task"))
+            .into_iter()
+            .flatten();
+        let lines = tasks
+            .flatten()
+            .map(|task| fs::read_to_string(task.path().join("children")).unwrap_or_default());
+        lines
+            .flat_map(|line| {
+                let numbers = line.split_whitespace().filter_map(|pid| pid.parse().ok());
+                numbers.collect::<Vec<i32>>()
+            })
+            .collect()
     }
 
     fn folder(&self, pid: i32) -> PathBuf {
@@ -180,8 +210,11 @@ impl Reader {
             stat,
             unit: String::new(),
             is_real: false,
+            // Nobody may know that about a program of somebody else, but root.
+            is_elsewhere: fs::read_link(folder.join("ns/user"))
+                .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
         };
-        let program = if program.name.starts_with("doma-") {
+        let program = if program.name == "doma" || program.name.starts_with("doma-") {
             self.look_closer(program, &folder)
         } else {
             program
@@ -192,14 +225,14 @@ impl Reader {
 
     /// What only matters for a part of Doma.
     fn look_closer(&self, program: Program, folder: &Path) -> Program {
-        let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
-        let unit = group.trim_end().rsplit('/').next();
         let environment = read_up_to(&folder.join("environ"), LONGEST);
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.any(|line| line.starts_with(b"LD_"));
         Program {
-            unit: unit.unwrap_or_default().to_owned(),
-            is_real: !is_changed && self.is_own(&program.name, &folder.join("exe")),
+            unit: self.unit(program.pid),
+            is_real: !is_changed
+                && !program.is_elsewhere
+                && self.is_own(&program.name, &folder.join("exe")),
             ..program
         }
     }
@@ -307,10 +340,47 @@ fn user(folder: &Path) -> Option<u32> {
     Some(real.max(now))
 }
 
+/// Whoever types in a terminal, runs an app or builds something decides what these do.
+fn does_what_others_say(name: &str) -> bool {
+    ["doma", "doma-terminal", "doma-room", "doma-cargo"].contains(&name)
+        || name.starts_with("doma-build-")
+}
+
+/// What people call a part of Doma, by the name from [`Chain::part_of_doma`].
+pub fn name_of_part(name: &str) -> &'static str {
+    match name {
+        "doma-tasks" => "Task Manager",
+        "doma-settings" => "Control Panel",
+        "doma-services" => "Services",
+        "doma-explorer" => "Explorer",
+        "doma-installer" => "The installer",
+        "doma-printers" => "Printers",
+        _ => "Doma",
+    }
+}
+
 /// Enough for a program whose starter is known, and it lets the owner try another build of Doma.
 fn is_in_the_store(program: &Program) -> bool {
     let file = program.file.as_deref();
     file.is_some_and(|file| file.starts_with("/nix/store"))
+}
+
+/// Whether a system that root has installed has this Doma build, such as `/nix/store/…-doma-0.3.0`. Everybody can put another one into the
+/// Nix store.
+pub fn is_installed(build: &Path) -> bool {
+    let of_the_current = fs::read_dir("/run/current-system/specialisation")
+        .into_iter()
+        .flatten();
+    let of_the_current = of_the_current
+        .flatten()
+        .map(|one| one.path().join("sw/bin"));
+    of_systems()
+        .into_iter()
+        .chain(of_the_current)
+        .any(|programs| {
+            let link = fs::read_link(programs.join("doma-session-manager"));
+            link.is_ok_and(|link| link.starts_with(build.join("bin")))
+        })
 }
 
 /// The programs in each system that root has installed: the one that runs now, the one that has started, and all that are in the menu
@@ -364,9 +434,17 @@ impl Chain {
         let Some(shell) = shells.first().filter(|_| on.terminal != 0) else {
             return false;
         };
-        // A shell gives every command a job of its own, and the one that somebody waits for has the keyboard.
+        if self.programs[at..]
+            .iter()
+            .any(|program| program.is_elsewhere)
+        {
+            return false;
+        }
+        // A shell gives every command a job of its own, and the one that somebody waits for has the keyboard. Only what stands in `$(…)` stays
+        // in the job of the shell itself, which is the first one in its terminal. A program that has turned into a shell isn't that.
+        let is_own_job = on.group != shell.stat.group || on.group == on.session;
         if on.group != on.foreground
-            || on.group == shell.stat.group
+            || !is_own_job
             || shells.iter().any(|s| s.stat.terminal != on.terminal)
         {
             return false;
@@ -457,38 +535,30 @@ impl Chain {
 
     /// The same for one further up. For `sudo`, that is whoever has started it.
     pub fn part_of_doma_at(&self, at: usize) -> Option<&str> {
-        const FOR_OTHERS: [&str; 5] = [
-            "doma-terminal",
-            "doma-room",
-            "doma-cargo",
-            "doma-dev",
-            "doma-downloads",
-        ];
         let program = self.programs.get(at)?;
         let name = program.name.as_str();
-        if !program.is_real {
+        // Those in between are real, too. A part of Doma starts others by its own decision.
+        let above = &self.programs[at + 1..];
+        let is_real = |program: &Program| program.is_real && !does_what_others_say(&program.name);
+        if !is_real(program) || !above.iter().all(is_real) {
             return None;
         }
-        if FOR_OTHERS.contains(&name) || name.starts_with("doma-build-") || name == "doma" {
-            return None;
-        }
-        let started = match (&self.programs[at + 1..], self.end) {
+        let last = above.last().unwrap_or(program);
+        let started = match self.end {
+            End::Desktop => last.name == "doma-session-manager",
             // systemd has started it, which anybody can ask for. But a program whose starter has ended is in no service of its name.
-            ([], End::Background) => program.unit == format!("{name}.service"),
-            // The session manager itself.
-            ([], End::Desktop) => true,
-            ([manager], End::Desktop) => manager.is_real && manager.name == "doma-session-manager",
+            End::Background => last.unit == format!("{}.service", last.name),
             _ => false,
         };
         started.then_some(name)
     }
 
-    /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma-starts`. For a
+    /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a
     /// service that gets a message: [`Chain::typed`] alone is also true for every other program that the owner has typed, and one of
     /// those can send whatever it likes.
     pub fn typed_part_of_doma(&self) -> Option<&str> {
-        let first = self.first();
-        (first.is_real && self.typed()).then_some(first.name.as_str())
+        let program = self.first();
+        (program.is_real && self.typed()).then_some(program.name.as_str())
     }
 
     /// Cargo works in the project, and a build script in the folder of its crate.

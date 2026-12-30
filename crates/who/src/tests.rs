@@ -120,8 +120,46 @@ fn only_a_job_with_the_keyboard_is_typed() {
     );
     let other = in_terminal(|all| at(all, SUDO).terminal = TERMINAL + 1);
     assert!(!other.typed(), "a terminal that isn't the one of the shell");
-    // A program that has started `sudo`, and then has turned itself into a shell.
-    let turned = in_terminal(|all| at(all, SUDO).group = SHELL);
+    // `echo $(sudo true)`: another shell in the job of the first one.
+    let inside = |file| {
+        in_terminal(|all| {
+            let of_the_shell = Made {
+                group: SHELL,
+                session: SHELL,
+                foreground: SHELL,
+                ..sudo(4000)
+            };
+            *at(all, SUDO) = of_the_shell.clone();
+            all.push(Made {
+                pid: 4000,
+                parent: SHELL,
+                file,
+                words: &["bash"],
+                user: 1000,
+                ..of_the_shell
+            });
+        })
+    };
+    assert!(inside("/nix/store/b-bash/bin/bash").typed());
+    assert!(!inside("/home/sam/run").typed());
+    // A program that has started `sudo`, and then has turned itself into a shell. Both are in the job of the program.
+    let turned = in_terminal(|all| {
+        let job = Made {
+            group: 4000,
+            session: SHELL,
+            foreground: 4000,
+            ..sudo(4000)
+        };
+        *at(all, SUDO) = job.clone();
+        all.push(Made {
+            pid: 4000,
+            parent: SHELL,
+            file: "/nix/store/b-bash/bin/bash",
+            words: &["bash"],
+            user: 1000,
+            ..job
+        });
+    });
     assert!(!turned.typed());
 }
 
@@ -364,23 +402,40 @@ fn it_reads_the_real_thing() {
 
 #[test]
 fn a_program_that_the_owner_has_typed_isnt_what_the_owner_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let real = folder.path().join("doma");
+    fs::write(&real, "").unwrap();
+    let real: &'static str = real.to_str().unwrap().to_owned().leak();
     let of = |file, environment: &'static [&'static str]| {
-        in_terminal(|all| {
-            let last = at(all, SUDO);
-            (last.file, last.words, last.environment) = (file, &["doma-starts"], environment);
-        })
+        let mut all = terminal(SUDO);
+        all.push(Made {
+            file,
+            environment,
+            user: 1000,
+            ..sudo(SHELL)
+        });
+        let computer = tempfile::tempdir().unwrap();
+        let reader = Reader::new(proc(computer.path(), &all), vec![folder.path().into()]);
+        let chain = reader.of_pid(SUDO).unwrap();
+        assert!(chain.typed());
+        chain.typed_part_of_doma().map(str::to_owned)
     };
-    let real = of("/nix/store/x-doma/bin/doma-starts", &[]);
-    assert_eq!(real.typed_part_of_doma(), Some("doma-starts"));
-    let wrong = [
-        of(
-            "/nix/store/x-doma/bin/doma-starts",
-            &["LD_PRELOAD=/tmp/x.so"],
-        ),
-        of("/home/sam/bin/doma-starts", &[]),
-        of("/nix/store/c/bin/claude", &[]),
-    ];
-    for wrong in wrong {
-        assert!(wrong.typed() && wrong.typed_part_of_doma().is_none());
-    }
+    assert_eq!(of(real, &[]).as_deref(), Some("doma"));
+    assert_eq!(of(real, &["LD_PRELOAD=/tmp/x.so"]), None);
+    assert_eq!(of("/nix/store/x-doma/bin/doma", &[]), None);
+    assert_eq!(of("/nix/store/c/bin/claude", &[]), None);
+}
+
+#[test]
+fn whoever_is_root_for_itself_can_lie_about_its_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut all = terminal(SUDO);
+    all.push(sudo(SHELL));
+    let proc = proc(folder.path(), &all);
+    fake::namespace(&proc, "self", "user:[1]");
+    fake::namespace(&proc, &SUDO.to_string(), "user:[1]");
+    let typed = || Reader::new(&proc, Vec::new()).of_pid(SUDO).unwrap().typed();
+    assert!(typed(), "the kernel doesn't say it about the others");
+    fake::namespace(&proc, &SHELL.to_string(), "user:[2]");
+    assert!(!typed());
 }

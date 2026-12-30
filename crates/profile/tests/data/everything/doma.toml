@@ -167,6 +167,7 @@ automatic = true
 [security]
 known-holes = false
 nothing-by-itself = false
+ask-for-root = false
 keys-in-pushes = false
 
 [software.flathub]

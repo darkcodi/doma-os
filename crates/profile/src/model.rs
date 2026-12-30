@@ -707,6 +707,8 @@ pub struct Security {
     pub known_holes: bool,
     /// At the start of the computer, puts away what would start by itself from the home folder and that nobody has declared.
     pub nothing_by_itself: bool,
+    /// Asks before a program becomes root.
+    pub ask_for_root: bool,
     /// Asks before a push takes a key along.
     pub keys_in_pushes: bool,
 }
@@ -716,6 +718,7 @@ impl Default for Security {
         Security {
             known_holes: true,
             nothing_by_itself: true,
+            ask_for_root: true,
             keys_in_pushes: true,
         }
     }
