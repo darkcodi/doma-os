@@ -214,7 +214,7 @@ fn a_key_stays_here_and_the_agent_reads_why() {
     assert_eq!(asked["keys"][0]["line"], 3);
     assert!(!asked.to_string().contains(&key[4..20]));
     // The window reads the same one in its own tests.
-    let sample = include_str!("../../../apps/question/questions/push.json");
+    let sample = include_str!("../../../apps/question/tests/questions/push.json");
     let sample: serde_json::Value = serde_json::from_str(sample).unwrap();
     let names = |value: &serde_json::Value| -> Vec<String> {
         value.as_object().unwrap().keys().cloned().collect()
