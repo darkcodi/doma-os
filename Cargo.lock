@@ -1691,6 +1691,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-guard"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-changes",
+ "doma-guard",
+ "doma-who",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "doma-hardware"
 version = "0.2.6"
 dependencies = [
@@ -2988,6 +3003,15 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "doma-who"
+version = "0.2.6"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]
