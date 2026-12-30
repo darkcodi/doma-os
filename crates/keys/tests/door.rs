@@ -744,6 +744,7 @@ fn passwords_of_apps_stay_open_behind_the_lock_screen() {
     let what = Use::AppPassword {
         of: "chromium".into(),
         label: "Chromium Safe Storage".into(),
+        stays: false,
     };
     keys.will_say(Answer::Until);
     assert_eq!(keys.use_apps(&program, &ids[..2], &what).unwrap().len(), 2);

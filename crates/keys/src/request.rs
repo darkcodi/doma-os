@@ -147,10 +147,13 @@ pub enum Request {
     },
     /// [`Reply::Secret`], empty if there is none.
     Draft,
-    /// Opens passwords of apps from before Doma Keys with the password that they had.
+    /// Opens passwords of apps from before Doma Keys with the password that they had. [`Refusal::Other`] if that one doesn't open them.
     OldPassword {
         password: Secret,
     },
+    /// The files of oo7 as they were, by their names, such as `login.keyring`. For **Put everything back…**, which writes them into
+    /// `~/.local/share/keyrings/v1` before the owner goes to an older Doma. The password that they had still opens them. [`Reply::Files`]
+    OldFiles,
     /// Only while nobody can open what is there ([`Status::is_stuck`]). Puts it aside, deletes nothing, and makes a new one.
     StartAnew,
 
@@ -348,6 +351,7 @@ pub enum Reply {
         asking: Vec<Asking>,
     },
     Text(String),
+    Files(Files),
     /// `None` if the set is right as it is.
     Exchange {
         files: Option<Files>,
@@ -453,6 +457,11 @@ pub enum Event {
     Open {
         #[serde(default)]
         id: Option<Id>,
+    },
+    /// The files of oo7 can leave the home folder: they have been here for 30 days, and the 24 words are typed. These are the checksums of
+    /// what may go ([`crate::apps::checksum`]). A file that is another one by now stays, because an older Doma has written it.
+    OldMayGo {
+        files: Vec<String>,
     },
 }
 

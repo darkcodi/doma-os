@@ -234,6 +234,7 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::Import { .. }
         | Request::BringCopy { .. }
         | Request::OldPassword { .. }
+        | Request::OldFiles
         | Request::LeakQuestions
         | Request::Leaked { .. }
         | Request::KeepDraft { .. }
