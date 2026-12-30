@@ -85,6 +85,8 @@ cargo --doma-linker=wild test
 
 A backend override applies to the whole run, replacing saved exceptions. A package flag is more specific and can be repeated for different packages. Use `--doma-linker=project` for the usual Cargo linker. Each command leaves the saved settings alone. Doma never repeats a command on its own.
 
+Cargo configuration applies to the build, the tests and the documentation tests. For example, `cargo test --config 'env.TZDIR="/usr/share/zoneinfo"'` keeps the selected linker and individual test timings. A linker or linker flag for this target leaves linking to Cargo. A custom runner leaves testing to Cargo. Configuration files must be part of the files sent with the project.
+
 The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and `curve25519-dalek`. Both Vello crates need LLVM because drawing text can run AVX-512 instructions in `vello_common`. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
 
 ## From a failing case to a commit

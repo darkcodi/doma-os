@@ -2,7 +2,7 @@
 //! A dependency is identified by Cargo's package spec, not just its crate name.
 
 use crate::Job;
-use crate::request::{read, regular};
+use crate::request::read;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -309,62 +309,16 @@ fn manifest_settings(job: &Job, manifest: &Path) -> Result<(PathBuf, ToolProject
     ))
 }
 
-// A comment about a linker or a flag for a different target cannot lock
-// the host's linker field in the settings window.
-pub(crate) fn configured_linker(body: &str) -> Option<(String, Linker)> {
-    let doc = toml::from_str::<toml::Value>(body).ok()?;
-    let host = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
-    let target = doc.get("target").and_then(|v| v.get(&host));
-    for (base, section) in [
-        (format!("target.{host}"), target),
-        ("build".to_string(), doc.get("build")),
-    ] {
-        let Some(section) = section else {
-            continue;
-        };
-        for key in ["linker", "rustflags"] {
-            let Some(value) = section.get(key) else {
-                continue;
-            };
-            let text = value.to_string();
-            if key == "linker" || text.contains("linker=") || text.contains("fuse-ld=") {
-                let linker = if text.contains("mold") {
-                    Linker::Mold
-                } else if text.contains("wild") {
-                    Linker::Wild
-                } else {
-                    Linker::Project
-                };
-                return Some((format!("{base}.{key}"), linker));
-            }
-        }
-    }
-    None
-}
-
 impl ToolProject {
     /// Read only bounded regular files. In particular, do not run metadata in
     /// the server account just to populate Control Panel.
     pub fn inspect(job: &Job, key: &str, name: &str, local: bool) -> Result<Self> {
-        let manifest = crate::request::Request::parse(job)?.manifest;
-        let (folder, mut project) = manifest_settings(job, &manifest)?;
-        for dir in job.cwd.ancestors() {
-            for filename in [".cargo/config", ".cargo/config.toml"] {
-                let path = dir.join(filename);
-                if regular(&job.workspace, &path).is_none() {
-                    continue;
-                }
-                let config = text(&job.workspace, &path, 1024 * 1024).unwrap_or_default();
-                if let Some((key, linker)) = configured_linker(&config) {
-                    project.config_linker = Some(linker);
-                    project.config_path = path.strip_prefix(&folder).ok().map(Path::to_owned);
-                    project.config_key = Some(key);
-                }
-                break;
-            }
-            if project.config_linker.is_some() {
-                break;
-            }
+        let request = crate::request::Request::parse(job)?;
+        let (folder, mut project) = manifest_settings(job, &request.manifest)?;
+        if let Some((path, key, linker)) = request.project_linker {
+            project.config_linker = Some(linker);
+            project.config_path = path.strip_prefix(&folder).ok().map(Path::to_owned);
+            project.config_key = Some(key);
         }
         let packages = text(&job.workspace, &folder.join("Cargo.lock"), 16 * 1024 * 1024)
             .and_then(|s| toml::from_str::<Lock>(&s).ok())

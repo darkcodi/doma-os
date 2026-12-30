@@ -10,6 +10,7 @@ mod automatic;
 mod broker;
 mod cache;
 mod cold;
+mod config;
 mod downloads;
 mod output;
 mod policy;
