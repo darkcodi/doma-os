@@ -40,6 +40,7 @@ fn letters(address: &str) -> Inbox {
             let from = format!("{}@example.org", name.to_lowercase().replace(' ', "."));
             Header {
                 id: Id {
+                    all_mail: false,
                     account: address.to_string(),
                     validity: 42,
                     uid: 100 - at as u32,

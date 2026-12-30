@@ -19,10 +19,13 @@ pub use google::{Cancel, Google};
 
 use serde::{Deserialize, Serialize};
 
-/// A number in one particular incarnation of one account's inbox. Never
-/// send a command about an old number after Gmail has renumbered the inbox.
+/// A number in one particular incarnation of one account's folder. Never
+/// send a command about an old number after Gmail has renumbered the folder.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
 pub struct Id {
+    /// Older inbox lists and unfinished replies have no folder field.
+    #[serde(default)]
+    pub all_mail: bool,
     pub account: String,
     pub validity: u32,
     pub uid: u32,

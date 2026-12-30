@@ -22,6 +22,7 @@ const PARENTS: &str = "(UID FLAGS BODY.PEEK[HEADER.FIELDS (X-DOMA-PARENT IN-REPL
 
 fn id() -> Id {
     Id {
+        all_mail: false,
         account: USER.into(),
         validity: 50,
         uid: 103,
@@ -879,6 +880,56 @@ fn an_address_only_change_survives_a_restart_and_conflicts_with_another_change()
                 mail.local_reply(&msg).unwrap().recipients,
                 Some(local_people.clone())
             );
+        },
+        None,
+    );
+}
+
+#[test]
+fn all_mail_and_inbox_numbers_never_alias_even_with_identical_validity() {
+    with_mail(
+        |peer| {
+            peer.inbox(1);
+            peer.answer(
+                "LIST \"\" \"*\"",
+                "* LIST (\\HasNoChildren \\All) \"/\" \"[Gmail]/Tous les messages\"\r\n",
+            );
+            peer.answer(
+                "SELECT \"[Gmail]/Tous les messages\"",
+                "* 3 EXISTS\r\n* OK [UIDVALIDITY 50] current\r\n",
+            );
+            peer.answer(
+                r"UID STORE 103 +FLAGS (\Seen)",
+                "* 3 FETCH (UID 103 FLAGS (\\Seen))\r\n",
+            );
+            peer.inbox(1);
+            peer.answer(
+                r"UID STORE 103 +FLAGS (\Seen)",
+                "* 1 FETCH (UID 103 FLAGS (\\Seen))\r\n",
+            );
+            peer.answer(
+                "SELECT \"[Gmail]/Tous les messages\"",
+                "* 3 EXISTS\r\n* OK [UIDVALIDITY 51] renumbered\r\n",
+            );
+        },
+        |mail| {
+            let mut inbox = original();
+            inbox.message_id.clear();
+            let mut all = inbox.clone();
+            all.header.id.all_mail = true;
+            let older: Id =
+                serde_json::from_str(r#"{"account":"me@gmail.com","validity":50,"uid":103}"#)
+                    .unwrap();
+            assert_eq!(older, inbox.header.id);
+            assert_ne!(inbox.parent(), all.parent());
+            mail.remember(&all, "in All Mail").unwrap();
+            mail.remember(&inbox, "in Inbox").unwrap();
+            assert_eq!(mail.local_draft(&all).unwrap(), "in All Mail");
+            assert_eq!(mail.local_draft(&inbox).unwrap(), "in Inbox");
+            mail.inbox(USER, 0).unwrap();
+            mail.mark_read(&all.header.id).unwrap();
+            mail.mark_read(&inbox.header.id).unwrap();
+            assert_eq!(mail.mark_read(&all.header.id), Err(Error::Changed));
         },
         None,
     );

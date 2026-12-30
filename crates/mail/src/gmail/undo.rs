@@ -59,7 +59,7 @@ impl Gmail {
             return Err(Error::Account);
         }
         let name = self.destination(moved.folder)?;
-        self.inbox_validity = None;
+        self.selected = None;
         self.session.select(name)?;
         let found = self
             .session

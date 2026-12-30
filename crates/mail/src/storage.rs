@@ -167,7 +167,11 @@ impl Storage {
 
     pub(crate) fn inbox(&self, address: &str) -> Result<Inbox> {
         let inbox: Inbox = read(&self.folder(address).join("inbox.json"))?.unwrap_or_default();
-        if inbox.messages.iter().any(|m| m.id.account != address) {
+        if inbox
+            .messages
+            .iter()
+            .any(|m| m.id.account != address || m.id.all_mail)
+        {
             return Err(Error::Storage);
         }
         Ok(inbox)

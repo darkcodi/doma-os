@@ -299,7 +299,11 @@ impl Message {
         use sha2::{Digest, Sha256};
         let id = &self.header.id;
         let source = if self.message_id.is_empty() {
-            format!("{}-{}", id.validity, id.uid)
+            if id.all_mail {
+                format!("all-{}-{}", id.validity, id.uid)
+            } else {
+                format!("{}-{}", id.validity, id.uid)
+            }
         } else {
             self.message_id.clone()
         };
@@ -313,6 +317,7 @@ mod tests {
 
     fn id() -> Id {
         Id {
+            all_mail: false,
             account: "second@gmail.com".into(),
             validity: 90,
             uid: 5,

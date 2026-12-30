@@ -156,6 +156,7 @@ impl imap::Authenticator for Bearer<'_> {
 
 #[derive(Default)]
 struct Folders {
+    all: Option<String>,
     drafts: Option<String>,
     junk: Option<String>,
     trash: Option<String>,
@@ -188,7 +189,7 @@ pub(crate) struct Gmail {
     access: Access,
     session: imap::Session<Wire>,
     folders: Option<Folders>,
-    inbox_validity: Option<u32>,
+    selected: Option<(bool, u32)>,
     #[cfg(test)]
     pub(crate) test_smtp: Option<u16>,
 }
@@ -215,7 +216,7 @@ impl Gmail {
             access,
             session,
             folders: None,
-            inbox_validity: None,
+            selected: None,
             #[cfg(test)]
             test_smtp: None,
         })
@@ -243,6 +244,7 @@ impl Gmail {
                 }
                 for attribute in folder.attributes() {
                     match attribute {
+                        NameAttribute::All => folders.all = Some(name.to_owned()),
                         NameAttribute::Drafts => folders.drafts = Some(name.to_owned()),
                         NameAttribute::Junk => folders.junk = Some(name.to_owned()),
                         NameAttribute::Trash => folders.trash = Some(name.to_owned()),
@@ -256,21 +258,33 @@ impl Gmail {
     }
 
     fn select(&mut self) -> Result<(u32, u32)> {
-        self.inbox_validity = None;
-        let inbox = self.session.select("INBOX")?;
-        let validity = inbox.uid_validity.ok_or(Error::Changed)?;
-        self.inbox_validity = Some(validity);
-        Ok((validity, inbox.exists))
+        self.select_folder(false)
+    }
+
+    fn select_folder(&mut self, all_mail: bool) -> Result<(u32, u32)> {
+        self.selected = None;
+        let name = if all_mail {
+            self.folders()?.all.clone().ok_or(Error::Rejected)?
+        } else {
+            "INBOX".to_owned()
+        };
+        let folder = self.session.select(name)?;
+        let validity = folder
+            .uid_validity
+            .filter(|v| *v != 0)
+            .ok_or(Error::Changed)?;
+        self.selected = Some((all_mail, validity));
+        Ok((validity, folder.exists))
     }
 
     fn check(&mut self, id: &Id) -> Result<()> {
         if id.account != self.address || id.uid == 0 || id.validity == 0 {
             return Err(Error::Changed);
         }
-        if self.inbox_validity.is_none() {
-            self.select()?;
+        if self.selected.is_none_or(|(all, _)| all != id.all_mail) {
+            self.select_folder(id.all_mail)?;
         }
-        if self.inbox_validity != Some(id.validity) {
+        if self.selected != Some((id.all_mail, id.validity)) {
             return Err(Error::Changed);
         }
         Ok(())
@@ -292,6 +306,7 @@ impl Gmail {
                     continue;
                 }
                 let id = Id {
+                    all_mail: false,
                     account: self.address.clone(),
                     validity,
                     uid,
@@ -371,7 +386,7 @@ impl Gmail {
     pub(crate) fn draft(&mut self, original: &Message) -> Result<Copy> {
         self.check(&original.header.id)?;
         let name = self.folders()?.drafts.clone().ok_or(Error::Rejected)?;
-        self.inbox_validity = None;
+        self.selected = None;
         let drafts = self.session.select(name)?;
         let validity = drafts.uid_validity.ok_or(Error::Changed)?;
         // Gmail's search index can be behind a just-appended draft. Inspect
@@ -432,7 +447,7 @@ impl Gmail {
     }
 
     pub(crate) fn remove_draft(&mut self, stamp: Stamp) -> Result<()> {
-        self.inbox_validity = None;
+        self.selected = None;
         let name = self.folders()?.drafts.clone().ok_or(Error::Rejected)?;
         if self.session.select(name)?.uid_validity != Some(stamp.validity) || stamp.uid == 0 {
             return Err(Error::Changed);

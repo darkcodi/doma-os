@@ -42,10 +42,11 @@ impl Saved {
 impl Mail {
     fn path(&self, id: &Id) -> Result<PathBuf> {
         self.known(&id.account)?;
+        let folder = if id.all_mail { "all-" } else { "" };
         Ok(self
             .storage
             .folder(&id.account)
-            .join(format!("reply-{}-{}.json", id.validity, id.uid)))
+            .join(format!("reply-{folder}{}-{}.json", id.validity, id.uid)))
     }
 
     fn saved(&self, id: &Id) -> Result<Option<Saved>> {
