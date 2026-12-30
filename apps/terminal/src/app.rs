@@ -8,9 +8,11 @@ use doma_toolkit::*;
 use crate::{
     colors::Palette,
     feed::Call,
+    hidden,
     links::{self, Target},
     open::{Ask, Wish},
     pane::Did,
+    risk::{self, Risk},
     session::Session,
     settings::Settings,
     shell::Order,
@@ -59,14 +61,39 @@ pub enum Msg {
     Ask(Wish),
     /// Something couldn't be opened, or could.
     Trouble(Option<String>),
+    /// The script of this paste is wanted.
+    Read(u64, Wish),
+    /// The script of this paste is open in Notepad, or can't be.
+    Script(u64, Result<(), String>),
 }
 
 /// What the window asks before it does something.
 pub enum Asking {
     /// These programs would end: the tab, or `None` for all of them.
     Close(Option<u64>, Vec<String>),
-    /// Into this tab.
-    Paste(u64, String),
+    Paste(Box<Pasting>),
+}
+
+/// A paste that waits for an answer.
+pub struct Pasting {
+    /// Tells it from others.
+    pub number: u64,
+    /// Into this one.
+    pub tab: u64,
+    pub text: String,
+    /// How many letters that nobody can see were left out of it.
+    pub hidden: usize,
+    pub risk: Option<Risk>,
+    pub script: Script,
+}
+
+/// How far **Open the script** is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Script {
+    Closed,
+    Loading,
+    Open,
+    Failed(String),
 }
 
 pub struct Terminal {
@@ -82,6 +109,9 @@ pub struct Terminal {
     pub(crate) palette: Rc<Palette>,
     pub(crate) asking: Option<Asking>,
     pub(crate) trouble: Option<String>,
+    /// So many letters that nobody can see were left out of the last paste. Until something is typed.
+    pub(crate) left_out: usize,
+    pastes: u64,
     pub(crate) setting: bool,
     pub(crate) ctrl: bool,
     /// The window has the keyboard, and the screen in it.
@@ -136,6 +166,8 @@ impl Terminal {
             palette,
             asking: None,
             trouble: None,
+            left_out: 0,
+            pastes: 0,
             setting: false,
             ctrl: false,
             active: false,
@@ -186,6 +218,7 @@ impl Terminal {
             old.focus(false);
         }
         self.front = at;
+        self.left_out = 0;
         let tab = &self.tabs[at];
         tab.rang.set(false);
         if self.active {
@@ -209,9 +242,12 @@ impl Terminal {
     pub(crate) fn drop_tab(&mut self, number: u64, cx: &mut Cx<Msg>) {
         let Some(at) = self.place(number) else { return };
         self.tabs.remove(at);
-        if let Some(Asking::Close(Some(asked), _) | Asking::Paste(asked, _)) = &self.asking
-            && *asked == number
-        {
+        let asked = match &self.asking {
+            Some(Asking::Close(tab, _)) => *tab,
+            Some(Asking::Paste(own)) => Some(own.tab),
+            None => None,
+        };
+        if asked == Some(number) {
             self.asking = None;
         }
         let was_front = at == self.front;
@@ -248,16 +284,82 @@ impl Terminal {
         }
     }
 
+    /// Every way to paste a text ends here. There is one question at most, and the one about a risk goes first.
     pub(crate) fn paste(&mut self, text: String, cx: &mut Cx<Msg>) {
-        let Some(tab) = self.tab() else { return };
-        if tab.needs_question(&text) {
-            // Both signs are the key Return for whoever gets them.
-            let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            self.asking = Some(Asking::Paste(tab.number, text));
+        let Some(tab) = self.tab().cloned() else {
+            return;
+        };
+        // Both signs are the key Return for whoever gets them.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let checks = self.settings.checks_paste;
+        let (text, hidden) = if checks {
+            hidden::without(&text)
+        } else {
+            (text, 0)
+        };
+        let risk = (checks && tab.feeds_shell())
+            .then(|| risk::of(&text))
+            .flatten();
+        // Something in it could run that nobody has seen.
+        let is_odd = |sign: char| sign == '\n' || !checks && sign != '\t' && !words::is_plain(sign);
+        if risk.is_some() || tab.runs_each_line() && text.chars().any(is_odd) {
+            self.pastes += 1;
+            self.asking = Some(Asking::Paste(Box::new(Pasting {
+                number: self.pastes,
+                tab: tab.number,
+                text,
+                hidden,
+                risk,
+                script: Script::Closed,
+            })));
             return;
         }
         tab.paste(&text);
         self.typed(cx);
+        self.left_out = hidden;
+    }
+
+    /// Loads what the paste would run, and shows it in Notepad.
+    pub(crate) fn open_script(&mut self, cx: &mut Cx<Msg>) {
+        let Some(Asking::Paste(own)) = &mut self.asking else {
+            return;
+        };
+        let Some(risk) = own.risk.as_ref().filter(|_| own.script != Script::Loading) else {
+            return;
+        };
+        let (number, risk) = (own.number, risk.clone());
+        own.script = Script::Loading;
+        cx.activation_token(move |token| {
+            let from = risk
+                .from
+                .into_iter()
+                .filter(|source| source.whole().is_some());
+            Msg::Read(
+                number,
+                Wish::Read {
+                    from: from.collect(),
+                    decoded: risk.decoded,
+                    token,
+                },
+            )
+        });
+    }
+
+    pub(crate) fn opened_script(&mut self, number: u64, opened: Result<(), String>) {
+        if let Some(Asking::Paste(own)) = &mut self.asking
+            && own.number == number
+        {
+            own.script = match opened {
+                Ok(()) => Script::Open,
+                Err(why) => Script::Failed(why),
+            };
+        }
+    }
+
+    /// Fulfills the wish of [`Terminal::open_script`].
+    pub(crate) fn read_script(&mut self, number: u64, wish: Wish, cx: &mut Cx<Msg>) {
+        let answer = (self.outside)(wish);
+        cx.spawn(async move { Msg::Script(number, answer.await) });
     }
 
     pub(crate) fn typed(&mut self, cx: &mut Cx<Msg>) {
@@ -435,7 +537,10 @@ impl Terminal {
 
     pub(crate) fn event_of_screen(&mut self, did: Did, cx: &mut Cx<Msg>) {
         match did {
-            Did::Typed => self.wake_cursor(cx),
+            Did::Typed => {
+                self.left_out = 0;
+                self.wake_cursor(cx);
+            }
             // The next picture shows it.
             Did::Marked => {}
             Did::MarkedAll => {

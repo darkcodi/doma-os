@@ -122,12 +122,14 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **1 agent-hour, first night**
 
-<img src="images/security-options/risky-paste.png" width="438" alt="A window of Terminal: this runs a program from the internet without showing it to you. It shows the command and its address, and says that 3 hidden characters were left out. The buttons are Open the script, Paste and Cancel">
+<img src="images/security-options/risky-paste.png" width="438" alt="A window of Terminal: this runs a program from the internet without showing it to you. It shows the command and its address, says that this isn't example.com and only looks like it, and that 3 hidden characters were left out. The buttons are Open the script, Paste and Cancel">
 
-- **What:** Terminal asks before you paste something that downloads and runs a script, and leaves out hidden characters.
-- **You notice:** A question about once a week.
-- **For:** Fake install pages work exactly like this. Look closely at the address in the picture: it isn't `example`.
-- **Against:** You'll paste real ones, too, and click it away.
+- **Built.** The picture is the finished window. [A paste into Terminal](SECURITY.md#a-paste-into-terminal) says what it finds and what it doesn't.
+- **What:** Terminal asks before you paste something that downloads and runs a script, and leaves out hidden characters. It also asks if the command is hidden in `base64`, and shows what is in there.
+- **You notice:** A question about once a week. If a paste isn't risky but had hidden characters in it, a small sign says how many, until the next key.
+- **For:** Fake install pages work exactly like this. Look closely at the address in the picture: it isn't `example`. The window says that now, too, which wasn't planned.
+- **Against:** You'll paste real ones, too, and click it away. Whoever knows how it works can write a command that it doesn't notice.
+- **Where it doesn't ask:** In Claude Code, Vim and others that take a paste as a text and run nothing. The hidden characters are left out there, too.
 
 ### L. A key in a commit
 

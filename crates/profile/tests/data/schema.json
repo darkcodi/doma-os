@@ -1748,6 +1748,13 @@
             "value": {
               "is": "switch"
             }
+          },
+          {
+            "key": "checks-paste",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
           }
         ]
       }
