@@ -16,6 +16,7 @@ pub mod bus;
 pub mod etc;
 pub mod gate;
 pub mod inside;
+pub mod keys;
 pub mod lines;
 pub mod outside;
 pub mod programs;

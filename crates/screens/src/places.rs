@@ -129,6 +129,7 @@ mod tests {
             id,
             app: app.into(),
             title: app.into(),
+            shadow: None,
             title_bar: if has_title {
                 title_bar
             } else {

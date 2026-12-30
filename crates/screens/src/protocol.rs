@@ -56,6 +56,10 @@ pub struct Window {
     pub app: String,
     pub title: String,
     pub bounds: Rect,
+    /// How far the picture that the app draws reaches out over it at the left and at the top, for a shadow that nobody sees. An app
+    /// that says where something is inside of its window counts from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<(f64, f64)>,
     /// Above it, with its name and buttons. Empty without a frame.
     #[serde(default)]
     pub title_bar: Rect,

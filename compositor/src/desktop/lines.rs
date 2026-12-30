@@ -958,6 +958,7 @@ impl State {
             app: info.app.to_string(),
             title: info.title.to_string(),
             bounds: rect(info.content),
+            shadow: self.windows.shadow(info.id),
             title_bar: rect(info.title_bar),
             active: info.active,
             visible: info.visible,

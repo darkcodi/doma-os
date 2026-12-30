@@ -512,6 +512,7 @@ impl Opening {
                 x11 = Some(x11::open(&room, Some(opened.socket()), &mut extras).await?);
                 screen = Some(opened);
             }
+            crate::keys::open(&room, &mut extras);
             let sound = sound::open(&room, &mut extras).await?;
             let programs = Arc::new(programs::open(&room, &mut extras).await?);
             parts = Some((bus, screen, x11, sound, programs));
