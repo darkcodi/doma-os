@@ -1934,6 +1934,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-loose-keys-app"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-limits",
+ "doma-loose-keys",
+ "doma-toolkit",
+ "jiff",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-machines"
 version = "0.2.6"
 dependencies = [

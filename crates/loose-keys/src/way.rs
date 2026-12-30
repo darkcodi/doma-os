@@ -99,20 +99,34 @@ impl Way {
             Way::Git | Way::GitAddress => asks("Git"),
             Way::GitHub => asks("the GitHub command"),
             Way::Ssh if path.starts_with(".ssh/") => asks("SSH"),
-            Way::Ssh => "After a move, the file is gone and SSH can use the key from Doma Keys.".into(),
+            Way::Ssh => {
+                "After a move, the file is gone and SSH can use the key from Doma Keys.".into()
+            }
             Way::Npm => starts("npm publish"),
             Way::PyPi => starts("twine upload"),
             Way::Hetzner => starts("hcloud"),
-            Way::Env => "After a move, start your program with “doma keys run --” before its name.".into(),
+            Way::Env => {
+                "After a move, start your program with “doma keys run --” before its name.".into()
+            }
             Way::History => "After a move, there are stars in its place in the history.".into(),
             Way::Note => "After a move, the file says that the key is in Doma Keys.".into(),
-            Way::Whole => "After a move, the file is gone, and Doma Keys has what was in it.".into(),
-            Way::Stays(Why::Needed) => match places::known(path).and_then(|place| place.programs.first()) {
-                Some(program) => format!("It can't move, because {program} needs it in this file. Protect the file instead."),
-                None => "It can't move, because its program needs it in this file. Protect the file instead.".into(),
+            Way::Whole => {
+                "After a move, the file is gone, and Doma Keys has what was in it.".into()
+            }
+            Way::Stays(Why::Needed) => match places::known(path)
+                .and_then(|place| place.programs.first())
+            {
+                Some(program) => format!(
+                    "It can't move, because {program} needs it in this file. You can protect it."
+                ),
+                None => {
+                    "It can't move, because its program needs it in this file. You can protect it."
+                        .into()
+                }
             },
             Way::Stays(Why::Unknown) => {
-                "It can't move, because Doma doesn't know which program needs it here. Protect the file instead.".into()
+                "It can't move. Doma doesn't know which program needs it here. You can protect it."
+                    .into()
             }
         }
     }
@@ -160,7 +174,7 @@ mod tests {
     fn a_line_says_what_comes_next() {
         assert_eq!(
             way_of(".netrc", "").says(".netrc"),
-            "It can't move, because curl needs it in this file. Protect the file instead."
+            "It can't move, because curl needs it in this file. You can protect it."
         );
         assert_eq!(
             Way::Hetzner.says(""),
