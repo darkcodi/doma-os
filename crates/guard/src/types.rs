@@ -176,6 +176,9 @@ pub struct Entry {
     pub item: String,
     /// What was used, in words for people: `PC`. Empty for root.
     pub used: String,
+    /// Why something was refused that seems to be allowed, as a sentence: [`crate::files::Refused::because`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub why: String,
     /// How often in a row, if it was more than once.
     #[serde(skip_serializing_if = "is_once")]
     pub times: u32,

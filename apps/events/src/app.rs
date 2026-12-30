@@ -236,6 +236,17 @@ impl Viewer {
 
     /// `doma:events/service/docker` shows the lines of that service, from all logs. Returns whether it was such an address.
     fn go_to(&mut self, args: &[String]) -> bool {
+        // The lists of the guard.
+        for (address, place) in [
+            ("doma:events/as-root", view::Place::AsRoot),
+            ("doma:events/protected-files", view::Place::Protected),
+        ] {
+            if args.iter().any(|word| word == address) {
+                self.root = place.kept().map(AsRoot::of);
+                self.filter = Filter::default();
+                return true;
+            }
+        }
         let place = args
             .iter()
             .find_map(|word| word.strip_prefix("doma:events/service/"));
@@ -303,9 +314,10 @@ impl Viewer {
         self.stop = Arc::default();
         self.number += 1;
         self.reading = true;
-        if self.root.is_some() {
+        if let Some(kind) = self.root.as_ref().map(|root| root.kind) {
             let (journal, number) = (self.journal, self.number);
-            return cx.spawn(async move { Msg::Rooted(number, as_root::read(journal).await) });
+            return cx
+                .spawn(async move { Msg::Rooted(number, as_root::read(journal, kind).await) });
         }
         let (journal, number, stop) = (self.journal, self.number, self.stop.clone());
         let query = self.query(cx.now());
@@ -533,7 +545,7 @@ impl Viewer {
         let root = root.map(|root| {
             let entries = (0..root.rows.len()).filter_map(|row| root.at(row));
             let lines = entries.map(|entry| as_root::as_row(entry, &zone));
-            let lines = std::iter::once(as_root::HEADS.to_owned()).chain(lines);
+            let lines = std::iter::once(as_root::heads(root.kind)).chain(lines);
             lines.collect::<Vec<_>>().join("\n") + "\n"
         });
         let text = match (self.saving, &self.help) {
@@ -732,8 +744,12 @@ impl App for Viewer {
             What::Select(rows) if id == view::TREE => {
                 let place = rows.single();
                 let place = place.and_then(|row| view::places().get(row).copied());
-                if place == Some(view::Place::AsRoot) && self.root.is_none() {
-                    self.root = Some(AsRoot::default());
+                let kept = place.and_then(view::Place::kept);
+                if let Some(kind) = kept {
+                    if self.root.as_ref().is_some_and(|root| root.kind == kind) {
+                        return;
+                    }
+                    self.root = Some(AsRoot::of(kind));
                     self.filter = Filter::default();
                     self.close_dialog();
                     self.read_anew(cx);

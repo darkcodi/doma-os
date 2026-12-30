@@ -206,6 +206,18 @@ pub enum Place {
     /// `None` is all logs together.
     Log(Option<Log>),
     AsRoot,
+    Protected,
+}
+
+impl Place {
+    /// What the guard calls the list, if it keeps it.
+    pub fn kept(self) -> Option<doma_guard::Kind> {
+        match self {
+            Place::Log(_) => None,
+            Place::AsRoot => Some(doma_guard::Kind::Root),
+            Place::Protected => Some(doma_guard::Kind::File),
+        }
+    }
 }
 
 /// The rows of the tree.
@@ -215,6 +227,7 @@ pub fn places() -> Vec<Place> {
         Place::Log(Some(Log::Apps)),
         Place::AsRoot,
         Place::Log(Some(Log::Doma)),
+        Place::Protected,
         Place::Log(Some(Log::Security)),
         Place::Log(Some(Log::System)),
     ]
@@ -222,7 +235,8 @@ pub fn places() -> Vec<Place> {
 
 fn tree(cx: &ViewCx, app: &Viewer) -> View {
     let places = places();
-    let shown = match app.root {
+    let shown = match app.root.as_ref().map(|root| root.kind) {
+        Some(doma_guard::Kind::File) => Place::Protected,
         Some(_) => Place::AsRoot,
         None => Place::Log(app.log),
     };
@@ -242,6 +256,7 @@ fn tree(cx: &ViewCx, app: &Viewer) -> View {
                 Place::Log(None) => ("computer", "This computer"),
                 Place::Log(Some(log)) => ("text", log.word()),
                 Place::AsRoot => ("text", "As root"),
+                Place::Protected => ("text", "Protected files"),
             };
             named(picture, name, false).id(format!(
                 "events.log.{}",

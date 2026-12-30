@@ -1,5 +1,6 @@
-//! **As root**: what has become root, and who allowed it. The guard keeps this list (`services/guard`), and not the journal, because
-//! only the guard knows who was behind a command. Above the list stands what is allowed right now, with a way to take it back.
+//! **As root**: what has become root, and who allowed it. **Protected files**: what programs were refused, and what they were allowed. The
+//! guard keeps these lists (`services/guard`), and not the journal, because only the guard knows who was behind a program. Above each list
+//! stands what is allowed right now, with a way to take it back.
 
 use crate::app::{Filter, Viewer};
 use crate::journal::Journal;
@@ -18,6 +19,8 @@ pub struct Said {
 }
 
 pub struct AsRoot {
+    /// [`Kind::Root`] or [`Kind::File`].
+    pub kind: Kind,
     /// `None` until the guard has answered.
     pub said: Option<Said>,
     /// The entries that fit the filter, in the order in which they show.
@@ -27,14 +30,18 @@ pub struct AsRoot {
 }
 
 /// Asks the guard. A virtual screen shows made-up entries, as it does with the journal.
-pub async fn read(journal: Journal) -> Result<Said, String> {
+pub async fn read(journal: Journal, kind: Kind) -> Result<Said, String> {
     if let Journal::Pretended = journal {
-        return Ok(pretended(&ZonedDateTime::now()));
+        let now = ZonedDateTime::now();
+        return Ok(match kind {
+            Kind::File => pretended_files(&now),
+            _ => pretended(&now),
+        });
     }
     let said = |error: doma_bus::Error| error.to_string();
     let guard = Guard::system().await.map_err(said)?;
     Ok(Said {
-        entries: guard.log(Some(Kind::Root)).await.map_err(said)?,
+        entries: guard.log(Some(kind)).await.map_err(said)?,
         allowed: guard.allowed().await.map_err(said)?,
     })
 }
@@ -49,31 +56,38 @@ pub async fn take_back(journal: Journal, id: u64) -> Result<(), String> {
         .map_err(|error: doma_bus::Error| error.to_string())
 }
 
-pub fn columns() -> Columns {
+pub fn columns(kind: Kind) -> Columns {
     let sizes = &Look::built_in().size.events;
     let column = |id: &str, title: &str, width: f32| Column::new(id, title, width);
     Columns::new([
         column("time", "Time", sizes.root_time),
         column("program", "Program", sizes.root_program).unsorted(),
-        Column::growing("command", "Command", sizes.message).unsorted(),
+        Column::growing("command", what(kind).0, sizes.message).unsorted(),
         column("by", "Started by", sizes.root_by).unsorted(),
         column("answer", "Answer", sizes.root_answer).unsorted(),
     ])
     .sorted_backwards_by("time")
 }
 
-impl Default for AsRoot {
-    fn default() -> AsRoot {
-        AsRoot {
-            said: None,
-            rows: Vec::new(),
-            row: None,
-            columns: columns(),
-        }
+/// What the third column has, and what stands above it in the properties.
+fn what(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::File => ("File", "File:"),
+        _ => ("Command", "Command:"),
     }
 }
 
 impl AsRoot {
+    pub fn of(kind: Kind) -> AsRoot {
+        AsRoot {
+            kind,
+            said: None,
+            rows: Vec::new(),
+            row: None,
+            columns: columns(kind),
+        }
+    }
+
     /// Works out what shows. `now` is for the choices of the filter.
     pub fn arrange(&mut self, filter: &Filter, now: &ZonedDateTime) {
         let selected = self.entry().cloned();
@@ -145,6 +159,13 @@ pub fn answer(entry: &Entry, zone: &TimeZone) -> (&'static str, String) {
         Answer::Typed => ("keyboard", "Typed"),
         Answer::Click => ("mouse", "Your click"),
         Answer::No => ("error", "No"),
+        Answer::NotAllowed if entry.kind == Kind::File => {
+            let words = match entry.times {
+                0 | 1 => "Refused".into(),
+                times => format!("Refused {times} times"),
+            };
+            return ("error", words);
+        }
         Answer::NotAllowed => ("error", "Not allowed"),
         Answer::Nobody => ("error", "Nobody answered"),
         Answer::Other => ("error", "Unknown"),
@@ -179,7 +200,12 @@ pub fn as_row(entry: &Entry, zone: &TimeZone) -> String {
 }
 
 /// The first line of the file that **Save** writes.
-pub const HEADS: &str = "Date\tTime\tProgram\tCommand\tFolder\tStarted by\tAnswer";
+pub fn heads(kind: Kind) -> String {
+    format!(
+        "Date\tTime\tProgram\t{}\tFolder\tStarted by\tAnswer",
+        what(kind).0
+    )
+}
 
 /// What **Copy** puts on the clipboard.
 pub fn as_text(entry: &Entry, zone: &TimeZone) -> String {
@@ -187,10 +213,13 @@ pub fn as_text(entry: &Entry, zone: &TimeZone) -> String {
         .iter()
         .map(|(name, value)| format!("{name} {value}\n"))
         .collect();
-    format!("{lines}Command:\n{}\n", command(entry))
+    format!("{lines}{}\n{}\n", what(entry.kind).1, command(entry))
 }
 
 fn command(entry: &Entry) -> String {
+    if entry.kind == Kind::File {
+        return entry.what.clone();
+    }
     format!("{} {}", entry.program, entry.what)
         .trim_end()
         .into()
@@ -205,17 +234,21 @@ fn facts(entry: &Entry, zone: &TimeZone) -> Vec<(&'static str, String)> {
         ("Started by:", entry.by.words()),
         ("In detail:", entry.by.line.clone()),
         ("Answer:", answer(entry, zone).1),
+        ("Why:", entry.why.clone()),
     ];
+    if entry.kind == Kind::File {
+        facts.insert(2, ("Program:", entry.program.clone()));
+    }
     facts.retain(|(_, value)| !value.is_empty());
     facts
 }
 
 // --- The window ---------------------------------------------------------------------------------------------------------
 
-/// What may become root right now, one line each, and a link that ends it.
+/// What may become root or open something protected right now, one line each, and a link that ends it.
 pub fn strips(root: &AsRoot, cx: &ViewCx, strip: impl Fn(Vec<View>) -> View) -> Vec<View> {
     let allowed = root.said.iter().flat_map(|said| &said.allowed);
-    let allowed = allowed.filter(|grant| grant.kind == Kind::Root);
+    let allowed = allowed.filter(|grant| grant.kind == root.kind);
     let zone = cx.now().time_zone();
     allowed
         .map(|grant| {
@@ -223,8 +256,12 @@ pub fn strips(root: &AsRoot, cx: &ViewCx, strip: impl Fn(Vec<View>) -> View) -> 
                 .until
                 .to_zoned_datetime(zone.clone())
                 .strftime("%H:%M");
+            let may = match grant.kind {
+                Kind::File => grant.wants.as_str(),
+                _ => "be root",
+            };
             let words = format!(
-                "Until {until}, everything that {} starts may be root.",
+                "Until {until}, everything that {} starts may {may}.",
                 grant.by.words()
             );
             strip(vec![
@@ -240,6 +277,7 @@ pub fn list(app: &Viewer, root: &AsRoot, cx: &ViewCx) -> View {
         let what = match &root.said {
             None => "Reading...",
             Some(_) if app.filter != Filter::default() => "Nothing fits the filter",
+            Some(_) if root.kind == Kind::File => "Nothing was refused yet",
             Some(_) => "Nothing has become root yet",
         };
         return empty("events.empty", what, "").surface(Part::Sunk);
@@ -268,7 +306,10 @@ pub fn list(app: &Viewer, root: &AsRoot, cx: &ViewCx) -> View {
                     ],
                 )
                 .id(format!("{ROW}{at}"))
-                .name(command(entry))
+                .name(match root.kind {
+                    Kind::File => format!("{} {}", entry.program, entry.what),
+                    _ => command(entry),
+                })
                 .value(answer)
                 .with_menu()
         })
@@ -296,13 +337,107 @@ pub fn properties(root: &AsRoot, cx: &ViewCx) -> View {
     view::event_sheet(
         cx,
         facts,
-        "Command:",
+        what(root.kind).1,
         &command(entry),
         (at == 0, at + 1 >= root.rows.len()),
     )
 }
 
 // --- For tests and virtual screens ----------------------------------------------------------------------------------------
+
+/// The same for protected files.
+pub fn pretended_files(now: &ZonedDateTime) -> Said {
+    use doma_guard::By;
+    let at = |time: &str| {
+        let time: jiff::civil::Time = time.parse().unwrap_or_default();
+        let at = now.date().to_datetime(time);
+        let at = at.to_zoned_datetime(now.time_zone().clone());
+        at.map(|at| at.timestamp()).unwrap_or_default()
+    };
+    let by = |name: &str, place: &str, line: &str| By {
+        name: name.into(),
+        place: place.into(),
+        line: line.into(),
+        is_owner: name.is_empty(),
+    };
+    let line = |time: &str, program: &str, what: &str, item: &str, by: By| Entry {
+        at: at(time),
+        kind: Kind::File,
+        program: program.into(),
+        what: what.into(),
+        folder: "~/Projects/shop".into(),
+        by,
+        answer: Answer::NotAllowed,
+        item: item.into(),
+        ..Entry::default()
+    };
+    let claude = |line: &str| by("Claude Code", "shop", line);
+    let script = "A build script of the project shop";
+    let entries = vec![
+        Entry {
+            times: 12,
+            ..line(
+                "14:12",
+                "build-script-build",
+                "~/.ssh/id_ed25519",
+                "ssh-keys",
+                by(script, "shop", "claude › cargo › build-script-build"),
+            )
+        },
+        line(
+            "13:20",
+            "cat",
+            "~/.config/gh/hosts.yml",
+            "github-token",
+            claude("claude › bash › cat"),
+        ),
+        Entry {
+            answer: Answer::Until,
+            until: Some(at("17:02")),
+            ..line(
+                "13:02",
+                "scp",
+                "~/.ssh/id_ed25519",
+                "ssh-keys",
+                claude("claude › bash › scp"),
+            )
+        },
+        Entry {
+            why: "It is on the list, but runs with code from ~/miniconda3/lib.".into(),
+            ..line(
+                "11:41",
+                "ssh",
+                "~/.ssh/id_ed25519",
+                "ssh-keys",
+                by("", "", "bash › ssh"),
+            )
+        },
+        Entry {
+            answer: Answer::Always,
+            ..line(
+                "10:05",
+                "restic",
+                "~/Documents/plan.txt",
+                "~/Documents",
+                by("", "", "bash › restic"),
+            )
+        },
+    ];
+    let allowed = Grant {
+        id: 1,
+        kind: Kind::File,
+        item: "ssh-keys".into(),
+        wants: "open your SSH keys".into(),
+        by: claude("claude"),
+        since: at("13:02"),
+        until: at("17:02"),
+        ..Grant::default()
+    };
+    Said {
+        entries,
+        allowed: vec![allowed],
+    }
+}
 
 /// A day of a made-up person, as in the approved picture.
 pub fn pretended(now: &ZonedDateTime) -> Said {
