@@ -68,17 +68,10 @@ impl Interface {
         after: String,
     ) -> Result<(), Error> {
         let caller = Caller::new(bus, &header);
-        let changes = self
-            .apart(move |_| crate::preferences::edits(&app, &before, &after))
+        let request = self
+            .apart(move |_| crate::preferences::request(&app, &before, &after))
             .await?;
-        own::apply_to(
-            &self.service,
-            &caller,
-            "",
-            own::Request::Changes(changes),
-            Some(target),
-        )
-        .await?;
+        own::apply_to(&self.service, &caller, "", request, Some(target)).await?;
         Ok(())
     }
 

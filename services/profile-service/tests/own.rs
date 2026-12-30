@@ -1425,6 +1425,80 @@ async fn save_as_a_mail_and_build_window() {
 }
 
 #[tokio::test]
+async fn mail_and_build_edits_keep_concurrent_choices_and_cannot_follow_a_checkout() {
+    let computer = Computer::with(PROFILE).await;
+    let (_prompt, _bus) = Prompt::on(&computer, "yes").await;
+    let proxy = computer.proxy().await;
+    let (target, original) = proxy.preferences("mail").await.unwrap();
+    let (build_target, _) = proxy.preferences("builds").await.unwrap();
+    assert_eq!(build_target, target);
+    let receiver = "reader@example.org";
+    let first = json!({"accounts":[receiver],"pictures":{receiver:["a@example.org"]}});
+    let second =
+        json!({"accounts":[receiver],"pictures":{receiver:["b@example.org"]},"logos":[receiver]});
+    for setting in [first, second] {
+        proxy
+            .apply_preferences("mail", &target, &original, &setting.to_string())
+            .await
+            .unwrap();
+    }
+    let mail = computer.setup().await.mail.unwrap();
+    assert_eq!(mail.accounts, [receiver]);
+    assert_eq!(mail.pictures[receiver], ["a@example.org", "b@example.org"]);
+    assert_eq!(mail.logos, [receiver]);
+    let project = "a".repeat(64);
+    for (name, change) in [
+        ("build-monitor", json!({"wrap":true})),
+        ("build-monitor", json!({"split":200})),
+        ("build-server", json!({"limits":{"history":42}})),
+        ("build-server", json!({"limits":{"parallel":4}})),
+        (
+            "build-tools",
+            json!({"projects":{&project:{"packages":{"foo":"llvm"}}}}),
+        ),
+        (
+            "build-tools",
+            json!({"projects":{&project:{"packages":{"bar":"cranelift"}}}}),
+        ),
+    ] {
+        proxy
+            .apply_preferences(name, &target, "{}", &change.to_string())
+            .await
+            .unwrap();
+    }
+    let setup = computer.setup().await;
+    let layout = setup.build_monitor.unwrap();
+    assert!(layout.wrap);
+    assert_eq!(layout.split, Some(200.));
+    let limits = setup.build_server.unwrap().limits;
+    assert_eq!((limits.history, limits.parallel), (42, 4));
+    assert_eq!(
+        setup.build_tools.unwrap().projects[&project].packages.len(),
+        2
+    );
+    assert!(
+        proxy
+            .apply_preferences("mail", &target, "{}", r#"{"password":"private"}"#)
+            .await
+            .is_err()
+    );
+
+    computer.write(".config/doma/doma.toml", PROFILE);
+    for (key, after) in [
+        ("mail", r#"{"accounts":["reader@example.org"]}"#),
+        ("build-monitor", r#"{"wrap":true}"#),
+        ("build-server", r#"{"incoming":true}"#),
+        ("build-tools", r#"{"defaults":{"linker":"wild"}}"#),
+    ] {
+        assert_eq!(
+            error(proxy.apply_preferences(key, &target, "{}", after).await).0,
+            "Changed"
+        );
+    }
+    assert_eq!(computer.doma_toml(), PROFILE);
+}
+
+#[tokio::test]
 async fn app_preferences_merge_concurrent_edits_and_refuse_writes_after_checkout() {
     let computer = Computer::with(PROFILE).await;
     let proxy = computer.proxy().await;
