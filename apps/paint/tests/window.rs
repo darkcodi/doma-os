@@ -17,6 +17,7 @@ use doma_paint::{
     outside::{Chosen, Hold, Outside, Wanted},
 };
 use doma_toolkit::*;
+use serde_json::json;
 
 const RED: Pixel = [255, 0, 0, 255];
 const BLACK: Pixel = [0, 0, 0, 255];
@@ -212,6 +213,62 @@ fn screen(width: i32, height: i32) -> Flat {
     image.fill(1040, 720, 120, 36, [180, 176, 168, 255]);
     image.fill(0, height - 42, width, 42, [212, 208, 200, 255]);
     image.all()
+}
+
+#[test]
+fn profile_restores_drawing_tools_separately_from_the_picture() {
+    let mut desk = Desk::new();
+    let defaults = desk.app.preferences();
+    desk.app.click("paint.tool.line");
+    desk.app.click("paint.line.3");
+    desk.app.click("paint.color.16");
+    let choices = desk.app.preferences();
+    assert_eq!(choices["tool"], "line");
+    assert_eq!(choices["line"], 3);
+    assert_eq!(choices["colors"], json!([RED, WHITE]));
+
+    let mut saved = desk.app.saved();
+    assert!(saved["app"].get("tools").is_none());
+    saved["app"]["tools"] = json!({"tool": "eraser", "bold": true});
+    desk.app.restart_with(saved);
+    assert!(desk.app.node("paint.tool.line").selected);
+    assert!(desk.app.node("paint.line.3").selected);
+    assert_eq!(desk.app.preferences(), choices);
+    desk.pull((20.0, 20.0), (60.0, 20.0));
+    let drawn = desk.copied();
+    assert_eq!(drawn.get(40, 20), Some(RED));
+
+    desk.app
+        .set_preferences(json!({"tool": "text", "bold": true, "letters": 40}));
+    assert!(desk.app.node("paint.tool.text").selected);
+    assert_eq!(desk.app.node("paint.bold").checked, Some(true));
+    assert_eq!(desk.app.preferences()["line"], defaults["line"]);
+    desk.app.set_preferences(json!({}));
+    assert_eq!(desk.app.preferences(), defaults);
+    assert!(desk.app.node("paint.tool.pencil").selected);
+    assert_eq!(desk.copied(), drawn);
+    desk.app.press("Ctrl+Z");
+    assert_eq!(desk.copied().get(40, 20), Some(WHITE));
+}
+
+#[test]
+fn profile_remembers_a_mark_without_saving_the_automatic_screenshot_tools() {
+    let mut desk = Desk::with_screen(1920, 1080);
+    let mut choices = desk.app.preferences();
+    assert_eq!(choices["tool"], "pencil");
+    assert!(choices.get("mark").is_none());
+    desk.pull((100.0, 100.0), (200.0, 200.0));
+    choices["mark"] = json!({"tool": "ellipse", "color": RED});
+    assert_eq!(desk.app.preferences(), choices);
+    desk.app.set_preferences(choices.clone());
+    assert!(desk.app.node("paint.tool.ellipse").selected);
+    desk.app.click("paint.line.3");
+    choices["line"] = json!(3);
+    assert_eq!(desk.app.preferences(), choices);
+    desk.app.press("Ctrl+A");
+    desk.app.click("paint.transparent");
+    choices["covers"] = json!(false);
+    assert_eq!(desk.app.preferences(), choices);
 }
 
 #[test]
@@ -648,6 +705,10 @@ fn the_dialogs_change_the_size_and_the_colors() {
     desk.app.press("Ctrl+A");
     desk.app.type_text("#123456");
     desk.app.click("paint.ok");
+    assert_eq!(
+        desk.app.preferences()["palette"][3],
+        json!([18, 52, 86, 255])
+    );
     assert_eq!(
         desk.app.node("paint.color.3").value.as_deref(),
         Some("#123456")

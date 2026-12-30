@@ -667,6 +667,9 @@ impl Sheet {
                     self.doc.image().get(x, y).filter(|color| color[3] > 0)
                 {
                     debug_assert!(part > 0);
+                    if !right {
+                        tools.usual.ink = None;
+                    }
                     tools.colors[usize::from(right)] = [r, g, b, 255];
                     tools.tool = tools.before;
                 }
@@ -1103,13 +1106,13 @@ impl Sheet {
         let x = place(scrolled.x, self.doc.image().width(), flat.width);
         let y = place(scrolled.y, self.doc.image().height(), flat.height);
         self.doc.put_above(Selection::above(flat, x, y));
-        tools.choose(Tool::Select);
+        tools.temporarily(Tool::Select);
         self.changed();
     }
 
     pub fn select_all(&mut self, tools: &mut Tools) {
         self.settle(tools);
-        tools.choose(Tool::Select);
+        tools.temporarily(Tool::Select);
         self.doc.select_all();
     }
 

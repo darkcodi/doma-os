@@ -67,7 +67,6 @@ pub struct Paint {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
-    tools: Tools,
     /// The files that were open, by their windows. They open again if the desktop was replaced meanwhile, and not at the next
     /// sign-in. What isn't saved is in a draft.
     files: BTreeMap<String, PathBuf>,
@@ -109,7 +108,7 @@ impl Paint {
         let saved: Saved = start.saved_as();
         let mut paint = Paint {
             sheets: Vec::new(),
-            tools: saved.tools.checked(),
+            tools: cx.preferences_as::<Tools>().checked(),
             can_paste: false,
             lends: false,
             copying: false,
@@ -316,7 +315,12 @@ impl Paint {
                 true => sheet.finish(tools),
                 false => sheet.settle(tools),
             }
-            tools.choose(*tool);
+            if *tool == Tool::Pick {
+                tools.temporarily(*tool);
+            } else {
+                tools.usual.tool = None;
+                tools.choose(*tool);
+            }
             cx.focus(sheet.key.as_str(), CANVAS);
             return true;
         }
@@ -330,6 +334,7 @@ impl Paint {
         }
         let number = |of: &str| id.strip_prefix(of).and_then(|rest| rest.parse::<u8>().ok());
         if let Some(line) = number("paint.line.") {
+            tools.usual.line = None;
             tools.line = line;
         } else if let Some(size) = number("paint.eraser.").filter(|size| ERASERS.contains(size)) {
             tools.eraser = size;
@@ -339,6 +344,7 @@ impl Paint {
             .strip_prefix("paint.brush.")
             .and_then(|rest| rest.split_once('.'))
         {
+            tools.usual.brush = None;
             tools.brush = (tip.parse().unwrap_or(0), size.parse().unwrap_or(0));
             *tools = std::mem::take(tools).checked();
         } else {
@@ -424,9 +430,14 @@ impl Paint {
                 };
                 *covers = id == "paint.opaque";
             }
-            "paint.filling.outline" => tools.filling = crate::shapes::Filling::Outline,
-            "paint.filling.both" => tools.filling = crate::shapes::Filling::Both,
-            "paint.filling.solid" => tools.filling = crate::shapes::Filling::Solid,
+            "paint.filling.outline" | "paint.filling.both" | "paint.filling.solid" => {
+                tools.usual.filling = None;
+                tools.filling = match id {
+                    "paint.filling.outline" => crate::shapes::Filling::Outline,
+                    "paint.filling.both" => crate::shapes::Filling::Both,
+                    _ => crate::shapes::Filling::Solid,
+                };
+            }
             "paint.edit-color" => {
                 let place = tools
                     .palette
@@ -434,7 +445,10 @@ impl Paint {
                     .position(|color| *color == tools.colors[0]);
                 sheet.dialog = Some(Dialog::color(0, place, tools.colors[0]));
             }
-            "paint.swap" | "paint.colors" => tools.colors.swap(0, 1),
+            "paint.swap" | "paint.colors" => {
+                tools.usual.ink = None;
+                tools.colors.swap(0, 1);
+            }
             "paint.first-colors" => tools.palette = first_palette(),
             "paint.about" => {
                 cx.spawn(async { Msg::AboutOpened(open_about().await) });
@@ -471,11 +485,15 @@ impl Paint {
             }
             Outcome::Size(width, height) => self.sheets[at].resize(width, height, tools),
             Outcome::Color(slot, place, color) => {
+                if slot == 0 {
+                    tools.usual.ink = None;
+                }
                 tools.colors[slot] = color;
                 if let Some(own) = place.and_then(|place| tools.palette.get_mut(place)) {
                     *own = color;
                 }
                 self.sheets[at].changed();
+                cx.preferences_changed();
             }
             Outcome::SaveAnyway(path, then) => self.write(at, path, then, cx),
         }
@@ -488,6 +506,9 @@ impl Paint {
         let color = place.and_then(|place| self.tools.palette.get(place).copied());
         if let (Some(place), Some(color)) = (place, color) {
             let slot = usize::from(what["right"] == true);
+            if slot == 0 {
+                self.tools.usual.ink = None;
+            }
             self.tools.colors[slot] = color;
             if what["edit"] == true {
                 self.sheets[at].dialog = Some(Dialog::color(slot, Some(place), color));
@@ -505,7 +526,11 @@ impl Paint {
         }
         let sheet = &mut self.sheets[at];
         let sprayed = sheet.is_spraying();
+        let before = (self.tools.colors, self.tools.usual.ink, self.tools.mark);
         sheet.act(act, &mut self.tools);
+        if before != (self.tools.colors, self.tools.usual.ink, self.tools.mark) {
+            cx.preferences_changed();
+        }
         if sheet.is_spraying() && !sprayed {
             cx.after(PUFF, Msg::Puff(sheet.key.clone(), sheet.sprays));
         }
@@ -611,6 +636,21 @@ fn dialog_of(key: &str) -> String {
 
 impl App for Paint {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "paint";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.tools.chosen())
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let tools = cx.preferences_as::<Tools>().checked();
+        if self.tools.chosen() != tools {
+            self.tools = tools;
+            for sheet in &mut self.sheets {
+                sheet.changed();
+            }
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut all = Vec::new();
@@ -685,15 +725,27 @@ impl App for Paint {
                 cx.work(move || Msg::Pasted(key, pasted(&form, &data)));
             }
             ("paint.letters", What::Change(Value::Choice(to))) => {
+                self.tools.usual.letters = None;
                 self.tools.letters = LETTERS.get(*to).copied().unwrap_or(24);
+                cx.preferences_changed();
                 self.sheets[at].changed();
             }
             ("paint.bold", What::Change(Value::Bool(on))) => {
                 self.tools.bold = *on;
+                cx.preferences_changed();
                 self.sheets[at].changed();
             }
-            (id, What::Custom(what)) => self.color_event(at, id, what),
-            (id, What::Activate) => _ = self.command(at, id, cx),
+            (id, What::Custom(what)) => {
+                self.color_event(at, id, what);
+                cx.preferences_changed();
+            }
+            (id, What::Activate) => {
+                let before = self.tools.chosen();
+                self.command(at, id, cx);
+                if self.tools.chosen() != before {
+                    cx.preferences_changed();
+                }
+            }
             (_, What::Cancel) => self.sheets[at].give_up(&self.tools),
             (_, What::Key(press)) => _ = self.sheets[at].key(press, &self.tools),
             _ => {}
@@ -877,7 +929,6 @@ impl App for Paint {
         let files = self.sheets.iter().filter(|sheet| !sheet.is_changed());
         let files = files.filter_map(|sheet| Some((sheet.key.clone(), sheet.file.clone()?)));
         let saved = Saved {
-            tools: self.tools.clone(),
             files: files.collect(),
             session: session(),
         };

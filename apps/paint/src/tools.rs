@@ -137,6 +137,9 @@ pub const ZOOMS: [f64; 10] = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 16.0, 3
 #[serde(default, rename_all = "kebab-case")]
 pub struct Tools {
     pub tool: Tool,
+    /// Choices hidden by a temporary tool for a screenshot, a selection or a color pick.
+    #[serde(skip)]
+    pub(crate) usual: Usual,
     /// What was used before picking a color.
     #[serde(skip)]
     pub before: Tool,
@@ -157,7 +160,18 @@ pub struct Tools {
     pub bold: bool,
     pub grid: bool,
     /// What marks something on a picture of the screen, kept apart, so that a drawing doesn't change it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mark: Option<Mark>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct Usual {
+    pub tool: Option<Tool>,
+    pub ink: Option<Pixel>,
+    pub line: Option<u8>,
+    pub filling: Option<Filling>,
+    pub brush: Option<(usize, usize)>,
+    pub letters: Option<u16>,
 }
 
 /// What somebody marked with the last time.
@@ -180,6 +194,7 @@ impl Default for Tools {
     fn default() -> Tools {
         Tools {
             tool: Tool::Pencil,
+            usual: Usual::default(),
             before: Tool::Pencil,
             colors: [BLACK, WHITE],
             palette: first_palette(),
@@ -199,6 +214,22 @@ impl Default for Tools {
 }
 
 impl Tools {
+    /// Only choices go in the profile. Opening a screenshot or pasting a picture can
+    /// change what is ready to draw without changing the tools for the next drawing.
+    pub(crate) fn chosen(&self) -> Tools {
+        Tools {
+            tool: self.usual.tool.unwrap_or(self.tool),
+            colors: [self.usual.ink.unwrap_or(self.colors[0]), self.colors[1]],
+            line: self.usual.line.unwrap_or(self.line),
+            filling: self.usual.filling.unwrap_or(self.filling),
+            brush: self.usual.brush.unwrap_or(self.brush),
+            letters: self.usual.letters.unwrap_or(self.letters),
+            before: Tool::default(),
+            usual: Usual::default(),
+            ..self.clone()
+        }
+    }
+
     /// What an older or a newer version has saved can say something that isn't there.
     pub fn checked(mut self) -> Tools {
         let usual = Tools::default();
@@ -225,6 +256,11 @@ impl Tools {
         }
     }
 
+    pub fn temporarily(&mut self, tool: Tool) {
+        self.usual.tool.get_or_insert(self.tool);
+        self.choose(tool);
+    }
+
     /// Gets everything ready to mark something on a picture of the screen: a red ellipse, or what it was the last time. The line
     /// is wide enough to be seen when the picture is made smaller.
     pub fn mark_on(&mut self, longer_side: i32) {
@@ -232,7 +268,12 @@ impl Tools {
             tool: Tool::Ellipse,
             color: RED,
         });
-        self.choose(mark.tool);
+        self.temporarily(mark.tool);
+        self.usual.ink.get_or_insert(self.colors[0]);
+        self.usual.filling.get_or_insert(self.filling);
+        self.usual.line.get_or_insert(self.line);
+        self.usual.brush.get_or_insert(self.brush);
+        self.usual.letters.get_or_insert(self.letters);
         self.colors[0] = mark.color;
         self.filling = Filling::Outline;
         let wide = longer_side / 400;
