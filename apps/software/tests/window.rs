@@ -430,6 +430,36 @@ fn a_visit_asks_first() {
 }
 
 #[test]
+fn profile_preferences_keep_the_chosen_filter_when_a_link_shows_everything() {
+    use serde_json::json;
+
+    let mut window = Window::open(FakeDoma::new());
+    window.click("software.tabs.1");
+    let installed = json!({"only-installed": true});
+    assert_eq!(window.app.preferences(), installed);
+    window.app.call(&["doma:software/blender"]);
+    window.app.wait();
+    assert_eq!(window.name("software.title"), "Blender");
+    window.app.set_preferences(installed.clone());
+    assert_eq!(window.name("software.title"), "Blender");
+    let mut saved = window.app.saved();
+    assert!(saved["app"].get("only-installed").is_none());
+    assert_eq!(saved["app"]["selected"], "blender");
+    saved["app"]["only-installed"] = json!(false);
+    window.app.restart_with(saved);
+    window.app.wait();
+    assert_eq!(window.name("software.hint"), "1 installed");
+    window.app.set_preferences(json!({}));
+    assert_eq!(window.name("software.title"), "Blender");
+    window.app.set_preferences(installed);
+    assert!(!window.app.has("software.app.blender"));
+    window.click("software.menu.show");
+    window.click("software.show.everything");
+    assert_eq!(window.app.preferences(), json!({"only-installed": false}));
+    assert!(window.app.has("software.app.blender"));
+}
+
+#[test]
 fn a_restart_changes_nothing_on_screen() {
     let mut window = Window::open(FakeDoma::new());
     window.app.type_text("fire");
