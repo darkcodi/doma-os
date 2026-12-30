@@ -248,7 +248,7 @@ async fn others_can_open_it() {
         .await
         .unwrap();
     let (tap, mut taps) = unbounded_channel();
-    let application = Application::new(move |typed| tap.send(typed).unwrap());
+    let application = Application::new(move |input| tap.send(input).unwrap());
     services.serve(application).await.unwrap();
 
     let other = bus.builder().build().await.unwrap();
@@ -264,12 +264,18 @@ async fn others_can_open_it() {
         )
         .await
         .unwrap();
-    assert_eq!(taps.recv().await, Some(None));
+    assert_eq!(taps.recv().await, Some(Input::Toggle));
 
     // The main menu passes on what was typed there.
-    for (address, typed) in [
-        ("doma:search/a%20%C3%A9", "a é"),
-        ("doma:search/100%", "100%"),
+    for (addresses, typed, display) in [
+        (vec!["doma:search/a%20%C3%A9"], "a é", None),
+        (vec!["doma:search/100%"], "100%", None),
+        (
+            vec!["doma:search/f", "doma:search-on/eDP-1"],
+            "f",
+            Some("eDP-1"),
+        ),
+        (vec!["doma:search-on/Dell%201"], "", Some("Dell 1")),
     ] {
         let about: HashMap<&str, zbus::Variant> = HashMap::new();
         other
@@ -278,10 +284,16 @@ async fn others_can_open_it() {
                 "/os/doma/App/search",
                 Some(interface),
                 "Open",
-                &(vec![address], about),
+                &(addresses, about),
             )
             .await
             .unwrap();
-        assert_eq!(taps.recv().await, Some(Some(typed.into())));
+        assert_eq!(
+            taps.recv().await,
+            Some(Input::Begin {
+                typed: typed.into(),
+                display: display.map(str::to_owned)
+            })
+        );
     }
 }
