@@ -3,9 +3,10 @@
 
 use doma_history::{Cancel, Options, Repository};
 use doma_secrets::RecoveryKey;
-use doma_vault::{Entry, Stamp, Vault};
+use doma_vault::{Entry, InMemory, Stamp, Vault};
 use std::error::Error;
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Instant;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -18,8 +19,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     Command::new("git").args(init).arg(&host).status()?;
     let address = host.to_string_lossy().into_owned();
     let (recovery, cancel) = (RecoveryKey::generate(), Cancel::new());
-    let (folder, state) = (dir.path().join("vault"), dir.path().join("state"));
-    let mut pc = Vault::set_up(&folder, &state, "pc", &recovery)?;
+    let (folder, own) = (dir.path().join("vault"), Arc::<InMemory>::default());
+    let mut pc = Vault::new(&folder, own.clone(), "pc")?;
+    pc.set_words(&recovery)?;
     let repository = Repository::open(&dir.path().join("profile"), Options::default())?;
 
     let at = |time| Stamp {
@@ -62,11 +64,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let nothing = pc.take_in(&there.files, 1)?.is_empty() && pc.to_send(&there.files, 1)?.is_none();
     println!("take in, nothing new ({nothing}): {:?}", timed.elapsed());
     let timed = Instant::now();
-    drop(Vault::open(&folder, &state, "pc")?);
+    drop(Vault::open(&folder, own, "pc")?);
     println!("open the vault: {:?}", timed.elapsed());
-    let (folder, state) = (dir.path().join("vault 2"), dir.path().join("state 2"));
+    let (folder, own) = (dir.path().join("vault 2"), Arc::<InMemory>::default());
     let timed = Instant::now();
-    Vault::enter(&folder, &state, "laptop", Some(&recovery), &there.files, 1)?;
+    Vault::new(&folder, own, "laptop")?.enter(Some(&recovery), &there.files, 1)?;
     println!("a second computer with the words: {:?}", timed.elapsed());
 
     let timed = Instant::now();

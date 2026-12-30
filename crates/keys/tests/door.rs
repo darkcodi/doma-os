@@ -1,5 +1,7 @@
 //! What each caller gets over the socket. The made-up service answers through the same door as the real one.
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use doma_guard::Answer;
 use doma_keys::fake::Fake;
 use doma_keys::firefox::{Choice, Offer, Place, What};
@@ -764,6 +766,7 @@ fn passwords_of_apps_stay_open_behind_the_lock_screen() {
     let what = Use::AppPassword {
         of: "chromium".into(),
         label: "Chromium Safe Storage".into(),
+        stays: false,
     };
     keys.will_say(Answer::Until);
     assert_eq!(keys.use_apps(&program, &ids[..2], &what).unwrap().len(), 2);
@@ -855,4 +858,36 @@ fn a_window_behind_the_lock_screen_gets_nothing() {
         assert_eq!(window.ask(&request), Err(Refusal::Locked), "{request:?}");
     }
     assert!(keys.revealed().is_empty());
+}
+
+#[test]
+fn an_app_in_a_room_has_one_key_and_only_the_portal_brings_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = Fake::new();
+    let at = |role: Role| {
+        let socket = folder.path().join(format!("{role:?}"));
+        keys.serve(&socket, role).unwrap();
+        Client::at(&socket).unwrap()
+    };
+    let mut portal = at(Role::Portal);
+    let signal = portal.room_key("org.signal.Signal").unwrap();
+    assert_eq!(signal.len(), 64);
+    // It stays the same while the screen is locked.
+    keys.set_state(State::Locked);
+    assert_eq!(portal.room_key("org.signal.Signal").unwrap(), signal);
+    assert_ne!(portal.room_key("firefox").unwrap(), signal);
+    assert_eq!(keys.apps().unwrap().len(), 2);
+    assert_eq!(portal.room_key(""), Err(Refusal::NotForYou));
+    // Its log has when a key was made, and not each use.
+    assert_eq!(keys.logged().len(), 2);
+    let shown = format!("{:?}{:?}", keys.logged(), keys.apps());
+    assert!(!shown.contains(&BASE64_STANDARD.encode(&*signal)));
+
+    for role in [Role::Program, Role::Window, Role::Typed, Role::Carrier] {
+        let refused = at(role).room_key("org.signal.Signal");
+        assert_eq!(refused, Err(Refusal::NotForYou), "{role:?}");
+    }
+    keys.set_apps_open(false);
+    keys.set_state(State::New);
+    assert_eq!(portal.room_key("org.signal.Signal"), Err(Refusal::Locked));
 }

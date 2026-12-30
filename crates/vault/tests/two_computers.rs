@@ -2,9 +2,10 @@
 
 use doma_history::{Cancel, Options, Repository, SealedSent};
 use doma_secrets::RecoveryKey;
-use doma_vault::{Entry, Files, Notice, Stamp, Vault};
+use doma_vault::{Access, Entry, Files, InMemory, Notice, Stamp, Vault};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use tempfile::TempDir;
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
@@ -14,6 +15,8 @@ struct Computer {
     dir: TempDir,
     name: String,
     repository: Repository,
+    /// What the service seals with the password of the sign-in.
+    own: Arc<InMemory>,
     vault: Option<Vault>,
 }
 
@@ -65,23 +68,31 @@ impl Computer {
             dir,
             name: name.into(),
             repository,
+            own: Arc::default(),
             vault: None,
         }
     }
 
-    fn folders(&self) -> (PathBuf, PathBuf) {
-        (self.dir.path().join("vault"), self.dir.path().join("state"))
+    fn folder(&self) -> PathBuf {
+        self.dir.path().join("vault")
+    }
+
+    /// The first sign-in, before anybody has typed the words.
+    fn begun(name: &str) -> Computer {
+        let mut computer = Computer::new(name);
+        let vault = Vault::new(&computer.folder(), computer.own.clone(), name).unwrap();
+        computer.vault = Some(vault);
+        computer
     }
 
     fn first(name: &str, recovery: &RecoveryKey) -> Computer {
-        let mut computer = Computer::new(name);
-        let (folder, state) = computer.folders();
-        computer.vault = Some(Vault::set_up(&folder, &state, name, recovery).unwrap());
+        let mut computer = Computer::begun(name);
+        computer.vault().set_words(recovery).unwrap();
         computer
     }
 
     fn with_words(name: &str, host: &Host, recovery: &RecoveryKey) -> (Computer, Vec<Notice>) {
-        let mut computer = Computer::new(name);
+        let mut computer = Computer::begun(name);
         let there = computer.get(host);
         let notices = computer.enter(&there, Some(recovery)).unwrap();
         (computer, notices)
@@ -92,10 +103,7 @@ impl Computer {
         there: &Files,
         recovery: Option<&RecoveryKey>,
     ) -> doma_vault::Result<Vec<Notice>> {
-        let (folder, state) = self.folders();
-        let (vault, notices) = Vault::enter(&folder, &state, &self.name, recovery, there, START)?;
-        self.vault = Some(vault);
-        Ok(notices)
+        self.vault().enter(recovery, there, START)
     }
 
     fn get(&self, host: &Host) -> Files {
@@ -155,9 +163,8 @@ impl Computer {
 
     /// The same as after a restart.
     fn reopened(mut self) -> Computer {
-        let (folder, state) = self.folders();
         let before = self.vault.take().unwrap();
-        let after = Vault::open(&folder, &state, &self.name).unwrap();
+        let after = Vault::open(&self.folder(), self.own.clone(), &self.name).unwrap();
         assert!(before.entries().eq(after.entries()));
         self.vault = Some(after);
         self
@@ -279,19 +286,22 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     let github = pc.login("GitHub", "one", START);
     pc.exchange(&host, START);
 
-    let mut third = Computer::new("third");
-    let (folder, state) = third.folders();
+    let mut third = Computer::begun("third");
     let there = third
         .repository
         .get_sealed(&host.address(), &cancel)
         .unwrap();
-    let (asking, files) = Vault::ask(&folder, &state, "third", &there.files).unwrap();
+    let own = third.login("Router", "r", START);
+    let (asking, files) = third.vault().ask(&there.files).unwrap();
     let sent = third
         .repository
         .send_sealed(&host.address(), &there, &files, &cancel);
     assert_eq!(sent.unwrap(), SealedSent::Done);
-    assert!(!Vault::is_let_in(&folder, &state, &there.files).unwrap());
+    assert!(!third.vault().is_let_in(&there.files).unwrap());
     assert!(third.enter(&files, None).is_err());
+    // It goes on with what it has.
+    third = third.reopened();
+    assert_eq!(third.field(&own, "password").as_deref(), Some("r"));
 
     assert_eq!(pc.exchange(&host, START), []);
     let asks = pc.vault().asking().unwrap();
@@ -300,9 +310,10 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     pc.exchange(&host, START);
 
     let there = third.get(&host);
-    assert!(Vault::is_let_in(&folder, &state, &there).unwrap());
+    assert!(third.vault().is_let_in(&there).unwrap());
     assert_eq!(third.enter(&there, None).unwrap(), []);
     assert_eq!(third.field(&github, "password").as_deref(), Some("one"));
+    assert_eq!(third.field(&own, "password").as_deref(), Some("r"));
     third.set(&github, "password", "two", START + DAY);
     third.exchange(&host, START + DAY);
     assert_eq!(pc.exchange(&host, START + DAY), []);
@@ -394,13 +405,13 @@ fn a_hostile_carrier_gets_nothing_and_takes_nothing() {
         .to_send(&Files::new(), START)
         .unwrap()
         .unwrap();
-    let mut new = Computer::new("new");
+    let mut new = Computer::begun("new");
     assert!(new.enter(&fake, Some(&recovery)).is_err());
     fake.insert(
         "secrets/keys.toml".into(),
         good["secrets/keys.toml"].clone(),
     );
-    let mut new = Computer::new("new");
+    let mut new = Computer::begun("new");
     assert!(new.enter(&fake, Some(&recovery)).is_err());
     assert_eq!(pc.vault().take_in(&fake, START + DAY).unwrap().len(), 3);
     assert_eq!(pc.vault().entries().count(), 2);
@@ -416,7 +427,7 @@ fn a_new_computer_believes_an_old_set_and_says_from_when_it_is() {
     pc.set(&github, "password", "new", START + 9 * DAY);
     pc.exchange(&host, START + 9 * DAY);
 
-    let mut new = Computer::new("new");
+    let mut new = Computer::begun("new");
     assert_eq!(new.enter(&old, Some(&recovery)).unwrap(), []);
     assert_eq!(new.field(&github, "password").as_deref(), Some("old"));
     let last = new.vault().written_by(&old).unwrap();
@@ -495,6 +506,39 @@ fn deleted_entries_go_after_30_days_on_both() {
     assert_eq!(pc.field(&old, "password"), None);
 }
 
+/// The first sign-in makes a vault by itself. The words come later, on both computers, and each has entries by then.
+#[test]
+fn two_separate_beginnings_become_one() {
+    let (host, recovery) = (Host::new(), RecoveryKey::generate());
+    let mut pc = Computer::begun("pc");
+    let github = pc.login("GitHub", "one", START);
+    assert_eq!(pc.vault().access().unwrap(), Access::NotSetUp);
+    assert_eq!(pc.exchange(&host, START), [Notice::NotIn]);
+    pc = pc.reopened();
+    pc.vault().set_words(&recovery).unwrap();
+    pc = pc.reopened();
+    assert_eq!(pc.exchange(&host, START), []);
+
+    let mut laptop = Computer::begun("laptop");
+    let router = laptop.login("Router", "r", START);
+    assert_eq!(laptop.exchange(&host, START), [Notice::NotIn]);
+    let there = laptop.get(&host);
+    assert!(
+        laptop
+            .enter(&there, Some(&RecoveryKey::generate()))
+            .is_err()
+    );
+    assert_eq!(laptop.field(&router, "password").as_deref(), Some("r"));
+    laptop = laptop.reopened();
+    assert_eq!(laptop.enter(&there, Some(&recovery)).unwrap(), []);
+    laptop = laptop.reopened();
+    laptop.exchange(&host, START);
+    assert_eq!(pc.exchange(&host, START), []);
+    assert_eq!(laptop.field(&github, "password").as_deref(), Some("one"));
+    assert_eq!(pc.field(&router, "password").as_deref(), Some("r"));
+    assert!(same(&pc, &laptop));
+}
+
 /// Both computers are gone, and with them the password of the Git host. There is only the paper.
 #[test]
 fn the_paper_alone_brings_everything_back() {
@@ -523,7 +567,7 @@ fn the_paper_alone_brings_everything_back() {
     );
     drop((pc, laptop, recovery));
 
-    let new = Computer::new("new");
+    let new = Computer::begun("new");
     let dir = new.dir.path();
     let made = Command::new("ssh-keygen")
         .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -566,7 +610,7 @@ fn the_paper_alone_brings_everything_back() {
         // The build server has users that sshd doesn't know.
         Err(error) => panic!("{error}"),
     };
-    let mut new = Computer::new("new");
+    let mut new = Computer::begun("new");
     assert_eq!(new.enter(&there.files, Some(&typed)).unwrap(), []);
     assert_eq!(
         new.field(&github, "password").as_deref(),

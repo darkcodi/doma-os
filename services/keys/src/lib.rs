@@ -4,44 +4,61 @@
 //! **Every front end is the same function:** `serve(listener, core)` waits for its socket until the service ends, in a thread of its own, and
 //! knows nothing but [`doma_keys::Core`]. `main.rs` starts all of them.
 //!
-//! | File | What it is | Package |
-//! | --- | --- | --- |
-//! | [`core`] | [`doma_keys::Core`] on top of the vault and the guard | 1 |
-//! | [`guard`] | Asks the guard who somebody is, asks the owner through it, and writes the log | 1 |
-//! | [`lock`] | Hears that the screen is locked, that the computer sleeps, and that the session has ended | 1 |
-//! | [`desk`] | The lists and balloons that wait for a click | 1 |
-//! | [`firefox`] | The socket of the add-on: which logins fit, and what was typed | 3 |
-//! | [`passkeys`] | Makes them and signs with them | 4 |
-//! | [`ssh`] | The SSH agent | 5 |
-//! | [`travel`] | The set for the repository, the other computers and the 24 words | 7 |
-//! | [`checks`] | Weak, reused, leaked and ending ones, for **To look at** | 9 |
-//!
-//! The rest is from the trial, and packages 1 and 8 make the real one out of it:
-//!
-//! - [`slots`]: the key of the vault, and the passwords that open it
-//! - [`vault`]: open or closed, and the entries on the disk
-//! - [`gate`]: the two sockets. One is for root, where PAM hands over the password of the sign-in, and one is for the owner
-//! - [`apps`]: the passwords of apps, as the Secret Service on the owner's session bus
-//! - [`old`]: takes over what oo7 has
+//! | File | What it is |
+//! | --- | --- |
+//! | [`service`] | **Open or closed:** the sign-in, the lock, the sign-out, a new password, and what no password opens any more |
+//! | [`core`] | [`doma_keys::Core`] on top of the vault and the guard: the only place where an entry is opened |
+//! | [`slots`] | The main key, and the passwords that open it |
+//! | [`disk`], [`own`] | The folder of the service, and the small files in it that are sealed for this computer alone |
+//! | [`shelf`] | What systemd holds while the service is replaced |
+//! | [`away`] | What stays in memory while the screen is locked |
+//! | [`lock`] | Hears that the screen is locked and that the last session has ended |
+//! | [`guard`] | Asks the guard who somebody is, asks the owner through it, and writes the log |
+//! | [`desk`] | The lists and balloons that wait for a click |
+//! | [`gate`] | The socket of root, where PAM hands over the password of the sign-in |
+//! | [`firefox`] | The socket of the add-on: which logins fit, and what was typed |
+//! | [`passkeys`] | Makes them and signs with them |
+//! | [`ssh`] | The SSH agent |
+//! | [`apps`] | The passwords of apps, as the Secret Service on the owner's session bus |
+//! | [`saved`], [`old`] | Those passwords on the disk, and what oo7 had |
+//! | [`travel`] | The set for the repository, the other computers and the 24 words |
+//! | [`checks`] | Weak, reused, leaked and ending ones, for **To look at** |
 
 pub mod apps;
+pub mod away;
 pub mod checks;
 pub mod core;
 pub mod desk;
+pub mod disk;
 pub mod firefox;
 pub mod gate;
 pub mod guard;
+mod later;
 pub mod lock;
 pub mod old;
+pub mod own;
 pub mod passkeys;
+pub mod saved;
+pub mod service;
+pub mod shelf;
 pub mod slots;
 pub mod ssh;
 pub mod travel;
-pub mod vault;
+
+use doma_keys::Core;
+use std::sync::Arc;
 
 /// For the socket of root.
 pub const SIGN_IN: &str = "/run/doma-keys/sign-in";
-/// For the socket of the owner.
-pub const OWNER: &str = "/run/doma-keys/owner";
 /// As long as PAM lets a password be.
 pub const LONGEST: usize = 512;
+
+/// The socket of the owner. Who it is comes from the guard, for each connection.
+pub fn door_of_owner(
+    listener: std::os::unix::net::UnixListener,
+    service: Arc<service::Service>,
+) -> std::io::Result<()> {
+    let core: Arc<dyn Core> = service;
+    let asks = core.clone();
+    doma_keys::door::serve(listener, core, move |peer| asks.who(peer.process()))
+}

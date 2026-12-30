@@ -9,18 +9,19 @@
 //! | `entries/<digit>/<31 digits>` | An entry, sealed with that key |
 //! | `mark` | Who has written this set, when, and what belongs to it. Sealed, too |
 //!
-//! Beside that, a computer has a folder that it shows to nobody: its own key, whom it trusts, and `seen.json` with what
-//! it has seen last.
+//! Beside that, a computer has small files that it shows to nobody: its own key, whom it trusts, the key of the vault, and what it has seen
+//! last. They are in a [`Drawer`], and whoever makes that one seals them.
 
 use crate::entry::{Entry, Stamp};
 use crate::seal::{Closed, VaultKey, random};
 use crate::{Error, Result};
-use doma_secrets::{Access, Asking, For, RecoveryKey, Secrets};
+use doma_secrets::{Access, Asking, Drawer, For, RecoveryKey, Secrets};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
 /// A set of files, by their paths.
@@ -30,7 +31,10 @@ const KEYS: &str = "secrets/keys.toml";
 const KEY: &str = "secrets/vault.age";
 const MARK: &str = "mark";
 const ENTRIES: &str = "entries/";
-const OWN_KEY: &str = "vault-key";
+/// The names of the files that only this computer has. `doma-secrets` has two more, [`doma_secrets::COMPUTER`] and
+/// [`doma_secrets::TRUSTS`].
+const OWN_KEYS: &str = "vault-key";
+const SEEN: &str = "seen";
 const SIGNED_AS: &str = "key of Doma Keys";
 /// Nobody has so many. More would only keep the computer busy.
 const MOST_FILES: usize = 20_000;
@@ -50,6 +54,8 @@ pub enum Notice {
     /// Another computer has taken this one off the list. It keeps what it has, and gets nothing new until the owner
     /// lets it in again.
     Removed,
+    /// This computer isn't one of those that have this set. [`Vault::enter`] or [`Vault::ask`] is the way in.
+    NotIn,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -86,6 +92,40 @@ struct Current {
     key: VaultKey,
 }
 
+/// `vault-key`: this computer's own copy of the key of the vault. So no list that comes from somewhere can close the vault here.
+///
+/// **An earlier key stays in it until the last file under it is sealed anew.** Otherwise a power cut in the middle would leave files that
+/// nobody can open.
+#[derive(Serialize, Deserialize)]
+struct OwnKeys {
+    /// The one that counts first.
+    keys: Vec<OwnKey>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct OwnKey {
+    generation: u32,
+    key: Zeroizing<String>,
+}
+
+impl OwnKey {
+    fn of(current: &Current) -> OwnKey {
+        OwnKey {
+            generation: current.generation,
+            key: Zeroizing::new(hex::encode(current.key.bytes())),
+        }
+    }
+
+    fn open(&self) -> Option<Current> {
+        let mut key = Zeroizing::new([0; 32]);
+        hex::decode_to_slice(self.key.as_bytes(), key.as_mut_slice()).ok()?;
+        Some(Current {
+            generation: self.generation,
+            key: VaultKey::from_bytes(key),
+        })
+    }
+}
+
 struct Kept {
     entry: Entry,
     /// Stays as it is until the entry changes. Otherwise every file would be another one each time.
@@ -94,10 +134,14 @@ struct Kept {
 
 pub struct Vault {
     folder: PathBuf,
-    state: PathBuf,
+    own: Arc<dyn Drawer>,
     computer: String,
     secrets: Secrets,
     current: Current,
+    /// Earlier keys, while there are files under them.
+    earlier: Vec<Current>,
+    /// Files that don't open. They stay as they are.
+    unreadable: BTreeSet<String>,
     entries: BTreeMap<String, Kept>,
     seen: Seen,
     /// The set there isn't for this computer any more, so it has nothing to send.
@@ -124,12 +168,11 @@ impl Written {
     }
 
     fn current(&self) -> Option<Current> {
-        let mut key = Zeroizing::new([0; 32]);
-        hex::decode_to_slice(self.key.as_bytes(), key.as_mut_slice()).ok()?;
-        Some(Current {
+        let own = OwnKey {
             generation: self.generation,
-            key: VaultKey::from_bytes(key),
-        })
+            key: self.key.clone(),
+        };
+        own.open()
     }
 }
 
@@ -141,50 +184,62 @@ impl Current {
 }
 
 impl Vault {
-    /// The first computer. The owner has written the words down and typed them back.
-    pub fn set_up(
-        folder: &Path,
-        state: &Path,
-        computer: &str,
-        recovery: &RecoveryKey,
-    ) -> Result<Vault> {
+    /// The first one of this computer, with a new key. **Nobody has typed the 24 words yet, so it is only here,** and nothing but `own` opens
+    /// it. Refuses if there is anything already.
+    pub fn new(folder: &Path, own: Arc<dyn Drawer>, computer: &str) -> Result<Vault> {
+        let there = own.read(OWN_KEYS).map_err(own_failed)?.is_some();
+        if there || folder.join(ENTRIES).exists() {
+            return Err(Error::Other(
+                "There are entries of Doma Keys here already.".into(),
+            ));
+        }
         make_folder(folder)?;
-        let secrets = Secrets::open(folder, &state.join("key"))?;
-        secrets.set_up(computer, recovery)?;
-        let current = Current {
-            generation: 1,
-            key: VaultKey::generate()?,
-        };
         let vault = Vault {
             folder: folder.into(),
-            state: state.into(),
+            secrets: Secrets::open_with(folder, own.clone())?,
+            own,
             computer: computer.into(),
-            secrets,
-            current,
+            current: Current {
+                generation: 1,
+                key: VaultKey::generate()?,
+            },
+            earlier: Vec::new(),
+            unreadable: BTreeSet::new(),
             entries: BTreeMap::new(),
             seen: Seen::default(),
             outside: false,
         };
-        vault.write_key(Some(recovery), BTreeSet::new())?;
+        vault.keep_keys()?;
         Ok(vault)
     }
 
-    /// The vault of this computer, as it is on the disk.
-    pub fn open(folder: &Path, state: &Path, computer: &str) -> Result<Vault> {
-        let secrets = Secrets::open(folder, &state.join("key"))?;
-        let current = own_key(state)?;
-        let seen = std::fs::read(state.join("seen.json")).unwrap_or_default();
+    /// The vault of this computer, as it is on the disk. Finishes what a power cut has interrupted.
+    pub fn open(folder: &Path, own: Arc<dyn Drawer>, computer: &str) -> Result<Vault> {
+        let damaged = || Error::Other("The key of your vault is damaged.".into());
+        let keys = own.read(OWN_KEYS).map_err(own_failed)?;
+        let keys: OwnKeys =
+            serde_json::from_slice(&keys.ok_or_else(damaged)?).map_err(|_| damaged())?;
+        let mut keys = keys.keys.iter().map(OwnKey::open);
+        let current = keys.next().flatten().ok_or_else(damaged)?;
+        let earlier: Vec<Current> = keys.flatten().collect();
+        let seen = own.read(SEEN).map_err(own_failed)?.unwrap_or_default();
+        make_folder(folder)?;
         let mut vault = Vault {
             folder: folder.into(),
-            state: state.into(),
+            secrets: Secrets::open_with(folder, own.clone())?,
+            own,
             computer: computer.into(),
-            secrets,
             current,
+            earlier,
+            unreadable: BTreeSet::new(),
             entries: BTreeMap::new(),
             seen: serde_json::from_slice(&seen).unwrap_or_default(),
             outside: false,
         };
         vault.read_entries()?;
+        if !vault.earlier.is_empty() {
+            vault.seal_all()?;
+        }
         Ok(vault)
     }
 
@@ -197,92 +252,101 @@ impl Vault {
                 let Some(path) = path.filter(|path| is_entry(path)) else {
                     continue;
                 };
-                let sealed = read(&file)?;
-                let entry = opened(&[&self.current.key], path, &sealed)
-                    .map_err(|_| Error::Other(format!("{} is damaged.", file.display())))?;
-                self.entries.insert(path.into(), Kept { entry, sealed });
+                let mut keys = vec![&self.current.key];
+                keys.extend(self.earlier.iter().map(|earlier| &earlier.key));
+                // One file that is damaged doesn't close the rest.
+                let sealed = read(&file).unwrap_or_default();
+                match opened(&keys, path, &sealed) {
+                    Ok(entry) => {
+                        self.entries.insert(path.into(), Kept { entry, sealed });
+                    }
+                    Err(_) => {
+                        self.unreadable.insert(path.into());
+                    }
+                }
             }
         }
         Ok(())
     }
 
-    /// Another computer, or the same one after a new installation. With the recovery key it is let in right away.
-    /// Without it, another computer must have allowed it after [`Vault::ask`].
+    /// So many files on this disk don't open. They stay as they are, and the next set or copy that has them brings them back.
+    pub fn unreadable(&self) -> usize {
+        self.unreadable.len()
+    }
+
+    /// Whether the 24 words open what is here ([`Access::Allowed`]). Until they are typed, one forgotten password would lose everything.
+    pub fn access(&self) -> Result<Access> {
+        Ok(self.secrets.access()?)
+    }
+
+    /// The owner has written the words down and typed them back. From now on they open everything here, and there is something to
+    /// [send](Vault::to_send).
+    ///
+    /// Only if the owner's repository has no set of another computer. Otherwise [`Vault::enter`] is the way.
+    pub fn set_words(&mut self, recovery: &RecoveryKey) -> Result<()> {
+        self.secrets.set_up(&self.computer, recovery)?;
+        self.write_key(Some(recovery), BTreeSet::new())
+    }
+
+    /// Joins the owner's other computers. With the 24 words it is let in right away. Without them, another computer must have allowed it
+    /// after [`Vault::ask`]. What was here before joins theirs.
     pub fn enter(
-        folder: &Path,
-        state: &Path,
-        computer: &str,
+        &mut self,
         recovery: Option<&RecoveryKey>,
         there: &Files,
         now: u64,
-    ) -> Result<(Vault, Vec<Notice>)> {
-        make_folder(folder)?;
+    ) -> Result<Vec<Notice>> {
         let (Some(_), Some(_)) = (there.get(KEYS), there.get(KEY)) else {
             return Err(Error::NothingThere);
         };
         for path in [KEYS, KEY] {
-            write(&folder.join(path), &there[path])?;
+            write(&self.folder.join(path), &there[path])?;
         }
-        let mut secrets = Secrets::open(folder, &state.join("key"))?;
         if let Some(recovery) = recovery {
-            secrets.recover(computer, recovery)?;
+            self.secrets.recover(&self.computer, recovery)?;
         }
-        let (current, trusted, proofs) = written(&secrets, &secrets.read_password("vault")?)
-            .ok_or_else(|| Error::Other("The key of the vault is damaged.".into()))?;
-        let mut vault = Vault {
-            folder: folder.into(),
-            state: state.into(),
-            computer: computer.into(),
-            secrets,
-            current,
-            entries: BTreeMap::new(),
-            seen: Seen::default(),
-            outside: false,
-        };
-        // It was let in before, and then removed. What it has is worth keeping.
-        if state.join(OWN_KEY).exists() {
-            let current = std::mem::replace(&mut vault.current, own_key(state)?);
-            vault.read_entries()?;
-            vault.current = current;
-            vault.seal_all()?;
-        }
+        let (current, trusted, proofs) =
+            written(&self.secrets, &self.secrets.read_password("vault")?)
+                .ok_or_else(|| Error::Other("The key of the vault is damaged.".into()))?;
+        self.seen = Seen::default();
+        self.outside = false;
         let mut notices = Vec::new();
+        if current.key.bytes() != self.current.key.bytes() {
+            let earlier = std::mem::replace(&mut self.current, current);
+            self.earlier.insert(0, earlier);
+            self.keep_keys()?;
+        }
         if trusted {
             // Whoever comes later may know only this computer.
-            vault.write_key(recovery, proofs)?;
+            self.write_key(recovery, proofs)?;
         } else {
             notices.push(Notice::KeyFromStranger);
         }
-        notices.extend(vault.take_in(there, now)?);
-        Ok((vault, notices))
+        if !self.earlier.is_empty() {
+            self.seal_all()?;
+        }
+        notices.extend(self.take_in(there, now)?);
+        Ok(notices)
     }
 
     /// Asks the owner's other computers to be let in, and says what to send. The code is for both screens.
-    pub fn ask(
-        folder: &Path,
-        state: &Path,
-        computer: &str,
-        there: &Files,
-    ) -> Result<(Asking, Files)> {
-        make_folder(folder)?;
+    pub fn ask(&mut self, there: &Files) -> Result<(Asking, Files)> {
         let keys = there.get(KEYS).ok_or(Error::NothingThere)?;
-        write(&folder.join(KEYS), keys)?;
+        write(&self.folder.join(KEYS), keys)?;
         if let Some(key) = there.get(KEY) {
-            write(&folder.join(KEY), key)?;
+            write(&self.folder.join(KEY), key)?;
         }
-        let mut secrets = Secrets::open(folder, &state.join("key"))?;
-        let asking = secrets.ask(computer)?;
+        let asking = self.secrets.ask(&self.computer)?;
         let mut files = there.clone();
-        files.insert(KEYS.into(), read(&folder.join(KEYS))?);
+        files.insert(KEYS.into(), read(&self.folder.join(KEYS))?);
         Ok((asking, files))
     }
 
     /// Whether another computer has let this one in.
-    pub fn is_let_in(folder: &Path, state: &Path, there: &Files) -> Result<bool> {
+    pub fn is_let_in(&self, there: &Files) -> Result<bool> {
         let keys = there.get(KEYS).ok_or(Error::NothingThere)?;
-        write(&folder.join(KEYS), keys)?;
-        let secrets = Secrets::open(folder, &state.join("key"))?;
-        Ok(matches!(secrets.access()?, Access::Allowed { .. }))
+        write(&self.folder.join(KEYS), keys)?;
+        self.is_allowed()
     }
 
     pub fn asking(&self) -> Result<Vec<Asking>> {
@@ -307,11 +371,15 @@ impl Vault {
                 "{computer} isn't one of your other computers."
             )));
         }
-        self.secrets.remove_computer(computer)?;
-        self.current = Current {
+        // The new key is on the disk before anything is sealed with it, and the earlier one stays until nothing is any more.
+        let new = Current {
             generation: self.current.generation + 1,
             key: VaultKey::generate()?,
         };
+        self.earlier
+            .insert(0, std::mem::replace(&mut self.current, new));
+        self.keep_keys()?;
+        self.secrets.remove_computer(computer)?;
         self.write_key(None, BTreeSet::new())?;
         self.seal_all()?;
         let mut lost = Entry::new("removed-computer", self.stamp(now));
@@ -359,17 +427,27 @@ impl Vault {
         }
         let text = Zeroizing::new(json(&written)?);
         self.secrets.encrypt_password("vault", &text, &For::All)?;
-        // This computer's own copy. So no list that comes from somewhere can close the vault here.
-        // The service seals it with what the password of the sign-in opens, together with the key of this computer.
-        write(&self.state.join(OWN_KEY), &text)
+        Ok(())
     }
 
+    fn keep_keys(&self) -> Result<()> {
+        let all = std::iter::once(&self.current).chain(&self.earlier);
+        let all = OwnKeys {
+            keys: all.map(OwnKey::of).collect(),
+        };
+        let text = Zeroizing::new(json(&all)?);
+        self.own.write(OWN_KEYS, &text).map_err(own_failed)
+    }
+
+    /// Seals everything with the key that counts, and only then lets go of the earlier ones.
     fn seal_all(&mut self) -> Result<()> {
         for (path, kept) in &mut self.entries {
             kept.sealed = sealed(&self.current.key, path, &kept.entry)?;
         }
         let all = self.entries.iter();
-        write_all(&self.folder, all.map(|(path, kept)| (path, &kept.sealed)))
+        write_all(&self.folder, all.map(|(path, kept)| (path, &kept.sealed)))?;
+        self.earlier.clear();
+        self.keep_keys()
     }
 
     fn stamp(&self, now: u64) -> Stamp {
@@ -448,9 +526,13 @@ impl Vault {
                 "What is in your repository can't be from Doma Keys. It is far too large.".into(),
             ));
         }
-        self.outside = !self.is_allowed()?;
-        if self.outside {
-            return Ok(vec![Notice::Removed]);
+        match self.access()? {
+            Access::Allowed { .. } => self.outside = false,
+            Access::Removed => {
+                self.outside = true;
+                return Ok(vec![Notice::Removed]);
+            }
+            _ => return Ok(vec![Notice::NotIn]),
         }
         let mut notices = Vec::new();
         let theirs = self.take_in_keys(there, &mut notices)?;
@@ -521,6 +603,9 @@ impl Vault {
             &self.folder,
             new.iter().map(|(path, kept)| (path, &kept.sealed)),
         )?;
+        for (path, _) in &new {
+            self.unreadable.remove(path);
+        }
         self.entries.extend(new);
         if !strange.is_empty() {
             notices.push(Notice::Strange(strange));
@@ -578,7 +663,7 @@ impl Vault {
     }
 
     fn is_allowed(&self) -> Result<bool> {
-        Ok(matches!(self.secrets.access()?, Access::Allowed { .. }))
+        Ok(matches!(self.access()?, Access::Allowed { .. }))
     }
 
     fn take_in_key(
@@ -621,7 +706,9 @@ impl Vault {
                 self.write_key(None, proofs)?;
             }
         } else if theirs.wins_over(&self.current) {
-            self.current = theirs;
+            self.earlier
+                .insert(0, std::mem::replace(&mut self.current, theirs));
+            self.keep_keys()?;
             self.write_key(None, proofs)?;
             self.seal_all()?;
         }
@@ -630,7 +717,8 @@ impl Vault {
 
     /// The whole set as it should be there, or `None` if it is like that already.
     pub fn to_send(&self, there: &Files, now: u64) -> Result<Option<Files>> {
-        if self.outside {
+        // Without the 24 words, nobody else could open it.
+        if self.outside || !self.is_allowed()? {
             return Ok(None);
         }
         let mut files = Files::new();
@@ -673,7 +761,7 @@ impl Vault {
     }
 
     fn remember(&self) -> Result<()> {
-        write(&self.state.join("seen.json"), &json(&self.seen)?)
+        self.own.write(SEEN, &json(&self.seen)?).map_err(own_failed)
     }
 
     /// Who has written the set last, and when. For the owner, before a new computer believes it.
@@ -686,12 +774,10 @@ impl Vault {
     }
 }
 
-fn own_key(state: &Path) -> Result<Current> {
-    let written = Zeroizing::new(read(&state.join(OWN_KEY))?);
-    serde_json::from_slice::<Written>(&written)
-        .ok()
-        .and_then(|written| written.current())
-        .ok_or_else(|| Error::Other("The key of your vault is damaged.".into()))
+fn own_failed(error: std::io::Error) -> Error {
+    Error::Other(format!(
+        "What only this computer has can't be read or written: {error}."
+    ))
 }
 
 /// The key, whether somebody whom this computer trusts has signed it, and all signatures.

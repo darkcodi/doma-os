@@ -16,11 +16,14 @@
 //!
 //! So whoever answers is the program that was looked at. And a program looks at who listens, before it sends a password there.
 
+use crate::apps;
 use crate::core::{Core, Values};
 use crate::entry::{Details, Id, Kind, NewEntry, field};
 use crate::github::{self, Does};
 use crate::request::{Compared, Event, Find, Kept, Name, Reason, Refusal, Reply, Request, Wants};
 use crate::{Asker, Hint, May, Role, Row, Secret, State, Status, Travel, Use, may};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
@@ -317,13 +320,18 @@ pub struct Greeting {
 /// How long somebody may take to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+fn random<const N: usize>() -> io::Result<[u8; N]> {
+    let mut bytes = [0_u8; N];
+    let got = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())?;
+    match got == N {
+        true => Ok(bytes),
+        false => Err(io::Error::other("This computer has no random numbers.")),
+    }
+}
+
 /// Sends a number that nobody can know, and hears it from the one who has connected. **Look at who that is first, and then call this.**
 pub fn greet(stream: &UnixStream, peer: &Peer) -> io::Result<Greeting> {
-    let mut bytes = [0_u8; 16];
-    let got = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())?;
-    if got < bytes.len() {
-        return Err(io::Error::other("This computer has no random numbers."));
-    }
+    let bytes = random::<16>()?;
     let number: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     let own = Greeting {
         number,
@@ -478,6 +486,14 @@ impl Client {
     /// The five letters of each question about leaked passwords.
     pub fn leak_questions(&mut self) -> Result<Vec<String>, Refusal> {
         expect!(self.ask(&Request::LeakQuestions), Leaks)
+    }
+
+    /// The key of an app in a room, as bytes. Only for the portal.
+    pub fn room_key(&mut self, app: &str) -> Result<Zeroizing<Vec<u8>>, Refusal> {
+        let key: Result<Secret, Refusal> =
+            expect!(self.ask(&Request::RoomKey { app: app.into() }), Secret);
+        let key = BASE64_STANDARD.decode(key?.reveal()).map(Zeroizing::new);
+        key.map_err(|_| Refusal::Other("The key of this app isn't whole.".into()))
     }
 
     /// Hears what happens from now on. The first one says how things are.
@@ -655,6 +671,8 @@ fn works_now(core: &dyn Core, request: &Request) -> bool {
         | Request::Stays { .. } => true,
         // These two find only what a permission still covers.
         Request::Give { .. } | Request::GitHubToken { .. } => true,
+        // An app that starts with the session.
+        Request::RoomKey { .. } => core.wait_open(true, Duration::from_secs(20)),
         Request::StartAnew => core.status().is_stuck(),
         // They repair what no password opens. While it is only locked, the password does that.
         Request::Words { .. } if core.status().is_stuck() => true,
@@ -714,6 +732,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
             core.change(by, &id, fields, &what).map(|()| Reply::Done)
         }
         Request::Delete { ids } => core.delete(by, &ids).map(|()| Reply::Done),
+        Request::RoomKey { app } => room_key(core, by, &app).map(Reply::Secret),
         Request::GitHubToken {
             command,
             method,
@@ -768,6 +787,37 @@ pub fn shown(why: Reason, field: &str) -> Use {
         Reason::File => Use::ToFile { field },
         Reason::Show | Reason::Edit | Reason::Other => Use::Show { field },
     }
+}
+
+/// 64 bytes in Base64, always the same ones for this app.
+fn room_key(core: &dyn Core, by: &Asker, app: &str) -> Result<Secret, Refusal> {
+    if app.is_empty() || app.len() > 255 {
+        return Err(Refusal::NotForYou);
+    }
+    let own = apps::of_room(app);
+    // Two apps of one room can ask at the same moment, and then both take the first one.
+    let first = || -> Result<Option<Id>, Refusal> {
+        let all = core.apps()?.into_iter().map(|entry| entry.row);
+        let own = all.filter(|row| row.deleted.is_none() && row.about == own);
+        Ok(own
+            .min_by_key(|row| (row.made, row.id.clone()))
+            .map(|row| row.id))
+    };
+    if first()?.is_none() {
+        let key =
+            Zeroizing::new(random::<64>().map_err(|error| Refusal::Other(error.to_string()))?);
+        let key = Secret::new(BASE64_STANDARD.encode(*key));
+        let new = NewEntry::new(Kind::App, app)
+            .with(field::APP, &own)
+            .with_secret(field::SAVED, key);
+        let what = Use::Keep {
+            fields: vec![field::SAVED.into()],
+            changes: false,
+        };
+        core.keep(by, new, false, &what, None)?;
+    }
+    let id = first()?.ok_or(Refusal::NoSuchEntry)?;
+    core.own_app(by, &id)
 }
 
 fn keep(core: &dyn Core, by: &Asker, entry: NewEntry, replaces: bool) -> Result<Reply, Refusal> {

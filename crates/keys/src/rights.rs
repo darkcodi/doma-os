@@ -8,6 +8,7 @@
 //! | The finder, for keys that lie around | The same | Puts entries in, and compares |
 //! | The carrier, which is the profile service | It is Doma's own file, started by systemd, and the connection is its own | Sealed files |
 //! | The lock screen | `doma-check-password`, started by the real lock screen | Opens Doma Keys with the password that PAM has just said yes to |
+//! | The portal, `doma-portal` | It is Doma's own file. systemd starts it | One key for each room, with which the app in there seals its own passwords |
 //! | The part that talks to GitHub | A user of its own, on a socket of its own | A token, after a question about the `gh` behind it |
 //! | `doma`, typed by the owner | The guard: only shells are between it and a terminal | As every other program, but it puts something new in without a question, and opens Doma Keys with the password |
 //! | Every other program | Nobody of the above | The names of keys, tokens and projects. For everything else the owner is asked |
@@ -27,6 +28,8 @@ pub enum Role {
     Search,
     Finder,
     Carrier,
+    /// `doma-portal`, which answers apps in rooms.
+    Portal,
     /// `doma-check-password`, which the real lock screen has started. PAM has said yes to the password that it brings.
     Lock,
     GitHub,
@@ -34,12 +37,13 @@ pub enum Role {
     Program,
 }
 
-pub const ROLES: [Role; 9] = [
+pub const ROLES: [Role; 10] = [
     Role::Window,
     Role::Desk,
     Role::Search,
     Role::Finder,
     Role::Carrier,
+    Role::Portal,
     Role::Lock,
     Role::GitHub,
     Role::Typed,
@@ -77,8 +81,11 @@ impl Role {
         }
         // The message bus has systemd start this one. It shows nothing, and gets only what is sealed. That the connection is its own is
         // proven by [`crate::door::greet`].
-        if who.service == "doma-profile-service" {
-            return Role::Carrier;
+        match who.service.as_str() {
+            "doma-profile-service" => return Role::Carrier,
+            // The same. It gets only what belongs to rooms.
+            "doma-portal" => return Role::Portal,
+            _ => {}
         }
         match who.typed_part.as_str() {
             "doma" => Role::Typed,
@@ -222,7 +229,7 @@ impl Asker {
 /// Every request is here, so that a new one doesn't compile without an answer to this.
 pub fn may(role: Role, request: &Request) -> May {
     use May::{Ask, No, Yes};
-    use Role::{Carrier, Desk, Finder, GitHub, Lock, Program, Search, Typed, Window};
+    use Role::{Carrier, Desk, Finder, GitHub, Lock, Portal, Program, Search, Typed, Window};
     let only = |roles: &[Role]| if roles.contains(&role) { Yes } else { No };
     match request {
         // Everybody may make things stricter.
@@ -269,6 +276,7 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::Import { .. }
         | Request::BringCopy { .. }
         | Request::OldPassword { .. }
+        | Request::OldFiles
         | Request::LeakQuestions
         | Request::Leaked { .. }
         | Request::KeepDraft { .. }
@@ -281,6 +289,8 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::OnlyIReadIt { .. }
         | Request::Look => only(&[Window]),
         Request::Exchange { .. } | Request::Sent { .. } | Request::Stays { .. } => only(&[Carrier]),
+        // It has found out which room asks. Nobody else can say that for an app.
+        Request::RoomKey { .. } => only(&[Portal]),
         Request::Desk | Request::Chosen { .. } => only(&[Desk]),
         Request::GitHubToken { .. } => match role {
             GitHub => Ask,
@@ -581,6 +591,7 @@ mod tests {
             (&Request::Draft, &[Role::Window]),
             (&export, &[]),
             (&token, &[]),
+            (&Request::RoomKey { app: "x".into() }, &[Role::Portal]),
         ] {
             for role in ROLES {
                 let expected = roles.contains(&role);

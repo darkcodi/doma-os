@@ -16,7 +16,7 @@
 pub mod content;
 mod wish;
 
-use crate::core::{Core, Feed, Values};
+use crate::core::{Core, Feed, OldFile, Values};
 use crate::entry::{Details, Earlier, Field, NewEntry, Row, Used, field, is_secret};
 use crate::firefox::Offer;
 use crate::github::Does;
@@ -157,6 +157,9 @@ struct World {
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
     buses: VecDeque<Vec<OwnedFd>>,
+    /// Files of oo7, and whether one of them is still closed.
+    old: Vec<OldFile>,
+    old_waits: bool,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
@@ -367,10 +370,27 @@ impl Fake {
         self.world().set_state(state);
     }
 
+    /// Nobody has signed in yet, for example. A locked screen leaves the passwords of apps open.
+    pub fn set_apps_open(&self, open: bool) {
+        let mut world = self.world();
+        world.status.apps_open = open;
+        world.changed();
+    }
+
     pub fn set_travel(&self, travel: Travel) {
         let mut world = self.world();
         world.status.travel = travel;
         world.changed();
+    }
+
+    /// The files of oo7 that came with the desk.
+    pub fn old(&self) -> Vec<OldFile> {
+        self.world().old.clone()
+    }
+
+    /// As if one of them opens only with another password.
+    pub fn set_old_waits(&self, waits: bool) {
+        self.world().old_waits = waits;
     }
 
     /// Another computer wants to be let in.
@@ -462,7 +482,7 @@ pub fn asker(role: Role) -> Asker {
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
         Role::Typed => ("", "doma"),
-        Role::Carrier | Role::Lock | Role::GitHub | Role::Program => ("", ""),
+        Role::Carrier | Role::Portal | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
     let by = match role {
         Role::Program => ("Claude Code", "shop", "claude › bash"),
@@ -720,6 +740,23 @@ impl Core for Fake {
         world.values(id, fields, by)
     }
 
+    fn own_app(&self, by: &Asker, id: &Id) -> Result<Secret, Refusal> {
+        let mut world = self.world();
+        world.is_open_for(id)?;
+        let mut values = world.values(id, &[field::SAVED], by)?;
+        let (_, value) = values.pop().ok_or(Refusal::NoSuchEntry)?;
+        Ok(value)
+    }
+
+    fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal> {
+        let mut world = self.world();
+        world.is_open_for(id)?;
+        let app = Some(Secret::new(app));
+        let item = world.item_mut(id)?;
+        item.set(field::APP, app, Timestamp::now(), "pc");
+        Ok(())
+    }
+
     fn refuse(&self, by: &Asker, id: &Id, what: &Use) {
         let mut world = self.world();
         if let Ok(row) = world.item(id).map(Item::row) {
@@ -886,6 +923,14 @@ impl Core for Fake {
         self.world().buses.pop_front()
     }
 
+    fn take_old(&self, files: Vec<OldFile>) {
+        self.world().old = files;
+    }
+
+    fn old_waits(&self) -> bool {
+        self.world().old_waits
+    }
+
     fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed> {
         let feed = Arc::new(Feed::default());
         let mut world = self.world();
@@ -985,6 +1030,11 @@ impl Core for Fake {
                 item.fields
                     .values_mut()
                     .for_each(|values| values.truncate(1));
+            }
+            Request::OldFiles => {
+                let files = world.old.iter().cloned();
+                let files = files.map(|file| (file.name, Bytes(file.bytes)));
+                return Ok(Reply::Files(Files(files.collect())));
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
             Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),

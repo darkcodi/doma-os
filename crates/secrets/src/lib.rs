@@ -122,6 +122,7 @@ mod compare;
 mod computers;
 mod content;
 mod disk;
+mod drawer;
 mod error;
 mod key;
 mod keys;
@@ -135,6 +136,7 @@ pub use compare::{Changed, Merged, Version, What};
 pub use computers::{Access, Asking, Renewed};
 pub use content::{Opened, Replace, Secret};
 pub use disk::is_leftover;
+pub use drawer::{COMPUTER, Drawer, InMemory, TRUSTS};
 pub use error::{Error, Result};
 pub use keys::{add_keys, merge_keys};
 pub use place::{For, describe, is_secret};
@@ -143,9 +145,10 @@ pub use sign::GitKey;
 pub use trust::Reason;
 
 use disk::Folder;
+use drawer::Private;
 use key::Own;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 use trust::Memory;
 
 /// The secrets of one profile repository, as this computer sees them.
@@ -154,11 +157,7 @@ use trust::Memory;
 /// it can stay open while files change. Open it again if the folder of the repository itself was replaced.
 pub struct Secrets {
     root: Folder,
-    /// The folder with this computer's key.
-    state: Folder,
-    key_path: PathBuf,
-    /// The name of the file with the trusted keys, next to the key.
-    memory_name: String,
+    private: Private,
     me: Own,
     /// Its code, once somebody has asked for it.
     my_code: OnceLock<String>,
@@ -198,9 +197,23 @@ impl Secrets {
         let (state, name) = key::split(key)?;
         Ok(Secrets {
             root: folder,
-            state,
-            key_path: key.to_owned(),
-            memory_name: memory(&name),
+            private: Private::Files {
+                state,
+                key: key.to_owned(),
+                memory: memory(&name),
+            },
+            me,
+            my_code: OnceLock::new(),
+        })
+    }
+
+    /// The same with the key of this computer in a [`Drawer`] and not in a file.
+    pub fn open_with(root: &Path, drawer: Arc<dyn Drawer>) -> Result<Secrets> {
+        let root = Folder::open(root)?;
+        let (private, me) = Private::in_drawer(drawer)?;
+        Ok(Secrets {
+            root,
+            private,
             me,
             my_code: OnceLock::new(),
         })
