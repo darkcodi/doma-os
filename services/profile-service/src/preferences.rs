@@ -2,7 +2,12 @@
 //! choices from older installations. A checkout without a choice then really
 //! means the default, even if this computer last ran a different setup.
 
-use crate::{Failure, Result, Service, own, places, service::Now};
+mod legacy;
+
+use crate::{
+    Failure, Result, Service, own, places,
+    service::{Loaded, Now},
+};
 use doma_build_server::{State, ToolSettings};
 use doma_profile::{
     BuildMonitorSettings, BuildServerSettings, Change, Computers, MailSettings, Setup,
@@ -10,6 +15,60 @@ use doma_profile::{
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::path::Path;
+
+/// An opaque stamp, meaningful only on this session bus. It conveys no authority.
+pub(crate) fn target(service: &Service, loaded: &Loaded) -> String {
+    let owner = service.session_bus().ok().and_then(|bus| bus.unique_name());
+    format!(
+        "{}-{}",
+        owner.map_or("", |name| name.as_str()),
+        loaded.preference_target
+    )
+}
+
+pub(crate) fn read_app(service: &Service, app: &str) -> Result<(String, String)> {
+    // Validate the ID. The selected profile already passed the full check,
+    // including potentially large Explorer maps, when it was loaded.
+    doma_profile::check_preferences(app, &serde_json::json!({}))?;
+    let (target, value) = match service.loaded() {
+        Ok(loaded) => (target(service, &loaded), loaded.setup.preferences(app)),
+        // A broken profile at sign-in may have a read-only copy in the system.
+        Err(_) => (String::new(), service.setup()?.preferences(app)),
+    };
+    Ok((target, serde_json::to_string(&value)?))
+}
+
+/// A missing optional field and a JSON null both mean to forget a choice.
+fn omit_nulls(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|_, item| !item.is_null());
+            map.values_mut().for_each(omit_nulls);
+        }
+        Value::Array(items) => items.iter_mut().for_each(omit_nulls),
+        _ => {}
+    }
+}
+
+pub(crate) fn edits(app: &str, before: &str, after: &str) -> Result<Vec<Change>> {
+    let read = |text| -> Result<Value> {
+        let mut value: Value = serde_json::from_str(text)?;
+        if !value.is_object() {
+            return Err(Failure::refused("An app's preferences must be a table."));
+        }
+        omit_nulls(&mut value);
+        doma_profile::check_preferences(app, &value)?;
+        Ok(value)
+    };
+    // As for ordinary Apply, own::for_this_computer resolves the destination
+    // under the writer lock, including profiles with shared defaults.
+    Ok(doma_profile::preference_changes(
+        app,
+        &read(before)?,
+        &read(after)?,
+        Computers::All,
+    ))
+}
 
 fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let info = path.symlink_metadata().ok()?;
@@ -96,6 +155,9 @@ pub fn start(service: &Service, state: &Path) -> Result<()> {
     let server = State::new(state.join("builds"), state.join("builds/cache"));
     if let Now::Good(loaded) = service.now() {
         import(service, state, &server, &loaded.setup)?;
+        if let Err(error) = legacy::import(service, state) {
+            tracing::warn!("Old app preferences could not be moved to the profile: {error}");
+        }
     }
     service
         .app_settings
@@ -127,6 +189,7 @@ pub(crate) fn project(service: &Service, now: &Now, startup: bool) {
 
 #[cfg(test)]
 mod tests {
+    mod legacy;
     use super::*;
     use crate::places::Places;
     use std::{fs, sync::Arc};

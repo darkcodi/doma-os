@@ -170,7 +170,17 @@ pub async fn apply(
     page: &str,
     changes: &str,
 ) -> Result<Applied> {
-    let changes: Arc<Vec<Change>> = Arc::new(serde_json::from_str(changes)?);
+    apply_to(service, caller, page, serde_json::from_str(changes)?, None).await
+}
+
+pub(crate) async fn apply_to(
+    service: &Arc<Service>,
+    caller: &Caller,
+    page: &str,
+    changes: Vec<Change>,
+    target: Option<String>,
+) -> Result<Applied> {
+    let changes = Arc::new(changes);
     let mut agreed = match caller.is_trusted(&service.places).await {
         true => caller.window(page).map_or(Agreed::ToAll, Agreed::Window),
         false => Agreed::To(Vec::new()),
@@ -178,8 +188,9 @@ pub async fn apply(
     // Asked twice at most: if the profile changes while the prompt is open, the question may be another one.
     for _ in 0..3 {
         let (wish, to) = (Arc::clone(&changes), agreed.clone());
+        let target = target.clone();
         match service
-            .apart(move |service| change(service, &wish, &to))
+            .apart(move |service| change_to(service, &wish, &to, target.as_deref()))
             .await?
         {
             Outcome::Done(applied) => return Ok(applied),
@@ -203,8 +214,34 @@ pub async fn apply(
 
 /// Makes all of these changes, or none of them.
 pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<Outcome> {
+    change_to(service, changes, agreed, None)
+}
+
+fn change_to(
+    service: &Service,
+    changes: &[Change],
+    agreed: &Agreed,
+    target: Option<&str>,
+) -> Result<Outcome> {
     let writer = service.write()?;
+    if target.is_some() {
+        // A checkout may have beaten the file watcher to the writer lock.
+        writer.reload();
+    }
     let before = writer.loaded()?;
+    if target.is_some_and(|target| target != crate::preferences::target(service, &before)) {
+        return Err(Failure::new("changed", "The selected setup has changed."));
+    }
+    change_with(&writer, &before, changes, agreed)
+}
+
+pub(crate) fn change_with(
+    writer: &crate::service::Writer<'_>,
+    before: &Loaded,
+    changes: &[Change],
+    agreed: &Agreed,
+) -> Result<Outcome> {
+    let service = writer.service;
     let places = &service.places;
     let active = doma_profile::local_profile(&places.profile, &places.local())?;
     if active != before.profile.root() {
@@ -265,7 +302,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         own.insert(PICTURE_KEY.into());
     }
     for change in changes {
-        let mut change = for_this_computer(&before, &mut own, change);
+        let mut change = for_this_computer(before, &mut own, change);
         // A restart warning can name both files and folders. Older taskbars use Keep for both.
         if let Change::Keep { folder, computers } = &change
             && let Ok(path) = check_folder(folder)
@@ -338,7 +375,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         return Ok(Outcome::Done(applied));
     }
     // It may just have been renamed or removed.
-    let computer = name_after(&before, changes);
+    let computer = name_after(before, changes);
     let is_known = profile.computers().contains(&computer);
     let after = profile.setup(is_known.then_some(&*computer))?;
     if after.software.apps != before.setup.software.apps
@@ -349,7 +386,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
         applied.activation = applied.activation.max(Activation::Rebuild);
     }
     if let Agreed::To(agreed) = agreed {
-        let mut asks = sensitive(&before, &profile, changes, &computer, &after)?;
+        let mut asks = sensitive(before, &profile, changes, &computer, &after)?;
         asks.extend(apps::at_once(places, differences(&before.setup, &after)));
         if asks.iter().any(|one| !agreed.contains(one)) {
             return Ok(Outcome::Ask(asks));
@@ -381,13 +418,16 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     if computer != before.computer {
         set_local(places, "computer", Some(&computer))?;
     }
-    let after = Loaded::of(places, profile)?;
-    others::profile_changed(&writer, &before, &after, changes);
+    let mut after = Loaded::of(places, profile)?;
+    if before.profile.root() == after.profile.root() && before.computer == after.computer {
+        after.preference_target = before.preference_target;
+    }
+    others::profile_changed(writer, before, &after, changes);
     if let Some(click) = automatic {
         click.finish(
             service,
             &after,
-            crate::service::keys_between(&before, &after),
+            crate::service::keys_between(before, &after),
         );
     }
     writer.take(Some(Ok(after)));
@@ -490,7 +530,7 @@ fn for_this_computer(before: &Loaded, own: &mut BTreeSet<String>, change: &Chang
             .profile
             .iter()
             .any(|entry| inside(&key, &entry.key) && entry.place != Place::Anywhere),
-        Change::Unset { .. } => true,
+        Change::Unset { .. } => !key.starts_with("preferences."),
         Change::SetFile { path, .. } => before.setup.files.contains_key(path),
         _ => false,
     };

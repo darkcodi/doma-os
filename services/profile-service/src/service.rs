@@ -49,6 +49,8 @@ impl Teller {
 /// A profile without a mistake in it, and what it says for this computer.
 #[derive(Debug, Clone)]
 pub struct Loaded {
+    /// Which checkout a window read. Stays the same across edits from other windows.
+    pub(crate) preference_target: u64,
     pub profile: Profile,
     pub setup: Setup,
     pub displays: Vec<Display>,
@@ -167,6 +169,8 @@ impl Loaded {
 
     /// The state of a profile that has no unsaved changes.
     pub fn of(places: &Places, profile: Profile) -> Result<Loaded, Problems> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         let computer = this_computer(places);
         let known = profile.computers().contains(&computer);
         let known = known.then_some(computer.as_str());
@@ -175,6 +179,7 @@ impl Loaded {
         let hardware = known.and_then(|name| profile.hardware(name).ok());
         let hardware = hardware.unwrap_or_default();
         Ok(Loaded {
+            preference_target: NEXT.fetch_add(1, Ordering::Relaxed),
             displays: hardware.displays,
             projection: hardware.projection,
             files: layers::files(&places.active()),
@@ -237,6 +242,9 @@ pub fn keys_between(old: &Loaded, new: &Loaded) -> Vec<String> {
     }
     if old.projection != new.projection {
         keys.push("projection".into());
+    }
+    if old.profile.root() != new.profile.root() || old.computer != new.computer {
+        keys.push("profile".into());
     }
     if keys.is_empty() && old.setup != new.setup {
         // Something that has no words of its own, such as the order of what starts at sign-in.
@@ -556,7 +564,17 @@ impl Writer<'_> {
 
     /// Reads the profile again. Returns whether anything is different.
     pub fn reload(&self) -> bool {
-        let read = Loaded::read(&self.service.places);
+        let mut read = Loaded::read(&self.service.places);
+        // Inotify also reports the service's own writes. Those are already in
+        // memory and do not make a window's pending edits stale.
+        if let Some(Ok(new)) = &mut read
+            && let Ok(old) = self.service.loaded()
+            && new.profile.root() == old.profile.root()
+            && new.computer == old.computer
+            && new.setup == old.setup
+        {
+            new.preference_target = old.preference_target;
+        }
         self.take(read)
     }
 

@@ -53,6 +53,28 @@ impl Interface {
         json(self.service.setup()?)
     }
 
+    async fn preferences(&self, app: String) -> Result<(String, String), Error> {
+        self.apart(move |service| crate::preferences::read_app(service, &app))
+            .await
+    }
+
+    async fn apply_preferences(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        app: String,
+        target: String,
+        before: String,
+        after: String,
+    ) -> Result<(), Error> {
+        let caller = Caller::new(bus, &header);
+        let changes = self
+            .apart(move |_| crate::preferences::edits(&app, &before, &after))
+            .await?;
+        own::apply_to(&self.service, &caller, "", changes, Some(target)).await?;
+        Ok(())
+    }
+
     async fn create(&self, name: String, computer: String) -> Result<(), Error> {
         self.apart(move |service| own::create(service, &name, &computer))
             .await

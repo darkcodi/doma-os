@@ -1423,3 +1423,75 @@ async fn save_as_a_mail_and_build_window() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn app_preferences_merge_concurrent_edits_and_refuse_writes_after_checkout() {
+    let computer = Computer::with(PROFILE).await;
+    let proxy = computer.proxy().await;
+    let mut listener = computer.listen().await;
+    let (target, json) = proxy.preferences("terminal").await.unwrap();
+    assert_eq!(json, "{}");
+    let change = |after| proxy.apply_preferences("terminal", &target, "{}", after);
+    change(r#"{"size":15}"#).await.unwrap();
+    let keys = listener.changed().await;
+    assert!(keys.iter().any(|key| key.starts_with("preferences")));
+    // A second window has not yet seen the new font size.
+    change(r#"{"cursor":"bar"}"#).await.unwrap();
+    assert_eq!(
+        computer.setup().await.preferences("terminal"),
+        json!({"size":15,"cursor":"bar"})
+    );
+    assert!(change(r#"{"files":["private"]}"#).await.is_err());
+    assert!(
+        proxy
+            .apply_preferences("../build", "", "{}", "{}")
+            .await
+            .is_err()
+    );
+    assert!(!computer.doma_toml().contains("private"));
+
+    // An outside checkout can race the file watcher and our next write.
+    computer.write(".config/doma/doma.toml", PROFILE);
+    assert_eq!(error(change(r#"{"size":22}"#).await).0, "Changed");
+    let (new_target, json) = proxy.preferences("terminal").await.unwrap();
+    assert_ne!(new_target, target);
+    assert_eq!(json, "{}");
+    assert_eq!(computer.doma_toml(), PROFILE);
+}
+
+#[tokio::test]
+async fn app_preferences_reset_only_the_selected_computer_in_a_shared_profile() {
+    let mut computer = Computer::empty().await;
+    computer.write(
+        ".config/doma/doma.toml",
+        format!("{PROFILE}\n[preferences.terminal]\nsize = 22\ncursor = 'bar'\n"),
+    );
+    for name in ["desktop", "thinkpad"] {
+        computer.write(
+            &format!(".config/doma/hosts/{name}/hardware.toml"),
+            "platform = 'x86_64-linux'\n",
+        );
+    }
+    computer.start().await;
+    let proxy = computer.proxy().await;
+    let (target, before) = proxy.preferences("terminal").await.unwrap();
+    proxy
+        .apply_preferences(
+            "terminal",
+            &target,
+            &before,
+            r#"{"size":null,"cursor":"bar"}"#,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        computer.setup().await.preferences("terminal"),
+        json!({"cursor":"bar"})
+    );
+    let profile = doma_profile::Profile::load(&computer.home(".config/doma"), None).unwrap();
+    let other = profile.setup(Some("thinkpad")).unwrap();
+    assert_eq!(
+        other.preferences("terminal"),
+        json!({"cursor":"bar","size":22})
+    );
+}
