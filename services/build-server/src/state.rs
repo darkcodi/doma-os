@@ -26,6 +26,8 @@ pub struct Server {
 pub struct State {
     pub(crate) root: PathBuf,
     pub(crate) cache: PathBuf,
+    pub(crate) standalone: bool,
+    pub(crate) editor: Option<std::sync::Arc<crate::preferences::Editor>>,
 }
 
 pub(crate) fn private(path: &Path) -> Result<()> {
@@ -86,14 +88,21 @@ impl State {
     /// Discovering paths is cheap, even when a local Cargo command goes straight
     /// through. Avoid leaving directories on a computer that never uses builds.
     pub fn discover() -> Result<Self> {
-        Ok(Self::new(
-            directory("DOMA_BUILD_STATE", "XDG_STATE_HOME", ".local/state")?,
-            directory("DOMA_BUILD_CACHE", "XDG_CACHE_HOME", ".cache")?,
-        ))
+        Ok(Self {
+            root: directory("DOMA_BUILD_STATE", "XDG_STATE_HOME", ".local/state")?,
+            cache: directory("DOMA_BUILD_CACHE", "XDG_CACHE_HOME", ".cache")?,
+            standalone: false,
+            editor: None,
+        })
     }
 
     pub fn new(root: PathBuf, cache: PathBuf) -> Self {
-        Self { root, cache }
+        Self {
+            root,
+            cache,
+            standalone: true,
+            editor: None,
+        }
     }
 
     pub fn remote(&self) -> Result<Option<Server>> {
@@ -139,8 +148,8 @@ impl State {
             "Enter the IP address of the build server."
         );
         let code = code.map(str::trim).filter(|s| !s.is_empty());
-        let server = crate::auth::pair(self, address, code)?;
         let mut settings = self.settings()?;
+        let server = crate::auth::pair(self, address, code)?;
         settings.enabled = true;
         settings.mode = crate::BuildMode::Remote;
         let path = self.root.join("remote.json");

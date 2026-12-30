@@ -1401,24 +1401,41 @@ async fn save_as_a_mail_and_build_window() {
         ..Default::default()
     };
     let (sender, mut seen) = tokio::sync::mpsc::unbounded_channel();
-    let listener = tokio::spawn(doma_bus::preferences::follow(move |setup| {
-        let _ = sender.send(setup.mail);
+    let listener = tokio::spawn(doma_bus::preferences::watch("mail", move |result| {
+        let _ = sender.send(result.unwrap());
     }));
-    assert_eq!(in_time(seen.recv()).await.unwrap(), None);
-    in_time(doma_bus::preferences::save("mail", &mail))
-        .await
-        .unwrap();
-    assert_eq!(in_time(seen.recv()).await.unwrap(), Some(mail));
+    let (target, original) = in_time(seen.recv()).await.unwrap();
+    assert_eq!(original, doma_profile::MailSettings::default());
+    in_time(doma_bus::preferences::write(
+        "mail", &target, &original, &mail,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(in_time(seen.recv()).await.unwrap(), (target, mail));
     listener.abort();
     let _ = listener.await;
     tokio::task::spawn_blocking(|| {
-        let state = doma_build_server::State::discover().unwrap();
+        let state = doma_build_server::State::discover()
+            .unwrap()
+            .editing()
+            .unwrap();
         let mut settings = state.settings().unwrap();
         settings.limits.parallel = 7;
         state.set_settings(&settings).unwrap();
         let mut tools = state.tool_settings().unwrap();
         tools.defaults.linker = Some(doma_build_server::Linker::Wild);
         state.save_tool_settings(&tools).unwrap();
+        let path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
+            .join(".config/doma/doma.toml");
+        let checkout = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("Animation studio", "Another studio");
+        std::fs::write(&path, &checkout).unwrap();
+        settings.limits.parallel = 9;
+        tools.defaults.linker = Some(doma_build_server::Linker::Project);
+        assert!(state.set_settings(&settings).is_err());
+        assert!(state.save_tool_settings(&tools).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), checkout);
     })
     .await
     .unwrap();
@@ -1452,6 +1469,11 @@ async fn mail_and_build_edits_keep_concurrent_choices_and_cannot_follow_a_checko
         ("build-monitor", json!({"split":200})),
         ("build-server", json!({"limits":{"history":42}})),
         ("build-server", json!({"limits":{"parallel":4}})),
+        ("build-server", json!({"projects":{&project:{"fuse":true}}})),
+        (
+            "build-server",
+            json!({"projects":{&project:{"network":true}}}),
+        ),
         (
             "build-tools",
             json!({"projects":{&project:{"packages":{"foo":"llvm"}}}}),
@@ -1470,7 +1492,9 @@ async fn mail_and_build_edits_keep_concurrent_choices_and_cannot_follow_a_checko
     let layout = setup.build_monitor.unwrap();
     assert!(layout.wrap);
     assert_eq!(layout.split, Some(200.));
-    let limits = setup.build_server.unwrap().limits;
+    let host = setup.build_server.unwrap();
+    assert!(host.projects[&project].network && host.projects[&project].fuse);
+    let limits = host.limits;
     assert_eq!((limits.history, limits.parallel), (42, 4));
     assert_eq!(
         setup.build_tools.unwrap().projects[&project].packages.len(),

@@ -6,11 +6,11 @@ use crate::{
     state::{atomic, private},
 };
 use anyhow::{Context, Result, ensure};
+use doma_bus::preferences::{self, Builds};
 use doma_profile::{
     BuildLimits, BuildMode as Mode, BuildPermissions, BuildServerSettings as Host,
     BuildToolsSettings as Tools,
 };
-use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -87,16 +87,24 @@ impl From<&Host> for Settings {
     }
 }
 
-/// This call runs only on a worker, even if the GUI's async runtime is active.
-fn save<T: Serialize + Sync>(key: &str, value: &T) -> Result<()> {
+/// Keep the settings that were on screen with the edit, even through pairing.
+#[derive(Debug)]
+pub(crate) struct Editor {
+    target: String,
+    pub host: Host,
+    pub tools: ToolSettings,
+}
+
+/// These calls run only on a worker, even if the GUI's async runtime is active.
+fn profile<T: Send>(work: impl Future<Output = Result<T>> + Send) -> Result<T> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .spawn_scoped(scope, || -> Result<()> {
+            .spawn_scoped(scope, || -> Result<T> {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?
-                    .block_on(doma_bus::preferences::save(key, value))
-                    .context("Cannot save Build server preferences in the profile.")
+                    .block_on(work)
+                    .context("Cannot reach Build server preferences in the profile.")
             })?
             .join()
             .map_err(|_| anyhow::anyhow!("Cannot reach the profile service."))?
@@ -104,6 +112,39 @@ fn save<T: Serialize + Sync>(key: &str, value: &T) -> Result<()> {
 }
 
 impl State {
+    /// Only editing commands need D-Bus. Cargo, status and history still read
+    /// the projection maintained by the profile writer.
+    pub fn editing(&self) -> Result<Self> {
+        let (target, choices) =
+            profile(async { Ok(preferences::read::<Builds>("builds").await?) })?;
+        self.with_profile(target, &choices)
+    }
+
+    pub fn with_profile(&self, target: String, choices: &Builds) -> Result<Self> {
+        let mut state = self.clone();
+        let tools = match &choices.tools {
+            Some(tools) => serde_json::from_value(serde_json::to_value(tools)?)?,
+            None => ToolSettings::default(),
+        };
+        state.editor = Some(std::sync::Arc::new(Editor {
+            target,
+            host: choices.server.clone(),
+            tools,
+        }));
+        Ok(state)
+    }
+
+    pub(crate) fn standalone(&self) -> Result<bool> {
+        Ok(self.standalone && self.editor.is_none() && !self.managed()?)
+    }
+
+    fn edit(&self) -> Result<&Editor> {
+        self.editor
+            .as_deref()
+            .filter(|e| !e.target.is_empty())
+            .context("The profile is not available for editing.")
+    }
+
     fn destination(&self) -> PathBuf {
         self.root.join("profile-address.json")
     }
@@ -114,6 +155,9 @@ impl State {
 
     /// A preferred destination alone never supplies a pairing or a public key.
     pub fn preferred_remote(&self) -> Result<Option<SocketAddr>> {
+        if let Some(editor) = &self.editor {
+            return Ok(editor.host.remote);
+        }
         if self.managed()? {
             Ok(serde_json::from_slice(&std::fs::read(self.destination())?)?)
         } else {
@@ -133,22 +177,35 @@ impl State {
                 "Pair this computer with the build server first."
             );
         }
-        if !self.managed()? {
+        if self.standalone()? {
             return self.apply_runtime(settings, false);
         }
-        save("build-server", &settings.host(remote))?;
+        let editor = self.edit()?;
+        let host = settings.host(remote);
+        profile(async {
+            preferences::write("build-server", &editor.target, &editor.host, &host).await?;
+            Ok(())
+        })?;
+        let runtime = Self::new(self.root.clone(), self.cache.clone());
+        let applied = runtime.import_host()?;
         ensure!(
-            self.settings()? == *settings && self.preferred_remote()? == remote,
+            applied == host || applied == self.editing()?.edit()?.host,
             "The profile was saved, but Build server could not apply its new settings."
         );
         Ok(())
     }
 
     pub(crate) fn set_profile_tools(&self, tools: &ToolSettings) -> Result<()> {
+        let editor = self.edit()?;
+        let before: Tools = serde_json::from_value(serde_json::to_value(&editor.tools)?)?;
         let choice: Tools = serde_json::from_value(serde_json::to_value(tools)?)?;
-        save("build-tools", &choice)?;
+        profile(async {
+            preferences::write("build-tools", &editor.target, &before, &choice).await?;
+            Ok(())
+        })?;
+        let applied = Self::new(self.root.clone(), self.cache.clone()).tool_settings()?;
         ensure!(
-            self.tool_settings()? == *tools,
+            applied == *tools || applied == self.editing()?.edit()?.tools,
             "The profile was saved, but the build tools could not be updated."
         );
         Ok(())
@@ -192,6 +249,17 @@ mod tests {
     use super::*;
     use crate::Server;
     use std::fs;
+
+    #[test]
+    fn an_editor_without_a_profile_never_writes_standalone_settings() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        state.standalone = false;
+        assert!(state.set_settings(&Settings::default()).is_err());
+        assert!(state.save_tool_settings(&ToolSettings::default()).is_err());
+        assert!(!state.root.exists());
+        Ok(())
+    }
 
     #[test]
     fn restoring_an_address_never_authorizes_a_new_build_server() -> Result<()> {

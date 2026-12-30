@@ -78,6 +78,11 @@ fn merge(latest: &mut Value, before: &Value, after: &Value) {
     if before == after {
         return;
     }
+    // A project with no permissions is normally omitted. Two first grants
+    // for the same project must not revoke one another's separate switches.
+    if (before.is_null() && after == false) || (after.is_null() && before == false) {
+        return;
+    }
     if latest == before {
         *latest = after.clone();
     } else if before.is_object() || after.is_object() {
