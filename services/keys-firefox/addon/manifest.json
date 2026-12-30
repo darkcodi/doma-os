@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Doma Keys",
+  "description": "Fills in what Doma Keys has for a website, after your click.",
+  "version": "0.0.1",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "keys@doma.os",
+      "strict_min_version": "140.0",
+      "admin_install_only": true,
+      "data_collection_permissions": { "required": ["authenticationInfo"] }
+    }
+  },
+  "permissions": ["nativeMessaging", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*"],
+      "js": ["page.js", "passkeys.js"],
+      "all_frames": true,
+      "match_origin_as_fallback": true,
+      "run_at": "document_start"
+    }
+  ],
+  "action": { "default_title": "Doma Keys", "default_icon": "key.svg", "default_area": "navbar" },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+L" } }
+  },
+  "icons": { "48": "key.svg" }
+}
