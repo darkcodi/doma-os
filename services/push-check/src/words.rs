@@ -64,7 +64,7 @@ impl Said<'_> {
     /// `a password`, `a key`, `3 keys`
     fn what(&self) -> String {
         match self.keys {
-            [one] if one.kind.name().contains("password") => "a password".into(),
+            [one] if one.kind.name().ends_with("password") => "a password".into(),
             [_] => "a key".into(),
             more => format!("{} keys", more.len()),
         }
@@ -124,8 +124,34 @@ impl Said<'_> {
         clean(&subject, 60)
     }
 
-    /// For the terminal, and for the agent that reads it.
+    /// Whoever pushed with Git reads it in a terminal. In a window of Doma, one sentence is enough.
     pub fn text(&self, why: Why) -> String {
+        if self.is_git_push {
+            self.for_terminal(why)
+        } else {
+            self.for_window(why)
+        }
+    }
+
+    fn for_window(&self, why: Why) -> String {
+        let at = &self.keys[0].places[0];
+        let first = format!("{}, line {} ({})", path(at), at.line, self.keys[0].shown);
+        let more = match self.keys.len() - 1 {
+            0 => String::new(),
+            1 => ", and one more".into(),
+            more => format!(", and {more} more"),
+        };
+        let asked = match why {
+            Why::No | Why::Silence => "",
+            Why::NoDesktop | Why::NoWindow => " Doma couldn't ask you about it.",
+        };
+        format!(
+            "Your versions stay here, because there is {} in them: {first}{more}.{asked}",
+            self.what()
+        )
+    }
+
+    fn for_terminal(&self, why: Why) -> String {
         let is = if self.keys.len() == 1 { "is" } else { "are" };
         let mut text = format!(
             "Doma stopped this push, because there {is} {} in it.\n",
@@ -180,7 +206,7 @@ impl Said<'_> {
         });
         text.push('\n');
         text.push_str(&self.way_out());
-        if why != Why::No && self.is_git_push {
+        if why != Why::No {
             text.push_str("If it is no key, or may be read there: git push --no-verify\n");
         }
         text

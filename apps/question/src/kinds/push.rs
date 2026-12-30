@@ -1,4 +1,4 @@
-//! Commits with keys in them are about to go to a server. `crates/push-check` asks.
+//! Commits with keys in them are about to go to a server. `services/push-check` asks.
 //!
 //! In: `{"title":"Push to GitHub","head":"This commit has a key in it.","keys":[{"file":"src/config.rs","line":12,"key":"AWS_SECRET =
 //! \"wJal...\""}],"to":"darkcodi/shop, which is public"}`

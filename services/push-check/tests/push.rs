@@ -65,10 +65,9 @@ impl Desk {
 
     /// Where the hook asks who can read a repository of GitHub.
     fn github(&self, address: &str) {
-        let hook = format!(
-            "{} --github {address}",
-            self.at("bin/doma-push-check").display()
-        );
+        let program = self.at("bin/doma-push-check").display().to_string();
+        // As in `nix/modules/git.nix`.
+        let hook = format!("test ! -x {program} || {program} --github {address}");
         fs::write(
             self.at("gitconfig"),
             format!("[hook \"doma-keys\"]\n\tevent = pre-push\n\tcommand = {hook}\n"),
@@ -651,6 +650,16 @@ fn the_profile_turns_it_off() {
     let (ok, text) = desk.push();
     assert!(ok, "{text}");
     assert!(desk.asked().is_none());
+}
+
+/// As in a container that has the settings of this computer and not its programs.
+#[test]
+fn without_the_program_a_push_goes_on() {
+    let desk = Desk::new();
+    fs::remove_file(desk.at("bin/doma-push-check")).unwrap();
+    desk.commit("src/config.rs", &settings(&fake::aws_secret(1)));
+    let (ok, text) = desk.push();
+    assert!(ok, "{text}");
 }
 
 /// If something is broken here, the owner can still push.

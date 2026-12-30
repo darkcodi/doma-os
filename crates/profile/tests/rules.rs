@@ -1571,6 +1571,7 @@ mod differences_in_plain_words {
                 "shortcut" => with("[[shortcut]]\nkeys = \"Super+B\"\nrun = \"x\""),
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
                         // One of them is on from the start.
