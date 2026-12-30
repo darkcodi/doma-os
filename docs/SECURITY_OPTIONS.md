@@ -48,6 +48,7 @@ Some options also come in another size:
 | D. Old versions that no program can delete | 7 | Without saying who deleted the files | 5 |
 | H. A project that starts things | 3 | Only the two settings, for Git and for Claude Code | 1 |
 | J. Was I hit? | 3 | Without who built it and which keys to replace | 1.5 |
+| Q. Keys that lie around | 5 | Only finding and protecting, without moving | 2 |
 | S. Who talks to whom | 12 | For isolated apps only | 6 |
 
 We would put the two settings of H into the first night. Then the nights have 29 and 44 agent-hours.
@@ -65,7 +66,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 - **What:** Your SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps can be opened only by the programs on a short list. Every other program is refused: Claude Code, Codex, `cargo`, scripts, and whatever you install next year. A balloon says what was refused, and you can allow it there. You can protect more folders, such as Documents.
 - **You notice:** A balloon when a program is refused.
 - **For:** The strongest piece here. It covers every program on the PC, however it was started, also what you start yourself in an open tab. A bad `build.rs` can't open your keys. Agents and builds work as they do today, because your projects stay open to all.
-- **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
+- **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. [Q](#q-keys-that-lie-around) finds those. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
 - **Would we take it:** Yes, first. The 12 hours are a rough guess, because nobody has tried it: a small part of Doma has to run as root and answer the kernel each time somebody opens a protected file. The passwords of apps come over the message bus and need a check of their own.
 - **Before:** The first version of A was the other way round, a wall around a few programs that were named. The owner wanted a list of those that are allowed.
 
@@ -272,13 +273,13 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 **5 agent-hours, later**
 
-<img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, an SSH key, a GitHub token, a Cargo token and an AWS key, each with its place and date. One button moves them into Doma Keys">
+<img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, a Cargo token, an AWS key, a Google key and an old SSH key, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
 
-- **What:** Doma looks for keys and tokens in your files, shows them, and moves them into [Doma Keys](#f-doma-keys).
+- **What:** Doma looks for keys and tokens in your files and shows them. For each, you choose: move it into [Doma Keys](#f-doma-keys), or protect the file ([A](#a-protected-files)), so that only the programs you name can open it.
 - **You notice:** A window once, then only for new ones.
-- **For:** It finds the ones you've forgotten, such as an old `.env`.
-- **Against:** Each kind has to be moved in its own way, which is why it takes 5 hours.
-- **Would we take it:** Later. It only makes sense once you have [F](#f-doma-keys).
+- **For:** It finds the ones you've forgotten, such as an old `.env`. That is the gap [A](#a-protected-files) leaves open. Protecting works for every kind of key, also when a program wants its key in a certain file.
+- **Against:** Moving takes most of the 5 hours, because each kind has to be moved in its own way. A protected `.env` is still open to everything that an allowed program starts.
+- **Would we take it:** Later. But the small version, only finding and protecting, is about 2 hours and needs only [A](#a-protected-files). We'd take that one as soon as A is there.
 
 ## We would skip these
 
