@@ -24,8 +24,8 @@ pub enum Pushed {
 
 /// An address that Git can use, and the name of the server for messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Address<'a> {
-    whole: &'a str,
+pub(crate) struct Address<'a> {
+    pub(crate) whole: &'a str,
     host: String,
     ssh: bool,
 }
@@ -33,7 +33,7 @@ struct Address<'a> {
 /// What Git may speak. Everything else would start another program.
 const PROTOCOLS: &str = "https:http:ssh:git:file";
 
-fn parse(address: &str) -> Result<Address<'_>> {
+pub(crate) fn parse(address: &str) -> Result<Address<'_>> {
     let bad = || Error::BadAddress(without_passwords(address));
     if address.is_empty() || address.starts_with('-') || address.chars().any(char::is_control) {
         return Err(bad());
@@ -125,7 +125,12 @@ fn ssh_command(options: &Options) -> String {
 }
 
 /// What went wrong with the network, in words that help.
-fn explain(repository: &Repository, doing: &str, address: &Address, output: &Output) -> Error {
+pub(crate) fn explain(
+    repository: &Repository,
+    doing: &str,
+    address: &Address,
+    output: &Output,
+) -> Error {
     let host = address.host.clone();
     let says = |words: &[&str]| words.iter().any(|word| output.said.contains(word));
     if says(&[
@@ -183,7 +188,7 @@ impl Repository {
         Ok(lock)
     }
 
-    fn on_the_network<'a>(
+    pub(crate) fn on_the_network<'a>(
         &'a self,
         doing: &'a str,
         address: &Address,
@@ -456,7 +461,7 @@ impl Repository {
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Where a browser would find the same repository.
-fn web_address(address: &str, parsed: &Address) -> Option<String> {
+pub(crate) fn web_address(address: &str, parsed: &Address) -> Option<String> {
     if parsed.host.starts_with('/') || parsed.host.is_empty() {
         return None;
     }

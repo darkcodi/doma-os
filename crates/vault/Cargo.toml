@@ -1,0 +1,30 @@
+[package]
+name = "doma-vault"
+description = "The entries of Doma Keys: sealing, bringing two computers together, import and export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-secrets.workspace = true
+base64 = "0.23"
+# The same version as the one of age.
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+ed25519-dalek = { version = "3", features = ["zeroize"] }
+hex.workspace = true
+rustix = { workspace = true, features = ["rand"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize = { version = "1.9", features = ["serde", "std"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+doma-history.workspace = true
+tempfile.workspace = true
