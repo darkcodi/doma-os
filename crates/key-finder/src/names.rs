@@ -393,6 +393,7 @@ fn judge(value: &[u8], kind: Kind, how: &Value, place: &Place) -> Option<Sure> {
     let is_path = value.starts_with(b"/") || value.starts_with(b"~") || value.starts_with(b"./");
     // `$2b$10$...` is what a password was turned into, and `password: !vault` says where it is.
     let is_other = value.starts_with(b"$")
+        || value.starts_with(b"SCRAM-")
         || value.starts_with(b"!") && !how.quoted
         || value.starts_with(b"&");
     if value.len() < 6 || value.len() > MOST_VALUE || is_address || is_other || is_example(value) {

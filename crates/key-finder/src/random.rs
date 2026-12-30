@@ -158,8 +158,8 @@ fn is_words(part: &[u8]) -> bool {
             )
         })
         .count();
-    letters.len() <= 2
-        || letters.len() >= humps * 4 && vowels * 4 >= letters.len()
+    letters.len() <= 3
+        || letters.len() * 2 >= humps * 7 && vowels * 4 >= letters.len()
         || letters.iter().all(u8::is_ascii_uppercase)
 }
 
@@ -207,6 +207,7 @@ mod tests {
             "service-account-1",
             "utf8mb4_unicode_ci",
             "io.github.someApp.Name",
+            "davmail.ssl.keyPass",
             "$2b$10$notakey",
             "${SECRET_VALUE}",
         ] {
