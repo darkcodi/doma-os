@@ -295,9 +295,7 @@ pub fn allowed_details(app: &Keys, cx: &ViewCx) -> View {
     let Some(grant) = app.grant() else {
         return lower::nothing();
     };
-    let several = app.allowed.len() > 1;
-    let all = several.then(|| button(TAKE_ALL_BACK, "Take all back"));
-    let buttons = [button(TAKE_BACK, "Take back")].into_iter().chain(all);
+
     let head = lower::head(
         face(&grant.by.name),
         &format!("{} may {}", grant.by.words(), grant.wants),
@@ -305,7 +303,7 @@ pub fn allowed_details(app: &Keys, cx: &ViewCx) -> View {
             "Until {}, with everything that it starts",
             when::until(grant.until, cx.now())
         ),
-        buttons,
+        [button(TAKE_BACK, "Take back")],
     );
     let facts = facts([
         ("Entry:", entry_name(grant, &app.rows)),

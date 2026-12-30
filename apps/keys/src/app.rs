@@ -812,9 +812,9 @@ impl Keys {
         match self.parts.iter().any(|open| open.key() == part.key()) {
             true => cx.raise(part.key()),
             false => {
-                let key = part.key();
+                let mut part = part;
+                part.opened(cx);
                 self.parts.push(part);
-                self.with_part(key, cx, |part, cx| part.message(Msg::Opened, cx));
             }
         }
     }
@@ -1944,7 +1944,7 @@ impl App for Keys {
             Msg::Answer { to, .. } | Msg::Done { to, .. } => {
                 self.with_part(to, cx, |part, cx| part.message(message, cx));
             }
-            Msg::Opened => {}
+
             Msg::GoTo(place) => self.go(place, cx),
             Msg::Made(password) => {
                 let is_taken = self

@@ -83,15 +83,6 @@ pub fn with(mover: Arc<dyn Mover>) -> Box<dyn Part> {
 }
 
 impl MoveIn {
-    /// The first message, because opening a window has no [`Cx`].
-    fn begin(&mut self, cx: &mut Cx<Msg>) {
-        let mover = self.mover.clone();
-        cx.work(move || Msg::Done {
-            to: KEY,
-            what: 0,
-            done: Box::new(mover.found()),
-        });
-    }
 
     fn waiting(&self) -> impl Iterator<Item = (usize, &Key)> {
         let keys = self.keys.iter().flatten().enumerate();
@@ -225,6 +216,15 @@ impl Part for MoveIn {
         )
     }
 
+    fn opened(&mut self, cx: &mut Cx<Msg>) {
+        let mover = self.mover.clone();
+        cx.work(move || Msg::Done {
+            to: KEY,
+            what: 0,
+            done: Box::new(mover.found()),
+        });
+    }
+
     fn view(&self, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.keys;
         let words = "An SSH key in a file can be copied by every program that runs as you. In Doma Keys, programs use it without seeing it, and only once you allow that.";
@@ -348,7 +348,7 @@ impl Part for MoveIn {
                     self.next(cx);
                 }
             }
-            Msg::Opened => self.begin(cx),
+
             _ => {}
         }
         Stays::Open
