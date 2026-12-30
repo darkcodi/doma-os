@@ -13,27 +13,27 @@ pub const PROTECT: &str = "keys.protect";
 pub const FINE: &str = "keys.fine";
 pub const SHOW: &str = "keys.show";
 pub const AGAIN: &str = "keys.again";
+pub const DAILY: &str = "keys.daily";
 pub const CLOSE: &str = "keys.close";
 
-const WIDTH: f32 = 540.0;
-/// The list has room for four keys, and grows with more of them until this many.
-const ROWS: (usize, usize) = (4, 12);
-const HEIGHT: f32 = 112.0;
-const ROW: f32 = 18.0;
+/// The list has room for so many keys, and grows with more of them.
+const ROOM: usize = 4;
 
 pub fn spec() -> WindowSpec {
-    WindowSpec::dialog(MAIN, APP.name, "", WIDTH).icon("key-file")
+    WindowSpec::dialog(MAIN, APP.name, "", Look::built_in().size.loose_keys.width).icon("key-file")
 }
 
 pub fn columns() -> Columns {
+    let sizes = &Look::built_in().size.loose_keys;
     Columns::new([
-        Column::new("what", "What", 140.0).unsorted(),
-        Column::new("where", "Where", 240.0).unsorted(),
-        Column::new("since", "Since", 110.0).unsorted(),
+        Column::new("what", "What", sizes.what).unsorted(),
+        Column::new("where", "Where", sizes.place).unsorted(),
+        Column::new("since", "Since", sizes.since).unsorted(),
     ])
 }
 
 pub fn main(app: &LooseKeys, cx: &ViewCx) -> View {
+    let sizes = &cx.look().size.loose_keys;
     let keys = app.keys.as_deref();
     let (picture, said) = match keys {
         Some([]) => ("info", words::sum(&[])),
@@ -48,11 +48,14 @@ pub fn main(app: &LooseKeys, cx: &ViewCx) -> View {
         .gap(10.0)
         .align(Align::Center)
         .rigid();
-    let rows = keys.unwrap_or_default().len().clamp(ROWS.0, ROWS.1);
+    let rows = keys
+        .unwrap_or_default()
+        .len()
+        .clamp(ROOM, sizes.most as usize);
     let list = column([list(app, cx).grow()])
         .align(Align::Stretch)
         .surface(Part::Sunk)
-        .height(HEIGHT + ROW * (rows - ROWS.0) as f32)
+        .height(sizes.list + cx.look().size.row * (rows - ROOM) as f32)
         .rigid();
     let line = label("keys.line", line(app))
         .margins(8.0, 0.0, 0.0, 0.0)
@@ -119,8 +122,11 @@ pub fn row_menu(app: &LooseKeys) -> Vec<MenuItem> {
     let again = MenuItem::new(AGAIN, "Look again")
         .keys("F5")
         .disabled(app.is_long || app.moving);
+    let daily = MenuItem::new(DAILY, "Look once a day")
+        .checked(app.daily == Some(true))
+        .disabled(app.daily.is_none());
     if chosen.is_empty() {
-        return vec![again];
+        return vec![again, daily];
     }
     vec![
         MenuItem::new(SHOW, "Show in Explorer")
@@ -132,6 +138,7 @@ pub fn row_menu(app: &LooseKeys) -> Vec<MenuItem> {
         MenuItem::new(FINE, "Don't warn again").disabled(app.moving),
         MenuItem::line(),
         again,
+        daily,
     ]
 }
 

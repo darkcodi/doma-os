@@ -143,6 +143,19 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("loose-keys", "Keys in your files", "key-file"),
+        Opens::App("loose-keys"),
+        "Keys and passwords that every program can read, and the way into Doma Keys.",
+        &[
+            "security",
+            "secrets",
+            "tokens",
+            "passwords",
+            "credentials",
+            ".env",
+        ],
+    ),
+    item(
         ("mouse", "Mouse Properties", "mouse"),
         Opens::Page("mouse"),
         "The buttons, how fast the pointer is, and what the touchpad and the TrackPoint do.",
@@ -298,7 +311,10 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Devices and connections",
         &["bluetooth", "devices", "printers", "tailscale", "wifi"],
     ),
-    ("Date, region and accounts", &["time", "region", "users"]),
+    (
+        "Date, region and accounts",
+        &["time", "loose-keys", "region", "users"],
+    ),
     (
         "Software and changes",
         &[

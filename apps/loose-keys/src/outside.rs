@@ -2,11 +2,12 @@
 //! the other.
 
 use crate::app::Msg;
-use doma_bus::SessionProxy;
+use doma_bus::{ProfileProxy, SessionProxy};
 use doma_loose_keys::look::{Where, check};
 use doma_loose_keys::moving::{Failed, Move};
 use doma_loose_keys::outside::{Guard, Nobody, Trouble, Vault};
 use doma_loose_keys::{Key, Limits, List, Way, look, way};
+use doma_profile::{Change, Computers, Setup};
 use doma_toolkit::Cx;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,11 +34,62 @@ impl Can {
     }
 }
 
+/// Whether Doma looks once a day. It is a line in the profile.
+pub trait Daily: Send {
+    /// None if nobody can say.
+    fn is_on(&mut self) -> Option<bool>;
+    fn set(&mut self, on: bool) -> Result<(), String>;
+}
+
+const KEY: &str = "security.keys-in-files";
+
+/// The owner's profile, by its service.
+struct Profile;
+
+impl Profile {
+    fn ask<T>(work: impl Future<Output = Result<T, doma_bus::Error>>) -> Result<T, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        let work = async { tokio::time::timeout(SOON, work).await };
+        match runtime.map_err(|error| error.to_string())?.block_on(work) {
+            Ok(done) => done.map_err(|error| error.to_string()),
+            Err(_) => Err("Doma's profile service doesn't answer.".into()),
+        }
+    }
+}
+
+impl Daily for Profile {
+    fn is_on(&mut self) -> Option<bool> {
+        let setup = Profile::ask(async {
+            let bus = zbus::Connection::session().await?;
+            Ok(ProfileProxy::new(&bus).await?.setup().await?)
+        });
+        let setup: Setup = serde_json::from_str(&setup.ok()?).ok()?;
+        Some(setup.security.keys_in_files)
+    }
+
+    fn set(&mut self, on: bool) -> Result<(), String> {
+        let change = Change::Set {
+            key: KEY.into(),
+            value: on.into(),
+            computers: Computers::All,
+        };
+        let changes = serde_json::to_string(&[change]).map_err(|error| error.to_string())?;
+        Profile::ask(async {
+            let bus = zbus::Connection::session().await?;
+            ProfileProxy::new(&bus).await?.apply(&changes).await?;
+            Ok(())
+        })
+    }
+}
+
 struct Inner {
     home: PathBuf,
     state: PathBuf,
     vault: Mutex<Box<dyn Vault>>,
     guard: Mutex<Option<Box<dyn Guard>>>,
+    daily: Mutex<Box<dyn Daily>>,
     stop: AtomicBool,
 }
 
@@ -56,7 +108,7 @@ impl Outside {
         let state = get("DOMA_STATE")
             .or_else(|| Some(get("XDG_STATE_HOME")?.join("doma")))
             .unwrap_or_else(|| home.join(".local/state/doma"));
-        Outside::with(home, state, Box::new(Nobody), None)
+        Outside::with(home, state, Box::new(Nobody), None, Box::new(Profile))
     }
 
     pub fn with(
@@ -64,12 +116,14 @@ impl Outside {
         state: PathBuf,
         vault: Box<dyn Vault>,
         guard: Option<Box<dyn Guard>>,
+        daily: Box<dyn Daily>,
     ) -> Outside {
         Outside(Arc::new(Inner {
             home,
             state,
             vault: Mutex::new(vault),
             guard: Mutex::new(guard),
+            daily: Mutex::new(daily),
             stop: AtomicBool::new(false),
         }))
     }
@@ -141,6 +195,16 @@ impl Outside {
                 None => Nobody.protect(own.home.join(&key.path), programs),
             };
             Msg::Protecting(asked)
+        });
+    }
+
+    /// Whether Doma looks once a day, after setting it if somebody wants that. Ends in [`Msg::Daily`].
+    pub fn daily(&self, set: Option<bool>, cx: &mut Cx<Msg>) {
+        let own = self.0.clone();
+        cx.work(move || {
+            let mut daily = own.daily.lock().unwrap();
+            let set = set.map_or(Ok(()), |on| daily.set(on));
+            Msg::Daily(daily.is_on(), set)
         });
     }
 

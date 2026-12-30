@@ -5,17 +5,36 @@
 use doma_loose_keys::List;
 use doma_loose_keys::fake::{self, Fake, put};
 use doma_loose_keys_app::app::{APP, LooseKeys};
-use doma_loose_keys_app::outside::Outside;
+use doma_loose_keys_app::outside::{Daily, Outside};
 use doma_toolkit::{Harness, Mods};
 use jiff::{ToSpan, ZonedDateTime};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 type App = Harness<LooseKeys>;
+
+/// The line in the profile.
+#[derive(Clone)]
+struct Line(Arc<Mutex<Result<bool, &'static str>>>);
+
+impl Daily for Line {
+    fn is_on(&mut self) -> Option<bool> {
+        Some(self.0.lock().unwrap().unwrap_or(true))
+    }
+
+    fn set(&mut self, on: bool) -> Result<(), String> {
+        let mut line = self.0.lock().unwrap();
+        (*line)?;
+        *line = Ok(on);
+        Ok(())
+    }
+}
 
 struct Home {
     folder: tempfile::TempDir,
     outside: Fake,
+    daily: Line,
 }
 
 /// The four keys of the approved picture, from as long ago as there.
@@ -23,6 +42,7 @@ fn home() -> Home {
     let home = Home {
         folder: tempfile::tempdir().unwrap(),
         outside: Fake::default(),
+        daily: Line(Arc::new(Mutex::new(Ok(true)))),
     };
     let files = fake::files();
     let text = |path: &str| files.iter().find(|file| file.0 == path).unwrap().1.clone();
@@ -79,7 +99,13 @@ impl Home {
     fn open_with(&self, vault: Box<dyn doma_loose_keys::outside::Vault>, guard: bool) -> App {
         let guard = guard
             .then(|| Box::new(self.outside.clone()) as Box<dyn doma_loose_keys::outside::Guard>);
-        let outside = Outside::with(self.at().into(), self.state(), vault, guard);
+        let outside = Outside::with(
+            self.at().into(),
+            self.state(),
+            vault,
+            guard,
+            Box::new(self.daily.clone()),
+        );
         let mut app = Harness::with(APP, 1.0, Value::Null, Vec::new(), move |start, cx| {
             LooseKeys::with(outside.clone(), start, cx)
         });
@@ -292,4 +318,27 @@ fn a_name_from_a_stranger_stays_in_its_row() {
         "{name}"
     );
     picture(app, "odd");
+}
+
+#[test]
+fn the_menu_turns_the_daily_look_off() {
+    let home = home();
+    let mut app = home.open();
+    let item = |app: &App| {
+        app.open_menu()
+            .into_iter()
+            .find(|item| item.id == "keys.daily")
+            .unwrap()
+    };
+    app.right_click("keys.row.0");
+    assert!(item(&app).checked == Some(true) && !item(&app).disabled);
+    app.click("keys.daily");
+    app.wait();
+    assert_eq!(*home.daily.0.lock().unwrap(), Ok(false));
+    app.right_click("keys.row.0");
+    assert_eq!(item(&app).checked, Some(false));
+    *home.daily.0.lock().unwrap() = Err("Nobody answers.");
+    app.click("keys.daily");
+    app.wait_until("the reason is there", |app| app.windows().len() == 2);
+    assert_eq!(app.node("alert.more").name, "Nobody answers.");
 }

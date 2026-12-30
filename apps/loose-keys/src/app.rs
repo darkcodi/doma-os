@@ -18,6 +18,8 @@ pub enum Msg {
     /// For each key: the names of its entries in Doma Keys, or why it is still in its file.
     Moved(Vec<Result<Vec<String>, String>>),
     Protecting(Result<(), String>),
+    /// Whether it looks once a day, if anybody knows, and whether that could be changed.
+    Daily(Option<bool>, Result<(), String>),
     Nothing,
 }
 
@@ -31,6 +33,8 @@ pub struct LooseKeys {
     pub(crate) columns: Columns,
     /// Keys are on their way.
     pub(crate) moving: bool,
+    /// It looks once a day. None: nobody knows.
+    pub(crate) daily: Option<bool>,
     /// What has just happened, below the list until something else is chosen.
     pub(crate) said: Option<String>,
     /// Why something didn't work.
@@ -45,6 +49,7 @@ impl LooseKeys {
     /// With another home folder, for tests.
     pub fn with(outside: Outside, _: Start, cx: &mut Cx<Msg>) -> LooseKeys {
         outside.list(false, cx);
+        outside.daily(None, cx);
         LooseKeys {
             outside,
             keys: None,
@@ -57,6 +62,7 @@ impl LooseKeys {
             selection: Selection::maybe(None),
             columns: view::columns(),
             moving: false,
+            daily: None,
             said: None,
             trouble: None,
         }
@@ -125,6 +131,11 @@ impl LooseKeys {
             view::AGAIN if !self.is_long && !self.moving => {
                 self.said = None;
                 self.outside.list(true, cx);
+            }
+            view::DAILY => {
+                if let Some(on) = self.daily {
+                    self.outside.daily(Some(!on), cx);
+                }
             }
             view::CLOSE => self.close(cx),
             _ => {}
@@ -220,6 +231,13 @@ impl App for LooseKeys {
             }
             Msg::Moved(done) => self.moved(done),
             Msg::Protecting(Err(why)) => self.trouble = Some(("The file can't be protected", why)),
+            Msg::Daily(on, set) => {
+                self.daily = on;
+                self.trouble = set
+                    .err()
+                    .map(|why| ("Your profile wasn't changed", why))
+                    .or(self.trouble.take());
+            }
             Msg::Protecting(Ok(())) | Msg::Nothing => {}
         }
     }
