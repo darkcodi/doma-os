@@ -3048,6 +3048,7 @@ dependencies = [
  "doma-picture-reader",
  "doma-pictures",
  "doma-screens",
+ "doma-who",
  "image",
  "jiff",
  "memchr",

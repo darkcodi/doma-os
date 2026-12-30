@@ -537,6 +537,9 @@ impl State {
 
     /// A press on this spot makes its window active, or gives a part of the desktop the keyboard.
     pub(super) fn click(&mut self, under: &Under) {
+        if !matches!(under, Under::Surface { of: Owner::Layer(root), .. } if self.is_list(root)) {
+            self.leave_list();
+        }
         match under {
             Under::Surface { of, .. } => match of {
                 Owner::Window(window) => {

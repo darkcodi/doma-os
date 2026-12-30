@@ -30,6 +30,7 @@ mod keys;
 mod layers;
 mod lid;
 mod lines;
+mod list;
 mod lock;
 mod nobody;
 mod saved;
@@ -68,6 +69,7 @@ pub struct Desktop {
     saved: saved::Saved,
     early: early::Early,
     sights: sights::Sights,
+    list: list::List,
 }
 
 impl Desktop {
@@ -108,6 +110,7 @@ pub(crate) fn start(state: &mut State, options: &Options) -> Result<(), StartErr
         saved: saved::Saved::default(),
         early: early::Early::default(),
         sights: sights::Sights::default(),
+        list: list::List::default(),
     };
     state.tell_layouts();
     state.start_counting();
@@ -137,7 +140,12 @@ pub(crate) fn notice(state: &mut State, notice: &Notice) {
             state.news();
             state.save_soon();
         }
-        Notice::WindowChanged(_) | Notice::ActiveChanged(_) => state.news(),
+        Notice::ActiveChanged(_) => {
+            state.leave_list();
+            state.news();
+        }
+        Notice::Covered(true) => state.leave_list(),
+        Notice::WindowChanged(_) => state.news(),
         Notice::PlacesChanged => state.save_soon(),
         Notice::DisplaysChanged => {
             state.fit_lock_surfaces();
