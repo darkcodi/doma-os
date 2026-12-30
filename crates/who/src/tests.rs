@@ -336,3 +336,26 @@ fn it_reads_the_real_thing() {
     }
     let _ = std::io::stdout().flush();
 }
+
+#[test]
+fn a_program_that_the_owner_has_typed_isnt_what_the_owner_says() {
+    let of = |file, environment: &'static [&'static str]| {
+        in_terminal(|all| {
+            let last = at(all, SUDO);
+            (last.file, last.words, last.environment) = (file, &["doma-starts"], environment);
+        })
+    };
+    let real = of("/nix/store/x-doma/bin/doma-starts", &[]);
+    assert_eq!(real.typed_part_of_doma(), Some("doma-starts"));
+    let wrong = [
+        of(
+            "/nix/store/x-doma/bin/doma-starts",
+            &["LD_PRELOAD=/tmp/x.so"],
+        ),
+        of("/home/sam/bin/doma-starts", &[]),
+        of("/nix/store/c/bin/claude", &[]),
+    ];
+    for wrong in wrong {
+        assert!(wrong.typed() && wrong.typed_part_of_doma().is_none());
+    }
+}

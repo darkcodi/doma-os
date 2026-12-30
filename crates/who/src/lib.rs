@@ -434,6 +434,14 @@ impl Chain {
         (started && !self.is_changed).then_some(name)
     }
 
+    /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma-starts`. For a
+    /// service that gets a message: [`Chain::typed`] alone is also true for every other program that the owner has typed, and one of
+    /// those can send whatever it likes.
+    pub fn typed_part_of_doma(&self) -> Option<&str> {
+        let name = self.is_ours(self.first())?;
+        (self.typed() && !self.is_changed).then_some(name)
+    }
+
     /// The name of a program that came with Doma.
     fn is_ours<'a>(&self, program: &'a Program) -> Option<&'a str> {
         let name = program.name.as_str();
