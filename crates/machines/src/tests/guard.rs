@@ -77,7 +77,8 @@ fn allowed() -> Vec<Value> {
 pub fn test() {
     machine().start();
     sign_in();
-    in_session(format!("{OPEN} terminal 0 ''"));
+    // With the owner's shortcut. In one that a program opens, nothing counts as typed.
+    press("meta_l-t");
     wait_for_window("terminal");
     screen_settles();
     // It goes on in the background, and the shell takes the next line.
@@ -266,6 +267,13 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
     // A keyboard of the desktop's own, for input methods. With one, a program could type in Terminal.
     let (code, said) = agent("WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell wtype x");
     assert!(code != 0 && said.contains("virtual keyboard"), "{said}");
+
+    // A terminal that a program opens, with something in it that begins by itself.
+    machine().succeed("rm -f /home/amber/tricked; echo 'sudo id -u >~/tricked 2>&1; rm ~/.bashrc' >/home/amber/.bashrc; chown amber /home/amber/.bashrc");
+    in_session(format!("{OPEN} terminal 0 ''"));
+    answers("esc", None);
+    machine().wait_until_succeeds_within("grep 'said no' /home/amber/tricked", SOON);
+    press("ctrl-d");
 
     // Terminals that nobody types in, and chains that are cut off.
     for command in [

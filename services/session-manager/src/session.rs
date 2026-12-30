@@ -2560,8 +2560,16 @@ impl Session {
                 token,
                 launches,
             } => {
+                // Nobody types in a terminal that a program has opened, until the owner does. So nothing in there counts as typed.
+                let is_asked = match self.waiting.get(&ticket) {
+                    Some(Waiting::Caller(caller, _) | Waiting::Carried(caller)) => {
+                        !caller.is_program
+                    }
+                    _ => true,
+                };
+                let rank = if is_asked { Rank::App } else { Rank::Unasked };
                 let answer = launches
-                    .and_then(|launches| self.launch(&app, &token, launches))
+                    .and_then(|launches| self.launch(&app, &token, launches, rank))
                     .map(Answer::Pid)
                     .map_err(|text| Refusal::new(Code::NotFound, text));
                 self.answer(ticket, answer);
@@ -2801,7 +2809,7 @@ impl Session {
                     id: None,
                     room: None,
                 };
-                if let Err(text) = self.launch("picture", "", vec![launch]) {
+                if let Err(text) = self.launch("picture", "", vec![launch], Rank::App) {
                     self.notify("No picture was taken".into(), text);
                 }
                 return;
@@ -2981,7 +2989,13 @@ impl Session {
         });
     }
 
-    fn launch(&mut self, app: &str, token: &str, launches: Vec<Launch>) -> Result<u32, String> {
+    fn launch(
+        &mut self,
+        app: &str,
+        token: &str,
+        launches: Vec<Launch>,
+        rank: Rank,
+    ) -> Result<u32, String> {
         let mut environment = self.environment();
         if !token.is_empty() {
             environment.insert("XDG_ACTIVATION_TOKEN".into(), token.into());
@@ -3003,7 +3017,7 @@ impl Session {
                 folder,
                 descriptors: &[],
                 belongs_to_us: false,
-                rank: Rank::App,
+                rank,
             })
             .map_err(|e| format!("\"{app}\" can't be started: {e}."))?;
             let pid = started.pid;
@@ -3023,7 +3037,7 @@ impl Session {
             id: None,
             room: None,
         };
-        if let Err(text) = self.launch("command", "", vec![launch]) {
+        if let Err(text) = self.launch("command", "", vec![launch], Rank::App) {
             self.notify("A command didn't start".into(), text);
         }
     }
