@@ -8,6 +8,7 @@
 //! | `login` | greetd, which needs PAM and a display |
 //! | `nix` | Nix, for the apps that the profile service gets. Every made-up system has it as `sw/bin/nix` |
 //! | `systemd` | The list of services that Services shows |
+//! | `keys` | Doma Keys and the guard, with the entries and the log of somebody called Sam |
 //! | `cups` | The print service. `cups-wish` lets something happen in it, such as `empty canon` |
 //! | `app` | A third-party app that is installed in the version that runs |
 //! | `computer` | Nothing. It makes the system and the apps that a screen begins with |
@@ -26,6 +27,7 @@ mod confirm;
 mod cups;
 mod folders;
 mod home;
+mod keys;
 mod login;
 mod moves;
 mod nix;
@@ -77,6 +79,8 @@ enum Part {
     },
     /// systemd, with services that nobody has
     Systemd,
+    /// Doma Keys, with entries that open nothing
+    Keys,
     /// Lets something happen in the made-up print service, such as: print hp 5 Shot list.pdf
     CupsWish {
         #[arg(required = true)]
@@ -153,6 +157,7 @@ fn run(part: Part) -> Result<ExitCode, String> {
                 serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
             }
             Part::Systemd => systemd::serve().await?,
+            Part::Keys => keys::serve().await?,
             Part::Cups { world } => cups::serve(cups::world(&world)?).await?,
             Part::CupsWish { words } => cups::wish(&words.join(" ")).await?,
             Part::Login { greeter } => return login::run(&screen, &greeter).await,
