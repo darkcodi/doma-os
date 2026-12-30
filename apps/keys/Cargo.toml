@@ -19,5 +19,22 @@ name = "doma-keys"
 path = "src/main.rs"
 
 [dependencies]
+doma-bus.workspace = true
+doma-desktop.workspace = true
+doma-guard.workspace = true
+doma-key-import.workspace = true
 doma-keys.workspace = true
 doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false }
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
+doma-keys = { workspace = true, features = ["fake"] }
+tempfile.workspace = true
