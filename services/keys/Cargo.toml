@@ -1,0 +1,32 @@
+[package]
+name = "doma-keys-service"
+description = "Keeps everything secret: opens with the sign-in, and has the passwords of apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-log.workspace = true
+rustix = { workspace = true, features = ["rand"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+# Makes a password expensive to guess.
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+# Same version as age.
+chacha20poly1305 = "0.11"
+hex.workspace = true
+# How apps and the Secret Service agree on a key, and what the service before this one has written.
+oo7 = { version = "0.7", features = ["unstable"] }
+zeroize = { version = "1.9", features = ["serde"] }
+
+[dev-dependencies]
+tempfile.workspace = true
