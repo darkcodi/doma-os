@@ -613,6 +613,8 @@ After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-
 - **Allow does nothing in the first 0.7 seconds,** so a click that was meant for something else allows nothing.
 - **Show it** opens **Starts by Itself** in Control Panel. **Put Away** has what went, with **Allow**, **Show it** in Explorer, and the check box that turns all of it off. **Allowed** has what may start, and **Put away** for each.
 
+![Starts by Itself in Control Panel. A list with the alias st of Git, nix-update.service and ~/.bashrc, what each is and when it was put away. Below it, where the selected one belongs, and the buttons Show it and Allow. The check box Put away what isn't declared is on](images/starts-by-itself.png)
+
 ### Software
 
 Software offers everything in nixpkgs. It opens with a list of apps in the order of their names. None of them is recommended, goes first or is selected before somebody chooses one. Search finds all others. **Everything** and **Installed** are two tabs.
