@@ -1,6 +1,6 @@
 //! `os.doma.Guard1` on the system bus. Anybody can call it, so each method says who may.
 
-use crate::guard::Guard;
+use crate::guard::{Guard, is_of_the_system};
 use crate::look;
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
@@ -103,7 +103,11 @@ impl Interface {
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
         let unit = reader.unit(chain.first().pid);
-        json(&Who::of(&chain, unit))
+        let mut who = Who::of(&chain, unit);
+        for (program, own) in who.programs.iter_mut().zip(&chain.programs) {
+            program.of_system = is_of_the_system(own);
+        }
+        json(&who)
     }
 
     async fn look(
