@@ -743,7 +743,12 @@ impl App for Terminal {
                 Asking::Paste(own) if own.risk.is_some() => "Terminal",
                 Asking::Paste(..) => "Paste",
             };
-            windows.push(WindowSpec::dialog("asks", title, MAIN, sizes.width + 60.0));
+            let width = match asking {
+                // As in the approved picture.
+                Asking::Paste(own) if own.risk.is_some() => 430.0,
+                _ => sizes.width + 60.0,
+            };
+            windows.push(WindowSpec::dialog("asks", title, MAIN, width));
         }
         if self.trouble.is_some() {
             windows.push(WindowSpec::alert("trouble", "Terminal", MAIN));
