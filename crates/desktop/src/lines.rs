@@ -2,7 +2,7 @@
 
 use crate::{Clicks, Pointing};
 use doma_profile::{Display, Keyboard, Projection};
-use doma_screens::protocol::{Node, Window};
+use doma_screens::protocol::{Node, Rect, Window};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

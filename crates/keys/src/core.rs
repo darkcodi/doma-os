@@ -48,6 +48,13 @@ pub trait Core: Send + Sync {
 
     fn details(&self, id: &Id) -> Result<Details, Refusal>;
 
+    /// Whether this field has this very value. It is only compared, nothing leaves and nothing is written down, so **nobody may hear the answer
+    /// as often as they like.** For Firefox, which offers to save what isn't there yet.
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let _ = (id, field, value);
+        false
+    }
+
     /// The entry that this server took last, by the checksum of its key. It goes first, because the first key that fits decides the account.
     fn takes(&self, server: &str) -> Option<Id>;
     fn took(&self, server: &str, id: &Id);
@@ -105,6 +112,18 @@ pub trait Core: Send + Sync {
     /// [`crate::firefox::Place::patience`], and if another one takes its place. A list takes the place of a list, and a balloon that of a
     /// balloon. Whoever waited for the old one hears `None` right away.
     fn offer(&self, offer: Offer) -> Option<usize>;
+    /// Somebody is at a field of this site, and nothing here fits. Whether something could come from elsewhere in the next seconds, such as a
+    /// login that was made on the phone a moment ago. [`Event::Changed`] says when it is here.
+    fn looks_elsewhere(&self, site: &str) -> bool {
+        let _ = site;
+        false
+    }
+
+    /// More rows for a list that is open, such as a login that has just come from the phone. Those that are there keep their place, also under
+    /// the pointer, and [`Core::offer`] can give a number behind the old ones. Nothing happens if the list is closed.
+    fn add_rows(&self, offer: u64, more: Vec<crate::firefox::Choice>) {
+        let _ = (offer, more);
+    }
     /// Also one that hasn't opened yet: then it never does, and [`Core::offer`] gives `None` at once. A page can stop waiting at any moment.
     fn close(&self, offer: u64);
 
@@ -161,7 +180,7 @@ impl Feed {
                 }
             }
             // A list that is too old for a desk that has stopped reading. Whoever waits for it hears that after its time.
-            Event::Offer(_) if events.len() >= MOST => {}
+            Event::Offer(_) | Event::Rows { .. } if events.len() >= MOST => {}
             event => events.push_back(event),
         }
         self.rings.notify_all();

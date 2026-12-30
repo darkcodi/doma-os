@@ -504,6 +504,16 @@ fn is_in_the_store(program: &Program) -> bool {
     file.is_some_and(|file| file.starts_with("/nix/store"))
 }
 
+/// Whether this very file is the program of that name in any system that root has installed, also in an earlier one. For a program that a
+/// longer one starts, such as Firefox: after an update, that one goes on with what it has begun with.
+pub fn is_in_a_system(file: &Path, name: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let number = |file: &Path| fs::metadata(file).ok().map(|about| (about.dev(), about.ino()));
+    let own = number(file);
+    let mut systems = of_systems().into_iter();
+    own.is_some() && systems.any(|programs| number(&programs.join(name)) == own)
+}
+
 /// Whether a system that root has installed has this Doma build, such as `/nix/store/…-doma-0.3.0`. Everybody can put another one into the
 /// Nix store.
 pub fn is_installed(build: &Path) -> bool {

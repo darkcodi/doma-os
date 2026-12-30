@@ -11,9 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-guard.workspace = true
 doma-keys.workspace = true
+doma-keys-firefox = { path = "../keys-firefox" }
 doma-log.workspace = true
 doma-vault.workspace = true
+doma-who.workspace = true
 jiff.workspace = true
 rustix = { workspace = true, features = ["rand"] }
 serde.workspace = true

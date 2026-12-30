@@ -446,6 +446,11 @@ pub enum Event {
     // For the part on the desktop.
     /// Shows this list, in place of another one of the [same sort](crate::firefox::Place::is_balloon). A list never closes a balloon.
     Offer(Offer),
+    /// More rows for the list that is open, at its end.
+    Rows {
+        offer: u64,
+        more: Vec<crate::firefox::Choice>,
+    },
     Gone {
         offer: u64,
     },

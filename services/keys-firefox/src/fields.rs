@@ -1,19 +1,6 @@
 //! What the fields of a page are for. The add-on only describes them.
 
-use serde::Deserialize;
-
-/// As the page has it, so none of it is true just because it says so. Only `seen` is the add-on's own word.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct Field {
-    pub r#type: String,
-    pub autocomplete: String,
-    pub name: String,
-    pub id: String,
-    pub label: String,
-    pub filled: bool,
-    pub seen: bool,
-}
+use doma_keys::firefox::Field;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum For {
@@ -76,10 +63,9 @@ const WORDS: &[(For, &[&str])] = &[
     ),
 ];
 
-impl Field {
-    /// What it is for, by itself.
-    pub fn is_for(&self) -> For {
-        let words: Vec<&str> = self.autocomplete.split_ascii_whitespace().collect();
+/// What it is for, by itself.
+fn is_for(field: &Field) -> For {
+        let words: Vec<&str> = field.autocomplete.split_ascii_whitespace().collect();
         let says = |word| {
             words
                 .iter()
@@ -88,7 +74,7 @@ impl Field {
         if says("one-time-code") {
             return For::Code;
         }
-        if self.r#type == "password" {
+        if field.r#type == "password" {
             return if says("new-password") {
                 For::NewPassword
             } else {
@@ -98,21 +84,20 @@ impl Field {
         if says("username") || says("webauthn") {
             return For::User;
         }
-        let all = format!("{} {} {}", self.name, self.id, self.label).to_lowercase();
+        let all = format!("{} {} {}", field.name, field.id, field.label).to_lowercase();
         let found = WORDS
             .iter()
             .find(|(_, words)| words.iter().any(|word| all.contains(word)));
         match found {
             Some((is, _)) => *is,
-            None if says("email") || self.r#type == "email" => For::User,
+            None if says("email") || field.r#type == "email" => For::User,
             None => For::Other,
         }
-    }
 }
 
 /// What each is for, seen together. Two empty passwords are a new one and the same again. The field before a password is the name.
 pub fn sort(fields: &[Field]) -> Vec<For> {
-    let mut all: Vec<For> = fields.iter().map(Field::is_for).collect();
+    let mut all: Vec<For> = fields.iter().map(is_for).collect();
     let passwords: Vec<usize> = (0..all.len())
         .filter(|at| matches!(all[*at], For::Password | For::NewPassword))
         .collect();
