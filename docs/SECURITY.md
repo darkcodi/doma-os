@@ -48,6 +48,10 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first manual push and warns you. An automatic push waits if Doma cannot verify that the repository is private. Secrets in it are encrypted | 30 |
 | You or an agent push a commit with a key in it, and strangers read it | [Doma looks at every push](#keys-in-a-push) and asks first. `git push --no-verify` goes around it | |
+| A key lies in a plain file, where every program can read it | [A daily look](#keys-that-lie-around) finds it. You can then move or protect it | |
+| A program that you have started becomes root without your knowledge | [A window](#becoming-root) shows the command and asks. What you type yourself needs no answer | |
+| A project from the internet starts something as soon as you go there, or start a tool in it | [Doma shows it first](#projects-of-somebody-else) and holds it until you answer, as far as it can | |
+| A package that you use turns out to be bad, or has a hole | [Versions younger than 7 days wait](#no-package-younger-than-7-days), [a daily look](#known-holes-in-packages) finds known holes, and [`doma hit`](#was-i-hit) says whether you had a bad one | |
 | Somebody else with access to your repository wants your secrets | Only the recovery key opens them for a new installation, and it isn't in the repository | 20, 30 |
 
 Names can be private too. A list of apps or a folder called `~/Projects/secret-client` says something about you, and they are in the repository as they are. That is one more reason why it has to be private.
@@ -90,61 +94,6 @@ A profile without a line of code can still do harm. When it comes back from your
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 
 **System Properties and Doma Update ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
-
-### Pictures from strangers
-
-Most pictures come from somebody else: from the web, a chat or a USB drive. A file can be made to take over the program that decodes it, and Explorer looks into every picture of a folder as soon as you open it.
-
-So nothing in Doma looks into a picture on its own account. A program without rights does, `doma-picture-reader`, with a new process for each picture:
-
-- **It gets the open file and a piece of memory to write to, and no name.** Before it looks at the first byte, it gives up everything else for good. From then on, the kernel refuses to open files, to connect, to start programs and to look at other processes (seccomp).
-- **It has limits** for memory and time. If it breaks them or crashes, the picture counts as damaged, and Explorer goes on.
-- **Its answer isn't trusted either.** The app checks that it holds as many pixels as it says.
-
-Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
-
-**The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
-
-### A paste into Terminal
-
-Many tools are installed with one line from a page, such as `curl https://… | sh`, and so is malware that calls itself one of them. [Terminal](DESIGN.md#terminal) reads a paste as a shell would, without running anything, and asks if something from the internet would run without showing itself, or something that is written in code.
-
-- **It follows the text, not a list of commands.** It knows pipes, quotes, `$(…)`, `<(…)`, variables, files that are downloaded and started later, `sudo`, `ssh` and other shells. A download that nothing runs doesn't ask: `curl … | jq`, `curl … | tar xz` or the number of a version.
-- **It is for what people copy, and not for somebody who has read its code.** Whoever wants to hide a command from it finds a way. No question doesn't mean that a paste is safe. A `git clone` with `make` behind it, a package from npm or a `.deb` don't ask either, although they run what others wrote.
-- **Open the script asks the server as `curl` does,** without a name, a password, a cookie or the headers of the command. What comes is a text of 2 MB at most, in a private file that can't be started. Hidden letters stand there with their number, such as `<U+202E>`. A server can still send something else the second time, or to somebody else, so the text is what it sent to you now and no promise.
-- **The names that look alike** are compared with about 40 from which people often install something, and with the letters of other alphabets. A new name that looks like nothing known, such as `get-shop-app.example`, isn't noticed.
-- **Hidden letters are left out for every program,** also for an agent that takes a paste as a text. A page can write instructions into them that only the agent reads.
-
-**Ask when it is risky** in the settings of Terminal turns all of this off, for all windows, and stands in the profile as `checks-paste = false`. The keys that end a paste are left out in any case, and several lines still ask.
-
-### Doma's own apps
-
-Notepad, Paint, Picture Viewer, Calculator, Keys in your files, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
-
-- **The internet and devices at home.** The kernel refuses every connection but those to programs on this computer, and also refuses it to every program that the app starts. Printing still works, because the print service talks to the printer.
-- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The others start nothing at all.
-- **Looking into other programs** that run, or changing their memory.
-
-**It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
-
-`crates/limits/src/apps.rs` has the list, and the tab [**Permissions**](APP_ISOLATION.md#the-properties-of-an-app) shows it. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
-
-### Finished programs
-
-Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
-
-- **What this protects from:** somebody who can change the files on the Releases page, but not the source. Another program under the name of a real one is refused before anything of it runs. So is everything else that comes from there and isn't in the file.
-- **What it doesn't protect from:** somebody who can push to the repository. They can change the source and the file together. That leaves a trace in Git, and a swapped file on the Releases page wouldn't.
-- **Not everything is compared.** If you run `nix build` in a terminal, Nix takes what the entries have. The installer doesn't compare either. Neither does a source without the file. Programs that are in the running system already aren't refused any more.
-- **The wrong program doesn't stay.** Doma deletes it, together with what was made with it. Nix doesn't allow that while something installed uses it. Then Doma says so, and refuses it again the next time.
-
-About the entries themselves:
-
-- Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
-- Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for one that you only look at.
-- GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
-
-**Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
 
 ## No passwords after sign-in
 
@@ -238,6 +187,16 @@ A tab of Terminal in which root runs something [is red](DESIGN.md#terminal), and
 
 **View > Settings** in Terminal turns the marks off.
 
+## Programs with full rights
+
+Five programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in, one remembers which radios are off, and the guard decides [who else becomes root](#becoming-root). [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The one for the radios takes no requests at all, and can write to nothing but its own folder and their switches. The guard listens to root and to the vault of Doma Keys, answers polkit, and lets you read its list and take a permission back.
+
+The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. It never starts what opens a shell of root, turns the computer off or erases something, and none that is made from a template of the system, because what stands after the `@` would go to a program that runs as root, such as the name of a kernel module. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. `sudo systemctl stop` leads to [the other window](#becoming-root).
+
+The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
+
+Nothing of [app isolation](APP_ISOLATION_DESIGN.md) runs as root. The program that holds a room runs as you, outside of the room, and reads what the app sends: file requests, packets, commands and messages. So it treats all of that as hostile.
+
 ## Secrets
 
 Some files and passwords should be there again after a new installation and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and nobody else can read them.
@@ -315,19 +274,260 @@ Many programs keep their keys in plain files, and every program you start can re
 
 **How it works.** `/etc/gitconfig` has a `pre-push` hook, which Git can read from there since version 2.54. It runs beside the hooks that a project has, and replaces none. To find out whether a repository on GitHub is public, Doma tries to read it there without signing in. It asks about no other repository and no other host.
 
-**To turn it off:** `security.keys-in-pushes = false` in your [profile](PROFILES.md#keys-in-a-push), or `git config hook.doma-keys.enabled false` for a single project.
+**To turn it off:** `security.keys-in-pushes = false` in your [profile](PROFILES.md#security), or `git config hook.doma-keys.enabled false` for a single project.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the limits, and what counts as a key)
 
-## Programs with full rights
+## Code from other people
 
-Five programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in, one remembers which radios are off, and the guard decides [who else becomes root](#becoming-root). [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The one for the radios takes no requests at all, and can write to nothing but its own folder and their switches. The guard listens to root and to the vault of Doma Keys, answers polkit, and lets you read its list and take a permission back.
+Most of what you build comes from others: the projects that you clone, and the packages that your own projects use. Doma can't tell good code from bad. It keeps a new project from starting something without you, makes new versions wait, and finds out what was here:
 
-The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. It never starts what opens a shell of root, turns the computer off or erases something, and none that is made from a template of the system, because what stands after the `@` would go to a program that runs as root, such as the name of a kernel module. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. `sudo systemctl stop` leads to [the other window](#becoming-root).
+| When | What Doma does |
+| --- | --- |
+| You clone or open a project | It shows [what would start without you](#projects-of-somebody-else) |
+| A tool chooses a version of a package | It takes [none younger than 7 days](#no-package-younger-than-7-days) |
+| Once a day | It looks for [known holes](#known-holes-in-packages) in the packages that you use |
+| You read in the news that a package was bad | [`doma hit`](#was-i-hit) says whether it was ever here |
 
-The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
+### Projects of somebody else
 
-Nothing of [app isolation](APP_ISOLATION_DESIGN.md) runs as root. The program that holds a room runs as you, outside of the room, and reads what the app sends: file requests, packets, commands and messages. So it treats all of that as hostile.
+A project can bring settings that start programs, and most tools don't say so. A cloned project once ran a command here as soon as something called `git status` in one of its folders. So Doma looks at every project that isn't yours before it can start something, and [a window](DESIGN.md#a-new-project) shows each command.
+
+**What it knows:** hooks, MCP servers, key helpers and risky variables of Claude Code (`.claude`, `.mcp.json`), servers of Codex and Gemini, hooks of Gemini and Cursor, plugins and servers of opencode, the scripts of `npm install` and its relatives, a Git repository hidden inside of the project, a `.git` that came in an archive, `.cargo/config.toml`, `rust-toolchain.toml`, tasks of VS Code that start with the folder, and `mise install`. It also counts characters that nobody sees in files for agents, such as `AGENTS.md`. `doma look FOLDER` prints the same for you and for agents.
+
+**What it doesn't know:** a `build.rs`, a `Makefile` or a test, because whoever builds a project runs its code. What direnv asks itself isn't repeated, and neither are the hooks of Codex and the servers of Cursor. A tool that isn't in this list can start something without a word.
+
+| When it looks | How |
+| --- | --- |
+| After `git clone`, `pull`, `switch` and `worktree add` | A hook in `/etc/gitconfig`, beside those of the project. It needs Git 2.54 or newer |
+| You go to a folder for the first time in bash, zsh or fish, or open a terminal there | Before the prompt appears. That is how a project from an archive is seen |
+| Claude Code starts | It asks Doma for settings before it reads the project (`/etc/claude-code/managed-settings.d/50-doma.json`) |
+| npm or pnpm is about to run a script of the project | They run it through `doma-script-shell` |
+
+Explorer shows files and starts none, so it doesn't look. **A clone in a hidden folder or outside of your home folder opens no window by itself,** because package managers clone there, too. Claude Code, npm and pnpm still ask before they start something of it.
+
+**Until you answer,** and if you close the window, this much is held:
+
+| What | Before an answer | After **Block all** |
+| --- | --- | --- |
+| Everything of Claude Code, also with `claude -p` | It waits up to 10 minutes, `claude -p` one minute. Then it starts without anything of the project | The same. **Your own hooks, plugins, servers and permissions keep working** |
+| Scripts of `npm install` and `pnpm install` | They wait as long, and are then left out | Left out |
+| A repository inside of the project | Git refuses it, always (`safe.bareRepository`) | Refused, also after a yes |
+| Files of Codex, opencode, Gemini, Cursor, Cargo, VS Code and mise, and files with hidden characters | `git clone` and the shell wait for the answer, up to a minute and 10 minutes. After that, **nothing holds them** | The file goes to `~/.local/state/doma/projects/away`. Git reports no change, and **Allow** brings it back |
+| Settings in a `.git` from an archive | The shell waits | They are taken out of `.git/config` |
+| Scripts of `yarn install` and `bun install` | The same as for Codex | **Nothing can block them.** The window says so |
+
+- **Your own projects ask nothing.** A project is yours if `git init` made it on this computer and it has no address, or if its address belongs to the account that your profile's repository is in. `github.user` in your Git settings adds another account. A clone of such a project is yours, too. **A fork in your account counts as yours,** whoever wrote it.
+- **A project can't pretend to be yours.** Names in commits don't count. If its `.git` was unpacked from an archive, what it says about its address doesn't count either: the kernel remembers when each file came to the disk, and an archive can't know that moment. A copy made with `cp -r` loses this trace.
+- **What was there before the update stays allowed,** as long as the file doesn't change. A new hook after a `git pull` is a new question, only about that hook. Once you have blocked a project, what it brings later is blocked without a question.
+- **Any program of yours can change the answers.** They are files in your home folder. This stops a project before it runs anything, and not a program that already runs.
+- **If a part of this fails,** Git, the shell, Claude Code and npm go on as without it.
+
+Repositories without a working folder need `git --git-dir=FOLDER` now if you use Git inside of them. To change that for you alone: `git config --global safe.bareRepository all`. Then **Block all** puts away the settings of a repository inside of a project instead. A line in the [profile](PROFILES.md#security) turns all of it off.
+
+If your company manages Claude Code from its own server, Claude Code takes its settings from there and doesn't ask Doma.
+
+### No package younger than 7 days
+
+Bad versions of packages for programming are usually found within hours. So a version has to be public for 7 days before a tool chooses it. **Only choosing waits.** What a `Cargo.lock` names already is taken, whatever its age, so no build fails because of this.
+
+| Tool | Where Doma's setting is | What it holds back | One exception |
+| --- | --- | --- | --- |
+| Cargo, from 1.100 | `/.cargo/config.toml` | `cargo update`, `cargo add` and every build that has to choose a version | A line in the [profile](PROFILES.md#how-old-a-package-has-to-be), and `cargo update zbus --precise 6.10.0` |
+| npm, from 11.10 | `/etc/npmrc` | `npm install` and `npm update` | `npm install NAME@VERSION --min-release-age-exclude=NAME` |
+| pip, from 26.1 | `/etc/pip.conf` | `pip install`, also for a version that a `requirements.txt` names | `pip install NAME==VERSION --uploaded-prior-to=P0D` |
+| uv | `/etc/uv/uv.toml` | Only `uv pip` | `uv pip install NAME==VERSION --exclude-newer-package NAME=false` |
+| pnpm | None | Its own limit of one day | `minimumReleaseAgeExclude` in the project's `pnpm-workspace.yaml` |
+
+- **Your own settings go first,** such as `~/.cargo/config.toml` or `~/.npmrc`. Doma touches no file in your home folder. For a project outside of your home folder, Cargo reads Doma's file before yours.
+- **An exception is for one version of one package.** Cargo can only let in every young version or none. So Doma's `cargo` command lets Cargo do that for this one update, and has everything else that came along chosen again by the usual rule. If the version needs other young ones, `Cargo.lock` stays as it was, and you get a list of them with the commands that let them in.
+- **A later `cargo update` keeps a version with an exception.** Without one, Cargo goes back to the newest version that is old enough, also if a younger one was in `Cargo.lock`.
+- **The build server keeps the same rule.** The computer that asks sends its rule along. A server with an older Doma ignores that and takes the newest.
+
+What it doesn't stop:
+
+- **`cargo install NAME` takes the newest version** and whatever that needs. Cargo ignores the setting there, still in 1.100. `cargo install --path` keeps to it.
+- **A program that runs as you can go around it,** with a variable, with an exception or with a file of its own. This is against bad versions and not against bad programs.
+- **A bad version that nobody notices for a week.** Once it is known, [`doma hit`](#was-i-hit) says whether you had it.
+- **Other registries,** if they don't say when something was published. Cargo takes such a version. pip and `uv pip` refuse everything from there, such as from the index of PyTorch. For `uv pip`, the exception in the table helps. For pip, write `PIP_CONFIG_FILE=/dev/null` in front of the command, which leaves out all of its settings.
+- **A pinned version that is young stops pip,** because pip has no lock file. It then only says that it can't find that version.
+- **An [isolated app](APP_ISOLATION.md) doesn't see the setting,** such as an editor from Software that starts Cargo by itself. Terminal isn't isolated.
+- **Whole uv projects.** The same setting for all of uv makes it treat every `uv.lock` without that setting as out of date. `uv sync --locked` then fails. For a project of your own, write `exclude-newer = "7 days"` below `[tool.uv]` in its `pyproject.toml`.
+- **pnpm with seven days.** pnpm checks the age of what is locked, too, and refuses the project. If you want that all the same, `minimumReleaseAge: 10080` belongs into `~/.config/pnpm/config.yaml`.
+
+### Known holes in packages
+
+Once a day, Doma compares the lock files of your projects with the public list of [RustSec](https://rustsec.org). If a package has a known hole, a balloon says so, with the version that repairs it. That is plain code without AI. [Known holes](DESIGN.md#known-holes) is the window for it, and `doma holes` the command.
+
+- **What it reads.** The lock files of Cargo, npm, pnpm, uv and pip, in Git repositories and other folders with such a file below your home folder. It leaves out links, hidden folders, caches, `target`, `node_modules` and what isn't on a disk of this computer. A worktree counts as its repository.
+- **What it compares.** Only Rust packages from crates.io, because the list has only those. Entries that say that nobody looks after a package any more, or that its code breaks a rule of Rust, are no holes. `doma holes` names them below the others.
+- **What leaves the computer.** One request for the list, which is the same for everybody. It says nothing about your projects. The list comes from GitHub over HTTPS and has 700 kB. It comes again only when it has changed. Without a network, the list from before counts.
+- **What strangers can do with it.** Lock files and entries of the list are only read, never run. They have a limit in size, and what isn't a plain name or version is left out. A title is cleaned before it shows. The address of a page is made from the number of the entry, so the list can't send you anywhere else.
+- **Copy for the agent** puts text of strangers in front of an agent: the titles of the entries. They are short, in quotes, and the text says that they are no instruction. The longer descriptions stay out.
+
+**What it can't do.** It knows only what somebody has reported, and it can't tell whether your program ever uses the broken part. A package that was copied into a project, or comes from a Git repository, isn't compared. Whoever can change your files can also turn this off or have a hole ignored.
+
+Turn it off with **Look once a day** in the window, or in the [profile](PROFILES.md#security).
+
+### Was I hit?
+
+Sooner or later, somebody finds out that a crate or another package was bad for a while. `doma hit arrayref@0.3.10` says in a few seconds whether that version was ever on this computer:
+
+- **Lock files,** those in your projects now and every version of them that Git still has: all branches, stashes, and commits that no branch leads to any more. With the dates and the commits.
+- **What was really there:** Cargo's cache and what it notes about it, build folders, the reports of the [build server](#the-build-server), the caches of npm, pnpm and uv, and the Nix store.
+- **What it is in now:** programs from nixpkgs that name their crates, whether they run at this moment, and each version of Doma on the disk.
+
+Then it says what the package could read and which keys to replace. `--all` lists each trace with its place, its dates and its commits, and `--json` is for agents. It takes several packages at once, ranges such as `'arrayref@>=0.3.10, <0.3.12'`, `npm:` and `pypi:` for other lists, and an ID of [RustSec](https://rustsec.org) instead of a name. The exit code is 1 for a yes, 0 for a no, and 9 if nothing was found but something couldn't be read.
+
+**What each finding means:**
+
+| It says | It means |
+| --- | --- |
+| In shop, from … to … | A lock file of that project named it. That alone runs nothing |
+| Downloaded | Its files were on the disk. Nothing of them ran yet |
+| Built | It was compiled. Its code ran if somebody then started the program or its tests |
+| Its own code ran while it was built | It has a build script or a macro, and that ran as a program of yours |
+| Part of … | It is in a finished program. If that runs as root, or is Doma itself, it could read everything |
+
+**A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
+
+**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too.
+
+**A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
+
+The command only reads, sends nobody the names of your projects, and never opens a file with a key. It stays offline, except for an ID that the list on this computer doesn't have yet. Then it gets the whole list anew, as the daily look does. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
+
+## Files and texts from other people
+
+Somebody can make a picture, an archive or a line on a page that tricks the program that opens it, or you. So Doma opens what comes from outside with as few rights as it can, and asks before a paste runs something.
+
+### Pictures from strangers
+
+Most pictures come from somebody else: from the web, a chat or a USB drive. A file can be made to take over the program that decodes it, and Explorer looks into every picture of a folder as soon as you open it.
+
+So nothing in Doma looks into a picture on its own account. A program without rights does, `doma-picture-reader`, with a new process for each picture:
+
+- **It gets the open file and a piece of memory to write to, and no name.** Before it looks at the first byte, it gives up everything else for good. From then on, the kernel refuses to open files, to connect, to start programs and to look at other processes (seccomp).
+- **It has limits** for memory and time. If it breaks them or crashes, the picture counts as damaged, and Explorer goes on.
+- **Its answer isn't trusted either.** The app checks that it holds as many pixels as it says.
+
+Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
+
+**The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
+
+### Archives
+
+An archive from the internet can say anything about itself. Explorer has one rule for each of its tricks:
+
+| What an archive can try | What happens |
+| --- | --- |
+| Names with `..`, and links that lead outside, also several of them together | Left out, and named in a message. The kernel checks every path |
+| Writing a file through a link | Links are made last, when everything else is written |
+| A path from the root, such as `/etc/passwd` | It begins in the new folder |
+| Two files with one name, or a file where a folder should be | The second one gets a number, or is left out. Nothing is replaced |
+| Devices, and programs that run as somebody else | Devices are left out, and that right is taken away |
+| Names that are too long, or have letters that nobody sees | Left out, or with `_` in place of those letters |
+| A few kilobytes that become petabytes, or millions of files | It ends while 5% of the disk, at most 512 MB, are still free, and after 2,000,000 files |
+| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on. If somebody takes it over, it reaches nothing else |
+
+Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust.
+
+**The process gives up everything else before it reads the first byte.** It opens the archive and the new folder, and from then on the kernel refuses all other files (Landlock), the internet, other programs and signals to them (seccomp). An archive with a mistake that lets it run code can write nonsense into the new folder, links that lead outside among it, and learn whether a file with a certain name exists, and that is all. What the process says is cut short and cleaned before Explorer shows it. **Compress** works the same way, and there the process can only read what you have chosen.
+
+A kernel that can't refuse one of these is a warning in the log, and the archive is unpacked all the same. Doma's own kernel can.
+
+### A paste into Terminal
+
+Many tools are installed with one line from a page, such as `curl https://… | sh`, and so is malware that calls itself one of them. [Terminal](DESIGN.md#terminal) reads a paste as a shell would, without running anything, and asks if something from the internet would run without showing itself, or something that is written in code.
+
+- **It follows the text, not a list of commands.** It knows pipes, quotes, `$(…)`, `<(…)`, variables, files that are downloaded and started later, `sudo`, `ssh` and other shells. A download that nothing runs doesn't ask: `curl … | jq`, `curl … | tar xz` or the number of a version.
+- **It is for what people copy, and not for somebody who has read its code.** Whoever wants to hide a command from it finds a way. No question doesn't mean that a paste is safe. A `git clone` with `make` behind it, a package from npm or a `.deb` don't ask either, although they run what others wrote.
+- **Open the script asks the server as `curl` does,** without a name, a password, a cookie or the headers of the command. What comes is a text of 2 MB at most, in a private file that can't be started. Hidden letters stand there with their number, such as `<U+202E>`. A server can still send something else the second time, or to somebody else, so the text is what it sent to you now and no promise.
+- **The names that look alike** are compared with about 40 from which people often install something, and with the letters of other alphabets. A new name that looks like nothing known, such as `get-shop-app.example`, isn't noticed.
+- **Hidden letters are left out for every program,** also for an agent that takes a paste as a text. A page can write instructions into them that only the agent reads.
+
+**Ask when it is risky** in the settings of Terminal turns all of this off, for all windows, and stands in the profile as `checks-paste = false`. The keys that end a paste are left out in any case, and several lines still ask.
+
+### Doma's own apps
+
+Notepad, Paint, Picture Viewer, Calculator, Keys in your files, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
+
+- **The internet and devices at home.** The kernel refuses every connection but those to programs on this computer, and also refuses it to every program that the app starts. Printing still works, because the print service talks to the printer.
+- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The others start nothing at all.
+- **Looking into other programs** that run, or changing their memory.
+
+**It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
+
+`crates/limits/src/apps.rs` has the list, and the tab [**Permissions**](APP_ISOLATION.md#the-properties-of-an-app) shows it. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
+
+## What an app sees
+
+**An app in a room sees its own things and what you have allowed.** That is each app from outside Doma, with [a few exceptions](APP_ISOLATION.md#which-apps-are-isolated).
+
+| Part | What it finds |
+| --- | --- |
+| Files | A home folder of its own. Yours are questions, and `~/.ssh` and its like aren't there at all |
+| Internet | A network of its own, in which each address is a question. This computer can't be reached |
+| Programs | Its own. Others of yours are questions, and what runs outside of the room doesn't show |
+| Message bus | File dialogs, balloons, the tray and what keeps the screen on. Not Doma, not systemd, and not the passwords of other apps |
+| Clipboard | What you paste, and nothing else without a question |
+| Keys | Those for its own window. This holds for old X11 apps, too, because each gets a server of its own |
+| Kernel | Less than a program outside: no new kinds of file systems, no debugging of others, no `sudo` |
+
+- **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
+- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful. **[Open in VM](APP_ISOLATION.md#in-a-vm) has two walls:** a kernel of its own, and around the program that runs the machine a sandbox with nothing of yours in it.
+- **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
+- **An app without a room can read and change everything of yours,** also the answers for other apps. An app in a room can't get at your profile, whatever you allow it.
+
+### What an app could try
+
+Three agents attacked app isolation on 29 December 2026, before anybody used it. They read the source and wrote apps that try to get more than they were given. None of them proved a way out of a room, which is no proof that there is none. This is what they tried, and what stops it now:
+
+| An app tries to | What stops it |
+| --- | --- |
+| Have you give away all of Home with one `Return`, by calling the button of the file dialog *Cancel* or its title *Save your picture* | Doma names the buttons and the folder itself, and takes no answer before you have had time to look |
+| Get more by opening a file, or `~`, with itself | That gives no right that the app doesn't have |
+| Have another app open a file that it can't read, also with a view of the disk that it has made | Doma finds the very file that the app sees, and asks before another app gets one of yours |
+| Slip in a second link or command while the first one is asked about | Each is a question of its own |
+| Use a key or click that was meant for something else | A question waits until you have stopped. A new window doesn't come to the front while you type elsewhere. Clicks don't fall through an app's window onto a dialog |
+| Ask until you give in | After three noes in a row, it has to wait, longer each time |
+| Borrow a name, such as Firefox or Doma, also with letters that look alike | A stranger says where it is from |
+| Pass for another download, to get its answers and its home | The ID has 32 digits of the file's hash |
+| Wait at a temporary file, such as `b.txt.tmp`, for another program to save there | It may make such files only beside one that it may change, and only while they stay in their place |
+| Get into a closed folder over a link, a second mount of the same disk, or another spelling of its name | Doma goes by where a folder really is, and by its name as the disk has it |
+| Give a link a second name in another folder, where it leads to something else | No link gets a second name where it leads out of what the app may read, and a link that is moved is looked at again |
+| Carry something out in a name that it looks up, also through the portal | A name is asked about before it goes out, and the portal looks up none for a room |
+| Take over the sound or X server that belongs to its room | Both run in sandboxes of their own, as strict as the room, with nothing of yours |
+| Start without its room, because something is missing | It doesn't start |
+
+[What it can't do](APP_ISOLATION.md#what-it-cant-do) says what stays open.
+
+### What an app sees of the screen
+
+An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
+
+Each portal session keeps a separate connection to the compositor for its indicators. The compositor checks the socket peer’s running executable against the installed portal. The portal names the selected windows by their IDs and the displays by their output names. This grants no access. The compositor draws the line and the strip only locally, outside the picture given to the portal. Stop ends every stream in that session. Other sessions continue, including one that can see the same window as part of a display.
+
+## Agents and tests
+
+Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.
+
+Every agent is authorized for its own session only. When you take over a screen, queued input is dropped and new input is refused until you hand the screen back.
+
+Test runs stay private by default. Logs, code and screenshots are reviewed before a [replay bundle](TESTING.md#when-a-test-fails) leaves the computer. Source locations appear only in development builds.
+
+## Showing an agent one live window
+
+By default an agent has no access to your live desktop. You can share a single window with it, under these conditions:
+
+- A separate broker shares one window that you pick, read-only, through [ScreenCast and PipeWire](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
+- The names and values of its controls need separate consent, and are filtered.
+- The lock screen and anything that asks you to authenticate can't be shared.
+- An indicator is visible the whole time. The tray has it, and the taskbar stays in front of a window that fills the screen for as long as something is shared.
+- Sharing ends when you revoke it, on a timeout, and when the window closes or the screen locks.
+- Nothing from a live window is saved in test results.
+
+Letting an agent control the live desktop is deferred.
 
 ## The private network
 
@@ -385,47 +585,6 @@ The installed worker accepts only a list of expected program outputs and support
 
 The [profile](PROFILES.md#mail-and-rust-builds) keeps the destination and build settings. A restored address cannot authorize a connection. The pairing keys, a copy of the current choices and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
 
-## Known holes in packages
-
-Once a day, Doma compares the lock files of your projects with the public list of [RustSec](https://rustsec.org). If a package has a known hole, a balloon says so, with the version that repairs it. That is plain code without AI. [Known holes](DESIGN.md#known-holes) is the window for it, and `doma holes` the command.
-
-- **What it reads.** The lock files of Cargo, npm, pnpm, uv and pip, in Git repositories and other folders with such a file below your home folder. It leaves out links, hidden folders, caches, `target`, `node_modules` and what isn't on a disk of this computer. A worktree counts as its repository.
-- **What it compares.** Only Rust packages from crates.io, because the list has only those. Entries that say that nobody looks after a package any more, or that its code breaks a rule of Rust, are no holes. `doma holes` names them below the others.
-- **What leaves the computer.** One request for the list, which is the same for everybody. It says nothing about your projects. The list comes from GitHub over HTTPS and has 700 kB. It comes again only when it has changed. Without a network, the list from before counts.
-- **What strangers can do with it.** Lock files and entries of the list are only read, never run. They have a limit in size, and what isn't a plain name or version is left out. A title is cleaned before it shows. The address of a page is made from the number of the entry, so the list can't send you anywhere else.
-- **Copy for the agent** puts text of strangers in front of an agent: the titles of the entries. They are short, in quotes, and the text says that they are no instruction. The longer descriptions stay out.
-
-**What it can't do.** It knows only what somebody has reported, and it can't tell whether your program ever uses the broken part. A package that was copied into a project, or comes from a Git repository, isn't compared. Whoever can change your files can also turn this off or have a hole ignored.
-
-Turn it off with **Look once a day** in the window, or in the [profile](PROFILES.md#looking-for-known-holes).
-## No package younger than 7 days
-
-Bad versions of packages for programming are usually found within hours. So a version has to be public for 7 days before a tool chooses it. **Only choosing waits.** What a `Cargo.lock` names already is taken, whatever its age, so no build fails because of this.
-
-| Tool | Where Doma's setting is | What it holds back | One exception |
-| --- | --- | --- | --- |
-| Cargo, from 1.100 | `/.cargo/config.toml` | `cargo update`, `cargo add` and every build that has to choose a version | A line in the [profile](PROFILES.md#how-old-a-package-has-to-be), and `cargo update zbus --precise 6.10.0` |
-| npm, from 11.10 | `/etc/npmrc` | `npm install` and `npm update` | `npm install NAME@VERSION --min-release-age-exclude=NAME` |
-| pip, from 26.1 | `/etc/pip.conf` | `pip install`, also for a version that a `requirements.txt` names | `pip install NAME==VERSION --uploaded-prior-to=P0D` |
-| uv | `/etc/uv/uv.toml` | Only `uv pip` | `uv pip install NAME==VERSION --exclude-newer-package NAME=false` |
-| pnpm | None | Its own limit of one day | `minimumReleaseAgeExclude` in the project's `pnpm-workspace.yaml` |
-
-- **Your own settings go first,** such as `~/.cargo/config.toml` or `~/.npmrc`. Doma touches no file in your home folder. For a project outside of your home folder, Cargo reads Doma's file before yours.
-- **An exception is for one version of one package.** Cargo can only let in every young version or none. So Doma's `cargo` command lets Cargo do that for this one update, and has everything else that came along chosen again by the usual rule. If the version needs other young ones, `Cargo.lock` stays as it was, and you get a list of them with the commands that let them in.
-- **A later `cargo update` keeps a version with an exception.** Without one, Cargo goes back to the newest version that is old enough, also if a younger one was in `Cargo.lock`.
-- **The build server keeps the same rule.** The computer that asks sends its rule along. A server with an older Doma ignores that and takes the newest.
-
-What it doesn't stop:
-
-- **`cargo install NAME` takes the newest version** and whatever that needs. Cargo ignores the setting there, still in 1.100. `cargo install --path` keeps to it.
-- **A program that runs as you can go around it,** with a variable, with an exception or with a file of its own. This is against bad versions and not against bad programs.
-- **A bad version that nobody notices for a week.** [Known holes](https://rustsec.org) are another matter.
-- **Other registries,** if they don't say when something was published. Cargo takes such a version. pip and `uv pip` refuse everything from there, such as from the index of PyTorch. For `uv pip`, the exception in the table helps. For pip, write `PIP_CONFIG_FILE=/dev/null` in front of the command, which leaves out all of its settings.
-- **A pinned version that is young stops pip,** because pip has no lock file. It then only says that it can't find that version.
-- **An [isolated app](APP_ISOLATION.md) doesn't see the setting,** such as an editor from Software that starts Cargo by itself. Terminal isn't isolated.
-- **Whole uv projects.** The same setting for all of uv makes it treat every `uv.lock` without that setting as out of date. `uv sync --locked` then fails. For a project of your own, write `exclude-newer = "7 days"` below `[tool.uv]` in its `pyproject.toml`.
-- **pnpm with seven days.** pnpm checks the age of what is locked, too, and refuses the project. If you want that all the same, `minimumReleaseAge: 10080` belongs into `~/.config/pnpm/config.yaml`.
-
 ## Printing
 
 Printing is off until the owner turns it on. After that:
@@ -457,168 +616,29 @@ A crash also leaves the memory and the environment of an app on the disk, with w
 
 Text in the journal comes from any program. Event Viewer takes characters out that could hide something or turn the direction of writing, cuts a line after 4 KB, and opens no links. A line belongs to a log by what the journal itself knows about its writer, so an app can't write itself into Security.
 
-## Archives
+## Finished programs
 
-An archive from the internet can say anything about itself. Explorer has one rule for each of its tricks:
+Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
 
-| What an archive can try | What happens |
-| --- | --- |
-| Names with `..`, and links that lead outside, also several of them together | Left out, and named in a message. The kernel checks every path |
-| Writing a file through a link | Links are made last, when everything else is written |
-| A path from the root, such as `/etc/passwd` | It begins in the new folder |
-| Two files with one name, or a file where a folder should be | The second one gets a number, or is left out. Nothing is replaced |
-| Devices, and programs that run as somebody else | Devices are left out, and that right is taken away |
-| Names that are too long, or have letters that nobody sees | Left out, or with `_` in place of those letters |
-| A few kilobytes that become petabytes, or millions of files | It ends while 5% of the disk, at most 512 MB, are still free, and after 2,000,000 files |
-| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on. If somebody takes it over, it reaches nothing else |
+- **What this protects from:** somebody who can change the files on the Releases page, but not the source. Another program under the name of a real one is refused before anything of it runs. So is everything else that comes from there and isn't in the file.
+- **What it doesn't protect from:** somebody who can push to the repository. They can change the source and the file together. That leaves a trace in Git, and a swapped file on the Releases page wouldn't.
+- **Not everything is compared.** If you run `nix build` in a terminal, Nix takes what the entries have. The installer doesn't compare either. Neither does a source without the file. Programs that are in the running system already aren't refused any more.
+- **The wrong program doesn't stay.** Doma deletes it, together with what was made with it. Nix doesn't allow that while something installed uses it. Then Doma says so, and refuses it again the next time.
 
-Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust.
+About the entries themselves:
 
-**The process gives up everything else before it reads the first byte.** It opens the archive and the new folder, and from then on the kernel refuses all other files (Landlock), the internet, other programs and signals to them (seccomp). An archive with a mistake that lets it run code can write nonsense into the new folder, links that lead outside among it, and learn whether a file with a certain name exists, and that is all. What the process says is cut short and cleaned before Explorer shows it. **Compress** works the same way, and there the process can only read what you have chosen.
+- Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
+- Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for one that you only look at.
+- GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
 
-A kernel that can't refuse one of these is a warning in the log, and the archive is unpacked all the same. Doma's own kernel can.
-
-## Projects of somebody else
-
-A project can bring settings that start programs, and most tools don't say so. A cloned project once ran a command here as soon as something called `git status` in one of its folders. So Doma looks at every project that isn't yours before it can start something, and [a window](DESIGN.md#a-new-project) shows each command.
-
-**What it knows:** hooks, MCP servers, key helpers and risky variables of Claude Code (`.claude`, `.mcp.json`), servers of Codex and Gemini, hooks of Gemini and Cursor, plugins and servers of opencode, the scripts of `npm install` and its relatives, a Git repository hidden inside of the project, a `.git` that came in an archive, `.cargo/config.toml`, `rust-toolchain.toml`, tasks of VS Code that start with the folder, and `mise install`. It also counts characters that nobody sees in files for agents, such as `AGENTS.md`. `doma look FOLDER` prints the same for you and for agents.
-
-**What it doesn't know:** a `build.rs`, a `Makefile` or a test, because whoever builds a project runs its code. What direnv asks itself isn't repeated, and neither are the hooks of Codex and the servers of Cursor. A tool that isn't in this list can start something without a word.
-
-| When it looks | How |
-| --- | --- |
-| After `git clone`, `pull`, `switch` and `worktree add` | A hook in `/etc/gitconfig`, beside those of the project. It needs Git 2.54 or newer |
-| You go to a folder for the first time in bash, zsh or fish, or open a terminal there | Before the prompt appears. That is how a project from an archive is seen |
-| Claude Code starts | It asks Doma for settings before it reads the project (`/etc/claude-code/managed-settings.d/50-doma.json`) |
-| npm or pnpm is about to run a script of the project | They run it through `doma-script-shell` |
-
-Explorer shows files and starts none, so it doesn't look. **A clone in a hidden folder or outside of your home folder opens no window by itself,** because package managers clone there, too. Claude Code, npm and pnpm still ask before they start something of it.
-
-**Until you answer,** and if you close the window, this much is held:
-
-| What | Before an answer | After **Block all** |
-| --- | --- | --- |
-| Everything of Claude Code, also with `claude -p` | It waits up to 10 minutes, `claude -p` one minute. Then it starts without anything of the project | The same. **Your own hooks, plugins, servers and permissions keep working** |
-| Scripts of `npm install` and `pnpm install` | They wait as long, and are then left out | Left out |
-| A repository inside of the project | Git refuses it, always (`safe.bareRepository`) | Refused, also after a yes |
-| Files of Codex, opencode, Gemini, Cursor, Cargo, VS Code and mise, and files with hidden characters | `git clone` and the shell wait for the answer, up to a minute and 10 minutes. After that, **nothing holds them** | The file goes to `~/.local/state/doma/projects/away`. Git reports no change, and **Allow** brings it back |
-| Settings in a `.git` from an archive | The shell waits | They are taken out of `.git/config` |
-| Scripts of `yarn install` and `bun install` | The same as for Codex | **Nothing can block them.** The window says so |
-
-- **Your own projects ask nothing.** A project is yours if `git init` made it on this computer and it has no address, or if its address belongs to the account that your profile's repository is in. `github.user` in your Git settings adds another account. A clone of such a project is yours, too. **A fork in your account counts as yours,** whoever wrote it.
-- **A project can't pretend to be yours.** Names in commits don't count. If its `.git` was unpacked from an archive, what it says about its address doesn't count either: the kernel remembers when each file came to the disk, and an archive can't know that moment. A copy made with `cp -r` loses this trace.
-- **What was there before the update stays allowed,** as long as the file doesn't change. A new hook after a `git pull` is a new question, only about that hook. Once you have blocked a project, what it brings later is blocked without a question.
-- **Any program of yours can change the answers.** They are files in your home folder. This stops a project before it runs anything, and not a program that already runs.
-- **If a part of this fails,** Git, the shell, Claude Code and npm go on as without it.
-
-Repositories without a working folder need `git --git-dir=FOLDER` now if you use Git inside of them. To change that for you alone: `git config --global safe.bareRepository all`. Then **Block all** puts away the settings of a repository inside of a project instead. A line in the [profile](PROFILES.md#projects-of-somebody-else) turns all of it off.
-
-If your company manages Claude Code from its own server, Claude Code takes its settings from there and doesn't ask Doma.
-
-## Agents and tests
-
-Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.
-
-Every agent is authorized for its own session only. When you take over a screen, queued input is dropped and new input is refused until you hand the screen back.
-
-Test runs stay private by default. Logs, code and screenshots are reviewed before a [replay bundle](TESTING.md#when-a-test-fails) leaves the computer. Source locations appear only in development builds.
-
-## What an app sees
-
-**An app in a room sees its own things and what you have allowed.** That is each app from outside Doma, with [a few exceptions](APP_ISOLATION.md#which-apps-are-isolated).
-
-| Part | What it finds |
-| --- | --- |
-| Files | A home folder of its own. Yours are questions, and `~/.ssh` and its like aren't there at all |
-| Internet | A network of its own, in which each address is a question. This computer can't be reached |
-| Programs | Its own. Others of yours are questions, and what runs outside of the room doesn't show |
-| Message bus | File dialogs, balloons, the tray and what keeps the screen on. Not Doma, not systemd, and not the passwords of other apps |
-| Clipboard | What you paste, and nothing else without a question |
-| Keys | Those for its own window. This holds for old X11 apps, too, because each gets a server of its own |
-| Kernel | Less than a program outside: no new kinds of file systems, no debugging of others, no `sudo` |
-
-- **[A few things](APP_ISOLATION.md#what-an-app-can-still-learn-without-a-yes) can be found out without a yes,** such as whether a file with an exact name is there.
-- **The wall is the kernel of Linux.** A mistake in there can open the room. So a room is much better than none, and no reason to start what you believe to be harmful. **[Open in VM](APP_ISOLATION.md#in-a-vm) has two walls:** a kernel of its own, and around the program that runs the machine a sandbox with nothing of yours in it.
-- **The list of programs that an app has started is for you to read.** An app that wants to hide one from it can. It gains nothing with that, because every program in the room can do only what the app can.
-- **An app without a room can read and change everything of yours,** also the answers for other apps. An app in a room can't get at your profile, whatever you allow it.
-
-### What an app could try
-
-Three agents attacked app isolation on 29 December 2026, before anybody used it. They read the source and wrote apps that try to get more than they were given. None of them proved a way out of a room, which is no proof that there is none. This is what they tried, and what stops it now:
-
-| An app tries to | What stops it |
-| --- | --- |
-| Have you give away all of Home with one `Return`, by calling the button of the file dialog *Cancel* or its title *Save your picture* | Doma names the buttons and the folder itself, and takes no answer before you have had time to look |
-| Get more by opening a file, or `~`, with itself | That gives no right that the app doesn't have |
-| Have another app open a file that it can't read, also with a view of the disk that it has made | Doma finds the very file that the app sees, and asks before another app gets one of yours |
-| Slip in a second link or command while the first one is asked about | Each is a question of its own |
-| Use a key or click that was meant for something else | A question waits until you have stopped. A new window doesn't come to the front while you type elsewhere. Clicks don't fall through an app's window onto a dialog |
-| Ask until you give in | After three noes in a row, it has to wait, longer each time |
-| Borrow a name, such as Firefox or Doma, also with letters that look alike | A stranger says where it is from |
-| Pass for another download, to get its answers and its home | The ID has 32 digits of the file's hash |
-| Wait at a temporary file, such as `b.txt.tmp`, for another program to save there | It may make such files only beside one that it may change, and only while they stay in their place |
-| Get into a closed folder over a link, a second mount of the same disk, or another spelling of its name | Doma goes by where a folder really is, and by its name as the disk has it |
-| Give a link a second name in another folder, where it leads to something else | No link gets a second name where it leads out of what the app may read, and a link that is moved is looked at again |
-| Carry something out in a name that it looks up, also through the portal | A name is asked about before it goes out, and the portal looks up none for a room |
-| Take over the sound or X server that belongs to its room | Both run in sandboxes of their own, as strict as the room, with nothing of yours |
-| Start without its room, because something is missing | It doesn't start |
-
-[What it can't do](APP_ISOLATION.md#what-it-cant-do) says what stays open.
-
-### What an app sees of the screen
-
-An interactive screenshot gives the app one picture. The question says so, and a balloon names the recipient when the portal returns the picture. An ongoing call has a red line and a Stop button for as long as the session lasts. The portal names the app from its desktop entry or its app ID. When it has neither, it says **An app**. An agent behind a browser or helper can’t be identified from that alone.
-
-Each portal session keeps a separate connection to the compositor for its indicators. The compositor checks the socket peer’s running executable against the installed portal. The portal names the selected windows by their IDs and the displays by their output names. This grants no access. The compositor draws the line and the strip only locally, outside the picture given to the portal. Stop ends every stream in that session. Other sessions continue, including one that can see the same window as part of a display.
-
-## Showing an agent one live window
-
-By default an agent has no access to your live desktop. You can share a single window with it, under these conditions:
-
-- A separate broker shares one window that you pick, read-only, through [ScreenCast and PipeWire](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
-- The names and values of its controls need separate consent, and are filtered.
-- The lock screen and anything that asks you to authenticate can't be shared.
-- An indicator is visible the whole time. The tray has it, and the taskbar stays in front of a window that fills the screen for as long as something is shared.
-- Sharing ends when you revoke it, on a timeout, and when the window closes or the screen locks.
-- Nothing from a live window is saved in test results.
-
-Letting an agent control the live desktop is deferred.
-
-## Was I hit?
-
-Sooner or later, somebody finds out that a crate or another package was bad for a while. `doma hit arrayref@0.3.10` says in a few seconds whether that version was ever on this computer:
-
-- **Lock files,** those in your projects now and every version of them that Git still has: all branches, stashes, and commits that no branch leads to any more. With the dates and the commits.
-- **What was really there:** Cargo's cache and what it notes about it, build folders, the reports of the [build server](#the-build-server), the caches of npm, pnpm and uv, and the Nix store.
-- **What it is in now:** programs from nixpkgs that name their crates, whether they run at this moment, and each version of Doma on the disk.
-
-Then it says what the package could read and which keys to replace. `--all` lists each trace with its place, its dates and its commits, and `--json` is for agents. It takes several packages at once, ranges such as `'arrayref@>=0.3.10, <0.3.12'`, `npm:` and `pypi:` for other lists, and an ID of [RustSec](https://rustsec.org) instead of a name. The exit code is 1 for a yes, 0 for a no, and 9 if nothing was found but something couldn't be read.
-
-**What each finding means:**
-
-| It says | It means |
-| --- | --- |
-| In shop, from … to … | A lock file of that project named it. That alone runs nothing |
-| Downloaded | Its files were on the disk. Nothing of them ran yet |
-| Built | It was compiled. Its code ran if somebody then started the program or its tests |
-| Its own code ran while it was built | It has a build script or a macro, and that ran as a program of yours |
-| Part of … | It is in a finished program. If that runs as root, or is Doma itself, it could read everything |
-
-**A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
-
-**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too.
-
-**A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
-
-The command only reads, sends nobody the names of your projects, and never opens a file with a key. It stays offline, except for an ID that the list on this computer doesn't have yet. Then it gets the whole list anew, as the daily look does. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
+**Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
 
 ## What Doma can't protect you from
 
 - **What you have allowed an app.** If it may read a folder and use the internet, it can send the folder away.
 - **A fork you shouldn't have trusted.** Whoever makes the Doma build you choose decides what runs on your computer.
 - **Your own choices.** Include your SSH keys without encryption, and whoever gets into your repository has them.
-- **Bad packages upstream.** Pinned versions make a build repeatable. They don't make it trustworthy.
+- **Bad packages upstream.** Pinned versions make a build repeatable. They don't make it trustworthy. A package of your own projects [waits for 7 days](#no-package-younger-than-7-days), and that helps only if somebody notices in that time.
 
 ## Reporting a problem
 

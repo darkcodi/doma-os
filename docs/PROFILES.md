@@ -127,6 +127,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Apps from Flathub | `system` | `profile` | `live` |
 | Services and how they start, drivers for printers | `system` | `profile` | `rebuild` |
 | [How old a package has to be](#how-old-a-package-has-to-be), and exceptions | `system` | `profile` | `rebuild`, and `live` for exceptions |
+| [What Doma asks and looks for](#security) | `system` | `profile` | `live` or `rebuild`, see there |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |
@@ -222,48 +223,6 @@ automatic = false
 ```
 
 The third setting controls [getting changes from your repository](ARCHITECTURE.md#getting-changes-from-your-repository). It is independent of both boxes and has no control in the window.
-
-### Keys in a push
-
-```toml
-[security]
-keys-in-pushes = true   # Doma asks before a push takes a key or a password along
-```
-
-`false` turns that [question](SECURITY.md#keys-in-a-push) off, for every project and at once. A program from outside Doma can't do that without your yes. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
-
-### Looking for known holes
-
-Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). This turns it off:
-
-```toml
-[security]
-known-holes = false
-```
-
-It counts at once. **Look once a day** in the window [Known holes](DESIGN.md#known-holes) writes the same line. What was said and what you ignore isn't in the profile. It stays on the computer, in `~/.local/state/doma/lookout`.
-
-### Looking for keys in your files
-
-Once a day, Doma looks for [keys that every program can read](SECURITY.md#keys-that-lie-around). This turns it off:
-
-```toml
-[security]
-keys-in-files = false
-```
-
-It counts at once. **Look once a day** in the menu of the window [Keys in your files](DESIGN.md#keys-in-your-files) writes the same line. The list and what you don't want to be warned about aren't in the profile. They stay on the computer.
-
-### Projects of somebody else
-
-Before a project that isn't yours starts something by itself, Doma [asks](SECURITY.md#projects-of-somebody-else). This turns it off, and with it the settings for Git, Claude Code, npm and pnpm:
-
-```toml
-[security]
-new-projects = false
-```
-
-It needs a build. Your answers aren't in the profile, because the projects aren't either. They stay in `~/.local/state/doma/projects`.
 
 ### A photo of your own
 
@@ -608,6 +567,33 @@ show-layout = true          # The two letters in the taskbar, if there is more t
 ```
 
 A [shortcut](#shortcuts) of your own with `Super+Space` comes before the next layout. With `next-layout = "caps-lock"`, that key changes over, whatever `caps-lock` says, and writes capitals with Shift.
+
+## Security
+
+Doma asks before a few things happen, and once a day it looks through your files. Each of these has a line that turns it off. If your profile says nothing, all of them are on:
+
+```toml
+[security]
+ask-for-root = true         # Asks before a program becomes root
+new-projects = true         # Asks before a project of somebody else starts something
+keys-in-pushes = true       # Asks before a push takes a key or a password along
+keys-in-files = true        # Looks once a day for keys that every program can read
+known-holes = true          # Looks once a day for known holes in the packages of your projects
+```
+
+| Line | What it turns off | Counts |
+| --- | --- | --- |
+| `ask-for-root` | [The window](SECURITY.md#becoming-root) for `sudo` and every other way to root | After a build |
+| `new-projects` | [The window](SECURITY.md#projects-of-somebody-else), and the settings for Git, Claude Code, npm and pnpm that belong to it | After a build |
+| `keys-in-pushes` | [The look at each push](SECURITY.md#keys-in-a-push), for every project | At once |
+| `keys-in-files` | The daily look for [keys that lie around](SECURITY.md#keys-that-lie-around) | At once |
+| `known-holes` | The daily look for [known holes](SECURITY.md#known-holes-in-packages) | At once |
+
+- **The first three are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
+- **Look once a day** in the windows [Keys in your files](DESIGN.md#keys-in-your-files) and [Known holes](DESIGN.md#known-holes) writes the last two.
+- **What you have answered isn't in here,** and neither is what was found. That is about files and projects of one computer, and stays there, in `~/.local/state/doma`.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ## How old a package has to be
 

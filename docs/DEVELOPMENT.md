@@ -18,10 +18,12 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 | `doma profile` | Shows, checks and changes a profile, as the GUI does | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
 | `doma include`, `doma exclude` | Puts files into the repository, encrypted if you like, or takes them out | [Profiles](PROFILES.md#files-in-your-repository) |
 | `doma keys lying` | Says which keys lie around in your files, without the keys themselves. With `--now` it looks through all files first | [Security](SECURITY.md#keys-that-lie-around) |
+| `doma holes` | Says which packages in your projects are on the public list of known holes | [Security](SECURITY.md#known-holes-in-packages) |
+| `doma hit` | Says whether a bad package was ever on this computer | [Security](SECURITY.md#was-i-hit) |
+| `doma look` | Says what a project starts by itself, and allows or blocks it if you type that | [Security](SECURITY.md#projects-of-somebody-else) |
 | `doma test` | Boots a profile and a Doma build together and runs a case | [Testing](TESTING.md#boot-the-exact-change) |
 | `doma screen` | Opens a virtual screen, reads it and acts on it | [Testing](TESTING.md#virtual-screens) |
 | `doma replay` | Runs a recorded failure again | [Testing](TESTING.md#when-a-test-fails) |
-| `doma hit` | Says whether a bad package was ever on this computer | [Security](SECURITY.md#was-i-hit) |
 | `doma-build-server` | Connects two Doma computers and shows the results of Rust builds and tests | [Building Rust on another computer](#building-rust-on-another-computer) |
 
 ## Building Rust on another computer
@@ -103,7 +105,7 @@ A backend override applies to the whole run, replacing saved exceptions. A packa
 
 Cargo configuration applies to the build, the tests and the documentation tests. For example, `cargo test --config 'env.TZDIR="/usr/share/zoneinfo"'` keeps the selected linker and individual test timings. A linker or linker flag for this target leaves linking to Cargo. A custom runner leaves testing to Cargo. Configuration files must be part of the files sent with the project.
 
-The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and `curve25519-dalek`. Both Vello crates need LLVM because drawing text can run AVX-512 instructions in `vello_common`. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
+The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and what encrypts, such as `age` and `curve25519-dalek`. They use instructions of the processor that Cranelift doesn't have, and a program ends when it comes to one. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
 
 ## From a failing case to a commit
 
