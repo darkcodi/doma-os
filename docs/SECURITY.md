@@ -39,6 +39,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | An app gets out through another one, with a link, a file or a program | Each pair of apps is a question, and what could start something is asked every time. A program from outside runs in the room of the app that started it | |
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
+| A page puts something else on the clipboard than it shows, or a command that downloads a program and runs it | [Terminal asks](#a-paste-into-terminal) before a shell gets such a command, says where it loads from, and leaves out of every paste what nobody can see | |
 | The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
 | Somebody finds the computer while [the picture](ARCHITECTURE.md#when-nobody-is-there) shows, after the time for the password, and gets in | The compositor locks by itself, without asking or waiting for another program. Every movement looks at the clock first. No program can take the picture away or put off the password | |
 | The computer wakes up, and the session shows | It is locked before it sleeps, unless its owner has turned the password off. If that came too late, or if it slept without asking, the compositor locks as the first thing after waking up, and the time asleep counts like any other | |
@@ -98,6 +99,18 @@ So nothing in Doma looks into a picture on its own account. A program without ri
 Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and the photos on the lock screen all read pictures this way. If a photo breaks its reader, the next one shows, and the session stays locked. The icons of apps are read by the desktop itself, because installing an app means trusting it. Paint reads its PNG, JPEG and BMP files itself, and only those that somebody opens in it.
 
 **The photo beside your name** is read twice this way, and never at the sign-in. Control Panel gets its pixels, takes the middle and makes a new file of it. The profile service takes only a small square PNG without any notes in it, so nobody can bring another file into your repository that way. Whoever can push to your repository can put anything there, though. So the profile service has the photo read by the program without rights as well, and writes the plain pixels to `/persistent/doma/greeter/photo`. The greeter and the lock screen only count them: a file of any other length is no photo, and the drawing shows.
+
+### A paste into Terminal
+
+Many tools are installed with one line from a page, such as `curl https://… | sh`, and so is malware that calls itself one of them. [Terminal](DESIGN.md#terminal) reads a paste as a shell would, without running anything, and asks if something from the internet would run without showing itself, or something that is written in code.
+
+- **It follows the text, not a list of commands.** It knows pipes, quotes, `$(…)`, `<(…)`, variables, files that are downloaded and started later, `sudo`, `ssh` and other shells. A download that nothing runs doesn't ask: `curl … | jq`, `curl … | tar xz` or the number of a version.
+- **It is for what people copy, and not for somebody who has read its code.** Whoever wants to hide a command from it finds a way. No question doesn't mean that a paste is safe. A `git clone` with `make` behind it, a package from npm or a `.deb` don't ask either, although they run what others wrote.
+- **Open the script asks the server as `curl` does,** without a name, a password, a cookie or the headers of the command. What comes is a text of 2 MB at most, in a private file that can't be started. Hidden letters stand there with their number, such as `<U+202E>`. A server can still send something else the second time, or to somebody else, so the text is what it sent to you now and no promise.
+- **The names that look alike** are compared with about 40 from which people often install something, and with the letters of other alphabets. A new name that looks like nothing known, such as `get-shop-app.example`, isn't noticed.
+- **Hidden letters are left out for every program,** also for an agent that takes a paste as a text. A page can write instructions into them that only the agent reads.
+
+**Ask when it is risky** in the settings of Terminal turns all of this off, for all windows, and stands in the profile as `checks-paste = false`. The keys that end a paste are left out in any case, and several lines still ask.
 
 ### Doma's own apps
 

@@ -173,7 +173,7 @@ Remove a choice and the app uses its usual value again. A missing table gives th
 
 | Tables under `[preferences]` | What follows the profile |
 | --- | --- |
-| `terminal`, `notepad`, `calculator` | Terminal colors, cursor, font size and scrollback limit, Notepad's text and status bar options, digit grouping |
+| `terminal`, `notepad`, `calculator` | Terminal colors, cursor, font size, scrollback limit and `checks-paste` for [risky pastes](SECURITY.md#a-paste-into-terminal), Notepad's text and status bar options, digit grouping |
 | `explorer`, `dialogs` | New windows, the folder tree, columns, archive handling, the view of My Computer, each folder's view, sort order, hidden files and icon positions, and how file dialogs show files |
 | `paint` | Tool, colors, palette, drawing and text options, grid and how to mark a screenshot |
 | `tasks`, `watcher`, `services`, `events`, `devices` | Tabs, columns, grouping, filters, log choice, refresh speed, disabled startup entries, automatic priority lowering and the apps it leaves alone |
