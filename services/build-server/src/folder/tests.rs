@@ -1,5 +1,8 @@
 use super::*;
+use crate::wire::First;
 use crate::{Service, Settings};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::inotify;
 use std::fs;
 use std::net::TcpListener;
 use std::os::unix::fs::{MetadataExt, symlink};
@@ -24,11 +27,11 @@ fn configured_server(state: &State) -> Result<Service> {
 
 fn server(state: &State) -> Result<Service> {
     let mut service = configured_server(state)?;
-    service.folder_worker = |source, cache, plan, output, threads, stop, stage| {
+    service.folder_worker = Box::new(|source, cache, plan, output, threads, stop, emit| {
         ensure!(threads > 0 && !stop.cancelled());
         ensure!(fs::read(source.join("apps/editor/src/main.rs"))? == b"unsaved");
         ensure!(!source.join("apps/editor/src/.env").exists());
-        stage("Checking finished programs")?;
+        emit(WorkerEvent::Stage("Checking finished programs"))?;
         fs::write(output.join("paths.json"), "{}")?;
         fs::write(output.join(format!("{}.nar", "a".repeat(32))), b"program")?;
         let reused = if cache.join("ready").exists() {
@@ -42,7 +45,53 @@ fn server(state: &State) -> Result<Service> {
             cpu_ms: Some(29),
             peak_kib: 4096,
         })
-    };
+    });
+    Ok(service)
+}
+
+// Inspect both histories before letting the fake worker finish. In local mode
+// only the client has a recorder. The paired server saves each event before
+// sending it, so waiting for the client's file also covers the server.
+fn live_server(pc: &State, client: &State, live_usage: bool) -> Result<Service> {
+    let mut service = server(pc)?;
+    let build = service.folder_worker;
+    let (pc, client) = (pc.clone(), client.clone());
+    service.folder_worker = Box::new(move |source, cache, plan, output, threads, stop, emit| {
+        let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+        inotify::add_watch(&watch, client.history_dir(), inotify::WatchFlags::MOVED_TO)?;
+        let sample = Usage {
+            cpu_hundredths: Some(12_345),
+            memory_bytes: Some(384 << 20),
+        };
+        emit(WorkerEvent::Stage("Building Doma programs"))?;
+        emit(WorkerEvent::Usage(Some(sample)))?;
+        emit(WorkerEvent::Progress {
+            done: 118,
+            total: 301,
+        })?;
+        let until = Instant::now() + Duration::from_secs(5);
+        while !client.running()?.iter().any(|r| r.progress().is_some()) {
+            let mut fds = [PollFd::new(&watch, PollFlags::IN)];
+            let left = Timespec::try_from(until.saturating_duration_since(Instant::now()))?;
+            ensure!(poll(&mut fds, Some(&left))? > 0, "Missing Folder progress.");
+            rustix::io::read(&watch, &mut [0; 4096])?;
+        }
+        for machine in [&client, &pc] {
+            let running = machine.running()?;
+            assert_eq!(running.len(), 1);
+            let job = &running[0];
+            assert_eq!(job.progress(), Some(("Building", 118, 301)));
+            if !live_usage && machine.root == client.root {
+                assert_eq!(job.current_usage(), Some(Usage::default()));
+                continue;
+            }
+            assert_eq!(job.current_usage(), Some(sample));
+            assert!(job.usage_expires_in().is_some());
+            assert_eq!(crate::usage_totals(&running)[0].usage, sample);
+        }
+        emit(WorkerEvent::Usage(None))?;
+        build(source, cache, plan, output, threads, stop, emit)
+    });
     Ok(service)
 }
 
@@ -104,7 +153,7 @@ fn paired_folder_builds_reuse_only_the_frozen_inputs_and_report_on_both_computer
     let source = source(dir.path())?;
     let laptop = state(dir.path(), "laptop");
     let pc = state(dir.path(), "pc");
-    let (builder, serving) = pair_for_two_builds(&laptop, server(&pc)?)?;
+    let (builder, serving) = pair_for_two_builds(&laptop, live_server(&pc, &laptop, true)?)?;
     for _ in 0..2 {
         check_result(builder.build(&source, &plan())?)?;
     }
@@ -112,6 +161,10 @@ fn paired_folder_builds_reuse_only_the_frozen_inputs_and_report_on_both_computer
     for machine in [&pc, &laptop] {
         let jobs = machine.history()?;
         assert_eq!(jobs.len(), 2);
+        assert!(
+            jobs.iter()
+                .all(|job| job.usage.is_none() && job.progress().is_none())
+        );
         assert!(
             jobs.iter()
                 .all(|j| j.status == Some(0) && j.transfer.downloaded_bytes == 25)
@@ -218,7 +271,7 @@ fn local_folder_build_has_one_record_and_cannot_turn_into_a_cargo_job() -> Resul
     let dir = tempfile::tempdir()?;
     let state = state(dir.path(), "pc");
     assert!(state.folder_builder()?.is_none());
-    let service = server(&state)?;
+    let service = live_server(&state, &state, true)?;
     let listener = state.local_listener()?;
     let serving =
         thread::spawn(move || -> Result<()> { service.handle_local(listener.accept()?.0) });
@@ -229,6 +282,8 @@ fn local_folder_build_has_one_record_and_cannot_turn_into_a_cargo_job() -> Resul
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].status, Some(0));
     assert_eq!(jobs[0].args, [TASK]);
+    assert_eq!(jobs[0].usage, None);
+    assert_eq!(jobs[0].progress(), None);
     assert_eq!(jobs[0].server_id, "local");
     assert!(!jobs[0].report.as_ref().unwrap().units[0].fresh);
     Ok(())
@@ -300,7 +355,10 @@ fn folder_response_must_match_this_snapshot_and_arrive_whole() -> Result<()> {
     let serving = thread::spawn(move || -> Result<()> {
         for wrong_request in [true, false] {
             let mut stream = listener.accept()?.0;
-            assert!(crate::wire::first::<Request>(&mut stream)?.is_none());
+            assert!(matches!(
+                crate::wire::first::<Request>(&mut stream)?,
+                First::Folder { .. }
+            ));
             send(&mut stream, &Reply::Ready)?;
             let request: Request = receive(&mut stream)?;
             send(&mut stream, &Reply::Missing(vec![]))?;
@@ -357,7 +415,10 @@ fn cancelling_install_interrupts_a_queued_folder_job() -> Result<()> {
     let serving = thread::spawn(move || -> Result<()> {
         let mut stream = listener.accept()?.0;
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-        assert!(crate::wire::first::<Request>(&mut stream)?.is_none());
+        assert!(matches!(
+            crate::wire::first::<Request>(&mut stream)?,
+            First::Folder { .. }
+        ));
         send(&mut stream, &Reply::Ready)?;
         let _: Request = receive(&mut stream)?;
         send(
@@ -381,30 +442,113 @@ fn cancelling_install_interrupts_a_queued_folder_job() -> Result<()> {
 
 #[test]
 fn an_older_server_refuses_the_folder_header_before_receiving_any_source() -> Result<()> {
-    let (mut client, mut server) = UnixStream::pair()?;
-    let serving = thread::spawn(move || -> Result<()> {
-        server.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut peers = Vec::new();
+    let error = connect(&Cancellation::default(), || {
+        let (client, server) = UnixStream::pair()?;
+        server.shutdown(std::net::Shutdown::Write)?;
+        peers.push(server);
+        Ok((client, ()))
+    })
+    .unwrap_err();
+    assert_eq!(error.to_string(), INCOMPATIBLE);
+    assert_eq!(peers.len(), 2);
+    for mut server in peers {
         let error = receive::<crate::protocol::Request>(&mut server)
             .err()
             .unwrap();
         assert!(error.to_string().contains("too much data"));
-        server.shutdown(std::net::Shutdown::Write)?;
         assert_eq!(server.read(&mut [0])?, 0);
-        Ok(())
-    });
-    assert_eq!(
-        handshake(&mut client).unwrap_err().to_string(),
-        INCOMPATIBLE
-    );
-    drop(client);
-    serving.join().unwrap()?;
+    }
     for message in ["short".to_owned(), "long".repeat(2048)] {
         let mut bytes = Vec::new();
         send(&mut bytes, &message)?;
         assert_eq!(
             crate::wire::first::<String>(&mut bytes.as_slice())?,
-            Some(message)
+            First::Cargo(message)
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_older_folder_peer_reauthenticates_once_and_receives_only_v1_replies() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let laptop = state(dir.path(), "laptop");
+    let pc = state(dir.path(), "pc");
+    let service = live_server(&pc, &laptop, false)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    let invitation = pc.pairing_code()?;
+    let serving = thread::spawn(move || -> Result<()> {
+        service.handle(listener.accept()?.0)?;
+        let open = || auth::answer(&pc, listener.accept()?.0)?.context("No paired build");
+        let (mut wire, peer) = open()?;
+        // A V1 server treats the V2 header as an oversized Cargo message.
+        let error = receive::<crate::protocol::Request>(&mut wire)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("too much data"));
+        drop(wire);
+        let (mut wire, again) = open()?;
+        assert_eq!(peer, again);
+        let First::Folder { live_usage } = crate::wire::first::<Request>(&mut wire)? else {
+            bail!("Expected a Folder request.");
+        };
+        assert!(!live_usage);
+        let socket = wire.socket.try_clone()?;
+        service.serve_folder(
+            &mut wire,
+            Some(&peer),
+            &socket,
+            &Cancellation::default(),
+            live_usage,
+        )
+    });
+    laptop.connect(&address, Some(&invitation))?;
+    let builder = laptop.folder_builder()?.unwrap();
+    check_result(builder.build(&source(dir.path())?, &plan())?)?;
+    serving.join().unwrap()?;
+    assert_eq!(laptop.history()?.len(), 1);
+    assert_eq!(
+        builder.remote.as_ref().unwrap().address.to_string(),
+        address
+    );
+    Ok(())
+}
+
+#[test]
+fn folder_negotiation_falls_back_only_on_an_empty_reply_before_submission() -> Result<()> {
+    for partial in [false, true] {
+        let mut peers = Vec::new();
+        let answer = connect(&Cancellation::default(), || {
+            let (client, mut server) = UnixStream::pair()?;
+            if !peers.is_empty() {
+                send(&mut server, &Reply::Ready)?;
+            } else if partial {
+                server.write_all(&[0])?;
+            }
+            server.shutdown(std::net::Shutdown::Write)?;
+            peers.push(server);
+            Ok((client, ()))
+        });
+        if partial {
+            assert!(answer.is_err());
+            assert_eq!(peers.len(), 1);
+        } else {
+            drop(answer?);
+            assert_eq!(peers.len(), 2);
+        }
+        for (index, mut server) in peers.into_iter().enumerate() {
+            let mut bytes = Vec::new();
+            server.read_to_end(&mut bytes)?;
+            assert_eq!(bytes, if index == 0 { V2 } else { V1 });
+            assert_eq!(
+                crate::wire::first::<String>(&mut bytes.as_slice())?,
+                First::Folder {
+                    live_usage: index == 0
+                }
+            );
+        }
     }
     Ok(())
 }

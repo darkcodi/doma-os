@@ -4,22 +4,20 @@
 //! Bubblewrap keeps Nix away from the session and daemon. Inside it Nix must
 //! also sandbox each builder, including every build script and compiler plug-in.
 
-use crate::folder::{Plan, Work};
-use anyhow::{Context, Result, bail, ensure};
-use doma_build_engine::Cancellation;
-use rustix::event::{PollFd, PollFlags, poll};
-use rustix::io::retry_on_intr;
-use rustix::process::{Pid, PidfdFlags, pidfd_open};
+use crate::folder::{Plan, Work, WorkerEvent};
+use anyhow::{Context, Result, ensure};
+use doma_build_engine::{Cancellation, run_folder_command};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Seek;
 use std::os::unix::fs::symlink;
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Command, Stdio};
 use walkdir::WalkDir;
+
+mod progress;
 
 const INPUTS: [&str; 9] = [
     "Cargo.toml",
@@ -164,25 +162,32 @@ struct Job<'a> {
     installed: &'a Installed,
     private: &'a Path,
     stop: &'a Cancellation,
+    emit: &'a mut dyn FnMut(WorkerEvent) -> Result<()>,
     work: Work,
 }
 
 impl<'a> Job<'a> {
-    fn new(installed: &'a Installed, private: &'a Path, stop: &'a Cancellation) -> Result<Self> {
+    fn new(
+        installed: &'a Installed,
+        private: &'a Path,
+        stop: &'a Cancellation,
+        emit: &'a mut dyn FnMut(WorkerEvent) -> Result<()>,
+    ) -> Result<Self> {
         crate::state::private(private)?;
         Ok(Self {
             installed,
             private,
             stop,
+            emit,
             work: Work {
                 reused: Vec::new(),
-                cpu_ms: None,
+                cpu_ms: Some(0),
                 peak_kib: 0,
             },
         })
     }
 
-    fn command(&self, network: bool) -> Command {
+    fn sandbox(&self, network: bool) -> Command {
         let mut cmd = Command::new(&self.installed.bwrap);
         cmd.env_clear()
             .args([
@@ -230,62 +235,64 @@ impl<'a> Job<'a> {
         cmd
     }
 
-    fn nix(&self, cmd: &mut Command, action: &str) {
-        cmd.arg(self.installed.nix.join("nix"))
-            .args([action, "--store", "local?root=/private"]);
+    fn nix(&self, action: &str) -> Command {
+        let mut cmd = Command::new(self.installed.nix.join("nix"));
+        cmd.args([action, "--store", "local?root=/private"]);
+        cmd
     }
 
     fn evaluate(&mut self, source: &Path, heic: bool) -> Result<Vec<Package>> {
-        let mut cmd = self.command(false);
-        cmd.args(["--dir", "/project"]);
+        let mut sandbox = self.sandbox(false);
+        sandbox.args(["--dir", "/project"]);
         for name in INPUTS {
-            cmd.arg("--ro-bind")
+            sandbox
+                .arg("--ro-bind")
                 .arg(source.join(name))
                 .arg(Path::new("/project").join(name));
         }
-        cmd.arg("--ro-bind")
+        sandbox
+            .arg("--ro-bind")
             .arg(self.installed.source.join("nix"))
             .arg("/project/nix")
             .arg("--ro-bind")
             .arg(&self.installed.recipe)
             .arg("/recipe.nix");
-        self.nix(&mut cmd, "eval");
+        let mut cmd = self.nix("eval");
         cmd.args(["--impure", "--json", "--expr"]).arg(if heic {
             "import /recipe.nix { heic = true; }"
         } else {
             "import /recipe.nix { heic = false; }"
         });
         let mut file = tempfile::tempfile()?;
-        self.run(&mut cmd, file.try_clone()?)?;
+        self.run(sandbox, &cmd, file.try_clone()?)?;
         file.rewind()?;
         Ok(serde_json::from_reader(file)?)
     }
 
-    fn run(&mut self, command: &mut Command, stdout: impl Into<Stdio>) -> Result<()> {
+    fn run(
+        &mut self,
+        mut sandbox: Command,
+        command: &Command,
+        stdout: impl Into<Stdio>,
+    ) -> Result<()> {
         ensure!(!self.stop.cancelled(), "The Folder build was stopped.");
-        let mut log = tempfile::tempfile()?;
-        let mut child = command
-            .stdin(Stdio::null())
-            .stdout(stdout)
-            .stderr(log.try_clone()?)
-            .spawn()
-            .context("Could not start the isolated Doma builder.")?;
-        let ready = wait(&child, self.stop);
-        if ready.is_err() {
-            let _ = child.kill();
-        }
-        let status = measure(&mut child, &mut self.work)?;
-        ready?;
-        if !status.success() {
-            let from = log.metadata()?.len().saturating_sub(4096);
-            log.seek(SeekFrom::Start(from))?;
-            let mut last = Vec::new();
-            log.read_to_end(&mut last)?;
-            bail!(
-                "The build server couldn't make the Doma programs. {}",
-                String::from_utf8_lossy(&last).trim()
-            );
-        }
+        let mut watch = progress::Watch::default();
+        let report =
+            run_folder_command(&mut sandbox, command, stdout.into(), self.stop, |event| {
+                watch.update(event, self.emit)
+            })?;
+        ensure!(!self.stop.cancelled(), "The Folder build was stopped.");
+        ensure!(
+            report.status == 0,
+            "The build server couldn't make the Doma programs. {}",
+            watch.diagnostic()
+        );
+        self.work.cpu_ms = self
+            .work
+            .cpu_ms
+            .filter(|_| !report.cpu_incomplete)
+            .and_then(|cpu| cpu.checked_add(report.cpu_ms));
+        self.work.peak_kib = self.work.peak_kib.max(report.peak_kib);
         Ok(())
     }
 
@@ -308,46 +315,10 @@ impl<'a> Job<'a> {
         for obsolete in old {
             fs::remove_file(roots.join(obsolete))?;
         }
-        let mut cmd = self.command(false);
-        self.nix(&mut cmd, "store");
+        let mut cmd = self.nix("store");
         cmd.arg("gc");
-        self.run(&mut cmd, Stdio::null())
+        self.run(self.sandbox(false), &cmd, Stdio::null())
     }
-}
-
-fn wait(child: &Child, stop: &Cancellation) -> Result<()> {
-    let exited = pidfd_open(Pid::from_child(child), PidfdFlags::empty())?;
-    let mut fds = [
-        PollFd::new(&exited, PollFlags::IN),
-        PollFd::new(stop.fd()?, PollFlags::IN),
-    ];
-    retry_on_intr(|| poll(&mut fds, None))?;
-    ensure!(!stop.cancelled(), "The Folder build was stopped.");
-    Ok(())
-}
-
-// Bubblewrap is the only direct child of this job. wait4 includes descendants
-// that its supervisor reaped, without counting any simultaneous Cargo jobs.
-fn measure(child: &mut Child, work: &mut Work) -> Result<ExitStatus> {
-    let mut status = 0;
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
-    loop {
-        // SAFETY: both output buffers live for the call, for this child's PID only.
-        if unsafe { libc::wait4(child.id() as _, &mut status, 0, usage.as_mut_ptr()) } > 0 {
-            break;
-        }
-        let error = std::io::Error::last_os_error();
-        if error.kind() != std::io::ErrorKind::Interrupted {
-            return Err(error.into());
-        }
-    }
-    // SAFETY: wait4 initialized usage when it returned the child's PID.
-    let usage = unsafe { usage.assume_init() };
-    let micros = |time: libc::timeval| time.tv_sec as u64 * 1_000_000 + time.tv_usec as u64;
-    let ms = (micros(usage.ru_utime) + micros(usage.ru_stime)) / 1000;
-    work.cpu_ms = Some(work.cpu_ms.unwrap_or(0) + ms);
-    work.peak_kib = work.peak_kib.max(usage.ru_maxrss as u64);
-    Ok(ExitStatus::from_raw(status))
 }
 
 pub(crate) fn build(
@@ -357,17 +328,17 @@ pub(crate) fn build(
     output: &Path,
     threads: usize,
     stop: &Cancellation,
-    stage: &mut dyn FnMut(&str) -> Result<()>,
+    emit: &mut dyn FnMut(WorkerEvent) -> Result<()>,
 ) -> Result<Work> {
     ensure!(
         plan.system == format!("{}-linux", env::consts::ARCH),
         "The build server and this computer need different kinds of Doma programs."
     );
     let installed = Installed::get()?;
-    stage("Checking the Doma source")?;
+    emit(WorkerEvent::Stage("Checking the Doma source"))?;
     check_workspace(source, &installed.source)?;
     let private = cache.join("nix-v1");
-    let mut job = Job::new(&installed, &private, stop)?;
+    let mut job = Job::new(&installed, &private, stop, emit)?;
     let packages = job.evaluate(source, plan.heic)?;
     let wanted = requested(&packages, &plan.outputs)?;
     for pkg in &wanted {
@@ -375,31 +346,42 @@ pub(crate) fn build(
             job.work.reused.push(pkg.path.clone());
         }
     }
-    stage("Building Doma programs")?;
-    let mut cmd = job.command(true);
-    job.nix(&mut cmd, "build");
-    cmd.args(["--no-link", "--max-jobs", "1", "--cores"])
-        .arg(threads.max(1).to_string());
+    (job.emit)(WorkerEvent::Stage("Building Doma programs"))?;
+    let mut cmd = job.nix("build");
+    cmd.args([
+        "--log-format",
+        "internal-json",
+        "--no-link",
+        "--max-jobs",
+        "1",
+        "--cores",
+    ])
+    .arg(threads.max(1).to_string());
     cmd.args(wanted.iter().map(|pkg| format!("{}^out", pkg.plan)));
-    job.run(&mut cmd, Stdio::null())?;
-    stage("Preparing the Doma programs for transfer")?;
-    let mut info = job.command(false);
-    job.nix(&mut info, "path-info");
+    job.run(job.sandbox(true), &cmd, Stdio::null())?;
+    (job.emit)(WorkerEvent::Stage(
+        "Preparing the Doma programs for transfer",
+    ))?;
+    let mut info = job.nix("path-info");
     info.args(["--json", "--json-format", "1"])
         .args(&plan.outputs);
-    job.run(&mut info, File::create_new(output.join("paths.json"))?)?;
+    job.run(
+        job.sandbox(false),
+        &info,
+        File::create_new(output.join("paths.json"))?,
+    )?;
     for pkg in wanted {
         let name = pkg
             .path
             .strip_prefix("/nix/store/")
             .context("Unexpected program location.")?;
         let hash = name.get(..32).context("Unexpected program name.")?;
-        let mut dump = job.command(false);
-        dump.arg(installed.nix.join("nix-store"))
-            .args(["--store", "local?root=/private", "--dump"])
+        let mut dump = Command::new(installed.nix.join("nix-store"));
+        dump.args(["--store", "local?root=/private", "--dump"])
             .arg(format!("/private/{}", pkg.path.trim_start_matches('/')));
         job.run(
-            &mut dump,
+            job.sandbox(false),
+            &dump,
             File::create_new(output.join(format!("{hash}.nar")))?,
         )?;
     }
@@ -502,6 +484,57 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    #[ignore = "needs the installed worker and a fresh Bubblewrap namespace"]
+    fn silent_folder_command_reports_private_usage_until_cancelled() -> Result<()> {
+        let name =
+            "folder_worker::tests::silent_folder_command_reports_private_usage_until_cancelled";
+        let exe = env::current_exe()?;
+        if exe == Path::new("/probe") {
+            loop {
+                std::thread::park();
+            }
+        }
+        let installed = Installed::get()?;
+        let dir = tempfile::tempdir()?;
+        let stop = Cancellation::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| -> Result<()> {
+            let cancel = stop.clone();
+            let task = scope.spawn(move || -> Result<()> {
+                let mut active = false;
+                let mut emit = |event| {
+                    if let WorkerEvent::Usage(sample) = event {
+                        active = sample.is_some();
+                        if let Some(sample) = sample
+                            && sample.cpu_hundredths.is_some()
+                            && sample.memory_bytes.is_some_and(|n| n > 0)
+                        {
+                            let _ = tx.send(());
+                        }
+                    }
+                    Ok(())
+                };
+                let mut job = Job::new(&installed, dir.path(), &cancel, &mut emit)?;
+                let mut sandbox = job.sandbox(false);
+                sandbox.arg("--ro-bind").arg(exe).arg("/probe");
+                let mut cmd = Command::new("/probe");
+                cmd.args(["--ignored", "--exact", name]);
+                let result = job.run(sandbox, &cmd, Stdio::null());
+                ensure!(
+                    cancel.cancelled() && result.is_err(),
+                    "Unexpected exit: {result:?}"
+                );
+                ensure!(!active, "The finished command kept its readings.");
+                Ok(())
+            });
+            let sample = rx.recv_timeout(std::time::Duration::from_secs(10));
+            stop.cancel();
+            task.join().unwrap()?;
+            sample.context("Missing live Folder usage")
+        })
+    }
+
     // Run with the installed worker environment and a plan from an independent
     // Folder evaluation. Exercise the real sandbox with the cheap identity file,
     // including garbage collection, reuse and NAR transport, without compiling.
@@ -522,7 +555,8 @@ mod tests {
         // Every output has to match the full local source after the transport
         // filtered the workspace and reconstructed all the executable bits.
         let private = view.target.join("nix-v1");
-        let mut job = Job::new(&installed, &private, &stop)?;
+        let mut ignore = |_| Ok(());
+        let mut job = Job::new(&installed, &private, &stop, &mut ignore)?;
         let all = job.evaluate(&view.source, plan.heic)?;
         assert_eq!(
             plan.outputs,
@@ -535,6 +569,7 @@ mod tests {
         let mut previous = None;
         for attempt in 0..2 {
             let output = tempfile::tempdir()?;
+            let mut saw_progress = false;
             let work = build(
                 &view.source,
                 &view.target,
@@ -542,8 +577,16 @@ mod tests {
                 output.path(),
                 1,
                 &stop,
-                &mut |_| Ok(()),
+                &mut |event| {
+                    if let WorkerEvent::Progress { done, total } = event {
+                        assert!(done < total);
+                        saw_progress = true;
+                    }
+                    Ok(())
+                },
             )?;
+            assert!(saw_progress || attempt > 0, "No Nix package counts.");
+            assert!(work.cpu_ms.is_some() && work.peak_kib > 0);
             assert_eq!(work.reused.len(), attempt);
             let info: serde_json::Value =
                 serde_json::from_reader(File::open(output.path().join("paths.json"))?)?;

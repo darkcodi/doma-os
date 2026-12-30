@@ -150,14 +150,17 @@ impl Service {
                 let _ = rustix::io::retry_on_intr(|| poll(&mut fds, None));
                 cancel.cancel();
             });
-            let result = if let Some((request, base, target, names)) = job {
-                let result = self.run_local(&mut socket, request, base, target, names, &stop);
-                if let Err(error) = &result {
-                    let _ = send(&mut socket, &Reply::Error(format!("{error:#}")));
+            let result = match job {
+                crate::wire::First::Cargo((request, base, target, names)) => {
+                    let result = self.run_local(&mut socket, request, base, target, names, &stop);
+                    if let Err(error) = &result {
+                        let _ = send(&mut socket, &Reply::Error(format!("{error:#}")));
+                    }
+                    result
                 }
-                result
-            } else {
-                self.serve_folder(&mut socket, None, &peer, &stop)
+                crate::wire::First::Folder { live_usage } => {
+                    self.serve_folder(&mut socket, None, &peer, &stop, live_usage)
+                }
             };
             let _ = socket.shutdown(Shutdown::Read);
             result

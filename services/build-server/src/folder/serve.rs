@@ -9,6 +9,7 @@ impl Service {
         peer: Option<&str>,
         socket: &impl AsFd,
         stop: &Cancellation,
+        live_usage: bool,
     ) -> Result<()> {
         let settings = self.state.settings()?;
         ensure!(
@@ -46,6 +47,7 @@ impl Service {
             wire,
             job: job.as_mut(),
             stop,
+            live_usage,
         };
         let result = connection.run(self, peer.unwrap_or("local"), socket, request);
         if let Err(error) = &result {
@@ -68,9 +70,30 @@ struct Connection<'a, W> {
     wire: &'a mut W,
     job: Option<&'a mut Recorder>,
     stop: &'a Cancellation,
+    live_usage: bool,
 }
 
 impl<W: Read + Write> Connection<'_, W> {
+    fn update(&mut self, event: WorkerEvent) -> Result<()> {
+        match event {
+            WorkerEvent::Stage(label) => self.stage(label),
+            WorkerEvent::Progress { done, total } => {
+                let unit = if total == 1 { "package" } else { "packages" };
+                self.stage(&format!("Building · {done} of {total} {unit}"))
+            }
+            WorkerEvent::Usage(sample) => {
+                ensure!(!self.stop.cancelled(), "The build was cancelled.");
+                if let Some(job) = &mut self.job {
+                    job.usage(sample)?;
+                }
+                if self.live_usage {
+                    send(self.wire, &Reply::Usage(sample))?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     fn stage(&mut self, label: &str) -> Result<()> {
         ensure!(!self.stop.cancelled(), "The build was cancelled.");
         if let Some(job) = &mut self.job {
@@ -131,7 +154,7 @@ impl<W: Read + Write> Connection<'_, W> {
             let start = Instant::now();
             self.stage("Building")?;
             #[cfg(test)]
-            let worker = service.folder_worker;
+            let worker = &service.folder_worker;
             #[cfg(not(test))]
             let worker = crate::folder_worker::build;
             let work = worker(
@@ -141,7 +164,7 @@ impl<W: Read + Write> Connection<'_, W> {
                 output.path(),
                 threads,
                 stop,
-                &mut |stage| self.stage(stage),
+                &mut |event| self.update(event),
             )?;
             Ok(Built {
                 reused: work.reused,

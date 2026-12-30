@@ -37,7 +37,7 @@ impl Service {
             state,
             engine,
             #[cfg(test)]
-            folder_worker: crate::folder_worker::build,
+            folder_worker: Box::new(crate::folder_worker::build),
         })
     }
 
@@ -111,9 +111,18 @@ impl Service {
             .set_read_timeout(Some(Duration::from_secs(300)))?;
         wire.socket
             .set_write_timeout(Some(Duration::from_secs(60)))?;
-        let Some(request) = crate::wire::first::<Request>(&mut wire)? else {
-            let socket = wire.socket.try_clone()?;
-            return self.serve_folder(&mut wire, Some(&peer), &socket, &Cancellation::default());
+        let request = match crate::wire::first::<Request>(&mut wire)? {
+            crate::wire::First::Cargo(request) => request,
+            crate::wire::First::Folder { live_usage } => {
+                let socket = wire.socket.try_clone()?;
+                return self.serve_folder(
+                    &mut wire,
+                    Some(&peer),
+                    &socket,
+                    &Cancellation::default(),
+                    live_usage,
+                );
+            }
         };
         request.validate()?;
         let mut record = Recorder::start(

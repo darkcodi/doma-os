@@ -7,6 +7,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use snow::TransportState;
 use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
+use std::os::fd::{AsFd, BorrowedFd};
 
 const PACKET: usize = u16::MAX as usize;
 const PAYLOAD: usize = PACKET - 16;
@@ -109,6 +110,12 @@ pub(crate) fn receive<T: DeserializeOwned>(input: &mut impl Read) -> Result<T> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+impl AsFd for Wire {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.socket.as_fd()
+    }
+}
+
 impl Read for Wire {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if buf.is_empty() {
@@ -167,15 +174,21 @@ impl Write for Wire {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum First<T> {
+    Cargo(T),
+    Folder { live_usage: bool },
+}
+
 /// The first frame of a Cargo job is unchanged, including for older launchers.
 /// A reserved length switches to the separate Folder protocol before decoding
 /// anything as a Cargo request. No task channel or refresh can select this.
-pub(crate) fn first<T: DeserializeOwned>(input: &mut impl Read) -> Result<Option<T>> {
+pub(crate) fn first<T: DeserializeOwned>(input: &mut impl Read) -> Result<First<T>> {
     let mut bytes = [0; 4];
     input.read_exact(&mut bytes)?;
-    if bytes == crate::folder::V1 {
-        Ok(None)
-    } else {
-        receive(&mut bytes.as_slice().chain(input)).map(Some)
+    match bytes {
+        crate::folder::V1 => Ok(First::Folder { live_usage: false }),
+        crate::folder::V2 => Ok(First::Folder { live_usage: true }),
+        _ => receive(&mut bytes.as_slice().chain(input)).map(First::Cargo),
     }
 }

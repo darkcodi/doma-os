@@ -8,7 +8,7 @@ use crate::state::{Server, State, computer, private};
 use crate::wire::{receive, send};
 use crate::{BuildMode, auth, local};
 use anyhow::{Context, Result, bail, ensure};
-use doma_build_engine::{Cancellation, Report, Unit};
+use doma_build_engine::{Cancellation, Report, Unit, Usage};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -35,6 +35,7 @@ pub fn is_task(args: &[String]) -> bool {
 // Outside the range of a compressed or uncompressed Cargo message. An older
 // server rejects this length before it receives any names or source bytes.
 pub(crate) const V1: [u8; 4] = 0xffff_ff01u32.to_be_bytes();
+pub(crate) const V2: [u8; 4] = 0xffff_ff02u32.to_be_bytes();
 const INCOMPATIBLE: &str =
     "This build server cannot build Folder updates. Update the server and try again.";
 
@@ -98,6 +99,7 @@ enum Reply {
     Ready,
     Missing(Vec<PathBuf>),
     Stage(String),
+    Usage(Option<Usage>),
     Programs { request: String, built: Built },
     Done { digest: String, transfer: Transfer },
     Error(String),
@@ -280,9 +282,11 @@ impl Builder {
         };
         self.check()?;
         if let Some(server) = &self.remote {
-            let mut wire = auth::connect(&self.state, server)?;
-            let _watch = watch(&wire.socket)?;
-            handshake(&mut wire)?;
+            let (mut wire, _watch) = connect(stop, || {
+                let wire = auth::connect(&self.state, server)?;
+                let watch = watch(&wire.socket)?;
+                Ok((wire, watch))
+            })?;
             wire.socket.set_read_timeout(None)?;
             wire.socket
                 .set_write_timeout(Some(Duration::from_secs(60)))?;
@@ -296,14 +300,16 @@ impl Builder {
                 &self.state.cache,
             )
         } else {
-            let mut socket = UnixStream::connect(self.state.local_path()).context(
-                "Cannot reach the local build server. Check Build server and try again.",
-            )?;
-            local::owner(&socket)?;
-            let _watch = watch(&socket)?;
-            socket.set_read_timeout(Some(Duration::from_secs(3)))?;
-            socket.set_write_timeout(Some(Duration::from_secs(60)))?;
-            handshake(&mut socket)?;
+            let (mut socket, _watch) = connect(stop, || {
+                let socket = UnixStream::connect(self.state.local_path()).context(
+                    "Cannot reach the local build server. Check Build server and try again.",
+                )?;
+                local::owner(&socket)?;
+                let watch = watch(&socket)?;
+                socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+                socket.set_write_timeout(Some(Duration::from_secs(60)))?;
+                Ok((socket, watch))
+            })?;
             socket.set_read_timeout(None)?;
             exchange(
                 &mut socket,
@@ -318,13 +324,32 @@ impl Builder {
     }
 }
 
-fn handshake(wire: &mut (impl Read + Write)) -> Result<()> {
-    wire.write_all(&V1).context(INCOMPATIBLE)?;
+// V1 rejects extra request fields and cannot decode Usage replies. It closes
+// the connection on the V2 header, before receiving a request or any files.
+// Only the handshake can fall back. Never submit a build a second time.
+fn connect<W: Read + Write + AsFd, Guard>(
+    stop: &Cancellation,
+    mut open: impl FnMut() -> Result<(W, Guard)>,
+) -> Result<(W, Guard)> {
+    use rustix::net::{RecvFlags, recv};
+    let (mut wire, mut watch) = open()?;
+    wire.write_all(&V2).context(INCOMPATIBLE)?;
+    // Check for a clean close before the first byte of a reply. A timeout,
+    // a reset or even a partial reply must fail the original connection.
+    let (_, bytes) = rustix::io::retry_on_intr(|| recv(&wire, &mut [0; 1], RecvFlags::PEEK))
+        .context(INCOMPATIBLE)?;
+    if bytes == 0 {
+        drop(watch);
+        drop(wire);
+        ensure!(!stop.cancelled(), "The Folder build was cancelled.");
+        (wire, watch) = open()?;
+        wire.write_all(&V1).context(INCOMPATIBLE)?;
+    }
     ensure!(
-        matches!(receive(wire).context(INCOMPATIBLE)?, Reply::Ready),
+        matches!(receive(&mut wire).context(INCOMPATIBLE)?, Reply::Ready),
         INCOMPATIBLE
     );
-    Ok(())
+    Ok((wire, watch))
 }
 
 fn exchange(
@@ -350,6 +375,7 @@ fn exchange(
             Reply::Stage(stage) if stage.len() <= 512 && !stage.chars().any(char::is_control) => {
                 job.stage(&stage)?;
             }
+            Reply::Usage(sample) if uploaded => job.usage(sample)?,
             Reply::Programs {
                 request: answer,
                 built,
@@ -384,6 +410,12 @@ fn exchange(
     }
 }
 
+pub(crate) enum WorkerEvent {
+    Stage(&'static str),
+    Usage(Option<Usage>),
+    Progress { done: u64, total: u64 },
+}
+
 pub(crate) struct Work {
     pub reused: Vec<String>,
     pub cpu_ms: Option<u64>,
@@ -391,12 +423,16 @@ pub(crate) struct Work {
 }
 
 #[cfg(test)]
-pub(crate) type Worker = fn(
-    &Path,
-    &Path,
-    &Plan,
-    &Path,
-    usize,
-    &Cancellation,
-    &mut dyn FnMut(&str) -> Result<()>,
-) -> Result<Work>;
+pub(crate) type Worker = Box<
+    dyn Fn(
+            &Path,
+            &Path,
+            &Plan,
+            &Path,
+            usize,
+            &Cancellation,
+            &mut dyn FnMut(WorkerEvent) -> Result<()>,
+        ) -> Result<Work>
+        + Send
+        + Sync,
+>;
