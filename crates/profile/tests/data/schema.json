@@ -3754,6 +3754,19 @@
       "value": {
         "is": "switch"
       }
+    },
+    {
+      "key": "security.known-holes",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
     }
   ],
   "hardware": [
