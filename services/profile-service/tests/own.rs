@@ -1495,3 +1495,48 @@ async fn app_preferences_reset_only_the_selected_computer_in_a_shared_profile() 
         json!({"cursor":"bar","size":22})
     );
 }
+
+#[tokio::test]
+async fn task_manager_moves_startup_entries_together_only_in_the_original_setup() {
+    use doma_bus::types::StartupList;
+    let computer = Computer::with(PROFILE).await;
+    let proxy = computer.proxy().await;
+    let original: StartupList = serde_json::from_str(&proxy.startup().await.unwrap()).unwrap();
+    let set = |entry, starts| proxy.set_startup(&original.target, entry, starts);
+    let browser = r#"{"open":"firefox"}"#;
+    let photos = r#"{"run":"sync-photos --quiet"}"#;
+    set(browser, true).await.unwrap();
+    // The second window has not seen the other addition yet.
+    set(photos, true).await.unwrap();
+    let mut listener = computer.listen().await;
+    set(photos, false).await.unwrap();
+    let keys = listener.changed().await;
+    assert!(keys.iter().any(|key| key.starts_with("startup")));
+    assert!(keys.iter().any(|key| key.starts_with("preferences.tasks")));
+    let after = computer.setup().await;
+    assert_eq!(json!(after.startup), json!([{"open":"firefox"}]));
+    assert_eq!(
+        after.preferences("tasks")["off"],
+        json!([{"run":"sync-photos --quiet"}])
+    );
+    let disabled = proxy.startup().await.unwrap();
+    let entries: StartupList = serde_json::from_str(&disabled).unwrap();
+    assert_eq!(entries.on, after.startup);
+    assert_eq!(json!(entries.off), after.preferences("tasks")["off"]);
+
+    // A caller from outside Doma cannot put back a command without consent.
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    assert!(set(photos, true).await.is_err());
+    assert_eq!(proxy.startup().await.unwrap(), disabled);
+    *prompt.answer.lock().unwrap() = "yes";
+    set(photos, true).await.unwrap();
+    let enabled = computer.setup().await;
+    assert_eq!(
+        json!(enabled.startup),
+        json!([{"open":"firefox"},{"run":"sync-photos --quiet"}])
+    );
+    assert_eq!(enabled.preferences("tasks")["off"], json!([]));
+    computer.write(".config/doma/doma.toml", PROFILE);
+    assert_eq!(error(set(browser, false).await).0, "Changed");
+    assert_eq!(computer.doma_toml(), PROFILE);
+}

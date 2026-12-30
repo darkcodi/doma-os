@@ -188,6 +188,10 @@ pub trait Profile {
         before: &str,
         after: &str,
     ) -> zbus::Result<()>;
+    /// Enabled and disabled sign-in entries from one setup. Returns [types::StartupList].
+    fn startup(&self) -> zbus::Result<String>;
+    /// Move one [doma_profile::Startup] between those lists in the selected setup.
+    fn set_startup(&self, target: &str, entry: &str, starts: bool) -> zbus::Result<()>;
     /// **Start fresh**: creates the first profile, with this name for the computer.
     fn create(&self, name: &str, computer: &str) -> zbus::Result<()>;
     /// Everything wrong with the files right now, after an edit by hand. Returns a list of `doma_profile::Problem`.

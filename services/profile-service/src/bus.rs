@@ -71,7 +71,39 @@ impl Interface {
         let changes = self
             .apart(move |_| crate::preferences::edits(&app, &before, &after))
             .await?;
-        own::apply_to(&self.service, &caller, "", changes, Some(target)).await?;
+        own::apply_to(
+            &self.service,
+            &caller,
+            "",
+            own::Request::Changes(changes),
+            Some(target),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn startup(&self) -> Result<String, Error> {
+        self.apart(|service| {
+            let loaded = service.loaded()?;
+            Ok(serde_json::to_string(&crate::preferences::startup(
+                service, &loaded,
+            )?)?)
+        })
+        .await
+    }
+
+    async fn set_startup(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        target: String,
+        entry: String,
+        starts: bool,
+    ) -> Result<(), Error> {
+        let caller = Caller::new(bus, &header);
+        let entry = serde_json::from_str(&entry).map_err(Failure::from)?;
+        let request = own::Request::Startup { entry, starts };
+        own::apply_to(&self.service, &caller, "", request, Some(target)).await?;
         Ok(())
     }
 

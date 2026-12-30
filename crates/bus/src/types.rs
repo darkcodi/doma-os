@@ -651,6 +651,33 @@ pub struct MissedButton {
     pub text: String,
 }
 
+/// The two halves of Task Manager's Startup page always travel together.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct StartupList {
+    /// The profile and computer these entries were read from.
+    pub target: String,
+    pub on: Vec<doma_profile::Startup>,
+    pub off: Vec<doma_profile::Startup>,
+}
+
+impl StartupList {
+    /// Do not change the order of the other entries.
+    pub fn set(&mut self, entry: doma_profile::Startup, starts: bool) {
+        if starts {
+            self.off.retain(|off| *off != entry);
+            if !self.on.contains(&entry) {
+                self.on.push(entry);
+            }
+        } else if self.on.contains(&entry) {
+            self.on.retain(|on| *on != entry);
+            if !self.off.contains(&entry) {
+                self.off.push(entry);
+            }
+        }
+    }
+}
+
 /// What the watcher knows, see [`WatcherProxy`](crate::WatcherProxy).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]

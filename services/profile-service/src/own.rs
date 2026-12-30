@@ -170,24 +170,34 @@ pub async fn apply(
     page: &str,
     changes: &str,
 ) -> Result<Applied> {
-    apply_to(service, caller, page, serde_json::from_str(changes)?, None).await
+    let request = Request::Changes(serde_json::from_str(changes)?);
+    apply_to(service, caller, page, request, None).await
+}
+
+pub(crate) enum Request {
+    Changes(Vec<Change>),
+    /// Read both lists under the writer lock, including after a confirmation.
+    Startup {
+        entry: doma_profile::Startup,
+        starts: bool,
+    },
 }
 
 pub(crate) async fn apply_to(
     service: &Arc<Service>,
     caller: &Caller,
     page: &str,
-    changes: Vec<Change>,
+    request: Request,
     target: Option<String>,
 ) -> Result<Applied> {
-    let changes = Arc::new(changes);
+    let request = Arc::new(request);
     let mut agreed = match caller.is_trusted(&service.places).await {
         true => caller.window(page).map_or(Agreed::ToAll, Agreed::Window),
         false => Agreed::To(Vec::new()),
     };
     // Asked twice at most: if the profile changes while the prompt is open, the question may be another one.
     for _ in 0..3 {
-        let (wish, to) = (Arc::clone(&changes), agreed.clone());
+        let (wish, to) = (Arc::clone(&request), agreed.clone());
         let target = target.clone();
         match service
             .apart(move |service| change_to(service, &wish, &to, target.as_deref()))
@@ -214,12 +224,14 @@ pub(crate) async fn apply_to(
 
 /// Makes all of these changes, or none of them.
 pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<Outcome> {
-    change_to(service, changes, agreed, None)
+    let writer = service.write()?;
+    let before = writer.loaded()?;
+    change_with(&writer, &before, changes, agreed)
 }
 
 fn change_to(
     service: &Service,
-    changes: &[Change],
+    request: &Request,
     agreed: &Agreed,
     target: Option<&str>,
 ) -> Result<Outcome> {
@@ -232,6 +244,14 @@ fn change_to(
     if target.is_some_and(|target| target != crate::preferences::target(service, &before)) {
         return Err(Failure::new("changed", "The selected setup has changed."));
     }
+    let startup;
+    let changes = match request {
+        Request::Changes(changes) => changes,
+        Request::Startup { entry, starts } => {
+            startup = crate::preferences::set_startup(service, &before, entry, *starts)?;
+            &startup
+        }
+    };
     change_with(&writer, &before, changes, agreed)
 }
 

@@ -38,6 +38,39 @@ pub(crate) fn read_app(service: &Service, app: &str) -> Result<(String, String)>
     Ok((target, serde_json::to_string(&value)?))
 }
 
+pub(crate) fn startup(service: &Service, loaded: &Loaded) -> Result<doma_bus::types::StartupList> {
+    let off = loaded.setup.preferences("tasks").get("off").cloned();
+    Ok(doma_bus::types::StartupList {
+        target: target(service, loaded),
+        on: loaded.setup.startup.clone(),
+        off: off
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default(),
+    })
+}
+
+/// A click affects one entry. Keep concurrent additions and save both halves
+/// together, with the same checks as any other edit of the startup commands.
+pub(crate) fn set_startup(
+    service: &Service,
+    loaded: &Loaded,
+    entry: &doma_profile::Startup,
+    starts: bool,
+) -> Result<Vec<Change>> {
+    let mut entries = startup(service, loaded)?;
+    let was_off = entries.off.contains(entry);
+    entries.set(entry.clone(), starts);
+    let mut changes = Vec::new();
+    if entries.on != loaded.setup.startup {
+        changes.push(setting("startup", entries.on)?);
+    }
+    if entries.off.contains(entry) != was_off {
+        changes.push(setting("preferences.tasks.off", entries.off)?);
+    }
+    Ok(changes)
+}
+
 /// A missing optional field and a JSON null both mean to forget a choice.
 fn omit_nulls(value: &mut Value) {
     match value {
