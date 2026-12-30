@@ -13,6 +13,7 @@
 //! | `grants.rs` | What is allowed for a while |
 //! | `log.rs` | The log |
 //! | `look.rs` | What a program of the owner is about to do, for Doma Keys |
+//! | `files/` | Protected files, which has a table of its own |
 //! | `people.rs` | Who has an account |
 //!
 //! **Who may answer.** Only the window that this service has started, over a pipe of its own. It runs as a user of its own, so no
@@ -25,6 +26,7 @@
 
 pub mod bus;
 pub mod door;
+pub mod files;
 pub mod grants;
 pub mod guard;
 pub mod log;

@@ -1,0 +1,354 @@
+//! The real service with the real kernel, systemd and OpenSSH, as root. It changes the computer that it runs on, so only the small machine runs
+//! it, without a build of Nix:
+//!
+//! ```sh
+//! cargo test -p doma-guard-service --test kernel --no-run
+//! cargo run -p doma-small-vm -- files target/debug/deps/kernel-… --with target/debug/doma-guard-service
+//! ```
+
+use doma_guard_service::files::places::FileId;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::fd::AsFd;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+const AMBER: u32 = 1000;
+const HOME: &str = "/home/amber";
+const SERVICE: &str = "doma-guard-service.service";
+const CALLS: [&str; 5] = [
+    "busctl",
+    "--system",
+    "--json=short",
+    "call",
+    "os.doma.Guard",
+];
+
+fn root(program: &str, arguments: &[&str]) -> String {
+    let output = Command::new(program)
+        .args(arguments)
+        .output()
+        .expect(program);
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    assert!(
+        output.status.success(),
+        "{program} {arguments:?}: {said} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    said
+}
+
+/// As the owner. What it said, or why not.
+fn amber(line: &str) -> Result<String, String> {
+    let output = Command::new("timeout")
+        .args(["-s", "KILL", "60", "bash", "-c", line])
+        .uid(AMBER)
+        .gid(AMBER)
+        .env("HOME", HOME)
+        .current_dir(HOME)
+        .output()
+        .unwrap();
+    match output.status.success() {
+        true => Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned()),
+        false => Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
+    }
+}
+
+fn shows(what: &str) -> String {
+    root("systemctl", &["show", SERVICE, "--value", "-p", what])
+}
+
+fn until(what: &str, is: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(30);
+    while !is() {
+        assert!(
+            Instant::now() < end,
+            "never happened: {what}. {}",
+            root("journalctl", &["-n", "30", "--no-pager"])
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Something of the guard, as the owner asks for it.
+fn asks(method: &str) -> Value {
+    let line = format!(
+        "{} /os/doma/Guard os.doma.GuardFiles1 {method}",
+        CALLS.join(" ")
+    );
+    let said: Value = serde_json::from_str(&amber(&line).unwrap()).unwrap();
+    serde_json::from_str(said["data"][0].as_str().unwrap()).unwrap()
+}
+
+/// The folder in the store of a program that everybody has.
+fn package(program: &str) -> PathBuf {
+    let real = fs::canonicalize(Path::new("/usr/bin").join(program)).unwrap();
+    real.components().take(4).collect()
+}
+
+/// What `/var/lib/doma/guard/proven.json` has after the first look, because there is no Nix to ask in here.
+fn proven() -> Value {
+    let (openssh, all) = (package("ssh-keygen"), {
+        // As much as the program loads, which is less than it needs, and enough.
+        let loaded = root("ldd", &["/usr/bin/ssh-keygen"]);
+        let paths = loaded
+            .split_whitespace()
+            .filter(|word| word.starts_with("/nix/store/"));
+        let folders = paths.map(|path| {
+            fs::canonicalize(path)
+                .unwrap()
+                .components()
+                .take(4)
+                .collect::<PathBuf>()
+        });
+        folders.collect::<Vec<PathBuf>>()
+    });
+    let name = |path: &Path| path.file_name().unwrap().to_str().unwrap().to_owned();
+    let mut real = BTreeMap::new();
+    for folder in all.iter().chain([&openssh]) {
+        let held = fs::File::open(folder).unwrap();
+        let FileId(_, number, since) = FileId::of(held.as_fd()).unwrap();
+        real.insert(name(folder), json!([number, since]));
+    }
+    let needs: Vec<String> = real.keys().cloned().collect();
+    json!({ "real": real, "needs": { name(&openssh): needs } })
+}
+
+/// A computer with an owner, a bus, and the service as `nix/modules/guard.nix` has it.
+fn set_up() {
+    let write = |place: &str, text: &str| {
+        fs::create_dir_all(Path::new(place).parent().unwrap()).unwrap();
+        fs::write(place, text).unwrap();
+    };
+    let drive = Path::new(&std::env::var_os("DOMA_TEST_DRIVES").unwrap()).join("btrfs/amber");
+    fs::create_dir_all(&drive).unwrap();
+    fs::create_dir_all(HOME).unwrap();
+    root("mount", &["--bind", drive.to_str().unwrap(), HOME]);
+    root("chown", &["amber:amber", HOME]);
+    let more = "messagebus:x:4:4:bus:/:/bin/false\ndoma-question:x:990:990:window:/:/bin/false\n";
+    write(
+        "/etc/passwd",
+        &(fs::read_to_string("/etc/passwd").unwrap() + more),
+    );
+    write(
+        "/etc/group",
+        &(fs::read_to_string("/etc/group").unwrap() + "messagebus:x:4:\ndoma-question:x:990:\n"),
+    );
+    write("/etc/doma/system.json", r#"{"uid":1000}"#);
+    write("/etc/nsswitch.conf", "passwd: files\ngroup: files\n");
+    write(
+        "/run/bus.conf",
+        r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>system</type><listen>unix:path=/run/dbus/system_bus_socket</listen><auth>EXTERNAL</auth>
+<policy context="default"><allow user="*"/><allow own="*"/><allow send_type="method_call"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>"#,
+    );
+    fs::create_dir_all("/run/dbus").unwrap();
+    let programs = std::env::var("DOMA_TEST_PROGRAMS").unwrap();
+    let own = "/run/programs/doma-guard-service";
+    fs::create_dir_all("/run/programs").unwrap();
+    fs::copy(format!("{programs}/doma-guard-service"), own).unwrap();
+    fs::set_permissions(own, fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        "/run/systemd/system/bus.service",
+        "[Unit]\nDefaultDependencies=no\n[Service]\nExecStart=/usr/bin/dbus-daemon --config-file=/run/bus.conf --nofork --nopidfile\n",
+    );
+    write(
+        &format!("/run/systemd/system/{SERVICE}"),
+        &format!(
+            "[Unit]\nDefaultDependencies=no\nAfter=bus.service\nWants=bus.service\nStartLimitIntervalSec=0\n\
+             [Service]\nType=dbus\nBusName=os.doma.Guard\nExecStart={own}\nEnvironment=PATH=/usr/bin\n\
+             Restart=always\nRestartSec=100ms\nTimeoutStartSec=15s\nFileDescriptorStoreMax=128\nNotifyAccess=main\n\
+             RuntimeDirectory=doma-guard\nRuntimeDirectoryPreserve=restart\nRuntimeDirectoryMode=0711\n\
+             StateDirectory=doma/guard\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nRestrictAddressFamilies=AF_UNIX\n\
+             CapabilityBoundingSet=CAP_BPF CAP_DAC_OVERRIDE CAP_KILL CAP_PERFMON CAP_SETGID CAP_SETUID CAP_SYS_PTRACE\n\
+             StandardOutput=append:/out/guard\nStandardError=append:/out/guard\n"
+        ),
+    );
+    fs::create_dir_all("/var/lib/doma/guard").unwrap();
+    fs::write("/var/lib/doma/guard/proven.json", proven().to_string()).unwrap();
+    root("systemctl", &["daemon-reload"]);
+    root("systemctl", &["start", "bus.service"]);
+    until("the bus", || {
+        Path::new("/run/dbus/system_bus_socket").exists()
+    });
+}
+
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn keys_and_a_large_folder_through_crashes() {
+    if std::env::var_os("DOMA_TEST_VM").is_none() {
+        eprintln!("This runs only in doma-small-vm.");
+        return;
+    }
+    set_up();
+    amber("mkdir -m 700 .ssh && ssh-keygen -q -t ed25519 -N '' -f .ssh/work && echo 'Host x' > .ssh/config").unwrap();
+    amber("mkdir -p Documents && cd Documents && for a in $(seq 100); do mkdir $a; for b in $(seq 200); do : > $a/$b; done; done").unwrap();
+    // As if somebody had added this folder before.
+    let rules = json!({ "rules": { "on": true, "things": { "~/Documents": {} } } });
+    fs::write("/var/lib/doma/guard/files.json", rules.to_string()).unwrap();
+    let key = |program: &str| amber(&format!("{program} -y -f .ssh/work"));
+    let public = key("ssh-keygen").unwrap();
+
+    let start = Instant::now();
+    root("systemctl", &["start", SERVICE]);
+    println!("\n  ready after {:?}, with 20,000 files", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(8));
+    assert_eq!(key("ssh-keygen").as_ref(), Ok(&public));
+    let refused = |line: &str| {
+        assert!(
+            amber(line).unwrap_err().contains("Operation not permitted"),
+            "{line}"
+        )
+    };
+    refused("cat .ssh/work");
+    refused("cat Documents/7/7");
+    refused("mv .ssh other");
+    assert_eq!(
+        amber("cat .ssh/config && ls Documents | wc -l").unwrap(),
+        "Host x\n100"
+    );
+    amber("echo more >> .ssh/config && mv .ssh/config .ssh/config~ && cp .ssh/config~ .ssh/config")
+        .unwrap();
+    // Its own file, but not as itself.
+    amber("cp $(readlink -f /usr/bin/ssh-keygen) keygen && chmod +x keygen").unwrap();
+    assert!(key("./keygen").is_err() && key("unshare -Ur ssh-keygen").is_err());
+    // The library of somebody else takes the right away, and nothing else.
+    amber("cp $(ldd $(readlink -f /usr/bin/ssh-keygen) | sed -n 's/.*libcrypto[^ ]* => \\([^ ]*\\) .*/\\1/p') libcrypto.so.3").unwrap();
+    assert!(key("LD_PRELOAD=$PWD/libcrypto.so.3 ssh-keygen").is_err());
+    amber("LD_PRELOAD=$PWD/libcrypto.so.3 ssh-keygen -y -f <(echo) 2>&1; ssh-keygen -q -t ed25519 -N '' -f new && rm new new.pub").unwrap();
+
+    // What the owner reads about it.
+    let list = asks("Refused");
+    let first = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["file"] == "~/.ssh/work" && one["who"] == "cat")
+        .unwrap();
+    assert_eq!(
+        (first["thing"].as_str(), first["times"].as_u64()),
+        (Some("ssh-keys"), Some(1))
+    );
+    let foreign = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|one| one["why"] == "foreign-code" && one["from"] == "~");
+    assert!(foreign, "{list}");
+    let state = asks("State");
+    assert_eq!(
+        (state["on"].as_bool(), state["trouble"].as_str()),
+        (Some(true), Some(""))
+    );
+    let log = fs::read_to_string("/var/lib/doma/guard/log.jsonl").unwrap();
+    assert!(
+        log.contains("~/.ssh/work") && log.contains("not-allowed"),
+        "{log}"
+    );
+
+    // It is killed and restarted, while somebody tries to get in and `ssh-keygen` goes on working.
+    let kept = shows("NFileDescriptorStore");
+    println!("  systemd keeps {kept} descriptors");
+    let (stop, through, stopped, tries) = (
+        AtomicBool::new(false),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !stop.load(Ordering::Relaxed) {
+                let line = "for i in $(seq 200); do cat .ssh/work Documents/7/7 2>/dev/null && echo in; done; true";
+                through.fetch_add(amber(line).unwrap().lines().count(), Ordering::Relaxed);
+                tries.fetch_add(200, Ordering::Relaxed);
+            }
+        });
+        scope.spawn(|| {
+            while !stop.load(Ordering::Relaxed) {
+                let line =
+                    "for i in $(seq 20); do ssh-keygen -y -f .ssh/work >/dev/null || echo no; done";
+                stopped.fetch_add(amber(line).unwrap().lines().count(), Ordering::Relaxed);
+            }
+        });
+        for time in 1..=3 {
+            root("systemctl", &["kill", "-s", "KILL", SERVICE]);
+            until("the next one", || {
+                shows("NRestarts") == time.to_string() && shows("ActiveState") == "active"
+            });
+        }
+        root("systemctl", &["restart", SERVICE]);
+        stop.store(true, Ordering::Relaxed);
+    });
+    println!(
+        "  {} tries while it was gone",
+        tries.load(Ordering::Relaxed)
+    );
+    assert_eq!(
+        (
+            through.load(Ordering::Relaxed),
+            stopped.load(Ordering::Relaxed)
+        ),
+        (0, 0)
+    );
+    until("the old descriptors are gone", || {
+        shows("NFileDescriptorStore") == kept
+    });
+
+    // At rest it sleeps.
+    std::thread::sleep(Duration::from_secs(12));
+    let pid = shows("MainPID");
+    let wakeups = || {
+        let tasks = fs::read_dir(format!("/proc/{pid}/task")).unwrap().flatten();
+        let of = |task: fs::DirEntry| {
+            let status = fs::read_to_string(task.path().join("status")).unwrap_or_default();
+            let line = status.lines().find_map(|line| {
+                line.strip_prefix("voluntary_ctxt_switches:")
+                    .map(str::trim)
+                    .map(String::from)
+            });
+            line.and_then(|line| line.parse::<u64>().ok()).unwrap_or(0)
+        };
+        tasks.map(of).sum::<u64>()
+    };
+    let before = wakeups();
+    std::thread::sleep(Duration::from_secs(5));
+    assert_eq!(wakeups(), before, "it wakes up by itself");
+
+    // A folder that comes later, and one that is made anew.
+    amber("mkdir -p .config/gh && echo token > .config/gh/hosts.yml").unwrap();
+    until("the token of GitHub", || {
+        amber("cat .config/gh/hosts.yml").is_err()
+    });
+    root("rm", &["-r", &format!("{HOME}/.config/gh")]);
+    amber("mkdir -p .config/gh && echo token > .config/gh/hosts.yml || true").unwrap();
+    until("the new one", || amber("cat .config/gh/hosts.yml").is_err());
+
+    // It ends again and again. Nothing opens, and systemd goes on trying.
+    let own = "/run/programs/doma-guard-service";
+    fs::rename(own, "/run/programs/real").unwrap();
+    fs::write(own, "#!/usr/bin/bash\nexit 1\n").unwrap();
+    fs::set_permissions(own, fs::Permissions::from_mode(0o755)).unwrap();
+    root("systemctl", &["kill", "-s", "KILL", SERVICE]);
+    let restarts = || shows("NRestarts").parse::<u32>().unwrap();
+    let before = restarts();
+    until("twenty tries", || restarts() > before + 20);
+    refused("cat .ssh/work");
+    assert_eq!(key("ssh-keygen").as_ref(), Ok(&public));
+    fs::rename("/run/programs/real", own).unwrap();
+    until("it is back", || shows("ActiveState") == "active");
+    refused("cat .ssh/work");
+
+    // Root can always turn it off.
+    root("systemctl", &["stop", SERVICE]);
+    until("everything is open", || {
+        amber("cat .ssh/work Documents/7/7").is_ok()
+    });
+    root("systemctl", &["start", SERVICE]);
+    refused("cat .ssh/work");
+    root("systemctl", &["stop", SERVICE]);
+}

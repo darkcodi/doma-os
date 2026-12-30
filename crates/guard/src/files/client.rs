@@ -5,7 +5,8 @@
 
 use super::{InProfile, InRoom, Refused, RoomSaid, Seen, Settled, State, Step};
 use crate::Verdict;
-use crate::client::{json, read};
+use crate::client::{json, prove, read};
+use crate::proof::Bus;
 use doma_bus::{Error, GuardFilesProxy};
 use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
@@ -51,6 +52,11 @@ impl Files {
         Ok(Files { proxy })
     }
 
+    /// A service that systemd has started has to prove that this connection is its own, or the guard believes nothing that only Doma may say.
+    async fn prove(&self) {
+        prove(self.proxy.inner().connection(), Bus::System).await;
+    }
+
     /// For its signals: `receive_files_changed` for [`Files::state`], and `receive_refused_something` for [`Files::refused`].
     pub fn proxy(&self) -> &GuardFilesProxy<'static> {
         &self.proxy
@@ -94,6 +100,7 @@ impl Files {
     /// If it doesn't wait, write what comes back into the profile. **Then call it once more,** but only if that was really written, so that the
     /// guard knows that the profile has it. Without that, the next look would take it for a wish of the profile.
     pub async fn settle(&self, profile: &InProfile) -> Result<Settled, Error> {
+        self.prove().await;
         read(&soon(self.proxy.settle(&json(profile)?)).await?)
     }
 
@@ -106,6 +113,7 @@ impl Files {
     /// Says that a part of Doma is here that acts only for the owner: Explorer and the profile service. They may open everything from now on,
     /// and what they start may not.
     pub async fn here(&self) -> Result<(), Error> {
+        self.prove().await;
         soon(self.proxy.here()).await
     }
 
@@ -115,6 +123,7 @@ impl Files {
     pub async fn picked(&self, files: &[PathBuf], who: impl AsFd) -> Result<(), Error> {
         let files = files.iter().map(|file| text(file));
         let files = files.collect::<Result<Vec<&str>, Error>>()?;
+        self.prove().await;
         soon(self.proxy.picked(&json(&files)?, who.as_fd().into())).await
     }
 

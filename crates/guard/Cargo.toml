@@ -13,11 +13,7 @@ workspace = true
 [features]
 default = ["bus"]
 # Asking the service over the system bus. The part of `sudo` does without, because it asks over a socket.
-<<<<<<< HEAD
-bus = ["dep:doma-bus", "dep:tokio", "dep:zbus"]
-=======
 bus = ["dep:doma-bus", "dep:tokio", "dep:tracing", "dep:zbus"]
->>>>>>> sec-b
 # A made-up service for the tests of other packages, and for virtual screens.
 fake = ["bus"]
 
