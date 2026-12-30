@@ -1157,7 +1157,7 @@ about = 132                 # how high the text about the chosen one is
 
 [size.keys]                 # Doma Keys
 window = [752, 498]
-least = [560, 340]
+least = [640, 340]
 side = 158                  # the tree at the left
 side-range = [100, 300]
 below = 221                 # the lower half for an entry

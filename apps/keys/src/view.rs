@@ -448,7 +448,9 @@ fn tools(app: &Keys) -> View {
         field_box(Some("search".into()), find.grow(), None)
             .width(160.0)
             .margins(0.0, 3.0, 0.0, 0.0)
-            .rigid(),
+            .rigid()
+            // So it is in the picture.
+            .on_purpose(Flaw::Ragged),
     ])
 }
 

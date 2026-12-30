@@ -37,4 +37,5 @@ zeroize = "1.9"
 [dev-dependencies]
 doma-guard = { workspace = true, features = ["fake"] }
 doma-keys = { workspace = true, features = ["fake"] }
+doma-screens = { workspace = true, default-features = false }
 tempfile.workspace = true
