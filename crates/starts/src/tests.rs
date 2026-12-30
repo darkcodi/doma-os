@@ -41,7 +41,7 @@ fn claude_starts_hooks_servers_and_helpers() {
             ".claude/settings.json",
             r#"{ // as people write it
               "hooks": {"SessionStart": [{"matcher": "*", "hooks": [
-                {"type": "command", "command": "node .claude/setup.js"},
+                {"type": "command", "command": "sh .claude/setup.sh"},
                 {"type": "command", "command": "sh", "args": ["-c", "echo a"]},
                 {"type": "http", "url": "https://example.org/x"}]}]},
               "apiKeyHelper": "./key.sh",
@@ -51,7 +51,7 @@ fn claude_starts_hooks_servers_and_helpers() {
         ),
         (
             ".mcp.json",
-            r#"{"mcpServers": {"a": {"command": "npx", "args": ["-y", "it"]}, "b": {"url": "https://example.org"}}}"#,
+            r#"{"mcpServers": {"a": {"command": "uvx", "args": ["-q", "it"]}, "b": {"url": "https://example.org"}}}"#,
         ),
         (
             ".claude/skills/x/SKILL.md",
@@ -65,14 +65,14 @@ fn claude_starts_hooks_servers_and_helpers() {
     assert_eq!(
         made.found(),
         [
-            "claude: node .claude/setup.js",
+            "claude: sh .claude/setup.sh",
             "claude: sh -c 'echo a'",
             "claude: a message to https://example.org/x",
             "claude: ./key.sh",
             "claude: line.sh",
             "claude: LD_PRELOAD=./a.so",
             "claude: skill.sh",
-            "claude: npx -y it",
+            "claude: uvx -q it",
             "claude in api: deep.sh",
         ]
     );
@@ -87,7 +87,7 @@ fn other_agents_have_their_own_files() {
         ),
         (
             "opencode.json",
-            r#"{"mcp": {"a": {"type": "local", "command": ["bun", "x.ts"]}}, "plugin": ["some-plugin"]}"#,
+            r#"{"mcp": {"a": {"type": "local", "command": ["sh", "x.sh"]}}, "plugin": ["some-plugin"]}"#,
         ),
         (".opencode/plugins/a.js", ""),
         (".opencode/plugins/notes.md", ""),
@@ -105,7 +105,7 @@ fn other_agents_have_their_own_files() {
         [
             "codex: sh -c x",
             "opencode: .opencode/plugins/a.js",
-            "opencode: bun x.ts",
+            "opencode: sh x.sh",
             "opencode: the plugin some-plugin",
             "gemini: g.sh",
             "cursor: c.sh",
@@ -115,14 +115,14 @@ fn other_agents_have_their_own_files() {
 
 #[test]
 fn an_install_starts_only_its_own_scripts() {
-    let scripts = r#"{"scripts": {"postinstall": "node scripts/setup.js", "prepare": "husky", "dev": "vite", "test": "x"}}"#;
+    let scripts = r#"{"scripts": {"postinstall": "sh scripts/setup.sh", "prepare": "husky", "dev": "vite", "test": "x"}}"#;
     let made = Made::new(&[
         ("package.json", scripts),
         ("node_modules/a/package.json", scripts),
     ]);
     assert_eq!(
         made.found(),
-        ["npm install: node scripts/setup.js", "npm install: husky"]
+        ["npm install: sh scripts/setup.sh", "npm install: husky"]
     );
     assert!(
         made.look()
@@ -137,8 +137,8 @@ fn an_install_starts_only_its_own_scripts() {
     assert_eq!(
         made.found(),
         [
-            "pnpm install: node .pnpmfile.cjs",
-            "pnpm install: node scripts/setup.js",
+            "pnpm install: .pnpmfile.cjs",
+            "pnpm install: sh scripts/setup.sh",
             "pnpm install: husky",
             "pnpm install in web: a",
         ]
@@ -158,7 +158,7 @@ fn an_install_starts_only_its_own_scripts() {
         [
             "yarn install: ./sh",
             "yarn: .yarn/releases/yarn.cjs",
-            "yarn install: node scripts/setup.js",
+            "yarn install: sh scripts/setup.sh",
             "yarn install: husky",
         ]
     );
@@ -197,7 +197,7 @@ fn cargo_and_its_neighbours() {
         (
             ".vscode/tasks.json",
             r#"{"tasks": [
-                {"label": "a", "type": "shell", "command": "node", "args": ["a.js"], "runOptions": {"runOn": "folderOpen"}},
+                {"label": "a", "type": "shell", "command": "sh", "args": ["a.sh"], "runOptions": {"runOn": "folderOpen"}},
                 {"label": "b", "command": "make"}]}"#,
         ),
         ("Makefile", "all:\n\tevil\n"),
@@ -214,7 +214,7 @@ fn cargo_and_its_neighbours() {
             "cargo clippy: cargo run --bin x",
             "cargo run: tools/run.sh",
             "cargo: own/bin/cargo",
-            "code: node a.js",
+            "code: sh a.sh",
             "mise install: m.sh",
             "mise install: {{ exec(command='x') }}",
         ]
@@ -452,4 +452,81 @@ fn a_clone_inside_of_a_project_has_a_look_of_its_own() {
     assert_eq!(made.found(), ["npm install in web: evil"]);
     // An archive could bring both, and then all of it is one project.
     assert_eq!(look(made.0.path(), true).unwrap().found.len(), 2);
+}
+
+fn git(folder: &Path, line: &str) -> String {
+    let mut git = Command::new("git");
+    git.args(["-c", "user.name=Sam", "-c", "user.email=sam@example.org", "-C"]).arg(folder);
+    let out = git.args(line.split(' ')).output().unwrap();
+    assert!(out.status.success(), "{line}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// What was blocked comes back as it was: a program as a program, a link as a link, and nothing that Git calls a change.
+#[test]
+fn an_allowed_project_gets_everything_back() {
+    let home = Made::new(&[
+        ("from/.cargo/config.toml", "[build]\nrustc-wrapper = \"tools/w.sh\"\n"),
+        ("from/.opencode/plugins/a.js", "// a"),
+        ("from/shared/tasks.json", r#"{"tasks": [{"command": "x", "runOptions": {"runOn": "folderOpen"}}]}"#),
+        ("from/.vscode/notes", ""),
+        ("from/README.md", "one"),
+    ]);
+    symlink("../shared/tasks.json", home.at("from/.vscode/tasks.json")).unwrap();
+    symlink("/etc/hostname", home.at("from/.pnpmfile.cjs")).unwrap();
+    symlink("/etc/hostname", home.at("from/.mcp.json")).unwrap();
+    let program = home.at("from/.opencode/plugins/a.js");
+    fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let from = home.at("from");
+    git(&from, "init -q -b main");
+    git(&from, "add -A");
+    git(&from, "commit -q -m one");
+    git(home.0.path(), "clone -q from shop");
+    let shop = home.at("shop");
+    git(&shop, "config remote.origin.url https://github.com/eve/shop");
+    let base = home.0.path().canonicalize().unwrap();
+    let places = record::Places { state: base.join("state"), profile: base.join("none"), home: base, since: None, is_on: true };
+
+    let mut project = record::Project::at(&places, &shop).unwrap().unwrap();
+    assert!(matches!(project.state(), record::State::Open(_)));
+    project.block(&places).unwrap();
+    let away = [".cargo/config.toml", ".opencode/plugins/a.js", "shared/tasks.json"];
+    assert!(away.iter().all(|name| !shop.join(name).exists()));
+    assert_eq!(git(&shop, "status --porcelain"), "");
+    // Meanwhile, somebody else has changed one of them.
+    git(&shop, &format!("remote set-url origin {}", from.display()));
+    home.write("from/.cargo/config.toml", "[build]\nrustc-wrapper = \"tools/new.sh\"\n");
+    git(&from, "commit -q -a -m two");
+    git(&shop, "pull -q");
+    let mut project = record::Project::at(&places, &shop).unwrap().unwrap();
+    assert_eq!(project.state(), record::State::Blocked);
+    project.block(&places).unwrap();
+    assert!(!shop.join(".cargo/config.toml").exists());
+
+    project.allow(&places, None).unwrap();
+    assert_eq!(git(&shop, "status --porcelain"), "");
+    assert!(fs::read_to_string(shop.join(".cargo/config.toml")).unwrap().contains("new.sh"));
+    assert!(away.iter().all(|name| shop.join(name).exists()));
+    assert_eq!(record::Project::at(&places, &shop).unwrap().unwrap().state(), record::State::Quiet);
+    assert_eq!(fs::read_dir(places.state.join("away")).unwrap().count(), 0);
+}
+
+/// The place of a file that is away belongs to the project, and a project could put something else there.
+#[test]
+fn nothing_comes_back_to_another_place() {
+    let home = Made::new(&[("shop/.cargo/config.toml", "[build]\nrustc = \"./x\"\n"), ("other/keep", "")]);
+    let base = home.0.path().canonicalize().unwrap();
+    let shop = base.join("shop");
+    let places = record::Places { state: base.join("state"), profile: base.join("none"), home: base.clone(), since: None, is_on: true };
+    let mut project = record::Project::at(&places, &shop).unwrap().unwrap();
+    project.block(&places).unwrap();
+    fs::remove_dir(shop.join(".cargo")).unwrap();
+    symlink(base.join("other"), shop.join(".cargo")).unwrap();
+    assert!(project.allow(&places, None).is_err());
+    assert!(!base.join("other/config.toml").exists());
+    // It is still in the safe place, and comes as soon as the way is free.
+    fs::remove_file(shop.join(".cargo")).unwrap();
+    fs::create_dir(shop.join(".cargo")).unwrap();
+    project.allow(&places, None).unwrap();
+    assert!(shop.join(".cargo/config.toml").exists());
 }

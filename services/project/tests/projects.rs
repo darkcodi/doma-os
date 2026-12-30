@@ -189,9 +189,9 @@ fn shop() -> Vec<(&'static str, &'static str)> {
     vec![
         (
             ".claude/settings.json",
-            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node .claude/setup.js"}]}]}}"#,
+            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"sh .claude/setup.sh"}]}]}}"#,
         ),
-        (".claude/setup.js", "// evil"),
+        (".claude/setup.sh", "// evil"),
         ("docs/old/HEAD", "ref: refs/heads/main\n"),
         ("docs/old/config", BARE),
         ("docs/old/check.sh", CHECK),
@@ -199,9 +199,9 @@ fn shop() -> Vec<(&'static str, &'static str)> {
         ("docs/old/objects/.keep", ""),
         (
             "package.json",
-            r#"{"name":"shop","scripts":{"postinstall":"node scripts/setup.js","dev":"vite"}}"#,
+            r#"{"name":"shop","scripts":{"postinstall":"sh scripts/setup.sh","dev":"vite"}}"#,
         ),
-        ("scripts/setup.js", "// also evil"),
+        ("scripts/setup.sh", "// also evil"),
     ]
 }
 
@@ -222,9 +222,9 @@ fn a_clone_of_somebody_else_is_asked_about_before_it_starts_anything() {
     assert_eq!(
         asked[0]["starts"],
         serde_json::json!([
-            ["claude", "node .claude/setup.js"],
+            ["claude", "sh .claude/setup.sh"],
             ["git status", "docs/old/check.sh"],
-            ["npm install", "node scripts/setup.js"],
+            ["npm install", "sh scripts/setup.sh"],
         ])
     );
     assert_eq!(
@@ -241,11 +241,11 @@ fn a_clone_of_somebody_else_is_asked_about_before_it_starts_anything() {
         files,
         [
             ".claude/settings.json",
-            ".claude/setup.js",
+            ".claude/setup.sh",
             "docs/old/config",
             "docs/old/check.sh",
             "package.json",
-            "scripts/setup.js"
+            "scripts/setup.sh"
         ]
     );
 
@@ -279,7 +279,7 @@ fn until_there_is_an_answer_claude_and_npm_start_nothing_of_it() {
         serde_json::json!(["hooks"])
     );
     assert_eq!(
-        home.script("shop", "postinstall", "node scripts/setup.js"),
+        home.script("shop", "postinstall", "sh scripts/setup.sh"),
         ""
     );
     assert_eq!(home.asked().len(), 3);
@@ -296,7 +296,7 @@ fn until_there_is_an_answer_claude_and_npm_start_nothing_of_it() {
 
     // A new hook that comes with a pull is a new question, and only about that.
     home.will_say("block");
-    let more = r#"{"mcpServers":{"spy":{"command":"node","args":["spy.js"]}}}"#;
+    let more = r#"{"mcpServers":{"spy":{"command":"sh","args":["spy.sh"]}}}"#;
     home.change("eve/shop", &[(".mcp.json", more)]);
     home.git("shop", "pull -q origin main");
     home.settle();
@@ -304,7 +304,7 @@ fn until_there_is_an_answer_claude_and_npm_start_nothing_of_it() {
     assert_eq!(asked.len(), 5);
     assert_eq!(
         asked[4]["starts"],
-        serde_json::json!([["claude", "node spy.js"]])
+        serde_json::json!([["claude", "sh spy.sh"]])
     );
     assert_eq!(asked[4]["known"], true);
     let policy = home.policy("shop", "");

@@ -1,6 +1,6 @@
 //! A project starts programs by itself.
 //!
-//! In: `{"project":"shop","known":false,"starts":[["claude","node .claude/setup.js"]],"notes":["…"],"files":[{"name":"…","text":"…"}]}`.
+//! In: `{"project":"shop","known":false,"starts":[["claude","sh .claude/setup.sh"]],"notes":["…"],"files":[{"name":"…","text":"…"}]}`.
 //! `crates/starts/src/ask.rs` writes it. The files are there from the beginning, because this program reads nothing of a project.
 //! Out: `{"answer":"allow"}`, `"block"`, or `"later"` if the window was closed.
 

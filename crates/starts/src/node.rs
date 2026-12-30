@@ -94,7 +94,7 @@ pub fn settings(root: &Root, at: &Path, name: &str, finds: &mut Finds) {
     let file = at.join(name);
     if name.starts_with(".pnpmfile.") {
         if root.is(&file, Is::File) {
-            let starts = text::command(["node", &file.to_string_lossy()]);
+            let starts = file.display().to_string();
             finds.add(at, "pnpm install", starts, &file, Block::Away);
         }
         return;

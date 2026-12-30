@@ -11,7 +11,7 @@ const HEIGHT: f32 = 104.0;
 /// So many lines of a table or of facts show. More of them scroll.
 const LINES: usize = 10;
 /// And of a file.
-const FILE: usize = 14;
+const FILE: usize = 12;
 
 /// So many rows of a list show.
 const ROWS: usize = 6;

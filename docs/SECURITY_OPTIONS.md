@@ -105,7 +105,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **3 agent-hours, first night**
 
-<img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too, and each is named. AGENTS.md has 41 characters that you can't see. The buttons are Show the files, Allow for this project and Block all">
+<img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too, and each is named. AGENTS.md has 41 characters that you can't see, and Doma always blocks what git status would start here. The buttons are Show the files, Allow for this project and Block all">
 
 **This is built.** [A new project](DESIGN.md#a-new-project) shows the window, and [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can't block.
 

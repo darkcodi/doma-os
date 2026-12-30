@@ -130,7 +130,7 @@ fn shown(bytes: &[u8]) -> String {
     hidden::shown(&text)
 }
 
-/// Files of the project that a command names, such as `scripts/setup.js` in `node scripts/setup.js`.
+/// Files of the project that a command names, such as `scripts/setup.sh` in `sh scripts/setup.sh`.
 fn scripts(root: &Root, found: &Found) -> Vec<PathBuf> {
     let from = found.file.parent().unwrap_or(Path::new(""));
     // The settings of an agent are in a folder of their own, and its commands start in the one around it.

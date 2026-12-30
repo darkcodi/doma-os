@@ -155,7 +155,7 @@ When a `git push` or **Push** in [Your changes](#your-changes) would take [a key
 
 When you clone or open a project of somebody else that starts programs by itself, one window says which. [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can block.
 
-![A window: shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too. AGENTS.md has 41 characters that you can't see. The buttons are Show the files, Allow for this project and Block all](images/security-options/project-starts-things.png)
+![A window: shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too. AGENTS.md has 41 characters that you can't see, and Doma always blocks what git status would start here. The buttons are Show the files, Allow for this project and Block all](images/security-options/project-starts-things.png)
 
 - **On the left what you type, on the right what then starts, too,** word for word. For a folder inside of the project, it says `npm install in web`. More than 10 lines scroll.
 - **Below that is what else you should know:** characters that you can't see, what Doma always blocks, and what it can't block.
