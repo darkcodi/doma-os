@@ -130,6 +130,29 @@ impl MailIndex {
         Self::at(&Storage(storage::home()?), account)
     }
 
+    /// Opening search results must never create a folder, even if account
+    /// removal raced a queued request or the first sync hasn't started.
+    pub fn reader(account: &str) -> Result<Option<Self>> {
+        Self::existing(&Storage(storage::home()?), account)
+    }
+
+    fn existing(store: &Storage, account: &str) -> Result<Option<Self>> {
+        if message::account(account)? != account {
+            return Err(Error::Address);
+        }
+        let account_dir = store.folder(account);
+        let dir = account_dir.join("search-v1");
+        for folder in [&account_dir, &dir] {
+            match fs::symlink_metadata(folder) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Ok(metadata) if metadata.is_dir() => {}
+                _ => return Err(Error::Storage),
+            }
+        }
+        let index = Self::load(account, dir)?;
+        Ok((index.manifest.validity != 0).then_some(index))
+    }
+
     fn at(store: &Storage, account: &str) -> Result<Self> {
         if message::account(account)? != account {
             return Err(Error::Address);
@@ -148,6 +171,10 @@ impl MailIndex {
             fs::set_permissions(folder, fs::Permissions::from_mode(0o700))
                 .map_err(storage_error)?;
         }
+        Self::load(account, dir)
+    }
+
+    fn load(account: &str, dir: PathBuf) -> Result<Self> {
         let mut index = Self {
             folder: File::open(&dir).map_err(storage_error)?,
             dir,
