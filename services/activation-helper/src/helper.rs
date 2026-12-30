@@ -260,6 +260,7 @@ impl Helper {
                 && record.machine == machine_hash
                 && record.passwords == passwords_hash
                 && record.system.exists()
+                && (exchange.is_none() || record.system.join("doma/apps").exists())
         });
         let system = match known {
             Some(record) => record.system,
@@ -332,7 +333,11 @@ impl Helper {
         let (flake, programs) = apart(move || take_over(&input, &folder.0, server)).await?;
         let plan = {
             let _only = self.evaluating.lock().await;
-            self.nix.evaluate(&flake).await?
+            if server {
+                self.nix.evaluate_with_apps(&flake).await?
+            } else {
+                self.nix.evaluate(&flake).await?
+            }
         };
         let link = self.places.state.join("prepared").join(id);
         let system = if let Some(exchange) = exchange {
@@ -622,7 +627,9 @@ fn take_over(input: &Input, work: &Path, server: bool) -> Result<(Flake, Option<
         &copy.folder,
         Some(&input.machine),
         passwords,
-        Apps::Apart,
+        // Keep the initial app set with this system, as for an installation.
+        // The profile service must never have to run an ordinary build for it.
+        if server { Apps::Inside } else { Apps::Apart },
         &work.join("flake"),
     )?;
     if server {

@@ -3,6 +3,7 @@
 //! the activation helper is still an older version.
 
 use super::{Handle, Prepared, Service, Wanted, build_now, prepare_using, remember_ready};
+use crate::sets::{self, Set};
 use crate::{Failure, Result};
 use doma_build_server::State;
 use doma_build_server::folder::{Builder, Plan};
@@ -44,7 +45,7 @@ pub(crate) async fn install_folder(
     service: &Arc<Service>,
     job: &Handle,
     wanted: &Wanted,
-) -> Result<Prepared> {
+) -> Result<(Prepared, Option<Set>)> {
     let host = wanted.snapshot.setup.build_server.clone();
     let route = || {
         let host = host.clone();
@@ -56,7 +57,7 @@ pub(crate) async fn install_folder(
         })
     };
     let Some(builder) = route().await? else {
-        return build_now(service, job, wanted).await;
+        return Ok((build_now(service, job, wanted).await?, None));
     };
     let prepared = job
         .unless_cancelled(prepare_using(
@@ -70,7 +71,14 @@ pub(crate) async fn install_folder(
     if route().await?.as_ref() != Some(&builder) {
         return Err(failed("The build server choice changed."));
     }
-    remember_ready(service, wanted, prepared).await
+    // Register the guarded set before publishing the new system. Even the
+    // background app jobs must find it ready for this maker and app list.
+    let system = PathBuf::from(&prepared.system);
+    let apps = wanted.snapshot.setup.software.apps.clone();
+    let set = service
+        .apart(move |service| sets::from_folder(&service.places, &system, &apps))
+        .await?;
+    Ok((remember_ready(service, wanted, prepared).await?, Some(set)))
 }
 
 /// Only the source subtree travels to the selected computer. The system

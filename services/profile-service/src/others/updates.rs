@@ -580,8 +580,9 @@ async fn get(
             });
             let switched = if let Some(wanted) = handle.unless_cancelled(check).await? {
                 let apps = wanted.snapshot.setup.software.apps.clone();
-                let prepared = builds::install_folder(&service, &handle, &wanted).await?;
-                super::calls::switch_to(&service, &handle, true, apps, wanted, prepared).await?
+                let (prepared, set) = builds::install_folder(&service, &handle, &wanted).await?;
+                super::calls::switch_to(&service, &handle, true, apps, wanted, prepared, set)
+                    .await?
             } else {
                 // The edits were undone after the check.
                 json!({"needs-restart": false})

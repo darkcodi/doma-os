@@ -399,7 +399,7 @@ async fn build_and_switch(
         return Ok(nothing);
     }
     let (wanted, prepared) = builds::build_present(service, handle).await?;
-    switch_to(service, handle, from_folder, apps, wanted, prepared).await
+    switch_to(service, handle, from_folder, apps, wanted, prepared, None).await
 }
 
 pub(super) async fn switch_to(
@@ -409,9 +409,13 @@ pub(super) async fn switch_to(
     apps: Vec<String>,
     wanted: builds::Wanted,
     prepared: doma_bus::types::Prepared,
+    prepared_set: Option<Set>,
 ) -> Result<Value> {
     let system = Path::new(&prepared.system);
-    let set = its_apps(service, handle, system, &apps).await?;
+    let set = match prepared_set {
+        Some(set) => Some(set),
+        None => its_apps(service, handle, system, &apps).await?,
+    };
     handle
         .keeps_going("Doma is switching to the new version, and that can't be stopped halfway.")?;
     handle.say("Switching to the new version", None);

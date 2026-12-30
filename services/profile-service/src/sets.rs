@@ -60,6 +60,30 @@ pub fn inside(system: &Path) -> Option<Set> {
     Set::at(&system.join(INSIDE))
 }
 
+/// The activation helper prepared these apps under the same build restrictions
+/// as the system. A missing set, including on an older helper, must stop the
+/// update before the ordinary app jobs can try to build it or drop an app.
+pub(crate) fn from_folder(places: &Places, system: &Path, apps: &[String]) -> Result<Set> {
+    let missing = || {
+        Failure::new(
+            "build-failed",
+            "The new system didn't bring all your apps. Check that this computer supports Folder updates with Build server and try again.",
+        )
+    };
+    let maker = maker(system).ok_or_else(missing)?;
+    let set = inside(system).ok_or_else(missing)?;
+    let needs = needs(system);
+    let (in_system, others) = apps.iter().cloned().partition(|app| needs.has(app));
+    if set.in_system != in_system || set.apps != others {
+        return Err(missing());
+    }
+    if known(places, &maker, apps).as_ref() != Some(&set) {
+        keep(places, &key(&maker, apps), &set)?;
+    }
+    is_made(places, &maker, apps, &set)?;
+    Ok(set)
+}
+
 /// `doma/apps.json` in a set: which apps it was made for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -554,6 +578,33 @@ mod tests {
         }
         // What comes later isn't in there.
         assert_eq!(wait(waits.ask(), true), (true, 3));
+    }
+
+    #[test]
+    fn a_server_folder_install_requires_the_whole_prepared_app_set() {
+        let here = Here::new();
+        let places = &here.places;
+        let set = here.set("prepared", &["hello"], &["steam"]);
+        let maker = here.folder.path().join("store/make-apps.nix");
+        let system = here.folder.path().join("store/next");
+        std::fs::create_dir_all(system.join("doma")).unwrap();
+        std::fs::write(&maker, "").unwrap();
+        symlink(&maker, system.join(MAKER)).unwrap();
+        std::fs::write(system.join(NEEDS), "steam\n").unwrap();
+        let apps = ["steam".into(), "hello".into()];
+        // No set from an older helper, even if another set is already known.
+        let wrong = here.set("missing", &[], &["steam"]);
+        keep(places, &key(&maker, &apps), &wrong).unwrap();
+        assert!(from_folder(places, &system, &apps).is_err());
+        symlink(&wrong.path, system.join(INSIDE)).unwrap();
+        assert!(from_folder(places, &system, &apps).is_err());
+        assert!(lines(places).is_empty());
+        std::fs::remove_file(system.join(INSIDE)).unwrap();
+        symlink(&set.path, system.join(INSIDE)).unwrap();
+        assert_eq!(from_folder(places, &system, &apps).unwrap(), set);
+        assert_eq!(known(places, &maker, &apps), Some(set));
+        assert!(is_here(&lines(places), &maker, "hello"));
+        assert!(present(places).is_none());
     }
 
     #[test]
