@@ -1015,3 +1015,44 @@ fn all_mail_and_inbox_numbers_never_alias_even_with_identical_validity() {
         None,
     );
 }
+
+#[test]
+fn picture_cache_restores_the_formatted_inbox_offline_and_leaves_with_the_account() {
+    let temp = tempfile::tempdir().unwrap();
+    let key = oo7::Secret::random().unwrap();
+    let open = || local(temp.path(), &key);
+    let mut message = original();
+    let url = "https://example.org/picture?token=private";
+    message.html = Some(format!("<img src='{url}'>").into());
+    let folder = open().storage.folder(USER);
+    let mut header = message.header.clone();
+    header.unread = false;
+    open()
+        .storage
+        .save_inbox(
+            USER,
+            &crate::Inbox {
+                messages: vec![header],
+                total: 1,
+            },
+        )
+        .unwrap();
+    let mut cache = crate::PictureCache::in_account(&folder, &id()).unwrap();
+    let pixels = [[11, 22, 33, 255]];
+    cache
+        .save(&message, url, (1, 1, &pixels), u64::MAX)
+        .unwrap();
+    let mut other = local_with(temp.path(), &key, vec![OTHER.to_string()]);
+    assert_eq!(other.read(&id()), Err(Error::Account));
+    message.header.unread = false;
+    assert_eq!(open().read(&id()).unwrap(), message);
+    assert!(cache.picture(url, 4).is_some());
+    open().remove(USER).unwrap();
+    assert!(cache.picture(url, 4).is_none());
+    assert!(
+        cache
+            .save(&message, url, (1, 1, &pixels), u64::MAX)
+            .is_err()
+    );
+    assert!(!folder.exists());
+}

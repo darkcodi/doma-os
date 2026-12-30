@@ -2,7 +2,7 @@
 //! messages. An operation reopens an expired session.
 
 use crate::{
-    Error, Google, Id, Inbox, Message, Result,
+    Error, Google, Id, Inbox, Message, PictureCache, Result,
     gmail::{self, Change, Gmail},
     google::Access,
     message::account,
@@ -206,12 +206,23 @@ impl Mail {
         Ok(inbox)
     }
 
-    /// Never changes a message's flags. Open messages live in memory,
-    /// except for an unfinished reply's original, needed for recovery.
+    /// Never changes a message's flags. Saved pictures have a private copy
+    /// of the formatted message so they can be viewed after an offline restart.
     pub fn read(&mut self, id: &Id) -> Result<Message> {
         self.known(&id.account)?;
         if let Some(msg) = self.recent.iter().find(|m| m.header.id == *id) {
             return Ok(msg.clone());
+        }
+        // Inbox contents are immutable for a given UID and UIDVALIDITY.
+        // Only return a saved copy for a current header, with its latest flags.
+        if let Some(cache) = PictureCache::in_account(&self.storage.folder(&id.account), id)
+            && let Some(mut message) = cache.message()
+            && let Ok(inbox) = self.cached_inbox(&id.account)
+            && let Some(header) = inbox.messages.iter().find(|h| h.id == *id)
+            && header.from == message.header.from
+        {
+            message.header.unread = header.unread;
+            return Ok(message);
         }
         let msg = match self.query(&id.account, |s| s.read(id)) {
             Ok(msg) => msg,

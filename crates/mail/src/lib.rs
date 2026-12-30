@@ -15,6 +15,8 @@ pub use index::{MailIndex, SearchHit, SearchProgress, SearchRecord, SearchResult
 mod mail;
 pub use mail::Mail;
 mod message;
+mod pictures;
+pub use pictures::{CachedPicture, PictureCache};
 mod recipients;
 pub use recipients::Recipients;
 mod storage;
