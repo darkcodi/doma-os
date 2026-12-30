@@ -33,6 +33,33 @@ const DEEPEST: usize = 256;
 /// So much of the words of a program is read.
 const LONGEST: usize = 64 * 1024;
 
+const BUILDERS: [&str; 24] = [
+    "npm",
+    "npm-cli.js",
+    "npx",
+    "npx-cli.js",
+    "pnpm",
+    "pnpm.cjs",
+    "pnpx",
+    "yarn",
+    "yarn.js",
+    "yarnpkg",
+    "bun",
+    "bunx",
+    "pip",
+    "pip3",
+    "uv",
+    "uvx",
+    "poetry",
+    "gem",
+    "bundle",
+    "make",
+    "gmake",
+    "ninja",
+    "meson",
+    "cmake",
+];
+
 /// One program in a chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
@@ -58,6 +85,8 @@ pub struct Program {
     /// Its environment names the desktop, the bus and the folder that every program of its user has. Whoever asks systemd to start a
     /// program can name others, with a desktop behind them that clicks by itself.
     is_at_home: bool,
+    /// The session manager has started it as something else than a part of Doma, see [`MARK`].
+    is_marked: bool,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
     /// the kernel names for it.
     is_elsewhere: bool,
@@ -99,7 +128,17 @@ pub struct Chain {
     /// The process itself first, then the one that has started it, and so on. Never empty. Without what is in [`Chain::end`].
     pub programs: Vec<Program>,
     pub end: End,
+    /// Its last process belongs to the systemd that runs the owner's services, and to no program that calls itself that.
+    by_systemd: bool,
 }
+
+/// How many bytes a program may have in message queues, unless somebody has said less. The kernel gives everybody that much.
+const UNMARKED: u64 = 819_200;
+
+/// The session manager gives this limit to every program that isn't a part of Doma. Nobody but root can raise it again, and it stays when a
+/// program turns into another one with `exec`. So one that has opened a connection, left it to somebody else and turned into
+/// `doma-settings` can still be told from the real one. No program misses that last byte.
+pub const MARK: u64 = UNMARKED - 1;
 
 pub struct Reader {
     proc: PathBuf,
@@ -214,6 +253,7 @@ impl Reader {
             unit: String::new(),
             is_real: false,
             is_at_home: false,
+            is_marked: true,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
                 .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
@@ -236,6 +276,7 @@ impl Reader {
         Program {
             unit: self.unit(program.pid),
             is_at_home,
+            is_marked: self.is_marked(folder),
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -261,6 +302,7 @@ impl Reader {
 
     fn chain(&self, first: Program) -> Option<Chain> {
         let mut programs = vec![first];
+        let mut by_systemd = false;
         let end = loop {
             let last = &programs[programs.len() - 1];
             if programs.len() > DEEPEST {
@@ -285,13 +327,37 @@ impl Reader {
                 };
             }
             if let Some(end) = self.end(&programs, &parent) {
+                by_systemd = end == End::Background && self.is_the_owners_systemd(&parent);
                 break end;
             }
             programs.push(parent);
         };
-        let mut chain = Chain { programs, end };
+        let mut chain = Chain {
+            programs,
+            end,
+            by_systemd,
+        };
         chain.name_projects();
         Some(chain)
+    }
+
+    /// Whether the session manager has given it a lower limit, which goes on to everything that it starts or turns into.
+    fn is_marked(&self, folder: &Path) -> bool {
+        let limits = fs::read_to_string(folder.join("limits")).unwrap_or_default();
+        let line = limits
+            .lines()
+            .find_map(|line| line.strip_prefix("Max msgqueue size"));
+        // The second number is the one that nobody can raise again.
+        let most = line.and_then(|line| line.split_whitespace().nth(1));
+        most.is_none_or(|most| most != "unlimited" && most.parse().unwrap_or(0) < UNMARKED)
+    }
+
+    /// The kernel lets nobody into this group who has been started outside of the owner's services. A program that calls itself systemd, and
+    /// whose starter has ended, is in another one.
+    fn is_the_owners_systemd(&self, parent: &Program) -> bool {
+        let group = fs::read_to_string(self.folder(parent.pid).join("cgroup")).unwrap_or_default();
+        let own = format!("/user@{}.service/init.scope", parent.user);
+        !parent.is_elsewhere && group.trim_end().ends_with(&own)
     }
 
     /// Whether the chain ends with this parent, and what it means.
@@ -369,23 +435,48 @@ fn is_usual(line: &[u8], user: u32) -> bool {
     }
 }
 
-/// For a part of Doma that hears from another process: whether that one is a real part, too, and has this name, if one is given. Then a click
-/// in it is a click of the owner.
-///
-/// Where this program itself isn't a part of an installed system, as on a virtual screen, there is nothing to compare with, and everybody
-/// counts.
-pub fn is_fellow_part(pid: i32, named: Option<&str>) -> bool {
+/// What another process is, for a part of Doma that hears from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fellow {
+    /// A window or another part that the session has started. A click in it is a click of the owner.
+    Part,
+    /// A service of Doma, if it can prove that the connection is its own, see [`Chain::service_of_doma`].
+    Service,
+    Stranger,
+    /// This program itself isn't a part of an installed system, as on a virtual screen. So there is nothing to compare with.
+    Unknown,
+}
+
+/// What this process is. With `named`, only a part or a service of this name counts.
+pub fn fellow(pid: i32, named: Option<&str>) -> Fellow {
     let reader = Reader::default();
-    let part = |pid: i32, named: Option<&str>| {
-        let chain = reader.of_pid(pid);
-        chain.is_some_and(|chain| {
-            chain
-                .part_of_doma()
-                .is_some_and(|name| named.is_none_or(|named| named == name))
-        })
-    };
-    let own = i32::try_from(std::process::id()).unwrap_or_default();
-    !part(own, None) || part(pid, named)
+    let own = i32::try_from(std::process::id()).ok();
+    let own = own.and_then(|own| reader.of_pid(own));
+    if own.is_none_or(|own| own.part_of_doma().is_none() && own.service_of_doma().is_none()) {
+        return Fellow::Unknown;
+    }
+    let is_meant =
+        |name: Option<&str>| name.is_some_and(|name| named.is_none_or(|one| one == name));
+    match reader.of_pid(pid) {
+        Some(chain) if is_meant(chain.part_of_doma()) => Fellow::Part,
+        Some(chain) if is_meant(chain.service_of_doma()) => Fellow::Service,
+        _ => Fellow::Stranger,
+    }
+}
+
+/// Whether a click in this process is a click of the owner, or nobody can know.
+pub fn is_fellow_part(pid: i32, named: Option<&str>) -> bool {
+    matches!(fellow(pid, named), Fellow::Part | Fellow::Unknown)
+}
+
+const MANAGER: &str = "doma-session-manager";
+
+/// Whether this program builds or installs things. What others have written runs in there, and nobody has called it.
+fn builds(program: &Program) -> bool {
+    let file = program.file.as_deref().map(kind::file_name);
+    let mut names = file.as_deref().into_iter().chain([&*program.name]);
+    matches!(program.kind, Kind::Cargo | Kind::BuildScript { .. })
+        || names.any(|name| BUILDERS.contains(&name))
 }
 
 /// Whoever types in a terminal, runs an app or builds something decides what these do.
@@ -561,22 +652,18 @@ impl Chain {
         self.programs.iter().any(|program| program.key() == key)
     }
 
-    /// A permission for "everything it starts" covers this process. What a build script does isn't covered, because whoever clicked
+    /// A permission for "everything it starts" covers this process. What Cargo, npm or `make` start isn't covered, because whoever clicked
     /// meant the program, and not each crate that it builds.
     pub fn is_covered_by(&self, key: (i32, u64)) -> bool {
         let at = self.programs.iter().position(|p| p.key() == key);
-        at.is_some_and(|at| {
-            let below = &self.programs[..at];
-            !below
-                .iter()
-                .any(|p| matches!(p.kind, Kind::BuildScript { .. }))
-        })
+        at.is_some_and(|at| !self.programs[..at].iter().any(builds))
     }
 
     /// The name of the first process, such as `doma-settings`, if it is a real part of Doma's desktop: one of its own files that the
-    /// session or systemd has started, and nobody else. Then a click in it is a click of the owner.
+    /// session itself has started, and nobody else. Then a click in it is a click of the owner.
     ///
-    /// Not those that do what others tell them: `doma` itself, Terminal, and what runs apps and builds.
+    /// Not those that do what others tell them: `doma` itself, Terminal, and what runs apps and builds. Not those that systemd has
+    /// started either, because everybody can ask it for that. See [`Chain::service_of_doma`].
     pub fn part_of_doma(&self) -> Option<&str> {
         self.part_of_doma_at(0)
     }
@@ -584,25 +671,35 @@ impl Chain {
     /// The same for one further up. For `sudo`, that is whoever has started it.
     pub fn part_of_doma_at(&self, at: usize) -> Option<&str> {
         let program = self.programs.get(at)?;
-        let name = program.name.as_str();
-        // Those in between are real, too. A part of Doma starts others by its own decision.
-        let above = &self.programs[at + 1..];
-        let is_real = |program: &Program| program.is_real && !does_what_others_say(&program.name);
-        if !is_real(program) || !above.iter().all(is_real) {
-            return None;
-        }
-        let last = above.last().unwrap_or(program);
-        let started = match self.end {
-            End::Desktop => last.name == "doma-session-manager",
-            // systemd has started it, which anybody can ask for. But a program whose starter has ended is in no service of its name.
-            End::Background => {
-                last.unit == format!("{}.service", last.name)
-                    && last.is_at_home
-                    && program.is_at_home
-            }
+        let is_real = |program: &Program| {
+            program.is_real && !program.is_marked && !does_what_others_say(&program.name)
+        };
+        let is_started = match &self.programs[at + 1..] {
+            // It opens apps for everybody, and what stands behind shortcuts. So what it has started isn't what it wants itself.
+            [] => program.name == MANAGER && at == 0,
+            [manager] => manager.name == MANAGER && is_real(manager),
+            // Even a part of Doma starts programs of strangers now and then.
             _ => false,
         };
-        started.then_some(name)
+        let is_part = self.end == End::Desktop && is_started && is_real(program);
+        is_part.then_some(program.name.as_str())
+    }
+
+    /// The name of the first process, if it is a program of Doma that systemd has started under its own name, such as
+    /// `doma-profile-service`, with the owner's own desktop around it.
+    ///
+    /// **This alone is no proof.** Everybody can have systemd start a program that turns into this one later, and that has left a connection to
+    /// somebody else. So the program has to say itself which connection is its own, see `doma_guard::prove`.
+    pub fn service_of_doma(&self) -> Option<&str> {
+        let [program] = &self.programs[..] else {
+            return None;
+        };
+        let is_service = self.by_systemd
+            && program.is_real
+            && program.is_at_home
+            && program.unit == format!("{}.service", program.name)
+            && !does_what_others_say(&program.name);
+        is_service.then_some(program.name.as_str())
     }
 
     /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a

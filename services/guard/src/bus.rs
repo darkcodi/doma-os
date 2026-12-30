@@ -4,6 +4,7 @@ use crate::guard::Guard;
 use crate::look;
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
+use doma_guard::proof::Connection;
 use doma_guard::{Entry, Kind, Question, Who};
 use std::os::fd::AsFd;
 use std::sync::Arc;
@@ -104,6 +105,17 @@ impl Interface {
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
         let unit = reader.unit(chain.first().pid);
         json(&Who::of(&chain, unit))
+    }
+
+    async fn proven(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        connection: &str,
+    ) -> Result<bool, Error> {
+        self.is_reader(bus, &header).await?;
+        let connection: Connection = read(connection)?;
+        Ok(self.guard.proofs.has(&self.guard.reader, &connection))
     }
 
     async fn look(

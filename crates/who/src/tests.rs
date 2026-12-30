@@ -275,6 +275,35 @@ fn a_build_script_speaks_for_itself() {
     assert!(chain.is_covered_by((3201, 3201)));
 }
 
+#[test]
+fn a_permission_ends_where_something_is_built_or_installed() {
+    let covered = |file: &'static str, words: &'static [&'static str]| {
+        let mut all = claude(SUDO);
+        all.push(Made {
+            pid: 3200,
+            parent: CLAUDE + 1,
+            file,
+            words,
+            ..Made::default()
+        });
+        at(&mut all, SUDO).parent = 3200;
+        chain(&all).is_covered_by((CLAUDE, CLAUDE as u64))
+    };
+    assert!(covered("/nix/store/c/bin/bash", &["bash", "deploy.sh"]));
+    // A build script can turn into something else, and then only Cargo is left of it.
+    assert!(!covered("/nix/store/r/bin/cargo", &["cargo", "build"]));
+    assert!(!covered("/nix/store/m/bin/make", &["make", "install"]));
+    assert!(!covered("/nix/store/b/bin/bun", &["bun", "install"]));
+    assert!(!covered(
+        "/nix/store/n/bin/node",
+        &[
+            "node",
+            "/nix/store/n/lib/node_modules/npm/bin/npm-cli.js",
+            "ci"
+        ]
+    ));
+}
+
 /// The file of a program that says it is a part of Doma counts, and who has started it.
 #[test]
 fn only_real_parts_of_doma_speak_for_the_owner() {
@@ -334,23 +363,70 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
         part(&|made| made.environment = &["LD_PRELOAD=/tmp/x.so"]),
         None
     );
-    let service = |made: &mut Made<'static>| {
-        made.parent = 1;
-        made.file = notifications;
-        made.unit = "session.slice/doma-notifications.service";
+    // An app of the owner's, or a command behind a shortcut: anybody can write those.
+    let mut all = terminal(SHELL);
+    at(&mut all, SESSION).file = manager;
+    all.push(Made {
+        parent: SESSION,
+        ..sudo(SHELL)
+    });
+    let computer = tempfile::tempdir().unwrap();
+    let reader = Reader::new(proc(computer.path(), &all), vec![folder.path().join("bin")]);
+    let opened = reader.of_pid(SUDO).unwrap();
+    assert_eq!(opened.part_of_doma_at(1), None);
+    assert!(!opened.typed());
+
+    // It was something else before, which could have left a connection to somebody. Its limit can't go up again.
+    assert_eq!(part(&|made| made.limit = MARK), None);
+    assert_eq!(part(&|made| made.limit = 0), None);
+
+    const SYSTEMD: i32 = 1200;
+    let service = |change: &dyn Fn(&mut Made<'static>, &mut Made<'static>)| {
+        let mut systemd = Made {
+            pid: SYSTEMD,
+            file: "/nix/store/s/lib/systemd/systemd",
+            unit: "user-1000.slice/user@1000.service/init.scope",
+            ..Made::default()
+        };
+        let mut made = Made {
+            pid: SUDO,
+            parent: SYSTEMD,
+            file: notifications,
+            unit: "session.slice/doma-notifications.service",
+            ..Made::default()
+        };
+        change(&mut systemd, &mut made);
+        let computer = tempfile::tempdir().unwrap();
+        let reader = Reader::new(
+            proc(computer.path(), &[systemd, made]),
+            vec![folder.path().join("bin")],
+        );
+        let chain = reader.of_pid(SUDO).unwrap();
+        assert_eq!(
+            chain.part_of_doma(),
+            None,
+            "everybody can ask systemd for that"
+        );
+        chain.service_of_doma().map(str::to_owned)
     };
-    assert_eq!(part(&service).as_deref(), Some("doma-notifications"));
-    let orphan = |made: &mut Made<'static>| {
-        service(made);
-        made.unit = "app-doma-terminal-2923.scope";
-    };
-    assert_eq!(part(&orphan), None);
+    assert_eq!(
+        service(&|_, _| {}).as_deref(),
+        Some("doma-notifications"),
+        "it can prove the rest"
+    );
+    // Its starter has ended, or something else calls itself systemd.
+    assert_eq!(service(&|_, made| made.parent = 1), None);
+    assert_eq!(
+        service(&|systemd, _| systemd.unit = "session-3.scope"),
+        None
+    );
+    assert_eq!(
+        service(&|_, made| made.unit = "app-doma-terminal-2923.scope"),
+        None
+    );
     // systemd starts a program for everybody, under any name, and with any desktop.
     let with = |line: &'static str| {
-        part(&move |made: &mut Made<'static>| {
-            service(made);
-            made.environment = vec![line].leak();
-        })
+        service(&move |_, made: &mut Made<'static>| made.environment = vec![line].leak())
     };
     for usual in [
         "XDG_RUNTIME_DIR=/run/user/1000",
@@ -407,9 +483,9 @@ fn it_reads_the_real_thing() {
         .spawn()
         .unwrap();
     let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
+    // `tail` ends as soon as nobody can hear it any more.
+    let mut said = BufReader::new(child.stdout.take().unwrap());
+    said.read_line(&mut line).unwrap();
     let pid: i32 = line.trim().parse().unwrap();
     let held = hold(pid).unwrap();
     let reader = Reader::default();

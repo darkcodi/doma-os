@@ -2,6 +2,7 @@
 
 use crate::grants::{Grants, ended};
 use crate::log::Log;
+use crate::proof::Proofs;
 use crate::window::Window;
 use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict};
 use doma_permissions::Patience;
@@ -52,6 +53,7 @@ pub struct Guard {
     pub log: Log,
     pub grants: Grants,
     pub changed: Changed,
+    pub proofs: Proofs,
     home: PathBuf,
     window: Window,
     /// How long a question is open.
@@ -82,6 +84,7 @@ impl Guard {
             log,
             grants: Grants::new(changed.clone()),
             changed,
+            proofs: Proofs::default(),
             home: setup.home,
             window: setup.window,
             open: setup.patience,
@@ -208,6 +211,10 @@ impl Guard {
             until: None,
         };
         let allowed = || {
+            // What always asks isn't covered by what somebody else has allowed for a while.
+            if question.minutes == 0 {
+                return None;
+            }
             let until = self.grants.covers(question.kind, &question.item, chain)?;
             Some(Verdict {
                 answer: Answer::Until,
