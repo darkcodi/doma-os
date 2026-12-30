@@ -37,20 +37,24 @@ pub fn run(now: bool) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let bus = runtime.block_on(tokio::time::timeout(SOON, zbus::Connection::session()));
-    let bus = bus.map_err(|_| "the session bus doesn't answer")?;
+    let bus = within(&runtime, zbus::Connection::session());
+    let bus = bus.ok_or("the session bus doesn't answer")?;
     let bus = bus.map_err(|e| format!("the session bus can't be reached: {e}"))?;
     if !now && !runtime.block_on(is_on(&bus)) {
         return Ok(());
     }
     daily(&home, &state, &Nobody.guarded(), |balloon| {
-        let shown = runtime.block_on(tokio::time::timeout(SOON, balloon.show(&bus)));
-        shown.map_err(|_| "nobody answers".to_owned())?
+        within(&runtime, balloon.show(&bus)).ok_or("nobody answers")?
     })?;
     memory.looked();
     memory
         .save()
         .map_err(|e| format!("the day of this look can't be kept: {e}"))
+}
+
+/// What comes out of this work, or nothing if it takes too long. The clock belongs to the runtime, so it is only started in there.
+fn within<T>(runtime: &tokio::runtime::Runtime, work: impl Future<Output = T>) -> Option<T> {
+    runtime.block_on(async { tokio::time::timeout(SOON, work).await.ok() })
 }
 
 /// The balloon opens the window by itself, so no address leads back here.
