@@ -1339,6 +1339,11 @@ mod differences_in_plain_words {
                 "Look for known holes in packages: off",
             ),
             (
+                "[security]\nask-for-root = false",
+                "",
+                "Ask before a program becomes root: on",
+            ),
+            (
                 "[security]\nkeys-in-pushes = false",
                 "",
                 "Ask before a push with a key in it: on",
@@ -1497,6 +1502,7 @@ mod differences_in_plain_words {
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
             "[security]\nknown-holes = false",
+            "[security]\nask-for-root = false",
             "[security]\nkeys-in-pushes = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
@@ -1571,6 +1577,7 @@ mod differences_in_plain_words {
                 "shortcut" => with("[[shortcut]]\nkeys = \"Super+B\"\nrun = \"x\""),
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.ask-for-root" => with("[security]\nask-for-root = false"),
                 "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
@@ -1608,6 +1615,7 @@ mod differences_in_plain_words {
             ("[keep]\nfolders = [\"~/Sample\"]", Activation::Live),
             ("[storage]\nversions-days = 30", Activation::Live),
             ("[security]\nknown-holes = false", Activation::Live),
+            ("[security]\nask-for-root = false", Activation::Rebuild),
             ("[security]\nkeys-in-pushes = false", Activation::Live),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),

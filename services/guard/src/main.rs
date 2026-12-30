@@ -1,10 +1,10 @@
 //! `doma-guard-service`: serves `os.doma.Guard1` on the system bus, and the socket for `sudo`. systemd starts it with the computer.
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use doma_bus::GUARD;
 use doma_guard_service::guard::{PATIENCE, Setup};
 use doma_guard_service::window::{Desktop, Window};
-use doma_guard_service::{Guard, bus, door, people};
+use doma_guard_service::{Guard, bus, door, people, polkit, visit};
 use doma_who::Reader;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,10 +37,42 @@ struct Line {
     /// The program that shows the questions, for tests
     #[arg(long, requires = "for_myself")]
     window: Option<PathBuf>,
+    /// Answers polkit, too, at this socket
+    #[arg(long)]
+    polkit: Option<PathBuf>,
+    #[command(subcommand)]
+    asks: Option<Asks>,
+}
+
+#[derive(Subcommand)]
+enum Asks {
+    /// For the rule of polkit: prints what it should do when this process wants this action
+    May { action: String, pid: i32 },
+    /// This program calls itself with it, see `visit.rs`
+    #[command(hide = true)]
+    Visit { group: PathBuf },
 }
 
 fn main() -> ExitCode {
     let line = Line::parse();
+    match &line.asks {
+        Some(Asks::May { action, pid }) => {
+            let socket = line.polkit.as_deref();
+            let answer = polkit::ask(socket.unwrap_or(polkit::SOCKET.as_ref()), action, *pid);
+            println!("{}", answer.unwrap_or_default());
+            return ExitCode::SUCCESS;
+        }
+        Some(Asks::Visit { group }) => {
+            return match visit::visit(group) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("The session can't be visited: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        None => {}
+    }
     doma_log::start("info");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -69,9 +101,14 @@ async fn serve(line: Line) -> Result<(), String> {
     let program = doma_beside::program()
         .map_err(|error| error.to_string())?
         .with_file_name("doma-question");
-    let (owner, home, desktop, askers) = if line.for_myself {
-        let home = std::env::var_os("HOME").unwrap_or_default();
-        (me, home.into(), Desktop::Own, vec![me])
+    let (owner, desktop, askers) = if line.for_myself {
+        let owner = people::Person {
+            name: String::new(),
+            user: me,
+            group: 0,
+            home: std::env::var_os("HOME").unwrap_or_default().into(),
+        };
+        (owner, Desktop::Own, vec![me])
     } else {
         let owner = people::owner(&line.owner, &everybody)?;
         let window = user(doma_guard::WINDOW_USER)
@@ -83,12 +120,12 @@ async fn serve(line: Line) -> Result<(), String> {
         };
         let keys = user(doma_guard::KEYS_USER).map(|keys| keys.user);
         let askers = std::iter::once(0).chain(keys).collect();
-        (owner.user, owner.home, desktop, askers)
+        (owner, desktop, askers)
     };
     let guard = Arc::new(Guard::new(Setup {
         reader: Reader::default(),
         folder: line.state,
-        home,
+        home: owner.home.clone(),
         window: Window {
             program: line.window.unwrap_or(program),
             desktop,
@@ -108,7 +145,8 @@ async fn serve(line: Line) -> Result<(), String> {
     let interface = bus::Interface {
         guard: guard.clone(),
         askers,
-        owner,
+        owner: owner.clone(),
+        is_root: !line.for_myself,
     };
     let bus = builder
         .serve_at(GUARD.path, interface)
@@ -116,6 +154,23 @@ async fn serve(line: Line) -> Result<(), String> {
         .build()
         .await
         .map_err(odd)?;
+    if let Some(place) = &line.polkit {
+        let listener = polkit::open(place)
+            .map_err(|error| format!("{} can't be opened: {error}", place.display()))?;
+        let askers = if line.for_myself {
+            Some(me)
+        } else {
+            user(polkit::USER).map(|polkit| polkit.user)
+        };
+        let polkit = polkit::Polkit::new(guard.clone());
+        tokio::spawn(polkit.clone().serve(listener, askers.into_iter().collect()));
+        let bus = bus.clone();
+        tokio::spawn(async move {
+            if let Err(error) = polkit.stay(bus, owner.user, !line.for_myself).await {
+                tracing::error!("polkit can't ask the owner any more: {error}");
+            }
+        });
+    }
     tokio::select! {
         _ = end.recv() => Ok(()),
         () = bus.closed() => Err("The system bus is gone.".into()),

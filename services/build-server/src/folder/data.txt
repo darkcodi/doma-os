@@ -14,6 +14,9 @@ crates/printing/data/models.tsv
 crates/profile/src/needs-system.txt
 crates/profile/tests/data/schema.json
 crates/small-vm/src/displays/start.sh
+crates/small-vm/src/files/last.sh
+crates/small-vm/src/files/start.sh
+crates/small-vm/src/files/tests.sh
 crates/small-vm/src/first.sh
 crates/small-vm/src/groups/last.sh
 crates/small-vm/src/groups/tests.sh

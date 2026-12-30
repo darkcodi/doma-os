@@ -345,6 +345,7 @@ let
   asRoot = {
     "os.doma.Activation" = "doma-activation-helper";
     "os.doma.Folders" = "doma-folder-helper";
+    "os.doma.Guard" = "doma-guard-service";
   };
 
   # What is beside the programs. The same in every build, so changing one of these files compiles nothing.
@@ -774,6 +775,26 @@ let
     )
   );
 
+  # What `sudo` loads into itself, see nix/modules/guard.nix. It is no program, so it isn't among the others.
+  sudoGate = craneLib.buildPackage (
+    common
+    // lighter
+    // {
+      pname = "doma-sudo-gate";
+      src = sourceOf [ "doma-sudo-gate" ];
+      # As in `drawing`: nothing has to be built to work out a system.
+      cargoTomlContents = builtins.readFile ../Cargo.toml;
+      cargoArtifacts = releaseDeps;
+      env.CARGO_PROFILE = "release";
+      cargoExtraArgs = "--locked --package doma-sudo-gate --lib";
+      doCheck = false;
+      installPhaseCommand = ''
+        install -Dm555 -t $out/lib target/release/libdoma_sudo_gate.so
+      '';
+      meta = about;
+    }
+  );
+
   # What `nix/try` packs for other Linux systems.
   tryWith =
     deps: profile:
@@ -814,6 +835,7 @@ in
     bootMenu
     splash
     dress
+    sudoGate
     onDemand
     ;
 
@@ -858,6 +880,7 @@ in
     splash.draw
     dress
     bootMenu.program
+    sudoGate
   ]
   ++ lib.attrValues released;
 
@@ -876,6 +899,7 @@ in
     splash.draw
     dress
     bootMenu.program
+    sudoGate
   ];
 
   # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
