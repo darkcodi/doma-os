@@ -128,7 +128,9 @@ pub(crate) fn describe(
 ) -> Result<(Source, Request, PathBuf)> {
     record.stage("Finding changes")?;
     let start = Instant::now();
-    let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
+    let source = files::retry_changed(|| {
+        Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())
+    })?;
     let args = call.prepared_args(&source);
     let previous = state.cache.join("sent").join(&source.key);
     let changes = if local {
