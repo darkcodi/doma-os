@@ -11,13 +11,11 @@ use doma_toolkit::{Cx, Look};
 
 pub fn follow(cx: &mut Cx<Msg>) {
     cx.listen(|tell| async move {
-        let mut last = None;
-        let result = doma_bus::preferences::follow(|setup| {
-            let mail = setup.mail.unwrap_or_default();
-            if last.as_ref() != Some(&mail) {
-                last = Some(mail.clone());
-                tell.send(Msg::Profile(mail));
-            }
+        let result = doma_bus::preferences::watch("mail", |result| {
+            tell.send(match result {
+                Ok((target, mail)) => Msg::Profile(target, mail),
+                Err(_) => Msg::ProfileUnavailable,
+            });
         })
         .await;
         if result.is_err() {
@@ -26,14 +24,16 @@ pub fn follow(cx: &mut Cx<Msg>) {
     });
 }
 
-type Save = Box<dyn Fn(&mut Cx<Msg>, MailSettings)>;
+type Save = Box<dyn Fn(&mut Cx<Msg>, String, MailSettings, MailSettings)>;
 
 pub struct Preferences {
     pub current: Option<MailSettings>,
+    target: String,
+    loaded: MailSettings,
     pub opening: bool,
     pub save: Save,
     // A modal editor must finish saving into the account in which it opened.
-    incoming: Option<MailSettings>,
+    incoming: Option<(String, MailSettings)>,
     // One write at a time, with all later changes folded into the next one.
     writing: Option<MailSettings>,
     quitting: bool,
@@ -43,10 +43,16 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             current: None,
+            target: String::new(),
+            loaded: MailSettings::default(),
             opening: false,
-            save: Box::new(|cx, settings| {
+            save: Box::new(|cx, target, before, settings| {
                 cx.spawn(async move {
-                    Msg::Stored(doma_bus::preferences::save("mail", &settings).await.is_ok())
+                    Msg::Stored(
+                        doma_bus::preferences::write("mail", &target, &before, &settings)
+                            .await
+                            .is_ok(),
+                    )
                 });
             }),
             incoming: None,
@@ -61,7 +67,7 @@ impl Preferences {
         self.incoming.is_some()
     }
 
-    pub fn receive(&mut self, mut settings: MailSettings) {
+    pub fn receive(&mut self, target: String, mut settings: MailSettings) {
         for address in &mut settings.accounts {
             address.make_ascii_lowercase();
         }
@@ -83,9 +89,10 @@ impl Preferences {
             .collect();
         // The observer can trail a completed save. Each new snapshot supersedes
         // the pending one, even when the new snapshot confirms our own write.
-        self.incoming = (self.writing.as_ref() != Some(&settings)
-            && self.current.as_ref() != Some(&settings))
-        .then_some(settings);
+        self.incoming = (self.target != target
+            || self.writing.as_ref() != Some(&settings)
+                && self.current.as_ref() != Some(&settings))
+        .then_some((target, settings));
     }
 
     fn write(&mut self, cx: &mut Cx<Msg>) {
@@ -93,7 +100,7 @@ impl Preferences {
             && let Some(value) = self.current.clone()
         {
             self.writing = Some(value.clone());
-            (self.save)(cx, value);
+            (self.save)(cx, self.target.clone(), self.loaded.clone(), value);
         }
     }
 }
@@ -116,7 +123,7 @@ impl Window {
             Some(_) => return,
             None => {}
         }
-        let Some(settings) = self.prefs.incoming.take() else {
+        let Some((target, settings)) = self.prefs.incoming.take() else {
             return;
         };
         let index = settings
@@ -131,6 +138,12 @@ impl Window {
             .unwrap_or(0);
         self.width = settings.width.unwrap_or(Look::built_in().size.mail.inbox);
         let reopen = !self.ready || self.accounts != settings.accounts;
+        self.prefs.target = target;
+        self.prefs.loaded = settings.clone();
+        // Compare the effective choices, including defaults, so selecting an
+        // inbox doesn't also save a divider or overwrite another window's edit.
+        self.prefs.loaded.width = Some(self.width);
+        self.prefs.loaded.selected = settings.accounts.get(index).cloned();
         self.prefs.current = Some(settings);
         if reopen {
             self.ready = false;
@@ -204,6 +217,9 @@ impl Window {
 
     pub fn stored(&mut self, ok: bool, cx: &mut Cx<Msg>) {
         let written = self.prefs.writing.take();
+        if ok && let Some(value) = &written {
+            self.prefs.loaded.clone_from(value);
+        }
         if self.prefs.current != written && self.prefs.incoming.is_none() {
             self.prefs.write(cx);
         } else if !ok {

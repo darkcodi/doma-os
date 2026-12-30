@@ -123,7 +123,7 @@ impl Window {
     pub fn with(start: Start, send: mpsc::Sender<Request>) -> Self {
         let mut window = Self::start(start, send);
         window.prefs.current = Some(Default::default());
-        window.prefs.save = Box::new(|cx, _| cx.sender().send(Msg::Stored(true)));
+        window.prefs.save = Box::new(|cx, _, _, _| cx.sender().send(Msg::Stored(true)));
         window.open();
         window
     }
@@ -785,8 +785,8 @@ impl App for Window {
             Msg::Picture(update) => self.downloaded(update),
             Msg::Logo(event) => self.logos.received(event),
             Msg::Reflow => self.draw_message(),
-            Msg::Profile(settings) => {
-                self.prefs.receive(settings);
+            Msg::Profile(target, settings) => {
+                self.prefs.receive(target, settings);
                 if self.prefs.changing() {
                     self.logos.reset();
                     self.cancel_pictures();

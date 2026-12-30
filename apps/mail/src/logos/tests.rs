@@ -157,7 +157,7 @@ fn logos_start_only_after_consent_and_only_for_visible_inbox_rows() {
             ..Default::default()
         });
         let save = save.clone();
-        window.prefs.save = Box::new(move |_, value| save.send(value).unwrap());
+        window.prefs.save = Box::new(move |_, _, _, value| save.send(value).unwrap());
         window.inbox = Inbox {
             total: 80,
             messages: (0..80)
@@ -237,7 +237,7 @@ fn logos_start_only_after_consent_and_only_for_visible_inbox_rows() {
             .all(|site| site.domain() != "label0.co.uk")
     );
     choice.logos.retain(|account| account != ACCOUNT);
-    tell.send(Msg::Profile(choice));
+    tell.send(Msg::Profile(String::new(), choice));
     app.settle();
     assert!(next.stop.cancelled());
     let plain = app.picture();
@@ -273,7 +273,7 @@ fn search_cancels_pending_logos_and_never_looks_up_a_result_or_its_preview() {
             logos: window.accounts.clone(),
             ..Default::default()
         });
-        window.prefs.save = Box::new(|_, _| {});
+        window.prefs.save = Box::new(|_, _, _, _| {});
         window.inbox = Inbox {
             total: 1,
             messages: vec![header("Delivery", "hello@parcel.co.uk")],
