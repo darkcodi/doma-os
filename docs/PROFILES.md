@@ -45,7 +45,7 @@ Three clicks, three small changes. A picture that comes with Doma is only a name
 - **`[software.flathub]`** has the apps from [Flathub](APP_ISOLATION.md#from-flathub), by their ID there. Each has the commit that is its version, a number with 64 digits, so that two computers get the same: `"org.gnome.clocks" = "…"`. **Install** in Software writes it, and Doma Update writes a newer one. An app that you opened from a file isn't in a profile.
 - **`services`** are switches that the Doma build offers. `tailscale` turns on the private network, and `tailscale-incoming = false` lets no other device of it connect to this computer. Signing in isn't part of a profile, and neither is what you choose there, such as an exit node.
 - **`service-start`** says how a service of systemd starts, if not as it comes: `docker = "never"`, `"when-needed"` or `"by-itself"`. The name is that of systemd without `.service`. One that never starts is masked, so nothing else can start it either. Without its line, it is as before. A build refuses this for what the computer can't start or be repaired without. [Services](DESIGN.md#services) writes it.
-- **`[printing]`** has `drivers`, a list for printers that need one: `brlaser`, `epson-escpr`, `epson-escpr2` and `splix`. They only count while `services.printing` is on. The printers themselves aren't in a profile, because they belong to a place.
+- **`[printing]`** has `drivers`, a list for printers that need one. The choices are `brlaser`, `epson-escpr`, `epson-escpr2` and `splix`. They only count while `services.printing` is on. The [print window](#settings-in-domas-apps) remembers the paper and page settings for each app.
 
 ## What is in the repository
 
@@ -135,6 +135,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Volume, brightness | `host` | `local` | `immediate` |
 | Wi-Fi passwords and other credentials you want to have after a new installation | `private` | `secret` | `rebuild` |
 | Signed-in sessions, the sign-in to Tailscale and what you choose there, paired devices, your password | `private` | `local` | `immediate` |
+| [Settings in Doma's apps](#settings-in-domas-apps), file dialogs and automatic priority lowering | `private` | `profile` | `live` |
 | [Mail](SECURITY.md#mail) account addresses, sender choices, selected inbox, pane width, Build Monitor layout and build tools | `private` | `profile` | `live` |
 | [Build server](SECURITY.md#the-build-server) mode, remote IP address, incoming builds, resource limits and project permissions | `host` | `profile` | `live` |
 | Gmail sign-ins and remote build pairing keys | `private` | `local` | `immediate` |
@@ -150,6 +151,37 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 Doma saves your choice of name and email in `user.name` and `user.email` in the local Git configuration of your profile repository. It leaves other repositories and your global Git settings alone. Each commit records both values, and earlier commits keep the values they were made with. Change them in **Control Panel > Git**.
 
 A clean root would forget your password at every boot. Its hash is therefore kept in persistent storage, and never in the profile.
+
+### Settings in Doma's apps
+
+Change a setting in an app and the profile service writes it for the selected computer. A new or restored installation gets the same choices from the profile. For example, these lines turn on digit grouping in Calculator, turn off word wrap in Notepad and choose a list for one folder in Explorer.
+
+```toml
+[preferences.calculator]
+digit-grouping = true
+
+[preferences.notepad]
+wrap = false
+
+[preferences.explorer.folders."~/Projects"]
+view = "list"
+```
+
+Remove a choice and the app uses its usual value again. A missing table gives the app all its usual values. In an older profile with shared settings, a computer's own app table replaces the shared one. An empty table on that computer restores the defaults there.
+
+| Tables under `[preferences]` | What follows the profile |
+| --- | --- |
+| `terminal`, `notepad`, `calculator` | Terminal colors, cursor, font size and scrollback limit, Notepad's text and status bar options, digit grouping |
+| `explorer`, `dialogs` | New windows, the folder tree, columns, archive handling, the view of My Computer, each folder's view, sort order, hidden files and icon positions, and how file dialogs show files |
+| `paint` | Tool, colors, palette, drawing and text options, grid and how to mark a screenshot |
+| `tasks`, `watcher`, `services`, `events`, `devices` | Tabs, columns, grouping, filters, log choice, refresh speed, disabled startup entries, automatic priority lowering and the apps it leaves alone |
+| `printers`, `print` | Folder view and each calling app's paper, margins, two-sided printing, header and footer |
+| `settings`, `software`, `updates` | Control Panel icon view, showing installed apps only, expanding update details |
+| `minesweeper`, `solitaire` | Level, custom board size and mine count, question marks, card back, rules and status bar |
+
+**Names can be private.** Anyone who can read the repository can see the folder names and icon names in Explorer settings, the apps you exempted from automatic priority lowering and disabled startup commands. Earlier commits keep earlier choices. The profile doesn't include open windows, folder history, the last folder in a file dialog, files being edited, drafts, terminal contents, print jobs, journal entries, games in progress or scores.
+
+On the first sign-in after the update, Doma brings over the old choices once if the selected profile has no `[preferences]` section. Even an empty section tells Doma to use the profile as it stands. After that, loading a different profile or removing a setting never brings back the old local choices.
 
 ### Mail and Rust builds
 
