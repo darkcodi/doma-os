@@ -13,9 +13,10 @@ workspace = true
 [features]
 default = ["shell"]
 # Everything that touches Wayland. Without it, the text and drawing code still works, for example for window tabs.
-shell = ["dep:rustix", "dep:smithay-client-toolkit", "dep:calloop", "dep:wayland-client", "dep:wayland-protocols", "dep:calloop-wayland-source", "dep:xkbcommon", "dep:zbus"]
+shell = ["dep:rustix", "dep:smithay-client-toolkit", "dep:calloop", "dep:wayland-client", "dep:wayland-protocols", "dep:calloop-wayland-source", "dep:xkbcommon", "dep:zbus", "dep:doma-bus"]
 
 [dependencies]
+doma-bus = { workspace = true, optional = true }
 doma-desktop.workspace = true
 doma-log.workspace = true
 doma-look.workspace = true

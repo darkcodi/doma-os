@@ -76,6 +76,7 @@ pub(crate) enum Wanted {
         action: WindowAction,
     },
     Desktop(Box<ToCompositor>),
+    Preferences(Arc<Value>, Arc<Value>),
     Quit,
 }
 
@@ -90,6 +91,8 @@ pub(crate) trait AnyApp {
     fn stays(&self) -> bool;
     fn outlives_desktop(&self) -> bool;
     fn save(&self) -> Value;
+    fn preferences(&self) -> &Value;
+    fn set_preferences(&mut self, value: &Value, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     fn desktop(&mut self, line: &ToProgram, now: jiff::ZonedDateTime) -> Vec<Wanted>;
     fn clipboard(&mut self, holds: Holds, now: jiff::ZonedDateTime) -> Vec<Wanted>;
@@ -109,6 +112,7 @@ pub(crate) trait AnyApp {
 
 pub(crate) struct Runner<A: App> {
     app: A,
+    choices: Arc<Value>,
     mailbox: Arc<Mailbox<A::Msg>>,
     later: HashMap<u64, A::Msg>,
     tokens: HashMap<u64, Box<dyn FnOnce(String) -> A::Msg>>,
@@ -119,6 +123,7 @@ impl<A: App> Runner<A> {
     pub fn start(
         make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A,
         start: Start,
+        preferences: &Value,
         now: jiff::ZonedDateTime,
     ) -> (Runner<A>, Vec<Wanted>) {
         let mailbox = Mailbox::new();
@@ -126,10 +131,13 @@ impl<A: App> Runner<A> {
             mailbox: &mailbox,
             wishes: Vec::new(),
             now,
+            preferences,
+            changed_preferences: false,
         };
         let app = make(start, &mut cx);
         let wishes = cx.wishes;
         let mut runner = Runner {
+            choices: Arc::new(app.preferences()),
             app,
             mailbox,
             later: HashMap::new(),
@@ -149,10 +157,21 @@ impl<A: App> Runner<A> {
             mailbox: &self.mailbox,
             wishes: Vec::new(),
             now,
+            preferences: &self.choices,
+            changed_preferences: false,
         };
         work(&mut self.app, &mut cx);
+        let changed = cx.changed_preferences;
         let wishes = cx.wishes;
-        self.take(wishes)
+        let mut wanted = self.take(wishes);
+        if changed && !A::PREFERENCES.is_empty() {
+            let after = self.app.preferences();
+            if after != *self.choices {
+                let before = std::mem::replace(&mut self.choices, Arc::new(after));
+                wanted.push(Wanted::Preferences(before, self.choices.clone()));
+            }
+        }
+        wanted
     }
 
     fn take(&mut self, wishes: Vec<Wish<A::Msg>>) -> Vec<Wanted> {
@@ -247,6 +266,25 @@ impl<A: App> AnyApp for Runner<A> {
 
     fn save(&self) -> Value {
         self.app.save()
+    }
+
+    fn preferences(&self) -> &Value {
+        &self.choices
+    }
+
+    fn set_preferences(&mut self, value: &Value, now: jiff::ZonedDateTime) -> Vec<Wanted> {
+        let mut cx = Cx {
+            mailbox: &self.mailbox,
+            wishes: Vec::new(),
+            now,
+            preferences: value,
+            changed_preferences: false,
+        };
+        self.app.set_preferences(&mut cx);
+        // Use the app's serialization of its defaults as the next baseline.
+        // Reading a sparse profile must never write all those defaults back.
+        self.choices = Arc::new(self.app.preferences());
+        self.take(cx.wishes)
     }
 
     fn event(&mut self, event: Event, now: jiff::ZonedDateTime) -> Vec<Wanted> {

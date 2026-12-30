@@ -2692,6 +2692,7 @@ dependencies = [
  "bytemuck",
  "calloop",
  "calloop-wayland-source",
+ "doma-bus",
  "doma-desktop",
  "doma-log",
  "doma-look",
