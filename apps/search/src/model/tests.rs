@@ -153,6 +153,27 @@ fn mail_build_monitor_and_its_settings_open_at_the_right_place() {
 }
 
 #[test]
+fn monitor_opens_displays_and_still_finds_build_monitor() {
+    let mut desktop = Desktop::new();
+    desktop.search_for("Monitor");
+    let rows = desktop.rows();
+    assert_eq!(
+        rows[0],
+        "Displays | Control Panel, Display Properties | Control Panel"
+    );
+    assert!(rows.iter().any(|row| row == "Build Monitor | Apps"));
+    desktop.press("Return");
+    assert_eq!(
+        desktop.done,
+        [opened(
+            "settings",
+            &["doma:settings/display/settings"],
+            "Control Panel"
+        )]
+    );
+}
+
+#[test]
 fn an_app_that_isnt_installed_is_never_mentioned() {
     let mut desktop = Desktop::new();
     for typed in ["inkscape", "inksc", "vlc", "libreoffice", "vector drawing"] {

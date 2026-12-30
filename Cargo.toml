@@ -7,13 +7,15 @@ members = ["apps/*", "cli", "compositor", "crates/*", "services/*"]
 [workspace.metadata.doma]
 backend = "cranelift"
 
-# These two dependencies use SIMD instructions the tested backend cannot emit.
+# These dependencies use SIMD instructions the tested backend cannot emit.
+# Text drawing also dispatches AVX-512 code compiled in vello_common.
 [workspace.metadata.doma.packages]
 "registry+https://github.com/rust-lang/crates.io-index#vello_cpu@0.5.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#vello_common@0.5.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#curve25519-dalek@5.1.0" = "llvm"
 
 [workspace.package]
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96"

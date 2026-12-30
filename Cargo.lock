@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "doma-about"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-about",
  "doma-bus",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "doma-activation-helper"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "doma-app-proxy"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -1206,7 +1206,7 @@ dependencies = [
 
 [[package]]
 name = "doma-archives"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "bzip2",
  "encoding_rs",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "doma-ask"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
@@ -1244,14 +1244,14 @@ dependencies = [
 
 [[package]]
 name = "doma-beside"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "doma-boot-menu"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-splash",
  "image",
@@ -1261,7 +1261,7 @@ dependencies = [
 
 [[package]]
 name = "doma-build-engine"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "landlock",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "doma-build-server"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -1300,7 +1300,7 @@ dependencies = [
 
 [[package]]
 name = "doma-build-worker"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "doma-build-engine",
@@ -1310,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "doma-builds"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "doma-build-engine",
@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "doma-bus"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-profile",
  "futures-util",
@@ -1340,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "doma-calculator"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-numbers",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "doma-changes"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-look",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "doma-cli"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -1403,7 +1403,7 @@ dependencies = [
 
 [[package]]
 name = "doma-compositor"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "bitflags",
  "calloop",
@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "doma-confirm"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "doma-desktop"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-profile",
  "doma-screens",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "doma-dev"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-build-server",
  "globset",
@@ -1497,7 +1497,7 @@ dependencies = [
 
 [[package]]
 name = "doma-devices"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-hardware",
@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "doma-download"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "hex",
  "rustls",
@@ -1523,7 +1523,7 @@ dependencies = [
 
 [[package]]
 name = "doma-downloads"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "backhand",
  "doma-archives",
@@ -1542,7 +1542,7 @@ dependencies = [
 
 [[package]]
 name = "doma-downloads-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-bus",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "doma-events"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-about",
  "doma-bus",
@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "doma-explorer"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-archives",
  "doma-beside",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "doma-fakes"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-activation-helper",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "doma-firefox-look"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-log",
@@ -1647,7 +1647,7 @@ dependencies = [
 
 [[package]]
 name = "doma-folder-helper"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-bus",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "doma-greeter"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-desktop",
@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "doma-hardware"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-hardware",
  "rustix 1.1.7",
@@ -1694,7 +1694,7 @@ dependencies = [
 
 [[package]]
 name = "doma-history"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-permissions",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "doma-history-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "doma-inside"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-platform",
  "hex",
@@ -1739,7 +1739,7 @@ dependencies = [
 
 [[package]]
 name = "doma-installer"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-activation-helper",
  "doma-download",
@@ -1764,7 +1764,7 @@ dependencies = [
 
 [[package]]
 name = "doma-installer-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-installer",
@@ -1783,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "doma-layouts"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-toolkit",
  "roxmltree",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "doma-lock"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
@@ -1821,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "doma-log"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "tracing",
  "tracing-subscriber",
@@ -1829,11 +1829,11 @@ dependencies = [
 
 [[package]]
 name = "doma-login-service"
-version = "0.2.5"
+version = "0.2.6"
 
 [[package]]
 name = "doma-look"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "harfrust",
@@ -1851,7 +1851,7 @@ dependencies = [
 
 [[package]]
 name = "doma-machines"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "doma-inside",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "doma-mail"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-look",
@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "doma-mail-core"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
@@ -1919,7 +1919,7 @@ dependencies = [
 
 [[package]]
 name = "doma-minesweeper"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-toolkit",
@@ -1932,7 +1932,7 @@ dependencies = [
 
 [[package]]
 name = "doma-notepad"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "chardetng",
  "doma-beside",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "doma-notifications"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-look",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "doma-numbers"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "num-bigint",
  "num-integer",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "doma-pages"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "bytemuck",
  "doma-look",
@@ -1997,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "doma-paint"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-bus",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "doma-permission-service"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-beside",
@@ -2038,7 +2038,7 @@ dependencies = [
 
 [[package]]
 name = "doma-permission-windows"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-permission-windows",
@@ -2056,7 +2056,7 @@ dependencies = [
 
 [[package]]
 name = "doma-permissions"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "idna",
  "psl",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "doma-picture-reader"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-pictures",
@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "doma-pictures"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-picture-reader",
@@ -2102,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "doma-platform"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "doma-bus",
@@ -2124,7 +2124,7 @@ dependencies = [
 
 [[package]]
 name = "doma-pointers"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "cursor-icon",
  "image",
@@ -2134,7 +2134,7 @@ dependencies = [
 
 [[package]]
 name = "doma-portal"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-bus",
@@ -2166,7 +2166,7 @@ dependencies = [
 
 [[package]]
 name = "doma-preview"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "rustix 1.1.7",
  "serde_json",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "doma-print"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-bus",
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "doma-printers"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-printing",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "doma-printing"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-printing",
@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "doma-processes"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "rustix 1.1.7",
  "tempfile",
@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "doma-profile"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "doma-profile-service"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-activation-helper",
@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "doma-radio-keeper"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-log",
@@ -2303,7 +2303,7 @@ dependencies = [
 
 [[package]]
 name = "doma-room"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "doma-beside",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "doma-room-files"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-permissions",
  "libc",
@@ -2341,7 +2341,7 @@ dependencies = [
 
 [[package]]
 name = "doma-room-net"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-permissions",
  "rustix 1.1.7",
@@ -2352,7 +2352,7 @@ dependencies = [
 
 [[package]]
 name = "doma-screens"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-snapshot",
  "hex",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "doma-search"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
@@ -2401,7 +2401,7 @@ dependencies = [
 
 [[package]]
 name = "doma-secrets"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "age",
  "age-core",
@@ -2423,7 +2423,7 @@ dependencies = [
 
 [[package]]
 name = "doma-services"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-events",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "doma-session-manager"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2469,7 +2469,7 @@ dependencies = [
 
 [[package]]
 name = "doma-settings"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "doma-small-vm"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-preview",
@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "doma-snapshot"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-profile",
  "hex",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "doma-snipping"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-paint",
  "doma-portal",
@@ -2555,7 +2555,7 @@ dependencies = [
 
 [[package]]
 name = "doma-software"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-bus",
@@ -2576,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "doma-solitaire"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-toolkit",
@@ -2589,7 +2589,7 @@ dependencies = [
 
 [[package]]
 name = "doma-splash"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "harfrust",
  "resvg",
@@ -2599,7 +2599,7 @@ dependencies = [
 
 [[package]]
 name = "doma-start-words"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-log",
  "serde",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "doma-switches"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "rustix 1.1.7",
  "tempfile",
@@ -2618,7 +2618,7 @@ dependencies = [
 
 [[package]]
 name = "doma-taskbar"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "doma-beside",
@@ -2649,7 +2649,7 @@ dependencies = [
 
 [[package]]
 name = "doma-tasks"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
@@ -2671,7 +2671,7 @@ dependencies = [
 
 [[package]]
 name = "doma-terminal"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "alacritty_terminal",
  "doma-bus",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "doma-toolkit"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -2728,7 +2728,7 @@ dependencies = [
 
 [[package]]
 name = "doma-toolkit-tests"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-compositor",
  "doma-desktop",
@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "doma-try"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-download",
  "doma-toolkit",
@@ -2759,14 +2759,14 @@ dependencies = [
 
 [[package]]
 name = "doma-tunes"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "doma-units"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-units",
  "futures-util",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "doma-updates"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "brotli-decompressor 6.4.2",
  "clap",
@@ -2810,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "doma-updates-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
@@ -2825,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "doma-viewer"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-explorer",
@@ -2844,7 +2844,7 @@ dependencies = [
 
 [[package]]
 name = "doma-vm"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -2853,7 +2853,7 @@ dependencies = [
 
 [[package]]
 name = "doma-vm-app"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "clap",
  "doma-beside",
@@ -2876,7 +2876,7 @@ dependencies = [
 
 [[package]]
 name = "doma-watcher"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
@@ -2895,7 +2895,7 @@ dependencies = [
 
 [[package]]
 name = "doma-welcome"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-lock",
