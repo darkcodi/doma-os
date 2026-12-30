@@ -33,6 +33,16 @@ impl Patience {
         });
     }
 
+    /// A question was open and nobody was there. It counts like a no, but whoever comes back doesn't find a pause of an hour.
+    pub fn nobody_came(&mut self, app: &str, now: Instant) {
+        const LONGEST: u32 = IN_A_ROW + 3;
+        if self.noes.get(app).is_none_or(|(noes, _)| *noes < LONGEST) {
+            self.answered(app, false, now);
+        } else if let Some((_, until)) = self.noes.get_mut(app) {
+            *until = (*until).max(Some(now + FIRST_PAUSE * 8));
+        }
+    }
+
     /// The owner has said yes, or has been in its properties.
     pub fn forgive(&mut self, app: &str) {
         self.noes.remove(app);
@@ -61,6 +71,19 @@ impl Patience {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_that_nobody_sees_never_ends_in_a_long_pause() {
+        let mut patience = Patience::default();
+        let now = Instant::now();
+        for minutes in [0, 0, 1, 2, 4, 8, 8, 8] {
+            patience.nobody_came("a", now);
+            let until = patience.pauses("a", now).unwrap_or(now);
+            assert_eq!((until - now).as_secs() / 60, minutes);
+        }
+        patience.answered("a", true, now);
+        assert_eq!(patience.pauses("a", now), None);
+    }
 
     #[test]
     fn who_hears_no_three_times_waits_longer_each_time() {

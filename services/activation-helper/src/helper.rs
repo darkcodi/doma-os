@@ -1048,6 +1048,8 @@ impl Interface {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
         self.speaks_for_the_owner(&header, connection).await?;
+        self.agrees(&header, connection, &format!("{act} the service {name}"))
+            .await?;
         Ok(crate::services::act(connection, &name, &act).await?)
     }
 
