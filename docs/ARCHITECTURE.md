@@ -268,6 +268,8 @@ A printer in the network that needs no driver is found over Avahi, which runs wh
 Notepad, Paint and Picture Viewer print with one program, `doma-print`. An app starts it, writes what it wants as one line of JSON to its standard input, and then the text or the pixels, so nothing of it is ever in a file. It makes a PDF (`crates/pages`) and hands that to CUPS in one request, with title, copies, sides, colors and paper. Each letter is in the PDF once, as an outline with the text that it stands for.
 **A printer that needs a driver** gets it through the profile, like an app. `crates/printing/src/drivers.rs` finds the model in a list that is compiled in, and Printers asks the profile service for one job after the other: write `printing.drivers`, build, activate. CUPS starts again with the driver in its folder, and only then the printer is added, with the name of its description from the list. As long as that goes on, the program of Printers stays, also without a window.
 
+**The computer's queues** are in [the profile](PROFILES.md#settings-in-domas-apps). The profile service applies them at sign-in, after a change to the settings and after system activation. It asks CUPS only while printing is on. A queue that needs a driver waits for that driver. CUPS keeps the working queues and documents. Only a successful action in Printers or the first import after an upgrade brings a choice back to the profile.
+
 With printing off, there is none of this in the system (`nix/modules/printing.nix`), and the taskbar only looks whether the socket is there.
 
 ## Rust builds
