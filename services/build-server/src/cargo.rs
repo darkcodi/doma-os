@@ -201,6 +201,26 @@ impl Call {
 
     pub(crate) fn prepared_args(&self, source: &Source) -> Vec<String> {
         let mut args = self.args.clone();
+        // Relative config paths already resolve from the mirrored working
+        // directory. Translate absolute paths only for files in this snapshot.
+        // Naming a config file never adds it to the upload.
+        let mut input = args.iter_mut().take_while(|arg| *arg != "--");
+        while let Some(arg) = input.next() {
+            let (arg, prefix) = if arg == "--config" {
+                let Some(value) = input.next() else { break };
+                (value, "")
+            } else if arg.starts_with("--config=") {
+                (arg, "--config=")
+            } else {
+                continue;
+            };
+            let path = Path::new(&arg[prefix.len()..]);
+            if let Ok(relative) = path.strip_prefix(&source.base)
+                && source.files.contains_key(relative)
+            {
+                *arg = format!("{prefix}/workspace/{}", relative.display());
+            }
+        }
         if self.run.is_some()
             && option(&self.args, "--bin").is_none()
             && option(&self.args, "--example").is_none()
@@ -430,6 +450,55 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cargo_config_paths_use_only_the_current_snapshot() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let root = tmp.path().join("project");
+        fs::create_dir_all(root.join(".cargo"))?;
+        fs::write(root.join("Cargo.toml"), "[workspace]")?;
+        let config = root.join(".cargo/test.toml");
+        fs::write(&config, "[env]\nA='b'")?;
+        let excluded = root.join(".env");
+        fs::write(&excluded, "secret")?;
+        let source = Source::scan(&state, &root, None, None)?;
+        let config = config.to_str().unwrap();
+        let private = excluded.to_str().unwrap();
+        let args = [
+            "--config",
+            config,
+            "test",
+            &format!("--config={config}"),
+            "--config",
+            private,
+            "--config=env.A='linker'",
+            "--",
+            "--config",
+            config,
+        ]
+        .map(OsString::from);
+        let call = Call::parse(args.to_vec(), command(&args).unwrap())?;
+        let prepared = call.prepared_args(&source);
+        assert_eq!(
+            prepared,
+            [
+                "--config",
+                "/workspace/.cargo/test.toml",
+                "test",
+                "--config=/workspace/.cargo/test.toml",
+                "--config",
+                private,
+                "--config=env.A='linker'",
+                "--",
+                "--config",
+                config
+            ]
+        );
+        assert_eq!(call.args[1], config);
+        assert_eq!(call.prepared_args(&source), prepared);
+        Ok(())
+    }
 
     #[test]
     fn retry_replaces_only_the_backend_and_quotes_program_arguments() -> Result<()> {
