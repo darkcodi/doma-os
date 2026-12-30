@@ -112,6 +112,9 @@ impl State {
     }
 
     pub fn settings(&self) -> Result<Settings> {
+        if let Some(editor) = &self.editor {
+            return Ok(Settings::from(&editor.host));
+        }
         match File::open(self.settings_path()) {
             Ok(file) => {
                 let settings: Settings = serde_json::from_reader(file)

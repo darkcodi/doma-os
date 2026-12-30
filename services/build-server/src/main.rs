@@ -198,18 +198,19 @@ fn main() -> Result<()> {
             service.serve_on(listener, local)?;
         }
         Action::Enable { incoming } => {
+            let state = state.editing()?;
             let mut settings = state.settings()?;
             settings.enabled = true;
             settings.incoming |= incoming;
             state.set_settings(&settings)?;
         }
-        Action::Disable => state.set_enabled(false)?,
+        Action::Disable => state.editing()?.set_enabled(false)?,
         Action::Connect { address, code } => {
-            let server = state.connect(&address, Some(&code))?;
+            let server = state.editing()?.connect(&address, Some(&code))?;
             println!("{} ({})", server.name, server.address);
         }
         Action::Code => println!("{}", state.pairing_code()?),
-        Action::Disconnect => state.disconnect()?,
+        Action::Disconnect => state.editing()?.disconnect()?,
         Action::Status => {
             println!(
                 "Build server is {}.",

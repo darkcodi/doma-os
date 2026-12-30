@@ -37,14 +37,14 @@ enum News {
         Option<Result<RecommendedWatcher, String>>,
         Box<Result<Updates, String>>,
     ),
-    Action(Result<Done, String>),
+    Action(String, Result<Done, String>),
     Expire(u64),
     ReadingExpired(std::time::Instant),
     Opened(Result<(), String>),
-    Layout(doma_profile::BuildMonitorSettings),
+    Layout(String, Box<doma_bus::preferences::Builds>),
     ProfileUnavailable(String),
     SaveLayout,
-    LayoutSaved(Result<(), String>),
+    LayoutSaved(String, Result<(), String>),
 }
 
 #[derive(Default)]
@@ -223,11 +223,18 @@ impl Monitor {
 
     fn apply(&mut self, updates: Updates, cx: &mut Cx<Message>) {
         if let Some((projects, saved)) = updates.catalog {
+            let saved = if self.preferences.write.is_some() {
+                self.options.tools.saved.clone()
+            } else {
+                saved
+            };
             self.options.update_catalog(projects, saved);
         }
         if let Some((host, remote)) = updates.settings {
-            self.options.preferred_remote = updates.preferred_remote;
-            self.options.host = host;
+            if self.preferences.write.is_none() {
+                self.options.preferred_remote = updates.preferred_remote;
+                self.options.host = host;
+            }
             if !self.options.host.enabled || !self.options.host.incoming {
                 self.options.invitation = None;
             }
@@ -327,10 +334,23 @@ impl Monitor {
             Action::Code => "Creating a code…",
             Action::Cancel(_) => "Cancelling the build…",
         });
-        let state = reader.state.clone();
+        let state = if !matches!(action, Action::Cancel(_) | Action::Code)
+            && self.preferences.write.is_some()
+        {
+            let Some(editor) = &self.preferences.editor else {
+                self.busy = None;
+                self.error = Some("Unable to follow the profile.".into());
+                return;
+            };
+            editor.clone()
+        } else {
+            reader.state.clone()
+        };
+        let target = self.preferences.target.clone();
         let set = self.set_settings;
         cx.work(move || {
             Message(News::Action(
+                target,
                 action.execute(&state, set).map_err(|e| format!("{e:#}")),
             ))
         });
@@ -339,13 +359,22 @@ impl Monitor {
     fn done(&mut self, done: Result<Done, String>, cx: &mut Cx<Message>) {
         self.busy = None;
         match done {
-            Ok(Done::Tools(saved)) => self.options.tools_saved(saved, cx),
+            Ok(Done::Tools(saved)) => {
+                let saved = if self.preferences.write.is_some() {
+                    self.options.tools.saved.clone()
+                } else {
+                    saved
+                };
+                self.options.tools_saved(saved, cx);
+            }
             Ok(Done::Applied(host)) => {
                 self.options.resources.saved(host.limits);
                 if !host.enabled || !host.incoming {
                     self.options.invitation = None;
                 }
-                self.options.host = host;
+                if self.preferences.write.is_none() {
+                    self.options.host = host;
+                }
             }
             Ok(Done::Connected(server)) => {
                 self.options.preferred_remote = Some(server.address);
@@ -628,12 +657,12 @@ impl App for Monitor {
 
     fn message(&mut self, msg: Message, cx: &mut Cx<Message>) {
         match msg.0 {
-            News::Layout(layout) => self.restore_layout(layout, cx),
+            News::Layout(target, settings) => self.restore_layout(target, *settings, cx),
             News::ProfileUnavailable(message) => {
                 self.warning = Some(format!("Unable to follow the profile. {message}"));
             }
             News::SaveLayout => self.flush_layout(cx),
-            News::LayoutSaved(result) => self.layout_saved(result, cx),
+            News::LayoutSaved(target, result) => self.layout_saved(target, result, cx),
             News::Changed => self.read(cx),
             News::Read(watch, update) => {
                 self.ready = true;
@@ -654,7 +683,8 @@ impl App for Monitor {
                 }
                 self.read(cx);
             }
-            News::Action(done) => self.done(done, cx),
+            News::Action(target, done) if target == self.preferences.target => self.done(done, cx),
+            News::Action(_, _) => self.busy = None,
             News::Opened(result) => {
                 if let Err(message) = result {
                     self.error = Some(message);

@@ -73,6 +73,9 @@ impl State {
         })
     }
     pub fn tool_settings(&self) -> Result<ToolSettings> {
+        if let Some(editor) = &self.editor {
+            return Ok(editor.tools.clone());
+        }
         let path = self.root.join("tools.json");
         match fs::File::open(path) {
             Ok(file) => {
@@ -87,7 +90,7 @@ impl State {
 
     pub fn save_tool_settings(&self, value: &ToolSettings) -> Result<()> {
         value.validate()?;
-        if self.managed()? {
+        if !self.standalone()? {
             return self.set_profile_tools(value);
         }
         self.persist_tools(value)
