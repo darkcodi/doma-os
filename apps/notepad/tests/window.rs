@@ -602,3 +602,26 @@ fn on_a_small_disk() {
     assert_eq!(fs::read_to_string(&file).unwrap(), old);
     assert_eq!(desk.names(), ["notes.txt", "two.txt"]);
 }
+
+/// Whoever starts Notepad can say what somebody should look at.
+#[test]
+fn it_opens_a_file_at_a_line() {
+    let desk = Desk::new();
+    let file = desk.file("a.txt", "one\ntwo\nthree\nfour\n");
+    let mut app = desk.start(&[Path::new("--line=3"), &file]);
+    app.type_text("a");
+    assert!(text(&app).contains("two\nathree"), "{}", text(&app));
+    // It is open already.
+    app.call(&["--line=1", file.to_str().unwrap()]);
+    app.wait();
+    app.type_text("b");
+    assert!(text(&app).starts_with("bone\n"), "{}", text(&app));
+    // Without a file it means nothing, and nonsense is the beginning.
+    let app = Desk::new().start(&[Path::new("--line=9")]);
+    assert_eq!(titles(&app), ["Untitled - Notepad"]);
+    let desk = Desk::new();
+    let file = desk.file("a.txt", "one\n");
+    let mut app = desk.start(&[Path::new("--line=x"), &file]);
+    app.type_text("c");
+    assert!(text(&app).starts_with("cone"), "{}", text(&app));
+}

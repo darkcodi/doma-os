@@ -987,6 +987,9 @@ fn current() -> Schema {
         each("changes.auto-push", Kind::Switch, true.into()),
         system("security.known-holes", Live, Kind::Switch)
             .starts_as(crate::Security::default().known_holes),
+        system("security.keys-in-pushes", Live, Kind::Switch)
+            .starts_as(crate::Security::default().keys_in_pushes)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2279,6 +2282,7 @@ mod tests {
                 "shortcut",
                 "startup",
                 "account.name",
+                "security.keys-in-pushes",
             ]
         );
     }

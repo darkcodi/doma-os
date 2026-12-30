@@ -1706,9 +1706,34 @@ dependencies = [
  "doma-guard",
  "doma-who",
  "jiff",
+ "rustix 1.1.7",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "doma-guard-service"
+version = "0.2.6"
+dependencies = [
+ "clap",
+ "doma-beside",
+ "doma-bus",
+ "doma-guard",
+ "doma-log",
+ "doma-permissions",
+ "doma-who",
+ "futures-util",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
  "zbus",
 ]
 
@@ -1808,6 +1833,18 @@ dependencies = [
  "tokio",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "doma-key-finder"
+version = "0.2.6"
+dependencies = [
+ "aho-corasick",
+ "doma-key-finder",
+ "hex",
+ "sha2",
+ "tempfile",
+ "walkdir",
 ]
 
 [[package]]
@@ -2366,6 +2403,7 @@ dependencies = [
  "doma-downloads",
  "doma-explorer",
  "doma-history",
+ "doma-key-finder",
  "doma-log",
  "doma-permission-service",
  "doma-permissions",
@@ -2373,6 +2411,7 @@ dependencies = [
  "doma-pictures",
  "doma-printing",
  "doma-profile",
+ "doma-push-check",
  "doma-secrets",
  "doma-snapshot",
  "doma-units",
@@ -2393,6 +2432,36 @@ dependencies = [
  "walkdir",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "doma-push-check"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-key-finder",
+ "doma-log",
+ "doma-profile",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "doma-question"
+version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-guard",
+ "doma-toolkit",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

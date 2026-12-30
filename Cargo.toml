@@ -28,6 +28,7 @@ doma-beside = { path = "crates/beside" }
 doma-tunes = { path = "crates/tunes" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
+doma-key-finder = { path = "crates/key-finder" }
 doma-known-holes = { path = "crates/known-holes" }
 doma-layouts = { path = "crates/layouts" }
 doma-limits = { path = "crates/limits" }
@@ -61,6 +62,7 @@ doma-pictures = { path = "crates/pictures" }
 doma-pointers = { path = "crates/pointers" }
 doma-preview = { path = "crates/preview" }
 doma-printing = { path = "crates/printing" }
+doma-push-check = { path = "services/push-check" }
 doma-units = { path = "crates/units" }
 doma-profile = { path = "crates/profile" }
 doma-screens = { path = "crates/screens" }

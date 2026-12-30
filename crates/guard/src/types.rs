@@ -154,6 +154,16 @@ pub struct Entry {
     pub used: String,
 }
 
+/// What the guard hands to the window: the question, and what it found out about whoever asks.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Shown {
+    pub question: Question,
+    pub by: By,
+    /// Where it runs, with `~` for the owner's home.
+    pub folder: String,
+}
+
 /// Something that is allowed right now.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
