@@ -9,7 +9,7 @@ use doma_units::table;
 use std::path::{Path, PathBuf};
 
 /// The one program that may ask: it is the one that asks the owner first.
-const ASKS_FIRST: &str = "doma-profile-service";
+pub const ASKS_FIRST: &str = "doma-profile-service";
 /// This program serves the request, so it can't wait for its own end.
 const OWN: &str = "doma-activation-helper";
 
