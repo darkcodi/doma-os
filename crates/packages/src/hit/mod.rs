@@ -419,6 +419,8 @@ pub fn look(asked: &[Asked], places: &Places, keys: &dyn Keys) -> Answers {
     let mut skip: HashSet<PathBuf> = keys::folders(&places.home).into_iter().collect();
     // Copies of what the system was built from. `store::doma` says what is in that.
     skip.insert(places.home.join(".local/state/doma/snapshots"));
+    // Home folders of virtual screens, with made-up projects for tests.
+    skip.insert(places.home.join(".local/state/doma/screens"));
     // The toolchains of Rust, with the lock file of its own library.
     skip.insert(places.home.join(".rustup"));
     let mut homes: BTreeSet<PathBuf> = places.cargo.iter().cloned().collect();

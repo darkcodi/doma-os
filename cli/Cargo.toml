@@ -27,7 +27,7 @@ doma-snapshot.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 notify.workspace = true
-rustix = { workspace = true, features = ["net", "process", "rand"] }
+rustix = { workspace = true, features = ["net", "process", "rand", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true

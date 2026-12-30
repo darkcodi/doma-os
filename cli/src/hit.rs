@@ -114,8 +114,14 @@ pub fn run(args: &Args) -> Result<Said> {
     let asked = packages(&args.names)?;
     let places = Places::here().ok_or_else(|| Error::failed("You have no home folder."))?;
     let answers = hit::look(&asked, &places, &Log::read());
-    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    let text = text(&answers, args.all, color, &places);
+    let screen = std::io::stdout();
+    let color = screen.is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    let mut text = text(&answers, args.all, color, &places);
+    if screen.is_terminal()
+        && let Ok(size) = rustix::termios::tcgetwinsize(&screen)
+    {
+        text = wrapped(&text, size.ws_col.into());
+    }
     let has = |verdict| {
         answers
             .answers
@@ -215,6 +221,42 @@ fn text(answers: &Answers, all: bool, color: bool, places: &Places) -> String {
     lines.join("\n")
 }
 
+/// Breaks lines between words, because a terminal does it anywhere.
+fn wrapped(text: &str, width: usize) -> String {
+    // In such a narrow one, nothing helps.
+    if width < 20 {
+        return text.into();
+    }
+    // Colors take no room.
+    let room = |word: &str| {
+        let mut inside = false;
+        let seen = word.chars().filter(|c| {
+            inside |= *c == '\u{1b}';
+            let counts = !inside;
+            inside &= *c != 'm';
+            counts
+        });
+        seen.count()
+    };
+    let line = |line: &str| {
+        if room(line) <= width {
+            return line.to_owned();
+        }
+        let (mut out, mut at) = (String::new(), 0);
+        for word in line.split_inclusive(' ') {
+            if at > 0 && at + room(word.trim_end()) > width {
+                out.truncate(out.trim_end().len());
+                out.push('\n');
+                at = 0;
+            }
+            out.push_str(word);
+            at += room(word);
+        }
+        out
+    };
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// `Yes.` in red and `No.` in green.
 fn colored(line: &str, verdict: Verdict) -> String {
     let (code, end) = match verdict {
@@ -230,6 +272,19 @@ fn colored(line: &str, verdict: Verdict) -> String {
 mod tests {
     use super::*;
     use doma_guard::{Answer, By};
+
+    #[test]
+    fn lines_break_between_words() {
+        let text = "\u{1b}[1;32mNo.\u{1b}[0m Never in a lock file\n\nshort";
+        assert_eq!(
+            wrapped(text, 20),
+            "\u{1b}[1;32mNo.\u{1b}[0m Never in a lock\nfile\n\nshort"
+        );
+        assert_eq!(wrapped(text, 80), text);
+        // A long path stays whole, so that somebody can copy it.
+        let path = format!("in {}", "x".repeat(50));
+        assert_eq!(wrapped(&path, 20), format!("in\n{}", "x".repeat(50)));
+    }
 
     #[test]
     fn only_keys_that_the_build_used_in_that_time_count() {
