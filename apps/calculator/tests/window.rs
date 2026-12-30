@@ -10,19 +10,24 @@ use doma_toolkit::*;
 use serde_json::{Value as Json, json};
 use std::time::Duration;
 
-fn start(notation: Notation, saved: Json) -> Harness<CalculatorApp> {
-    Harness::with(APP, 1.0, saved, Vec::new(), move |start, cx| {
-        CalculatorApp::with(notation, start, cx)
-    })
+fn start(notation: Notation, choices: Json) -> Harness<CalculatorApp> {
+    Harness::with_preferences(
+        APP,
+        1.0,
+        Json::Null,
+        Vec::new(),
+        choices,
+        move |start, cx| CalculatorApp::with(notation, start, cx),
+    )
 }
 
 /// What the app finds if somebody has turned it on.
 fn grouped() -> Json {
-    json!({ "app": { "digit-grouping": true } })
+    json!({ "digit-grouping": true })
 }
 
 fn calculator() -> Harness<CalculatorApp> {
-    start(Notation::Point, Json::Null)
+    start(Notation::Point, json!({}))
 }
 
 fn shows(app: &Harness<CalculatorApp>) -> String {
@@ -178,14 +183,22 @@ fn copying_and_pasting() {
 #[test]
 fn only_digit_grouping_is_remembered() {
     let mut app = calculator();
+    app.restart_with(json!({"app": grouped()}));
+    assert_eq!(app.preferences(), json!({"digit-grouping": false}));
     app.click("calculator.menu.view");
     app.click("calculator.digit-grouping");
     app.type_text("5000");
     app.press("Ctrl+M");
+    assert_eq!(app.preferences(), grouped());
+    assert!(app.saved()["app"].is_null());
     app.restart();
     assert_eq!(shows(&app), "0");
     assert_eq!(app.node("calculator.memory").value.as_deref(), Some(""));
     app.type_text("5000");
+    assert_eq!(shows(&app), "5,000");
+    app.set_preferences(json!({}));
+    assert_eq!(shows(&app), "5000");
+    app.set_preferences(grouped());
     assert_eq!(shows(&app), "5,000");
 }
 
