@@ -168,6 +168,24 @@ fn gh_does_its_work_without_a_token_and_without_a_network() {
     assert_eq!(fs::read(home.path().join("old.bin")).unwrap(), b"four");
     gh(&["api", "-X", "DELETE", "repos/sam/old"]);
     gh(&["api", "repos/sam/shop/issues", "-f", "title=A"]);
+    let mut bot = command(home.path(), "unshare");
+    let bot = bot
+        .args([
+            "-rn",
+            "--",
+            &std::env::var("DOMA_GH").unwrap(),
+            "api",
+            "bot",
+        ])
+        .env("GH_TOKEN", "gho_of_a_bot");
+    assert!(bot.output().unwrap().status.success());
+    assert!(
+        seen.lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .ends_with("[token gho_of_a_bot]")
+    );
     assert_eq!(gh(&["auth", "token"]).trim(), "kept-in-doma-keys");
     let seen = seen.lock().unwrap();
     println!(
@@ -178,7 +196,11 @@ fn gh_does_its_work_without_a_token_and_without_a_network() {
     println!("\nQuestions:\n{}", desk.asked.lock().unwrap().join("\n"));
     for line in &*seen {
         let is_ours = line.contains(" api.github.com ") || line.contains(" uploads.github.com ");
-        assert_eq!(line.contains("gho_kept_in_doma_keys"), is_ours, "{line}");
+        assert_eq!(
+            line.contains("gho_kept_in_doma_keys"),
+            is_ours && !line.contains("bot"),
+            "{line}"
+        );
         assert!(!line.contains("kept-in-doma-keys"), "{line}");
     }
     assert!(
@@ -212,7 +234,7 @@ fn a_no_is_an_answer_of_github_that_gh_understands() {
     }
     let nowhere = Way::Test("127.0.0.1:1".parse().unwrap());
     let mut line = Line(
-        std::io::Cursor::new(b"GET /user HTTP/1.1\r\nHost: api.github.com\r\n\r\n".to_vec()),
+        std::io::Cursor::new(b"GET /user HTTP/1.1\r\nHost: api.github.com\r\nAuthorization: token kept-in-doma-keys\r\n\r\n".to_vec()),
         Vec::new(),
     );
     pass_on(&mut line, &nowhere, &Never).unwrap();

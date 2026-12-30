@@ -42,15 +42,17 @@ const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 
 /// The server as `ssh` was told, and what it is to do there.
 pub fn ssh(words: &[String]) -> Option<(String, Vec<String>)> {
-    let mut rest = words.iter().skip(1);
-    let mut port = None;
-    let host = loop {
-        let word = rest.next()?;
+    let mut rest = words.iter().skip(1).peekable();
+    let (mut host, mut port) = (None, None);
+    // There can be options after the server, too.
+    while let Some(word) = rest.next_if(|word| host.is_none() || word.starts_with('-')) {
         let Some(letters) = word.strip_prefix('-').filter(|letters| !letters.is_empty()) else {
-            break word;
+            host = Some(word.as_str());
+            continue;
         };
         if letters == "-" {
-            break rest.next()?;
+            host = host.or_else(|| rest.next().map(String::as_str));
+            break;
         }
         let Some(at) = letters.find(|letter| WITH_VALUE.contains(letter)) else {
             continue;
@@ -62,7 +64,8 @@ pub fn ssh(words: &[String]) -> Option<(String, Vec<String>)> {
         if letters[at..].starts_with('p') {
             port = Some(value.to_owned());
         }
-    };
+    }
+    let host = host?;
     let host = host.strip_prefix("ssh://").unwrap_or(host);
     let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
     let host = match port.filter(|port| port != "22") {
@@ -248,5 +251,44 @@ pub fn signed(ssh_keygen: &[String], folder: &Path, hash: &str, sum: &[u8]) -> O
             title: field("tag")?.into(),
             author: person(field("tagger")?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_of_ssh_say_where_and_what() {
+        let read = |words: &str| {
+            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
+            ssh(&words).map(|(host, command)| (host, work(&command, None)))
+        };
+        let get = Work::Get {
+            repository: "sam/shop".into(),
+        };
+        let github = Some(("github.com".into(), get));
+        assert_eq!(
+            read("ssh -o SendEnv=GIT_PROTOCOL git@github.com git-upload-pack 'sam/shop.git'"),
+            github
+        );
+        assert_eq!(
+            read("ssh -oA=b -vT -p22 git@github.com git-upload-pack '/sam/shop.git'"),
+            github
+        );
+        assert_eq!(
+            read("ssh -p 2222 sam@10.0.0.4"),
+            Some(("[10.0.0.4]:2222".into(), Work::Shell))
+        );
+        assert_eq!(
+            read("ssh server -v -p 7 uptime"),
+            Some(("[server]:7".into(), Work::Command("uptime".into())))
+        );
+        assert_eq!(
+            read("ssh -v -- server ls -l"),
+            Some(("server".into(), Work::Command("ls -l".into())))
+        );
+        assert_eq!(read("ssh"), None);
+        assert_eq!(read("ssh -p"), None);
     }
 }

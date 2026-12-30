@@ -68,8 +68,11 @@ pub fn run(mut command: Command, values: &Values) -> io::Result<i32> {
             }
         }
     }
+    let signals = Signals::hold()?;
+    signals.not_for(&mut command);
     let mut child = command.spawn()?;
     drop(command);
+    signals.pass_on(child.id());
     let status = thread::scope(|scope| {
         for (mut from, to) in pipes {
             scope.spawn(move || {
@@ -88,6 +91,57 @@ pub fn run(mut command: Command, values: &Values) -> io::Result<i32> {
     Ok(status
         .code()
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+}
+
+/// Whoever ends this program means the command. This one stays until the command has said its last words.
+struct Signals(libc::sigset_t);
+
+impl Signals {
+    /// From here on, they wait for [`Signals::pass_on`].
+    fn hold() -> io::Result<Signals> {
+        // SAFETY: the set is only read once it has been filled.
+        unsafe {
+            let mut set = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
+                libc::sigaddset(&mut set, signal);
+            }
+            match libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) {
+                0 => Ok(Signals(set)),
+                error => Err(io::Error::from_raw_os_error(error)),
+            }
+        }
+    }
+
+    /// A command would wait for them for ever, too.
+    fn not_for(&self, command: &mut Command) {
+        let held = self.0;
+        // SAFETY: that is one call to the kernel, without memory from before the fork.
+        unsafe {
+            command.pre_exec(move || {
+                match libc::sigprocmask(libc::SIG_UNBLOCK, &held, std::ptr::null_mut()) {
+                    0 => Ok(()),
+                    _ => Err(io::Error::last_os_error()),
+                }
+            });
+        }
+    }
+
+    fn pass_on(self, to: u32) {
+        thread::spawn(move || {
+            loop {
+                // SAFETY: the kernel fills it before anybody reads it, and the number is that of a child that nobody has waited for.
+                unsafe {
+                    let mut about: libc::siginfo_t = std::mem::zeroed();
+                    let signal = libc::sigwaitinfo(&self.0, &mut about);
+                    // Ctrl+C in a terminal gets to the command without help.
+                    if signal > 0 && about.si_code != libc::SI_KERNEL {
+                        libc::kill(to as libc::pid_t, signal);
+                    }
+                }
+            }
+        });
+    }
 }
 
 /// Writes on what it gets, without the values. It keeps back only what may be the beginning of one.

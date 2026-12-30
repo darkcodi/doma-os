@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! try serve FOLDER [yes|once|no] [keys] [seconds]   # FOLDER/ssh and FOLDER/gh, until Enter
-//! try cargo                                         # A credential provider, which says on stderr what it was asked
+//! try --cargo-plugin                                # A credential provider, as Cargo calls it. Says on stderr what it was asked
 //! try run NAME=value ... -- command
 //! ```
 
@@ -20,10 +20,13 @@ fn main() {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["serve", folder, rest @ ..] => serve(Path::new(folder), rest),
-        ["cargo", ..] => {
+        ["--cargo-plugin", ..] => {
             let token = |registry: &cargo::Registry, what: &cargo::Use| {
                 eprintln!("asked: {what:?} at {}", registry.index);
-                let token = std::env::var("TRY_TOKEN").ok()?;
+                if matches!(what, cargo::Use::Read) {
+                    return Some(Zeroizing::new("kept-in-doma-keys".into()));
+                }
+                let token = std::fs::read_to_string(std::env::var_os("TRY_TOKEN_FILE")?).ok()?;
                 Some(Zeroizing::new(token))
             };
             cargo::answer(std::io::stdin().lock(), std::io::stdout(), token).unwrap();

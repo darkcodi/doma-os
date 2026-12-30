@@ -36,7 +36,10 @@ pub enum Use {
         name: String,
         version: String,
     },
-    /// `cargo owner`, `cargo add` at a private registry, and what comes later.
+    /// Cargo wants a token before it packs anything, and stops without one. A public registry such as crates.io never gets to see
+    /// that one, so any word will do, and nobody has to be asked.
+    Read,
+    /// `cargo owner`, and what comes later.
     Other(String),
 }
 
@@ -96,7 +99,8 @@ impl Question {
                 name: name.clone(),
                 version: version.clone(),
             },
-            (other, ..) => Use::Other(other.unwrap_or("read").into()),
+            (Some("read") | None, ..) => Use::Read,
+            (Some(other), ..) => Use::Other(other.into()),
         }
     }
 }

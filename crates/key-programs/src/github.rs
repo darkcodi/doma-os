@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+/// What stands in the settings of `gh` instead of a token. A request with anything else brings its own token and needs none of ours.
+pub const PLACEHOLDER: &str = "kept-in-doma-keys";
 const LONGEST_HEAD: usize = 64 * 1024;
 /// A question or change for GraphQL. Files go another way.
 const LONGEST_QUERY: usize = 8 * 1024 * 1024;
@@ -141,7 +143,10 @@ pub fn pass_on(client: impl Read + Write, way: &Way, tokens: &dyn Tokens) -> io:
         client.read_exact(&mut query)?;
         request.change = change(&query);
     }
-    let token = if request.is_for_the_api() {
+    let has_placeholder = head
+        .get("authorization")
+        .is_some_and(|own| own.ends_with(PLACEHOLDER));
+    let token = if request.is_for_the_api() && has_placeholder {
         let Some(token) = tokens.token(&request) else {
             return say(&mut client, "403 Forbidden", "Not allowed in Doma Keys");
         };
@@ -224,10 +229,13 @@ impl Head {
     fn with(&self, token: Option<&str>) -> Zeroizing<String> {
         let mut text = Zeroizing::new(format!("{} {} HTTP/1.1\r\n", self.method, self.path));
         for (name, value) in &self.fields {
-            if !matches!(
-                name.as_str(),
-                "authorization" | "connection" | "proxy-authorization" | "cookie"
-            ) {
+            let is_ours = name == "authorization" && value.ends_with(PLACEHOLDER);
+            if !is_ours
+                && !matches!(
+                    name.as_str(),
+                    "connection" | "proxy-authorization" | "cookie"
+                )
+            {
                 text.push_str(&format!("{name}: {value}\r\n"));
             }
         }

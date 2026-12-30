@@ -444,3 +444,149 @@ fn a_program_that_names_no_server_or_a_wrong_one_can_not_pretend() {
     );
     let _ = Reader::new(b"");
 }
+
+/// Cargo has an SSH library of its own, which knows nothing of `session-bind@openssh.com`. So nobody can prove which server it means.
+#[test]
+#[ignore = "needs a cargo that may use the network"]
+fn cargo_gets_a_crate_from_a_private_repository() {
+    let place = Place::new(|_| Answer::Once);
+    let server = Sshd::start(place.path(), "a", "");
+    let known = server.known_as(&format!("[127.0.0.1]:{}", server.port));
+    place.knows(&known);
+    fs::create_dir(place.path().join(".ssh")).unwrap();
+    fs::write(place.path().join(".ssh/known_hosts"), &known).unwrap();
+    let key = Key::new("PC").unwrap();
+    place.let_in(&key.line());
+    place.desk.keys.lock().unwrap().push(key);
+    let project = place.project(&server);
+    let manifest = "[package]\nname = \"shop\"\nversion = \"1.0.0\"\nedition = \"2024\"\n";
+    fs::create_dir(project.join("src")).unwrap();
+    fs::write(project.join("src/lib.rs"), "").unwrap();
+    fs::write(project.join("Cargo.toml"), manifest).unwrap();
+    for words in [
+        &["add", "."][..],
+        &["commit", "-q", "-m", "One"],
+        &["push", "-q", "origin", "main"],
+    ] {
+        assert!(place.git(&project, words).status.success());
+    }
+    let user = run(place.with("id").arg("-un"));
+    let other = place.path().join("other");
+    fs::create_dir_all(other.join("src")).unwrap();
+    fs::write(other.join("src/lib.rs"), "").unwrap();
+    let there = place.path().join("sam/shop.git");
+    let from = format!(
+        "ssh://{}@127.0.0.1:{}{}",
+        user.trim(),
+        server.port,
+        there.display()
+    );
+    let uses = manifest.replace("shop", "other")
+        + &format!("[dependencies]\nshop = {{ git = \"{from}\" }}\n");
+    fs::write(other.join("Cargo.toml"), uses).unwrap();
+    let mut fetch = place.with("cargo");
+    let fetched = fetch
+        .env("CARGO_HOME", place.path().join("cargo"))
+        .env("CARGO_NET_OFFLINE", "false")
+        .current_dir(&other)
+        .arg("generate-lockfile")
+        .output()
+        .unwrap();
+    println!("{}\n{:#?}", text(&fetched), place.log());
+    assert!(fetched.status.success());
+    let log = place.log();
+    assert!(
+        log.last().unwrap().ends_with(&format!(
+            "sign in as {} at a server that it doesn't name",
+            user.trim()
+        )),
+        "{log:?}"
+    );
+
+    // With Git instead of that library, everything is as with `git fetch`.
+    fs::remove_dir_all(place.path().join("cargo")).unwrap();
+    let options = place.ssh_options().join(" ");
+    let mut fetch = place.with("cargo");
+    fetch
+        .env("CARGO_HOME", place.path().join("cargo"))
+        .env("CARGO_NET_OFFLINE", "false")
+        .env("CARGO_NET_GIT_FETCH_WITH_CLI", "true");
+    run(fetch
+        .env("GIT_SSH_COMMAND", format!("ssh {options}"))
+        .current_dir(&other)
+        .arg("fetch"));
+    println!("{:#?}", place.log());
+    assert!(place.log().last().unwrap().contains(" wants to get "));
+}
+
+#[test]
+fn a_push_to_an_address_with_https_goes_through_the_key() {
+    let place = Place::new(|_| Answer::Once);
+    let settings = "[url \"git@github.com:\"]\n\tpushInsteadOf = https://github.com/\n";
+    fs::write(place.path().join(".gitconfig"), settings).unwrap();
+    run(place.with("git").args(["init", "-q", "p"]));
+    let git = |words: &[&str]| run(place.with("git").arg("-C").arg("p").args(words));
+    git(&["remote", "add", "origin", "https://github.com/sam/shop.git"]);
+    assert_eq!(
+        git(&["remote", "get-url", "origin"]).trim(),
+        "https://github.com/sam/shop.git"
+    );
+    assert_eq!(
+        git(&["remote", "get-url", "--push", "origin"]).trim(),
+        "git@github.com:sam/shop.git"
+    );
+}
+
+/// As many have it in their settings: one key for GitHub, named by its private file. Once Doma Keys has it, only the public one is left.
+#[test]
+fn settings_that_name_a_private_file_still_work_without_it() {
+    let place = Place::new(|_| Answer::ForAWhile);
+    let server = Sshd::start(place.path(), "a", "");
+    place.knows(&server.known_as(&format!("[127.0.0.1]:{}", server.port)));
+    let file = keygen(place.path(), "maple", "ed25519", "");
+    place.let_in(&public(&file));
+    place
+        .desk
+        .keys
+        .lock()
+        .unwrap()
+        .push(Key::new("another").unwrap());
+    place.add(&file);
+    fs::remove_file(&file).unwrap();
+    let settings = format!(
+        "Host *\n  User {}\n  IdentityFile {}\n  IdentitiesOnly yes\n",
+        run(place.with("id").arg("-un")).trim(),
+        file.display()
+    );
+    fs::write(place.path().join("ssh_config"), settings).unwrap();
+    let output = place.ssh(&server).args(["-v", "echo in"]).output().unwrap();
+    assert!(
+        output.status.success() && text(&output).matches("Offering public key").count() == 1,
+        "{}",
+        text(&output)
+    );
+    assert!(place.asked()[0].contains("wants to run echo in"));
+}
+
+#[test]
+fn after_a_no_ssh_says_which_key_it_was_and_the_push_ends() {
+    let place = Place::new(|_| Answer::No);
+    let server = Sshd::start(place.path(), "a", "");
+    place.knows(&server.known_as(&format!("[127.0.0.1]:{}", server.port)));
+    let key = Key::new("PC, in Doma Keys").unwrap();
+    place.let_in(&key.line());
+    place.desk.keys.lock().unwrap().push(key);
+    let project = place.project(&server);
+    assert!(
+        place
+            .git(&project, &["commit", "-q", "--allow-empty", "-m", "One"])
+            .status
+            .success()
+    );
+    let output = place.git(&project, &["push", "origin", "main"]);
+    println!("{}", text(&output));
+    assert!(text(&output).contains(
+        "signing failed for ED25519 \"PC, in Doma Keys\" from agent: agent refused operation"
+    ));
+    assert_eq!(place.asked().len(), 1);
+}
