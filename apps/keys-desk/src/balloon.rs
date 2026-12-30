@@ -105,17 +105,9 @@ async fn clicked(
         .collect();
     let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
     let (title, text) = words(offer);
+    let text = plain(&text);
     let hints = HashMap::from([("desktop-entry", Variant::from("keys"))]);
-    let shows = balloons.notify(
-        "Doma Keys",
-        0,
-        ICON,
-        &title,
-        &plain(&text),
-        &buttons,
-        hints,
-        -1,
-    );
+    let shows = balloons.notify("Doma Keys", 0, ICON, &title, &text, &buttons, hints, -1);
     let id = shows.await?;
     let mut closed = closed;
     loop {

@@ -1157,9 +1157,7 @@ mod keys_list {
     fn it_can_ask_what_is_in_front() {
         let (session, _app, _part, mut desk) = opened();
         session.input(motion(123.0, 45.0));
-        let request = desk
-            .client
-            .ask(|request| ToCompositor::Front { request });
+        let request = desk.client.ask(|request| ToCompositor::Front { request });
         let front: doma_desktop::Front =
             serde_json::from_value(desk.answer(request).unwrap()).unwrap();
         let window = front.window.unwrap();

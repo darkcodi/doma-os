@@ -1979,8 +1979,12 @@ version = "0.2.6"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "doma-desktop",
+ "doma-addon-signing",
+ "doma-guard",
  "doma-keys",
+ "doma-keys-service",
+ "doma-screens",
+ "doma-who",
  "p256",
  "psl",
  "rustix 1.1.7",
@@ -1989,7 +1993,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "zeroize",
- "zip",
 ]
 
 [[package]]
