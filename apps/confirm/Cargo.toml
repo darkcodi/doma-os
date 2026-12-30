@@ -14,6 +14,7 @@ workspace = true
 doma-bus.workspace = true
 doma-toolkit.workspace = true
 doma-changes = { path = "../changes" }
+doma-guard.workspace = true
 futures-util = { version = "0.3", default-features = false }
 serde_json.workspace = true
 tokio.workspace = true

@@ -35,7 +35,6 @@
           done
         '')
         pkgs.expect
-        pkgs.gcc
         pkgs.socat
         pkgs.tmux
         pkgs.util-linux

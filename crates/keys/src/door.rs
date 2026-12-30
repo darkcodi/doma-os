@@ -82,6 +82,7 @@ const EVERYBODY: usize = 128;
 pub struct Peer {
     process: Arc<OwnedFd>,
     pid: i32,
+    user: u32,
 }
 
 impl Peer {
@@ -98,9 +99,12 @@ impl Peer {
         }
         // SAFETY: a new file descriptor that belongs to nobody else.
         let process = Arc::new(unsafe { OwnedFd::from_raw_fd(held) });
-        let pid = rustix::net::sockopt::socket_peercred(stream)?.pid;
-        let pid = pid.as_raw_nonzero().get();
-        Ok(Peer { process, pid })
+        let who = rustix::net::sockopt::socket_peercred(stream)?;
+        Ok(Peer {
+            process,
+            pid: who.pid.as_raw_nonzero().get(),
+            user: who.uid.as_raw(),
+        })
     }
 
     /// For [`Core::who`].
@@ -110,6 +114,11 @@ impl Peer {
 
     pub fn pid(&self) -> i32 {
         self.pid
+    }
+
+    /// The number of its user.
+    pub fn user(&self) -> u32 {
+        self.user
     }
 
     /// While it runs, its number is its own.

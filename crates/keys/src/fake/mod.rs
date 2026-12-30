@@ -152,6 +152,8 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// Lists that somebody has closed.
+    closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
     buses: VecDeque<Vec<OwnedFd>>,
@@ -443,9 +445,8 @@ pub fn asker(role: Role) -> Asker {
         Role::Desk => ("doma-keys-desk", ""),
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
-        Role::Carrier => ("doma-profile-service", ""),
         Role::Typed => ("", "doma"),
-        Role::GitHub | Role::Program => ("", ""),
+        Role::Carrier | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
     let by = match role {
         Role::Program => ("Claude Code", "shop", "claude › bash"),
@@ -461,6 +462,10 @@ pub fn asker(role: Role) -> Asker {
         },
         part: part.into(),
         from_session: !part.is_empty(),
+        service: match role {
+            Role::Carrier => "doma-profile-service".into(),
+            _ => String::new(),
+        },
         typed_part: typed_part.into(),
         ..Who::default()
     };
@@ -795,6 +800,9 @@ impl Core for Fake {
     fn offer(&self, offer: Offer) -> Option<usize> {
         let chosen = {
             let mut world = self.world();
+            if world.closed.contains(&offer.number) {
+                return None;
+            }
             world.offered.push(offer.clone());
             if let Some(click) = world.clicks.pop_front() {
                 return click.filter(|row| *row < offer.choices.len());
@@ -816,6 +824,7 @@ impl Core for Fake {
     fn close(&self, offer: u64) {
         let mut world = self.world();
         world.open.remove(&offer);
+        world.closed.insert(offer);
         if let Some(desk) = &world.desk {
             desk.send(Event::Gone { offer });
         }

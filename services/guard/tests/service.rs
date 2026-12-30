@@ -143,11 +143,22 @@ async fn a_key_is_asked_about_over_the_bus() {
     computer.clicks("until");
     assert_eq!(answer.await.unwrap(), Answer::Until);
     assert_eq!(asks(question.clone()).await.unwrap(), Answer::Until);
+    let quiet_one = Question {
+        quiet: true,
+        ..question.clone()
+    };
+    assert_eq!(asks(quiet_one).await.unwrap(), Answer::Until);
     // It was only for that key, and not for root.
     let other = Question {
         item: "77".into(),
         ..question
     };
+    // While the screen is locked, nobody is asked, and only what is allowed counts.
+    let quiet = |question: &Question| Question {
+        quiet: true,
+        ..question.clone()
+    };
+    assert_eq!(asks(quiet(&other)).await.unwrap(), Answer::NotAllowed);
     let answer = asks(other);
     computer.shows().await;
     computer.clicks("no");

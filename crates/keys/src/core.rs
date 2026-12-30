@@ -109,6 +109,7 @@ pub trait Core: Send + Sync {
     /// [`crate::firefox::Place::patience`], and if another one takes its place. A list takes the place of a list, and a balloon that of a
     /// balloon. Whoever waited for the old one hears `None` right away.
     fn offer(&self, offer: Offer) -> Option<usize>;
+    /// Also one that hasn't opened yet: then it never does, and [`Core::offer`] gives `None` at once. A page can stop waiting at any moment.
     fn close(&self, offer: u64);
 
     /// Opens the window at this place. See [`crate::window`] for programs that aren't the service.
@@ -192,6 +193,17 @@ impl Feed {
         let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
         inside.1 = true;
         self.rings.notify_all();
+    }
+
+    /// Waits until nobody listens any more.
+    pub fn wait_closed(&self) {
+        let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
+        while !inside.1 {
+            inside = self
+                .rings
+                .wait(inside)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 
