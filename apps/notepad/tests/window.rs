@@ -84,18 +84,19 @@ impl Desk {
     }
 
     fn start(&self, files: &[&Path]) -> Harness<Notepad> {
-        self.start_with(files, Json::Null)
+        self.start_with(files, Json::Null, json!({}))
     }
 
-    fn start_with(&self, files: &[&Path], saved: Json) -> Harness<Notepad> {
+    fn start_with(&self, files: &[&Path], saved: Json, preferences: Json) -> Harness<Notepad> {
         let files = files
             .iter()
             .map(|file| file.to_string_lossy().into_owned())
             .collect();
         let world = self.world.clone();
-        let mut app = Harness::with(APP, 1.0, saved, files, move |start, cx| {
-            Notepad::new(world.clone(), start, cx)
-        });
+        let mut app =
+            Harness::with_preferences(APP, 1.0, saved, files, preferences, move |start, cx| {
+                Notepad::new(world.clone(), start, cx)
+            });
         app.wait();
         app
     }
@@ -502,23 +503,36 @@ fn words_are_found_and_replaced() {
 }
 
 #[test]
-fn letters_and_lines_look_as_somebody_wants() {
+fn profile_controls_letters_and_lines_without_changing_the_draft() {
     let desk = Desk::new();
     let mut app = desk.start(&[]);
+    let defaults = app.preferences();
     app.type_text("words that go on and on until they reach the end of the window, and then a little further than that");
     for id in ["wrap", "even", "status-bar", "larger", "larger"] {
         app.invoke("text.1", &format!("notepad.{id}"), "click", None)
             .unwrap();
     }
     assert!(!app.has("notepad.status"));
-    let saved = app.saved();
+    let words = text(&app);
+    let choices = app.preferences();
     assert_eq!(
-        saved["app"]["settings"],
+        choices,
         json!({ "wrap": false, "even": true, "size": 14, "status": false })
     );
+    let mut saved = app.saved();
+    assert!(saved["app"].get("settings").is_none());
+    saved["app"]["settings"] = defaults.clone();
     drop(app);
-    let app = desk.start_with(&[], saved);
+    let mut app = desk.start_with(&[], saved, choices.clone());
+    assert_eq!(app.preferences(), choices);
     assert!(!app.has("notepad.status"));
+    assert_eq!(text(&app), words);
+    app.set_preferences(json!({"size": 16}));
+    assert!(app.has("notepad.status"));
+    assert_eq!(app.preferences()["size"], 16);
+    app.set_preferences(json!({}));
+    assert_eq!(app.preferences(), defaults);
+    assert_eq!(text(&app), words);
 }
 
 /// `DOMA_PICTURES=folder cargo test -p doma-notepad --test window` writes one.

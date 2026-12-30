@@ -243,6 +243,15 @@ impl Notepad {
 
 impl App for Notepad {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "notepad";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.settings)
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.settings = cx.preferences_as();
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = Vec::new();

@@ -293,7 +293,6 @@ impl Settings {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 struct Saved {
-    settings: Settings,
     /// The files that were open. They open again if the desktop was replaced meanwhile, and not at the next sign-in.
     files: Vec<PathBuf>,
     /// What was selected in each of them, in the same order.
@@ -324,7 +323,7 @@ impl Notepad {
             drafts: Drafts::new(outside.drafts()),
             outside,
             docs: Vec::new(),
-            settings: saved.settings,
+            settings: cx.preferences_as(),
             recent: Vec::new(),
             held: None,
         };
@@ -819,6 +818,7 @@ impl Notepad {
             return;
         };
         let before = doc.paper.state();
+        let settings = self.settings;
         match id {
             "new" => self.new_text(),
             "open" => {
@@ -927,6 +927,9 @@ impl Notepad {
                     self.open(file, Some(number), cx);
                 }
             }
+        }
+        if self.settings != settings {
+            cx.preferences_changed();
         }
         if self
             .at(number)
@@ -1043,7 +1046,6 @@ impl Notepad {
         let files = docs.filter_map(|doc| Some((doc.file.clone()?, doc.paper.selected())));
         let (files, selected) = files.unzip();
         let saved = Saved {
-            settings: self.settings,
             files,
             selected,
             session: session(),
