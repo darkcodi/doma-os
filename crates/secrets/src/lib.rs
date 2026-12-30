@@ -127,6 +127,7 @@ mod key;
 mod keys;
 mod place;
 mod recovery;
+mod sign;
 mod trust;
 
 pub use agenix::{AGENIX_LIST, ForAgenix};
@@ -135,9 +136,10 @@ pub use computers::{Access, Asking, Renewed};
 pub use content::{Opened, Replace, Secret};
 pub use disk::is_leftover;
 pub use error::{Error, Result};
-pub use keys::merge_keys;
+pub use keys::{add_keys, merge_keys};
 pub use place::{For, describe, is_secret};
 pub use recovery::RecoveryKey;
+pub use sign::GitKey;
 pub use trust::Reason;
 
 use disk::Folder;

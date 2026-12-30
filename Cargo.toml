@@ -39,6 +39,7 @@ doma-lookout = { path = "services/lookout" }
 doma-look = { path = "crates/look" }
 doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }
+doma-vault = { path = "crates/vault" }
 doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }
 doma-download = { path = "crates/download" }

@@ -165,6 +165,36 @@ pub(crate) fn check_computer(name: &str) -> Result<()> {
     )))
 }
 
+/// What another list adds to this one, without what it takes away. For a list that nobody has vouched for as a whole.
+///
+/// Each entry on the result still has to be signed before anybody believes it. A computer that is missing in the other
+/// list, or removed in it, stays.
+pub fn add_keys(ours: &str, theirs: &str) -> Result<String> {
+    let (mut ours, theirs) = (Keys::parse(ours)?, Keys::parse(theirs)?);
+    let new = |entry: &Entry, removed: &BTreeSet<String>| {
+        let public = entry.public();
+        public.is_some_and(|public| !removed.contains(&public.fingerprint()))
+    };
+    for (name, entry) in theirs.computers {
+        if new(&entry, &ours.removed) {
+            match ours.computers.get_mut(&name) {
+                Some(mine) if mine.same_key(&entry) => mine.proofs.extend(entry.proofs),
+                Some(_) => {}
+                None => {
+                    ours.computers.insert(name, entry);
+                }
+            }
+        }
+    }
+    let known: Vec<Entry> = ours.computers.values().cloned().collect();
+    for (name, entry) in theirs.asking {
+        if new(&entry, &ours.removed) && !known.iter().any(|known| known.same_key(&entry)) {
+            ours.asking.entry(name).or_insert(entry);
+        }
+    }
+    ours.text()
+}
+
 /// Puts together what two computers did to `secrets/keys.toml`. For **Get changes**. An empty text means that the file
 /// isn't there.
 ///
