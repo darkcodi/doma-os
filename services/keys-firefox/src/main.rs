@@ -15,7 +15,7 @@ fn main() -> Result<()> {
         bail!("Only the add-on of Doma Keys in Firefox starts this program.");
     }
     let runtime = env::var_os("XDG_RUNTIME_DIR").context("There is no XDG_RUNTIME_DIR.")?;
-    let socket = PathBuf::from(runtime).join("doma/keys-firefox");
+    let socket = PathBuf::from(runtime).join("doma/keys/firefox");
     let service = UnixStream::connect(&socket)
         .with_context(|| format!("Doma Keys doesn't answer at {}.", socket.display()))?;
     let (mut from, mut to) = (service.try_clone()?, service);
