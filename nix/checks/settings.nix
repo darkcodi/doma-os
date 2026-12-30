@@ -1054,6 +1054,60 @@ let
         true
       ];
     };
+    # Which of these files counts for whom, and that nothing in a home folder is touched.
+    no-young-packages =
+      let
+        # What each tool reads. Turned off, only the empty file for Cargo is left.
+        reads = config: {
+          cargo = builtins.readFile config.systemd.tmpfiles.settings.doma."/.cargo/config.toml"."L+".argument;
+          etc = lib.mapAttrs (_: file: file.text) (
+            lib.filterAttrs (
+              name: _:
+              lib.elem name [
+                "npmrc"
+                "pip.conf"
+                "uv/uv.toml"
+              ]
+            ) config.environment.etc
+          );
+          npm = config.environment.sessionVariables.NPM_CONFIG_GLOBALCONFIG or null;
+        };
+      in
+      {
+        expr = {
+          usual = reads plain;
+          longer =
+            (reads (configWith {
+              setup.packages.minimum-days = 14;
+            })).cargo;
+          off = reads (configWith {
+            setup.packages.minimum-days = 0;
+          });
+          # Whoever has a file of their own in Nix code keeps it.
+          own =
+            (reads (configWith {
+              more.environment.etc.npmrc.text = "own";
+            })).etc.npmrc;
+        };
+        expected = {
+          usual = {
+            cargo = "# From Doma. ~/.cargo/config.toml goes first.\n[registry]\nglobal-min-publish-age = \"7 days\"\n";
+            etc = {
+              npmrc = "min-release-age=7\n";
+              "pip.conf" = "[global]\nuploaded-prior-to = P7D\n";
+              "uv/uv.toml" = "[pip]\nexclude-newer = \"7 days\"\n";
+            };
+            npm = "/etc/npmrc";
+          };
+          longer = "# From Doma. ~/.cargo/config.toml goes first.\n[registry]\nglobal-min-publish-age = \"14 days\"\n";
+          off = {
+            cargo = "# Turned off in the profile: packages.minimum-days\n";
+            etc = { };
+            npm = null;
+          };
+          own = "own";
+        };
+      };
     build-server-is-opt-in = {
       expr =
         let

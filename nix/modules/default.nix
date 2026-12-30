@@ -42,6 +42,7 @@
     ./lookout.nix
     ./nix.nix
     ./options.nix
+    ./packages.nix
     ./power.nix
     ./printing.nix
     ./projects.nix

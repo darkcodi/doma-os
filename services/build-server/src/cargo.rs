@@ -330,6 +330,9 @@ fn local(args: &[OsString]) -> Result<i32> {
         {
             continue;
         }
+        if let Some(code) = crate::young::update(binary.as_os_str(), args)? {
+            return Ok(code);
+        }
         // Preserve the final name, which may be rustup's Cargo proxy.
         return Err(Command::new(&binary).args(args).exec())
             .with_context(|| format!("Cannot start {}", binary.display()));

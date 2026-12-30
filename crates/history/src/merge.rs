@@ -534,6 +534,7 @@ pub(crate) fn label(address: &Address) -> String {
         "trackpoint.on" => "TrackPoint",
         "trackpoint.speed" => "Speed of the TrackPoint",
         "trackpoint.middle-button" => "Middle button of the TrackPoint",
+        "packages.minimum-days" => "Minimum age of new packages",
         _ => "",
     };
     let item = address.item.as_deref();
@@ -546,6 +547,7 @@ pub(crate) fn label(address: &Address) -> String {
         ("start-menu", Some(app)) => format!("{app} in the Start menu"),
         ("open-with", Some(kind)) => format!("{} open with", files_called(kind)),
         ("service-start", Some(unit)) => format!("How {unit} starts"),
+        ("packages.exceptions", Some(package)) => format!("{package} may be new"),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),
@@ -584,7 +586,9 @@ fn words(address: &Address, value: &Json) -> String {
         Json::String(app) if key == "open-with" => app_title(app),
         Json::String(way) if key == "service-start" => way.replace('-', " "),
         Json::Number(kelvin) if key == "night-light.warmth" => format!("{kelvin} K"),
-        Json::Number(days) if key.starts_with("storage.") => format!("{days} days"),
+        Json::Number(days) if key.starts_with("storage.") || key == "packages.minimum-days" => {
+            format!("{days} days")
+        }
         Json::Array(values) => values.iter().map(text).collect::<Vec<_>>().join(", "),
         Json::Object(fields) => {
             let field = |name: &str| fields.get(name).and_then(Json::as_str);

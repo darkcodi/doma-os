@@ -674,6 +674,39 @@
       }
     },
     {
+      "key": "packages.minimum-days",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": 7,
+      "value": {
+        "is": "integer",
+        "min": 0,
+        "max": 365,
+        "step": 1
+      }
+    },
+    {
+      "key": "packages.exceptions",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "crate-version",
+        "of": {
+          "is": "text",
+          "format": "line"
+        }
+      }
+    },
+    {
       "key": "software.flathub",
       "scope": "system",
       "storage": "profile",

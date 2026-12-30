@@ -63,6 +63,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
 
+**Exception.** A version of a package that may be [younger than 7 days](SECURITY.md#no-package-younger-than-7-days). It is a line in the profile, with the reason.
+
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
 **Flathub.** Where many makers publish their apps for Linux. Software [finds those](APP_ISOLATION.md#from-flathub) that nixpkgs doesn't have. The program that gets them is `flatpak`.

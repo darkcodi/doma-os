@@ -43,6 +43,8 @@ pub struct Setup {
     pub keyboard: crate::Keyboard,
     #[serde(default)]
     pub software: Software,
+    #[serde(default)]
+    pub packages: Packages,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.
     #[serde(default)]
@@ -600,6 +602,25 @@ pub enum Kernel {
     #[default]
     Default,
     Latest,
+}
+
+/// Packages for programming, such as crates (docs/SECURITY.md, "No package younger than 7 days").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Packages {
+    /// How long a version has to be public before a package tool may choose it. Zero turns that off.
+    pub minimum_days: u16,
+    /// Versions that may be younger, and why: `zbus@6.10.0` and `Fixes a known hole`.
+    pub exceptions: BTreeMap<String, String>,
+}
+
+impl Default for Packages {
+    fn default() -> Self {
+        Self {
+            minimum_days: 7,
+            exceptions: BTreeMap::new(),
+        }
+    }
 }
 
 /// Drivers are part of the system. The computer's queues are under `preferences.printers`.
