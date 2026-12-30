@@ -10,7 +10,7 @@
 | B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night | Built |
 | C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night | Built |
 | E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night | Built |
-| G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | First night | Not yet |
+| G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | First night | Built |
 | H | [A project that starts things](#h-a-project-that-starts-things) | 3 | First night | Built |
 | K | [A question before a risky paste](#k-a-question-before-a-risky-paste) | 1 | First night | Built |
 | L | [A key in a commit](#l-a-key-in-a-commit) | 1.5 | First night | Built |
@@ -102,12 +102,14 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **3 agent-hours, first night**
 
+**Built.** [Starts by Itself](DESIGN.md#starts-by-itself) shows the balloon and the page, and [Security](SECURITY.md#nothing-starts-by-itself) says how it works and what it doesn't stop.
+
 <img src="images/security-options/started-by-itself.png" width="478" alt="A balloon: something wanted to start by itself. nix-update.service in your home folder isn't declared and was put away. The buttons are Show it and Allow">
 
-- **What:** The immutable system that the owner had in mind. After a restart, only what your system declares can start: services, shell files, programs in the path, hooks of agents. Anything else is put away, and you're told.
-- **You notice:** A balloon once in a while.
+- **What:** The immutable system that the owner had in mind. After a restart, only what your system declares or you have allowed can start from your home folder: services, shell files, programs in place of one of the system, hooks and servers of agents, settings of Git and Cargo that start something. Anything else is put away, and you're told.
+- **You notice:** A balloon once in a while. If you change `~/.bashrc` by hand, it comes after the next restart, and until your click the version from before is back.
 - **For:** A bad program is gone after a restart. The other half exists already: programs and system settings are read-only, and the rest of the system starts empty each time.
-- **Against:** It stops nobody from stealing, only from staying. Files inside your projects aren't covered. A service that you make by hand has to be declared.
+- **Against:** It stops nobody from stealing, only from staying. Files inside your projects aren't covered. A service that you make by hand needs a click after the next restart. What your profile starts counts as declared, so a program that changes your profile shows only under **Your changes**. And a program that you start by its own name can be replaced by another one.
 - **Why not read-only folders:** Folders mounted read-only in the home folder were the owner's idea, too. We tried that: a program without any rights moved the mount aside and put its own file there. So this way instead.
 
 ### H. A project that starts things

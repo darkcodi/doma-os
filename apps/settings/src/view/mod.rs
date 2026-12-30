@@ -31,6 +31,9 @@ pub mod sound;
 pub mod sound_events;
 #[cfg(test)]
 mod sound_tests;
+pub mod starts;
+#[cfg(test)]
+mod starts_tests;
 pub mod storage;
 pub mod tailscale;
 #[cfg(test)]

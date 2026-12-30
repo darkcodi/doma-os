@@ -120,6 +120,7 @@ All of these work with made-up devices or services.
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
 | Terminal | SSH to another computer, and an input method. [The red mark](SECURITY.md#root-and-other-computers-in-terminal) with a real `sudo`, `su` and `run0`: tests have made-up facts for root, because no test may be root |
 | [Was I hit?](SECURITY.md#was-i-hit) | A project with npm, pnpm or uv: their caches are known only from their documentation. A real bad crate, luckily |
+| [Nothing starts by itself](SECURITY.md#nothing-starts-by-itself) | The first start after the update on a computer with years of files, and how long the step takes there. How often the balloon comes in a normal week with Claude Code and Codex |
 | [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too |
 | [No package younger than 7 days](SECURITY.md#no-package-younger-than-7-days) | An installed Doma. The rule was tried with real packages, but the file `/.cargo/config.toml` was never made by a real start. Two computers with a build server between them, too |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |

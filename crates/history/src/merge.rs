@@ -489,6 +489,7 @@ pub(crate) fn label(address: &Address) -> String {
         "changes.auto-push" => "Push commits automatically",
         "security.known-holes" => "Look for known holes in packages",
         "security.keys-in-files" => "Look for keys in your files",
+        "security.nothing-by-itself" => "Put away what starts by itself",
         "security.ask-for-root" => "Ask before a program becomes root",
         "security.keys-in-pushes" => "Ask before a push with a key in it",
         "security.new-projects" => "Ask before a new project starts something",

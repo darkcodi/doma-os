@@ -19,6 +19,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("storage", "Storage"),
     ("users", "Users and Passwords"),
     ("permissions", "App Permissions"),
+    ("starts", "Starts by Itself"),
     ("git", "Git"),
     ("region", "Regional Options"),
 ];
@@ -651,6 +652,27 @@ pub const PLACES: &[Place] = &[
         "picture",
         "Your picture",
         &["picture", "account picture", "avatar", "photo", "user"],
+    ),
+    place(
+        "starts",
+        "",
+        "Starts by Itself",
+        &[
+            "startup",
+            "autostart",
+            "put away",
+            "security",
+            "virus",
+            "malware",
+            "services",
+            "hooks",
+        ],
+    ),
+    place(
+        "starts",
+        "allowed",
+        "What may start by itself",
+        &["startup", "autostart", "allowed", "services", "hooks"],
     ),
     place(
         "permissions",

@@ -114,6 +114,8 @@ in
             "doma-folders-boot"
             "doma-folder-helper"
             "doma-tidy"
+            "doma-starts"
+            "doma-starts-boot"
             "doma-activation-helper"
             "doma-keep-password"
             "doma-radio-keeper"
@@ -125,7 +127,7 @@ in
       systemd.paths.doma-keep-password.enable = false;
       systemd.timers.doma-tidy.enable = false;
       environment.extraSetup = ''
-        rm $out/share/dbus-1/system-services/os.doma.{Folders,Activation}.service
+        rm $out/share/dbus-1/system-services/os.doma.{Folders,Activation,Starts}.service
       '';
       system.switch.enable = false;
 

@@ -1712,7 +1712,7 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         );
         out.push(said.then(": ", on_or_off(new.changes.automatic)));
     }
-    // Without one of the first three, something happens that would have asked. The others only say something.
+    // Without one of the first four, something happens that wouldn't have happened. The others only say something.
     let (was, is) = (&old.security, &new.security);
     for (key, without, title, before, now) in [
         (
@@ -1728,6 +1728,13 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             "Ask before a new project starts something",
             was.new_projects,
             is.new_projects,
+        ),
+        (
+            "security.nothing-by-itself",
+            rank::ASK,
+            "Put away what starts by itself",
+            was.nothing_by_itself,
+            is.nothing_by_itself,
         ),
         (
             "security.keys-in-pushes",

@@ -570,12 +570,13 @@ A [shortcut](#shortcuts) of your own with `Super+Space` comes before the next la
 
 ## Security
 
-Doma asks before a few things happen, and once a day it looks through your files. Each of these has a line that turns it off. If your profile says nothing, all of them are on:
+Doma asks before a few things happen, puts away what would start by itself, and looks through your files once a day. Each of these has a line that turns it off. If your profile says nothing, all of them are on:
 
 ```toml
 [security]
 ask-for-root = true         # Asks before a program becomes root
 new-projects = true         # Asks before a project of somebody else starts something
+nothing-by-itself = true    # After a restart, puts away what would start by itself and that you haven't allowed
 keys-in-pushes = true       # Asks before a push takes a key or a password along
 keys-in-files = true        # Looks once a day for keys that every program can read
 known-holes = true          # Looks once a day for known holes in the packages of your projects
@@ -585,13 +586,14 @@ known-holes = true          # Looks once a day for known holes in the packages o
 | --- | --- | --- |
 | `ask-for-root` | [The window](SECURITY.md#becoming-root) for `sudo` and every other way to root | After a build |
 | `new-projects` | [The window](SECURITY.md#projects-of-somebody-else), and the settings for Git, Claude Code, npm and pnpm that belong to it | After a build |
+| `nothing-by-itself` | The look at the start of the computer for what [starts by itself](SECURITY.md#nothing-starts-by-itself) from your home folder | After a build |
 | `keys-in-pushes` | [The look at each push](SECURITY.md#keys-in-a-push), for every project | At once |
 | `keys-in-files` | The daily look for [keys that lie around](SECURITY.md#keys-that-lie-around) | At once |
 | `known-holes` | The daily look for [known holes](SECURITY.md#known-holes-in-packages) | At once |
 
-- **The first three are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
+- **The first four are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
 - **Look once a day** in the windows [Keys in your files](DESIGN.md#keys-in-your-files) and [Known holes](DESIGN.md#known-holes) writes the last two.
-- **What you have answered isn't in here,** and neither is what was found. That is about files and projects of one computer, and stays there, in `~/.local/state/doma`.
+- **What you have answered isn't in here,** and neither is what was found. That is about files and projects of one computer, and stays there. It is in `~/.local/state/doma`, and what may start by itself is where only root can change it.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 

@@ -28,6 +28,7 @@ fn configured_server(state: &State) -> Result<Service> {
 fn server(state: &State) -> Result<Service> {
     let mut service = configured_server(state)?;
     service.folder_worker = Box::new(|source, cache, plan, output, threads, stop, emit| {
+        let start = Instant::now();
         ensure!(threads > 0 && !stop.cancelled());
         ensure!(fs::read(source.join("apps/editor/src/main.rs"))? == b"unsaved");
         ensure!(!source.join("apps/editor/src/.env").exists());
@@ -44,6 +45,17 @@ fn server(state: &State) -> Result<Service> {
             reused,
             cpu_ms: Some(29),
             peak_kib: 4096,
+            spans: vec![(
+                start,
+                Span {
+                    kind: "Nix".into(),
+                    name: "nix build".into(),
+                    elapsed_ms: start.elapsed().as_millis() as u64,
+                    cpu_ms: 29,
+                    peak_kib: 4096,
+                    ..Default::default()
+                },
+            )],
         })
     });
     Ok(service)
@@ -177,6 +189,9 @@ fn paired_folder_builds_reuse_only_the_frozen_inputs_and_report_on_both_computer
         let report = second.report.as_ref().unwrap();
         assert!(report.units[0].fresh);
         assert_eq!(report.cpu_ms, 29);
+        assert_eq!(report.spans.len(), 1);
+        assert_eq!(report.spans[0].name, "nix build");
+        assert_eq!(report.spans[0].cpu_ms, 29);
         assert!(machine.running()?.is_empty());
     }
     // A dead connection is an error. A changed route invalidates this
@@ -256,10 +271,27 @@ fn paired_worker_reuses_the_folder_base_after_an_app_edit() -> Result<()> {
             assert_eq!(job.transfer.files, files.len() as u64);
             assert_eq!(job.transfer.downloaded_files, 2);
             assert!(job.transfer.downloaded_bytes > first.len() as u64);
-            let units = &job.report.as_ref().unwrap().units;
+            let report = job.report.as_ref().unwrap();
+            let units = &report.units;
             assert_eq!(units.len(), 1);
             assert_eq!(units[0].name, "doma-folder-base");
             assert_eq!(units[0].fresh, attempt == 1);
+            assert!(
+                report
+                    .spans
+                    .iter()
+                    .any(|s| s.kind == "Nix" && s.name == "nix build")
+            );
+            assert_eq!(
+                report
+                    .spans
+                    .iter()
+                    .any(|s| s.kind == "Build" && s.name == "doma-folder-base"),
+                attempt == 0
+            );
+            assert!(report.spans.is_sorted_by_key(|s| s.start_ms));
+            assert!(report.spans.iter().all(|s| s.start_ms >= report.queued_ms
+                && s.start_ms + s.elapsed_ms <= report.elapsed_ms));
         }
         assert!(machine.running()?.is_empty());
     }
@@ -285,7 +317,11 @@ fn local_folder_build_has_one_record_and_cannot_turn_into_a_cargo_job() -> Resul
     assert_eq!(jobs[0].usage, None);
     assert_eq!(jobs[0].progress(), None);
     assert_eq!(jobs[0].server_id, "local");
-    assert!(!jobs[0].report.as_ref().unwrap().units[0].fresh);
+    let report = jobs[0].report.as_ref().unwrap();
+    assert!(!report.units[0].fresh);
+    assert_eq!(report.spans.len(), 1);
+    assert_eq!(report.spans[0].name, "nix build");
+    assert_eq!(report.spans[0].peak_kib, 4096);
     Ok(())
 }
 
@@ -347,6 +383,89 @@ fn folder_rejects_private_inputs_links_foreign_results_and_unpaired_addresses() 
 }
 
 #[test]
+fn folder_timings_include_the_queue_and_preserve_simultaneous_work() -> Result<()> {
+    let start = Instant::now() - Duration::from_millis(500);
+    let step = |offset, elapsed_ms| {
+        (
+            start + Duration::from_millis(offset),
+            Span {
+                kind: "Build".into(),
+                name: "doma-editor".into(),
+                elapsed_ms,
+                ..Default::default()
+            },
+        )
+    };
+    let work = Work {
+        reused: vec![],
+        cpu_ms: None,
+        peak_kib: 0,
+        spans: vec![step(120, 30), step(10, 320)],
+    };
+    let report = Built::new(work, 2, 35, start).report(&plan())?;
+    assert_eq!(report.spans[0].start_ms, 45);
+    assert_eq!(report.spans[1].start_ms, 155);
+    assert_eq!(report.spans[1].elapsed_ms, 30);
+    assert!(report.cpu_incomplete);
+    Ok(())
+}
+
+#[test]
+fn folder_timings_accept_older_totals_and_reject_bad_ranges_names_and_counts() -> Result<()> {
+    let mut built: Built = serde_json::from_value(serde_json::json!({
+        "cpu_ms": null, "peak_kib": 0, "reused": [], "processors": 1,
+        "queued_ms": 15, "build_ms": 200
+    }))?;
+    assert!(built.report(&plan())?.spans.is_empty());
+    let step = Span {
+        kind: "Build".into(),
+        name: "doma-editor".into(),
+        start_ms: 15,
+        elapsed_ms: 200,
+        ..Default::default()
+    };
+    built.spans = vec![step.clone()];
+    assert_eq!(built.report(&plan())?.spans[0].start_ms, 15);
+    for invalid in [
+        Span {
+            start_ms: 14,
+            ..step.clone()
+        },
+        Span {
+            elapsed_ms: 201,
+            ..step.clone()
+        },
+        Span {
+            elapsed_ms: u64::MAX,
+            ..step.clone()
+        },
+        Span {
+            name: "/private/secret".into(),
+            ..step.clone()
+        },
+        Span {
+            cpu_ms: 42,
+            ..step.clone()
+        },
+        Span {
+            kind: "Nix".into(),
+            ..step.clone()
+        },
+    ] {
+        built.spans = vec![invalid];
+        assert!(built.report(&plan()).is_err());
+    }
+    built.spans = vec![step; MAX_BUILDS + 6];
+    assert!(built.report(&plan()).is_err());
+    built.spans.clear();
+    let mut reply = serde_json::to_value(built)?;
+    reply["spans"] =
+        serde_json::Value::Array(vec![serde_json::json!({}); MAX_BUILDS + MAX_OUTPUTS + 5]);
+    assert!(serde_json::from_value::<Built>(reply).is_err());
+    Ok(())
+}
+
+#[test]
 fn folder_response_must_match_this_snapshot_and_arrive_whole() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let state = state(dir.path(), "pc");
@@ -377,6 +496,7 @@ fn folder_response_must_match_this_snapshot_and_arrive_whole() -> Result<()> {
                         build_ms: 1,
                         cpu_ms: None,
                         peak_kib: 0,
+                        spans: vec![],
                     },
                 },
             )?;

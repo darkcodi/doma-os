@@ -68,6 +68,12 @@ pub const GUARD: Name = Name {
     path: "/os/doma/Guard",
     interface: "os.doma.Guard1",
 };
+/// What starts by itself from the home folder, on the system bus. Runs as root.
+pub const STARTS: Name = Name {
+    bus: "os.doma.Starts",
+    path: "/os/doma/Starts",
+    interface: "os.doma.Starts1",
+};
 /// Doma's notifications, on the session bus, beside the standard interface `org.freedesktop.Notifications` that apps use.
 pub const NOTIFICATIONS: Name = Name {
     bus: "org.freedesktop.Notifications",
@@ -587,6 +593,29 @@ pub trait Guard {
     /// The log or what is allowed has something new.
     #[zbus(signal)]
     fn guard_changed(&self) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Starts1",
+    default_service = "os.doma.Starts",
+    default_path = "/os/doma/Starts"
+)]
+pub trait Starts {
+    /// Returns [`types::Starts`].
+    fn list(&self) -> zbus::Result<String>;
+    /// Returns [`types::StartsNews`], or `null` if there is nothing that the owner hasn't seen a balloon about.
+    fn news(&self) -> zbus::Result<String>;
+    /// The owner has seen it.
+    fn told(&self, ids: Vec<String>) -> zbus::Result<()>;
+    /// Brings these back and lets them start from now on. If this isn't a click in a part of Doma, the owner is asked.
+    fn allow(&self, ids: Vec<String>) -> zbus::Result<()>;
+    /// Puts away something that was allowed. Only for parts of Doma, and for the owner in a terminal.
+    fn take_back(&self, ids: Vec<String>) -> zbus::Result<()>;
+    /// The owner has changed these files in a window of Doma, so nobody has to ask about them. For parts of Doma.
+    fn declare(&self, paths: Vec<String>) -> zbus::Result<()>;
+    /// The list is another one.
+    #[zbus(signal)]
+    fn starts_changed(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(

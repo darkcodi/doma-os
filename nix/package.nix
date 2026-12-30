@@ -346,6 +346,7 @@ let
   asRoot = {
     "os.doma.Activation" = "doma-activation-helper";
     "os.doma.Folders" = "doma-folder-helper";
+    "os.doma.Starts" = "doma-starts";
     "os.doma.Guard" = "doma-guard-service";
   };
 
@@ -930,6 +931,7 @@ in
           "doma-radio-keeper"
           "doma-session-manager"
           "doma-start-words"
+          "doma-starts"
         ]
       ) programs;
       deps = devDeps;

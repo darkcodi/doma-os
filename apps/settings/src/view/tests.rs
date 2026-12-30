@@ -18,6 +18,7 @@ use crate::pages::of_the_profile;
 use crate::pages::permissions::Permissions;
 use crate::pages::power::Power;
 use crate::pages::sound::Sounds;
+use crate::pages::starts::{Starts, fake::Fake as Planted};
 use crate::pages::tailscale::Tailscale;
 use crate::pages::time::DateAndTime;
 use crate::pages::users::Users;
@@ -71,6 +72,8 @@ pub struct Screen {
     pub power_control: Arc<FakePowerControl>,
     kept: Arc<Mutex<Kept>>,
     pub account: super::users_tests::Shared,
+    /// What was put away.
+    pub starts: Planted,
     /// What apps may do.
     pub answers: Answers,
 }
@@ -103,6 +106,8 @@ impl Screen {
         let account = super::users_tests::Shared::default();
         let answers = Answers::seen_from(noon());
         let own = answers.clone();
+        let starts = Planted::as_after_a_start();
+        let planted = starts.clone();
         let ways = account.ways();
         let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
@@ -147,6 +152,7 @@ impl Screen {
             let programs = Arc::new(super::program_tests::MadeUp);
             let properties = Properties::new(answers, faces(), folders.clone());
             pages.push(Box::new(properties.with_programs(programs)));
+            pages.push(Box::new(Starts::new(Arc::new(planted.clone()))));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),
@@ -170,6 +176,7 @@ impl Screen {
             kept,
             account,
             answers,
+            starts,
         }
     }
 

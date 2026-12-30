@@ -288,6 +288,8 @@ With printing off, there is none of this in the system (`nix/modules/printing.ni
 
 The [Build Monitor](DESIGN.md#build-monitor) report on each computer covers the queue, building, reuse and transfers. A local build has one report. During a Folder build the server adds up the work Nix has finished downloading and building. The total can grow as Nix discovers more work. Starting a package does not count as finishing it. The report ends when the programs arrive. This computer checks them, puts the system together and switches to it. With Build server off or set to normal, the usual Folder build stays here. Other update sources keep their own path.
 
+For **Timeline**, the server times each Nix command and up to 4,096 package builds for which Nix reports a start and a stop. The timeline includes waiting in the queue and excludes file transfers. CPU time, peak memory and exit codes belong to commands. Nix does not give those readings for individual packages. Older servers send only step durations, so Build Monitor shows a dash for each missing start time. It compares individual builds only when both reports timed them.
+
 With a server selected, the activation helper also puts together the initial [app set](#the-app-layer) on this computer. It can use packages already here and download signed packages. Only the recipe for the folder of links may run for the set. If a package needs compiling or an app is missing, the update stops before switching. The system keeps that initial set until the system itself is cleared away. Later changes to apps still use the app layer.
 
 **The local route uses a private Unix socket.** Both ends check the user. The launcher writes the single report and handles cancellation. The service uses the same queue, worker and private build environment as a remote job. It needs no TCP port or pairing code. It gives the worker a filtered view of the project, with copy-on-write clones of changed files where supported. On other filesystems it copies those changed files. The worker never receives an entire home folder, the live checkout or a writable mount of the user's target folder. Only the requested outputs and checked lockfile changes leave the worker.
@@ -606,8 +608,9 @@ If the running session manager is too old for this, or the new one can't go on, 
 | 2 | [Doma's menu](DESIGN.md#before-the-start), `EFI/doma/menu.efi`. It shows a picture for one second, and the versions if somebody presses `Space` | The firmware goes on with systemd-boot, which comes right after it on the list |
 | 3 | systemd-boot. It starts the system that was chosen or the newest one, and counts the starts of a new one | The next system, see [When something fails](#when-something-fails) |
 | 4 | The kernel, and the [unlock screen](DESIGN.md#unlocking-the-disk) | |
-| 5 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
-| 6 | The greeter | The next system, as in step 3 |
+| 5 | `doma-starts-boot.service`. It [puts away](SECURITY.md#nothing-starts-by-itself) what would start by itself from the home folder and that nobody has declared | Nothing waits for it for more than 25 seconds. Nothing is put away then, and Control Panel says so |
+| 6 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
+| 7 | The greeter | The next system, as in step 3 |
 
 **Doma's menu decides nothing.** It tells systemd-boot which system to start, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
 
@@ -715,6 +718,8 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | A new compositor doesn't start | The previous one is started again, with the same windows |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
+| Power is lost while something is put away | It is in its place or in `~/.local/state/doma/put-away`, and complete. The next start finishes |
+| The list of what may start is broken | It begins anew, and everything that is there counts as allowed. The broken one stays beside it |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |

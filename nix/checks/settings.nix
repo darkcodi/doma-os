@@ -1605,6 +1605,8 @@ let
           "doma-arrival"
           "doma-folder-helper"
           "doma-folders-boot"
+          "doma-starts"
+          "doma-starts-boot"
           "greetd"
         ] (name: plain.systemd.services.${name}.restartIfChanged)
       );
@@ -1641,6 +1643,53 @@ let
         TimeoutStartSec = 20;
         TimeoutStopSec = 5;
         User = "amber";
+      };
+    };
+    # The same goes for what is put away. Nothing of the owner runs before that, and the order of all units is in `units.nix`.
+    putting-away-cant-keep-the-greeter = {
+      expr =
+        let
+          unit = plain.systemd.services.doma-starts-boot;
+          needs = other: other.requires ++ other.requisite ++ other.bindsTo;
+        in
+        {
+          inherit (unit) after requiredBy wantedBy;
+          before = lib.sort lib.lessThan unit.before;
+          who-needs-it = lib.attrNames (
+            lib.filterAttrs (_: other: lib.elem "doma-starts-boot.service" (needs other)) (
+              plain.systemd.services // plain.systemd.targets
+            )
+          );
+          a-failure-counts = !lib.hasPrefix "-" unit.serviceConfig.ExecStart;
+          looks =
+            map
+              (
+                config:
+                lib.last (lib.splitString " " config.systemd.services.doma-starts-boot.serviceConfig.ExecStart)
+              )
+              [
+                plain
+                (configWith { setup.security.nothing-by-itself = false; })
+              ];
+          inherit (unit.serviceConfig) TimeoutStartSec TimeoutStopSec;
+        };
+      expected = {
+        after = [ "doma-folders-boot.service" ];
+        requiredBy = [ ];
+        wantedBy = [ "multi-user.target" ];
+        before = [
+          "doma-arrival.service"
+          "greetd.service"
+          "systemd-user-sessions.service"
+        ];
+        who-needs-it = [ ];
+        a-failure-counts = false;
+        looks = [
+          "boot"
+          "off"
+        ];
+        TimeoutStartSec = 20;
+        TimeoutStopSec = 5;
       };
     };
     # The folder helper mounts for everyone, and refuses to start when it can't.

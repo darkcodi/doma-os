@@ -3829,6 +3829,19 @@
       }
     },
     {
+      "key": "security.nothing-by-itself",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "security.ask-for-root",
       "scope": "system",
       "storage": "profile",

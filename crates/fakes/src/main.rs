@@ -4,6 +4,7 @@
 //! | --- | --- |
 //! | `activation` | The activation helper, which is root and switches the system |
 //! | `folders` | The folder helper, which is root and mounts |
+//! | `starts` | The service that puts away what would start by itself, os.doma.Starts |
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
 //! | `nix` | Nix, for the apps that the profile service gets. Every made-up system has it as `sw/bin/nix` |
@@ -30,6 +31,7 @@ mod login;
 mod moves;
 mod nix;
 mod screen;
+mod starts;
 mod store;
 mod systemd;
 mod wishes;
@@ -61,6 +63,12 @@ enum Part {
     },
     /// The folder helper: moves kept folders below DOMA_PERSISTENT and links to them
     Folders,
+    /// What starts by itself from the home folder, os.doma.Starts
+    Starts {
+        /// Do what the start of the computer does, and end
+        #[arg(long)]
+        boot: bool,
+    },
     /// The prompt: answers yes or no, as DOMA_CONFIRM says
     Confirm,
     /// The login service at GREETD_SOCK. User and password are amber
@@ -153,6 +161,8 @@ fn run(part: Part) -> Result<ExitCode, String> {
                 serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
             }
             Part::Systemd => systemd::serve().await?,
+            Part::Starts { boot: true } => starts::boot(&screen)?,
+            Part::Starts { boot: false } => starts::serve(&screen).await?,
             Part::Cups { world } => cups::serve(cups::world(&world)?).await?,
             Part::CupsWish { words } => cups::wish(&words.join(" ")).await?,
             Part::Login { greeter } => return login::run(&screen, &greeter).await,

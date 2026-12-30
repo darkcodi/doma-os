@@ -1004,6 +1004,10 @@ fn current() -> Schema {
             .starts_as(crate::Security::default().known_holes),
         system("security.keys-in-files", Live, Kind::Switch)
             .starts_as(crate::Security::default().keys_in_files),
+        // A part of the system, so that no program can turn it off by changing a file.
+        system("security.nothing-by-itself", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().nothing_by_itself)
+            .sensitive(),
         // `nix/modules/guard.nix` puts it into the system.
         system("security.ask-for-root", Rebuild, Kind::Switch)
             .starts_as(crate::Security::default().ask_for_root)
@@ -2318,6 +2322,7 @@ mod tests {
                 "shortcut",
                 "startup",
                 "account.name",
+                "security.nothing-by-itself",
                 "security.ask-for-root",
                 "security.keys-in-pushes",
                 "security.new-projects",

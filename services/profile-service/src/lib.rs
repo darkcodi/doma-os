@@ -55,6 +55,7 @@ pub mod start;
 pub mod upkeep;
 pub mod visits;
 pub mod watch;
+pub mod written;
 
 pub use error::{Failure, Result};
 pub use service::Service;

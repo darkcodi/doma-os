@@ -243,7 +243,10 @@ pub fn open_waiting(places: &Places, arriving: &[FileChange]) -> Result<()> {
             continue;
         }
         match secrets.open_file(&places.home, &file.path, Replace::Always) {
-            Ok(_) => drop(seen.waiting.remove(&file.path)),
+            Ok(_) => {
+                crate::written::note(&file.path);
+                seen.waiting.remove(&file.path);
+            }
             Err(error) => tracing::warn!("{} isn't here yet: {error}", file.path),
         }
     }
@@ -262,6 +265,7 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
         secrets::open_at(places)?
             .open_file(&places.home, to, Replace::Always)
             .map_err(secrets::failure)?;
+        crate::written::note(to);
         return Ok(true);
     }
     let gone = || Failure::not_found("Its content isn't in the repository.");
@@ -315,6 +319,7 @@ pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
         secrets::open_at(places)?
             .open_file(&places.home, path, Replace::Always)
             .map_err(secrets::failure)?;
+        crate::written::note(path);
         return Ok(());
     }
     let copy = places.active().join(stored);
@@ -351,6 +356,7 @@ fn put(places: &Places, path: &str, content: Content) -> Result<bool> {
                 let _ = std::fs::remove_file(&draft);
                 Failure::io(&place)(error)
             })?;
+            crate::written::note(path);
             Ok(true)
         }
     }
