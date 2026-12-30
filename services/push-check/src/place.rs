@@ -50,7 +50,11 @@ impl Place {
                 Some((host, _)) => host,
                 None => host.split(':').next().unwrap_or(host),
             };
-            host.to_lowercase()
+            match host.to_lowercase().as_str() {
+                // For networks that let nothing through but port 443.
+                "ssh.github.com" => "github.com".into(),
+                host => host.to_string(),
+            }
         });
         let path = path.split(['?', '#']).next().unwrap_or_default();
         let project = path.trim_matches('/');
@@ -164,6 +168,7 @@ mod tests {
             "github.com:me/shop",
             "https://me:some-token@github.com/me/shop.git",
             "git@GitHub.com:/me/shop",
+            "ssh://git@ssh.github.com:443/me/shop.git",
         ] {
             let place = Place::of(address);
             assert_eq!(
