@@ -183,11 +183,12 @@ pub fn preference_changes(
         // make one value. Writing part of it could give an invalid board.
         let together =
             matches!(kind, Kind::Table { fields, .. } if fields.iter().any(|f| f.required));
-        if let Some(new) = after.as_object()
-            && !together
-        {
+        // Apps may omit an empty map when serializing. Remove only the
+        // entries this window knew about, preserving concurrent additions.
+        if !together && (after.is_object() || after.is_null() && matches!(kind, Kind::Map { .. })) {
             let old = before.as_object().into_iter().flat_map(|m| m.keys());
-            let names: BTreeSet<_> = old.chain(new.keys()).collect();
+            let new = after.as_object().into_iter().flat_map(|m| m.keys());
+            let names: BTreeSet<_> = old.chain(new).collect();
             for name in names {
                 let item = match kind {
                     Kind::Table { fields, .. } => {
