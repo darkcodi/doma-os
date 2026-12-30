@@ -27,6 +27,27 @@ const OUTPUT: usize = 32 << 20;
 const WIDTH: std::ops::RangeInclusive<u32> = 128..=4096;
 const HEIGHT: u32 = 32_768;
 
+/// The width is in physical pixels. The scale turns the same Doma type and
+/// spacing used by the rest of the window into pixels inside the helper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Pane {
+    pub width: u32,
+    pub scale: f32,
+}
+
+impl Pane {
+    pub fn new(width: i32, scale: f32) -> Self {
+        Self {
+            width: (width.max(0) as u32).clamp(*WIDTH.start(), *WIDTH.end()),
+            scale,
+        }
+    }
+
+    fn valid(self) -> bool {
+        WIDTH.contains(&self.width) && (0.5..=8.0).contains(&self.scale)
+    }
+}
+
 fn memory() -> io::Result<File> {
     let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
     Ok(File::from(rustix::fs::memfd_create("mail", flags)?))
@@ -51,7 +72,16 @@ pub fn render_with_pictures(
     width: u32,
     images: &Images,
 ) -> io::Result<(Picture, Vec<String>)> {
-    if !WIDTH.contains(&width) || html.is_empty() || html.len() > INPUT {
+    render(program, html, Pane { width, scale: 1.0 }, images)
+}
+
+pub(crate) fn render(
+    program: &Path,
+    html: &str,
+    pane: Pane,
+    images: &Images,
+) -> io::Result<(Picture, Vec<String>)> {
+    if !pane.valid() || html.is_empty() || html.len() > INPUT {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut input = memory()?;
@@ -66,7 +96,11 @@ pub fn render_with_pictures(
         command.args(["--exact", "render::tests::renderer", "--nocapture", "--"]);
     }
     let mut child = command
-        .args(["--render-message", &width.to_string()])
+        .args([
+            "--render-message",
+            &pane.width.to_string(),
+            &pane.scale.to_string(),
+        ])
         .env_clear()
         .current_dir("/")
         .stdin(input)
@@ -90,7 +124,7 @@ pub fn render_with_pictures(
     }
     seal(&output)?;
     output.rewind()?;
-    Ok((pixels(output, width)?, images::sources(html)))
+    Ok((pixels(output, pane.width)?, images::sources(html)))
 }
 
 fn pixels(mut file: File, width: u32) -> io::Result<Picture> {
@@ -175,19 +209,20 @@ fn isolate() -> io::Result<()> {
 }
 
 pub(super) fn child() -> ExitCode {
-    let width = std::env::args_os()
-        .next_back()
-        .and_then(|v| v.to_str()?.parse::<u32>().ok());
-    let Some(width) = width.filter(|w| WIDTH.contains(w)) else {
+    let mut args = std::env::args_os().rev();
+    let scale = args.next().and_then(|v| v.to_str()?.parse().ok());
+    let width = args.next().and_then(|v| v.to_str()?.parse().ok());
+    let (Some(width), Some(scale)) = (width, scale) else {
         return ExitCode::FAILURE;
     };
-    if isolate().is_err() {
+    let pane = Pane { width, scale };
+    if !pane.valid() || isolate().is_err() {
         return ExitCode::FAILURE;
     }
     let Ok((html, images)) = images::receive(&mut io::stdin().lock()) else {
         return ExitCode::FAILURE;
     };
-    let Some(pixels) = layout::draw(&html, width, &images) else {
+    let Some(pixels) = layout::draw(&html, pane, &images) else {
         return ExitCode::FAILURE;
     };
     let mut out = io::stdout().lock();
@@ -220,7 +255,7 @@ mod tests {
             "<p>Also at https://shop.example/</p>",
             "<a href='https://other.example/path'>https://other.example/path</a>"
         );
-        let blocks = body::blocks(html, 400).unwrap();
+        let blocks = body::blocks(html, Pane::new(400, 1.)).unwrap();
         let [body::Block::Image(logo), body::Block::Words(words)] = &blocks[..] else {
             panic!("a linked picture must not create a line for its address")
         };
@@ -230,6 +265,35 @@ mod tests {
             "Download receipt\n\nAlso at https://shop.example/\n\nhttps://other.example/path"
         );
         assert!(words.spans[0].underline);
+    }
+
+    #[test]
+    fn text_and_picture_dimensions_use_the_same_display_scale() {
+        let program = std::env::current_exe().unwrap();
+        let address = "https://assets.example/banner";
+        let pixel = [117, 184, 203, 255];
+        let banner = Picture {
+            width: 96,
+            height: 48,
+            pixels: vec![pixel; 96 * 48].into(),
+        };
+        let images = [(address.to_owned(), banner)].into();
+        let html = format!(
+            "<p style='font-size:1px'>Receipt</p><img src='{address}' width='48'>\
+             <img src='{address}' width='25%'><img src='{address}'>"
+        );
+        let look = doma_toolkit::Look::built_in();
+        for scale in [1., 1.5, 2.] {
+            let px = |n| doma_toolkit::px(n, scale) as u32;
+            let pane = Pane::new(px(256.) as i32, scale);
+            let (picture, _) = render(&program, &html, pane, &images).unwrap();
+            let line = px(look.text(doma_toolkit::Type::Body).line);
+            let spacing = 6 * px(look.size.unit);
+            assert_eq!(picture.height, line + spacing + px(24. + 32. + 48.));
+            let colored = picture.pixels.iter().filter(|&&p| p == pixel).count();
+            let area = px(48.) * px(24.) + px(64.) * px(32.) + px(96.) * px(48.);
+            assert_eq!(colored, area as usize);
+        }
     }
 
     #[test]
