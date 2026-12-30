@@ -171,3 +171,47 @@ fn cancelled_download_closes_the_in_flight_socket_and_never_sends_credentials() 
         Ok(())
     })
 }
+
+#[test]
+fn logos_discard_placeholders_and_reject_redirects_or_large_downloads() {
+    let cancel = Cancel::default();
+    let png = || Body::builder().mime_type("image/png").data([0; 5]);
+    let placeholder = Response::builder()
+        .header("X-Icon-Fallback", "true")
+        .body(png())
+        .unwrap();
+    assert!(logo_response(placeholder, &cancel).unwrap().is_none());
+    for response in [
+        Response::builder()
+            .status(302)
+            .header("Location", "https://sender.example")
+            .body(png())
+            .unwrap(),
+        Response::builder()
+            .header("Content-Length", 131073)
+            .body(png())
+            .unwrap(),
+        Response::new(Body::builder().mime_type("image/svg+xml").data([1])),
+    ] {
+        assert_eq!(
+            logo_response(response, &cancel).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+}
+
+#[test]
+fn logos_go_through_the_isolated_reader_at_the_requested_size() {
+    doma_picture_reader::testing::read_here("fetch::tests::reader");
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("fixture.png");
+    let original = doma_toolkit::Image::plain(doma_toolkit::Color::new(30, 45, 60, 255), 128, 128);
+    doma_toolkit::write_png(&original, &path).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let response = Response::new(Body::builder().mime_type("image/png").data(bytes));
+    let icon = logo_response(response, &Cancel::default())
+        .unwrap()
+        .unwrap();
+    assert_eq!((icon.width, icon.height), (64, 64));
+    assert_eq!(icon.pixel(32, 32), original.pixel(64, 64));
+}

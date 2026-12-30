@@ -5,6 +5,7 @@
 
 mod app;
 mod fetch;
+mod logos;
 mod preferences;
 mod render;
 #[doc(hidden)]
