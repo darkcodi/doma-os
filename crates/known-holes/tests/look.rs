@@ -145,6 +145,13 @@ fn versions_are_compared_as_cargo_does() {
         list.about(Ecosystem::CratesIo, "zbus-macros", "6.8.0")
             .is_empty()
     );
+    let entry = list.by_id("RUSTSEC-2026-0729").unwrap();
+    let about: Vec<_> = entry.packages().collect();
+    assert_eq!(about, [(Ecosystem::CratesIo, "zbus")]);
+    assert!(
+        entry.has("zbus", "6.8.0") && !entry.has("zbus", "6.10.0") && !entry.has("other", "6.8.0")
+    );
+    assert!(list.by_id("RUSTSEC-2026-0001").is_none());
 }
 
 #[test]

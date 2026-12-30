@@ -175,10 +175,10 @@ fn cargo(text: &mut String, name: &str, now: &str, fixed: &str, id: &str) {
         "In the project's folder:
     cargo tree --workspace --invert {name}@{now}
     cargo update {name}@{now} --precise {fixed}
-If another version is asked for in a Cargo.toml, change it there first. If Cargo says that {name} {fixed} is too new, let this one version in \
-         and update again:
+If a Cargo.toml asks for another version, change it there first. If Cargo says that this version is too new, let it in first and update \
+         again:
     doma profile set packages.exceptions.{name}@{fixed} 'Fixes {id}'
-If it needs other new versions of its own, Cargo names them, and each needs its own exception."
+If that ends with a list of other versions, look whether they are right, and run the commands that it prints."
     );
 }
 

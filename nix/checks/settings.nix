@@ -1084,6 +1084,34 @@ let
         false
       ];
     };
+    # A look goes last, and its timer waits until somebody has settled in.
+    a-look-once-a-day = {
+      expr =
+        let
+          unit = plain.systemd.user.services.doma-lookout-holes;
+          timer = plain.systemd.user.timers.doma-lookout-holes;
+        in
+        [
+          unit.unitConfig.ConditionUser
+          unit.serviceConfig.CPUSchedulingPolicy
+          unit.serviceConfig.IOSchedulingClass
+          (unit.serviceConfig.ExecStart == "${plain.doma.package}/bin/doma-lookout holes")
+          unit.wantedBy
+          timer.wantedBy
+          timer.timerConfig.OnActiveSec
+          timer.timerConfig.OnCalendar
+        ];
+      expected = [
+        "amber"
+        "idle"
+        "idle"
+        true
+        [ ]
+        [ "doma-session.target" ]
+        "10min"
+        "*-*-* 13:00:00"
+      ];
+    };
     who-goes-first = {
       expr = [
         plain.systemd.user.slices.session.sliceConfig.CPUWeight
