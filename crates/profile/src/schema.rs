@@ -810,14 +810,8 @@ fn current() -> Schema {
             table(vec![
                 may_have("split", width()),
                 may_have("wrap", Kind::Switch),
-                may_have(
-                    "columns",
-                    table(vec![
-                        may_have("widths", map(width())),
-                        may_have("sort", text(Format::Line)),
-                        may_have("backwards", Kind::Switch),
-                    ]),
-                ),
+                may_have("columns", app_settings::columns()),
+                may_have("live-columns", app_settings::columns()),
             ]),
         ),
         entry(

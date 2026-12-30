@@ -36,6 +36,8 @@ pub struct BuildMonitorSettings {
     pub split: Option<f32>,
     pub wrap: bool,
     pub columns: ColumnSettings,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_columns: Option<ColumnSettings>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

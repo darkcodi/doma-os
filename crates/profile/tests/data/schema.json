@@ -1147,6 +1147,43 @@
                 }
               ]
             }
+          },
+          {
+            "key": "live-columns",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
           }
         ]
       }

@@ -27,7 +27,7 @@ fn sizes(of: &[i64]) -> Kind {
 }
 
 /// What the toolkit remembers for one set of columns.
-fn columns() -> Kind {
+pub(super) fn columns() -> Kind {
     table(vec![
         may_have(
             "widths",
