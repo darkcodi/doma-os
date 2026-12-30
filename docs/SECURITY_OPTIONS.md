@@ -178,10 +178,13 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/was-i-hit.png" width="680" alt="Terminal: doma hit arrayref@0.3.10 answers Yes, with the project, the dates, who built it, what it could read and which keys to replace. A second question, about left-pad 9.9.9, is answered No">
 
-- **What:** One command for the day when the news breaks. It looks through the lock files in Git's history, Cargo's cache and the Nix store.
+**This piece is built.** [Security](SECURITY.md#was-i-hit) says what it finds and what it can't know. The picture is a real one, with made-up projects.
+
+- **What:** One command for the day when the news breaks. It looks through the lock files in Git's history, Cargo's cache, build folders, the reports of the build server, the Nix store and the programs in it.
 - **You notice:** Something only when you ask.
-- **For:** Yes or no in seconds, with the dates. The picture shows a yes. For the real Doma, the answer is no: we looked by hand.
-- **Against:** It can only name the keys to replace once you have [F](#f-doma-keys).
+- **For:** Yes or no in seconds, with the dates. The picture shows a yes. For the real Doma, the answer is no: the command says so, too.
+- **Against:** A no is only as good as the traces. It can't know about deleted projects, emptied caches, containers and other computers, and it says that below each no.
+- **Different from the plan:** Without [F](#f-doma-keys), it names the places of keys that a program could have read, such as `~/.config/gh/hosts.yml`. Who has built something is known for the build server from version 0.3.0 on. For a build without it, only the folder and the date are known.
 
 ### Q. Keys that lie around
 

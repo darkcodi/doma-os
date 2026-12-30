@@ -4,6 +4,7 @@ mod builds;
 mod dev;
 mod error;
 mod files;
+mod hit;
 mod mcp;
 mod nix;
 mod output;
@@ -65,6 +66,8 @@ enum Command {
     Replay(testing::Again),
     /// Take one change from a failing case to a commit
     Dev(dev::Args),
+    /// Say whether a bad package was ever on this computer, when, and what it could read
+    Hit(hit::Args),
 }
 
 fn main() -> ExitCode {
@@ -93,6 +96,7 @@ fn main() -> ExitCode {
         Command::Test(args) => testing::test(&args),
         Command::Replay(args) => testing::replay(&args),
         Command::Dev(args) => dev::run(args, json),
+        Command::Hit(args) => hit::run(&args),
     };
     finish(done, json)
 }

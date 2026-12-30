@@ -382,6 +382,32 @@ By default an agent has no access to your live desktop. You can share a single w
 
 Letting an agent control the live desktop is deferred.
 
+## Was I hit?
+
+Sooner or later, somebody finds out that a crate or another package was bad for a while. `doma hit arrayref@0.3.10` says in a few seconds whether that version was ever on this computer:
+
+- **Lock files,** those in your projects now and every version of them that Git still has: all branches, stashes, and commits that no branch leads to any more. With the dates and the commits.
+- **What was really there:** Cargo's cache and what it notes about it, build folders, the reports of the [build server](#the-build-server), the caches of npm, pnpm and uv, and the Nix store.
+- **What it is in now:** programs from nixpkgs that name their crates, whether they run at this moment, and each version of Doma on the disk.
+
+Then it says what the package could read and which keys to replace. `--all` lists each trace with its place, its dates and its commits, and `--json` is for agents. It takes several packages at once, ranges such as `'arrayref@>=0.3.10, <0.3.12'`, `npm:` and `pypi:` for other lists, and an ID of [RustSec](https://rustsec.org) instead of a name. The exit code is 1 for a yes, 0 for a no, and 9 if nothing was found but something couldn't be read.
+
+**What each finding means:**
+
+| It says | It means |
+| --- | --- |
+| In shop, from … to … | A lock file of that project named it. That alone runs nothing |
+| Downloaded | Its files were on the disk. Nothing of them ran yet |
+| Built | It was compiled. Its code ran if somebody then started the program or its tests |
+| Its own code ran while it was built | It has a build script or a macro, and that ran as a program of yours |
+| Part of … | It is in a finished program |
+
+**A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
+
+**A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
+
+The command only reads. It stays offline, sends nobody the names of your projects, and never opens a file with a key. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
+
 ## What Doma can't protect you from
 
 - **What you have allowed an app.** If it may read a folder and use the internet, it can send the folder away.

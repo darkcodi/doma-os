@@ -94,6 +94,9 @@
     )
   );
 
+  # What the programs of this Doma were built with, for `doma hit`. Each version of the system on the disk keeps its own.
+  doma.recorded."Cargo.lock" = ../../Cargo.lock;
+
   # An installed computer has to be able to work out its next version without a network.
   doma.sources = lib.unique (
     lib.mapAttrsToList (_: input: input.outPath) (removeAttrs inputs [ "self" ])

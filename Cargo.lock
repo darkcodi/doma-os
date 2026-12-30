@@ -1288,6 +1288,7 @@ dependencies = [
  "doma-build-engine",
  "doma-bus",
  "doma-profile",
+ "doma-who",
  "flate2",
  "hex",
  "libc",
@@ -1387,7 +1388,9 @@ dependencies = [
  "doma-bus",
  "doma-dev",
  "doma-downloads",
+ "doma-guard",
  "doma-log",
+ "doma-packages",
  "doma-profile",
  "doma-profile-service",
  "doma-screens",
@@ -2042,7 +2045,11 @@ dependencies = [
 name = "doma-packages"
 version = "0.2.6"
 dependencies = [
+ "flate2",
+ "jiff",
+ "memchr",
  "rustix 1.1.7",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
