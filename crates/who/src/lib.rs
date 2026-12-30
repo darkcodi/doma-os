@@ -25,6 +25,7 @@ use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::fs;
 use std::net::IpAddr;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Nobody starts programs that deep, except on purpose.
@@ -50,6 +51,10 @@ pub struct Program {
     /// As in a chain: `claude`, `install.sh`, `build script of ring`. It comes from strangers, so clean it before it is shown.
     pub name: String,
     stat: Stat,
+    /// For a program of Doma: the service of systemd that it belongs to, such as `doma-notifications.service`.
+    unit: String,
+    /// It is one of Doma's own files, and nothing else was loaded into it. Its name alone says nothing.
+    is_real: bool,
 }
 
 impl Program {
@@ -88,28 +93,23 @@ pub struct Chain {
     /// The process itself first, then the one that has started it, and so on. Never empty. Without what is in [`Chain::end`].
     pub programs: Vec<Program>,
     pub end: End,
-    /// The folders whose programs belong to Doma.
-    own: Vec<PathBuf>,
-    /// The service of systemd that the first process belongs to, such as `doma-notifications.service`.
-    unit: String,
-    /// Whoever started the first process told it to load something from elsewhere, too.
-    is_changed: bool,
 }
 
 pub struct Reader {
     proc: PathBuf,
+    /// The folders with the programs of Doma.
     own: Vec<PathBuf>,
 }
 
 impl Default for Reader {
     fn default() -> Reader {
-        Reader::new("/proc", Vec::new())
+        Reader::new("/proc", of_systems())
     }
 }
 
 impl Reader {
-    /// `proc` is `/proc`, or another folder in tests. The programs of Doma are in the Nix store, where nobody but root can change them.
-    /// `own` are folders beside that, for tests and virtual screens.
+    /// `proc` is `/proc`, or another folder in tests. `own` are the folders with the programs of Doma. [`Reader::default`] takes those
+    /// of the systems that root has installed here. On a virtual screen, it is the one that its programs come from.
     pub fn new(proc: impl Into<PathBuf>, own: Vec<PathBuf>) -> Reader {
         Reader {
             proc: proc.into(),
@@ -178,9 +178,46 @@ impl Reader {
             kind,
             name,
             stat,
+            unit: String::new(),
+            is_real: false,
+        };
+        let program = if program.name.starts_with("doma-") {
+            self.look_closer(program, &folder)
+        } else {
+            program
         };
         // Between the first line and this one, the number could have gone to another process.
         self.is_there(program.key()).then_some(program)
+    }
+
+    /// What only matters for a part of Doma.
+    fn look_closer(&self, program: Program, folder: &Path) -> Program {
+        let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
+        let unit = group.trim_end().rsplit('/').next();
+        let environment = read_up_to(&folder.join("environ"), LONGEST);
+        let mut lines = environment.split(|byte| *byte == 0);
+        let is_changed = lines.any(|line| line.starts_with(b"LD_"));
+        Program {
+            unit: unit.unwrap_or_default().to_owned(),
+            is_real: !is_changed && self.is_own(&program.name, &folder.join("exe")),
+            ..program
+        }
+    }
+
+    /// Whether this is the very file that Doma has under this name. Everybody can put files into the Nix store, and let their programs
+    /// see something else at the same place. So it is the number of the file on the disk that counts, and not what it is called.
+    fn is_own(&self, name: &str, file: &Path) -> bool {
+        let number = |file: &Path| fs::metadata(file).ok().map(|file| (file.dev(), file.ino()));
+        let Some(running) = number(file) else {
+            return false;
+        };
+        self.own.iter().any(|folder| {
+            let Ok(file) = folder.join(name).canonicalize() else {
+                return false;
+            };
+            let inside = file.with_file_name(format!(".{name}-wrapped"));
+            number(&file) == Some(running) || number(&inside) == Some(running)
+        })
     }
 
     fn chain(&self, first: Program) -> Option<Chain> {
@@ -213,30 +250,9 @@ impl Reader {
             }
             programs.push(parent);
         };
-        let mut chain = Chain {
-            programs,
-            end,
-            own: self.own.clone(),
-            unit: String::new(),
-            is_changed: false,
-        };
-        self.look_closer(&mut chain);
+        let mut chain = Chain { programs, end };
         chain.name_projects();
         Some(chain)
-    }
-
-    /// What only matters for a part of Doma.
-    fn look_closer(&self, chain: &mut Chain) {
-        if chain.is_ours(chain.first()).is_none() {
-            return;
-        }
-        let folder = self.folder(chain.first().pid);
-        let group = fs::read_to_string(folder.join("cgroup")).unwrap_or_default();
-        let unit = group.trim_end().rsplit('/').next();
-        chain.unit = unit.unwrap_or_default().to_owned();
-        let environment = read_up_to(&folder.join("environ"), LONGEST);
-        let mut lines = environment.split(|byte| *byte == 0);
-        chain.is_changed = lines.any(|line| line.starts_with(b"LD_"));
     }
 
     /// Whether the chain ends with this parent, and what it means.
@@ -291,6 +307,29 @@ fn user(folder: &Path) -> Option<u32> {
     Some(real.max(now))
 }
 
+/// Enough for a program whose starter is known, and it lets the owner try another build of Doma.
+fn is_in_the_store(program: &Program) -> bool {
+    let file = program.file.as_deref();
+    file.is_some_and(|file| file.starts_with("/nix/store"))
+}
+
+/// The programs in each system that root has installed: the one that runs now, the one that has started, and all that are in the menu
+/// before the start. The session can still be of an earlier one after an update.
+fn of_systems() -> Vec<PathBuf> {
+    let installed = fs::read_dir("/nix/var/nix/profiles").into_iter().flatten();
+    let installed = installed.flatten().filter(|entry| {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with("system-") && name.ends_with("-link")
+    });
+    ["/run/current-system", "/run/booted-system"]
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(installed.map(|entry| entry.path()))
+        .map(|system| system.join("sw/bin"))
+        .collect()
+}
+
 fn read_up_to(path: &Path, most: usize) -> Vec<u8> {
     use std::io::Read;
     let mut read = Vec::new();
@@ -336,8 +375,9 @@ impl Chain {
             End::Desktop => {
                 matches!(rest, [terminal, manager]
                     if terminal.kind == Kind::Terminal
-                        && self.is_unchangeable(terminal)
-                        && self.is_ours(manager) == Some("doma-session-manager"))
+                        && is_in_the_store(terminal)
+                        && is_in_the_store(manager)
+                        && manager.name == "doma-session-manager")
             }
             End::Console => rest.is_empty(),
             End::Ssh(from) => from.is_some() && rest.iter().all(|p| p.name.starts_with("sshd")),
@@ -407,11 +447,16 @@ impl Chain {
         })
     }
 
-    /// The name of the first process, such as `doma-settings`, if it is a real part of Doma's desktop: a program in the Nix store that
-    /// the session or systemd has started, and nobody else. Then a click in it is a click of the owner.
+    /// The name of the first process, such as `doma-settings`, if it is a real part of Doma's desktop: one of its own files that the
+    /// session or systemd has started, and nobody else. Then a click in it is a click of the owner.
     ///
     /// Not those that do what others tell them: `doma` itself, Terminal, and what runs apps and builds.
     pub fn part_of_doma(&self) -> Option<&str> {
+        self.part_of_doma_at(0)
+    }
+
+    /// The same for one further up. For `sudo`, that is whoever has started it.
+    pub fn part_of_doma_at(&self, at: usize) -> Option<&str> {
         const FOR_OTHERS: [&str; 5] = [
             "doma-terminal",
             "doma-room",
@@ -419,33 +464,23 @@ impl Chain {
             "doma-dev",
             "doma-downloads",
         ];
-        let name = self.is_ours(self.first())?;
+        let program = self.programs.get(at)?;
+        let name = program.name.as_str();
+        if !program.is_real {
+            return None;
+        }
         if FOR_OTHERS.contains(&name) || name.starts_with("doma-build-") || name == "doma" {
             return None;
         }
-        let started = match (&self.programs[1..], self.end) {
+        let started = match (&self.programs[at + 1..], self.end) {
             // systemd has started it, which anybody can ask for. But a program whose starter has ended is in no service of its name.
-            ([], End::Background) => self.unit == format!("{name}.service"),
+            ([], End::Background) => program.unit == format!("{name}.service"),
             // The session manager itself.
             ([], End::Desktop) => true,
-            ([manager], End::Desktop) => self.is_ours(manager) == Some("doma-session-manager"),
+            ([manager], End::Desktop) => manager.is_real && manager.name == "doma-session-manager",
             _ => false,
         };
-        (started && !self.is_changed).then_some(name)
-    }
-
-    /// The name of a program that came with Doma.
-    fn is_ours<'a>(&self, program: &'a Program) -> Option<&'a str> {
-        let name = program.name.as_str();
-        (name.starts_with("doma-") && self.is_unchangeable(program)).then_some(name)
-    }
-
-    /// Nobody but root can change this file.
-    fn is_unchangeable(&self, program: &Program) -> bool {
-        let Some(file) = &program.file else {
-            return false;
-        };
-        file.starts_with("/nix/store") || self.own.iter().any(|own| file.starts_with(own))
+        started.then_some(name)
     }
 
     /// Cargo works in the project, and a build script in the folder of its crate.

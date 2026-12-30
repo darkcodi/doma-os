@@ -1,0 +1,139 @@
+//! `os.doma.Guard1` on the system bus. Anybody can call it, so each method says who may.
+
+use crate::guard::Guard;
+use doma_bus::{Error, GUARD};
+use doma_guard::{Entry, Kind, Question};
+use std::sync::Arc;
+use zbus::message::Header;
+use zbus::names::BusName;
+use zbus::object_server::SignalEmitter;
+
+/// Longer than any question or entry of Doma.
+const LONGEST: usize = 64 * 1024;
+
+pub struct Interface {
+    pub guard: Arc<Guard>,
+    /// Who may ask and write: root, and the vault of Doma Keys.
+    pub askers: Vec<u32>,
+    /// Who may read: the owner.
+    pub owner: u32,
+}
+
+impl Interface {
+    /// The user who sent this. The bus knows it from the kernel.
+    async fn user(bus: &zbus::Connection, header: &Header<'_>) -> Result<u32, Error> {
+        let unknown = || Error::Denied("The bus doesn't say who asks.".into());
+        let sender = header.sender().ok_or_else(unknown)?.to_owned();
+        let known = zbus::fdo::DBusProxy::new(bus).await?;
+        let user = known.get_connection_unix_user(BusName::from(sender)).await;
+        user.map_err(|_| unknown())
+    }
+
+    async fn is_asker(&self, bus: &zbus::Connection, header: &Header<'_>) -> Result<(), Error> {
+        if self.askers.contains(&Self::user(bus, header).await?) {
+            return Ok(());
+        }
+        Err(Error::Denied(
+            "Only programs that run as root, and Doma Keys, ask here.".into(),
+        ))
+    }
+
+    async fn is_reader(&self, bus: &zbus::Connection, header: &Header<'_>) -> Result<(), Error> {
+        let user = Self::user(bus, header).await?;
+        if user == self.owner || self.askers.contains(&user) {
+            return Ok(());
+        }
+        Err(Error::Denied(
+            "This computer belongs to somebody else.".into(),
+        ))
+    }
+}
+
+fn read<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Error> {
+    if text.len() > LONGEST {
+        return Err(Error::Refused("This is too long.".into()));
+    }
+    serde_json::from_str(text)
+        .map_err(|error| Error::Refused(format!("This can't be read: {error}.")))
+}
+
+fn json(value: &impl serde::Serialize) -> Result<String, Error> {
+    serde_json::to_string(value).map_err(|error| Error::Failed(format!("{error}.")))
+}
+
+#[zbus::interface(name = "os.doma.Guard1")]
+impl Interface {
+    async fn ask(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        question: &str,
+        who: zbus::OwnedFd,
+    ) -> Result<String, Error> {
+        self.is_asker(bus, &header).await?;
+        let question: Question = read(question)?;
+        json(&self.guard.ask_for(&question, who.into()).await)
+    }
+
+    async fn write(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        entry: &str,
+    ) -> Result<(), Error> {
+        self.is_asker(bus, &header).await?;
+        let entry: Entry = read(entry)?;
+        self.guard.write(entry);
+        Ok(())
+    }
+
+    async fn log(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        kind: &str,
+    ) -> Result<String, Error> {
+        self.is_reader(bus, &header).await?;
+        let kind: Option<Kind> = match kind {
+            "" => None,
+            kind => Some(read(&format!("{kind:?}"))?),
+        };
+        let guard = self.guard.clone();
+        let read = tokio::task::spawn_blocking(move || guard.log.read(kind)).await;
+        let read = read.map_err(|error| Error::Failed(format!("{error}.")))?;
+        json(&read.map_err(|error| Error::Failed(format!("The log can't be read: {error}.")))?)
+    }
+
+    async fn allowed(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<String, Error> {
+        self.is_reader(bus, &header).await?;
+        json(&self.guard.grants.list())
+    }
+
+    async fn take_back(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        id: u64,
+    ) -> Result<(), Error> {
+        self.is_reader(bus, &header).await?;
+        self.guard.grants.take_back(id);
+        Ok(())
+    }
+
+    /// It says only that there is something new, because everybody on the bus hears it.
+    #[zbus(signal)]
+    async fn guard_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
+/// Passes on that something has changed, for as long as the bus is there.
+pub async fn tell(bus: zbus::Connection, guard: Arc<Guard>) -> zbus::Result<()> {
+    let emitter = SignalEmitter::new(&bus, GUARD.path)?;
+    loop {
+        guard.changed.wait().await;
+        Interface::guard_changed(&emitter).await?;
+    }
+}
