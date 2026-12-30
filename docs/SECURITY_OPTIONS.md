@@ -63,7 +63,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 <img src="images/security-options/refused-key.png" width="478" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
 
-- **What:** Your SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps can be opened only by the programs on a short list. Every other program is refused: Claude Code, Codex, `cargo`, scripts, and whatever you install next year. A balloon says what was refused, and you can allow it there. You can protect more folders, such as Documents.
+- **What:** Your SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps can be opened only by the programs on a short list. Every other program is refused: Claude Code, Codex, `cargo`, scripts, and whatever you install next year. A balloon says what was refused, and you can allow it there. You can protect more folders, such as Documents. It has a window of its own in Control Panel, and each folder has it as a tab in its properties.
 - **You notice:** A balloon when a program is refused.
 - **For:** The strongest piece here. It covers every program on the PC, however it was started, also what you start yourself in an open tab. A bad `build.rs` can't open your keys. Agents and builds work as they do today, because your projects stay open to all.
 - **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. [Q](#q-keys-that-lie-around) finds those. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
@@ -145,6 +145,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 - **Would we take it:** Yes, and it fills most of the second night. It needs [B](#b-a-window-for-sudo), because root can open everything. Keep 1Password until you trust it.
 - **The hours:** We expect about 22,000 lines. Mail was built at about 900 lines an hour, which makes 25 hours, and 10 more are for attacks and for joining the parts. One of us says 89. Five agents side by side need about 10 hours for it.
 - **Unless the owner says otherwise:** The entries travel encrypted through your profile repository, and only if it is private. SSH keys go on working while the screen is locked, as long as a permission runs, so agents can work at night. The add-on fills in only after your click.
+- **With A:** [Protected files](#a-protected-files) stays standalone, as the owner decided on 30 December 2026. It protects more than keys and works also while Doma Keys is locked. The two share one log, the list **Allowed now** and the window that asks. Once Doma Keys is there, your SSH keys and the GitHub token move into it.
 - **The look:** The owner chooses the details of the windows before it gets built.
 
 ### G. Nothing starts by itself
