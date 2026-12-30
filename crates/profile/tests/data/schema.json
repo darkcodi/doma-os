@@ -1502,6 +1502,70 @@
                 "details"
               ]
             }
+          },
+          {
+            "key": "status-bars",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "line",
+              "of": {
+                "is": "switch"
+              }
+            }
+          },
+          {
+            "key": "default",
+            "required": false,
+            "value": {
+              "is": "text",
+              "format": "line"
+            }
+          },
+          {
+            "key": "queues",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "line",
+              "of": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "address",
+                    "required": true,
+                    "value": {
+                      "is": "text",
+                      "format": "line"
+                    }
+                  },
+                  {
+                    "key": "name",
+                    "required": true,
+                    "value": {
+                      "is": "text",
+                      "format": "line"
+                    }
+                  },
+                  {
+                    "key": "place",
+                    "required": false,
+                    "value": {
+                      "is": "text",
+                      "format": "line"
+                    }
+                  },
+                  {
+                    "key": "model",
+                    "required": false,
+                    "value": {
+                      "is": "text",
+                      "format": "line"
+                    }
+                  }
+                ]
+              }
+            }
           }
         ]
       }

@@ -67,7 +67,20 @@ pub(super) fn entries() -> Vec<Entry> {
         ),
         preferences(
             "printers",
-            vec![may_have("shape", choice(&["large", "details"]))],
+            vec![
+                may_have("shape", choice(&["large", "details"])),
+                may_have("status-bars", map(Switch)),
+                may_have("default", text(Format::Line)),
+                may_have(
+                    "queues",
+                    map(table(vec![
+                        needs("address", text(Format::Line)),
+                        needs("name", text(Format::Line)),
+                        may_have("place", text(Format::Line)),
+                        may_have("model", text(Format::Line)),
+                    ])),
+                ),
+            ],
         ),
         preferences("updates", vec![may_have("details", Switch)]),
         preferences("software", vec![may_have("only-installed", Switch)]),

@@ -144,8 +144,13 @@ pub enum Ask {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Saved {
+struct Choices {
     shape: Shape,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
     chosen: Option<String>,
     queues: Vec<Queue>,
     sheets: Vec<Sheet>,
@@ -192,7 +197,7 @@ impl Printers {
             known: None,
             look: None,
             trouble: None,
-            shape: saved.shape,
+            shape: cx.preferences_as::<Choices>().shape,
             chosen: saved.chosen,
             queues: saved.queues,
             sheets: saved.sheets,
@@ -675,8 +680,14 @@ impl Printers {
                 self.trouble = None;
                 self.begin(cx);
             }
-            ("printers.large", What::Activate) => self.shape = Shape::Large,
-            ("printers.details", What::Activate) => self.shape = Shape::Details,
+            ("printers.large" | "printers.details", What::Activate) => {
+                self.shape = if event.id == "printers.large" {
+                    Shape::Large
+                } else {
+                    Shape::Details
+                };
+                cx.preferences_changed();
+            }
             ("printers.back" | "printers.up" | "printers.panel", What::Activate) => {
                 self.outside.open("settings", Vec::new(), cx);
             }
@@ -724,6 +735,15 @@ pub(crate) fn can(stage: Stage) -> (bool, bool, bool) {
 
 impl App for Printers {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "printers";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(Choices { shape: self.shape })
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.shape = cx.preferences_as::<Choices>().shape;
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = Vec::new();
@@ -949,7 +969,6 @@ impl App for Printers {
 
     fn save(&self) -> serde_json::Value {
         let saved = Saved {
-            shape: self.shape,
             chosen: self.chosen.clone(),
             queues: self.queues.clone(),
             sheets: self.sheets.clone(),

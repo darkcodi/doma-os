@@ -1,7 +1,7 @@
 //! Everything that takes a while or is outside of the window: reading what is printed, making its pages, and the printers.
 
 use crate::app::Msg;
-use crate::choice::{self, Memory};
+use crate::choice;
 use doma_bus::SessionProxy;
 use doma_pages::{Form, Maker, Page, Pdf, Turned};
 use doma_printing::window::{Content as Wanted, path_of};
@@ -57,7 +57,6 @@ pub type Source = Arc<Mutex<dyn Read + Send>>;
 #[derive(Clone)]
 pub struct Desk {
     pub cups: Cups,
-    pub memory: Option<PathBuf>,
     /// What people use where this computer is, for whoever has no printer that says it.
     pub paper: Paper,
     pub from: Source,
@@ -71,7 +70,6 @@ impl Desk {
     pub fn here() -> Desk {
         Desk {
             cups: Cups::here(),
-            memory: Memory::place(),
             paper: usual_paper(),
             from: Arc::new(Mutex::new(std::io::stdin())),
             choose: Arc::new(|name, window| choose(&name, &window)),

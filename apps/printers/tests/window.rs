@@ -9,7 +9,7 @@ use doma_printing::drivers::Driver;
 use doma_printing::fake::{FakeCups, Manners, World};
 use doma_printing::{Act, Cups};
 use doma_toolkit::{Cx, Harness, Sender};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -297,6 +297,26 @@ fn the_folder_has_every_printer_and_says_what_it_does() {
     run(&mut app, "printers.menu.view", "printers.details");
     app.settle();
     picture(&mut app, "printers", "folder-details");
+}
+
+#[test]
+fn the_printers_view_follows_the_profile_and_the_session_only_reopens_windows() {
+    let studio = studio(Some(World::studio()));
+    let mut app = open(&studio);
+    assert_eq!(app.preferences(), json!({"shape":"large"}));
+    run(&mut app, "printers.menu.view", "printers.details");
+    assert_eq!(app.preferences(), json!({"shape":"details"}));
+    app.double_click(PRINTER);
+    app.wait();
+    let mut stale = app.saved();
+    assert!(stale["app"].get("shape").is_none());
+    stale["app"]["shape"] = "large".into();
+    app.restart_with(stale);
+    app.wait_until("the queue", |app| app.has("queue.count"));
+    assert_eq!(app.preferences(), json!({"shape":"details"}));
+    app.set_preferences(json!({}));
+    assert_eq!(app.preferences(), json!({"shape":"large"}));
+    assert!(app.has("queue.count"));
 }
 
 #[test]
