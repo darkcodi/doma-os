@@ -156,12 +156,13 @@ fn signed(world: &World) -> Vec<u8> {
         .last_modified_time(zip::DateTime::default());
     for at in 0..from.len() {
         let mut file = from.by_index(at).unwrap();
+        let name = file.name().unwrap().into_owned();
         let mut content = Vec::new();
         file.read_to_end(&mut content).unwrap();
-        if world.changes_a_file && file.name() == "page.js" {
+        if world.changes_a_file && name == "page.js" {
             content.extend(b"// more");
         }
-        to.start_file(file.name(), how).unwrap();
+        to.start_file(name, how).unwrap();
         to.write_all(&content).unwrap();
     }
     if !world.forgets_to_sign {

@@ -164,7 +164,10 @@ impl List {
                 Some(name) => icon(name, 16.0),
                 None => gap(16.0),
             };
-            row([picture, text(choice.words().unwrap_or_default()).grow()])
+            let words = choice.words().unwrap_or_default();
+            row([picture, text(words.clone()).grow()])
+                .role(Kit::ListBoxOption)
+                .name(words)
                 .gap(5.0)
                 .align(Align::Center)
                 .paddings(0.0, 4.0, 0.0, 4.0)
@@ -181,6 +184,8 @@ impl List {
             .align(Align::Center)
             .paddings(0.0, 4.0, 0.0, 4.0)
             .height(HIGH)
+            .role(Kit::Label)
+            .name(offer.head())
             .id("keys-desk.site");
         let mut all = vec![head];
         for part in self.parts(offer).iter().filter(|part| !part.is_empty()) {

@@ -107,7 +107,7 @@ impl State {
     }
 
     /// Remembers whether the next key is one that somebody has pressed.
-    pub(crate) fn next_key_is_by_program(&mut self, yes: bool) {
+    pub fn next_key_is_by_program(&mut self, yes: bool) {
         self.desktop.list.by_program = yes;
     }
 

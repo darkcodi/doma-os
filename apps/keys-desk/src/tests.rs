@@ -235,11 +235,11 @@ fn it_is_at_the_field() {
     assert_eq!((margins[0], margins[3]), (206.0.into(), 324.0.into()));
     // Without room below, it is above the field, and rows that come later are at the top.
     let mut low = front.clone();
-    low.window.as_mut().unwrap().bounds.y = 500.0;
+    low.window.as_mut().unwrap().bounds.y = 540.0;
     let above = List::at(&offer, &low).unwrap();
     let (sides, margins) = place(&above);
     assert_eq!(sides, [false, false, true, true]);
-    assert_eq!(margins[2], (800.0_f32 - (500.0 + 150.0 - 23.0)).into());
+    assert_eq!(margins[2], (800.0_f32 - (540.0 + 150.0 - 23.0)).into());
     // On a second display at the right.
     let mut right = front.clone();
     right.display.x = 90.0;
