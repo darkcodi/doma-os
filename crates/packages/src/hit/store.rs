@@ -123,7 +123,7 @@ pub(crate) fn finished(asked: &[Asked], store: &Path, folders: &[PathBuf], proc:
         );
     }
     let running = programs::running(proc);
-    let mut all: BTreeSet<PathBuf> = near.union(&running).cloned().collect();
+    let mut all: BTreeSet<PathBuf> = near.iter().chain(running.keys()).cloned().collect();
     for one in entries(store) {
         all.extend(entries(&one.join("bin")).into_iter().filter(|path| {
             path.symlink_metadata()
@@ -153,7 +153,10 @@ pub(crate) fn finished(asked: &[Asked], store: &Path, folders: &[PathBuf], proc:
     part.looked.programs = answers.len();
     let home = |program: &Path| of_store(store, program).unwrap_or_else(|| program.to_owned());
     let near: BTreeSet<PathBuf> = near.iter().map(|program| home(program)).collect();
-    let running: BTreeSet<PathBuf> = running.iter().map(|program| home(program)).collect();
+    let mut runs: BTreeMap<PathBuf, bool> = BTreeMap::new();
+    for (program, is_root) in &running {
+        *runs.entry(home(program)).or_default() |= *is_root;
+    }
     // A program can have several files with the same crate in them.
     let mut seen: BTreeMap<(usize, String, PathBuf), &PathBuf> = BTreeMap::new();
     for (program, found) in &answers {
@@ -172,7 +175,8 @@ pub(crate) fn finished(asked: &[Asked], store: &Path, folders: &[PathBuf], proc:
             from: created(&whole),
             is_there: true,
             is_used: near.contains(&whole),
-            is_running: running.contains(&whole),
+            is_running: runs.contains_key(&whole),
+            is_root: runs.get(&whole) == Some(&true),
             is_store: whole.starts_with(store),
             ..Trace::default()
         });
@@ -278,6 +282,8 @@ pub(crate) fn doma(asked: &[Asked], systems: &Path) -> Part {
             is_running: is_now,
             is_store: true,
             is_doma: true,
+            // Some of its programs do.
+            is_root: is_now,
             ..Trace::default()
         });
     }
@@ -352,24 +358,26 @@ mod tests {
             proc.join("4711/exe"),
         )
         .unwrap();
+        fs::write(proc.join("4711/status"), "Name:\tit\nUid:\t1000\t0\t0\t0\n").unwrap();
         let part = finished(&asked(&["arrayref@0.3.10"]), &store, &[path], &proc);
         let line = |trace: &Trace| {
             (
                 trace.project.clone().unwrap(),
                 trace.is_used,
                 trace.is_running,
+                trace.is_root,
             )
         };
         let mut seen: Vec<_> = part.traces.iter().map(line).collect();
         seen.sort();
         let all = [
-            ("old-tool", false, false),
-            ("ripgrep", true, false),
-            ("server", false, true),
+            ("old-tool", false, false, false),
+            ("ripgrep", true, false, false),
+            ("server", false, true, true),
         ];
         assert_eq!(
             seen,
-            all.map(|(name, used, runs)| (name.to_owned(), used, runs))
+            all.map(|(name, used, runs, root)| (name.to_owned(), used, runs, root))
         );
     }
 

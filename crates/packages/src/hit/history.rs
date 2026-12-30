@@ -51,6 +51,15 @@ struct Git<'a> {
     folder: &'a Path,
 }
 
+/// Where Git keeps its own files. Without a project around them, that is the folder itself.
+fn files_of(folder: &Path) -> PathBuf {
+    let usual = folder.join(".git");
+    match usual.exists() {
+        true => usual,
+        false => folder.to_owned(),
+    }
+}
+
 impl Git<'_> {
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(self.program);
@@ -69,7 +78,7 @@ impl Git<'_> {
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("LC_ALL", "C")
             // Otherwise Git would look for another repository in the folders above.
-            .env("GIT_DIR", self.folder.join(".git"))
+            .env("GIT_DIR", files_of(self.folder))
             .current_dir(self.folder)
             .arg("--no-pager");
         for setting in SETTINGS {
@@ -393,7 +402,7 @@ pub(crate) fn look(asked: &[Asked], project: &Project, program: &Path, ends: Ins
         let is_there = git
             .ask(&["rev-parse", "--git-common-dir"], Vec::new())
             .is_some();
-        if !is_there && !project.folder.join(".git/objects").exists() {
+        if !is_there && !files_of(&project.folder).join("objects").exists() {
             part.lost.push(name);
             return part;
         }
@@ -408,7 +417,7 @@ pub(crate) fn look(asked: &[Asked], project: &Project, program: &Path, ends: Ins
     {
         changes_seen.extend(changes(&log, &ecosystems));
     }
-    if project.folder.join(".git/shallow").exists() {
+    if files_of(&project.folder).join("shallow").exists() {
         part.cut_off.push(name.clone());
     }
 

@@ -437,8 +437,13 @@ impl Words<'_> {
                 }
                 lines
             }
-            Reach::Home => {
-                let mut lines = vec![format!("Could read: your home folder{but}.")];
+            reach => {
+                let mut lines = vec![match reach {
+                    Reach::Everything => {
+                        "Could read: everything on this computer, because it runs as root.".into()
+                    }
+                    _ => format!("Could read: your home folder{but}."),
+                }];
                 lines.push(match keys.is_empty() {
                     true => "Keys to replace: none that Doma knows of.".into(),
                     false => format!("Keys to replace: {keys}."),

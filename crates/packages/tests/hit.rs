@@ -479,3 +479,54 @@ fn a_build_folder_is_found_wherever_it_is() {
     );
     assert_eq!(answers.answers[0].exposed.could_read, Reach::Home);
 }
+
+#[test]
+fn a_repository_without_a_working_folder_has_a_history_too() {
+    let computer = Computer::new();
+    computer.project("shop");
+    computer.commit("shop", "09:12", BAD, "Try");
+    computer.git(
+        "shop",
+        "09:20",
+        &["clone", "-q", "--bare", ".", "../shop.git"],
+    );
+    fs::remove_dir_all(computer.places.home.join("shop")).unwrap();
+    let answers = computer.hit("arrayref@0.3.10");
+    let first = &answers.answers[0].words[0];
+    assert_eq!(
+        first,
+        "Yes. In shop.git, since 20 Aug 09:12, and still in the branch main."
+    );
+}
+
+#[test]
+fn doma_itself_and_whatever_runs_as_root_could_read_everything() {
+    let computer = Computer::new();
+    let system = computer.places.systems.join("made/doma");
+    fs::create_dir_all(&system).unwrap();
+    fs::write(system.join("Cargo.lock"), lock(BAD)).unwrap();
+    symlink("made", computer.places.systems.join("system-7-link")).unwrap();
+    symlink("system-7-link", computer.places.systems.join("system")).unwrap();
+    let key = computer.put(".ssh/id_ed25519", "nobody reads this");
+    struct Closed(PathBuf);
+    impl Keys for Closed {
+        fn is_protected(&self, file: &Path, _: Timestamp, _: Timestamp) -> bool {
+            file == self.0
+        }
+    }
+    let answers = computer.hit_with("arrayref@0.3.10", &Closed(key));
+    let answer = &answers.answers[0];
+    assert!(
+        answer.words[0].starts_with("Yes. Part of Doma itself, since "),
+        "{:?}",
+        answer.words
+    );
+    assert_eq!(
+        answer.words[1..],
+        [
+            "Could read: everything on this computer, because it runs as root.",
+            "Keys to replace: your SSH key id_ed25519."
+        ]
+    );
+    assert_eq!(answer.exposed.could_read, Reach::Everything);
+}

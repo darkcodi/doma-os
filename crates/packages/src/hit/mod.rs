@@ -193,6 +193,9 @@ pub struct Trace {
     /// The program runs now.
     #[serde(skip_serializing_if = "is_no")]
     pub is_running: bool,
+    /// It runs as root, or a part of it does.
+    #[serde(skip_serializing_if = "is_no")]
+    pub is_root: bool,
     #[serde(skip_serializing_if = "is_no")]
     pub is_store: bool,
     #[serde(skip_serializing_if = "is_no")]

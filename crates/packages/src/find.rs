@@ -197,6 +197,7 @@ impl<'a> Search<'a> {
             };
             let (mut folders, mut locks) = (Vec::new(), Vec::new());
             let (mut git, mut is_cache) = (None, false);
+            let mut bare = 0;
             for entry in entries.flatten() {
                 looked += 1;
                 if looked > self.limits.entries || Instant::now() > self.ends {
@@ -208,6 +209,11 @@ impl<'a> Search<'a> {
                     continue;
                 };
                 let name = entry.file_name();
+                // Git's own files without a project around them, as some people have them for their worktrees.
+                bare += usize::from(
+                    self.limits.hidden
+                        && ["HEAD", "objects", "refs"].iter().any(|part| name == *part),
+                );
                 if name == ".git" {
                     git = (kind.is_dir() || kind.is_file()).then_some(kind.is_file());
                 } else if kind.is_dir() {
@@ -223,6 +229,10 @@ impl<'a> Search<'a> {
                         locks.push(LockFile { path, kind });
                     }
                 }
+            }
+            if bare == 3 {
+                git = git.or(Some(false));
+                folders.clear();
             }
             if is_cache && project.is_none_or(|at: usize| found.projects[at].folder != folder) {
                 found.made.push(folder);

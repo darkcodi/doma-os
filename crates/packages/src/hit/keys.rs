@@ -97,6 +97,8 @@ pub enum Reach {
     Project,
     /// It ran as every other program of the owner does.
     Home,
+    /// It runs as root.
+    Everything,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -114,6 +116,7 @@ pub(crate) fn exposed(traces: &[Trace], places: &Places, keys: &dyn Keys) -> Exp
         What::Named | What::Downloaded => Reach::Nothing,
         What::Built | What::Ran if trace.is_closed => Reach::Project,
         What::Built | What::Ran => Reach::Home,
+        What::Program if trace.is_root => Reach::Everything,
         // In the store, but nothing leads to it and nobody runs it. It may have been started earlier.
         What::Program => Reach::Home,
     };
@@ -151,7 +154,9 @@ pub(crate) fn exposed(traces: &[Trace], places: &Places, keys: &dyn Keys) -> Exp
         let Ok(known) = place.symlink_metadata() else {
             continue;
         };
-        if keys.is_protected(&place, from, to) {
+        // Nothing is closed to root.
+        let is_closed = exposed.could_read < Reach::Everything;
+        if is_closed && keys.is_protected(&place, from, to) {
             exposed.protected.push(name.into());
             continue;
         }

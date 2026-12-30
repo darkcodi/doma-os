@@ -7,7 +7,7 @@ use super::asked::Asked;
 use super::small;
 use crate::Ecosystem;
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -88,30 +88,28 @@ fn section(program: &Path) -> Option<Vec<u8>> {
     (size <= PACKED).then(|| read(at, size as usize))?
 }
 
-/// The programs that run now, as their files. Those of other people can't be seen, and what root runs only by its name.
-pub(crate) fn running(proc: &Path) -> BTreeSet<PathBuf> {
-    let mut found = BTreeSet::new();
+/// The programs that run now, as their files, and whether root runs them. A name is all that anybody else can see of those.
+pub(crate) fn running(proc: &Path) -> BTreeMap<PathBuf, bool> {
+    let mut found = BTreeMap::new();
     for process in super::crates::entries(proc) {
-        let name = process
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
+        let name = super::clean_name(&process);
         if !name.bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
-        if let Ok(program) = process.join("exe").read_link() {
-            found.insert(program);
-        } else if let Some(line) = small(&process.join("cmdline"), 1 << 20) {
+        let program = process.join("exe").read_link().ok().or_else(|| {
             use std::os::unix::ffi::OsStrExt;
+            let line = small(&process.join("cmdline"), 1 << 20)?;
             let word = line.split(|b| *b == 0).next().unwrap_or_default();
             let program = Path::new(std::ffi::OsStr::from_bytes(word));
-            found.extend(
-                program
-                    .is_absolute()
-                    .then(|| program.canonicalize().ok())
-                    .flatten(),
-            );
-        }
+            program.is_absolute().then(|| program.canonicalize().ok())?
+        });
+        let Some(program) = program else { continue };
+        // Of the four numbers after `Uid:`, the second says whose rights it has.
+        let status = small(&process.join("status"), 1 << 20).unwrap_or_default();
+        let status = String::from_utf8_lossy(&status);
+        let user = status.lines().find_map(|line| line.strip_prefix("Uid:"));
+        let is_root = user.and_then(|user| user.split_whitespace().nth(1)) == Some("0");
+        *found.entry(program).or_default() |= is_root;
     }
     found
 }
