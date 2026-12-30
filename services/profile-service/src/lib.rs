@@ -46,6 +46,7 @@ pub mod own;
 pub mod photo;
 pub mod places;
 pub mod preferences;
+pub mod printers;
 pub mod service;
 mod services;
 pub mod sets;

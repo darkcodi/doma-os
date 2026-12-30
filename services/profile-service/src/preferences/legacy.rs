@@ -104,6 +104,24 @@ impl Source {
     fn take(&self, saved: &mut Value) -> Option<Value> {
         let old = saved.pointer_mut(self.pointer)?.as_object_mut()?;
         let mut choices = Map::new();
+        if self.app == "printers"
+            && let Some(queues) = old.get_mut("queues").and_then(Value::as_array_mut)
+        {
+            let mut bars = Map::new();
+            for queue in queues {
+                if let Some(short) = queue.as_object_mut().and_then(|q| q.remove("short"))
+                    && short == true
+                    && let Some(id) = queue["id"]
+                        .as_str()
+                        .filter(|id| doma_profile::printer_id(id))
+                {
+                    bars.insert(id.into(), false.into());
+                }
+            }
+            if !bars.is_empty() {
+                choices.insert("status-bars".into(), bars.into());
+            }
+        }
         for field in self.fields.split_ascii_whitespace() {
             let Some(value) = old.remove(field) else {
                 continue;
@@ -216,6 +234,10 @@ pub(super) fn import(service: &Service, state: &Path) -> Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(Failure::io(&marker)(error)),
     };
+    let printers = phase
+        .is_none()
+        .then(|| crate::printers::legacy(service))
+        .flatten();
     let writer = service.write()?;
     writer.reload();
     let loaded = writer.loaded()?;
@@ -265,6 +287,22 @@ pub(super) fn import(service: &Service, state: &Path) -> Result<()> {
             original,
             remaining,
         });
+    }
+    if import
+        && let Some((target, printers)) = printers
+        && target == loaded.preference_target
+        && let Ok(after) = serde_json::to_value(printers)
+        && check_preferences("printers", &after).is_ok()
+    {
+        let computers = loaded
+            .known()
+            .map_or(Computers::All, |name| Computers::Only(vec![name.into()]));
+        changes.extend(doma_profile::preference_changes(
+            "printers",
+            &serde_json::json!({}),
+            &after,
+            computers,
+        ));
     }
     if !changes.is_empty() {
         places::write_whole(&marker, pending.as_bytes())?;

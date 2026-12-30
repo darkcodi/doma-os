@@ -1267,6 +1267,7 @@ pub async fn switch(service: &Arc<Service>, next: Next<'_>) -> Result<Switched> 
         .await?;
     if !prepared.needs_restart {
         service.switched.notify_one();
+        service.printers.changed.notify_one();
     }
     service.names_matter.notify_one();
     service.tell(News::Status);

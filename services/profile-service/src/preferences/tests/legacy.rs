@@ -74,7 +74,7 @@ fn app_preferences_import_all_sources_once_and_keep_work_out_of_the_selected_hos
         ),
         (
             "printers",
-            json!({"shape":"details","queues":[{"id":"private"}]}),
+            json!({"shape":"details","queues":[{"id":"private"},{"id":"Study","chosen":7,"short":true}]}),
         ),
         (
             "services",
@@ -148,6 +148,12 @@ fn app_preferences_import_all_sources_once_and_keep_work_out_of_the_selected_hos
     assert_eq!(setup.preferences("terminal")["size"], 18);
     assert_eq!(setup.preferences("watcher")["left-alone"]["paint"], "Paint");
     assert_eq!(setup.preferences("print")["apps"]["notepad"]["foot"], false);
+    assert_eq!(
+        setup.preferences("printers")["status-bars"],
+        json!({"Study":false})
+    );
+    let queues = &saved(state, "apps/printers.json")["app"]["queues"];
+    assert_eq!(queues[1], json!({"id":"Study","chosen":7}));
     assert_eq!(setup.preferences("settings")["shape"], "list");
     assert_eq!(setup.preferences("tasks")["off"][0]["open"], "notepad");
     assert_eq!(
