@@ -1506,3 +1506,20 @@ async fn only_the_locally_bound_setup_reaches_the_generated_flake() {
     fs::remove_file(active.join("installation")).unwrap();
     assert!(doma_profile::local_profile(&checkout, &local).is_err());
 }
+
+#[tokio::test]
+async fn even_an_owner_process_cannot_present_its_own_folder_programs() {
+    use std::os::fd::AsFd;
+    // Root is allowed to administer the store directly.
+    if rustix::process::getuid().is_root() {
+        return;
+    }
+    let computer = Computer::started().await;
+    let proxy = computer.proxy().await;
+    let file = tempfile::tempfile().unwrap();
+    let fd = || file.as_fd().into();
+    let answer = in_time(proxy.prepare_folder(fd(), fd(), fd(), fd())).await;
+    assert_eq!(error(answer).0, "Denied");
+    assert_eq!(computer.running(), "first");
+    assert!(computer.calls().is_empty());
+}

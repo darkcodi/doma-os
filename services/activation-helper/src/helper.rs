@@ -56,6 +56,12 @@ pub fn prepared_id_with(
     Ok(short.join("-"))
 }
 
+/// The same source can be built with different compiler options. Never
+/// satisfy a server installation with a previous ordinary Folder build.
+pub fn folder_id(id: &str) -> String {
+    format!("{id}-server")
+}
+
 fn hash_of(passwords: Option<&Passwords>) -> Result<Option<String>> {
     let some = passwords.filter(|passwords| !passwords.is_empty());
     some.map(|passwords| Ok(files::sha256(&passwords.to_json()?)))
@@ -224,6 +230,7 @@ impl Helper {
         snapshot: OwnedFd,
         hardware: OwnedFd,
         passwords: Option<OwnedFd>,
+        exchange: Option<OwnedFd>,
         begin: impl FnOnce(&str),
         mut tell: impl FnMut(Progress),
     ) -> Result<types::Prepared> {
@@ -238,7 +245,10 @@ impl Helper {
             Ok((snapshot, claimed, machine, passwords))
         })
         .await?;
-        let id = prepared_id_with(&claimed, &machine, passwords.as_ref())?;
+        let mut id = prepared_id_with(&claimed, &machine, passwords.as_ref())?;
+        if exchange.is_some() {
+            id = folder_id(&id);
+        }
         begin(&id);
 
         let turn = self.turn(&id).await;
@@ -260,7 +270,7 @@ impl Helper {
                     machine,
                     passwords,
                 };
-                self.make(&id, input, &mut tell).await?
+                self.make(&id, input, exchange, &mut tell).await?
             }
         };
         self.remember(
@@ -295,6 +305,7 @@ impl Helper {
         &self,
         id: &str,
         input: Input,
+        exchange: Option<OwnedFd>,
         tell: &mut impl FnMut(Progress),
     ) -> Result<PathBuf> {
         let look = |text: &str| Progress {
@@ -316,17 +327,26 @@ impl Helper {
         // done last clears it away, and nothing is written there afterwards.
         let folder = Arc::new(WorkFolder(folder));
         let work = Share(Some(Arc::clone(&folder)));
-        let (flake, programs) = apart(move || take_over(&input, &folder.0)).await?;
+        let server = exchange.is_some();
+        let platform = input.machine.hardware.platform.clone();
+        let (flake, programs) = apart(move || take_over(&input, &folder.0, server)).await?;
         let plan = {
             let _only = self.evaluating.lock().await;
             self.nix.evaluate(&flake).await?
         };
-        drop(work);
         let link = self.places.state.join("prepared").join(id);
-        let system = self
-            .nix
-            .build_with(&plan, programs.as_ref(), Some(&link), tell)
-            .await?;
+        let system = if let Some(exchange) = exchange {
+            let cache = flake.folder().with_file_name("programs");
+            tell(look("Getting Doma from the build server"));
+            self.nix
+                .build_folder(&plan, &platform, exchange, &cache, &link, tell)
+                .await?
+        } else {
+            drop(work);
+            self.nix
+                .build_with(&plan, programs.as_ref(), Some(&link), tell)
+                .await?
+        };
 
         // Whatever the store has under this name is what Nix worked out. But only a system that says where it comes
         // from can be in History later.
@@ -381,7 +401,8 @@ impl Helper {
         let hex = |part: &str| {
             part.len() == 16 && part.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         };
-        let known = prepared.split('-').all(hex) && matches!(prepared.len(), 33 | 50);
+        let id = prepared.strip_suffix("-server").unwrap_or(prepared);
+        let known = id.split('-').all(hex) && matches!(id.len(), 33 | 50);
         let record = known.then(|| self.record(prepared)).flatten();
         let record = record
             .filter(|record| record.system.exists())
@@ -567,7 +588,7 @@ struct Input {
 /// Copies the snapshot out of the caller's hands and writes the flake for it. Every byte is checked against the ID on
 /// the way, so it doesn't matter what the caller does to the folder meanwhile. Beside the flake is where finished programs
 /// for it may be.
-fn take_over(input: &Input, work: &Path) -> Result<(Flake, Option<Programs>)> {
+fn take_over(input: &Input, work: &Path, server: bool) -> Result<(Flake, Option<Programs>)> {
     let claimed = input.claimed.as_str();
     let incoming = work.join("incoming");
     let snapshots = work.join("snapshots");
@@ -604,6 +625,23 @@ fn take_over(input: &Input, work: &Path) -> Result<(Flake, Option<Programs>)> {
         Apps::Apart,
         &work.join("flake"),
     )?;
+    if server {
+        if copy
+            .manifest()
+            .map_err(|error| Error::refused(error.to_string()))?
+            .build
+            != doma_snapshot::Build::Folder
+            || flake.source().is_none()
+            || !copy.setup.build_server.as_ref().is_some_and(|server| {
+                server.enabled && server.mode != doma_profile::BuildMode::Normal
+            })
+        {
+            return Err(Error::refused(
+                "This profile hasn't selected a build server for a Doma folder.",
+            ));
+        }
+        files::write_new(&flake.folder().join(crate::flake::SERVER), b"")?;
+    }
     Ok((flake, Programs::of(&copy.folder)))
 }
 
@@ -741,9 +779,13 @@ impl Interface {
         connection: &zbus::Connection,
         emitter: SignalEmitter<'_>,
         (snapshot, hardware, passwords): (OwnedFd, OwnedFd, Option<OwnedFd>),
+        exchange: Option<OwnedFd>,
     ) -> std::result::Result<String, doma_bus::Error> {
         let mut counted = self.helper.count();
         self.check(header, connection).await?;
+        if exchange.is_some() {
+            self.speaks_for_the_owner(header, connection).await?;
+        }
         counted.prepares();
         let Some(caller) = header.sender().map(|sender| sender.to_owned()) else {
             return Err(Error::denied("The caller has no name.").into());
@@ -761,6 +803,7 @@ impl Interface {
             snapshot,
             hardware,
             passwords,
+            exchange,
             |prepared| {
                 id.send_replace(prepared.to_owned());
             },
@@ -805,7 +848,8 @@ impl Interface {
         hardware: zbus::OwnedFd,
     ) -> std::result::Result<String, doma_bus::Error> {
         let files = (snapshot.into(), hardware.into(), None);
-        self.prepare_from(&header, connection, emitter, files).await
+        self.prepare_from(&header, connection, emitter, files, None)
+            .await
     }
 
     async fn prepare_with_passwords(
@@ -818,7 +862,24 @@ impl Interface {
         passwords: zbus::OwnedFd,
     ) -> std::result::Result<String, doma_bus::Error> {
         let files = (snapshot.into(), hardware.into(), Some(passwords.into()));
-        self.prepare_from(&header, connection, emitter, files).await
+        self.prepare_from(&header, connection, emitter, files, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_folder(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        snapshot: zbus::OwnedFd,
+        hardware: zbus::OwnedFd,
+        passwords: zbus::OwnedFd,
+        exchange: zbus::OwnedFd,
+    ) -> std::result::Result<String, doma_bus::Error> {
+        let files = (snapshot.into(), hardware.into(), Some(passwords.into()));
+        self.prepare_from(&header, connection, emitter, files, Some(exchange.into()))
+            .await
     }
 
     async fn switch(

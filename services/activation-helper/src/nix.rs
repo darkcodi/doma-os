@@ -19,6 +19,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+mod folder;
+
 /// Where the program without rights sees the flake.
 const SEEN_AS: &str = "/run/doma-evaluate";
 /// Its folder for downloads. Cleared at every boot, like everything outside of persistent storage.
@@ -176,6 +178,11 @@ impl Nix {
             flake.folder()
         })?;
         let mut arguments = common(&["eval", "--json"]);
+        if flake.folder().join(flake::SERVER).exists() {
+            // Even an input that uses import-from-derivation must not start
+            // a local build before the server has been asked.
+            arguments.extend(["--option", "allow-import-from-derivation", "false"].map(Into::into));
+        }
         arguments.extend(
             [
                 "--no-eval-cache",
@@ -920,6 +927,7 @@ struct Watch {
     downloads: BTreeSet<PathBuf>,
     /// Nix has listed something that no cache has.
     would_build: bool,
+    builds: BTreeSet<PathBuf>,
     transfers: Transfers,
     /// What Nix says it is going to download, in bytes.
     to_download: u64,
@@ -1162,7 +1170,10 @@ impl Watch {
             // The list below "these 3 derivations will be built:". Of what it downloads, Nix lists the results.
             "msg" => {
                 let text = plain(message["msg"].as_str()?);
-                self.would_build |= text.starts_with("  /") && text.trim_end().ends_with(".drv");
+                if text.starts_with("  /") && text.trim_end().ends_with(".drv") {
+                    self.would_build = true;
+                    self.builds.insert(text.trim().into());
+                }
                 self.to_download = announced(&text).unwrap_or(self.to_download);
             }
             _ => {}
