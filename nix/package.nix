@@ -9,7 +9,9 @@
   # it can't show this kind of picture yet. See docs/DECISIONS.md.
   heic ? true,
   folder ? false,
+  server ? false,
 }:
+assert !server || folder;
 let
   # The toolchain of rust-toolchain.toml. nixpkgs has several, and its default one is older.
   wanted = (lib.importTOML ../rust-toolchain.toml).toolchain.channel;
@@ -569,10 +571,25 @@ let
   # The crates that nearly every program shares, compiled once. A program that doesn't use all of them can't start from
   # here, or it would be made again after a change to the others.
   releaseToolkit = libraries "toolkit" [ "doma-toolkit" ] releaseDeps;
+  # A package override only changes members of this workspace. In particular,
+  # the optimized dependency cache above is the ordinary Folder one. Apply the
+  # very same overrides when building a library and a program that uses it.
+  lighter = lib.optionalAttrs server {
+    postPatch = ''
+      cat >> Cargo.toml <<'EOF'
+
+      ${lib.concatMapStringsSep "\n" (name: ''
+        [profile.release.package."${name}"]
+        opt-level = 1
+      '') (lib.attrNames members)}
+      EOF
+    '';
+  };
   libraries =
     name: names: deps:
     craneLib.mkCargoDerivation (
       common
+      // lighter
       // {
         pname = "doma-release-${name}";
         src = sourceOf names;
@@ -636,6 +653,7 @@ let
     }:
     craneLib.buildPackage (
       common
+      // lighter
       // {
         inherit pname src;
         # As in `drawing`: nothing has to be built to work out a system.
@@ -734,19 +752,25 @@ let
     }
   ) (lib.groupBy (program: program.package) programs);
 
-  # The link also keeps the compiled libraries alive when Nix collects old builds.
+  # A local Folder keeps its compiled libraries alive through this link. On a
+  # server the private store keeps those, and the laptop only needs to compare
+  # identities when deciding whether to replace the desktop.
   folderBase = pkgs.writeText "doma-folder-base" (
-    lib.concatStringsSep "\n" (
-      map toString (
-        [
-          share
-          sounds
-          catalog
-          catalog.pictures
-        ]
-        ++ lib.attrValues (removeAttrs released ordinaryApps)
-        ++ map dependencies cachedApps
-      )
+    if server then
+      builtins.hashString "sha256" (builtins.unsafeDiscardStringContext baseInputs)
+    else
+      baseInputs
+  );
+  baseInputs = lib.concatStringsSep "\n" (
+    map toString (
+      [
+        share
+        sounds
+        catalog
+        catalog.pictures
+      ]
+      ++ lib.attrValues (removeAttrs released ordinaryApps)
+      ++ map dependencies cachedApps
     )
   );
 
@@ -806,6 +830,36 @@ in
         ;
       folder = true;
     };
+
+  forServer =
+    heic:
+    import ./package.nix {
+      inherit
+        pkgs
+        crane
+        lib
+        heic
+        ;
+      folder = true;
+      server = true;
+    };
+
+  # Enumerate even the separate outputs referenced through links. The two
+  # computers evaluate this independently, without a profile or programs.json
+  # on the server. Only the requesting computer makes the splash screen words.
+  serverPrograms = [
+    doma
+    folderBase
+    share
+    sounds
+    catalog
+    catalog.pictures
+    splash.theme
+    splash.draw
+    dress
+    bootMenu.program
+  ]
+  ++ lib.attrValues released;
 
   # The same, but for the part that reads photos of phones.
   without-heic =

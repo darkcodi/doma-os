@@ -1612,6 +1612,30 @@ let
       ];
     };
 
+    folder-server-only-changes-the-workspace = {
+      expr =
+        let
+          build = plain.doma.build;
+          local = build.forFolder true;
+          server = build.forServer true;
+          explorer = server.programs.doma-explorer;
+          base = lib.findFirst (part: part.name == "doma-folder-base") null server.serverPrograms;
+        in
+        [
+          (local.releaseDeps.outPath == server.releaseDeps.outPath)
+          (local.programs.doma-explorer.outPath != explorer.outPath)
+          (lib.hasInfix ''[profile.release.package."doma-explorer"]'' explorer.postPatch)
+          (explorer.cargoArtifacts.postPatch == explorer.postPatch)
+          (server.releaseToolkit.postPatch == explorer.postPatch)
+          (builtins.stringLength base.text == 64 && !builtins.hasContext base.text)
+          (
+            (build.forServer false).programs.doma-picture-reader.outPath
+            != server.programs.doma-picture-reader.outPath
+          )
+        ];
+      expected = lib.replicate 7 true;
+    };
+
     # Or every update of the owner's packages would compile Doma again (docs/ARCHITECTURE.md, "Finished programs").
     finished-programs-fit-every-profile = {
       expr = finishedElsewhere.text;
