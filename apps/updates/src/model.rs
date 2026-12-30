@@ -1124,8 +1124,12 @@ const NEW_APPS: &str = "The apps from Flathub are new.";
 
 /// How much there is to download, as exactly as anybody knows.
 fn how_much(updates: &Updates) -> String {
-    if updates.from_folder && updates.list.iter().any(|update| update.name == "doma") {
-        return "Doma has changed in its folder. Install compiles it on this computer.".into();
+    if updates.from_folder
+        && let Some(doma) = updates.list.iter().find(|update| update.name == "doma")
+    {
+        return doma.text.clone().unwrap_or_else(|| {
+            "Doma has changed in its folder. Install compiles it on this computer.".into()
+        });
     }
     let kept = updates.kept.map(size);
     match (updates.download, updates.at_least) {

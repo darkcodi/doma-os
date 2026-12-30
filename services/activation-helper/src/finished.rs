@@ -19,6 +19,16 @@ pub(crate) struct Listed {
     needs: Vec<Need>,
     /// What can be downloaded, by its path in the store.
     programs: BTreeMap<PathBuf, Program>,
+    /// Only present when the helper requested the build server recipe.
+    pub server: Option<Server>,
+}
+
+/// The only information from the local evaluation that goes to the build server.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub(crate) struct Server {
+    pub system: String,
+    pub heic: bool,
+    pub outputs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -44,6 +54,12 @@ pub(crate) struct Known {
 }
 
 impl Listed {
+    pub fn needs(&self) -> impl Iterator<Item = (&Path, &Path)> {
+        self.needs
+            .iter()
+            .map(|need| (need.plan.as_path(), need.path.as_path()))
+    }
+
     /// Every path in here becomes an argument for Nix.
     pub fn check(&self, places: &Places) -> Result<()> {
         let needs = self.needs.iter().flat_map(|need| [&need.plan, &need.path]);
@@ -71,6 +87,14 @@ impl Listed {
 
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.programs.keys().map(PathBuf::as_path)
+    }
+
+    /// A matching published hash still counts when the selected server
+    /// sends this path. Check it before letting the new file into the store.
+    pub fn matches(&self, path: &Path, nar_hash: &str) -> bool {
+        self.programs
+            .get(path)
+            .is_none_or(|program| program.nar_hash == nar_hash)
     }
 
     /// The paths that were downloaded and aren't what the source says. A program that was built here can differ from the

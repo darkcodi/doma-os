@@ -48,7 +48,8 @@ const SECRETS_LIST: &str = "secrets.json";
 /// Says that the set of apps is made beside the system.
 const APART: &str = "apps-apart";
 /// Names in the folder that are the generator's own.
-const OWN: [&str; 5] = ["flake.nix", LOCK, "hardware.json", SECRETS, APART];
+pub(crate) const SERVER: &str = "folder-server";
+const OWN: [&str; 6] = ["flake.nix", LOCK, "hardware.json", SECRETS, APART, SERVER];
 /// Where a lock file says that the frozen source of a Doma build is. Nobody looks there: it is in the store by then.
 const FROZEN: &str = "/doma-source";
 

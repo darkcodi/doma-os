@@ -37,6 +37,9 @@ use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+mod folder;
+pub(crate) use folder::install_folder;
+
 /// How many systems are remembered.
 const REMEMBERED: usize = 200;
 
@@ -982,6 +985,14 @@ pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) ->
     let prepared = job
         .unless_cancelled(prepare(service, job, &wanted.snapshot, &wanted.machine))
         .await?;
+    remember_ready(service, wanted, prepared).await
+}
+
+async fn remember_ready(
+    service: &Arc<Service>,
+    wanted: &Wanted,
+    prepared: Prepared,
+) -> Result<Prepared> {
     let (ready, keys) = (Ready::of(&prepared), wanted.keys.clone());
     service
         .apart(move |service| note(&service.places, &keys, ready))
@@ -1066,11 +1077,22 @@ pub async fn prepare(
     snapshot: &Snapshot,
     machine: &Machine,
 ) -> Result<Prepared> {
+    prepare_using(service, job, snapshot, machine, None).await
+}
+
+async fn prepare_using(
+    service: &Arc<Service>,
+    job: &Handle,
+    snapshot: &Snapshot,
+    machine: &Machine,
+    builder: Option<doma_build_server::folder::Builder>,
+) -> Result<Prepared> {
     if service.helper(doma_bus::ACTIVATION).await?.is_none() {
         return Err(no_helper());
     }
     let own = zbus::Connection::system().await?;
     let helper = ActivationProxy::new(&own).await?;
+    let server = builder.is_some();
     let (folder, hardware, passwords, sent) = {
         let (place, text) = (snapshot.folder.clone(), machine.to_json()?);
         service
@@ -1080,17 +1102,31 @@ pub async fn prepare(
                 let passwords = stored_passwords(&service.places)?;
                 let sent = match &passwords {
                     Some(passwords) => Some(to_hand_over("secrets.json", &passwords.to_json()?)?),
+                    None if server => Some(to_hand_over(
+                        "secrets.json",
+                        &Passwords::default().to_json()?,
+                    )?),
                     None => None,
                 };
                 Ok((folder, hardware, passwords, sent))
             })
             .await?
     };
-    let id = prepared_id_with(&snapshot.id, machine, passwords.as_ref())?;
+    let mut id = prepared_id_with(&snapshot.id, machine, passwords.as_ref())?;
+    if server {
+        id = doma_activation_helper::helper::folder_id(&id);
+    }
     let mut progress = helper.receive_preparing().await?;
     let work = async {
         let (folder, hardware) = (folder.as_fd(), hardware.as_fd());
-        match &sent {
+        if let Some(builder) = builder {
+            let sent = sent
+                .as_ref()
+                .ok_or_else(|| Failure::failed("The password file is missing."))?;
+            return folder::prepare(&helper, folder, hardware, sent.as_fd(), snapshot, builder)
+                .await;
+        }
+        Ok::<_, Failure>(match &sent {
             Some(sent) => {
                 let done = helper
                     .prepare_with_passwords(folder.into(), hardware.into(), sent.as_fd().into())
@@ -1107,7 +1143,7 @@ pub async fn prepare(
                 }
             }
             None => helper.prepare(folder.into(), hardware.into()).await,
-        }
+        }?)
     };
     tokio::pin!(work);
     let answer = loop {
@@ -1124,7 +1160,7 @@ pub async fn prepare(
         }
     };
     let prepared: Prepared = serde_json::from_str(&answer)?;
-    if prepared.snapshot != snapshot.id {
+    if prepared.snapshot != snapshot.id || (server && prepared.id != id) {
         return Err(Failure::failed(
             "The activation helper has built something else than what you see here. Nothing has changed.",
         ));

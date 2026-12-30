@@ -312,3 +312,53 @@ async fn folder_install_freezes_edits_at_the_click_but_still_checks_the_profile(
         serde_json::from_str(&profile.updates().await.unwrap()).unwrap();
     assert!(shown.list.is_empty());
 }
+
+#[tokio::test]
+async fn a_selected_server_never_falls_back_to_an_older_activation_helper() {
+    let mut computer = Computer::empty().await;
+    computer.write(
+        ".config/doma/doma.toml",
+        format!("{MINE}\n[build-server]\nenabled = true\nmode = \"local\"\n"),
+    );
+    // Simulate an already applied route. No real service manager or server.
+    computer.write(
+        ".local/state/doma/builds/settings.json",
+        r#"{"enabled":true}"#,
+    );
+    computer.write(".local/state/doma/builds/serving", "");
+    computer.start().await;
+    a_doma_folder(&computer);
+    let helper = Activation::default();
+    let _served = helper.on(&computer).await;
+    let _prompt = Prompt::on(&computer, "yes").await;
+    let profile = computer.proxy().await;
+    let mut jobs = computer.listen().await;
+    let folder = computer.home("src/doma").display().to_string();
+    let opened: Opened =
+        serde_json::from_str(&profile.open_on("", "", &folder).await.unwrap()).unwrap();
+    let job = profile.use_here(&opened.snapshot, &[]).await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    let before = helper.calls();
+    computer.write("src/doma/flake.nix", "{ outputs = _: { }; } # changed");
+    let job = profile.look_for_updates().await.unwrap();
+    assert_eq!(jobs.end_of(&job).await.state, JobState::Done);
+    let updates = || async {
+        serde_json::from_str::<doma_bus::types::Updates>(&profile.updates().await.unwrap()).unwrap()
+    };
+    assert!(
+        updates().await.list[0]
+            .text
+            .as_ref()
+            .unwrap()
+            .contains("local build server")
+    );
+    let job = profile.install_updates(vec![]).await.unwrap();
+    let done = jobs.end_of(&job).await;
+    assert_eq!(done.state, JobState::Failed, "{done:?}");
+    assert!(
+        done.error.as_deref().unwrap().contains("activation helper"),
+        "{done:?}"
+    );
+    assert_eq!(helper.calls(), before);
+    assert_eq!(updates().await.list.len(), 1, "the owner can retry");
+}

@@ -914,6 +914,20 @@ fn folder_updates_offer_one_install_and_explain_the_local_build() {
 }
 
 #[test]
+fn folder_updates_show_the_build_server_chosen_in_the_profile() {
+    let offer = "Doma has changed in its folder. Install compiles it on your paired build server.";
+    let world = World::found(|updates| {
+        updates.from_folder = true;
+        updates.list = vec![doma_bus::types::Update {
+            name: "doma".into(),
+            text: Some(offer.into()),
+            ..Default::default()
+        }];
+    });
+    assert_eq!(world.window().under[0], offer);
+}
+
+#[test]
 fn finish_keeps_download_details_after_the_update_job_ends() {
     let mut doma = FakeDoma::new();
     steam(&mut doma);
