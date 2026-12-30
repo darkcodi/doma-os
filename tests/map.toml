@@ -134,6 +134,11 @@ why = "what goes to GitHub for computers to download"
 packages = ["doma-fakes"]
 
 [[map]]
+files = ["nix/modules/projects.bash", "crates/starts/src/ask.rs", "apps/question/src/kinds/project.rs"]
+why = "a project of somebody else: how the shell looks at it, and what the window hears about it"
+packages = ["doma-project", "doma-question"]
+
+[[map]]
 files = ["nix/boot-menu/install.sh"]
 why = "how the menu before the start gets onto the disk and away again. vm-boot-menu tries it on a whole computer"
 packages = ["doma-fakes"]

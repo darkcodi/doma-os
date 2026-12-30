@@ -151,6 +151,19 @@ When a `git push` or **Push** in [Your changes](#your-changes) would take [a key
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the list, and the ordinary window after **Show the line**)
 
+### A new project
+
+When you clone or open a project of somebody else that starts programs by itself, one window says which. [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can block.
+
+![A window: shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too. AGENTS.md has 41 characters that you can't see, and Doma always blocks what git status would start here. The buttons are Show the files, Allow for this project and Block all](images/security-options/project-starts-things.png)
+
+- **On the left what you type, on the right what then starts, too,** word for word. For a folder inside of the project, it says `npm install in web`. More than 10 lines scroll.
+- **Below that is what else you should know:** characters that you can't see, what Doma always blocks, and what it can't block.
+- **Show the files** goes through the files one by one in the same window: those that name the programs, and the scripts themselves. Hidden characters are visible there, in square brackets. After the last file, **Back** leads to the list.
+- **Allow for this project** and **Block all** count until the project brings something new. If you close the window, nothing is decided. It comes back when Claude Code, npm or pnpm is about to start something.
+- **If you have answered before,** it says *shop starts something new by itself* and lists only that.
+- **The terminal says the same as text,** also where no window can open, such as over SSH. `doma look --allow` and `--block` answer there, if you type them yourself. An agent can't.
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.

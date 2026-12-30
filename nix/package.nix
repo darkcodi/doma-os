@@ -47,6 +47,7 @@ let
     ../nix/boot-menu/install.sh
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
+    ../nix/modules/projects.bash
     ../nix/programs.sh
     ../nix/modules/wifi-secret.sh
     ../nix/splash/doma.script

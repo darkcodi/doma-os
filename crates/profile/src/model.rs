@@ -707,6 +707,8 @@ pub struct Security {
     pub known_holes: bool,
     /// Asks before a push takes a key along.
     pub keys_in_pushes: bool,
+    /// Asks before a project of somebody else starts something by itself.
+    pub new_projects: bool,
 }
 
 impl Default for Security {
@@ -714,6 +716,7 @@ impl Default for Security {
         Security {
             known_holes: true,
             keys_in_pushes: true,
+            new_projects: true,
         }
     }
 }

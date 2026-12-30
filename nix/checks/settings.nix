@@ -1779,6 +1779,66 @@ let
         true
       ];
     };
+    # Doma looks at projects of somebody else, and one line turns all of that off.
+    projects-of-somebody-else =
+      let
+        state =
+          setup:
+          let
+            config = configWith { inherit setup; };
+            inherit (config.environment) etc;
+            git = etc.gitconfig.text;
+            claude = etc."claude-code/managed-settings.d/50-doma.json" or null;
+          in
+          {
+            git = lib.hasInfix "bareRepository = \"explicit\"" git;
+            hooks = lib.filter (event: lib.hasInfix "event = \"${event}\"" git) [
+              "post-checkout"
+              "post-merge"
+              "post-rewrite"
+            ];
+            claude = claude != null && lib.hasInfix "/bin/doma-claude-policy\"" claude.text;
+            npm = lib.filter (lib.hasSuffix "_CONFIG_SCRIPT_SHELL") (
+              lib.attrNames config.environment.sessionVariables
+            );
+            shell = lib.hasInfix "__doma_entered" config.programs.bash.interactiveShellInit;
+            day = lib.elem "/var/lib/doma/projects" (kept config);
+            on = etc ? "doma/new-projects.json";
+          };
+      in
+      {
+        expr = {
+          usual = state { };
+          off = state { security.new-projects = false; };
+        };
+        expected = {
+          usual = {
+            git = true;
+            hooks = [
+              "post-checkout"
+              "post-merge"
+              "post-rewrite"
+            ];
+            claude = true;
+            npm = [
+              "NPM_CONFIG_SCRIPT_SHELL"
+              "PNPM_CONFIG_SCRIPT_SHELL"
+            ];
+            shell = true;
+            day = true;
+            on = true;
+          };
+          off = {
+            git = false;
+            hooks = [ ];
+            claude = false;
+            npm = [ ];
+            shell = false;
+            day = false;
+            on = false;
+          };
+        };
+      };
     a-newer-profile = {
       expr = refused (fromFolder ./folders/newer).nixosConfigurations.doma.config.i18n.defaultLocale;
       expected = true;

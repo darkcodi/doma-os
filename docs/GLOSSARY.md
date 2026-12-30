@@ -93,6 +93,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved design is in `design/`, as pictures of Doma itself.
 
+**New project.** A project of somebody else that Doma sees for the first time. If it [starts programs by itself](SECURITY.md#projects-of-somebody-else), a window asks. Its program is `doma-project`.
+
 **Note.** What the profile service writes down about a version: its number, and the system and the app set that it had here. The menu before the start has a line for each.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.

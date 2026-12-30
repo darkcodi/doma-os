@@ -43,6 +43,7 @@
     ./options.nix
     ./power.nix
     ./printing.nix
+    ./projects.nix
     ./radios.nix
     ./room-sound.nix
     ./rooms.nix

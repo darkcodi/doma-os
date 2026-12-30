@@ -79,6 +79,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
+- No longer asking before a project of somebody else starts something
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - No longer asking before a [push with a key in it](#keys-in-a-push)
 - Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
@@ -359,6 +360,44 @@ Until everything is there, it is in a hidden folder. **Cancel** ends the process
 **The process gives up everything else before it reads the first byte.** It opens the archive and the new folder, and from then on the kernel refuses all other files (Landlock), the internet, other programs and signals to them (seccomp). An archive with a mistake that lets it run code can write nonsense into the new folder, links that lead outside among it, and learn whether a file with a certain name exists, and that is all. What the process says is cut short and cleaned before Explorer shows it. **Compress** works the same way, and there the process can only read what you have chosen.
 
 A kernel that can't refuse one of these is a warning in the log, and the archive is unpacked all the same. Doma's own kernel can.
+
+## Projects of somebody else
+
+A project can bring settings that start programs, and most tools don't say so. A cloned project once ran a command here as soon as something called `git status` in one of its folders. So Doma looks at every project that isn't yours before it can start something, and [a window](DESIGN.md#a-new-project) shows each command.
+
+**What it knows:** hooks, MCP servers, key helpers and risky variables of Claude Code (`.claude`, `.mcp.json`), servers of Codex and Gemini, hooks of Gemini and Cursor, plugins and servers of opencode, the scripts of `npm install` and its relatives, a Git repository hidden inside of the project, a `.git` that came in an archive, `.cargo/config.toml`, `rust-toolchain.toml`, tasks of VS Code that start with the folder, and `mise install`. It also counts characters that nobody sees in files for agents, such as `AGENTS.md`. `doma look FOLDER` prints the same for you and for agents.
+
+**What it doesn't know:** a `build.rs`, a `Makefile` or a test, because whoever builds a project runs its code. What direnv asks itself isn't repeated, and neither are the hooks of Codex and the servers of Cursor. A tool that isn't in this list can start something without a word.
+
+| When it looks | How |
+| --- | --- |
+| After `git clone`, `pull`, `switch` and `worktree add` | A hook in `/etc/gitconfig`, beside those of the project. It needs Git 2.54 or newer |
+| You go to a folder for the first time in bash, zsh or fish, or open a terminal there | Before the prompt appears. That is how a project from an archive is seen |
+| Claude Code starts | It asks Doma for settings before it reads the project (`/etc/claude-code/managed-settings.d/50-doma.json`) |
+| npm or pnpm is about to run a script of the project | They run it through `doma-script-shell` |
+
+Explorer shows files and starts none, so it doesn't look. **A clone in a hidden folder or outside of your home folder opens no window by itself,** because package managers clone there, too. Claude Code, npm and pnpm still ask before they start something of it.
+
+**Until you answer,** and if you close the window, this much is held:
+
+| What | Before an answer | After **Block all** |
+| --- | --- | --- |
+| Everything of Claude Code, also with `claude -p` | It waits up to 10 minutes, `claude -p` one minute. Then it starts without anything of the project | The same. **Your own hooks, plugins, servers and permissions keep working** |
+| Scripts of `npm install` and `pnpm install` | They wait as long, and are then left out | Left out |
+| A repository inside of the project | Git refuses it, always (`safe.bareRepository`) | Refused, also after a yes |
+| Files of Codex, opencode, Gemini, Cursor, Cargo, VS Code and mise, and files with hidden characters | `git clone` and the shell wait for the answer, up to a minute and 10 minutes. After that, **nothing holds them** | The file goes to `~/.local/state/doma/projects/away`. Git reports no change, and **Allow** brings it back |
+| Settings in a `.git` from an archive | The shell waits | They are taken out of `.git/config` |
+| Scripts of `yarn install` and `bun install` | The same as for Codex | **Nothing can block them.** The window says so |
+
+- **Your own projects ask nothing.** A project is yours if `git init` made it on this computer and it has no address, or if its address belongs to the account that your profile's repository is in. `github.user` in your Git settings adds another account. A clone of such a project is yours, too. **A fork in your account counts as yours,** whoever wrote it.
+- **A project can't pretend to be yours.** Names in commits don't count. If its `.git` was unpacked from an archive, what it says about its address doesn't count either: the kernel remembers when each file came to the disk, and an archive can't know that moment. A copy made with `cp -r` loses this trace.
+- **What was there before the update stays allowed,** as long as the file doesn't change. A new hook after a `git pull` is a new question, only about that hook. Once you have blocked a project, what it brings later is blocked without a question.
+- **Any program of yours can change the answers.** They are files in your home folder. This stops a project before it runs anything, and not a program that already runs.
+- **If a part of this fails,** Git, the shell, Claude Code and npm go on as without it.
+
+Repositories without a working folder need `git --git-dir=FOLDER` now if you use Git inside of them. To change that for you alone: `git config --global safe.bareRepository all`. Then **Block all** puts away the settings of a repository inside of a project instead. A line in the [profile](PROFILES.md#projects-of-somebody-else) turns all of it off.
+
+If your company manages Claude Code from its own server, Claude Code takes its settings from there and doesn't ask Doma.
 
 ## Agents and tests
 

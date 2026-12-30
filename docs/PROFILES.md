@@ -242,6 +242,17 @@ known-holes = false
 
 It counts at once. **Look once a day** in the window [Known holes](DESIGN.md#known-holes) writes the same line. What was said and what you ignore isn't in the profile. It stays on the computer, in `~/.local/state/doma/lookout`.
 
+### Projects of somebody else
+
+Before a project that isn't yours starts something by itself, Doma [asks](SECURITY.md#projects-of-somebody-else). This turns it off, and with it the settings for Git, Claude Code, npm and pnpm:
+
+```toml
+[security]
+new-projects = false
+```
+
+It needs a build. Your answers aren't in the profile, because the projects aren't either. They stay in `~/.local/state/doma/projects`.
+
 ### A photo of your own
 
 The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. No line in `doma.toml` names it.
