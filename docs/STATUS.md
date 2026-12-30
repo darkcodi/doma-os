@@ -188,6 +188,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
 - **A newer key of Flathub.** The one in Doma ends on 14 June 2027. A Doma from before then can't get anything from Flathub afterwards, so a release has to bring the next one in time.
+- **The newest `zbus`.** With the one in Doma, a program that already runs on your computer can cut a service of Doma off from D-Bus with a single message (RUSTSEC-2026-0724 and -0740). It can't read or change anything that way. The repaired version is from 29 December 2026 and has much new code, so Doma waits until 5 January 2027, in case something is wrong with it.
 - **Reading the controls of third-party apps.**
 - **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
 - **Page Setup, and Doma's print window for Firefox** and other third-party apps. They have their own.
