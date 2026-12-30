@@ -357,7 +357,20 @@ fn load(build: &str, store: Option<&Path>) -> Result<Plan, Error> {
             "{build} isn't a package in the Nix store, so it could change while the desktop runs."
         )));
     }
+    // Whoever is the desktop answers for the owner when a program wants to be root (`services/guard/src/window.rs`).
+    if is_the_real_one() && !doma_who::is_installed(&path) {
+        return Err(Error::Denied(format!(
+            "{build} belongs to no system that is installed here, so it can't take over the desktop."
+        )));
+    }
     Plan::load(&path, Kind::Session).map_err(|e| Error::Refused(format!("{e:#}")))
+}
+
+/// Whether this is the session of an installed system, and no virtual screen or test.
+fn is_the_real_one() -> bool {
+    let me = i32::try_from(std::process::id()).ok();
+    let chain = me.and_then(|me| doma_who::Reader::default().of_pid(me));
+    chain.is_some_and(|chain| chain.part_of_doma().is_some())
 }
 
 #[cfg(test)]

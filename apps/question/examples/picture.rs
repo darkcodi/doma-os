@@ -1,6 +1,6 @@
 //! Saves a picture of one window, without a desktop:
 //!
-//! `cargo run -p doma-question --example picture -- push apps/question/questions/push.json /tmp/push.png`
+//! `cargo run -p doma-question --example picture -- push apps/question/tests/questions/push.json /tmp/push.png`
 
 use doma_question::app::{APP, Window};
 use doma_question::kinds;

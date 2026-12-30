@@ -32,6 +32,7 @@
     ./dbus.nix
     ./firefox.nix
     ./first.nix
+    ./guard.nix
     ./git.nix
     ./hardware.nix
     ./helpers.nix
@@ -72,7 +73,8 @@
         config.boot.plymouth.themePackages ++ [ config.doma.build.splash.draw ]
       )
       ++ [ config.doma.build.dress ]
-      ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program;
+      ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program
+      ++ lib.optional config.doma.guard.asksForRoot config.doma.build.sudoGate;
       name = builtins.unsafeDiscardStringContext;
     in
     if programs == null then

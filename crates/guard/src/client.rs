@@ -65,7 +65,8 @@ impl Guard {
 
 /// Which program has sent this message, for a service of root. `None` if it has gone, or the bus doesn't know.
 ///
-/// The owner clicked in it if [`Chain::part_of_doma`] is a name, and typed it if [`Chain::typed`]. Ask for everything else.
+/// The owner clicked in it if [`Chain::part_of_doma`] is a name, and typed it if [`Chain::typed_part_of_doma`] is one. Ask for everything
+/// else. [`Chain::typed`] alone isn't enough: `claude` is typed, too, and sends whatever it likes.
 pub async fn caller(
     bus: &zbus::Connection,
     reader: &Reader,
@@ -78,6 +79,35 @@ pub async fn caller(
     let chain = reader.of_pidfd(held.as_fd())?;
     // Its number could have gone to another process before anybody held it. Then its connection is over.
     (ask().await.ok()?.process_id() == Some(pid)).then_some((chain, held))
+}
+
+/// For a service of root that gets a message: whether the owner is behind it. That is so if one of these parts of Doma has sent it, or
+/// a program of Doma that the owner has typed. For anybody else, the owner is asked. `Err` is what the caller should hear.
+pub async fn agrees(
+    bus: &zbus::Connection,
+    sender: &UniqueName<'_>,
+    parts: &[&str],
+    question: &Question,
+) -> Result<(), Error> {
+    let gone = || Error::Denied("Whoever asked for this has ended.".into());
+    let (chain, held) = caller(bus, &Reader::default(), sender)
+        .await
+        .ok_or_else(gone)?;
+    let is_part = chain
+        .part_of_doma()
+        .is_some_and(|name| parts.contains(&name));
+    if is_part || chain.typed_part_of_doma().is_some() {
+        return Ok(());
+    }
+    let guard = Guard::on(bus).await?;
+    let answer = guard.ask(question, &held).await;
+    let answer = answer.map_err(|error| {
+        Error::Unavailable(format!("Doma can't ask the owner about this: {error}"))
+    })?;
+    if answer.answer.is_yes() {
+        return Ok(());
+    }
+    Err(Error::Denied("The owner didn't agree to this.".into()))
 }
 
 pub(crate) fn json(value: &impl serde::Serialize) -> Result<String, Error> {

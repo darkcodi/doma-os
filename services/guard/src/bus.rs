@@ -1,8 +1,11 @@
 //! `os.doma.Guard1` on the system bus. Anybody can call it, so each method says who may.
 
 use crate::guard::Guard;
+use crate::look;
+use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::{Entry, Kind, Question};
+use std::os::fd::AsFd;
 use std::sync::Arc;
 use zbus::message::Header;
 use zbus::names::BusName;
@@ -16,7 +19,9 @@ pub struct Interface {
     /// Who may ask and write: root, and the vault of Doma Keys.
     pub askers: Vec<u32>,
     /// Who may read: the owner.
-    pub owner: u32,
+    pub owner: Person,
+    /// Whether other programs run as the owner, and not as whoever runs this.
+    pub is_root: bool,
 }
 
 impl Interface {
@@ -40,7 +45,7 @@ impl Interface {
 
     async fn is_reader(&self, bus: &zbus::Connection, header: &Header<'_>) -> Result<(), Error> {
         let user = Self::user(bus, header).await?;
-        if user == self.owner || self.askers.contains(&user) {
+        if user == self.owner.user || self.askers.contains(&user) {
             return Ok(());
         }
         Err(Error::Denied(
@@ -85,6 +90,20 @@ impl Interface {
         let entry: Entry = read(entry)?;
         self.guard.write(entry);
         Ok(())
+    }
+
+    async fn look(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        who: zbus::OwnedFd,
+    ) -> Result<String, Error> {
+        self.is_asker(bus, &header).await?;
+        let program = doma_beside::program().map_err(|error| Error::Failed(format!("{error}.")))?;
+        let program = program.with_file_name(look::PROGRAM);
+        let owner = self.is_root.then_some(&self.owner);
+        let said = look::look(&program, owner, who.as_fd()).await;
+        said.map_err(Error::Unavailable)
     }
 
     async fn log(

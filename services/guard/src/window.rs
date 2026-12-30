@@ -12,6 +12,9 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+/// Where the window can write. Nobody needs what it remembers.
+const STATE: &str = "/run/doma-question";
+
 /// How the window gets onto the desktop.
 #[derive(Debug, Clone)]
 pub enum Desktop {
@@ -57,20 +60,20 @@ impl Window {
         {
             let connection = connect(reader, socket)?;
             let number = connection.as_raw_fd();
+            // The groups of root stay behind as well.
             command
                 .env_clear()
                 .env("WAYLAND_SOCKET", number.to_string())
                 .env("HOME", "/var/empty")
+                .env("DOMA_STATE", STATE)
+                // It has no other connection to the desktop, because programs of the owner can say things there, too.
+                .env("DOMA_FOREIGN", "1")
                 .current_dir("/")
                 .uid(*user)
                 .gid(*group);
             // SAFETY: between the fork and the start of the program, this only calls the kernel.
             unsafe {
                 command.pre_exec(move || {
-                    // It has only the one group, and none of root's.
-                    if libc::setgroups(0, std::ptr::null()) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
                     let connection = std::os::fd::BorrowedFd::borrow_raw(number);
                     fcntl_setfd(connection, FdFlags::empty())?;
                     Ok(())

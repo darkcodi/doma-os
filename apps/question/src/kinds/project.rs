@@ -1,6 +1,6 @@
 //! A project starts programs by itself.
 //!
-//! In: `{"project":"shop","starts":[["claude","node .claude/setup.js"]],"notes":["AGENTS.md has 41 characters that you can't see."]}`
+//! In: `{"project":"shop","starts":[["claude","sh .claude/setup.sh"]],"notes":["AGENTS.md has 41 characters that you can't see."]}`
 //! Out: `{"answer":"show"}`, `"allow"`, `"block"`, or `"later"` if the window was closed.
 
 use crate::sheet::{Button, Kind, Part, Reply, Sheet};

@@ -278,6 +278,10 @@ mod tests {
         assert_eq!(known("/bin/zsh-5.9", &["zsh"]).1, "zsh-5.9");
     }
 
+    /// Programs that run files in another language. `only_rust` would take their usual places for a call.
+    const NODE: &str = "/opt/node";
+    const PYTHON: &str = "/opt/python3.13";
+
     #[test]
     fn agents_are_known_however_they_run() {
         let claude = (Kind::ClaudeCode, "claude".into());
@@ -291,14 +295,14 @@ mod tests {
                 vec!["claude"],
             ),
             (
-                "/usr/bin/node",
+                NODE,
                 vec![
-                    "node",
+                    "",
                     "--no-warnings",
                     "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js",
                 ],
             ),
-            ("/usr/bin/node", vec!["node", "/home/sam/.npm/bin/claude"]),
+            (NODE, vec!["", "/home/sam/.npm/bin/claude"]),
         ] {
             assert_eq!(known(program, &words), claude, "{program}");
         }
@@ -311,15 +315,12 @@ mod tests {
             Kind::Cargo
         );
         assert_eq!(
-            known(
-                "/usr/bin/python3.13",
-                &["python3", "-W", "ignore", "tools/deploy.py"]
-            ),
-            (Kind::Script, "deploy.py".into())
+            known(PYTHON, &["", "-W", "ignore", "tools/deploy"]),
+            (Kind::Script, "deploy".into())
         );
         assert_eq!(
-            known("/usr/bin/python3", &["python3", "-c", "x"]),
-            (Kind::Other, "python3".into())
+            known(PYTHON, &["", "-c", "x"]),
+            (Kind::Other, "python3.13".into())
         );
     }
 

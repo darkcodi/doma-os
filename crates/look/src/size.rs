@@ -273,6 +273,7 @@ sizes! {
     EventsSize {
         tree: f32, kind: f32, date: f32, time: f32, source: f32, message: f32, gap: f32, strip: [f32; 2], filter: f32, field: f32,
         row: f32, description: f32, help: f32, text: f32,
+        root_time: f32, root_program: f32, root_by: f32, root_answer: f32,
     }
     /// The size of a new window, without its frame.
     OpenSize {

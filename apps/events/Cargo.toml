@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 doma-bus.workspace = true
+doma-guard.workspace = true
 doma-hardware.workspace = true
 doma-profile.workspace = true
 # The dialog that asks where to save a file.

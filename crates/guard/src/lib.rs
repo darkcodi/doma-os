@@ -32,7 +32,7 @@ pub mod root;
 mod types;
 
 #[cfg(feature = "bus")]
-pub use client::{Guard, caller};
+pub use client::{Guard, agrees, caller};
 pub use types::{Answer, By, Entry, Grant, Kind, Question, Shown, Verdict};
 
 /// The system user of the vault of Doma Keys. Beside root, only this one may ask and write into the log.

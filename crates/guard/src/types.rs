@@ -44,6 +44,8 @@ pub struct Question {
     pub item: String,
     /// Offers **Everything it starts, for …** beside **Once**. 0 doesn't.
     pub minutes: u32,
+    /// How long the question is open. 0 for 5 minutes, which is also the most. A server can hang up sooner.
+    pub seconds: u32,
     /// For the log, in the words of [`Entry`].
     pub program: String,
     pub what: String,
