@@ -5,7 +5,7 @@ use doma_printing::{Paper, Printer};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What stays white around everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -161,10 +161,15 @@ pub fn has(pages: &[(usize, usize)], number: usize) -> bool {
 #[serde(rename_all = "kebab-case", default)]
 pub struct Kept {
     /// By its name on screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub paper: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub margins: Option<Margins>,
-    pub both_sides: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub both_sides: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub foot: Option<bool>,
 }
 
@@ -173,9 +178,20 @@ impl Kept {
         let name = self.paper.as_deref()?;
         PAPERS.into_iter().find(|paper| called(*paper) == name)
     }
+
+    /// Other windows may have changed the profile while this window was open.
+    pub fn with(self, edits: &Kept) -> Kept {
+        Kept {
+            paper: edits.paper.clone().or(self.paper),
+            margins: edits.margins.or(self.margins),
+            both_sides: edits.both_sides.or(self.both_sides),
+            head: edits.head.or(self.head),
+            foot: edits.foot.or(self.foot),
+        }
+    }
 }
 
-/// The file with it.
+/// The print window's part of the profile, keyed by the app that opened it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memory {
@@ -183,37 +199,14 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// Below `DOMA_STATE`, or where Doma keeps its state. The toolkit has `apps/print.json` for the window.
-    pub fn place() -> Option<PathBuf> {
-        let state = std::env::var_os("DOMA_STATE").filter(|folder| !folder.is_empty());
-        let state = state.map(PathBuf::from);
-        let state = state.or_else(|| Some(std::env::home_dir()?.join(".local/state/doma")))?;
-        Some(state.join("print.json"))
-    }
-
-    /// A missing or broken file is an empty memory.
-    pub fn load(file: &Path) -> Memory {
-        let bytes = std::fs::read(file).unwrap_or_default();
-        serde_json::from_slice(&bytes).unwrap_or_default()
-    }
-
     pub fn of(&self, app: &str) -> Kept {
         self.apps.get(app).cloned().unwrap_or_default()
     }
 
-    /// Reads the file once more, because another window may have written meanwhile.
-    pub fn keep(file: &Path, app: &str, kept: Kept) -> std::io::Result<()> {
-        // Only Doma's apps ask, and there are a few of them.
-        const MOST: usize = 50;
-        let mut all = Memory::load(file);
-        if app.is_empty() || app.len() > 100 || all.of(app) == kept {
-            return Ok(());
+    pub fn keep(&mut self, app: &str, edits: &Kept) {
+        if matches!(app, "notepad" | "paint" | "viewer") && edits != &Kept::default() {
+            self.apps.insert(app.to_owned(), self.of(app).with(edits));
         }
-        if all.apps.len() >= MOST {
-            all.apps.clear();
-        }
-        all.apps.insert(app.to_owned(), kept);
-        write(file, &serde_json::to_vec(&all)?)
     }
 }
 
@@ -292,27 +285,22 @@ mod tests {
 
     #[test]
     fn every_app_has_its_own_memory() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("doma/print.json");
+        let mut all = Memory::default();
         let kept = Kept {
             paper: Some("Letter".into()),
             margins: Some(Margins::Wide),
-            both_sides: true,
+            both_sides: Some(true),
             ..Kept::default()
         };
-        Memory::keep(&file, "notepad", kept.clone()).unwrap();
-        Memory::keep(&file, "paint", Kept::default()).unwrap();
-        let all = Memory::load(&file);
+        all.keep("notepad", &kept);
+        all.keep("paint", &Kept::default());
+        all.keep("a file name.txt", &kept);
+        assert_eq!(all.apps.len(), 1);
+        let all: Memory = serde_json::from_value(serde_json::json!(all)).unwrap();
         assert_eq!(
             (all.of("notepad"), all.of("viewer")),
             (kept.clone(), Kept::default())
         );
         assert_eq!(kept.paper(), Some(Paper::Letter));
-        std::fs::write(&file, "{\"apps\": 3").unwrap();
-        assert_eq!(Memory::load(&file), Memory::default());
-        assert_eq!(
-            std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
-            1
-        );
     }
 }

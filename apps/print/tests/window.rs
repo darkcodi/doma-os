@@ -8,6 +8,7 @@ use doma_printing::fake::{FakeCups, World};
 use doma_printing::window::{Ask, Content};
 use doma_printing::{Cups, Paper};
 use doma_toolkit::{Harness, Picture};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,7 +49,6 @@ impl Studio {
         let (opened, gone) = (self.opened.clone(), self.gone.clone());
         Desk {
             cups: cups.patience(Duration::from_secs(5)),
-            memory: Some(self.folder.path().join("print.json")),
             paper: Paper::A4,
             from,
             choose: Arc::new(move |name, _| {
@@ -73,8 +73,15 @@ impl Studio {
 
     /// Until the first page can be printed, and not until everything is known.
     fn begin(&self, ask: Ask, bytes: Vec<u8>) -> Harness<Print> {
+        self.with_preferences(ask, bytes, json!({}))
+    }
+
+    fn with_preferences(&self, ask: Ask, bytes: Vec<u8>, preferences: Value) -> Harness<Print> {
         let desk = self.desk(bytes);
-        let mut app = Harness::new(APP, move |_, cx| Print::new(ask.clone(), desk.clone(), cx));
+        let mut app =
+            Harness::with_preferences(APP, 1.0, Value::Null, vec![], preferences, move |_, cx| {
+                Print::new(ask.clone(), desk.clone(), cx)
+            });
         app.set_scale(1.5);
         app.wait_until("the page", |app| {
             app.has("print.trouble") || (app.has("print.place") && !app.node("print.go").disabled)
@@ -359,7 +366,23 @@ fn paper_and_margins_are_remembered_and_pages_are_not() {
     assert_eq!(studio.world().orders[0].number("copies"), Some(3));
     studio.gone.store(0, Ordering::Relaxed);
 
-    let mut app = studio.text("b.txt", BOAT, None);
+    let preferences = app.preferences();
+    assert_eq!(
+        preferences,
+        json!({"apps":{"notepad":{
+            "margins":"wide","paper":"Letter","both-sides":true,"head":false
+        }}})
+    );
+    let what = Content::Text {
+        bytes: BOAT.len() as u64,
+        selected: None,
+        even: false,
+    };
+    let mut app = studio.with_preferences(
+        ask("notepad", "b.txt", what),
+        BOAT.into(),
+        preferences.clone(),
+    );
     let value = |app: &Harness<Print>, id: &str| app.node(id).value.unwrap_or_default();
     assert_eq!(value(&app, "print.margins"), "Wide, 3 cm");
     assert_eq!(value(&app, "print.paper"), "Letter");
@@ -370,9 +393,35 @@ fn paper_and_margins_are_remembered_and_pages_are_not() {
     app.press("Escape");
     studio.end(&mut app);
     // Another app has its own.
-    let app = studio.photo();
+    let mut app = studio.photo();
+    app.set_preferences(preferences);
     assert_eq!(value(&app, "print.margins"), "Narrow, 1 cm");
     assert_eq!(value(&app, "print.paper"), "A4");
+}
+
+#[test]
+fn print_profile_updates_leave_the_pending_job_and_other_apps_alone() {
+    let studio = Studio::new(Some(World::quiet()));
+    let mut app = studio.text("private.txt", BOAT, None);
+    app.click("print.landscape");
+    app.set_preferences(json!({"apps":{"notepad":{"paper":"Letter","head":false}}}));
+    assert_eq!(app.node("print.paper").value.as_deref(), Some("Letter"));
+    assert_eq!(app.node("print.head").checked, Some(false));
+    app.set_preferences(json!({}));
+    assert_eq!(app.node("print.paper").value.as_deref(), Some("A4"));
+    assert_eq!(app.node("print.head").checked, Some(true));
+    assert_eq!(app.node("print.landscape").checked, Some(true));
+    app.click("print.foot");
+    assert_eq!(app.preferences(), json!({"apps":{}}));
+    app.set_preferences(json!({"apps":{"notepad":{"head":false},"viewer":{"paper":"Legal"}}}));
+    assert_eq!(app.node("print.foot").checked, Some(false));
+    app.click("print.go");
+    studio.end(&mut app);
+    assert_eq!(
+        app.preferences(),
+        json!({"apps":{"notepad":{"head":false,"foot":false},"viewer":{"paper":"Legal"}}})
+    );
+    assert!(!studio.folder.path().join("print.json").exists());
 }
 
 #[test]

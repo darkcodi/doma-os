@@ -83,7 +83,9 @@ pub struct Print {
     has_target: bool,
     /// Says that the printers are worth another look.
     again: Arc<Notify>,
-    kept: Kept,
+    memory: Memory,
+    /// Pending choices count only once somebody chooses Print or a file.
+    edits: Kept,
     pub(crate) copies: u32,
     pub(crate) both_sides: bool,
     pub(crate) without_colors: bool,
@@ -119,8 +121,8 @@ pub struct Print {
 
 impl Print {
     pub fn new(ask: Ask, desk: Desk, cx: &mut Cx<Msg>) -> Print {
-        let kept = desk.memory.as_deref().map(Memory::load);
-        let kept = kept.unwrap_or_default().of(&ask.app);
+        let memory: Memory = cx.preferences_as();
+        let kept = memory.of(&ask.app);
         let is_text = matches!(ask.what, Wanted::Text { .. });
         let usual = if is_text {
             Margins::Normal
@@ -138,7 +140,7 @@ impl Print {
             has_target: false,
             again,
             copies: 1,
-            both_sides: kept.both_sides,
+            both_sides: kept.both_sides.unwrap_or_default(),
             without_colors: false,
             which: Which::All,
             typed: "1".into(),
@@ -151,7 +153,8 @@ impl Print {
                 foot: kept.foot.unwrap_or(true),
             },
             has_paper: kept.paper().is_some(),
-            kept,
+            memory,
+            edits: Kept::default(),
             content: None,
             turn: 0,
             newest: Arc::default(),
@@ -462,26 +465,9 @@ impl Print {
         })
     }
 
-    /// Writes down what stays for the next time. It belongs to the work that comes last, or the program would end before it.
-    fn remember(&self) -> impl FnOnce() + Send + 'static {
-        let file = self.desk.memory.clone();
-        let paper = self
-            .has_paper
-            .then(|| choice::called(self.setup.paper).to_owned());
-        let kept = Kept {
-            paper: paper.or(self.kept.paper.clone()),
-            margins: Some(self.setup.margins),
-            both_sides: self.both_sides,
-            head: Some(self.setup.head),
-            foot: Some(self.setup.foot),
-        };
-        let app = self.ask.app.clone();
-        move || {
-            let done = file.map(|file| Memory::keep(&file, &app, kept));
-            if let Some(Err(error)) = done {
-                tracing::warn!("the paper and the margins aren't remembered: {error}");
-            }
-        }
+    fn remember(&mut self, cx: &mut Cx<Msg>) {
+        self.memory.keep(&self.ask.app, &self.edits);
+        cx.preferences_changed();
     }
 
     fn go(&mut self, cx: &mut Cx<Msg>) {
@@ -494,7 +480,7 @@ impl Print {
             return;
         };
         let Some(job) = self.job() else { return };
-        let remember = self.remember();
+        self.remember(cx);
         let sides = match (printer.both_sides, self.both_sides && self.is_text()) {
             (Some(true), false) => Some(Sides::One),
             (Some(true), true) if self.setup.lies => Some(Sides::ShortEdge),
@@ -511,11 +497,7 @@ impl Print {
         };
         self.leave(format!("“{}” wasn't printed.", self.title()));
         let cups = self.desk.cups.clone();
-        cx.spawn(async move {
-            let done = work::print(cups, job, order).await;
-            let _ = tokio::task::spawn_blocking(remember).await;
-            Msg::Done(done)
-        });
+        cx.spawn(async move { Msg::Done(work::print(cups, job, order).await) });
     }
 
     /// The window goes away, and the work goes on. By the time that it fails, its printer may be gone.
@@ -545,13 +527,9 @@ impl Print {
                     self.stage = Stage::Choosing;
                     return;
                 };
-                let remember = self.remember();
+                self.remember(cx);
                 self.leave(format!("“{}” wasn't saved.", choice::name_of(&file)));
-                cx.work(move || {
-                    let done = work::save(&job, &file);
-                    remember();
-                    Msg::Done(done)
-                });
+                cx.work(move || Msg::Done(work::save(&job, &file)));
             }
             Ok(None) => self.stage = Stage::Choosing,
             Err(error) => {
@@ -597,6 +575,7 @@ impl Print {
                 return;
             }
             ("print.both-sides", Value::Bool(on)) => {
+                self.edits.both_sides = Some(on);
                 self.both_sides = on;
                 return;
             }
@@ -623,6 +602,7 @@ impl Print {
             }
             ("print.paper", Value::Choice(at)) => {
                 if let Some(paper) = self.papers().get(at) {
+                    self.edits.paper = Some(choice::called(*paper).to_owned());
                     (self.setup.paper, self.has_paper) = (*paper, true);
                     self.set_up(cx);
                 }
@@ -633,13 +613,16 @@ impl Print {
             }
             ("print.margins", Value::Choice(at)) => {
                 self.setup.margins = Margins::ALL.get(at).copied().unwrap_or_default();
+                self.edits.margins = Some(self.setup.margins);
                 self.set_up(cx);
             }
             ("print.head", Value::Bool(on)) => {
+                self.edits.head = Some(on);
                 self.setup.head = on;
                 self.set_up(cx);
             }
             ("print.foot", Value::Bool(on)) => {
+                self.edits.foot = Some(on);
                 self.setup.foot = on;
                 self.set_up(cx);
             }
@@ -659,6 +642,32 @@ impl Print {
 
 impl App for Print {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "print";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.memory)
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let before = self.memory.of(&self.ask.app);
+        self.memory = cx.preferences_as();
+        let kept = self.memory.of(&self.ask.app);
+        if before == kept || !matches!(self.stage, Stage::Choosing | Stage::Saving) {
+            return;
+        }
+        let kept = kept.with(&self.edits);
+        self.has_paper = kept.paper().is_some();
+        self.setup.paper = kept.paper().unwrap_or(self.desk.paper);
+        self.setup.margins = kept.margins.unwrap_or(if self.is_text() {
+            Margins::Normal
+        } else {
+            Margins::Narrow
+        });
+        self.both_sides = kept.both_sides.unwrap_or_default();
+        self.setup.head = kept.head.unwrap_or(true);
+        self.setup.foot = kept.foot.unwrap_or(true);
+        self.fit(cx);
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         match &self.stage {
