@@ -23,7 +23,7 @@ pub struct Entry {
     /// For people: `crates.io`, `AWS default`, `shop`.
     pub name: String,
     /// For programs, and the same for the same thing: `cargo:crates-io`, `aws:default`, `docker:ghcr.io`, `git:https://github.com`,
-    /// `project:/home/me/Projects/shop`.
+    /// `project:/home/me/Projects/shop/.env`.
     pub purpose: String,
     pub user: Option<String>,
     /// The names are those that a program has for them in its environment.
@@ -58,7 +58,11 @@ pub trait Vault: Send {
     fn is_open(&mut self) -> Result<(), Trouble>;
     /// Whether it can give programs their key after a move of this kind.
     fn serves(&mut self, way: Way) -> bool;
-    /// Keeps an entry. The same purpose and the same values again are the same entry, so a move that was stopped can be done again.
+    /// Whether an entry with this purpose has another value for one of these names. Then nothing moves: one of the two would be lost,
+    /// or a program would get the wrong one.
+    fn has_other(&mut self, entry: &Entry) -> Result<bool, Trouble>;
+    /// Keeps an entry. The same purpose and the same values again are the same entry, so a move that was stopped can be done again. More
+    /// values for the same project join it.
     fn keep(&mut self, entry: &Entry) -> Result<Kept, Trouble>;
     /// Whether the entry has exactly these values.
     fn holds(&mut self, id: &str, entry: &Entry) -> Result<bool, Trouble>;
@@ -86,6 +90,9 @@ impl Vault for Nobody {
     }
     fn serves(&mut self, _: Way) -> bool {
         false
+    }
+    fn has_other(&mut self, _: &Entry) -> Result<bool, Trouble> {
+        Err(Trouble::Missing)
     }
     fn keep(&mut self, _: &Entry) -> Result<Kept, Trouble> {
         Err(Trouble::Missing)

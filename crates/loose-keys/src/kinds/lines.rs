@@ -206,6 +206,9 @@ pub(super) fn pypi(at: &At, text: &str) -> Result<Taken, Odd> {
     })
 }
 
+/// `gh` wants a word there, or it says that nobody is signed in. Doma Keys puts the token into each request.
+const IN_DOMA_KEYS: &str = "kept-in-doma-keys";
+
 /// ```yaml
 /// github.com:
 ///     users:
@@ -226,7 +229,7 @@ pub(super) fn github(at: &At, text: &str) -> Result<Taken, Odd> {
             .trim()
             .strip_prefix("oauth_token:")
             .map(|value| value.trim().trim_matches('"'))
-            .filter(|value| !value.is_empty());
+            .filter(|value| !value.is_empty() && *value != IN_DOMA_KEYS);
         let Some(value) = token_of else {
             left += line;
             continue;
@@ -237,6 +240,7 @@ pub(super) fn github(at: &At, text: &str) -> Result<Taken, Odd> {
             format!("gh:{host}"),
             vec![("GH_TOKEN".into(), Secret::new(value))],
         );
+        left += &line.replace(value, IN_DOMA_KEYS);
         // The active user's stands there twice.
         if !entries.iter().any(|entry| entry.values == new.values) {
             entries.push(new);

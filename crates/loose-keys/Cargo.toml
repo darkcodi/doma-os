@@ -19,6 +19,7 @@ base64 = "0.22"
 doma-key-finder.workspace = true
 doma-packages.workspace = true
 jiff.workspace = true
+libc.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "rand", "thread"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -32,3 +33,7 @@ zeroize = { version = "1.9", features = ["std"] }
 doma-key-finder = { workspace = true, features = ["fake"] }
 doma-loose-keys = { path = ".", features = ["fake"] }
 tempfile.workspace = true
+
+[[example]]
+name = "home"
+required-features = ["fake"]

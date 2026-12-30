@@ -74,6 +74,8 @@ pub struct Taken {
 pub enum Left {
     /// Other text in its place.
     Text(String),
+    /// The same, for a text that isn't plain everywhere, such as the history of a shell.
+    Bytes(Vec<u8>),
     /// The same, with references to the values of the one entry. What a reference looks like is up to Doma Keys.
     References(String, Vec<Cut>),
     /// It goes away. The public half of an SSH key has to be there first.
@@ -127,7 +129,7 @@ pub(crate) fn values(way: Way, bytes: &[u8]) -> Option<Vec<Secret>> {
             | Way::Hetzner
     );
     // One that is written in another way is still looked at by the finder.
-    let entries = is_known.then(|| take(way, &at, bytes).ok())??.entries;
+    let entries = is_known.then(|| read(way, &at, bytes).ok())??.entries;
     let is_name = |name: &str| name.ends_with("_USERNAME");
     Some(
         entries
@@ -141,10 +143,22 @@ pub(crate) fn values(way: Way, bytes: &[u8]) -> Option<Vec<Secret>> {
 
 /// Takes the keys out of the bytes of a file.
 pub fn take(way: Way, at: &At, bytes: &[u8]) -> Result<Taken, Odd> {
+    let taken = read(way, at, bytes)?;
+    match taken.entries.is_empty() {
+        true => odd(NOTHING),
+        false => Ok(taken),
+    }
+}
+
+/// The same, also if there is no key in it.
+fn read(way: Way, at: &At, bytes: &[u8]) -> Result<Taken, Odd> {
+    if matches!(way, Way::History | Way::Note) {
+        return files::notes(way, at, bytes);
+    }
     let Ok(text) = std::str::from_utf8(bytes) else {
         return odd("There is more than text in the file.");
     };
-    let taken = match way {
+    match way {
         Way::Cargo => tables::cargo(at, text),
         Way::Hetzner => tables::hetzner(at, text),
         Way::Aws => lines::aws(at, text),
@@ -157,12 +171,7 @@ pub fn take(way: Way, at: &At, bytes: &[u8]) -> Result<Taken, Odd> {
         Way::Ssh => files::ssh(at, text),
         Way::Whole => files::whole(at, text),
         Way::Env => files::env(at, text),
-        Way::History | Way::Note => files::notes(way, at, text),
-        Way::Stays(_) => return odd("This key can't move."),
-    }?;
-    match taken.entries.is_empty() {
-        true => odd(NOTHING),
-        false => Ok(taken),
+        Way::History | Way::Note | Way::Stays(_) => odd("This key can't move."),
     }
 }
 

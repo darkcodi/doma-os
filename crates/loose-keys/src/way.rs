@@ -6,7 +6,7 @@
 //! | `~/.aws/credentials` | Region and the like | `credential_process` in `~/.aws/config` starts `doma-aws-key` |
 //! | `config.json` of Docker, `auth.json` of Podman | The names of the servers | `credHelpers` in there starts `docker-credential-doma` |
 //! | `~/.git-credentials`, addresses in `.git/config` | Nothing, or the address without the key | Git's settings start `git-credential-doma` for this server |
-//! | `hosts.yml` of `gh` | Host and user | Doma Keys, between `gh` and GitHub |
+//! | `hosts.yml` of `gh` | A word in place of the token | Doma Keys, between `gh` and GitHub |
 //! | A private SSH key | The public half beside it | The agent of Doma Keys |
 //! | `.env` | A reference in place of each key | `doma keys run`, in the environment |
 //! | `.npmrc`, `.pypirc`, Hetzner's `cli.toml` | Everything else | `doma keys run`, in the environment |
@@ -108,7 +108,7 @@ impl Way {
             Way::Env => {
                 "After a move, start your program with “doma keys run --” before its name.".into()
             }
-            Way::History => "After a move, there are stars in its place in the history.".into(),
+            Way::History => "After a move, there are stars in its place. A shell that is open can write it back.".into(),
             Way::Note => "After a move, the file says that the key is in Doma Keys.".into(),
             Way::Whole => {
                 "After a move, the file is gone, and Doma Keys has what was in it.".into()

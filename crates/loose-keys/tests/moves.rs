@@ -293,14 +293,15 @@ fn programs_find_what_they_need_afterwards() {
     let (home, text) = after("Projects/shop/.git/config", "GitHub token");
     assert_eq!(
         text,
-        "[remote \"origin\"]\n\turl = https://github.com/sam/shop.git\n"
+        "[remote \"origin\"]\n\turl = https://github.example.org/sam/shop.git\n"
     );
-    assert_eq!(home.read(".gitconfig"), own);
+    let other = own.replace("github.com", "github.example.org");
+    assert_eq!(home.read(".gitconfig"), other);
 
     let (_, text) = after(".config/gh/hosts.yml", "GitHub token");
     assert_eq!(
         text,
-        "github.com:\n    users:\n        sam:\n    user: sam\n"
+        "github.com:\n    users:\n        sam:\n            oauth_token: kept-in-doma-keys\n    user: sam\n    oauth_token: kept-in-doma-keys\n"
     );
     let (home, text) = after(".npmrc", "npm token");
     assert_eq!(
@@ -343,8 +344,8 @@ fn ssh_finds_its_key_by_the_public_half() {
 #[test]
 fn a_project_keeps_references() {
     let (home, text) = after("Projects/shop/.env", "AWS key");
-    let expected = "# The shop\nPORT=8080\nAWS_ACCESS_KEY_ID=doma-keys:shop/AWS_ACCESS_KEY_ID\n\
-                    export AWS_SECRET_ACCESS_KEY=doma-keys:shop/AWS_SECRET_ACCESS_KEY\nLOG=debug\n";
+    let expected = "# The shop\nPORT=8080\nAWS_ACCESS_KEY_ID=doma://shop/AWS_ACCESS_KEY_ID\n\
+                    export AWS_SECRET_ACCESS_KEY=doma://shop/AWS_SECRET_ACCESS_KEY\nLOG=debug\n";
     assert_eq!(text, expected);
     let entry = home.vault.entries().remove(0);
     assert_eq!((entry.sort, &*entry.name), (Sort::Project, "shop"));
@@ -459,4 +460,111 @@ fn odd_files_stay_as_they_are() {
         home.go("Documents/link.txt", "GitHub token", None),
         Err(Failed::File(..))
     ));
+}
+
+#[test]
+fn two_keys_for_the_same_thing_never_become_one() {
+    let home = Home::new();
+    home.go(".git-credentials", "Git password", None).unwrap();
+    let other = home
+        .read("Projects/shop/.git/config")
+        .replace("github.example.org", "github.com");
+    fake::put(home.at(), "Projects/shop/.git/config", &other).unwrap();
+    let before = home.vault.entries();
+    assert!(
+        matches!(home.go("Projects/shop/.git/config", "GitHub token", None), Err(Failed::Other(name)) if name == "github.com")
+    );
+    assert_eq!(
+        (home.read("Projects/shop/.git/config"), home.vault.entries()),
+        (other, before)
+    );
+
+    // Two in one file, too.
+    let token = |seed| doma_key_finder::fake::github(seed);
+    let two = format!(
+        "https://sam:{}@example.org\nhttps://eve:{}@example.org\n",
+        token(30),
+        token(31)
+    );
+    fake::put(home.at(), ".git-credentials", &two).unwrap();
+    assert!(matches!(
+        home.go(".git-credentials", "Git password", None),
+        Err(Failed::Other(_))
+    ));
+    assert_eq!(home.read(".git-credentials"), two);
+
+    // The same names with other values are for another start of the program.
+    fake::put(
+        home.at(),
+        "Projects/shop/.env.production",
+        &format!("AWS_ACCESS_KEY_ID={}\n", doma_key_finder::fake::aws_id(32)),
+    )
+    .unwrap();
+    home.go("Projects/shop/.env", "AWS key", None).unwrap();
+    home.go("Projects/shop/.env.production", "AWS key", None)
+        .unwrap();
+    let names: Vec<String> = home
+        .vault
+        .entries()
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(names, ["github.com", "shop", "shop.production"]);
+    assert_eq!(
+        home.read("Projects/shop/.env.production"),
+        "AWS_ACCESS_KEY_ID=doma://shop.production/AWS_ACCESS_KEY_ID\n"
+    );
+}
+
+#[test]
+fn a_history_with_odd_bytes_loses_only_the_key() {
+    let home = Home::new();
+    let token = doma_key_finder::fake::github(40);
+    let line = |key: &str| {
+        [
+            b"echo \xff\x83\xf0\n",
+            format!("TOKEN={key} run\n").as_bytes(),
+            b"\xe9nd\n",
+        ]
+        .concat()
+    };
+    std::fs::write(home.at().join(".zsh_history"), line(&token)).unwrap();
+    home.go(".zsh_history", "GitHub token", None).unwrap();
+    assert_eq!(
+        std::fs::read(home.at().join(".zsh_history")).unwrap(),
+        line("***")
+    );
+    // The next one is another key and another entry.
+    std::fs::write(
+        home.at().join(".zsh_history"),
+        line(&doma_key_finder::fake::github(41)),
+    )
+    .unwrap();
+    home.go(".zsh_history", "GitHub token", None).unwrap();
+    assert_eq!(home.vault.entries().len(), 2);
+}
+
+#[test]
+fn a_public_half_of_another_key_doesn_t_count() {
+    let home = Home::new();
+    let key = home.read(".ssh/id_ed25519");
+    fake::put(
+        home.at(),
+        ".ssh/id_ed25519.pub",
+        "ssh-ed25519 AAAAother sam@pc\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        home.go(".ssh/id_ed25519", "SSH key", None),
+        Err(Failed::WithoutPublic)
+    ));
+    assert_eq!(home.read(".ssh/id_ed25519"), key);
+    // An old kind of key doesn't say its public half, and Doma Keys doesn't either here.
+    let old = doma_key_finder::fake::private_key(50);
+    fake::put(home.at(), ".ssh/id_rsa", &old).unwrap();
+    assert!(matches!(
+        home.go(".ssh/id_rsa", "SSH key", None),
+        Err(Failed::WithoutPublic)
+    ));
+    assert_eq!(home.read(".ssh/id_rsa"), old);
 }

@@ -21,6 +21,12 @@ pub(super) fn docker(at: &At, text: &str) -> Result<Taken, Odd> {
                 continue;
             };
             if let Some((user, secret)) = sign_in(own) {
+                // Podman asks a helper only for a whole server.
+                if at.path.contains("containers") && server.contains('/') {
+                    return odd(
+                        "One of the passwords in it is only for a part of a server, and Podman reads those only in this file.",
+                    );
+                }
                 entries.push(Entry {
                     sort: Sort::Token,
                     name: format!("Docker {}", host(server)),

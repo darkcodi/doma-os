@@ -123,7 +123,7 @@ pub fn files() -> Vec<(&'static str, String)> {
         (
             "Projects/shop/.git/config",
             format!(
-                "[remote \"origin\"]\n\turl = https://{}@github.com/sam/shop.git\n",
+                "[remote \"origin\"]\n\turl = https://{}@github.example.org/sam/shop.git\n",
                 fake::github(12)
             ),
         ),
@@ -194,6 +194,22 @@ impl Vault for Fake {
         way.moves()
     }
 
+    fn has_other(&mut self, entry: &Entry) -> Result<bool, Trouble> {
+        self.is_open()?;
+        let inside = self.0.lock().unwrap();
+        let own = inside
+            .entries
+            .iter()
+            .filter(|own| own.purpose == entry.purpose)
+            .flat_map(|own| &own.values);
+        Ok(own.into_iter().any(|(name, value)| {
+            entry
+                .values
+                .iter()
+                .any(|(other, new)| other == name && new != value)
+        }))
+    }
+
     fn keep(&mut self, entry: &Entry) -> Result<Kept, Trouble> {
         self.is_open()?;
         let mut inside = self.0.lock().unwrap();
@@ -229,7 +245,7 @@ impl Vault for Fake {
     }
 
     fn reference(&self, _: &str, entry: &Entry, name: &str) -> String {
-        format!("doma-keys:{}/{name}", entry.name)
+        format!("doma://{}/{name}", entry.name)
     }
 
     fn set_up(&mut self, way: Way) -> Result<(), Trouble> {

@@ -50,9 +50,31 @@ pub struct Where<'a> {
     pub guarded: &'a [PathBuf],
 }
 
-/// Looks at everything that has changed, and puts it into the list. It can take minutes, so give the process a low priority. `stop`
-/// ends it early.
+/// Looks at everything that has changed, and puts it into the list. It can take minutes, and lets everything else on the computer go
+/// first. `stop` ends it early.
 pub fn look(places: &Where, limits: &Limits, stop: &AtomicBool) -> io::Result<List> {
+    std::thread::scope(|scope| {
+        // A thread of its own, because nobody may raise a priority again.
+        let look = scope.spawn(|| {
+            step_back();
+            go_through(places, limits, stop)
+        });
+        look.join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// The lowest priority for the processor and the disk, for this thread alone.
+fn step_back() {
+    const PROCESS: libc::c_int = 1;
+    const IDLE: libc::c_int = 3 << 13;
+    // Neither is worth giving up for.
+    let _ = rustix::process::setpriority_process(None, 19);
+    // SAFETY: it only takes numbers.
+    let _ = unsafe { libc::syscall(libc::SYS_ioprio_set, PROCESS, 0, IDLE) };
+}
+
+fn go_through(places: &Where, limits: &Limits, stop: &AtomicBool) -> io::Result<List> {
     // Its salt has to be on the disk before the first checksum is made with it.
     let list = List::change(places.state, |list| list.clone())?;
     let before = Seen::read(places.state);

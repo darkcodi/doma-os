@@ -10,10 +10,11 @@
 //! copy of the file: it would have the key in it.
 
 use crate::kinds::{self, At, Beside, Left, Needs, Odd};
-use crate::outside::{Kept, Trouble, Vault};
+use crate::outside::{Entry, Kept, Trouble, Vault};
 use crate::{List, read, way};
 use std::io;
 use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 const LARGEST: u64 = 32 * 1024 * 1024;
 
@@ -36,10 +37,14 @@ pub enum Failed {
     Odd(#[from] Odd),
     #[error("Doma Keys has another value than the file. The file stays as it is.")]
     Different,
+    #[error(
+        "There is another key for “{0}” already, and Doma can't tell which one counts. The file stays as it is."
+    )]
+    Other(String),
     #[error("The file has changed in the meantime. Try it again.")]
     Meanwhile,
     #[error(
-        "SSH needs the public half of this key, and Doma Keys doesn't know it. The file stays as it is."
+        "SSH needs the public half beside this key, and it is missing or belongs to another one. The file stays as it is."
     )]
     WithoutPublic,
     #[error(
@@ -100,6 +105,14 @@ impl Move<'_> {
         };
         let taken = kinds::take(way, &at, &content.bytes)?;
 
+        // Neither in the file nor in Doma Keys may another key be for the same thing.
+        for (number, entry) in taken.entries.iter().enumerate() {
+            let is_twice =
+                |other: &Entry| other.purpose == entry.purpose && other.values != entry.values;
+            if taken.entries[..number].iter().any(is_twice) || vault.has_other(entry)? {
+                return Err(Failed::Other(crate::words::clean(&entry.name)));
+            }
+        }
         let mut kept: Vec<Kept> = Vec::new();
         for entry in &taken.entries {
             kept.push(vault.keep(entry)?);
@@ -115,17 +128,18 @@ impl Move<'_> {
         step(Step::SetUp)?;
 
         let text = match &taken.left {
-            Left::Text(text) => Some(zeroize::Zeroizing::new(text.clone())),
+            Left::Text(text) => Some(Zeroizing::new(text.clone().into_bytes())),
+            Left::Bytes(bytes) => Some(Zeroizing::new(bytes.clone())),
             Left::References(text, cuts) => {
                 // From the end, so that the places before stay right.
-                let mut text = zeroize::Zeroizing::new(text.clone());
+                let mut text = Zeroizing::new(text.clone());
                 let mut cuts: Vec<_> = cuts.iter().collect();
                 cuts.sort_by_key(|cut| std::cmp::Reverse(cut.range.start));
                 for cut in cuts {
                     let reference = vault.reference(&kept[0].id, &taken.entries[0], &cut.name);
                     text.replace_range(cut.range.clone(), &reference);
                 }
-                Some(text)
+                Some(Zeroizing::new(text.as_bytes().to_vec()))
             }
             Left::Gone(beside) => {
                 let public = kept[0].public.as_ref().or(taken.entries[0].public.as_ref());
@@ -139,7 +153,7 @@ impl Move<'_> {
             return Err(Failed::Meanwhile);
         }
         match &text {
-            Some(text) => read::replace(&file, text.as_bytes(), content.mode).map_err(failed)?,
+            Some(bytes) => read::replace(&file, bytes, content.mode).map_err(failed)?,
             None => read::remove(&file).map_err(failed)?,
         }
         step(Step::Changed)?;
@@ -235,7 +249,15 @@ fn put_beside(beside: &Beside, public: Option<&String>) -> Result<(), Result<Fai
         Beside::Public(path) => (path, String::new(), 0o644),
     };
     if path.symlink_metadata().is_ok() {
-        return Ok(());
+        // The second word is the key. The third is only a remark.
+        let is_same = |public: &String| {
+            let there = std::fs::read_to_string(path).unwrap_or_default();
+            there.split_whitespace().nth(1) == public.split_whitespace().nth(1)
+        };
+        return match (beside, public) {
+            (Beside::Public(_), Some(public)) if !is_same(public) => Err(Ok(Failed::WithoutPublic)),
+            _ => Ok(()),
+        };
     }
     let text = match beside {
         Beside::Public(_) => format!("{}\n", public.ok_or(Ok(Failed::WithoutPublic))?.trim_end()),
