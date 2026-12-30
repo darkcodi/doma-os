@@ -51,14 +51,29 @@ impl Memory {
         file.take(1 << 20)
             .read_to_string(&mut text)
             .map_err(|e| Error::io(&folder.path_of(name), e))?;
+        Memory::parse(&text, &folder.path_of(name).display().to_string()).map(Some)
+    }
+
+    /// `name`: what a sentence calls it.
+    pub fn parse(text: &str, name: &str) -> Result<Memory> {
         // Not repaired in silence: without it, this computer doesn't know whom to believe.
-        toml::from_str(&text).map(Some).map_err(|_| {
+        toml::from_str(text).map_err(|_| {
             Error::Other(format!(
-                "{} is damaged. It says which computers this one trusts. Move it away, and then type in your \
-                 recovery key.",
-                folder.path_of(name).display()
+                "{name} is damaged. It says which computers this one trusts. Move it away, and then type in your \
+                 recovery key."
             ))
         })
+    }
+
+    pub fn text(&self) -> Result<String> {
+        let text = toml::to_string(self).map_err(|e| {
+            Error::Other(format!(
+                "The list of trusted computers can't be written: {e}."
+            ))
+        })?;
+        Ok(format!(
+            "# The computers that this one trusts with your secrets. Doma writes this file.\n{text}"
+        ))
     }
 
     pub fn save(&self, folder: &Folder, name: &str) -> Result<()> {
@@ -69,14 +84,9 @@ impl Memory {
     }
 
     fn write(&self, folder: &Folder, name: &str, over: Over) -> Result<()> {
-        let text = toml::to_string(self)
-            .map_err(|e| Error::Other(format!("{name} can't be written: {e}.")))?;
         let mut draft = folder.draft(name, 0o600, 0o700)?;
         draft
-            .write_all(
-                format!("# The computers that this one trusts with your secrets. Doma writes this file.\n{text}")
-                    .as_bytes(),
-            )
+            .write_all(self.text()?.as_bytes())
             .map_err(|e| Error::io(&folder.path_of(name), e))?;
         draft.place(over)?;
         Ok(())
