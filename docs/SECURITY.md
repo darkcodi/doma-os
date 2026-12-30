@@ -255,7 +255,7 @@ Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only betwe
 The installed worker accepts only a list of expected program outputs and supported source files. The client cannot choose a shell command, a Nix expression or a store on the server. The worker uses a private store and a sandbox. The receiving computer checks the request, transfer and program hashes, paths and references against the local plan. The import is limited to that update. Pairing does not add a system-wide trusted cache.
 
 - Each new pairing needs a one-time code from the PC, even over Tailscale. It expires after ten minutes or one successful pairing. Generating another code invalidates the previous one. The connection is encrypted. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
-- The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. A program can print a secret into its output.
+- The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. The computer where a build was started also notes who started it, such as Claude Code, and in which folder, for [`doma hit`](#was-i-hit). A program can print a secret into its output.
 - The PC fetches dependencies separately. Bubblewrap gives build scripts, compiler plug-ins and tests their own home folder, processes and temporary files. By default they cannot reach the network, desktop or the computer's devices. A [Doma task](#agents-and-tests) can submit builds through its coordinator without receiving the PC's keys or a general network connection.
 - On the computer that builds a project, you can allow the network, KVM or FUSE for that project. Network access includes local services. KVM exposes only `/dev/kvm` and FUSE only `/dev/fuse`. These choices apply to the next build, including its dependencies, scripts and tests. They follow the workspace across Git worktrees of the same computer. Another client with the same project name gets its own settings. Only the owner can make these choices in Build server. A project manifest cannot grant access.
 
@@ -400,13 +400,15 @@ Then it says what the package could read and which keys to replace. `--all` list
 | Downloaded | Its files were on the disk. Nothing of them ran yet |
 | Built | It was compiled. Its code ran if somebody then started the program or its tests |
 | Its own code ran while it was built | It has a build script or a macro, and that ran as a program of yours |
-| Part of … | It is in a finished program |
+| Part of … | It is in a finished program. If that runs as root, or is Doma itself, it could read everything |
 
 **A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
 
+**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too.
+
 **A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
 
-The command only reads. It stays offline, sends nobody the names of your projects, and never opens a file with a key. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
+The command only reads, sends nobody the names of your projects, and never opens a file with a key. It stays offline, except for an ID that the list on this computer doesn't have yet. Then it gets the whole list anew, as the daily look does. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
 
 ## What Doma can't protect you from
 
