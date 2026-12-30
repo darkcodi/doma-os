@@ -97,6 +97,7 @@ fn programs_hear_nothing_about_logins() {
         panic!("everybody may ask for names");
     };
     assert_eq!(names.len(), 9);
+    assert!(names.iter().any(|name| name.from == github::TOKEN));
     assert!(
         names
             .iter()
@@ -143,6 +144,15 @@ fn a_project_is_found_from_inside_of_it() {
     assert_eq!(at("/home/sam/Projects/shop/src/pages"), Ok(6));
     assert_eq!(at("/home/sam/Projects/weather-bot"), Ok(3));
     assert_eq!(at("/home/sam/Projects/shopping"), Err(Refusal::NoSuchEntry));
+    // `.env` counts, and `.env.production` only by its own name.
+    let folder = "/home/sam/Projects/shop";
+    let production = NewEntry::project("shop.production", folder, [("A".into(), Secret::new("b"))])
+        .with(
+            field::FROM,
+            "project:/home/sam/Projects/shop/.env.production",
+        );
+    keys.add(production);
+    assert_eq!(at(folder), Ok(6));
 }
 
 /// What the finder does with a key in a file, also if it was stopped in the middle.
@@ -246,8 +256,15 @@ fn a_program_cant_choose_what_an_entry_is_for() {
     let publish = Wants::Publish {
         what: "publish".into(),
         package: "parser 1.2.0".into(),
+        server: None,
+    };
+    let evil = Wants::Publish {
+        what: "publish".into(),
+        package: "parser 1.2.0".into(),
+        server: Some("evil.example".into()),
     };
     for (title, wants) in [
+        ("crates.io", evil),
         ("crates.io", server("localhost")),
         ("crates.io", server("crates.io")),
         ("crates.io", start()),
@@ -271,6 +288,29 @@ fn a_program_cant_choose_what_an_entry_is_for() {
         .ask(&give("gh", &[], server("api.github.com")))
         .unwrap();
     assert_eq!(keys.asked()[2].wants, "have the key for api.github.com");
+    let asked = keys.asked().len();
+    // It has no name, and that is said before anybody is asked.
+    let both = program.ask(&give("gh", &["user", "token"], server("github.com")));
+    assert_eq!(
+        (both, keys.asked().len()),
+        (Err(Refusal::NoSuchEntry), asked)
+    );
+    // Git over https finds the same one.
+    program.ask(&give("gh", &[], server("github.com"))).unwrap();
+    // Only a registry that isn't public needs its token for reading.
+    keys.add(NewEntry::token(
+        "work",
+        "cargo:work",
+        "crates.work.example",
+        Secret::new("x"),
+    ));
+    program
+        .ask(&give("work", &[], server("crates.work.example")))
+        .unwrap();
+    assert_eq!(
+        program.ask(&give("work", &[], server("evil.example"))),
+        Err(Refusal::OtherServer)
+    );
 }
 
 #[test]

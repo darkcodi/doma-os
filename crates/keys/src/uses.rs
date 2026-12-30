@@ -89,9 +89,9 @@ pub enum Use {
         command: String,
         does: Does,
     },
-    /// `cargo publish`, or `yank`. Nobody can undo it, so it asks each time.
+    /// `cargo publish`, `yank` and `owner`. Nobody can undo the first one, so it asks each time.
     Publish {
-        /// `publish`, `yank`
+        /// `publish`, `yank`, `unyank`, `owner`, as the program says. The token does all of that, whatever it says.
         what: String,
         /// `parser 1.2.0`, as the program says.
         package: String,
@@ -286,10 +286,15 @@ impl Use {
             Use::Sign { what, title, .. } if !title.is_empty() => format!("Sign a {}", name(what)),
             Use::Sign { .. } => "Sign something".into(),
             Use::GitHub { command, .. } => clean(command, 80),
-            Use::Publish { what, package, .. } if what == "yank" => {
-                format!("Yank {}", name(package))
+            Use::Publish { what, package, .. } => {
+                let does = match what.as_str() {
+                    "yank" => "Yank",
+                    "unyank" => "Bring back",
+                    "owner" => "Change the owners of",
+                    _ => "Publish",
+                };
+                format!("{does} {}", name(package))
             }
-            Use::Publish { package, .. } => format!("Publish {}", name(package)),
             Use::Start { values, .. } => format!("Start with {}", plural(values.len(), "value")),
             Use::Read { server } => format!("Read {}", name(server)),
             Use::Print => "Print it".into(),
@@ -388,9 +393,6 @@ impl Use {
                 ..
             } => clean(what, 160),
             Use::GitHub { .. } => "use GitHub".into(),
-            Use::Publish { what, registry, .. } if what == "yank" => {
-                format!("take back a version at {}", name(registry))
-            }
             Use::Publish { registry, .. } => format!("publish at {}", name(registry)),
             Use::Start { .. } => format!("start with the values of {title}"),
             Use::Read { server } => format!("have the key for {}", name(server)),
@@ -428,7 +430,7 @@ impl Use {
                 fact("It says", clean(command, 200));
                 fact("Values", listed(values));
             }
-            Use::Publish { package, .. } => fact("It says", name(package)),
+            Use::Publish { .. } => fact("It says", self.short()),
             Use::Keep { changes, .. } => {
                 if !changes {
                     fact("It says", title.clone());
@@ -553,6 +555,12 @@ pub fn sentence(line: &Entry) -> String {
         ("Sign ", "signed ", "sign "),
         ("Publish ", "published ", "publish "),
         ("Yank ", "took back ", "take back "),
+        ("Bring back ", "brought back ", "bring back "),
+        (
+            "Change the owners of ",
+            "changed the owners of ",
+            "change the owners of ",
+        ),
         ("Start with ", "started with ", "start with "),
         ("Read ", "read ", "read "),
         ("Export ", "exported ", "export "),
@@ -762,6 +770,17 @@ mod tests {
         assert_eq!(question.wants, "publish at crates.io");
         assert_eq!(question.facts[1].1, "“crates.io”, which cargo gets to see");
         assert_eq!((question.minutes, question.seen), (0, true));
+        // What the program says about it is no part of the sentence, because the token does all of it.
+        let owner = Use::Publish {
+            what: "owner".into(),
+            package: "parser".into(),
+            registry: "crates.io".into(),
+        };
+        let question = owner.question(Some(&row("crates.io")), "cargo");
+        assert_eq!(question.wants, "publish at crates.io");
+        assert_eq!(question.facts[0].1, "Change the owners of parser");
+        let line = owner.line(Some(&row("crates.io")), &By::default(), Answer::Once);
+        assert!(sentence(&line).ends_with(" changed the owners of parser."));
         let delete = gh(Does::Changes("delete the repository sam/shop".into()));
         let question = delete.question(Some(&row("gh")), "");
         assert_eq!(question.wants, "delete the repository sam/shop");
