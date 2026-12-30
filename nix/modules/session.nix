@@ -79,7 +79,8 @@ in
   };
   security.wrappers.oo7-daemon.enable = false;
 
-  # You type your password to sign in and to unlock the screen, and never after that (docs/SECURITY.md).
+  # You type your password to sign in and to unlock the screen, and never after that (docs/SECURITY.md). A program that wants root
+  # needs a click (guard.nix).
   security.sudo = {
     wheelNeedsPassword = false;
     execWheelOnly = true;
@@ -89,10 +90,18 @@ in
     # The only JavaScript in Doma (docs/DECISIONS.md). polkit reads its rules in no other language, and it can't be said without
     # a rule: the defaults of an action know only whether somebody sits at the computer. That is true of the greeter, too, and
     # not of the owner who signs in over the network.
+    #
+    # The guard says what it should be, in one of polkit's own words (services/guard/src/polkit.rs). If it doesn't answer, polkit does
+    # what it does on any other computer: it asks for the password in the terminal.
     extraConfig = ''
       polkit.addRule(function (action, subject) {
         if (subject.isInGroup("wheel")) {
-          return polkit.Result.YES;
+          ${
+            if config.doma.guard.asksForRoot then
+              ''try { return polkit.spawn(["${package}/bin/doma-guard-service", "may", action.id, "" + subject.pid]).trim() || null; } catch (error) { return null; }''
+            else
+              "return polkit.Result.YES;"
+          }
         }
       });
     '';

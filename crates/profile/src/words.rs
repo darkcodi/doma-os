@@ -1682,6 +1682,15 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let said = Said::new("security.known-holes", rank::OWNER, title);
         out.push(said.then(": ", on_or_off(new.security.known_holes)));
     }
+    if old.security.ask_for_root != new.security.ask_for_root {
+        let title = "Ask before a program becomes root";
+        let said = Said::new(
+            "security.ask-for-root",
+            asks(new.security.ask_for_root),
+            title,
+        );
+        out.push(said.then(": ", on_or_off(new.security.ask_for_root)));
+    }
     if old.security.keys_in_pushes != new.security.keys_in_pushes {
         let title = "Ask before a push with a key in it";
         let said = Said::new(

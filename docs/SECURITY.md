@@ -78,6 +78,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Running a command from a shortcut or at sign-in
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
+- Letting programs become root [without a question](#becoming-root)
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - No longer asking before a [push with a key in it](#keys-in-a-push)
@@ -134,9 +135,49 @@ About the entries themselves:
 
 You type your password to sign in and to unlock the screen. After that, Doma doesn't ask for it again: not when you go back in History, and not for installing, updating or `sudo` either. There is one person per computer, and the computer is theirs. ([Proposed](DECISIONS.md#filled-in-by-these-docs) for everything but History)
 
-Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. For a change of the profile, it comes only if that brings one of the [sensitive settings](#sensitive-settings). That keeps you informed. It isn't a barrier, because `sudo` runs at once.
+Doma's own apps still wait for your click before they change the system. If another program asks Doma for a change, a prompt says which program it is and what it wants. For a change of the profile, it comes only if that brings one of the [sensitive settings](#sensitive-settings). That keeps you informed. A program that wants to be root itself has to wait for [another window](#becoming-root).
 
-**The catch:** a harmful program that runs as you can change the system, and not just your files. A password prompt wouldn't protect those files either, and on a computer with one person they matter most. That is why apps from outside Doma run [in rooms](#what-an-app-sees), where there is no `sudo` and nothing of yours. The catch stays for what you start in Terminal, and for apps that may do everything.
+**The catch:** a harmful program that runs as you can still read and change your files. A password prompt wouldn't protect those either, and on a computer with one person they matter most. That is why apps from outside Doma run [in rooms](#what-an-app-sees), where there is no `sudo` and nothing of yours. The catch stays for what you start in Terminal, and for apps that may do everything.
+
+### Becoming root
+
+Until version 0.2.7, every program that ran as you could become root without a question. Now a program needs your click, and what you type yourself still needs nothing. ([Decided](DECISIONS.md#the-product))
+
+| Who wants root | What happens |
+| --- | --- |
+| **You type it** in Terminal, in another terminal app, on a console or from another computer over SSH | It runs at once |
+| **You click** in one of Doma's own windows | It runs at once |
+| **A program or a script,** also one that you have started yourself | [A window](DESIGN.md#a-program-that-wants-root) shows the exact command, its folder and what started it. **Allow** counts once, or for everything this program starts, for 15 minutes |
+
+- **The guard** decides this, a service that runs as root (`services/guard`). `sudo` loads a small part of Doma that asks it for every command, whatever stands in the environment and whenever somebody was asked the last time. polkit asks it, too, so `systemctl`, `pkexec` and `run0` go the same way. What polkit allows everybody at the computer stays free, such as mounting a USB drive, and so do the settings of networks.
+- **Typed** means that only shells are between the command and a terminal that the session has started, and that the command has the keyboard. The kernel says who has started whom, and a program can't change that. If a part of the chain is gone, it isn't typed. Neither is what a program types: `tmux`, `script`, `expect`, a terminal inside of an editor, or `ssh` to this same computer.
+- **Only the window can answer.** The guard starts it itself, as a user of its own (`doma-question`), so no program of yours can look into it, change it or end it. It lies above everything, and only a real keyboard and a real mouse work in it, not one that a program has made with `/dev/uinput`. Before the guard shows it, it makes sure that the desktop behind the socket is the one that the sign-in has started. In the first moment, nothing in it can be clicked, and somebody who is typing gets more time.
+- **15 minutes** end early when the program ends, and Event Viewer can [take them back](DESIGN.md#event-viewer). A second Claude Code in another tab has to ask for itself. A **build script of Cargo** isn't covered: it always asks in its own name, because you meant Claude Code, and not each crate that it builds.
+- **Nobody there?** After 5 minutes the answer is no. A refused program reads on its error output that it was refused and shouldn't try again. After three no in a row, Doma doesn't ask about that program for a minute, then two, then four.
+- **Everything gets into a list,** also what you type: **As root** in Event Viewer. It is in `/var/lib/doma/guard`, only root can read it there, and it keeps half a year or 4 MB.
+- **If the guard is missing or stuck,** what you type still works, and a program gets a no. If its part in `sudo` can't be loaded, `sudo` doesn't start at all. Then choose an earlier version [before the start](ARCHITECTURE.md#from-the-menu-before-the-start).
+- **Turn it off** with [`security.ask-for-root`](PROFILES.md#security).
+
+**The other doors to root:**
+
+| Door | What stops a program there |
+| --- | --- |
+| The helper that switches systems, because whoever chooses the system is root | It obeys only Doma's profile service, a command of Doma that you have typed, and root. Everybody else has to wait for the same window. The profile service [asks you](#no-passwords-after-sign-in) for programs from outside |
+| Starting and stopping services | The profile service alone may ask for it |
+| The helper for kept folders | Nothing more than before. It only moves folders inside of your home, and [treats each request as hostile](#programs-with-full-rights) |
+| `su`, `sg`, `newgrp` | Root has no password and can't be signed in to. Groups have none either |
+| `passwd`, `mount`, `umount`, `fusermount3` and the two for user namespaces | They get root from their file and do one job. Yours can't mount what `/etc/fstab` doesn't offer |
+| Groups | You are in `wheel` and `networkmanager`, and not in those of disks, containers or virtual machines. **If you add Docker to your profile and yourself to its group,** every program can become root through it |
+| Nix | Only root is trusted. A build runs as another user |
+| Drives | A program can mount a USB drive, but nothing on it can become root |
+| Files of yours that root reads | The greeter reads one with your name and your wallpaper, as a user without rights. Nothing of root runs a file of yours by itself |
+
+**What stays open:**
+
+- **A program that you type yourself can turn into `sudo`** without a trace (`exec`). Then it looks as if you had typed that. What it starts is seen, and so is everything below Claude Code or Cargo.
+- **Whatever changes your shell** changes what you type: an alias in `~/.bashrc` can put something in front of your next `sudo`. The same goes for your `PATH`. The window shows the whole path of a command that isn't one of the system, but what that command then looks for by name, it finds in your `PATH`.
+- **Allowed is allowed.** The window shows the command, and not what is in a script that it starts.
+- **The session and the compositor run as you.** Linux doesn't let one of your programs change another one that it hasn't started. Somebody who writes an attack for Doma itself could still find a way, for example by replacing the whole desktop.
 
 ### Who may install an app
 
@@ -146,7 +187,7 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 - **Another program that asks Doma** has to wait for the prompt, such as a script with `doma profile add`. So does that command if you type it yourself. The prompt names the program and the app. The same goes for removing an app, for taking a change back and for **Get changes**, if apps would come or go with it.
 - **Whoever edits the profile by hand isn't asked.** A program that runs as you can do that, too.
 
-**The link to your apps belongs to you.** A program that runs as you can let it lead somewhere else, and then your session finds other programs under the names of your apps. `sudo` does as well, if you type only a name. Such a program can do no more with that than without it, because `sudo` runs at once anyway. Nothing that starts as root by itself looks for programs there. The activation helper never opens a path that somebody names. It only compares it with those that it knows.
+**The link to your apps belongs to you.** A program that runs as you can let it lead somewhere else, and then your session finds other programs under the names of your apps. `sudo` does as well, if you type only a name. The window about [root](#becoming-root) shows the whole path of such a program. Nothing that starts as root by itself looks for programs there. The activation helper never opens a path that somebody names. It only compares it with those that it knows.
 
 **An app can't become a part of the system on its own.** Rules for polkit and services for the message bus of the system only count from the system's own folder, and only a switch changes that. An app that has some is [built into the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), and you activate it.
 
@@ -218,9 +259,9 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 ## Programs with full rights
 
-Four programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in and one remembers which radios are off. [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The last one takes no requests at all, and can write to nothing but its own folder and the switches of the radios.
+Five programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in, one remembers which radios are off, and the guard decides [who else becomes root](#becoming-root). [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The one for the radios takes no requests at all, and can write to nothing but its own folder and their switches. The guard listens to root and to the vault of Doma Keys, answers polkit, and lets you read its list and take a permission back.
 
-The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. It never starts what opens a shell of root, turns the computer off or erases something, and none that is made from a template of the system, because what stands after the `@` would go to a program that runs as root, such as the name of a kernel module. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. As with every such prompt, that keeps you informed and is no barrier, because `sudo systemctl stop` runs at once.
+The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. It never starts what opens a shell of root, turns the computer off or erases something, and none that is made from a template of the system, because what stands after the `@` would go to a program that runs as root, such as the name of a kernel module. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. `sudo systemctl stop` leads to [the other window](#becoming-root).
 
 The app proxy runs as you. It passes on everything that third-party apps show and receive, so it talks to nothing but those apps and the compositor.
 

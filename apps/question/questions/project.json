@@ -1,5 +1,0 @@
-{
-  "project": "shop",
-  "starts": [["claude", "node .claude/setup.js"], ["git status", "docs/old/check.sh"], ["npm install", "node scripts/setup.js"]],
-  "notes": ["AGENTS.md has 41 characters that you can't see."]
-}

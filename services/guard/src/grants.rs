@@ -64,9 +64,11 @@ impl Grants {
     }
 
     /// Allows it for the program that asked, until the time is over or the program ends. `None` if it has ended already.
+    #[allow(clippy::too_many_arguments)]
     pub fn give(
         &self,
         chain: &Chain,
+        by: By,
         kind: Kind,
         item: &str,
         wants: &str,
@@ -90,7 +92,7 @@ impl Grants {
                     kind,
                     item: item.into(),
                     wants: wants.into(),
-                    by: By::of(chain),
+                    by,
                     pid: asker.pid,
                     since,
                     until,

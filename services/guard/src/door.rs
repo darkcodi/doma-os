@@ -2,7 +2,8 @@
 //! kernel says which one that is.
 
 use crate::guard::Guard;
-use doma_guard::root::{AT_ONCE, LONGEST, Request, Step};
+use doma_guard::Kind;
+use doma_guard::root::{AT_ONCE, LONGEST, Request, Step, free};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -81,7 +82,9 @@ async fn answer(mut stream: UnixStream, guard: &Guard) -> io::Result<()> {
     let request: Request = serde_json::from_slice(&line)?;
     let gone = || io::Error::other("whoever asked has ended");
     let chain = guard.reader.of_pidfd(who.as_fd()).ok_or_else(gone)?;
-    let asks = guard.is_free(&chain, request.is_typed).is_none();
+    let is_free = request.free.or_else(|| free(&chain)).is_some();
+    let is_allowed = || guard.grants.covers(Kind::Root, "", &chain).is_some();
+    let asks = !is_free && !is_allowed();
     say(&mut stream, &Step::Heard { asks }).await?;
     let (mut read, mut write) = stream.into_split();
     let verdict = tokio::select! {
