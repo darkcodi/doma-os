@@ -193,20 +193,32 @@ impl Words<'_> {
 
     fn projects(&self) -> Vec<String> {
         let named = self.of(|trace| trace.what == What::Named);
-        let mut names: Vec<&str> = Vec::new();
+        // Two projects can have the same name.
+        let key = |trace: &Trace| {
+            (
+                trace.project.clone().unwrap_or_default(),
+                trace.folder.clone(),
+            )
+        };
+        let mut names = Vec::new();
         let mut sorted = named.clone();
         sorted.sort_by_key(|trace| trace.from);
         for trace in sorted {
-            let name = trace.project.as_deref().unwrap_or_default();
+            let name = key(trace);
             if !names.contains(&name) {
                 names.push(name);
             }
         }
         let mut lines = Vec::new();
-        for name in names.iter().take(PROJECTS) {
+        for one in names.iter().take(PROJECTS) {
+            let is_alone = names.iter().filter(|other| other.0 == one.0).count() == 1;
+            let name = match &one.1 {
+                Some(folder) if !is_alone => place(folder),
+                _ => clean(&one.0),
+            };
             let mine: Vec<&Trace> = named
                 .iter()
-                .filter(|t| t.project.as_deref().unwrap_or_default() == *name)
+                .filter(|trace| key(trace) == *one)
                 .copied()
                 .collect();
             let from = mine.iter().filter_map(|trace| trace.from).min();
@@ -228,7 +240,7 @@ impl Words<'_> {
             } else {
                 format!("{start}in")
             };
-            let start = format!("{start} {}", clean(name));
+            let start = format!("{start} {name}");
             lines.push(match (from, to) {
                 (Some(from), _) if is_there => format!("{start}, since {}.", self.time(from)),
                 (None, _) => format!("{start} now."),

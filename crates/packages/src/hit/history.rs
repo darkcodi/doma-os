@@ -79,6 +79,8 @@ impl Git<'_> {
             .env("LC_ALL", "C")
             // Otherwise Git would look for another repository in the folders above.
             .env("GIT_DIR", files_of(self.folder))
+            // The settings of a project can name a folder that isn't there, and then Git does nothing at all.
+            .env("GIT_WORK_TREE", self.folder)
             .current_dir(self.folder)
             .arg("--no-pager");
         for setting in SETTINGS {
@@ -531,6 +533,7 @@ fn traces(
             version: version.clone(),
             what: What::Named,
             project: Some(project.name()),
+            folder: Some(project.folder.clone()),
             place: project.folder.join(path),
             from,
             to: if inside.is_empty() {
@@ -643,6 +646,7 @@ pub(crate) fn look_now(asked: &[Asked], project: &Project) -> Part {
                     version,
                     what: What::Named,
                     project: Some(project.name()),
+                    folder: Some(project.folder.clone()),
                     place: lock.path.clone(),
                     from: super::changed(&lock.path),
                     is_there: true,

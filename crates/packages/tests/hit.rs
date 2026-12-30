@@ -406,7 +406,7 @@ fn a_hostile_project_starts_nothing_and_shows_nothing_odd() {
     let evil = evil.to_str().unwrap();
     let mut config = fs::read_to_string(computer.places.home.join("shop/.git/config")).unwrap();
     config.push_str(&format!(
-        "[core]\n\tfsmonitor = {evil}\n\tpager = {evil}\n\tsshCommand = {evil}\n\thooksPath = {evil}\n[gpg]\n\tprogram = {evil}\n\
+        "[core]\n\tworktree = /nowhere/at/all\n\tfsmonitor = {evil}\n\tpager = {evil}\n\tsshCommand = {evil}\n\thooksPath = {evil}\n[gpg]\n\tprogram = {evil}\n\
          [log]\n\tshowSignature = true\n\tfollow = true\n[diff]\n\texternal = {evil}\n\torderFile = /dev/zero\n[pager]\n\tlog = {evil}\n\
          [diff \"x\"]\n\ttextconv = {evil}\n\tcommand = {evil}\n[remote \"origin\"]\n\turl = ext::{evil}\n\tpromisor = true\n\
          \tpartialclonefilter = blob:none\n"
@@ -478,6 +478,23 @@ fn a_build_folder_is_found_wherever_it_is() {
         answers.answers[0].words
     );
     assert_eq!(answers.answers[0].exposed.could_read, Reach::Home);
+}
+
+#[test]
+fn projects_with_the_same_name_can_be_told_apart() {
+    let computer = Computer::new();
+    computer.project("one/shop");
+    computer.commit("one/shop", "09:12", BAD, "Try");
+    computer.project("two/shop");
+    computer.commit("two/shop", "09:20", BAD, "Try");
+    let answers = computer.hit("arrayref@0.3.10");
+    assert_eq!(
+        answers.answers[0].words[..2],
+        [
+            "Yes. In ~/one/shop, since 20 Aug 09:12.",
+            "In ~/two/shop, since 20 Aug 09:20."
+        ]
+    );
 }
 
 #[test]

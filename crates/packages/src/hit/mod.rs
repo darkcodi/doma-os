@@ -165,6 +165,9 @@ pub struct Trace {
     /// The name of the project, or of the program that it is in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Where the project is. For a worktree, where its main folder is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
     /// Another folder with the same project, mostly made by an agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
@@ -567,6 +570,7 @@ fn with_worktree(mut part: Part, project: &Project) -> Part {
     if let Some(main) = &project.worktree_of {
         for trace in &mut part.traces {
             trace.worktree = trace.project.take();
+            trace.folder = trace.folder.is_some().then(|| main.clone());
             trace.project = main
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned());
