@@ -222,6 +222,15 @@ automatic = false
 
 The third setting controls [getting changes from your repository](ARCHITECTURE.md#getting-changes-from-your-repository). It is independent of both boxes and has no control in the window.
 
+### Keys in a push
+
+```toml
+[security]
+keys-in-pushes = true   # Doma asks before a push takes a key or a password along
+```
+
+`false` turns that [question](SECURITY.md#keys-in-a-push) off, for every project and at once. A program from outside Doma can't do that without your yes. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
+
 ### Projects of somebody else
 
 Before a project that isn't yours starts something by itself, Doma [asks](SECURITY.md#projects-of-somebody-else). This turns it off, and with it the settings for Git, Claude Code, npm and pnpm:

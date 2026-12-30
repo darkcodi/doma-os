@@ -94,6 +94,7 @@ All of these work with made-up devices or services.
 
 | Part | Still open |
 | --- | --- |
+| [A key in a push](DESIGN.md#a-key-in-a-push) | A real push to GitHub that is stopped, by hand and by an agent, and what GitHub answers for a private repository. How often it asks for nothing in the owner's own projects |
 | [Several displays](DESIGN.md#several-displays) and [windows on them](DESIGN.md#windows-on-several-displays) | Real monitors, a projector, a television or a dock, and a real graphics card that draws the same picture twice. Whether it stays smooth while a window is on both. The keys of a real keyboard: on some laptops, the one with the projector sends `Super+P` and lets go at once, and then the list may only flash |
 | [Halves of the screen](DESIGN.md#windows) | A real mouse or touchpad against the edge of a real monitor |
 | [Printers](DESIGN.md#printers) and [the print window](DESIGN.md#the-print-window) | Paper. How Doma's font looks in print, whether margins, both sides, landscape and colors come out as the window shows them, and what a real printer says when it has no paper or is switched off |

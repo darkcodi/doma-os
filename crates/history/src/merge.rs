@@ -488,6 +488,7 @@ pub(crate) fn label(address: &Address) -> String {
         "changes.auto-commit" => "Commit changes automatically",
         "changes.auto-push" => "Push commits automatically",
         "security.known-holes" => "Look for known holes in packages",
+        "security.keys-in-pushes" => "Ask before a push with a key in it",
         "security.new-projects" => "Ask before a new project starts something",
         "away.picture" => "When the screen saver comes",
         "away-on-battery.picture" => "When the screen saver comes on battery",

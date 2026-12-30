@@ -32,6 +32,7 @@
     ./dbus.nix
     ./firefox.nix
     ./first.nix
+    ./git.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix

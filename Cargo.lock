@@ -1392,8 +1392,6 @@ dependencies = [
  "doma-profile-service",
  "doma-screens",
  "doma-snapshot",
- "doma-starts",
- "doma-who",
  "futures-util",
  "jiff",
  "notify",
@@ -2369,6 +2367,7 @@ dependencies = [
  "doma-downloads",
  "doma-explorer",
  "doma-history",
+ "doma-key-finder",
  "doma-log",
  "doma-permission-service",
  "doma-permissions",
@@ -2376,6 +2375,7 @@ dependencies = [
  "doma-pictures",
  "doma-printing",
  "doma-profile",
+ "doma-push-check",
  "doma-secrets",
  "doma-snapshot",
  "doma-units",
@@ -2399,13 +2399,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "doma-project"
+name = "doma-push-check"
 version = "0.2.6"
 dependencies = [
  "doma-beside",
+ "doma-key-finder",
  "doma-log",
- "doma-starts",
+ "doma-profile",
  "rustix 1.1.7",
+ "serde",
  "serde_json",
  "tempfile",
  "tracing",
@@ -2744,21 +2746,6 @@ version = "0.2.6"
 dependencies = [
  "doma-log",
  "serde",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
-]
-
-[[package]]
-name = "doma-starts"
-version = "0.2.6"
-dependencies = [
- "doma-beside",
- "hex",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
 ]

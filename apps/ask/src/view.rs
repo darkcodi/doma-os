@@ -8,7 +8,7 @@ use doma_toolkit::*;
 use std::{rc::Rc, sync::Arc};
 
 /// What is inside of the frame, in every window.
-const WIDTH: f32 = 430.0;
+pub const WIDTH: f32 = 430.0;
 /// The frame and its title beside that.
 const FRAME: f32 = 8.0;
 /// So high are the approved windows inside. A question with less in it is as high as the smallest one.
@@ -89,6 +89,28 @@ pub fn frame(
     height: f32,
     ready: bool,
 ) -> View {
+    let inside = inside(picture, head, body, buttons, height, ready);
+    let mut window = framed("app", title, inside).closes(CLOSE);
+    if let Some(small) = window
+        .children
+        .first_mut()
+        .and_then(|title| title.children.first_mut())
+    {
+        *small = picture.show(16.0);
+    }
+    window.sound = Some("question");
+    window.name(head).role(Kit::AlertDialog)
+}
+
+/// The same without the frame, for a window that has one already.
+pub fn inside(
+    picture: &Icon,
+    head: &str,
+    body: Vec<View>,
+    buttons: Vec<View>,
+    height: f32,
+    ready: bool,
+) -> View {
     let mut words = vec![
         paragraph(breakable(head))
             .name(head)
@@ -110,16 +132,7 @@ pub fn frame(
         inside.control = Some(Rc::new(Clicks));
         inside = inside.id("ask.sheet");
     }
-    let mut window = framed("app", title, inside).closes(CLOSE);
-    if let Some(small) = window
-        .children
-        .first_mut()
-        .and_then(|title| title.children.first_mut())
-    {
-        *small = picture.show(16.0);
-    }
-    window.sound = Some("question");
-    window.name(head).role(Kit::AlertDialog)
+    inside
 }
 
 /// The window for a question. `ready`: its buttons can be used.

@@ -136,6 +136,21 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 ([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
 
+### A key in a push
+
+When a `git push` or **Push** in [Your changes](#your-changes) would take [a key or a password](SECURITY.md#keys-in-a-push) along, it waits, and Doma asks.
+
+<img src="images/security-options/key-in-a-commit.png" width="438" alt="A window before a push to GitHub: this commit has a key in it, in src/config.rs, line 12, on its way to a public repository. The buttons are Don't push, Show the line and Push anyway">
+
+- **It looks like [a question about an app](#a-question-about-an-app):** in front of everything, with everything behind it dark, and its buttons grey for a moment.
+- **`Return`, `Esc` and the × don't push.** Only **Push anyway** does, and then Doma doesn't ask about this key again.
+- **Show the line** opens [Notepad](#notepad) at the line. If the key is only in the commit any more, Notepad shows the file as the commit has it. The question then becomes an ordinary window, so that it doesn't cover the text. It waits for the answer beside it.
+- **Several keys are one window with a list.** **Show the line** shows the one that is chosen in it.
+- **The key itself never shows,** only its first letters.
+- When the push ends, for example with `Ctrl+C`, the window goes, too. After half an hour without an answer, nothing is pushed.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the list, and the ordinary window after **Show the line**)
+
 ### A new project
 
 When you clone or open a project of somebody else that starts programs by itself, one window says which. [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can block.

@@ -3769,6 +3769,19 @@
       }
     },
     {
+      "key": "security.keys-in-pushes",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "security.new-projects",
       "scope": "system",
       "storage": "profile",

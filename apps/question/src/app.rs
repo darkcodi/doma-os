@@ -13,6 +13,9 @@ pub const APP: AppInfo = AppInfo {
     name: "Doma",
 };
 
+/// The ordinary window, after [`Kind::is_beside`].
+const BESIDE: &str = "beside";
+
 pub enum Msg {
     /// The window has been there for a moment.
     Looked(Wait),
@@ -71,11 +74,16 @@ impl App for Window {
     type Msg = Msg;
 
     fn windows(&self) -> Vec<WindowSpec> {
-        vec![doma_ask::view::window("question")]
+        if self.is_over || !self.kind.is_beside() {
+            return vec![doma_ask::view::window("question")];
+        }
+        let sheet = self.kind.sheet();
+        vec![WindowSpec::dialog(BESIDE, sheet.title, "", doma_ask::view::WIDTH).icon(sheet.icon)]
     }
 
-    fn view(&self, _: &str, _: &ViewCx) -> View {
-        view::sheet(&self.kind.sheet(), self.chosen, self.guard.is_ready())
+    fn view(&self, window: &str, cx: &ViewCx) -> View {
+        let (sheet, ready) = (self.kind.sheet(), self.guard.is_ready());
+        view::sheet(&sheet, self.chosen, ready, window == BESIDE, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -99,9 +107,15 @@ impl App for Window {
                 let Some(button) = sheet.buttons.iter().find(|button| button.id == id) else {
                     return;
                 };
-                if let Reply::Answer(answer) = self.kind.click(button.id, self.chosen) {
-                    self.answer(&answer, cx);
+                match self.kind.click(button.id, self.chosen) {
+                    Reply::Answer(answer) => self.answer(&answer, cx),
+                    Reply::Tell(news) => (self.tell)(&news),
+                    Reply::Stay => {}
                 }
+            }
+            What::Select(rows) if event.id == view::LIST => {
+                // A click below the last row chooses nothing, and then the last one stays.
+                self.chosen = rows.single().unwrap_or(self.chosen);
             }
             What::Change(doma_toolkit::Value::Bool(true)) => {
                 let at = event.id.strip_prefix("question.choice.");
