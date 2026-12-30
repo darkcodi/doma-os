@@ -66,7 +66,7 @@ const UNKNOWN: &str = "\0\0";
 /// In letters. A longer paste is no command that somebody copied, and only its beginning is read.
 const LONGEST: usize = 1 << 20;
 /// All letters that go from one command into another. A text can double itself in every line.
-const MOST_WORK: usize = 16 << 20;
+const MOST_WORK: usize = 8 << 20;
 /// Commands inside of commands. Each takes some of the stack.
 const DEEPEST: usize = 40;
 
