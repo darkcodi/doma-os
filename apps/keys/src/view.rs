@@ -117,8 +117,8 @@ pub mod lower {
 pub fn main(app: &Keys, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.keys;
     let inside = match app.is_open() {
-        true => {
-            let side = app.side;
+        true if app.has_read() => {
+            let side = app.side();
             row([
                 places(app, cx).width(side),
                 splitter(SPLIT, side, sizes.side_range[0]..=sizes.side_range[1]),
@@ -127,7 +127,7 @@ pub fn main(app: &Keys, cx: &ViewCx) -> View {
             .align(Align::Stretch)
             .grow()
         }
-        false => closed(app),
+        _ => closed(app),
     };
     column([menus(app), tools(app), inside, status(app)])
 }
@@ -140,10 +140,17 @@ fn right(app: &Keys, cx: &ViewCx) -> View {
         Where::ToLookAt => (look_at(app, cx), look_at_details(app, cx)),
         _ => (items(app, cx), page::tabs(app, cx)),
     };
-    let high = app.below();
+    // Nothing is chosen where nothing is.
+    if app.is_empty() {
+        return column(strips(app).into_iter().chain([list.grow()]));
+    }
     let [least, most] = sizes.below_range;
+    // In a low window, some rows of the list stay in sight.
+    let strips = strips(app);
+    let room = cx.window_size().1 - sizes.around - sizes.strip * strips.len() as f32;
+    let high = app.below().min((room - sizes.list_least).max(least));
     column(
-        strips(app).into_iter().chain([
+        strips.into_iter().chain([
             list.grow(),
             splitter_down(
                 BELOW,

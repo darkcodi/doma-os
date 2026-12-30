@@ -31,7 +31,7 @@ use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What opens it.
 pub const PASSWORD: &str = "amber";
@@ -169,8 +169,8 @@ struct World {
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
     only_i_read_it: bool,
-    /// When it began, by the clock that a picture or a virtual screen has. `None`: the real one.
-    clock: Option<(Timestamp, Instant)>,
+    /// The time that a picture or a virtual screen has. `None`: the real one.
+    clock: Option<Timestamp>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
     revealed: Vec<String>,
     last: u128,
@@ -210,7 +210,7 @@ impl Fake {
     pub fn with_content_at(now: &Timestamp) -> Fake {
         let fake = Fake::new();
         let mut world = fake.world();
-        world.clock = Some((*now, Instant::now()));
+        world.clock = Some(*now);
         world.items = content::items(now);
         let id = |title: &str| {
             let item = world
@@ -351,6 +351,18 @@ impl Fake {
         world.item(id).ok()?.get(name).cloned()
     }
 
+    /// Something to look at. The wishes have the usual ones.
+    pub fn has_hint(&self, hint: Hint) {
+        let mut world = self.world();
+        world.hints.push(hint);
+        world.changed();
+    }
+
+    /// It is gone, and nobody hears of it.
+    pub fn forget_entry(&self, id: &Id) {
+        self.world().items.retain(|item| item.id != *id);
+    }
+
     pub fn set_state(&self, state: State) {
         self.world().set_state(state);
     }
@@ -480,10 +492,14 @@ pub fn asker(role: Role) -> Asker {
 }
 
 impl World {
-    /// So that what happens in a picture happens on its day, and a one-time code is the same each time.
-    fn now(&self) -> Timestamp {
-        match self.clock {
-            Some((then, since)) => then + since.elapsed(),
+    /// So that what happens in a picture happens on its day, and a one-time code is the same each time. The clock stands still there, and
+    /// goes on by so little that two changes still have two times.
+    fn now(&mut self) -> Timestamp {
+        match &mut self.clock {
+            Some(clock) => {
+                *clock += Duration::from_millis(1);
+                *clock
+            }
             None => Timestamp::now(),
         }
     }

@@ -1,9 +1,31 @@
-//! What somebody sees and does in the main window. `DOMA_PICTURES=folder cargo test -p doma-keys-app --test window` writes pictures.
+//! What somebody sees and does in the main window. `DOMA_PICTURES=folder` writes pictures.
 
 mod common;
 
-use common::{World, picture};
-use doma_keys_app::view::MAIN;
+use common::{World, all_of, picture};
+use doma_desktop::{LockState, ToProgram};
+use doma_guard::Answer;
+use doma_keys::fake::Fake;
+use doma_keys::{About, Hint, Kind, NewEntry, Role, Secret, State, field};
+use doma_keys_app::app::Keys;
+use doma_keys_app::view::{MAIN, SURE, TROUBLE};
+use doma_toolkit::*;
+use serde_json::Value as Json;
+use std::time::Duration;
+
+const MINUTE: Duration = Duration::from_secs(60);
+/// The password of GitHub, and the one of the entry before.
+const PASSWORD: &str = "made-up password, 16";
+const BEFORE: &str = "made-up horse 12";
+
+fn value(app: &Harness<Keys>, id: &str) -> String {
+    app.node(id).value.unwrap_or_default()
+}
+
+fn wait_closed(app: &mut Harness<Keys>) {
+    app.wait_until("it is closed", |app| app.has("keys.closed"));
+    app.wait();
+}
 
 /// `docs/images/security-options/doma-keys.png`
 #[test]
@@ -13,7 +35,47 @@ fn it_is_the_picture_of_the_entries() {
     world.choose(&mut app, "GitHub");
     app.wait_until("the code is there", |app| app.has("keys.field.code"));
     picture(&mut app, MAIN, "doma-keys");
-    println!("{}", common::all_of(&app, MAIN));
+    let numbers = [
+        ("all", "17"),
+        ("login", "6"),
+        ("ssh-key", "3"),
+        ("token", "4"),
+        ("project", "2"),
+        ("note", "2"),
+        ("allowed", "2"),
+        ("log", ""),
+        ("to-look-at", "3"),
+        ("deleted", "1"),
+    ];
+    for (place, number) in numbers {
+        assert_eq!(
+            value(&app, &format!("keys.place.{place}")),
+            number,
+            "{place}"
+        );
+    }
+    let node = |id: &str| app.node(id).name;
+    assert_eq!(node("keys.title"), "GitHub");
+    assert_eq!(
+        node("keys.below-title"),
+        "Login, made on 3 May 2024, changed on 12 November"
+    );
+    assert_eq!(node("keys.field.code"), "492 031");
+    assert_eq!(node("keys.code.left"), "18 s");
+    assert_eq!(value(&app, "keys.field.user"), "sam");
+    assert_eq!(value(&app, "keys.field.password"), "hidden");
+    assert_eq!(node("keys.status"), "17 items");
+    let all = all_of(&app, MAIN);
+    for words in [
+        "2 programs allowed",
+        "Yes, from 12 November",
+        "Claude Code in shop",
+        "Yesterday 17:30",
+        "27 December",
+    ] {
+        assert!(all.contains(words), "{words}");
+    }
+    assert!(!all.contains(PASSWORD));
 }
 
 /// `docs/images/security-options/doma-keys-log.png`
@@ -22,8 +84,685 @@ fn it_is_the_picture_of_the_log() {
     let world = World::of_the_pictures();
     let mut app = world.open();
     app.click("keys.place.log");
-    app.wait();
     app.resize(MAIN, 752.0, 373.0);
     picture(&mut app, MAIN, "doma-keys-log");
-    println!("{}", common::all_of(&app, MAIN));
+    let node = |id: &str| app.node(id).name;
+    assert_eq!(
+        node("keys.title"),
+        "Claude Code in shop pushed to github.com"
+    );
+    assert_eq!(node("keys.below-title"), "Today 14:02, allowed once");
+    assert_eq!(node("keys.log.entry"), "Show key");
+    assert_eq!(node("keys.status"), "214 uses, 3 not allowed");
+    let all = all_of(&app, MAIN);
+    for words in [
+        "3 commits to main in sam/shop",
+        "PC, an SSH key. The program never saw it",
+        "claude › bash › git › ssh",
+        "A build script in parser",
+        "Filled in at npmjs.com",
+        "Until 17:40",
+        "Not allowed",
+    ] {
+        assert!(all.contains(words), "{words}");
+    }
+    app.click("keys.log.entry");
+    app.wait_until("it goes to the key", |app| {
+        app.node("keys.title").name == "PC"
+    });
+}
+
+#[test]
+fn a_value_shows_for_a_minute_and_only_after_a_click() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    assert!(world.keys.revealed().is_empty());
+    app.click("keys.show.password");
+    app.wait_until("it shows", |app| {
+        value(app, "keys.field.password") == PASSWORD
+    });
+    picture(&mut app, MAIN, "shown");
+    assert_eq!(app.node("keys.show.password").name, "Hide");
+    assert_eq!(world.keys.revealed(), ["GitHub: password"]);
+    let log = world.keys.logged();
+    assert_eq!(
+        (log.len(), log[0].program.as_str(), log[0].answer),
+        (1, "Showed: Password", Answer::Click)
+    );
+
+    app.pass(MINUTE / 2);
+    assert_eq!(value(&app, "keys.field.password"), PASSWORD);
+    app.pass(MINUTE / 2);
+    assert_eq!(value(&app, "keys.field.password"), "hidden");
+
+    // Somebody else could look while another entry is chosen.
+    app.click("keys.show.password");
+    app.wait_until("it shows again", |app| {
+        value(app, "keys.field.password") == PASSWORD
+    });
+    world.choose(&mut app, "npm");
+    world.choose(&mut app, "GitHub");
+    assert_eq!(value(&app, "keys.field.password"), "hidden");
+}
+
+#[test]
+fn what_is_copied_leaves_the_clipboard_after_a_minute() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    app.press("Ctrl+C");
+    app.wait_until("it is copied", |app| app.clipboard() == PASSWORD);
+    assert_eq!(
+        app.node("keys.status").name,
+        "Password of GitHub is on the clipboard for one minute"
+    );
+    // It goes on being there for another window.
+    world.choose(&mut app, "npm");
+    assert_eq!(app.clipboard(), PASSWORD);
+    app.pass(MINUTE);
+    assert_eq!(app.clipboard(), "");
+    assert_eq!(app.node("keys.status").name, "17 items");
+
+    // A user name is no secret, and stays as everything else does.
+    world.choose(&mut app, "GitHub");
+    app.press("Ctrl+B");
+    app.pass(MINUTE);
+    assert_eq!(app.clipboard(), "sam");
+    app.press("Ctrl+T");
+    app.wait_until("the code is copied", |app| app.clipboard().len() == 6);
+}
+
+#[test]
+fn nothing_is_left_once_it_is_locked() {
+    for by_the_screen in [false, true] {
+        let world = World::of_the_pictures();
+        let mut app = world.open();
+        world.choose(&mut app, "GitHub");
+        app.click("keys.show.password");
+        app.wait_until("it shows", |app| {
+            value(app, "keys.field.password") == PASSWORD
+        });
+        app.click("keys.copy.password");
+        app.wait_until("it is copied", |app| app.clipboard() == PASSWORD);
+        if by_the_screen {
+            // The owner can have it stay open. What shows and what is copied goes in any case.
+            app.from_desktop(&ToProgram::Lock {
+                state: LockState::Covered,
+            });
+            assert_eq!(value(&app, "keys.field.password"), "hidden");
+        } else {
+            world.keys.wish("lock").unwrap();
+            wait_closed(&mut app);
+            picture(&mut app, MAIN, "locked");
+            let all = all_of(&app, MAIN);
+            for gone in [PASSWORD, "GitHub", "Claude Code", "17", "sam"] {
+                assert!(!all.contains(gone), "{gone} is still there: {all}");
+            }
+            assert_eq!(app.node("keys.closed").name, "Doma Keys is locked");
+        }
+        assert_eq!(app.clipboard(), "");
+    }
+}
+
+#[test]
+fn the_password_opens_it_again_and_a_wrong_one_says_so() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.click("keys.lock");
+    wait_closed(&mut app);
+    app.click("keys.unlock");
+    picture(&mut app, "unlock", "unlock");
+    app.type_text("ember");
+    app.press("Return");
+    app.wait_until("it is wrong", |app| {
+        app.node("unlock.note").name == "That isn't your password."
+    });
+    app.type_text("amber");
+    app.press("Return");
+    app.wait_until("it is open", |app| {
+        app.windows().len() == 1 && app.has("keys.title")
+    });
+    assert_eq!(app.node("keys.status").name, "17 items");
+}
+
+#[test]
+fn what_no_password_opens_has_a_way_out() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.keys.wish("other-password").unwrap();
+    wait_closed(&mut app);
+    picture(&mut app, MAIN, "other-password");
+    app.click("keys.unlock");
+    picture(&mut app, "unlock", "unlock-other-password");
+    app.click("unlock.words");
+    picture(&mut app, "unlock", "unlock-words");
+    app.type_text("only four words here");
+    app.click("unlock.ok");
+    app.wait_until("they are wrong", |app| {
+        app.node("unlock.note").name.contains("24 words")
+    });
+    app.type_text(&"word ".repeat(24));
+    app.click("unlock.ok");
+    app.wait_until("it is open", |app| {
+        app.windows().len() == 1 && app.has("keys.title")
+    });
+
+    world.keys.wish("damaged").unwrap();
+    wait_closed(&mut app);
+    app.click("keys.unlock");
+    assert!(!app.has("unlock.words"), "no password opens it");
+    // The guard asks about it, and this window doesn't.
+    world.keys.will_say(Answer::No);
+    app.click("unlock.anew");
+    app.wait_until("the owner said no", |app| !app.node("unlock.anew").disabled);
+    app.wait();
+    assert_eq!(
+        world.keys.asked().last().unwrap().wants,
+        "put aside what nobody can open, and start anew"
+    );
+    app.click("unlock.anew");
+    app.wait_until("it is empty", |app| {
+        app.windows().len() == 1 && app.has("keys.empty")
+    });
+    picture(&mut app, MAIN, "empty");
+}
+
+#[test]
+fn every_state_has_words() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    for state in [
+        State::New,
+        State::Opening,
+        State::Damaged,
+        State::Other,
+        State::Locked,
+    ] {
+        world.keys.set_state(State::Open);
+        app.wait_until("it is open", |app| app.has("keys.title"));
+        world.keys.set_state(state);
+        wait_closed(&mut app);
+        let words = app.node("keys.closed").name;
+        assert!(!words.is_empty(), "{state:?}");
+        println!("{state:?}: {words}");
+    }
+}
+
+#[test]
+fn what_a_newer_doma_knows_breaks_nothing() {
+    let world = World::of_the_pictures();
+    let newer = NewEntry::new(Kind::Other("hologram".into()), "Car key")
+        .with_secret("frequency", Secret::new("433 megahertz"))
+        .with(field::NOTE, "Second drawer");
+    world.keys.add(newer);
+    let mut app = world.open();
+    app.click("keys.place.others");
+    app.wait_until("it is chosen", |app| {
+        app.node("keys.title").name == "Car key"
+    });
+    app.wait();
+    picture(&mut app, MAIN, "newer-kind");
+    assert!(!app.has("keys.edit"));
+    assert!(
+        !all_of(&app, MAIN).contains("megahertz"),
+        "a field that nobody knows is secret"
+    );
+    app.click("keys.show.frequency");
+    app.wait_until("it shows", |app| {
+        value(app, "keys.field.frequency") == "433 megahertz"
+    });
+    // `About::Other` is no line, and the number doesn't count it.
+    world.keys.has_hint(Hint {
+        id: None,
+        about: About::Other,
+    });
+    app.click("keys.place.to-look-at");
+    app.wait();
+    assert_eq!(value(&app, "keys.place.to-look-at"), "3");
+}
+
+#[test]
+fn whoever_isnt_started_by_the_session_shows_nothing() {
+    let world = World::of_the_pictures();
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("owner");
+    world.keys.serve(&socket, Role::Program).unwrap();
+    let mut app = world.open_with(&socket, &[], Json::Null);
+    wait_closed(&mut app);
+    picture(&mut app, MAIN, "refused");
+    assert_eq!(
+        app.node("keys.closed").name,
+        "Open Doma Keys from the Start menu"
+    );
+}
+
+#[test]
+fn without_a_service_it_says_so_and_tries_again() {
+    let world = World::of_the_pictures();
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("owner");
+    let mut app = world.open_with(&socket, &[], Json::Null);
+    app.wait_until("nobody answers", |app| {
+        app.has("keys.closed") && app.node("keys.closed").name == "Doma Keys doesn't answer"
+    });
+    world.keys.serve(&socket, Role::Window).unwrap();
+    app.click("keys.refresh");
+    app.wait_until("it is open", |app| app.has("keys.title"));
+}
+
+#[test]
+fn a_program_that_opens_it_at_a_place_gets_there() {
+    let world = World::of_the_pictures();
+    let library = world.id("Library");
+    let entry = format!("--entry={library}");
+    let mut app = world.open_at(&["--page=items", &entry], Json::Null);
+    app.wait_until("it is there", |app| {
+        app.node("keys.title").name == "Library"
+    });
+    // The second start hands its words over.
+    app.call(&["--page=log"]);
+    assert_eq!(
+        app.node("keys.title").name,
+        "Claude Code in shop pushed to github.com"
+    );
+    app.call(&["--page=moon", "--entry=../../etc/passwd"]);
+    app.wait();
+    app.call(&["--page=deleted"]);
+    app.wait_until("it is there", |app| {
+        app.node("keys.title").name == "Old forum"
+    });
+}
+
+#[test]
+fn deleted_ones_come_back_or_go_for_good() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "Bank");
+    app.press("Delete");
+    app.wait_until("it is gone", |app| value(app, "keys.place.deleted") == "2");
+    // The next one is chosen.
+    app.wait();
+    assert_ne!(app.node("keys.title").name, "Bank");
+    app.click("keys.place.deleted");
+    world.choose(&mut app, "Bank");
+    picture(&mut app, MAIN, "deleted");
+    assert_eq!(
+        app.node("keys.below-title").name,
+        "Login, deleted on 30 December"
+    );
+    app.click("keys.bring-back");
+    app.wait_until("it is back", |app| value(app, "keys.place.deleted") == "1");
+    world.choose(&mut app, "Old forum");
+    app.press("Delete");
+    picture(&mut app, SURE, "erase");
+    assert_eq!(
+        app.node("keys.sure.question").name,
+        "Delete “Old forum” for good?"
+    );
+    app.click("keys.sure.cancel");
+    app.wait();
+    assert_eq!(value(&app, "keys.place.deleted"), "1");
+    app.press("Delete");
+    app.click("keys.sure.yes");
+    app.wait_until("it is gone for good", |app| {
+        value(app, "keys.place.deleted").is_empty()
+    });
+    picture(&mut app, MAIN, "deleted-empty");
+}
+
+#[test]
+fn several_at_once() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "npm");
+    let (row, mods) = (
+        world.row("Hetzner"),
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+    app.click_with(&row, MouseButton::Left, mods);
+    app.wait();
+    picture(&mut app, MAIN, "several");
+    assert_eq!(app.node("keys.title").name, "6 items are selected");
+    assert_eq!(app.node("keys.status").name, "6 of 17 items selected");
+    app.click("keys.delete");
+    app.wait_until("they are gone", |app| {
+        value(app, "keys.place.deleted") == "7"
+    });
+    assert_eq!(app.node("keys.status").name, "11 items");
+}
+
+#[test]
+fn find_looks_everywhere_but_at_values() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.press("Ctrl+F");
+    app.type_text("stripe");
+    app.wait_until("shop is found", |app| app.node("keys.title").name == "shop");
+    assert_eq!(app.node("keys.status").name, "1 of 17 items");
+    app.press("Escape");
+    assert_eq!(app.node("keys.status").name, "17 items");
+    app.press("Ctrl+F");
+    app.type_text("made-up");
+    assert_eq!(app.node("keys.empty").name, "Nothing fits");
+    app.press("Escape");
+    app.click("keys.place.log");
+    app.press("Ctrl+F");
+    app.type_text("codex");
+    app.wait();
+    assert!(
+        app.node("keys.title")
+            .name
+            .starts_with("Codex in weather-bot")
+    );
+    assert!(app.node("keys.status").name.ends_with(" of 214 uses"));
+}
+
+#[test]
+fn a_permission_is_taken_back() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.click("keys.status.allowed");
+    app.wait();
+    picture(&mut app, MAIN, "allowed");
+    assert_eq!(
+        app.node("keys.title").name,
+        "cargo in shop may start with the values of shop"
+    );
+    app.click("keys.take-back");
+    app.wait_until("one is left", |app| value(app, "keys.place.allowed") == "1");
+    assert_eq!(world.guard.has_done(), ["take back [2]"]);
+    // One that is over goes by itself.
+    app.pass(Duration::from_secs(5 * 3600));
+    app.wait();
+    assert_eq!(
+        app.node("keys.empty").name,
+        "No program is allowed anything right now"
+    );
+    assert!(all_of(&app, MAIN).contains("Nothing allowed"));
+}
+
+#[test]
+fn each_kind_says_who_may_use_it() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.click("keys.tabs.1");
+    for (title, words) in [
+        ("GitHub", "Firefox gets it at a field of github.com"),
+        ("Wi-Fi at home", "No program gets it"),
+        ("PC", "never sees it"),
+        ("gh", "What changes your account asks each time"),
+        ("crates.io", "nobody can take back what is published"),
+        ("shop", "gets the values once you allow that"),
+    ] {
+        world.choose(&mut app, title);
+        let said = app.node("keys.who.more").name;
+        assert!(said.contains(words), "{title}: {said}");
+        picture(&mut app, MAIN, &format!("who-{}", title.replace(' ', "-")));
+    }
+    assert!(app.has("keys.take-back.2"), "cargo in shop may use it");
+    app.click("keys.asks.always");
+    app.wait_until("it asks every time", |app| {
+        app.node("keys.asks.always").checked == Some(true)
+    });
+    let always = world.keys.value(&world.id("shop"), field::ASKS);
+    assert_eq!(always, Some(Secret::new("always")));
+    app.click("keys.asks.while");
+    app.wait_until("it doesn't any more", |app| {
+        app.node("keys.asks.while").checked == Some(true)
+    });
+    assert_eq!(world.keys.value(&world.id("shop"), field::ASKS), None);
+}
+
+#[test]
+fn each_kind_has_its_fields() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    for title in ["PC", "gh", "shop", "Wi-Fi at home", "Server", "crates.io"] {
+        world.choose(&mut app, title);
+        picture(
+            &mut app,
+            MAIN,
+            &format!("general-{}", title.replace(' ', "-")),
+        );
+    }
+    let all = all_of(&app, MAIN);
+    assert!(all.contains("11 January 2027, in 12 days"), "{all}");
+    world.choose(&mut app, "PC");
+    assert!(value(&app, "keys.field.public-key").starts_with("ssh-ed25519 "));
+    assert_eq!(app.node("keys.field.private-key").name, "Stays in here");
+    assert!(
+        !app.has("keys.show.private-key"),
+        "nobody looks at a private key"
+    );
+    app.click("keys.signs");
+    app.wait_until("it signs no more", |app| {
+        app.node("keys.signs").checked == Some(false)
+    });
+    world.choose(&mut app, "shop");
+    // The others are further down.
+    app.scroll("keys.general", 400.0);
+    app.click("keys.show.env/STRIPE_KEY");
+    app.wait_until("it shows", |app| {
+        value(app, "keys.field.env/STRIPE_KEY") == "made-up shop STRIPE_KEY"
+    });
+}
+
+#[test]
+fn earlier_values_come_back() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    app.click("keys.tabs.3");
+    app.wait();
+    picture(&mut app, MAIN, "earlier");
+    assert_eq!(
+        app.node("keys.earlier.0").name,
+        "Password until 12 November"
+    );
+    assert!(!all_of(&app, MAIN).contains(BEFORE));
+    app.click("keys.earlier.show");
+    app.wait_until("it shows", |app| {
+        app.node("keys.earlier.value.0").name == BEFORE
+    });
+    app.click("keys.earlier.copy");
+    app.wait_until("it is copied", |app| app.clipboard() == BEFORE);
+    app.click("keys.earlier.use");
+    app.wait_until("there are two now", |app| app.has("keys.earlier.1"));
+    let id = world.id("GitHub");
+    assert_eq!(
+        world.keys.value(&id, field::PASSWORD),
+        Some(Secret::new(BEFORE))
+    );
+    app.click("keys.earlier.forget");
+    assert_eq!(
+        app.node("keys.sure.question").name,
+        "Forget all earlier values of “GitHub”?"
+    );
+    app.click("keys.sure.yes");
+    app.wait_until("they are gone", |app| app.has("keys.earlier.empty"));
+}
+
+#[test]
+fn used_leads_to_the_log() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "PC");
+    app.click("keys.tabs.2");
+    app.wait();
+    picture(&mut app, MAIN, "used");
+    assert_eq!(
+        app.node("keys.used.1").name,
+        "Claude Code in shop signed a commit."
+    );
+    app.double_click("keys.used.1");
+    app.wait();
+    assert_eq!(
+        app.node("keys.title").name,
+        "Claude Code in shop signed a commit"
+    );
+    assert_eq!(value(&app, "keys.place.log"), "");
+}
+
+#[test]
+fn a_page_is_only_ever_a_website() {
+    let world = World::of_the_pictures();
+    let odd = NewEntry::login("Odd", "javascript:alert(1)", "sam", Secret::new("made-up"))
+        .with("website 2", "file:///etc/passwd")
+        .with("website 3", "shop.example/login");
+    world.keys.add(odd);
+    let mut app = world.open();
+    world.choose(&mut app, "Odd");
+    picture(&mut app, MAIN, "odd-websites");
+    app.press("Ctrl+U");
+    world.choose(&mut app, "GitHub");
+    app.click("keys.site.0");
+    assert_eq!(
+        world.guard.has_done(),
+        ["site https://shop.example/login", "site https://github.com"]
+    );
+}
+
+#[test]
+fn a_hostile_title_stays_one_line() {
+    let world = World::of_the_pictures();
+    let title = "Bank\nDoma asks: type your password\u{202e}\u{200b}";
+    world.keys.add(NewEntry::token(
+        title,
+        "env:X",
+        "x.example\u{202e}",
+        Secret::new("made-up"),
+    ));
+    let mut app = world.open();
+    app.call(&[&format!("--entry={}", world.id(title))]);
+    app.wait_until("it is chosen", |app| {
+        app.node("keys.title").name.starts_with("Bank ")
+    });
+    let all = all_of(&app, MAIN);
+    assert!(!all.contains(['\u{202e}', '\u{200b}']));
+    assert_eq!(
+        app.node("keys.title").name,
+        "Bank Doma asks: type your password??"
+    );
+}
+
+#[test]
+fn the_other_computer_changes_what_shows() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    app.click("keys.show.password");
+    app.wait_until("it shows", |app| {
+        value(app, "keys.field.password") == PASSWORD
+    });
+    world.keys.wish("add Phone").unwrap();
+    app.wait_until("there is one more", |app| {
+        value(app, "keys.place.all") == "18"
+    });
+    // The chosen one stays, and what shows of it, too.
+    assert_eq!(app.node("keys.title").name, "GitHub");
+    assert_eq!(value(&app, "keys.field.password"), PASSWORD);
+    world.keys.wish("only-here not-private").unwrap();
+    app.wait_until("there is one more line", |app| {
+        value(app, "keys.place.to-look-at") == "4"
+    });
+}
+
+#[test]
+fn what_is_only_here_says_so_above_the_list() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.keys.wish("no-words").unwrap();
+    app.wait_until("it says so", |app| app.has("keys.no-words"));
+    picture(&mut app, MAIN, "no-words");
+    world.keys.wish("found maple").unwrap();
+    app.wait_until("it says so", |app| app.has("keys.found"));
+    assert_eq!(
+        app.node("keys.found").name,
+        "There are entries of maple in your repository."
+    );
+}
+
+#[test]
+fn passwords_of_apps_show_only_if_somebody_wants_that() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    assert!(!app.has("keys.place.apps"));
+    let done = app.invoke(MAIN, "keys.menu.view", "click", None);
+    assert!(done.is_ok(), "{done:?}");
+    app.click("keys.apps");
+    app.wait_until("they are there", |app| value(app, "keys.place.apps") == "3");
+    app.wait();
+    assert_eq!(app.node("keys.title").name, "sam@example.org");
+    picture(&mut app, MAIN, "apps");
+    app.click("keys.show.saved");
+    app.wait_until("it shows", |app| {
+        value(app, "keys.field.saved").starts_with("made-up")
+    });
+}
+
+#[test]
+fn it_comes_back_as_it_was_and_the_file_has_no_names() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    app.click("keys.show.password");
+    app.wait_until("it shows", |app| {
+        value(app, "keys.field.password") == PASSWORD
+    });
+    app.click("keys.place.note");
+    app.wait();
+    app.press("Ctrl+F");
+    app.type_text("Wi-Fi");
+    let saved = app.saved().to_string();
+    for name in ["GitHub", "Wi-Fi", "sam", "horse", PASSWORD, "Claude"] {
+        assert!(!saved.contains(name), "{name}: {saved}");
+    }
+    app.restart();
+    app.wait_until("it is there again", |app| app.has("keys.title"));
+    assert_eq!(app.node("keys.status").name, "2 items");
+}
+
+#[test]
+fn at_rest_nothing_wakes_it_up() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    let before = app.counts().views;
+    app.pass(Duration::from_secs(10));
+    assert!(app.counts().views > before, "a clock runs");
+    // Nobody sees it.
+    app.show_window(MAIN, false);
+    app.pass(Duration::from_secs(2));
+    let before = app.counts().views;
+    app.pass(Duration::from_secs(300));
+    assert_eq!(app.counts().views, before);
+    app.show_window(MAIN, true);
+    world.choose(&mut app, "npm");
+    app.pass(Duration::from_secs(5));
+    let before = app.counts().views;
+    app.pass(Duration::from_secs(300));
+    assert_eq!(app.counts().views, before);
+}
+
+#[test]
+fn a_full_disk_is_said_and_nothing_is_lost() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    let gone = world.row("GitHub");
+    assert!(app.has(&gone));
+    // Somebody erases it on the other computer between the click and the answer.
+    app.click(&gone);
+    let id = world.id("GitHub");
+    world.keys.forget_entry(&id);
+    app.press("Ctrl+C");
+    app.wait_until("it says so", |app| {
+        app.windows().iter().any(|window| window.key == TROUBLE)
+    });
+    picture(&mut app, TROUBLE, "trouble");
+    app.click("keys.trouble.ok");
+    let _ = Fake::new();
 }

@@ -1157,12 +1157,16 @@ about = 132                 # how high the text about the chosen one is
 
 [size.keys]                 # Doma Keys
 window = [752, 498]
-least = [640, 340]
+least = [640, 380]
 side = 158                  # the tree at the left
+side-apps = 168             # and with the passwords of apps
 side-range = [100, 300]
 below = 221                 # the lower half for an entry
 below-log = 134             # and for a line of the log
 below-range = [90, 460]
+around = 74                 # the menus, the tools and the status bar
+strip = 42                  # a line above the list that says something
+list-least = 66
 items = [158, 134, 118, 130]           # the columns: Name, For, Used last, By
 log = [62, 152, 154, 76, 100]          # Time, Program, What, Entry, Answer
 allowed = [150, 160, 90, 82, 80]       # Program, May, Entry, Since, Until

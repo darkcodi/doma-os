@@ -47,7 +47,9 @@ impl Outside for Pretended {
     fn take_back(&mut self, grants: Vec<u64>, cx: &mut Cx<Msg>) {
         self.did(format!("take back {grants:?}"));
         let mut said = self.0.lock().unwrap();
-        said.guarded.allowed.retain(|grant| !grants.contains(&grant.id));
+        said.guarded
+            .allowed
+            .retain(|grant| !grants.contains(&grant.id));
         cx.work(|| Msg::Own(Own::TakenBack(Ok(()))));
     }
 
@@ -69,14 +71,19 @@ pub struct World {
 impl World {
     pub fn new(keys: Fake) -> World {
         let folder = tempfile::tempdir().unwrap();
-        keys.serve(&folder.path().join("owner"), Role::Window).unwrap();
+        keys.serve(&folder.path().join("owner"), Role::Window)
+            .unwrap();
         let guard = Pretended::default();
         let now = content::now();
         guard.0.lock().unwrap().guarded = Guarded {
             log: [content::log(&now), content::log_before(&now)].concat(),
             allowed: content::allowed(&now),
         };
-        World { keys, guard, folder }
+        World {
+            keys,
+            guard,
+            folder,
+        }
     }
 
     /// The content of the pictures.
@@ -89,20 +96,23 @@ impl World {
     }
 
     pub fn open_at(&self, words: &[&str], saved: Json) -> Harness<Keys> {
-        part::at(&self.folder.path().join("owner"));
+        let mut app = self.open_with(&self.folder.path().join("owner"), words, saved);
+        app.wait_until("the window has something to show", |app| {
+            app.has("keys.title") || app.has("keys.empty")
+        });
+        app.wait();
+        app
+    }
+
+    /// With another service at this socket, or none.
+    pub fn open_with(&self, socket: &Path, words: &[&str], saved: Json) -> Harness<Keys> {
+        part::at(socket);
         let guard = self.guard.clone();
         let words = words.iter().map(|word| (*word).to_owned()).collect();
         let mut app = Harness::with(APP, 1.0, saved, words, move |start, cx| {
             Keys::with(guard.clone(), start, cx)
         });
         app.pass(TO_THE_PICTURE);
-        app.wait_until("the window has something to show", |app| {
-            app.windows().iter().any(|window| window.key == MAIN)
-                && (app.has("keys.closed") && app.node("keys.closed").name != "Opening..."
-                    || app.has("keys.title")
-                    || app.has("keys.empty"))
-        });
-        app.wait();
         app
     }
 
@@ -121,9 +131,7 @@ impl World {
     }
 
     pub fn choose(&self, app: &mut Harness<Keys>, title: &str) {
-        let row = self.row(title);
-        app.click(&row);
-        app.wait_until("it is chosen", |app| app.node("keys.title").name == title);
+        app.call(&[&format!("--entry={}", self.id(title))]);
         app.wait();
     }
 }
