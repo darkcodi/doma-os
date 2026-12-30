@@ -236,6 +236,7 @@ pub fn open_files(here: Here) -> Result<Vec<String>> {
     for path in secrets.files().map_err(failure)? {
         match secrets.open_file(&here.places.home, &path, Replace::Never) {
             Ok(doma_secrets::Opened::Differs) => differ.push(path),
+            Ok(doma_secrets::Opened::Written) => crate::written::note(&path),
             Ok(_) => {}
             // One that can't be opened yet is no reason to leave out the others.
             Err(error) => tracing::warn!("{path} stays closed: {error}"),
