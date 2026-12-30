@@ -41,6 +41,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | Three agents attacked the rooms, the files and the questions. [What they found](SECURITY.md#what-an-app-could-try) was closed, and none proved a way out of a room. A random app of 1,337 rounds found nothing more | `attacks.rs`, `tries.rs` and `sockets.rs` in the tests |
 | A program that tries to get out of a real room finds nothing of the owner's: no files, other programs, message bus, network or rights | `nobody_gets_out` in `services/room` |
 | Files wait for an answer, a no is an error, and links, moves and other spellings of a name open nothing | The tests of `crates/room-files`, with a real mount |
+| A no survives a crash after each step on its way into the profile, a disk that takes nothing, a profile service that is gone, an older Doma in between and a visit in History. The same goes for a file that is deleted or broken on either side, and for thousands of random clicks. The two real services pass answers on to each other, to another clone and back | The tests of `services/profile-service/src/answers.rs` and `tests/answers.rs`, `crates/permissions`, `crates/history` and `services/permissions`, without a real system |
 | Addresses wait for an answer, and after a no there is no connection. This computer can't be reached | The tests of `crates/room-net`, with a made-up internet |
 | Programs are held, those from outside run in the room after a yes, and a link opens in another app | The tests of `services/room` |
 | **File › Open** with the real xdg-desktop-portal gives the app that file, and not the one beside it | `services/room/tests/portal.rs` |
@@ -48,22 +49,25 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | The microphone is silent until there is a yes | The tests of `services/room`, with a real PipeWire |
 | Firefox 162, VSCodium 1.143, GIMP 3.2 and the game SuperTux open in rooms and work | By hand |
 | **Open in VM** shows an app from an AppImage or a `.deb` among the other windows, with and without the internet. Nothing of the owner is in the machine, and nothing of it stays | By hand, and `services/vm/tests/machine.rs` with the real machine |
+| [Every app has properties](APP_ISOLATION.md#the-properties-of-an-app) with the path of its program, and **Open in Explorer** selects that file: for Firefox, Doma Explorer and a window that nothing in the Start menu belongs to | By hand, on a virtual screen. The tests of the taskbar and Control Panel have made-up apps of each kind, and ones that lie |
 | Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
-**`vm-rooms` passed as a whole on 29 December 2026,** and so did `vm-third-party` with rooms in place. Both ran by hand, with programs from Cargo laid over those of the machine, and not inside a build of Nix. So the finished package hasn't been through them.
+**`vm-rooms` passes with the finished package,** since 29 December 2026: `nix build .#checks.x86_64-linux.vm-rooms`. It begins with the released 0.2.5 and the very programs that people have, and updates to this source while an app is open. It also forgets the answers of an app in its properties. `vm-third-party` with rooms in place passed only by hand, with programs from Cargo laid over those of the machine.
 
 **On a real system, these haven't been tried,** only on virtual screens or in the tests of the parts: file dialogs out of a room, the camera, the microphone, the screen, apps from Flathub and from files, **Open in VM**, and Firefox in a room.
 
 **Nobody has tried:**
 
 - a day of work with it: how many questions come, and whether they are the right ones
+- **Properties** and **Open in Explorer** for a real app from Flathub, one from a file, and Steam
 - an app with many plugins, and a game that needs a fast graphics card
 - the VM on a computer with an Intel processor, and beside a real graphics card
 - a real `.rpm`, and a profile with an app from Flathub on a second computer
 - sound, pasting, dragging and **Move to trash** with real apps in rooms. The last one probably fails
 - a real camera, a real microphone, a video call, and a drive that is unplugged while an app has it open
 - a printer or a television at home
+- the answers in the profile on a real system: with **Get changes**, after a new installation, and from a build without them and back
 - any of it on the ThinkPad
 
 ## What works
@@ -152,7 +156,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 30. Files that follow you | In part | The same | The same |
 | 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
 | 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
-| 33. Apps that ask | Passes | In a virtual machine only, by hand, with programs from Cargo and not with the finished package | `vm-rooms` |
+| 33. Apps that ask | Passes | In a virtual machine only, with the finished package | `vm-rooms` |
 
 ## The milestones
 

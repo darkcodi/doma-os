@@ -131,7 +131,7 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 - **Everything behind it goes dark,** on every display, and nothing but the question gets keys and clicks. It stands in the middle of the display that you are using, and no app can cover it. An app that fills the screen could draw a picture of all this, but an answer there allows nothing. While a real question is open, the `Super` key does nothing.
 - **It looks like a window of the app that asks,** with its icon and its name in the title. The bold sentence says what the app wants. The address, the path or the command stands below that, word for word. A very long one scrolls.
-- **The buttons are grey for 0.7 seconds.** If somebody was typing or clicking when it came, they are grey until 1.5 seconds have passed without that. So a key or a click that was meant for something else is no answer.
+- **Everything that can be clicked is grey for 0.7 seconds,** the rows and boxes as well as the buttons. If somebody was typing or clicking when it came, it is grey until 1.5 seconds have passed without that. So a key or a click that was meant for something else is no answer.
 - **`Return` takes the smallest yes,** such as **Only this file**. For a link it takes **Don't open**. `Esc` and the × close the window, and the app gets a no for this one time.
 
 ([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
@@ -193,9 +193,9 @@ When two apps see one window, each gets a row and its own button. When one app a
 
 **Quick Launch** is beside Start. **Show the desktop** stays first. Explorer, a browser and Terminal are pinned to begin with. Right-click an app in **Programs** or its window button and choose **Pin to taskbar**. Each app gets one shortcut. A click starts the app as it does in Programs.
 
-Drag a shortcut to move it. A line shows where it will go. Its right-click menu has **Move left**, **Move right** and **Unpin from taskbar**. Unpinning keeps the app and all its windows. **»** shows the shortcuts that don't fit, with the same menu on a right-click. Every display uses the [same order](PROFILES.md#the-taskbar).
+Drag a shortcut to move it. A line shows where it will go. Its right-click menu has **Move left**, **Move right**, **Unpin from taskbar**, **Open in Explorer** and **Properties**. Unpinning keeps the app and all its windows. **»** shows the shortcuts that don't fit, with the same menu on a right-click. Every display uses the [same order](PROFILES.md#the-taskbar).
 
-**What an app may do** is under **Properties**, the last entry of a right-click on the app in **Programs**, on its shortcut and on its button. It opens [the properties of the app](APP_ISOLATION.md#the-properties-of-an-app). Doma's own apps have none.
+**Where an app is and what it may do** is at the end of a right-click on the app in the Start menu, on its shortcut and on its button. **Open in Explorer** shows its program in its folder, and isn't there if nobody knows where that is. **Properties** opens [the properties of the app](APP_ISOLATION.md#the-properties-of-an-app), and is in the menu of a window's title, too. Every app has them, also Doma's own, and so does a window that belongs to nothing in the Start menu.
 
 **The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
 
@@ -839,7 +839,11 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Build Monitor
 
-Click the steel hammer in the tray to see what is running and what is waiting. Each job shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
+The steel hammer in the tray counts running and queued jobs together. Like the bell, it shows the number in red at the lower right, **99+** above 99 and no number when idle. Point at the hammer to see how many jobs are running and how many are waiting.
+
+![The hammer counts three builds while the bell shows one unread notification](images/builds/hammer.png)
+
+Click the hammer to see the jobs. Each shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
 
 ![The build server list with two jobs running and one queued](images/builds/tray.png)
 
@@ -1137,6 +1141,8 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | App Permissions, may, allow | What an app from outside Doma can reach | Privileges, portals, policy |
 | Isolated | An app that has to ask for what is yours | Sandboxed, jailed, confined |
+| Open in Explorer | The folder opens, with this file selected | Open file location, reveal |
+| Program | The file that starts an app | Executable, binary, target |
 | Devices at home | Whatever is in the same network as the computer | LAN, local network |
 | Get changes | Fetch what is new in your repository, and put it together with what is here | Pull, merge, rebase |
 | Commit, Push | What they mean in Git. They're in the slogan, so they stay | Sync, save to cloud |
@@ -1150,7 +1156,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Your files stay as they are.* It was *Only the system changes. Your files stay as they are.* | The menu before the start |
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
-| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps* or *to install and remove apps* | The confirmation prompt |
+| A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps*, *to install and remove apps*, *to take back what you have answered about an app*, *to let apps do more than now* | The confirmation prompt |
 
 **These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
 
@@ -1164,6 +1170,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *OBS Studio wants to use the camera.* *Audacity wants to use the microphone.* *KeePassXC wants to read the clipboard. What you copy in other apps is in there.* **Allow**, **Don't allow** | The other questions |
 | **Always allow OBS Studio to record the screen** | The window that chooses what an app sees |
 | **No app may use the camera**, **No app may use the microphone**, *Not isolated* | **App Permissions**. The last one also in the properties of a folder |
+| *What Blender may do: ~/Pictures Read*, *What no app may do: Camera Off* | A change of answers in **Your changes** and **History**. The name of a version ends before the colon |
 | *The next time it opens, Doma asks what it may do.* *Firefox isn't isolated, so it may do everything. To isolate it, choose Don't allow everything.* *Steam is a part of the system, so it can't be isolated and may do everything.* | The tab **General** |
 | *The next time it opens, Doma asks what it may do. Firefox then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose Allow everything.* | The same, before **Don't allow everything** counts |
 | *Zoom can still use the camera.* *It was opened before you turned the camera off. Close it to end that.* | The balloon after **No app may use the camera** |

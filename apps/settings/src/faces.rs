@@ -54,6 +54,10 @@ impl Faces {
         self
     }
 
+    pub fn places(&self) -> &Places {
+        &self.places
+    }
+
     /// Reads what isn't known about these apps, on another thread. `None` if all of it is.
     pub fn look_for(&mut self, apps: &[App]) -> Option<impl FnOnce() -> Found + Send + use<>> {
         // Those that an app starts are apps, too.
@@ -180,7 +184,9 @@ fn icon_of(places: &Places, installed: &Catalog, app: &str, named: &str) -> Icon
         known.map(Icon::look)
     };
     let is_path = Path::new(named).is_absolute();
-    of_the_look(app)
+    Catalog::own(app)
+        .map(|own| own.icon)
+        .or_else(|| of_the_look(app))
         .or_else(|| of_the_look(named).filter(|_| !is_path))
         .or_else(|| {
             let known = installed.installed().find(|known| known.id == app);

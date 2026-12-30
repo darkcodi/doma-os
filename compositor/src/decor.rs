@@ -35,7 +35,7 @@ use smithay::{
 };
 
 use crate::frame::{
-    menu::Menu,
+    menu::{Menu, Offers},
     switch::{Entry, SwitchBox},
 };
 use crate::thirdparty::icon::Icon;
@@ -252,14 +252,8 @@ pub trait Decor {
     fn controls(&self, dress: &Dress) -> Vec<Node>;
 
     /// The menu of a window, as large as its words need. `None` if this module draws no menus.
-    fn menu(
-        &mut self,
-        dress: &Dress,
-        minimized: bool,
-        pinned: Option<bool>,
-        properties: bool,
-    ) -> Option<Menu> {
-        let _ = (dress, minimized, pinned, properties);
+    fn menu(&mut self, dress: &Dress, minimized: bool, offers: Offers) -> Option<Menu> {
+        let _ = (dress, minimized, offers);
         None
     }
 

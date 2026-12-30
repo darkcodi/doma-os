@@ -14,7 +14,8 @@ use crate::places::Places;
 use crate::service::{News, Now, Service, Writer};
 use crate::sets;
 use doma_bus::types::{Answer, Incoming};
-use doma_history::{FileChange, Outcome, Place, Repository};
+use doma_history::{ANSWERS_KEY, FileChange, Outcome, Place, Repository};
+use doma_profile::Difference;
 use doma_secrets::Replace;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -41,16 +42,28 @@ pub async fn get_changes(service: &Arc<Service>, caller: &Caller, answers: &str)
         "" => Vec::new(),
         answers => serde_json::from_str(answers)?,
     };
+    let mut agreed = None;
     if !caller.is_trusted(&service.places).await {
         // If nobody can say what would arrive, nothing does, and the job says why.
         let its = answers.clone();
         let known = service.apart(move |service| Ok(with_answers(service, &its).ok()));
         let coming = known.await?.map(|incoming| incoming.differences);
-        let coming = apps::at_once(&service.places, coming.unwrap_or_default());
-        if !coming.is_empty() {
-            let wants = apps::in_the_question(&coming);
-            caller.confirm(&service.places, &wants, coming).await?;
+        let coming = coming.unwrap_or_default();
+        let more: Vec<Difference> = coming
+            .iter()
+            .filter(|one| allows_more(one))
+            .cloned()
+            .collect();
+        let mut asks = apps::at_once(&service.places, coming);
+        let wants = match more.is_empty() {
+            true => apps::in_the_question(&asks),
+            false => "let apps do more than now".into(),
+        };
+        asks.extend(more.iter().cloned());
+        if !asks.is_empty() {
+            caller.confirm(&service.places, &wants, asks).await?;
         }
+        agreed = Some(more);
     }
     let service = Arc::clone(service);
     let order = Order::new("get-changes", "Getting changes from your repository");
@@ -60,22 +73,42 @@ pub async fn get_changes(service: &Arc<Service>, caller: &Caller, answers: &str)
         job.keeps_going(
             "Doma is putting the changes together, and that can't be stopped halfway.",
         )?;
-        let result = service.apart(move |service| get(service, &answers)).await?;
+        let result = service
+            .apart(move |service| get(service, &answers, agreed.as_deref()))
+            .await?;
         service.tell(News::Status);
         build_the_rest(&service).await;
         Ok(result)
     }))
 }
 
+/// Whether an app of this computer could do more afterwards. That counts at once, and no **Activate** comes later that would ask.
+fn allows_more(change: &Difference) -> bool {
+    change.sensitive && change.key.starts_with(ANSWERS_KEY)
+}
+
 /// Returns the job's result: `version`, the last one there is now, and `notes`, what the owner should know about it.
-fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Value> {
+///
+/// `agreed`: whatever lets an app do more and isn't among these waits for a click in **Your changes**. `None`: this is that click.
+fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>) -> Result<Value> {
     let writer = service.write()?;
     let loaded = writer.loaded()?;
     gather(&writer, &loaded)?;
     let repository = service.repository()?;
-    let (version, mut notes) = match repository
-        .get_changes(answers, &*others::key_holder(service))?
-    {
+    let holder = others::key_holder(service);
+    if let Some(agreed) = agreed {
+        let coming = repository.incoming_with(answers, &*holder)?.differences;
+        if coming
+            .iter()
+            .any(|one| allows_more(one) && !agreed.contains(one))
+        {
+            return Err(Failure::new(
+                "needs-answer",
+                "An app would be allowed more than now. Get the changes in Your changes. Nothing has changed yet.",
+            ));
+        }
+    }
+    let (version, mut notes) = match repository.get_changes(answers, &*holder)? {
         Outcome::Nothing => {
             let last = repository.versions(1)?.into_iter().next();
             (last.map(|version| version.id), Vec::new())
@@ -95,6 +128,9 @@ fn get(service: &Arc<Service>, answers: &[Answer]) -> Result<Value> {
     // Before anything that can fail. A newer Doma may have made these versions.
     let (seen, _) = bring_in(&writer)?;
     writer.reload();
+    if let Err(failure) = crate::answers::settle_after_a_click(&writer) {
+        tracing::warn!("Not every app may do yet what your repository says: {failure}");
+    }
     let after = service.loaded()?;
     let computers = after.profile.computers();
     included::open_secrets(Here {
@@ -446,7 +482,7 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
     if service.apart(|service| service.visiting()).await?.is_some() {
         return Ok(Value::Null);
     }
-    let result = match service.apart(|service| get(service, &[])).await {
+    let result = match service.apart(|service| get(service, &[], Some(&[]))).await {
         Ok(result) => result,
         // They wait in Your changes.
         Err(failure) if failure.code == "needs-answer" => return Ok(Value::Null),

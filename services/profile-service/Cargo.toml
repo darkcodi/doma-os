@@ -25,6 +25,7 @@ doma-bus.workspace = true
 doma-build-server = { path = "../build-server" }
 doma-downloads.workspace = true
 doma-history.workspace = true
+doma-permissions.workspace = true
 doma-pictures.workspace = true
 doma-printing.workspace = true
 doma-profile.workspace = true
@@ -57,3 +58,9 @@ image.workspace = true
 tar.workspace = true
 doma-units = { workspace = true, features = ["fake"] }
 tokio = { workspace = true, features = ["test-util"] }
+doma-permission-service = { path = "../permissions" }
+
+# Both services on one bus, in tests/answers.rs. Cargo builds only programs of this package for the tests.
+[[example]]
+name = "doma-permission-service"
+path = "../permissions/src/main.rs"

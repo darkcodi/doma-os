@@ -321,34 +321,104 @@ fn a_button_has_the_menu_of_its_window() {
         Order::WindowMenu {
             id: 2,
             pinned: Some(true),
-            properties: false
+            explorer: true,
+            process: None
         }
     );
 }
 
+/// Every app has them, also Doma's own.
 #[test]
-fn the_properties_of_an_app_are_in_every_menu_about_it() {
+fn where_an_app_is_and_its_properties_are_in_every_menu_about_it() {
     let mut bar = bar();
-    let opens = |order| {
-        let Order::Open { app, files } = order else {
-            panic!("{order:?}")
-        };
-        assert_eq!(app, "settings");
-        files
+    let every: Vec<String> = Catalog::own_apps()
+        .chain(bar.apps.installed().cloned())
+        .map(|app| app.id)
+        .collect();
+    assert!(every.len() > 20);
+    for id in &every {
+        bar.pins = Some(vec![id.clone()]);
+        let mut menus = vec![(Menu::Pin(id.clone()), format!("pin.{id}"))];
+        let start = bar.menu(&Menu::Start);
+        for line in [format!("menu.{id}"), format!("menu.system.{id}")] {
+            if Entry::find(&start, &line).is_some() {
+                menus.push((Menu::Start, line));
+            }
+        }
+        assert!(menus.len() > 1, "{id} is in the Start menu");
+        for (menu, line) in menus {
+            let shows = one(bar.choose(&menu, &format!("{line}.show"))).1;
+            let app = id.clone();
+            assert_eq!(shows, Order::ShowProgram { app, process: None });
+            let opens = one(bar.choose(&menu, &format!("{line}.properties"))).1;
+            assert_eq!(opens, properties(id));
+        }
+    }
+}
+
+fn properties(place: &str) -> Order {
+    Order::Open {
+        app: "settings".into(),
+        files: vec![format!("doma:settings/app/{place}")],
+    }
+}
+
+#[test]
+fn a_window_brings_its_process_because_it_can_lie_about_its_app() {
+    let mut bar = bar();
+    let mut chosen = |id, app: &str, process, explorer| {
+        bar.hear(News::Window(window(id, app, "Doma")));
+        one(bar.hear(News::AppProperties {
+            id,
+            process,
+            explorer,
+        }))
+        .1
     };
-    let start = one(bar.choose(&Menu::Start, "menu.firefox.properties")).1;
-    assert_eq!(opens(start), ["doma:settings/app/firefox"]);
-    let pin = Menu::Pin("firefox".into());
-    let pin = one(bar.choose(&pin, "pin.firefox.properties")).1;
-    assert_eq!(opens(pin), ["doma:settings/app/firefox"]);
+    // An app in a room can't, so the compositor names none.
+    assert_eq!(chosen(7, "firefox", None, false), properties("firefox"));
+    let with = |app: &str| properties(&format!("{app}?process=4711"));
+    assert_eq!(chosen(8, "explorer", Some(4711), false), with("explorer"));
+    // Nobody has heard of these.
+    assert_eq!(chosen(9, "a\n?b", Some(4711), false), with("a%0A%3Fb"));
+    assert_eq!(chosen(10, "", Some(4711), false), with(""));
+    let shows = Order::ShowProgram {
+        app: "unknown".into(),
+        process: Some(4711),
+    };
+    assert_eq!(chosen(11, "unknown", Some(4711), true), shows);
+    let gone = News::AppProperties {
+        id: 99,
+        process: None,
+        explorer: false,
+    };
+    assert!(bar.hear(gone).is_empty());
+}
+
+#[test]
+fn without_a_program_there_is_nothing_to_show() {
+    let mut bar = bar();
+    let apps = bar.apps.clone().without_program(["firefox".to_owned()]);
+    bar.hear(News::Apps(apps));
+    let menu = bar.menu(&Menu::Pin("firefox".into()));
+    assert!(Entry::find(&menu, "pin.firefox.show").is_none());
+    assert!(Entry::find(&menu, "pin.firefox.properties").is_some());
     bar.hear(News::Window(window(7, "firefox", "Doma")));
-    let button = one(bar.hear(News::AppProperties(7))).1;
-    assert_eq!(opens(button), ["doma:settings/app/firefox"]);
-    // Doma's own have none.
-    let menu = bar.menu(&Menu::Pin("explorer".into()));
-    assert!(Entry::find(&menu, "pin.explorer.properties").is_none());
-    bar.hear(News::Window(window(8, "explorer", "Home")));
-    assert!(bar.hear(News::AppProperties(8)).is_empty());
+    let order = one(bar.act(Act::WindowMenu(7))).1;
+    assert!(matches!(
+        order,
+        Order::WindowMenu {
+            explorer: false,
+            ..
+        }
+    ));
+    // It went a moment ago.
+    let order = Order::ShowProgram {
+        app: "firefox".into(),
+        process: None,
+    };
+    let said = bar.complaint(&order).unwrap();
+    assert_eq!(said, "Firefox can't be shown in Explorer");
 }
 
 #[test]
@@ -1407,6 +1477,7 @@ fn an_app_goes_into_a_folder_that_its_owner_makes() {
             "-",
             "Move to",
             "-",
+            "Open in Explorer",
             "Properties"
         ]
     );
@@ -2193,7 +2264,9 @@ fn taskbar_pins_only_known_launchers_and_remembers_the_desktop_file_id() {
             Order::WindowMenu {
                 id: 3,
                 pinned: None,
-                properties: app == "helper"
+                // Nobody has heard of the other one.
+                explorer: app != "unknown",
+                process: None
             }
         );
         assert!(bar.hear(News::PinWindow(3, true)).is_empty());
@@ -2204,7 +2277,8 @@ fn taskbar_pins_only_known_launchers_and_remembers_the_desktop_file_id() {
         Order::WindowMenu {
             id: 3,
             pinned: Some(false),
-            properties: true
+            explorer: true,
+            process: None
         }
     );
     let (ticket, order) = one(bar.hear(News::PinWindow(3, true)));

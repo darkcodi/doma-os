@@ -87,6 +87,8 @@ pub struct Service {
     pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
     pub places: Places,
     pub jobs: Arc<Jobs>,
+    /// The state of [`crate::answers`].
+    pub answers: crate::answers::Seen,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -266,6 +268,7 @@ impl Service {
             app_settings: std::sync::OnceLock::new(),
             places,
             jobs: Jobs::new(tell.clone()),
+            answers: crate::answers::Seen::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),

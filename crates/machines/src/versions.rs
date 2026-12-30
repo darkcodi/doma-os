@@ -246,8 +246,15 @@ pub const RIGHTS: [&str; 7] = [
     "microphone",
 ];
 
+/// Waits until the window of a first start takes clicks. For a moment, it leaves them out, so that nobody answers by accident, and each one
+/// makes that longer. Only its buttons say so: its rows look as always.
+pub fn first_start_is_ready() {
+    shows("ask", id("ask.start").is("disabled", false));
+}
+
 /// Says that an app may do everything, in the window of its first start. It runs as every app did before there were rooms.
 pub fn allow_everything() {
+    first_start_is_ready();
     for right in RIGHTS {
         click("ask", id(format!("ask.{right}.yes")));
     }

@@ -5,7 +5,7 @@ use crate::places::Places;
 use crate::runs::{self, Run, Runs, new_id, now};
 use crate::store::{Store, is_app};
 use crate::{balloon, before, bus};
-use doma_bus::{AskProxy, Error, PERMISSIONS};
+use doma_bus::{AskProxy, Error, PERMISSIONS, ProfileProxy};
 use doma_permissions::{
     App, Change, Everywhere, FileRule, FirstStart, Kind, Level, May, Patience, Request, Source,
     Start, Started, Verdict, written,
@@ -124,6 +124,7 @@ impl Service {
     /// Now this is the one service, and may write.
     pub fn begin(self: &Arc<Self>) {
         let mut state = self.state();
+        state.store.arrive();
         state.store.write();
         for (id, run) in &state.runs {
             if let Ok(sender) = OwnedUniqueName::try_from(run.sender.clone()) {
@@ -171,8 +172,38 @@ impl Service {
         self.state().store.write();
     }
 
-    /// Tells every window and room that this app has other answers now. Empty: what counts for all of them.
+    /// The profile has answers that this computer doesn't have yet: from **Get changes**, an edit by hand or **Undo**.
+    pub fn arrived(&self) {
+        let mut state = self.state();
+        for app in state.store.arrive() {
+            self.tell_here(&app);
+            let is_decided = state.store.app(&app).decided;
+            if let Some(first) = state.firsts.get(&app).filter(|_| is_decided) {
+                first.send_replace(Some(Ok(true)));
+            }
+            state.patience.forgive(&app);
+            self.settle(
+                &mut state,
+                Some(&app).filter(|app| !app.is_empty()).map(|app| &**app),
+            );
+        }
+    }
+
+    /// Tells everybody that this app has other answers now, and the profile service, too, which takes the lasting ones. Nobody waits for
+    /// that one. If it is gone, it compares both when it starts, see [`doma_permissions::files`].
     pub(crate) fn tell(&self, app: &str) {
+        self.tell_here(app);
+        let bus = self.bus.clone();
+        tokio::spawn(async move {
+            let told = async { ProfileProxy::new(&bus).await?.answers_changed().await };
+            if let Err(error) = told.await {
+                tracing::warn!("The profile gets the new answers later: {error}");
+            }
+        });
+    }
+
+    /// Tells every window and room that this app has other answers now. Empty: what counts for all of them.
+    fn tell_here(&self, app: &str) {
         let (bus, app) = (self.bus.clone(), app.to_owned());
         tokio::spawn(async move {
             let Ok(emitter) = zbus::object_server::SignalEmitter::new(&bus, PERMISSIONS.path)

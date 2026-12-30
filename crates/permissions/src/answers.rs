@@ -221,6 +221,11 @@ impl App {
             true => "/",
             false => whole,
         };
+        let reads = self.reads(request);
+        // Neither a no to changing it nor what ends with the app says that the owner has answered about what a dialog brought.
+        if !rule.until_closed && (rule.allow || !reads) {
+            self.from_dialogs.remove(whole);
+        }
         let line = |may: May| FileRule {
             path: whole.into(),
             may,
@@ -229,7 +234,7 @@ impl App {
             until_closed: rule.until_closed,
         };
         if !rule.allow {
-            match self.reads(request) {
+            match reads {
                 true => put_line(&mut self.only_read, line(May::Read)),
                 false if !everything => put_line(&mut self.files, line(May::No)),
                 false => {}
@@ -294,8 +299,6 @@ impl App {
                     continue;
                 }
             };
-            self.only_read
-                .retain(|line| path::tidy(&line.path).as_ref() != Some(&path));
             let known = self.files.iter().find(|line| line.path == path);
             // Opening it with **Read-only** takes no right away that it has already.
             let changes = known.is_some_and(|line| line.may == May::ReadAndChange);
@@ -305,14 +308,22 @@ impl App {
                 _ if changes => May::ReadAndChange,
                 _ => May::Read,
             };
+            let until_closed = file.until_closed || path::is_copy(&path);
+            let mut answered = self.files.iter();
+            let answered = answered.find(|line| line.path == path && !line.until_closed);
+            let is_folder = answered.map_or(file.is_folder, |line| line.is_folder);
+            let answered = answered.map(|line| line.may);
+            if !until_closed && answered != Some(may) {
+                self.from_dialogs.entry(path.clone()).or_insert(answered);
+            }
             put_line(
                 &mut self.files,
                 FileRule {
-                    until_closed: file.until_closed || path::is_copy(&path),
+                    until_closed,
                     path,
                     may,
                     last_used,
-                    ..file.clone()
+                    is_folder,
                 },
             );
         }

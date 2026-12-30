@@ -8,24 +8,27 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// A count over the lower right of the bell. Both belong to the same tray button.
+/// The bell and hammer carry a count over the lower right of their icon.
 #[derive(Debug, PartialEq)]
-pub struct Bell(pub String);
+pub struct NumberedIcon {
+    pub icon: String,
+    pub number: String,
+}
 
-impl Control for Bell {
+impl Control for NumberedIcon {
     fn draw(&self, cx: &mut DrawCx) {
         let area = cx.rect();
         let sizes = &cx.look.size.taskbar;
         let icon = cx.look.size.icon_small;
         let side = cx.px(icon);
-        let bell = Rect::new(
+        let place = Rect::new(
             area.x + cx.px(sizes.tray_gap),
             area.y + cx.px(sizes.bell_top),
             side,
             side,
         );
-        cx.icon("notifications", icon, Default::default(), bell);
-        let text = cx.lay_out_as(&TextSpec::new(self.0.as_str(), Type::Unread));
+        cx.icon(&self.icon, icon, Default::default(), place);
+        let text = cx.lay_out_as(&TextSpec::new(self.number.as_str(), Type::Unread));
         let height = cx.px(cx.look.text(Type::Unread).line);
         let width = (text.size().width + 2 * cx.px(sizes.badge_padding)).max(height);
         let badge = Rect::new(

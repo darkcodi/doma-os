@@ -20,6 +20,9 @@ mod permissions_tests;
 pub mod power;
 #[cfg(test)]
 mod power_tests;
+pub mod program;
+#[cfg(test)]
+mod program_tests;
 pub mod recovery;
 pub mod region;
 pub mod saver;

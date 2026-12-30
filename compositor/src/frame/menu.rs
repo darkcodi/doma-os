@@ -19,7 +19,9 @@ pub enum Choice {
     Minimize,
     Maximize,
     Pin(bool),
-    /// What the app may do. Control Panel shows it.
+    /// The folder with its program.
+    Explorer,
+    /// What the app is and what it may do. Control Panel shows it.
     Properties,
     Close,
 }
@@ -35,6 +37,7 @@ impl Choice {
             Choice::Maximize => "Maximize",
             Choice::Pin(true) => "Pin to taskbar",
             Choice::Pin(false) => "Unpin from taskbar",
+            Choice::Explorer => "Open in Explorer",
             Choice::Properties => "Properties",
             Choice::Close => "Close",
         }
@@ -44,6 +47,7 @@ impl Choice {
     fn id(self) -> String {
         match self {
             Choice::Go => "other-display".into(),
+            Choice::Explorer => "show".into(),
             Choice::Pin(true) => "pin".into(),
             Choice::Pin(false) => "unpin".into(),
             _ => self.name().to_lowercase(),
@@ -61,6 +65,7 @@ impl Choice {
             Choice::Maximize => 'x',
             Choice::Pin(true) => 'p',
             Choice::Pin(false) => 'u',
+            Choice::Explorer => 'e',
             Choice::Properties => 'i',
             Choice::Close => 'c',
         }
@@ -80,6 +85,15 @@ impl Choice {
             _ => Type::Control,
         }
     }
+}
+
+/// What is in the menu about the app, below what can be done with every window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Offers {
+    /// Whether it is pinned, for a button in the taskbar.
+    pub pinned: Option<bool>,
+    pub explorer: bool,
+    pub properties: bool,
 }
 
 /// One line, or the separator above the last one.
@@ -109,8 +123,7 @@ impl Menu {
     pub(super) fn new(
         dress: &Dress,
         minimized: bool,
-        pinned: Option<bool>,
-        properties: bool,
+        offers: Offers,
         style: &Style,
         pen: &mut Pen,
     ) -> Menu {
@@ -129,11 +142,12 @@ impl Menu {
             .filter(|(choice, _)| !dress.dialog || *choice == Choice::Move)
             .filter(|(choice, _)| dress.can_go || *choice != Choice::Go)
             .map(|(choice, off)| (Some(choice), off));
-        // What a button in the taskbar offers besides, below a line of its own.
-        let pin = pinned.map(|was| Choice::Pin(!was));
+        // About the app, below a line of its own.
+        let pin = offers.pinned.map(|was| Choice::Pin(!was));
         let more: Vec<Choice> = pin
             .into_iter()
-            .chain(properties.then_some(Choice::Properties))
+            .chain(offers.explorer.then_some(Choice::Explorer))
+            .chain(offers.properties.then_some(Choice::Properties))
             .collect();
         let line = (!more.is_empty()).then_some((None, true));
         let more = more.into_iter().map(|choice| (Some(choice), false));

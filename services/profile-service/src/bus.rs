@@ -320,6 +320,16 @@ impl Interface {
         Ok(changes::undo(&self.service, &caller, &change).await?)
     }
 
+    async fn answers_changed(&self) {
+        let service = Arc::clone(&self.service);
+        tokio::spawn(async move {
+            let looked = service.apart(|service| crate::answers::look(service)).await;
+            if let Err(failure) = looked {
+                tracing::warn!("What apps may do isn't in the profile yet: {failure}");
+            }
+        });
+    }
+
     async fn downloads(&self) -> Result<String, Error> {
         json(self.apart(|service| Ok(downloads::list(service))).await?)
     }
