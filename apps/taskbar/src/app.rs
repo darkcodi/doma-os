@@ -605,7 +605,12 @@ impl Bar {
     }
 
     fn choose_in_popup(&mut self, id: &str, cx: &mut Cx<Msg>) {
-        let Some(popup) = &self.popup else { return };
+        let Some(popup) = &mut self.popup else { return };
+        if let Which::Clock(calendar) = &mut popup.menu
+            && calendar.browse(self.model.now(), id)
+        {
+            return;
+        }
         let menu = popup.menu.clone();
         let entries = self.model.menu(&menu);
         let act = Entry::find(&entries, id).and_then(|entry| entry.act.as_ref());
@@ -690,7 +695,9 @@ impl Bar {
                 }
             }
             What::Activate => match id {
-                "taskbar.clock" => self.toggle_popup(&event.window, id, Which::Clock, cx),
+                "taskbar.clock" => {
+                    self.toggle_popup(&event.window, id, Which::Clock(Default::default()), cx)
+                }
                 "tray.volume" => self.toggle_popup(&event.window, id, Which::Volume, cx),
                 "tray.night-light" => self.toggle_popup(&event.window, id, Which::Night, cx),
                 "tray.layout" => self.toggle_popup(&event.window, id, Which::Layout, cx),
@@ -865,7 +872,7 @@ impl App for Bar {
         }
         if let Some(popup) = &self.popup {
             let anchor = match popup.menu {
-                Which::Clock
+                Which::Clock(_)
                 | Which::Volume
                 | Which::Night
                 | Which::Layout

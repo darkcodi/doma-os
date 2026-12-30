@@ -43,20 +43,48 @@ pub fn ahead(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
     }
 }
 
-/// The present month, in weeks that begin on Monday.
+/// The month being browsed lives only as long as the popup. Without a choice it follows the clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Calendar {
+    first: Option<Date>,
+}
+
+impl Calendar {
+    /// Only the arrows and the date link stay in the calendar. The command below goes to Control Panel.
+    pub fn browse(&mut self, now: &ZonedDateTime, id: &str) -> bool {
+        let by = match id {
+            "taskbar.clock.previous" => (-1).month(),
+            "taskbar.clock.next" => 1.month(),
+            "taskbar.date" => {
+                self.first = None;
+                return true;
+            }
+            _ => return false,
+        };
+        let current = now.date().first_of_month();
+        if let Ok(first) = self.first.unwrap_or(current).checked_add(by) {
+            self.first = (first != current).then_some(first);
+        }
+        true
+    }
+}
+
+/// The month in view, in weeks that begin on Monday.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Month {
-    /// `Thursday, 24 December 2026`.
     pub title: String,
+    /// Today's full date, even when another month is in view.
+    pub date: String,
     /// Days of the month. The first and the last week have empty places.
     pub weeks: Vec<[Option<i8>; 7]>,
-    pub today: i8,
+    pub today: Option<i8>,
 }
 
 pub const WEEKDAYS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 
-pub fn month(now: &ZonedDateTime) -> Month {
-    let first: Date = now.date().first_of_month();
+pub fn month(now: &ZonedDateTime, calendar: Calendar) -> Month {
+    let current = now.date().first_of_month();
+    let first = calendar.first.unwrap_or(current);
     let before = usize::from(first.weekday().to_monday_zero_offset().unsigned_abs());
     let mut weeks = vec![[None; 7]];
     for day in 1..=first.days_in_month() {
@@ -67,9 +95,10 @@ pub fn month(now: &ZonedDateTime) -> Month {
         weeks[place / 7][place % 7] = Some(day);
     }
     Month {
-        title: date(now),
+        title: first.strftime("%B %Y").to_string(),
+        date: date(now),
         weeks,
-        today: now.day(),
+        today: (first == current).then_some(now.day()),
     }
 }
 
@@ -107,8 +136,9 @@ mod tests {
 
     #[test]
     fn a_month_begins_on_its_weekday() {
-        let december = month(&at("2026-12-24T14:05:00[UTC]"));
-        assert_eq!(december.today, 24);
+        let calendar = Calendar::default();
+        let december = month(&at("2026-12-24T14:05:00[UTC]"), calendar);
+        assert_eq!(december.today, Some(24));
         assert_eq!(december.weeks.len(), 5);
         assert_eq!(
             december.weeks[0],
@@ -117,8 +147,28 @@ mod tests {
         assert_eq!(december.weeks[4][3], Some(31));
         assert_eq!(december.weeks[4][4], None);
         // Four full weeks, and six begun ones.
-        assert_eq!(month(&at("2027-02-10T00:00:00[UTC]")).weeks.len(), 4);
-        assert_eq!(month(&at("2026-08-10T00:00:00[UTC]")).weeks.len(), 6);
+        assert_eq!(
+            month(&at("2027-02-10T00:00:00[UTC]"), calendar).weeks.len(),
+            4
+        );
+        assert_eq!(
+            month(&at("2026-08-10T00:00:00[UTC]"), calendar).weeks.len(),
+            6
+        );
+    }
+
+    #[test]
+    fn the_calendar_can_show_a_leap_day_from_the_end_of_march() {
+        let now = at("2028-03-31T14:05:00[UTC]");
+        let mut calendar = Calendar::default();
+        assert!(calendar.browse(&now, "taskbar.clock.previous"));
+        let february = month(&now, calendar);
+        assert_eq!(february.title, "February 2028");
+        assert_eq!(february.weeks[4][1], Some(29));
+        assert_eq!(february.weeks[4][2], None);
+        assert_eq!(february.today, None);
+        assert!(calendar.browse(&now, "taskbar.clock.next"));
+        assert_eq!(month(&now, calendar).today, Some(31));
     }
 
     #[test]

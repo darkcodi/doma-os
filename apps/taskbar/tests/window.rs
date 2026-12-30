@@ -1490,6 +1490,38 @@ fn a_click_on_the_clock_opens_the_month_and_another_one_closes_it() {
 }
 
 #[test]
+fn browsing_the_calendar_crosses_new_year_and_only_changes_the_month_in_view() {
+    let mut desk = Desk::new();
+    desk.app.click("taskbar.clock");
+    assert_eq!(desk.app.node("taskbar.month").name, "December 2026");
+    desk.app.click("taskbar.clock.next");
+    assert_eq!(desk.app.node("taskbar.month").name, "January 2027");
+    assert!(!desk.app.has("taskbar.today"));
+    assert_eq!(
+        desk.app.node("taskbar.date").name,
+        "Thursday, 24 December 2026"
+    );
+    desk.save("clock-next");
+    desk.app.click("taskbar.clock.previous");
+    assert_eq!(desk.app.node("taskbar.month").name, "December 2026");
+    assert_eq!(desk.app.node("taskbar.today").name, "24");
+
+    desk.app.click("taskbar.clock.previous");
+    assert_eq!(desk.app.node("taskbar.month").name, "November 2026");
+    desk.app.click("taskbar.date");
+    assert_eq!(desk.app.node("taskbar.month").name, "December 2026");
+    assert_eq!(desk.app.node("taskbar.today").name, "24");
+
+    desk.app.click("taskbar.clock.next");
+    desk.app.press("Escape");
+    assert_eq!(desk.app.node("taskbar.clock").name, "14:05");
+    desk.app.click("taskbar.clock");
+    assert_eq!(desk.app.node("taskbar.month").name, "December 2026");
+    assert_eq!(desk.app.node("taskbar.today").name, "24");
+    assert!(desk.orders().is_empty());
+}
+
+#[test]
 fn the_other_mouse_button_on_the_clock_leads_to_date_and_time() {
     let mut desk = Desk::new();
     let settings = || Order::Open {
