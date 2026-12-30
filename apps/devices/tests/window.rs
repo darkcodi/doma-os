@@ -7,7 +7,7 @@ use doma_devices::outside::Outside;
 use doma_hardware::devices::{Beside, Devices};
 use doma_hardware::{Files, fake};
 use doma_toolkit::{Cx, Harness};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -211,6 +211,35 @@ fn a_radio_that_is_off_leads_to_its_switch() {
         *laptop.opened.lock().unwrap(),
         [("settings".to_string(), wifi)]
     );
+}
+
+#[test]
+fn profile_groups_devices_but_keeps_this_laptops_windows_local() {
+    let mut app = open(&laptop());
+    assert_eq!(app.preferences(), json!({"by": "Sort"}));
+    app.resize("main", 440.0, 1000.0);
+    app.click("devices.menu.view");
+    app.click("devices.by-connection");
+    app.double_click(FINGERS);
+    app.wait();
+    assert_eq!(app.preferences(), json!({"by": "Connection"}));
+    let mut saved = app.saved();
+    assert!(saved["app"].get("by").is_none());
+    assert_eq!(saved["app"]["sheets"][0]["id"], "1-9");
+    saved["app"]["by"] = json!("Sort");
+    app.restart_with(saved);
+    app.wait();
+    assert_eq!(windows(&app).len(), 2);
+    app.activate_window("main");
+    assert!(!app.has("devices.group.network"));
+    app.set_preferences(json!({}));
+    assert!(app.has("devices.group.network"));
+    assert_eq!(windows(&app).len(), 2);
+    app.set_preferences(json!({"by": "Connection"}));
+    assert!(!app.has("devices.group.network"));
+    app.click("devices.menu.view");
+    app.click("devices.by-sort");
+    assert_eq!(app.preferences(), json!({"by": "Sort"}));
 }
 
 #[test]
