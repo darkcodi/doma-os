@@ -6,7 +6,7 @@
 use doma_solitaire::game::{Game, Pile, Rules};
 use doma_solitaire::*;
 use doma_toolkit::*;
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use std::time::Duration;
 
 type Window = Harness<Solitaire>;
@@ -238,12 +238,58 @@ fn what_is_chosen_and_the_game_are_still_there_after_a_restart() {
     app.click(ids::STATUS_BAR);
     app.click(ids::OPTIONS_OK);
     assert!(!app.has(ids::SCORE));
+    assert_eq!(
+        app.preferences(),
+        json!({
+            "back":"lighthouse", "rules":{"draw":"three","scoring":"standard","timed":true}, "status-bar":false
+        })
+    );
+    assert_eq!(app.saved()["app"].as_object().unwrap().len(), 1);
     let cards = value(&app, "solitaire.pack");
     app.restart();
     assert!(!app.has(ids::SCORE));
     assert_eq!(value(&app, "solitaire.pack"), cards, "the same game");
     choose(&mut app, "Deck…");
     assert_eq!(app.node(&back_id(Back::Lighthouse)).checked, Some(true));
+}
+
+#[test]
+fn a_profile_switch_preserves_the_deal_and_only_new_games_use_the_new_rules() {
+    let mut saved = played(40).saved();
+    let deal = saved["app"]["game"].clone();
+    saved["app"]["rules"] = json!({"scoring":"none"});
+    saved["app"]["back"] = json!("houses");
+    saved["app"]["status-bar"] = json!(false);
+    let choices = json!({"back":"lake","rules":{"scoring":"vegas","draw":"one"}});
+    let mut app = Harness::with_preferences(APP, 1.0, saved, Vec::new(), choices, Solitaire::new);
+    assert_eq!(app.saved()["app"], json!({"game":deal}));
+    assert!(app.has(ids::SCORE));
+    assert_eq!(app.preferences()["back"], "lake");
+    assert_eq!(app.preferences()["rules"]["timed"], true);
+    app.set_preferences(json!({"status-bar":false}));
+    assert!(!app.has(ids::SCORE));
+    assert_eq!(app.preferences()["back"], "weave");
+    app.set_preferences(json!({"rules":{"scoring":"vegas","timed":false}}));
+    assert_eq!(app.saved()["app"]["game"], deal);
+    assert!(app.has(ids::TIME));
+    app.press("F2");
+    assert_eq!(score(&app), "Score: -$52");
+    assert!(!app.has(ids::TIME));
+    app.set_preferences(json!({}));
+    assert_eq!(score(&app), "Score: 0");
+    assert!(app.has(ids::TIME));
+
+    choose(&mut app, "Options…");
+    app.click(ids::DRAW_ONE);
+    app.set_preferences(json!({"status-bar":false,"rules":{"timed":false}}));
+    app.click(ids::OPTIONS_OK);
+    app.restart();
+    assert_eq!(
+        app.preferences(),
+        json!({
+            "back":"weave", "rules":{"draw":"one","scoring":"standard","timed":false}, "status-bar":false
+        })
+    );
 }
 
 #[test]
@@ -257,8 +303,10 @@ fn other_rules_deal_new_cards_and_vegas_counts_dollars() {
         app.click(button);
     };
     vegas(&mut app, ids::OPTIONS_CANCEL);
+    assert_eq!(app.preferences()["rules"]["scoring"], "standard");
     assert_eq!((pile(&app, 1), pile(&app, 7), score(&app)), game);
     vegas(&mut app, ids::OPTIONS_OK);
+    assert_eq!(app.preferences()["rules"]["scoring"], "vegas");
     assert_eq!(
         (pile(&app, 1), pile(&app, 7)),
         ("1 card".into(), "7 cards".into())
@@ -313,6 +361,16 @@ fn win() -> Window {
     app.right_click(TABLE);
     assert_eq!(value(&app, TABLE), "The cards jump");
     app
+}
+
+#[test]
+fn a_profile_switch_during_a_win_keeps_the_finished_deal() {
+    let mut app = win();
+    app.set_preferences(json!({"rules":{"scoring":"vegas"}}));
+    assert_eq!(home(&app), 52);
+    app.click(TABLE);
+    app.click(ids::AGAIN_DEAL);
+    assert_eq!(score(&app), "Score: -$52");
 }
 
 #[test]

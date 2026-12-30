@@ -24,10 +24,20 @@ pub(crate) enum Dialog {
     Again,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 pub(crate) struct Options {
     pub rules: Rules,
     pub status_bar: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            rules: Rules::default(),
+            status_bar: true,
+        }
+    }
 }
 
 /// The cards jump, or they have.
@@ -60,25 +70,18 @@ pub struct Solitaire {
     kept: Kept,
 }
 
-/// All that is remembered.
-#[derive(Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-struct Saved {
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Choices {
     back: Back,
-    rules: Rules,
-    status_bar: bool,
-    game: Option<Kept>,
+    #[serde(flatten)]
+    options: Options,
 }
 
-impl Default for Saved {
-    fn default() -> Saved {
-        Saved {
-            back: Back::default(),
-            rules: Rules::default(),
-            status_bar: true,
-            game: None,
-        }
-    }
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    /// Replaying a deal needs the rules it began with, even after a profile switch.
+    game: Option<Kept>,
 }
 
 pub enum Msg {
@@ -100,22 +103,20 @@ async fn open_about() -> zbus::Result<u32> {
 }
 
 impl Solitaire {
-    pub fn new(start: Start, _: &mut Cx<Msg>) -> Solitaire {
+    pub fn new(start: Start, cx: &mut Cx<Msg>) -> Solitaire {
         let saved: Saved = start.saved_as();
+        let choices: Choices = cx.preferences_as();
         let seed = after(&start.args, "--seed").and_then(|seed| seed.parse().ok());
         // Whoever asks for a deal wants that one, and not the game from before.
         let before = saved.game.as_ref().filter(|_| seed.is_none());
         let before = before.and_then(Game::again).filter(|game| !game.is_won());
         let is_new = before.is_none();
-        let game = before.unwrap_or_else(|| Game::deal(0, saved.rules));
+        let game = before.unwrap_or_else(|| Game::deal(0, choices.options.rules));
         let mut app = Solitaire {
             kept: game.kept(),
             game,
-            options: Options {
-                rules: saved.rules,
-                status_bar: saved.status_bar,
-            },
-            back: saved.back,
+            options: choices.options,
+            back: choices.back,
             seed,
             lifted: None,
             cursor: Cursor::default(),
@@ -128,6 +129,8 @@ impl Solitaire {
         };
         if is_new {
             app.deal();
+        } else {
+            app.apply_rules_to_unplayed_deal();
         }
         if let Some(moves) = after(&start.args, "--play") {
             if let Err(problem) = app.game.play_all(moves) {
@@ -136,6 +139,17 @@ impl Solitaire {
             app.kept = app.game.kept();
         }
         app
+    }
+
+    fn apply_rules_to_unplayed_deal(&mut self) {
+        if self.game.rules() != self.options.rules
+            && self.kept.moves.is_empty()
+            && self.began.is_none()
+            && self.game.seconds() == 0
+        {
+            self.game = Game::deal(self.kept.seed, self.options.rules);
+            self.kept = self.game.kept();
+        }
     }
 
     fn deal(&mut self) {
@@ -251,7 +265,7 @@ impl Solitaire {
         }
     }
 
-    fn in_dialog(&mut self, id: &str, what: What) {
+    fn in_dialog(&mut self, id: &str, what: What, cx: &mut Cx<Msg>) {
         let chosen = Back::ALL
             .into_iter()
             .find(|back| view::back_id(*back) == id);
@@ -263,11 +277,13 @@ impl Solitaire {
             | (Some(Dialog::Deck(back)), _, What::Open(_)) => {
                 self.back = chosen.unwrap_or(*back);
                 self.dialog = None;
+                cx.preferences_changed();
             }
             (Some(Dialog::Options(options)), ids::OPTIONS_OK, What::Activate) => {
                 let is_new = options.rules != self.options.rules;
                 self.options = *options;
                 self.dialog = None;
+                cx.preferences_changed();
                 if is_new {
                     self.deal();
                 }
@@ -307,6 +323,44 @@ impl Options {
 
 impl App for Solitaire {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::to_value(Choices {
+            back: self.back,
+            options: self.options,
+        })
+        .unwrap_or_default()
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let Choices { back, options } = cx.preferences_as();
+        // Follow the profile for untouched controls without losing a choice
+        // that is still waiting for OK.
+        fn refresh<T: PartialEq>(draft: &mut T, old: T, new: T) {
+            if *draft == old {
+                *draft = new;
+            }
+        }
+        match &mut self.dialog {
+            Some(Dialog::Deck(draft)) => refresh(draft, self.back, back),
+            Some(Dialog::Options(draft)) => {
+                let old = self.options;
+                refresh(&mut draft.status_bar, old.status_bar, options.status_bar);
+                refresh(&mut draft.rules.draw, old.rules.draw, options.rules.draw);
+                refresh(
+                    &mut draft.rules.scoring,
+                    old.rules.scoring,
+                    options.rules.scoring,
+                );
+                refresh(&mut draft.rules.timed, old.rules.timed, options.rules.timed);
+            }
+            _ => {}
+        }
+        self.back = back;
+        self.options = options;
+        self.apply_rules_to_unplayed_deal();
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         view::windows(self, Look::built_in())
@@ -323,7 +377,7 @@ impl App for Solitaire {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         if event.window != view::MAIN {
-            return self.in_dialog(&event.id, event.what);
+            return self.in_dialog(&event.id, event.what, cx);
         }
         match (event.id.as_str(), event.what) {
             (view::TABLE, What::Custom(act)) => {
@@ -372,9 +426,6 @@ impl App for Solitaire {
 
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(Saved {
-            back: self.back,
-            rules: self.options.rules,
-            status_bar: self.options.status_bar,
             game: Some(self.kept.clone()),
         })
         .unwrap_or_default()
