@@ -45,7 +45,7 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | --- | --- |
 | [Fast changes](FAST_CHANGES.md) | Four steps to apps, services and settings that need no build, and whether Doma still needs NixOS after that. The first one is built |
 | [What apps did to your files](FILE_HISTORY.md) | A plan for later: which app made, changed or deleted a file, and how to undo it |
-| [Security proposition](SECURITY_PROPOSITION.md) | A long read, and nothing built: a security system for one developer with many agents, what only Nix makes possible, and in what order to build it |
+| [Security options](SECURITY_OPTIONS.md) | Twenty small ways to make Doma safer, each with a picture, its hours, what speaks for and against it, and whether we would take it. Nothing is chosen or built yet |
 | [Pure Rust](PURE_RUST.md) | A plan for later: building Doma with nothing but rustup, and programs that use no C library |
 
 ## How to read them
