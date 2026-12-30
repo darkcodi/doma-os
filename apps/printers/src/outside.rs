@@ -5,15 +5,16 @@
 
 use crate::app::Msg;
 use crate::bring::{self, Running, Waiting};
+use doma_bus::preferences::{Section, Snapshot};
 use doma_bus::types::{JobState, Status};
 use doma_bus::{ProfileProxy, SessionProxy};
 use doma_printing::drivers::Driver;
 use doma_printing::{Act, Changes, Cups, Trouble};
-use doma_profile::{Change, Computers, Setup};
+use doma_profile::{Change, Computers, PrinterQueues, Setup};
 use doma_toolkit::{Cx, Sender};
 use futures_util::StreamExt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
 use zbus::Connection;
@@ -43,8 +44,8 @@ pub trait Outside: 'static {
     fn is_there(&self) -> bool;
     /// Follows the print service, with [`Msg::Look`]. If that goes on already, `again` makes it look once more.
     fn follow(&mut self, again: bool, cx: &mut Cx<Msg>);
-    /// Ends in [`Msg::Did`].
-    fn act(&mut self, act: Act, cx: &mut Cx<Msg>);
+    /// Ends in [`Msg::Did`]. Taking back a provisional queue never edits the profile.
+    fn act(&mut self, act: Act, provisional: bool, cx: &mut Cx<Msg>);
     /// Looks once for printers that are switched on, with [`Msg::Found`].
     fn find(&mut self, turn: u64, cx: &mut Cx<Msg>);
     /// Ends in [`Msg::Added`].
@@ -80,6 +81,8 @@ pub struct Here {
     follows: Arc<AtomicBool>,
     again: Arc<Notify>,
     running: Running,
+    profile: Arc<Mutex<Option<Snapshot>>>,
+    changes: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Here {
@@ -93,6 +96,8 @@ impl Here {
             follows: Arc::default(),
             again: Arc::default(),
             running: Running::default(),
+            profile: Arc::default(),
+            changes: Arc::default(),
         }
     }
 }
@@ -105,8 +110,9 @@ impl Default for Here {
 
 impl Outside for Here {
     fn listen(&mut self, cx: &mut Cx<Msg>) {
+        let profile = self.profile.clone();
         cx.listen(|sender| async move {
-            if let Err(error) = follow_profile(&sender).await {
+            if let Err(error) = follow_profile(&sender, &profile).await {
                 tracing::warn!("nothing is known about the profile: {error}");
             }
         });
@@ -132,9 +138,39 @@ impl Outside for Here {
         });
     }
 
-    fn act(&mut self, act: Act, cx: &mut Cx<Msg>) {
+    fn act(&mut self, act: Act, provisional: bool, cx: &mut Cx<Msg>) {
         let cups = self.cups.clone();
-        cx.spawn(async move { Msg::Did(cups.act(&act).await) });
+        if provisional
+            || !matches!(
+                act,
+                Act::Describe { .. } | Act::MakeDefault(_) | Act::Remove(_)
+            )
+        {
+            return cx.spawn(async move { Msg::Did(cups.act(&act).await) });
+        }
+        // Keep the destination of this click. A checkout during the CUPS
+        // request invalidates the token instead of redirecting the edit.
+        let snapshot = self
+            .profile
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let changes = self.changes.clone();
+        cx.spawn(async move {
+            let _turn = changes.lock().await;
+            let result = cups.act(&act).await;
+            if result.is_ok()
+                && let Some(snapshot) = snapshot
+            {
+                let before = serde_json::from_value(snapshot.value.clone()).unwrap_or_default();
+                if let Some(after) = changed(&cups, &act, &before).await
+                    && let Err(error) = snapshot.apply(&before, &after).await
+                {
+                    tracing::warn!("Printer settings could not be saved: {error}");
+                }
+            }
+            Msg::Did(result)
+        });
     }
 
     fn find(&mut self, turn: u64, cx: &mut Cx<Msg>) {
@@ -278,14 +314,41 @@ async fn look_at_changes(cups: &Cups, again: &Notify, sender: &Sender<Msg>) -> T
     }
 }
 
-async fn follow_profile(sender: &Sender<Msg>) -> zbus::Result<()> {
+/// Only a queue the owner just edited, never the entire live CUPS list.
+async fn changed(cups: &Cups, act: &Act, before: &PrinterQueues) -> Option<PrinterQueues> {
+    let mut after = before.clone();
+    match act {
+        Act::Remove(id) => {
+            after.queues.remove(id);
+            if after.default.as_ref() == Some(id) {
+                after.default = None;
+            }
+        }
+        Act::Describe { id, .. } | Act::MakeDefault(id) => {
+            let queue = cups.look().await.ok()?.printer(id)?.configuration()?;
+            after.queues.insert(id.clone(), queue);
+            if matches!(act, Act::MakeDefault(_)) {
+                after.default = Some(id.clone());
+            }
+        }
+        _ => return None,
+    }
+    (after != *before).then_some(after)
+}
+
+async fn follow_profile(
+    sender: &Sender<Msg>,
+    target: &Mutex<Option<Snapshot>>,
+) -> zbus::Result<()> {
     let bus = Connection::session().await?;
     let profile = ProfileProxy::new(&bus).await?;
+    let mut section = Section::subscribe(&bus, "printers").await?;
     // Listening comes first, or a change in between would be missed.
     let mut status = profile.receive_status_changed().await?;
-    let mut changed = profile.receive_changed().await?;
     let mut jobs = profile.receive_job_changed().await?;
     loop {
+        let snapshot = section.read().await.ok();
+        *target.lock().unwrap_or_else(PoisonError::into_inner) = snapshot;
         let known = async {
             let setup: Setup = serde_json::from_str(&profile.setup().await.ok()?).ok()?;
             let status: Status = serde_json::from_str(&profile.status().await.ok()?).ok()?;
@@ -301,7 +364,10 @@ async fn follow_profile(sender: &Sender<Msg>) -> zbus::Result<()> {
         loop {
             tokio::select! {
                 Some(_) = status.next() => break,
-                Some(_) = changed.next() => break,
+                result = section.changed() => {
+                    result?;
+                    break;
+                }
                 Some(job) = jobs.next() => {
                     // The print service is there once the new version runs. Its progress doesn't matter here.
                     let job = job.args().ok().and_then(|args| {
@@ -314,5 +380,39 @@ async fn follow_profile(sender: &Sender<Msg>) -> zbus::Result<()> {
                 else => return Ok(()),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doma_printing::fake::{FakeCups, World};
+
+    #[tokio::test]
+    async fn printer_actions_only_remember_the_selected_queue_and_default() {
+        let folder = tempfile::tempdir().unwrap();
+        let cups = Cups::at(folder.path().join("cups.sock"));
+        let _server = FakeCups::serve(cups.socket(), World::studio()).unwrap();
+        let id = "Canon_TS5300".to_owned();
+        let prior = PrinterQueues::default();
+        let act = Act::Describe {
+            id: id.clone(),
+            name: "New name".into(),
+            place: "Attic".into(),
+        };
+        cups.act(&act).await.unwrap();
+        let saved = changed(&cups, &act, &prior).await.unwrap();
+        assert_eq!(saved.queues.len(), 1);
+        assert_eq!(saved.queues[&id].place, "Attic");
+        assert_eq!(saved.queues[&id].name, "New name");
+        assert!(saved.default.is_none());
+        assert!(changed(&cups, &Act::Cancel(2), &saved).await.is_none());
+        let act = Act::MakeDefault(id.clone());
+        cups.act(&act).await.unwrap();
+        let saved = changed(&cups, &act, &saved).await.unwrap();
+        assert_eq!(saved.default, Some(id.clone()));
+        let act = Act::Remove(id);
+        cups.act(&act).await.unwrap();
+        assert_eq!(changed(&cups, &act, &saved).await, Some(prior));
     }
 }

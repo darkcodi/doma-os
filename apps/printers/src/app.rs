@@ -8,6 +8,7 @@ use doma_printing::drivers::Driver;
 use doma_printing::{Act, Found, Look, Printer, Stage, State, Trouble, address_of, words};
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub const APP: AppInfo = AppInfo {
@@ -72,7 +73,7 @@ pub struct Queue {
     /// The number of a document.
     pub chosen: Option<i32>,
     /// The line at the bottom is hidden.
-    #[serde(default)]
+    #[serde(skip)]
     pub short: bool,
 }
 
@@ -143,9 +144,19 @@ pub enum Ask {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "kebab-case")]
 struct Choices {
     shape: Shape,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    status_bars: BTreeMap<String, bool>,
+}
+
+impl Choices {
+    fn apply(&self, queues: &mut [Queue]) {
+        for queue in queues {
+            queue.short = self.status_bars.get(&queue.id) == Some(&false);
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -169,6 +180,7 @@ pub struct Printers {
     pub(crate) look: Option<Look>,
     pub(crate) trouble: Option<Trouble>,
     pub(crate) shape: Shape,
+    status_bars: BTreeMap<String, bool>,
     /// The ID of a printer, or [`ADD`].
     pub(crate) chosen: Option<String>,
     pub(crate) queues: Vec<Queue>,
@@ -191,13 +203,16 @@ impl Printers {
 
     /// With another computer, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> Printers {
-        let saved: Saved = start.saved_as();
+        let mut saved: Saved = start.saved_as();
+        let choices: Choices = cx.preferences_as();
+        choices.apply(&mut saved.queues);
         let mut app = Printers {
             outside: Box::new(outside),
             known: None,
             look: None,
             trouble: None,
-            shape: cx.preferences_as::<Choices>().shape,
+            shape: choices.shape,
+            status_bars: choices.status_bars,
             chosen: saved.chosen,
             queues: saved.queues,
             sheets: saved.sheets,
@@ -305,7 +320,7 @@ impl Printers {
             self.queues.push(Queue {
                 id: id.into(),
                 chosen: None,
-                short: false,
+                short: self.status_bars.get(id) == Some(&false),
             });
         }
         cx.raise(format!("{}{id}", queue::WINDOW));
@@ -408,13 +423,13 @@ impl Printers {
             .unwrap_or_default();
         if let Some(name) = words::name(&wizard.name) {
             let id = id.clone();
-            self.outside.act(Act::Describe { id, name, place }, cx);
+            self.act(Act::Describe { id, name, place }, cx);
         }
         if wizard.default {
-            self.outside.act(Act::MakeDefault(id.clone()), cx);
+            self.act(Act::MakeDefault(id.clone()), cx);
         }
         if wizard.test {
-            self.outside.act(Act::TestPage(id.clone()), cx);
+            self.act(Act::TestPage(id.clone()), cx);
         }
         self.chosen = Some(id);
     }
@@ -423,7 +438,7 @@ impl Printers {
     fn take_back(&mut self, cx: &mut Cx<Msg>) {
         let added = self.wizard.as_mut().and_then(|wizard| wizard.added.take());
         if let Some(id) = added {
-            self.outside.act(Act::Remove(id), cx);
+            self.discard(id, cx);
         }
     }
 
@@ -507,6 +522,10 @@ impl Printers {
             ("queue.status-bar", What::Activate) => {
                 if let Some(queue) = self.queues.iter_mut().find(|queue| queue.id == id) {
                     queue.short = !queue.short;
+                    if doma_profile::printer_id(&id) {
+                        self.status_bars.insert(id, !queue.short);
+                        cx.preferences_changed();
+                    }
                 }
                 return;
             }
@@ -535,7 +554,17 @@ impl Printers {
             }
             _ => return,
         };
-        self.outside.act(act, cx);
+        self.act(act, cx);
+    }
+
+    fn act(&mut self, act: Act, cx: &mut Cx<Msg>) {
+        self.owes += 1;
+        self.outside.act(act, false, cx);
+    }
+
+    fn discard(&mut self, id: String, cx: &mut Cx<Msg>) {
+        self.owes += 1;
+        self.outside.act(Act::Remove(id), true, cx);
     }
 
     pub(crate) fn sheet(&self, window: &str) -> Option<(&Sheet, &Printer)> {
@@ -562,7 +591,7 @@ impl Printers {
                 (printer.name, printer.place) = (name.clone(), place.clone());
             }
             let id = id.to_owned();
-            self.outside.act(Act::Describe { id, name, place }, cx);
+            self.act(Act::Describe { id, name, place }, cx);
         }
     }
 
@@ -618,7 +647,7 @@ impl Printers {
             "test" => Act::TestPage(id),
             _ => return,
         };
-        self.outside.act(act, cx);
+        self.act(act, cx);
     }
 
     fn ask_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
@@ -630,7 +659,8 @@ impl Printers {
             *too = *on;
         }
         if let (true, Some(Ask::Remove { id, driver, too })) = (is_yes, &self.ask) {
-            self.outside.act(Act::Remove(id.clone()), cx);
+            self.owes += 1;
+            self.outside.act(Act::Remove(id.clone()), false, cx);
             if let (Some(driver), true) = (driver, too) {
                 self.owes += 1;
                 self.outside.give_back(*driver, cx);
@@ -738,11 +768,17 @@ impl App for Printers {
     const PREFERENCES: &'static str = "printers";
 
     fn preferences(&self) -> serde_json::Value {
-        serde_json::json!(Choices { shape: self.shape })
+        serde_json::json!(Choices {
+            shape: self.shape,
+            status_bars: self.status_bars.clone()
+        })
     }
 
     fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
-        self.shape = cx.preferences_as::<Choices>().shape;
+        let choices: Choices = cx.preferences_as();
+        choices.apply(&mut self.queues);
+        self.shape = choices.shape;
+        self.status_bars = choices.status_bars;
     }
 
     fn windows(&self) -> Vec<WindowSpec> {
@@ -827,8 +863,12 @@ impl App for Printers {
                 self.trouble = Some(trouble);
                 self.closed &= self.look.is_some();
             }
-            Msg::Did(Ok(())) => {}
-            Msg::Did(Err(trouble)) => self.refuse(trouble),
+            Msg::Did(done) => {
+                self.owes = self.owes.saturating_sub(1);
+                if let Err(trouble) = done {
+                    self.refuse(trouble);
+                }
+            }
             Msg::Found { turn, list, over } => {
                 let known: Vec<String> = self
                     .printers()
@@ -905,7 +945,7 @@ impl App for Printers {
                         self.search(cx);
                     }
                     // Nobody waits for it any more.
-                    (None, Ok(id)) => self.outside.act(Act::Remove(id), cx),
+                    (None, Ok(id)) => self.discard(id, cx),
                     (None, Err(_)) => {}
                 }
             }
@@ -919,7 +959,7 @@ impl App for Printers {
                 let ours = self.wizard.as_ref();
                 match (ours.is_some_and(|wizard| wizard.turn == turn), added) {
                     (true, added) => self.added_with_driver(added, cx),
-                    (false, Ok(id)) => self.outside.act(Act::Remove(id), cx),
+                    (false, Ok(id)) => self.discard(id, cx),
                     (false, Err(_)) => {}
                 }
             }
