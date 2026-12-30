@@ -61,9 +61,15 @@ pub(crate) struct Asking {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
-struct Saved {
+struct Preferences {
     system: bool,
     columns: serde_json::Value,
+}
+
+impl Preferences {
+    fn columns(&self) -> Columns {
+        view::columns().sorted_by("name").restored(&self.columns)
+    }
 }
 
 pub struct Services {
@@ -77,6 +83,8 @@ pub struct Services {
     pub(crate) memory: HashMap<Key, u64>,
     /// The system's are in the list, too.
     pub(crate) all: bool,
+    /// An address can show a system service without changing this choice.
+    show_system: bool,
     pub(crate) columns: Columns,
     rows: Vec<Row>,
     chosen: Option<Key>,
@@ -101,7 +109,7 @@ impl Services {
 
     /// With another computer, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> Services {
-        let saved: Saved = start.saved_as();
+        let preferences: Preferences = cx.preferences_as();
         let mut app = Services {
             outside: Box::new(outside),
             system: None,
@@ -109,8 +117,9 @@ impl Services {
             is_gone: false,
             known: None,
             memory: HashMap::new(),
-            all: saved.system,
-            columns: view::columns().sorted_by("name").restored(&saved.columns),
+            all: preferences.system,
+            show_system: preferences.system,
+            columns: preferences.columns(),
             rows: Vec::new(),
             chosen: None,
             busy: BTreeSet::new(),
@@ -515,6 +524,13 @@ impl Services {
         }
     }
 
+    fn choose_system(&mut self, on: bool, cx: &mut Cx<Msg>) {
+        self.all = on;
+        self.show_system = on;
+        self.arrange();
+        cx.preferences_changed();
+    }
+
     fn main_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let chosen = self.chosen.clone();
         match (event.id.as_str(), event.what) {
@@ -531,6 +547,7 @@ impl Services {
             (view::LIST, What::Columns(columns)) => {
                 self.columns = columns;
                 self.arrange();
+                cx.preferences_changed();
             }
             (view::LIST, What::Open(_)) | ("services.properties", What::Activate) => {
                 if let Some(key) = chosen {
@@ -538,13 +555,9 @@ impl Services {
                 }
             }
             ("services.system", What::Change(Value::Bool(on))) => {
-                self.all = on;
-                self.arrange();
+                self.choose_system(on, cx);
             }
-            ("services.system.menu", What::Activate) => {
-                self.all = !self.all;
-                self.arrange();
-            }
+            ("services.system.menu", What::Activate) => self.choose_system(!self.all, cx),
             ("services.events-of", What::Activate) => {
                 if let Some(key) = chosen {
                     self.outside.open("events", vec![events_of(&key)], cx);
@@ -582,6 +595,24 @@ fn events_of(key: &Key) -> String {
 
 impl App for Services {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(Preferences {
+            system: self.show_system,
+            columns: self.columns.saved(),
+        })
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let preferences: Preferences = cx.preferences_as();
+        if self.show_system != preferences.system {
+            self.show_system = preferences.system;
+            self.all = preferences.system;
+        }
+        self.columns = preferences.columns();
+        self.arrange();
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut all = vec![view::spec()];
@@ -777,13 +808,5 @@ impl App for Services {
         (list == view::LIST)
             .then(|| self.rows.iter().position(|row| row.key == key))
             .flatten()
-    }
-
-    fn save(&self) -> serde_json::Value {
-        let saved = Saved {
-            system: self.all,
-            columns: self.columns.saved(),
-        };
-        serde_json::to_value(saved).unwrap_or_default()
     }
 }
