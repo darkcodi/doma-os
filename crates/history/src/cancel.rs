@@ -1,6 +1,7 @@
 //! Stopping something slow.
 
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
+use std::os::fd::OwnedFd;
 use std::process::{Child, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -14,6 +15,8 @@ struct State {
     /// Process groups that are running. A number is only in here while the process hasn't been waited for, so it can't
     /// belong to somebody else by now.
     running: Vec<Pid>,
+    /// Somebody waits for these to close.
+    waiting: Vec<OwnedFd>,
 }
 
 impl Cancel {
@@ -24,6 +27,7 @@ impl Cancel {
     pub fn cancel(&self) {
         let mut state = self.state();
         state.cancelled = true;
+        state.waiting.clear();
         for &group in &state.running {
             // It may just have ended. Then there is nothing to stop.
             let _ = kill_process_group(group, Signal::TERM);
@@ -32,6 +36,16 @@ impl Cancel {
 
     pub fn is_cancelled(&self) -> bool {
         self.state().cancelled
+    }
+
+    /// Its other end closes when this is cancelled, for whoever waits for something else at the same time.
+    pub fn closes(&self) -> std::io::Result<OwnedFd> {
+        let (read, write) = std::io::pipe()?;
+        let mut state = self.state();
+        if !state.cancelled {
+            state.waiting.push(write.into());
+        }
+        Ok(read.into())
     }
 
     fn state(&self) -> MutexGuard<'_, State> {

@@ -1345,6 +1345,11 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[security]\nkeys-in-pushes = false",
+                "Ask before a push with a key in it: off",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),
@@ -1498,6 +1503,7 @@ mod differences_in_plain_words {
             "[changes]\nautomatic = true",
             "[security]\nknown-holes = false",
             "[security]\nnothing-by-itself = false",
+            "[security]\nkeys-in-pushes = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1572,6 +1578,7 @@ mod differences_in_plain_words {
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "security.nothing-by-itself" => with("[security]\nnothing-by-itself = false"),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
                         // One of them is on from the start.
@@ -1609,6 +1616,7 @@ mod differences_in_plain_words {
             ("[storage]\nversions-days = 30", Activation::Live),
             ("[security]\nknown-holes = false", Activation::Live),
             ("[security]\nnothing-by-itself = false", Activation::Rebuild),
+            ("[security]\nkeys-in-pushes = false", Activation::Live),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

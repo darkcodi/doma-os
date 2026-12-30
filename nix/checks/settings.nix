@@ -1314,6 +1314,32 @@ let
       ];
     };
 
+    # Every push goes past `services/push-check`, and what the owner has set for Git stays.
+    git-looks-for-keys = {
+      expr =
+        let
+          text = config: config.environment.etc.gitconfig.text;
+          has = part: config: lib.hasInfix part (text config);
+          own = configWith {
+            more.programs.git = {
+              enable = true;
+              config.init.defaultBranch = "trunk";
+            };
+          };
+          hook = has ''
+            [hook "doma-keys"]
+            	command = "test ! -x '';
+        in
+        {
+          plain = hook plain && has "event = \"pre-push\"" plain;
+          own = hook own && has "defaultBranch = \"trunk\"" own;
+        };
+      expected = {
+        plain = true;
+        own = true;
+      };
+    };
+
     # The journal is in persistent storage, so something has to say how large it may be.
     the-journal-has-a-limit = {
       expr = {

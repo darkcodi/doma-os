@@ -2372,6 +2372,7 @@ dependencies = [
  "doma-downloads",
  "doma-explorer",
  "doma-history",
+ "doma-key-finder",
  "doma-log",
  "doma-permission-service",
  "doma-permissions",
@@ -2379,6 +2380,7 @@ dependencies = [
  "doma-pictures",
  "doma-printing",
  "doma-profile",
+ "doma-push-check",
  "doma-secrets",
  "doma-snapshot",
  "doma-units",
@@ -2399,6 +2401,21 @@ dependencies = [
  "walkdir",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "doma-push-check"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-key-finder",
+ "doma-log",
+ "doma-profile",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

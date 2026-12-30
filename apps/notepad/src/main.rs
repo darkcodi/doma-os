@@ -1,7 +1,7 @@
 //! Notepad: a text in a window.
 //!
 //! ```text
-//! doma-notepad [FILE…]
+//! doma-notepad [[--line=NUMBER] FILE…]
 //! ```
 //!
 //! There is one Notepad in a session, with a window for each text. A second one hands over what it should open, and ends.

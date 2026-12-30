@@ -12,6 +12,12 @@ pub trait Kind {
 
     /// The x, `Escape`, or the end of the session. It has to be the safe answer.
     fn closed(&self) -> Value;
+
+    /// An ordinary window now, not one above all others: somebody wants to look at something else before they answer. Only for a
+    /// question that nobody has to be kept away from.
+    fn is_beside(&self) -> bool {
+        false
+    }
 }
 
 /// What comes after a click.
@@ -21,6 +27,8 @@ pub enum Reply {
     Answer(Value),
     /// It stays, and may show something else now.
     Stay,
+    /// It stays, and whoever asked hears this. Another line follows with the answer.
+    Tell(Value),
 }
 
 /// Everything in a window. **The words come as they are shown,** so clean what strangers have written: `doma_ask::words` has `name`,
@@ -49,6 +57,13 @@ pub enum Part {
     Facts(Vec<(String, String)>),
     /// Two columns with small heads.
     Table {
+        heads: [String; 2],
+        rows: Vec<[String; 2]>,
+    },
+    /// The same as a white list with several of a kind, of which one is chosen, instead of [`Sheet::choices`].
+    List {
+        /// What it is a list of. Read out, not shown.
+        name: String,
         heads: [String; 2],
         rows: Vec<[String; 2]>,
     },

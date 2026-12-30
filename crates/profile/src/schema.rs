@@ -991,6 +991,9 @@ fn current() -> Schema {
         system("security.nothing-by-itself", Rebuild, Kind::Switch)
             .starts_as(crate::Security::default().nothing_by_itself)
             .sensitive(),
+        system("security.keys-in-pushes", Live, Kind::Switch)
+            .starts_as(crate::Security::default().keys_in_pushes)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2284,6 +2287,7 @@ mod tests {
                 "startup",
                 "account.name",
                 "security.nothing-by-itself",
+                "security.keys-in-pushes",
             ]
         );
     }

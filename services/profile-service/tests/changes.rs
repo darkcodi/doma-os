@@ -313,6 +313,33 @@ async fn a_version_reaches_the_other_computer() {
     );
 }
 
+/// `services/push-check` tests the look itself. This one is about the way to it, and no window can open here.
+#[tokio::test]
+async fn a_version_with_a_key_in_it_stays_here() {
+    let mut computer = Computer::empty().await;
+    let key = doma_key_finder::fake::github(1);
+    let text = format!(
+        "{PROFILE}\n[git]\nprivate = \"git@git.shop.example:doma.git\"\n\n[[shortcut]]\nkeys = \"Super+B\"\nrun = \"upload {key}\"\n"
+    );
+    let line = 1 + text.lines().position(|line| line.contains(&key)).unwrap();
+    computer.write(".config/doma/doma.toml", &text);
+    computer.commit_by_hand();
+    computer.start().await;
+    let mut listener = computer.listen().await;
+    let job = computer.proxy().await.push().await.unwrap();
+    let end = listener.end_of(&job).await;
+    assert_eq!(end.state, JobState::Failed);
+    let error = end.error.unwrap();
+    for part in [
+        "Your versions stay here",
+        &format!("doma.toml, line {line}"),
+        &key[..8],
+    ] {
+        assert!(error.contains(part), "{part} is missing in: {error}");
+    }
+    assert!(!error.contains(&key[..14]), "{error}");
+}
+
 #[tokio::test]
 async fn without_an_address_a_push_says_where_to_enter_one() {
     let computer = committed(PROFILE).await;
