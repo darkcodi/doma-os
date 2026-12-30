@@ -921,7 +921,7 @@ The calculator of Windows 2000 in its standard view, in the Start menu under **P
 - **It works as people know it.** It goes from left to right, so 2 + 3 × 4 is 20. **=** again repeats the last operation, and **%** is a part of the first number: 200 + 10 % is 220.
 - **It is exact.** 0.1 + 0.2 is 0.3, and a third times three is one. Up to 32 digits show. What can't be calculated is said in words, such as *Cannot divide by zero*, and **C** goes on.
 - **Every button has its key,** which presses it visibly: the digits and signs, also on the number pad without Num Lock, `Enter` for **=**, `Esc` for **C**, `Delete` for **CE**, `F9` for **+/-**, `R` for **1/x**, `@` for **sqrt**, and `Ctrl` with `L`, `R`, `M` and `P` for the memory. The tooltips say so.
-- **It remembers** whether digits stand in groups, and nothing else.
+- **The profile remembers** whether digits stand in groups. Calculator forgets the calculation and clears its memory when it closes.
 
 ### Minesweeper
 
@@ -931,7 +931,7 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**. The w
 - **Four sizes:** **Beginner** with 9 × 9 fields and 10 mines, **Intermediate** with 16 × 16 and 40, **Expert** with 30 × 16 and 99, and **Custom** with up to 30 × 24 and 667. A field has 16 units and whole pixels at every scale. Expert fits on a laptop with 1280 × 720 units, too.
 - **On a touchpad,** a double-click on a number does what both buttons do.
 - **With the keyboard,** the arrows go from field to field, the space bar opens one or what is around a number, and `F` or `Ctrl+Space` marks. `F2` begins a new game. Every field has a name and says what it shows.
-- **It remembers** the size, the best time of each level with a name, and whether there are question marks. That is part of Doma's state on this computer and survives a restart, but it isn't in the profile.
+- **The profile remembers** the level, the custom board size and mine count, and whether there are question marks. A change of level from another window leaves a game in progress alone until the next game. The best time of each level and the name beside it stay on this computer.
 - **It makes no sound.** While nobody can see the window, the time goes on without waking up the computer.
 
 ### Solitaire
@@ -945,7 +945,7 @@ The game of Windows 2000, in the Start menu under **Programs**, **Games**: a gre
 - **Points and time are the old ones.** **Options…** has one card or three, **Standard**, **Vegas** or **None**, a timed game and the status bar. The rules for them are in `apps/solitaire/src/game.rs`, with where they come from. The time begins with the first move.
 - **Undo goes back to the deal,** step by step. It was a single step then.
 - **After a win, the cards jump** from their places, the kings first, and bounce over the table. Each one leaves its trail, until a click ends it or all are gone. Only what moves is drawn.
-- **It remembers** the game, the deck and the options, also after a restart. That is part of Doma's state on this computer and not of the profile. While nobody can see the window, the time goes on without waking up the computer.
+- **The profile remembers** the deck and the options. The game stays on this computer, with the rules needed to play it back. If the profile changes during a game, the new rules apply at the next deal. While nobody can see the window, the time goes on without waking up the computer.
 
 ### Mail
 
