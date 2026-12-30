@@ -839,7 +839,11 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ### Build Monitor
 
-Click the steel hammer in the tray to see what is running and what is waiting. Each job shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
+The steel hammer in the tray counts running and queued jobs together. Like the bell, it shows the number in red at the lower right, **99+** above 99 and no number when idle. Point at the hammer to see how many jobs are running and how many are waiting.
+
+![The hammer counts three builds while the bell shows one unread notification](images/builds/hammer.png)
+
+Click the hammer to see the jobs. Each shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
 
 ![The build server list with two jobs running and one queued](images/builds/tray.png)
 

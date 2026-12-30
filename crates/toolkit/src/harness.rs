@@ -1348,10 +1348,10 @@ fn start<A: App>(
 ) -> Host {
     let clock = clock.unwrap_or_else(|| Clock::Still {
         at: Instant::now(),
-        // The time in all pictures of the design.
-        time: "2026-12-24T14:05:00+00:00[UTC]"
-            .parse()
-            .expect("the time is written correctly"),
+        // The time in all pictures of the design, even without a time zone database.
+        time: jiff::civil::datetime(2026, 12, 24, 14, 5, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .expect("the design time is valid in UTC"),
     });
     let host = Host::new::<A>(
         info,
