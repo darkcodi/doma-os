@@ -9,14 +9,21 @@ use std::time::{Duration, Instant};
 
 fn main() {
     for folder in std::env::args().skip(1) {
-        let git = Git::at(Path::new("git"), &Path::new(&folder).join(".git"));
+        // A bare one is only the folder that is `.git` elsewhere.
+        let own = Path::new(&folder).join(".git");
+        let own = if own.exists() {
+            own
+        } else {
+            folder.clone().into()
+        };
+        let git = Git::at(Path::new("git"), &own);
         let head = git.line(&["rev-parse", "HEAD"]).expect("a repository");
         let leaving = Leaving {
             new: vec![head],
             ..Leaving::default()
         };
         let limits = look::Limits {
-            commits: usize::MAX - 1,
+            commits: 100_000_000,
             bytes: u64::MAX,
             time: Duration::MAX,
         };
