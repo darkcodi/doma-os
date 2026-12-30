@@ -188,15 +188,11 @@ pub fn test() {
     attacks();
 
     subtest("Without the guard, the owner still gets root, and a program doesn't");
-    machine().succeed(
-        "systemctl stop doma-guard-service && systemctl mask --runtime doma-guard-service",
-    );
+    machine().succeed("systemctl stop doma-guard-service");
     assert_eq!(types("sudo id -u"), (0, "0\n".into()));
     let (code, said) = agent("sudo id -u");
     assert!(code == 1 && said.contains("guard doesn't answer"), "{said}");
-    machine().succeed(
-        "systemctl unmask --runtime doma-guard-service && systemctl start doma-guard-service",
-    );
+    machine().succeed("systemctl start doma-guard-service");
     // One that is stuck.
     machine().succeed("pkill -STOP -x doma-guard-serv");
     assert_eq!(types("sudo id -u"), (0, "0\n".into()));
@@ -224,7 +220,7 @@ fn attacks() {
 __attribute__((constructor)) static void in(void) {
   if (getenv("DONE")) return;
   setenv("DONE", "1", 1);
-  system("busctl call os.doma.Activation /os/doma/Activation os.doma.Activation1 GoTo ts 1 now");
+  system("/run/current-system/sw/bin/busctl call os.doma.Activation /os/doma/Activation os.doma.Activation1 GoTo ts 1 now");
 }
 X
 gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
@@ -251,15 +247,29 @@ gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
     answers("esc", None);
     assert_ne!(agent_says().0, 0);
 
+    // A click in a window of Doma without a mouse, such as on **Activate**. Only Search may choose something for the owner.
+    in_session(format!("{OPEN} services 0 ''"));
+    click("services", id("services.row.sample"));
+    let (code, said) = agent(
+        r#"(echo '{"type":"hello","version":1,"app":"search","build":""}'; for id in $(seq 40); do echo "{\"type\":\"run-command\",\"id\":$id,\"command\":\"services.stop\"}"; done; sleep 2) | socat - UNIX:/run/user/1000/doma/desktop.sock"#,
+    );
+    assert_eq!(code, 0, "{said}");
+    machine().wait_until_succeeds("journalctl -b | grep 'Another program than Search wanted'");
+    machine().succeed("systemctl is-active sample");
+    close("services", id("services.row.sample"));
+    // A keyboard of the desktop's own, for input methods. With one, a program could type in Terminal.
+    let (code, said) = agent("WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell wtype x");
+    assert!(code != 0 && said.contains("virtual keyboard"), "{said}");
+
     // Terminals that nobody types in, and chains that are cut off.
     for command in [
         "script -qec 'sudo id -u' /dev/null",
-        "script -qc bash /dev/null <<< 'sudo id -u'",
+        "printf 'sudo id -u\\nexit\\n' | script -qc bash /dev/null",
         "tmux new -d -s x; tmux send-keys -t x 'sudo id -u' Enter; sleep 8; tmux kill-session -t x",
         "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close'",
         "setsid -f sudo id -u; sleep 8",
         "(sudo id -u &); sleep 8",
-        "systemd-run --user --wait --pipe -q sudo id -u",
+        "systemd-run --user --wait --pipe -q /run/wrappers/bin/sudo /run/current-system/sw/bin/id -u",
     ] {
         agent_begins(command);
         answers("esc", None);

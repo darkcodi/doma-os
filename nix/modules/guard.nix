@@ -67,6 +67,9 @@ in
     }
 
     (lib.mkIf cfg.asksForRoot {
+      # A program could type into the terminal it is in, and that would look as if the owner had. The kernel of NixOS has this off anyway.
+      boot.kernel.sysctl."dev.tty.legacy_tiocsti" = 0;
+
       # `sudo` asks it after its own rules have said yes, for every command. What isn't named here are its usual parts.
       environment.etc."sudo.conf".text = ''
         Plugin doma_gate ${config.doma.build.sudoGate}/lib/libdoma_sudo_gate.so

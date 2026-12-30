@@ -304,8 +304,8 @@ impl Viewer {
         self.number += 1;
         self.reading = true;
         if self.root.is_some() {
-            let (journal, number) = (self.journal, self.number);
-            return cx.spawn(async move { Msg::Rooted(number, as_root::read(journal).await) });
+            let (journal, number, now) = (self.journal, self.number, cx.now().clone());
+            return cx.spawn(async move { Msg::Rooted(number, as_root::read(journal, now).await) });
         }
         let (journal, number, stop) = (self.journal, self.number, self.stop.clone());
         let query = self.query(cx.now());
