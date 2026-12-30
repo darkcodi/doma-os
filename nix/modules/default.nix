@@ -37,6 +37,7 @@
     ./home.nix
     ./journal.nix
     ./keys.nix
+    ./lookout.nix
     ./nix.nix
     ./options.nix
     ./power.nix

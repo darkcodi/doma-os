@@ -1,0 +1,7 @@
+{
+  "title": "Push to GitHub",
+  "file": "src/config.rs",
+  "line": 12,
+  "key": "AWS_SECRET = \"wJal…\"",
+  "to": "darkcodi/shop, which is public"
+}

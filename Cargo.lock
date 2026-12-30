@@ -1691,6 +1691,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-guard"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-changes",
+ "doma-guard",
+ "doma-who",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "doma-hardware"
 version = "0.2.6"
 dependencies = [
@@ -1789,6 +1804,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-key-finder"
+version = "0.2.6"
+dependencies = [
+ "aho-corasick",
+ "doma-key-finder",
+ "hex",
+ "sha2",
+ "tempfile",
+ "walkdir",
+]
+
+[[package]]
 name = "doma-layouts"
 version = "0.2.6"
 dependencies = [
@@ -1868,6 +1895,22 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+]
+
+[[package]]
+name = "doma-lookout"
+version = "0.2.6"
+dependencies = [
+ "doma-log",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "zbus",
 ]
 
 [[package]]
@@ -2005,6 +2048,17 @@ dependencies = [
  "num-integer",
  "num-rational",
  "num-traits",
+]
+
+[[package]]
+name = "doma-packages"
+version = "0.2.6"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -2315,6 +2369,21 @@ dependencies = [
  "walkdir",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "doma-question"
+version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-guard",
+ "doma-toolkit",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -2965,6 +3034,15 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "doma-who"
+version = "0.2.6"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]

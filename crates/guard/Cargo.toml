@@ -1,0 +1,28 @@
+[package]
+name = "doma-guard"
+description = "What programs may do with the owner's consent: questions, permissions for a while, and the log"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up service for the tests of other packages, and for virtual screens.
+fake = []
+
+[dependencies]
+doma-bus.workspace = true
+doma-who.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-guard = { path = ".", features = ["fake"] }
+doma-changes = { path = "../../apps/changes", features = ["fake"] }
+tokio.workspace = true

@@ -165,6 +165,12 @@ program = "doma-tasks"
 name = "installer"
 program = "doma-installer"
 
+# Without a window: what the buttons of a balloon of the daily looks lead to. Copying needs the shell socket.
+[[app]]
+name = "lookout"
+program = "doma-lookout"
+socket = "shell"
+
 [[app]]
 name = "welcome"
 program = "doma-welcome"
