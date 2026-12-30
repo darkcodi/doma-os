@@ -121,6 +121,8 @@ How controls describe themselves is part of [building the toolkit](DECISIONS.md#
 
 The Mail harness checks the picture host list, per-account choices, cancellation, progress and retrying only failed pictures with a stand-in for downloads. The renderer tests use real isolated processes. The profile tests keep the old offline formatting list separate from the permission to contact picture hosts.
 
+`tests/queue.sh cargo test -p doma-mail --lib -- tests::search:: search_cancels_pending_logos` tries the search controls with a private index, an offline inbox and delayed answers. It checks the account, folder and message that receive an action, restores the inbox scroll position, and detects any unexpected request for a message, picture or sender logo. The Mail core tests cover the spelling rules, exact phrases, interrupted downloads and changes to the set of messages.
+
 The tests selected by `tests/queue.sh cargo test -p doma-mail --lib logos_` use a stand-in for the directory. They check the account choice, visible Inbox rows, cancellation, domain handling, placeholders and private cache files without contacting a sender or logo provider.
 
 ## Remote Rust builds

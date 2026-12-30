@@ -249,6 +249,10 @@ Mail checks the selected inbox on opening, on switching accounts, on **Refresh**
 
 The first request reads only headers and flags. Selecting a message reads it with `BODY.PEEK`, which leaves the read flag alone. Replies carry the original message ID in `In-Reply-To`. The worker submits a reply once over SMTP. If Gmail accepts it but marking the message or removing the draft fails, Mail reports that separately.
 
+**Offline search.** After a successful inbox check, a separate low-priority worker opens All Mail read-only. It reconciles a complete list of eligible messages, using Gmail message numbers to discard duplicates. It gets just the missing text in batches, starting with the newest messages. Each saved batch updates the window's progress and can be searched immediately. A broken connection leaves earlier batches available.
+
+The local reader runs independently of Gmail. An edit cancels older searches, and the window checks the request number again before displaying results or a preview. An index update repeats the current search while keeping the selected message where possible. All Mail and Inbox can have the same UID and UIDVALIDITY for different messages. Each message ID includes its account and folder so an explicit action reaches the correct message.
+
 On opening formatted mail the worker starts its own executable again as `doma-mail --render-message`, before the toolkit opens a session. The [isolated process](SECURITY.md#mail) reads sealed input from an anonymous file and writes only pixels to a second one. The window keeps the original plain text throughout.
 
 The picture downloader has a separate thread. A blocked site cannot hold up a Gmail command. The window gives it the approved URLs for one viewing of one message. Switching the message or the account cancels any outstanding downloads. Both rendering results and picture updates carry a request number, so a late reply cannot affect another message, even on a second visit to the same one. The window combines several arrivals into one redraw when the renderer is busy.

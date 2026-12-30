@@ -214,7 +214,9 @@ The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can re
 
 The [profile repository](PROFILES.md#mail-and-rust-builds) records the ordered account addresses, the selected address, the divider position and which senders may load pictures automatically in each account. Anyone who can read the repository can see these addresses. Loading another profile leaves credentials and unfinished work on this computer. On a new computer, choose **Sign in again** for an account whose password isn't in the keyring.
 
-The private Mail folder holds the last inbox lists and unfinished replies with enough of the original message to resume offline. These files stay outside the profile repository. Programs running as you can read them. Mail keeps a few recently opened messages in memory.
+The private Mail folder holds the last inbox lists, unfinished replies, the text of messages available offline and the search index for each account. These files stay outside the profile repository. Programs running as you can read them. **Remove account** deletes the local copies along with the credentials. Switching accounts or profiles leaves them on this computer.
+
+**Search** sends no terms to Gmail and keeps no query history. Only the background download needs Gmail to fill the index. It fetches readable headers and message text, including words extracted from HTML, without downloading attachments or following links. Opening a result reads the saved text without looking up sender logos or downloading external pictures, even for a sender allowed to load pictures in the inbox. Actions such as replying and moving a message to Trash still use Gmail.
 
 **Open** asks the viewer for a picture, PDF or plain text file to open a private temporary copy. Mail chooses the extension from the content, uses a fresh name and never runs the attachment. It keeps the four most recent copies until you close Mail. The sender's filename is only a label.
 

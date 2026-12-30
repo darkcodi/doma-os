@@ -953,6 +953,16 @@ Open **Start > Programs > System apps > Mail**, or type *Mail* in Search. Each G
 
 ![Mail with a sample inbox on the left and the selected message still unread on the right](images/mail/inbox.png)
 
+**Search** (`Ctrl+F`) looks through mail saved on this computer. **All Mail** includes the selected account's inbox, sent mail and archived messages. Choose **Inbox** to narrow the search. Drafts, Spam, Trash and attachments stay out. Results appear as you type, newest first. Use the up and down arrows to read them. **Clear** or `Esc` returns to the message and place you left in the inbox. Changing accounts clears the search.
+
+![Mail showing eight results for messages from Vera that mention a train. The status bar says how many messages can be searched offline.](images/mail/search.png)
+
+Type words from the sender, recipients, subject or message, including text inside formatted mail. A message must contain all the words. They can be in different places. Mail also finds the beginnings of words and allows small spelling mistakes. Use `"train"` for the exact word, or `"early train"` for two words together. Capital letters make no difference.
+
+With `from:maya@example.org "early train"`, the address must match the sender and the phrase can be anywhere. Use `to:` for recipients including Cc, `cc:` for Cc alone and `subject:` for the subject. You can combine them, as in `to:alex subject:"train tickets"`.
+
+The first time you open an account, Mail needs a connection to get the text. The status bar shows how much you can search so far. Mail picks up where it left off after a break. You can search and read the saved text offline. Opening a result leaves it unread and downloads no pictures.
+
 **Message details.** The grey header shows the sender's address, the time received, the visible recipients and the subject. If there are attachments, choose a name and select **Open**. Mail can open ordinary pictures, plain text and PDF files when a suitable viewer is installed. Open other attachments in Gmail.
 
 **Reading formatted mail.** Mail shows headings, emphasis, lists, quotes and other supported formatting as soon as you open a message. Links show the words or picture the sender chose. **Message > Show plain text** returns to selectable text. If the sender supplied only HTML, the plain text includes web addresses you can copy. If the isolated drawing process fails, Mail leaves the plain text in place.
