@@ -6,7 +6,7 @@ use doma_events::app::{APP, Viewer};
 use doma_events::journal::Journal;
 use doma_screens::protocol::Node;
 use doma_toolkit::Harness;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 type App = Harness<Viewer>;
 
@@ -90,6 +90,58 @@ fn the_newest_lines_come_first_and_older_ones_when_somebody_scrolls() {
         status(&app)
     );
     assert!(words(&app.node("events.line.0")).contains("2026-12-21"));
+}
+
+#[test]
+fn profile_restores_log_and_columns_without_keeping_a_service_or_its_lines() {
+    let mut app = open();
+    let defaults = app.preferences();
+    assert_eq!(defaults["log"], "system");
+    app.click("events.menu.view");
+    app.click("events.fold");
+    app.click("events.list.column.date");
+    app.click("events.log.this-computer");
+    app.wait();
+    let choices = app.preferences();
+    assert_eq!(
+        choices,
+        json!({
+            "everything": true, "oldest-first": true, "unfolded": true,
+            "columns": {"widths": {}, "sort":"date", "backwards":false}
+        })
+    );
+    assert!(app.saved()["app"].is_null());
+    app.restart_with(json!({"app":{"log":"doma", "oldest-first":false}}));
+    app.wait();
+    assert!(app.node("events.log.this-computer").selected);
+    assert_eq!(app.preferences(), choices);
+
+    app.set_preferences(json!({"log":"security", "columns":{"widths":{"time":100.0}}}));
+    app.wait();
+    assert!(words(&app.node("events.list")).contains("New session 2 of user amber."));
+    assert_eq!(app.preferences()["columns"]["widths"]["time"], 100.0);
+    app.call(&["doma:events/service/bluetooth"]);
+    app.wait();
+    app.click("events.menu.view");
+    app.click("events.fold");
+    let linked = app.preferences();
+    assert_eq!(linked["log"], "security");
+    assert_eq!(linked["everything"], false);
+    assert!(!linked.to_string().contains("bluetooth"));
+    app.set_preferences(linked);
+    assert!(app.node("events.log.this-computer").selected);
+    assert!(app.has("events.only-service"));
+
+    app.set_preferences(json!({}));
+    app.wait();
+    assert_eq!(app.preferences(), defaults);
+    assert!(app.node("events.log.system").selected);
+    assert!(app.has("events.only-service"));
+    app.click("events.show-all");
+    app.wait();
+    assert!(words(&app.node("events.list")).contains("14 times"));
+    app.click("events.log.doma");
+    assert_eq!(app.preferences()["log"], "doma");
 }
 
 #[test]

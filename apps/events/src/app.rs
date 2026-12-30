@@ -100,12 +100,30 @@ enum Saving {
 /// What Event Viewer remembers.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
-struct Saved {
+struct Preferences {
+    #[serde(skip_serializing_if = "Option::is_none")]
     log: Option<Log>,
     everything: bool,
     oldest_first: bool,
     unfolded: bool,
     columns: serde_json::Value,
+}
+
+impl Preferences {
+    fn log(&self) -> Option<Log> {
+        self.log
+            .or_else(|| (!self.everything).then_some(Log::System))
+    }
+
+    fn columns(&self) -> Columns {
+        // The usual order is always newest first, so the same choice gives
+        // the same saved columns before and after reloading the profile.
+        let mut columns = view::columns().sorted_backwards_by("date");
+        if self.oldest_first {
+            columns = columns.restored(&serde_json::json!({"sort": "date", "backwards": false}));
+        }
+        columns.restored(&self.columns)
+    }
 }
 
 pub enum Msg {
@@ -127,6 +145,8 @@ pub struct Viewer {
     sender: Sender<Msg>,
     /// `None` is all of them.
     pub(crate) log: Option<Log>,
+    /// A link from Services searches all logs without changing this choice.
+    preferred_log: Option<Log>,
     pub(crate) filter: Filter,
     pub(crate) columns: Columns,
     pub(crate) lines: Vec<Line>,
@@ -168,23 +188,18 @@ impl Viewer {
     }
 
     pub fn with(journal: Journal, start: Start, cx: &mut Cx<Msg>) -> Viewer {
-        let saved: Saved = start.saved_as();
-        let columns = view::columns();
-        let columns = match saved.oldest_first {
-            true => columns.sorted_by("date"),
-            false => columns.sorted_backwards_by("date"),
-        };
+        let preferences: Preferences = cx.preferences_as();
+        let log = preferences.log();
         let mut app = Viewer {
             journal,
             sender: cx.sender(),
-            log: saved
-                .log
-                .or_else(|| (!saved.everything).then_some(Log::System)),
+            log,
+            preferred_log: log,
             filter: Filter::default(),
-            columns: columns.restored(&saved.columns),
+            columns: preferences.columns(),
             lines: Vec::new(),
             rows: Rows::default(),
-            folds: !saved.unfolded,
+            folds: !preferences.unfolded,
             row: None,
             page: None,
             reading: false,
@@ -583,6 +598,34 @@ fn entries(folder: &str) -> io::Result<Vec<Entry>> {
 
 impl App for Viewer {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(Preferences {
+            log: self.preferred_log,
+            everything: self.preferred_log.is_none(),
+            oldest_first: self.is_oldest_first(),
+            unfolded: !self.folds,
+            columns: self.columns.saved(),
+        })
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let preferences: Preferences = cx.preferences_as();
+        let before = (self.log, self.is_oldest_first());
+        if self.preferred_log != preferences.log() {
+            self.preferred_log = preferences.log();
+            self.log = self.preferred_log;
+        }
+        self.columns = preferences.columns();
+        let folds = !preferences.unfolded;
+        if self.folds != folds {
+            self.fold(None);
+        }
+        if before != (self.log, self.is_oldest_first()) {
+            self.read_anew(cx);
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = vec![view::spec()];
@@ -648,6 +691,8 @@ impl App for Viewer {
                     && log != self.log
                 {
                     self.log = log;
+                    self.preferred_log = log;
+                    cx.preferences_changed();
                     self.read_anew(cx);
                 }
             }
@@ -656,6 +701,7 @@ impl App for Viewer {
             What::Columns(columns) if id == view::LIST => {
                 let before = self.is_oldest_first();
                 self.columns = columns;
+                cx.preferences_changed();
                 if before != self.is_oldest_first() {
                     self.read_anew(cx);
                 }
@@ -707,7 +753,10 @@ impl App for Viewer {
                     self.sources.clear();
                     self.read_anew(cx);
                 }
-                "events.fold" => self.fold(None),
+                "events.fold" => {
+                    self.fold(None);
+                    cx.preferences_changed();
+                }
                 "events.above" => self.step(false, cx),
                 "events.below" => self.step(true, cx),
                 "events.copy" => {
@@ -785,16 +834,5 @@ impl App for Viewer {
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
         let row = name.strip_prefix(view::ROW)?.parse().ok()?;
         (list == view::LIST && row < self.rows.all.len()).then_some(row)
-    }
-
-    fn save(&self) -> serde_json::Value {
-        let saved = Saved {
-            log: self.log,
-            everything: self.log.is_none(),
-            oldest_first: self.is_oldest_first(),
-            unfolded: !self.folds,
-            columns: self.columns.saved(),
-        };
-        serde_json::to_value(saved).unwrap_or_default()
     }
 }
