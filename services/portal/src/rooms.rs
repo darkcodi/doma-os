@@ -106,6 +106,33 @@ pub(crate) async fn chosen(
     }
 }
 
+/// The owner has picked these for whoever has made this request. Some of them can be protected, and then this program may open just those until
+/// it ends. Without the guard, nothing is different, and a protected file says no.
+pub(crate) async fn picked(bus: &zbus::Connection, handle: &str, files: &[std::path::PathBuf]) {
+    let told = async {
+        let sender = sender(handle)?;
+        let name = BusName::try_from(sender).ok()?;
+        let known = DBusProxy::new(bus).await.ok()?;
+        let pid = |name| async { known.get_connection_unix_process_id(name).await.ok() };
+        let who = pid(name.clone()).await?;
+        let held = rustix::process::Pid::from_raw(who.cast_signed())?;
+        let held = rustix::process::pidfd_open(held, rustix::process::PidfdFlags::empty()).ok()?;
+        // Its number could have gone to another program before anybody held it.
+        if pid(name).await != Some(who) {
+            return None;
+        }
+        let guard = doma_guard::files::Files::system().await.ok()?;
+        Some(guard.picked(files, held).await)
+    };
+    match tokio::time::timeout(PATIENCE, told).await {
+        Ok(Some(Err(why))) => {
+            tracing::debug!("The guard of protected files wasn't told what was picked: {why}")
+        }
+        Ok(_) => {}
+        Err(_) => tracing::warn!("The guard of protected files didn't answer in time"),
+    }
+}
+
 /// `None` for a name that isn't text. The room asks for such a file when the app opens it.
 fn rule(path: &Path, home: &Path, is_folder: bool) -> Option<FileRule> {
     let path = match path.strip_prefix(home) {
