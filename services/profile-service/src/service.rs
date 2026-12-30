@@ -415,6 +415,9 @@ impl Service {
                 author,
                 home: Some(self.places.home.clone()),
                 key,
+                before_push: Some(doma_history::BeforePush(Arc::new(
+                    crate::changes::look_for_keys,
+                ))),
                 ..doma_history::Options::default()
             },
         )?);

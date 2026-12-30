@@ -255,6 +255,20 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         ],
     ),
     (
+        "known-holes",
+        "Known holes",
+        "shield-warning",
+        &[
+            "security",
+            "vulnerabilities",
+            "vulnerability",
+            "rustsec",
+            "cve",
+            "packages",
+            "crates",
+        ],
+    ),
+    (
         "tasks",
         "Task Manager",
         "tasks",

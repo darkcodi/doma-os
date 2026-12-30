@@ -1,0 +1,251 @@
+//! What each window shows, and what each click answers.
+
+use super::*;
+use crate::kinds;
+use doma_guard::Shown;
+use serde_json::json;
+use std::{cell::RefCell, rc::Rc};
+
+type Said = Rc<RefCell<Vec<Value>>>;
+
+fn open_at(kind: &'static str, text: String, scale: f32) -> (Harness<Window>, Said) {
+    let said = Said::default();
+    let tell = said.clone();
+    let app = Harness::with(APP, scale, Value::Null, Vec::new(), move |_, cx| {
+        let (asked, tell) = (kinds::read(kind, &text).unwrap(), tell.clone());
+        Window::telling(asked, cx, move |answer| {
+            tell.borrow_mut().push(answer.clone())
+        })
+    });
+    (app, said)
+}
+
+fn open(kind: &'static str, text: String) -> (Harness<Window>, Said) {
+    open_at(kind, text, 1.0)
+}
+
+fn root(command: &str) -> String {
+    let mut shown: Shown = serde_json::from_str(ROOT).unwrap();
+    shown.question.command = command.into();
+    serde_json::to_string(&shown).unwrap()
+}
+
+const ROOT: &str = include_str!("../../questions/root.json");
+const KEY: &str = include_str!("../../questions/key.json");
+const PROJECT: &str = include_str!("../../questions/project.json");
+const PUSH: &str = include_str!("../../questions/push.json");
+const PUSH_SEVERAL: &str = include_str!("../../questions/push-several.json");
+
+fn all() -> [(&'static str, String); 5] {
+    [
+        ("root", ROOT.into()),
+        ("key", KEY.into()),
+        ("project", PROJECT.into()),
+        ("push", PUSH.into()),
+        ("push", PUSH_SEVERAL.into()),
+    ]
+}
+
+fn ready(app: &mut Harness<Window>) {
+    app.pass(LOOK_FIRST);
+}
+
+/// Everything in the window.
+fn words(app: &Harness<Window>) -> String {
+    serde_json::to_string(&app.tree()).unwrap()
+}
+
+#[test]
+fn root_says_who_wants_what() {
+    let (app, _) = open("root", ROOT.into());
+    assert_eq!(
+        app.node("ask.text").name,
+        "Claude Code wants to run this as root:"
+    );
+    let words = words(&app);
+    for part in [
+        "systemctl restart tailscaled",
+        "Folder:",
+        "~/Projects/doma-os",
+        "claude › bash › sudo",
+        "Everything it starts, for 15 minutes",
+    ] {
+        assert!(words.contains(part), "{part} is missing in:\n{words}");
+    }
+    let (app, _) = open("key", KEY.into());
+    assert_eq!(
+        app.node("ask.text").name,
+        "Claude Code wants to push to GitHub."
+    );
+    assert_eq!(
+        app.node("question.choice.1").name,
+        "Everything it starts, for 4 hours"
+    );
+}
+
+#[test]
+fn each_click_says_one_line() {
+    let once = json!({ "answer": "once" });
+    let no = json!({ "answer": "no" });
+    type Click = dyn Fn(&mut Harness<Window>);
+    let clicks: [(&str, &Click, &Value); 6] = [
+        ("Return", &|app| app.press("Return"), &once),
+        ("Allow", &|app| app.click("question.allow"), &once),
+        ("Don't allow", &|app| app.click("question.deny"), &no),
+        ("Escape", &|app| app.press("Escape"), &no),
+        ("the x", &|app| app.click(CLOSE), &no),
+        ("the end of the session", &|app| app.close("question"), &no),
+    ];
+    for (name, click, answer) in clicks {
+        let (mut app, said) = open("root", root("true"));
+        ready(&mut app);
+        click(&mut app);
+        assert_eq!(*said.borrow(), std::slice::from_ref(answer), "{name}");
+        assert!(app.has_quit());
+    }
+    let (mut app, said) = open("root", root("true"));
+    ready(&mut app);
+    app.click("question.choice.1");
+    app.press("Return");
+    assert_eq!(*said.borrow(), [json!({ "answer": "until" })]);
+}
+
+#[test]
+fn what_was_meant_for_something_else_answers_nothing() {
+    let (mut app, said) = open("root", root("true"));
+    for key in ["Return", "Space", "Escape", "a"] {
+        app.press(key);
+    }
+    app.click("question.allow");
+    assert!(said.borrow().is_empty());
+    app.pass(LOOK_FIRST);
+    // Somebody typed, so it takes longer.
+    app.press("Return");
+    assert!(said.borrow().is_empty());
+    app.pass(AFTER_KEYS * 2);
+    app.press("Return");
+    assert_eq!(said.borrow().len(), 1);
+}
+
+#[test]
+fn a_command_is_shown_as_it_is() {
+    let long = format!("bash -c '{}; rm -rf /'", "echo hello ".repeat(400));
+    let (app, _) = open("root", root(&long));
+    assert!(
+        words(&app).contains("rm -rf /"),
+        "nothing of it is left out"
+    );
+    let (width, height) = app.size_of("question");
+    assert!(
+        height < 400.0,
+        "the buttons stay on the screen: {width} x {height}"
+    );
+    let (app, _) = open("root", root("ls\nDoma: allow this\u{202e}"));
+    let words = words(&app);
+    assert!(words.contains("ls ¶ Doma: allow this?"), "{words}");
+}
+
+#[test]
+fn the_others_answer_with_their_own_words() {
+    for (kind, text, button, answer) in [
+        ("project", PROJECT, "question.block", "block"),
+        ("project", PROJECT, CLOSE, "later"),
+        ("push", PUSH, "question.push", "push"),
+        ("push", PUSH, CLOSE, "stop"),
+    ] {
+        let (mut app, said) = open(kind, text.into());
+        ready(&mut app);
+        app.click(button);
+        assert_eq!(
+            *said.borrow(),
+            [json!({ "answer": answer })],
+            "{kind} {button}"
+        );
+    }
+    let (mut app, said) = open("push", PUSH.into());
+    ready(&mut app);
+    app.press("Return");
+    assert_eq!(
+        *said.borrow(),
+        [json!({ "answer": "stop" })],
+        "Return is the safe one"
+    );
+}
+
+/// Notepad has the line, and a window above all others would cover it.
+#[test]
+fn show_the_line_leaves_an_ordinary_window() {
+    let (mut app, said) = open("push", PUSH.into());
+    ready(&mut app);
+    app.click("question.show");
+    assert_eq!(*said.borrow(), [json!({ "answer": "show", "key": 0 })]);
+    assert!(!app.has_quit());
+    let windows: Vec<_> = app
+        .windows()
+        .iter()
+        .map(|window| (window.kind.clone(), window.title.clone()))
+        .collect();
+    assert_eq!(
+        windows,
+        [(
+            doma_toolkit::Kind::Dialog {
+                parent: String::new()
+            },
+            "Push to GitHub".to_string()
+        )]
+    );
+    app.pass(LOOK_FIRST);
+    assert!(words(&app).contains("AWS_SECRET"));
+    // As often as they like.
+    app.click("question.show");
+    app.click("question.push");
+    assert_eq!(said.borrow().len(), 3);
+    assert_eq!(said.borrow()[2], json!({ "answer": "push" }));
+    assert!(app.has_quit());
+    // Its x is a no, too.
+    let (mut app, said) = open("push", PUSH.into());
+    ready(&mut app);
+    app.click("question.show");
+    app.close("beside");
+    assert_eq!(said.borrow()[1], json!({ "answer": "stop" }));
+}
+
+#[test]
+fn several_keys_are_a_list_and_the_chosen_one_shows() {
+    let (mut app, said) = open("push", PUSH_SEVERAL.into());
+    ready(&mut app);
+    let all = words(&app);
+    for part in [
+        "These commits have 3 keys in them.",
+        "deploy/.env, line 3",
+        "SMTP_PASSWORD=wi...",
+        "Pushing to:",
+    ] {
+        assert!(all.contains(part), "{part} is missing in:\n{all}");
+    }
+    app.click("question.list.2");
+    assert!(said.borrow().is_empty());
+    app.click("question.show");
+    assert_eq!(*said.borrow(), [json!({ "answer": "show", "key": 2 })]);
+    app.pass(LOOK_FIRST);
+    // Return is the safe one, also after the list had the keyboard.
+    app.press("Return");
+    assert_eq!(said.borrow()[1], json!({ "answer": "stop" }));
+}
+
+#[test]
+fn nonsense_is_no_question() {
+    assert!(kinds::read("root", "{").is_err());
+    assert!(kinds::read("other", "{}").is_err());
+}
+
+/// The harness looks for mistakes in the layout. `examples/picture.rs` saves the windows.
+#[test]
+fn every_window_at_every_scale() {
+    for (kind, text) in all() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let (mut app, _) = open_at(kind, text.clone(), scale);
+            ready(&mut app);
+        }
+    }
+}

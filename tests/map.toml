@@ -44,6 +44,7 @@ minesweeper = ["doma-minesweeper", "doma-taskbar"]
 solitaire = ["doma-solitaire", "doma-taskbar"]
 devices = ["doma-devices", "doma-about", "doma-search", "doma-settings", "doma-taskbar"]
 events = ["doma-events", "doma-search", "doma-settings", "doma-taskbar"]
+known-holes = ["doma-known-holes-app", "doma-known-holes", "doma-lookout", "doma-notifications", "doma-notepad"]
 printers = ["doma-printers", "doma-taskbar", "doma-search", "doma-settings"]
 print = ["doma-print", "doma-printers", "doma-notepad", "doma-viewer", "doma-portal", "doma-picture-reader"]
 services = ["doma-services", "doma-units"]
@@ -109,6 +110,11 @@ packages = ["doma-room", "doma-session-manager"]
 files = ["apps/ask/src/view.rs", "compositor/src/desktop/layers.rs"]
 why = "the question about an app, which the compositor knows by the name of its layer"
 packages = ["doma-ask", "doma-compositor"]
+
+[[map]]
+files = ["apps/question/questions/push.json", "apps/question/src/kinds/push.rs"]
+why = "what the look at a push asks in the window"
+packages = ["doma-question", "doma-push-check"]
 
 [[map]]
 files = ["services/session-manager/session.toml", "services/session-manager/HANDOVER.md"]

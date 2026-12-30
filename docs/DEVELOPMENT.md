@@ -20,6 +20,7 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 | `doma test` | Boots a profile and a Doma build together and runs a case | [Testing](TESTING.md#boot-the-exact-change) |
 | `doma screen` | Opens a virtual screen, reads it and acts on it | [Testing](TESTING.md#virtual-screens) |
 | `doma replay` | Runs a recorded failure again | [Testing](TESTING.md#when-a-test-fails) |
+| `doma hit` | Says whether a bad package was ever on this computer | [Security](SECURITY.md#was-i-hit) |
 | `doma-build-server` | Connects two Doma computers and shows the results of Rust builds and tests | [Building Rust on another computer](#building-rust-on-another-computer) |
 
 ## Building Rust on another computer

@@ -21,9 +21,12 @@ mod view;
 pub use app::{APP, Notepad, TEXT};
 pub use outside::{Answer, Ask, Desktop, Outside};
 
+/// `--line=12` in front of a file puts the cursor there.
+const LINE: &str = "--line=";
+
 /// The one that runs already is in another folder, so `notes.txt` would mean something else there.
 pub fn absolute(name: &str) -> String {
-    if name.contains("://") {
+    if name.contains("://") || name.starts_with(LINE) {
         return name.into();
     }
     std::path::absolute(name)

@@ -84,6 +84,9 @@ pub struct Setup {
     pub wifi: Vec<Wifi>,
     #[serde(default)]
     pub changes: Changes,
+    /// Left out as long as it says nothing new, because an older Doma refuses what it doesn't know.
+    #[serde(default, skip_serializing_if = "Security::is_default")]
+    pub security: Security,
     /// Only the choices explicitly present in [preferences.<app>]. The schema
     /// checks every field. An app supplies its own defaults for missing ones.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -693,6 +696,31 @@ impl Default for Storage {
             versions_days: 7,
             cleared_days: 7,
         }
+    }
+}
+
+/// What looks after the owner's files by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Security {
+    /// Compares the lock files of the projects with the public list of holes once a day.
+    pub known_holes: bool,
+    /// Asks before a push takes a key along.
+    pub keys_in_pushes: bool,
+}
+
+impl Default for Security {
+    fn default() -> Self {
+        Security {
+            known_holes: true,
+            keys_in_pushes: true,
+        }
+    }
+}
+
+impl Security {
+    fn is_default(&self) -> bool {
+        *self == Security::default()
     }
 }
 

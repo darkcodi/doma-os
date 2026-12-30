@@ -194,7 +194,12 @@ fn an_unreachable_configured_server_never_falls_back_to_local_cargo() -> Result<
         .output()?;
     assert_eq!(output.status.code(), Some(101));
     assert!(String::from_utf8_lossy(&output.stderr).contains("Cannot reach the build server"));
-    assert_eq!(state.history()?[0].status, Some(101));
+    let report = state.history()?.remove(0);
+    assert_eq!(report.status, Some(101));
+    // `doma hit` tells it when something turns out to be bad.
+    let folder = pair.root.path().join("offline").canonicalize()?;
+    assert_eq!(report.folder, Some(folder));
+    assert!(!report.by.is_empty(), "nobody has started this");
     let output = local
         .env("DOMA_LOCAL_CARGO", std::env::current_exe()?)
         .env("DOMA_BUILD_LOCAL", "1")

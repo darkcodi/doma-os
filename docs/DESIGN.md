@@ -136,6 +136,21 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 ([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
 
+### A key in a push
+
+When a `git push` or **Push** in [Your changes](#your-changes) would take [a key or a password](SECURITY.md#keys-in-a-push) along, it waits, and Doma asks.
+
+<img src="images/security-options/key-in-a-commit.png" width="438" alt="A window before a push to GitHub: this commit has a key in it, in src/config.rs, line 12, on its way to a public repository. The buttons are Don't push, Show the line and Push anyway">
+
+- **It looks like [a question about an app](#a-question-about-an-app):** in front of everything, with everything behind it dark, and its buttons grey for a moment.
+- **`Return`, `Esc` and the × don't push.** Only **Push anyway** does, and then Doma doesn't ask about this key again.
+- **Show the line** opens [Notepad](#notepad) at the line. If the key is only in the commit any more, Notepad shows the file as the commit has it. The question then becomes an ordinary window, so that it doesn't cover the text. It waits for the answer beside it.
+- **Several keys are one window with a list.** **Show the line** shows the one that is chosen in it.
+- **The key itself never shows,** only its first letters.
+- When the push ends, for example with `Ctrl+C`, the window goes, too. After half an hour without an answer, nothing is pushed.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the list, and the ordinary window after **Show the line**)
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.
@@ -838,6 +853,20 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 - **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
+
+### Known holes
+
+![A balloon at the tray: a package you use has a known hole. zbus 6.8.0 in doma-os, one message can cut a program off from D-Bus or use up its memory, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one](images/security-options/known-hole.png)
+
+Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). If there is something new, one balloon says so, however many there are. For one package, its text is the title of the entry in that list, with the project and the version that repairs it.
+
+- **Show** opens the window **Known holes**, which is in Search, too. It has a list with each package, what is wrong, where it is repaired and in which projects it is. Below that is what the list says about the selected one.
+- **Copy for the agent** copies what an agent needs for the repair: the package, the project, the entries, the commands for Cargo, and how to take a version that is younger than a week.
+- **Ignore this one** is about this entry in this project. In the window, **Show ignored ones** brings it back into the list, in grey, and **Warn again** undoes it.
+- **Nothing is said twice.** A hole that was repaired and comes back is new.
+- **Look once a day** turns the daily look off, and **Look now** doesn't wait for it.
+
+The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
 
 ### Build Monitor
 

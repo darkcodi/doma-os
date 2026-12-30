@@ -1335,6 +1335,16 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[security]\nknown-holes = false",
+                "Look for known holes in packages: off",
+            ),
+            (
+                "[security]\nkeys-in-pushes = false",
+                "",
+                "Ask before a push with a key in it: on",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),
@@ -1486,6 +1496,8 @@ mod differences_in_plain_words {
             "[git]\nprivate = \"git@a.example:b\"",
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
+            "[security]\nknown-holes = false",
+            "[security]\nkeys-in-pushes = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1559,6 +1571,7 @@ mod differences_in_plain_words {
                 "shortcut" => with("[[shortcut]]\nkeys = \"Super+B\"\nrun = \"x\""),
                 "startup" => with("[[startup]]\nrun = \"x\""),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
                         // One of them is on from the start.
@@ -1594,6 +1607,8 @@ mod differences_in_plain_words {
             ("[system]\nautomatic-time = false", Activation::Live),
             ("[keep]\nfolders = [\"~/Sample\"]", Activation::Live),
             ("[storage]\nversions-days = 30", Activation::Live),
+            ("[security]\nknown-holes = false", Activation::Live),
+            ("[security]\nkeys-in-pushes = false", Activation::Live),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

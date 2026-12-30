@@ -101,6 +101,9 @@ pub enum Error {
     NoRepository(String),
     #[error("Your repository doesn't accept the push: {0}")]
     PushRefused(String),
+    /// Something in the versions has to stay here. The sentence says what.
+    #[error("{0}")]
+    Held(String),
     #[error("Cancelled.")]
     Cancelled,
 }

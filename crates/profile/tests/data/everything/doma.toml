@@ -164,6 +164,10 @@ name = "Café"
 [changes]
 automatic = true
 
+[security]
+known-holes = false
+keys-in-pushes = false
+
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 

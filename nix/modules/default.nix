@@ -32,11 +32,13 @@
     ./dbus.nix
     ./firefox.nix
     ./first.nix
+    ./git.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix
     ./journal.nix
     ./keys.nix
+    ./lookout.nix
     ./nix.nix
     ./options.nix
     ./power.nix
@@ -92,6 +94,9 @@
       }
     )
   );
+
+  # What the programs of this Doma were built with, for `doma hit`. Each version of the system on the disk keeps its own.
+  doma.recorded."Cargo.lock" = ../../Cargo.lock;
 
   # An installed computer has to be able to work out its next version without a network.
   doma.sources = lib.unique (
