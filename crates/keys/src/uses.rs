@@ -172,6 +172,8 @@ pub enum Use {
     Copy {
         field: String,
     },
+    /// Somebody has locked it before the screen does.
+    Lock,
     /// As a file in the owner's folder, such as an SSH key.
     ToFile {
         field: String,
@@ -333,6 +335,7 @@ impl Use {
             Use::ToFile { field } => format!("Saved as a file: {}", name(crate::label(field))),
             Use::Change { .. } => "Changed".into(),
             Use::Delete => "Deleted".into(),
+            Use::Lock => "Locked".into(),
         }
     }
 
@@ -478,8 +481,13 @@ impl Use {
         }
         if let Some(server) = server {
             if !server.is_proven {
-                let said = name(&server.name);
-                fact("Server", format!("It says {said}. Nobody has checked that"));
+                fact(
+                    "Server",
+                    match name(&server.name).as_str() {
+                        "" => "It doesn't say which one".into(),
+                        said => format!("It says {said}. Nobody has checked that"),
+                    },
+                );
             } else if server.is_new {
                 fact("New", "This key wasn't used there before".into());
             }
@@ -623,6 +631,7 @@ pub fn sentence(line: &Entry) -> String {
         ("Saved as a file: ", "saved as a file: ", "save as a file: "),
         ("Changed", "changed it", "change it"),
         ("Deleted", "deleted it", "delete it"),
+        ("Locked", "locked it", "lock it"),
     ];
     let found = known.iter().find_map(|(start, did, wanted)| {
         let rest = short.strip_prefix(start)?;
@@ -729,6 +738,21 @@ mod tests {
         assert_eq!((question.used.as_str(), question.seen), ("PC", false));
         assert!(!question.private);
         assert!(Use::Print.question(Some(&row("Bank")), "").private);
+    }
+
+    #[test]
+    fn a_server_that_is_only_said_is_a_line_and_never_a_title() {
+        let server = |said: &str| {
+            let question = fetch(Server::said(said), "git").question(Some(&row("PC")), "");
+            assert_eq!(question.title, "Key for PC");
+            let mut facts = question.facts.into_iter();
+            facts.find(|(name, _)| name == "Server").unwrap().1
+        };
+        assert_eq!(
+            server("github.com"),
+            "It says github.com. Nobody has checked that"
+        );
+        assert_eq!(server(""), "It doesn't say which one");
     }
 
     #[test]

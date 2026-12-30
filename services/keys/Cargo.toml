@@ -11,14 +11,20 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-bus.workspace = true
 doma-guard.workspace = true
+doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-log.workspace = true
 doma-vault.workspace = true
+doma-who.workspace = true
+base64 = "0.23"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
-rustix = { workspace = true, features = ["rand"] }
+rustix = { workspace = true, features = ["fs", "net", "process", "rand"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 zbus.workspace = true
@@ -27,14 +33,15 @@ zbus.workspace = true
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 # Same version as age.
 chacha20poly1305 = "0.11"
-base64 = "0.23"
-futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
+# Two keys out of one. age has it, too.
+hkdf = "0.13"
 # How apps and the Secret Service agree on a key, and what the service before this one has written.
 oo7 = { version = "0.7", features = ["unstable"] }
 zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
 doma-keys = { workspace = true, features = ["fake"] }
 doma-secrets.workspace = true
 tempfile.workspace = true

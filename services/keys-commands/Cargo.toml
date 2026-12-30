@@ -13,6 +13,9 @@ workspace = true
 [dependencies]
 doma-key-programs.workspace = true
 doma-keys.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+
 
 [dev-dependencies]
 doma-guard = { path = "../../crates/guard", default-features = false }
