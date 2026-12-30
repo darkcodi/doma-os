@@ -15,6 +15,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 pub(crate) mod pictures;
+mod search;
 
 const PAGE: usize = 50;
 const CHECK: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -56,7 +57,24 @@ pub struct Preview {
     pub rendered: Option<Arc<Picture>>,
 }
 
+impl Preview {
+    fn new(letter: worker::Letter) -> Self {
+        let body = Rc::new(Paper::of(letter.body));
+        body.fix(true);
+        body.go_to_line(0);
+        Self {
+            message: letter.message,
+            body,
+            attachment: 0,
+            opening: false,
+            pictures: Default::default(),
+            rendered: None,
+        }
+    }
+}
+
 pub struct Window {
+    pub search: search::Search,
     pub logos: crate::logos::Logos,
     pub downloads: Option<mpsc::Sender<pictures::Download>>,
     pub prefs: Preferences,
@@ -94,6 +112,7 @@ pub struct Window {
 impl Window {
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> Self {
         let mut window = Self::start(start, worker::connect(cx.sender()));
+        window.search.reader = Some(worker::search::Reader::connect(cx.sender()));
         window.downloads = Some(pictures::connect(cx.sender()));
         window.logos = crate::logos::Logos::connect(cx.sender());
         if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() {
@@ -115,6 +134,7 @@ impl Window {
     pub fn start(start: Start, send: mpsc::Sender<Request>) -> Self {
         let saved = start.saved.unwrap_or_default();
         Self {
+            search: Default::default(),
             downloads: None,
             logos: Default::default(),
             prefs: Preferences::default(),
@@ -174,7 +194,11 @@ impl Window {
     }
 
     pub fn header(&self) -> Option<&Header> {
-        self.inbox.messages.get(self.selected?)
+        if self.search.active() {
+            self.search.rows.messages.get(self.search.selected?)
+        } else {
+            self.inbox.messages.get(self.selected?)
+        }
     }
 
     pub fn can_reply(&self) -> bool {
@@ -201,6 +225,7 @@ impl Window {
             0
         };
         self.inbox = Inbox::default();
+        self.search.reset();
         self.indexed = None;
         self.selected = None;
         self.picked = false;
@@ -220,6 +245,7 @@ impl Window {
                 cx.after(CHECK, Msg::Check);
             }
             self.refresh(true);
+            self.find();
             cx.focus(view::MAIN, view::LIST);
         }
     }
@@ -249,7 +275,10 @@ impl Window {
     }
 
     fn show(&mut self, inbox: Inbox, cx: &mut Cx<Msg>) {
-        let previous = self.header().map(|h| h.id.clone());
+        let previous = self
+            .selected
+            .and_then(|at| self.inbox.messages.get(at))
+            .map(|h| h.id.clone());
         let old_index = self.selected;
         let keep = previous
             .as_ref()
@@ -261,6 +290,15 @@ impl Window {
             .and_then(|at| self.inbox.messages.get(at))
             .map(|h| &h.id)
             != previous.as_ref();
+        if self.search.active() {
+            self.selected = index;
+            if changed {
+                self.search.saved = None;
+                self.search.error = None;
+                self.search.needs_preview = self.selected.is_some();
+            }
+            return;
+        }
         if changed || self.preview_error.is_some() {
             self.select(index);
         } else {
@@ -281,9 +319,15 @@ impl Window {
             self.dialog = None;
         }
         self.selected = at.filter(|i| *i < self.inbox.messages.len());
+        if self.search.active() {
+            self.search.saved = None;
+            self.search.error = None;
+            self.search.needs_preview = self.selected.is_some();
+            return;
+        }
         self.preview = None;
         self.preview_error = None;
-        if let Some(header) = self.header() {
+        if let Some(header) = self.header().filter(|h| !h.id.all_mail) {
             self.ask(Request::Preview(header.id.clone()));
         }
     }
@@ -309,6 +353,9 @@ impl Window {
         }
         if matches!(action, Action::Spam | Action::Trash) {
             self.moved = Some((id.clone(), action));
+        }
+        if id.all_mail {
+            return self.change_result(id, action, cx);
         }
         let Some(index) = self.inbox.messages.iter().position(|h| &h.id == id) else {
             return;
@@ -420,6 +467,7 @@ impl Window {
                     busy: true,
                     error: None,
                 });
+                self.search.cancel(true);
                 self.logos.reset();
                 self.ask(Request::Remove(address));
             }
@@ -442,6 +490,10 @@ impl Window {
                 });
             }
             "mail.refresh" | "mail.refresh-inbox" => self.refresh(false),
+            "mail.search" if self.address().is_some() => cx.focus(view::MAIN, view::FIND),
+            "mail.clear" => self.clear_search(cx),
+            "mail.more" if self.search.active() => self.search_more(),
+            "mail.retry-search" => self.find(),
             "mail.retry-open" => {
                 self.warning = None;
                 if self.prefs.following && self.prefs.current.is_none() {
@@ -450,6 +502,7 @@ impl Window {
                     self.open();
                 }
             }
+            "mail.retry-read" if self.search.active() => self.select_result(self.search.selected),
             "mail.retry-read" => self.select(self.selected),
             "mail.once" => self.show_formatting(cx),
             "mail.logos" if self.address().is_some() && self.prefs.current.is_some() => {
@@ -472,7 +525,7 @@ impl Window {
                     self.ask(request);
                 }
             }
-            "mail.older" if !self.fetching && self.changing.is_none() => {
+            "mail.older" if !self.search.active() && !self.fetching && self.changing.is_none() => {
                 self.limit = self
                     .limit
                     .max(self.inbox.messages.len())
@@ -561,6 +614,7 @@ impl Window {
                     self.save_choices(cx);
                 }
                 Err(e) => {
+                    self.find();
                     self.dialog = Some(Dialog::Remove {
                         busy: false,
                         error: Some(e.to_string()),
@@ -582,21 +636,25 @@ impl Window {
                     }
                 }
             }
-            News::Preview(id, result) if self.header().is_some_and(|h| h.id == id) => {
+            News::Preview(id, result)
+                if !id.all_mail
+                    && self
+                        .selected
+                        .and_then(|at| self.inbox.messages.get(at))
+                        .is_some_and(|h| h.id == id) =>
+            {
+                if self.search.active() {
+                    self.search.needs_preview = false;
+                    match result {
+                        Ok(letter) => self.search.saved = Some(Preview::new(letter)),
+                        Err(error) => self.search.error = Some(error),
+                    }
+                    return;
+                }
                 match result {
                     Ok(letter) => {
-                        let body = Rc::new(Paper::of(letter.body));
-                        body.fix(true);
-                        body.go_to_line(0);
                         self.preview_error = None;
-                        self.preview = Some(Preview {
-                            message: letter.message,
-                            body,
-                            attachment: 0,
-                            opening: false,
-                            pictures: Default::default(),
-                            rendered: None,
-                        });
+                        self.preview = Some(Preview::new(letter));
                         self.show_formatting(cx);
                     }
                     Err(e) => self.preview_error = Some(e),
@@ -655,6 +713,29 @@ impl Window {
         }
         match (event.id.as_str(), event.what) {
             (_, What::Close) => self.quit(cx),
+            (view::FIND, What::Change(Value::Text(text))) => self.edit_search(text),
+            ("mail.scope", What::Change(Value::Choice(at))) => {
+                self.search.inbox_only = at == 1;
+                if self.search.active() {
+                    self.edit_search(self.search.text.clone());
+                }
+                cx.focus(view::MAIN, view::FIND);
+            }
+            (_, What::Cancel) if !self.search.text.is_empty() => self.clear_search(cx),
+            (_, What::Key(press)) if self.search.active() && press.mods.is_none() => {
+                self.search_key(press.key, cx);
+            }
+            (view::FIND, What::Submit) if self.search.active() => {
+                cx.focus(view::MAIN, view::RESULTS)
+            }
+            (view::RESULTS, What::Select(rows)) if self.search.active() => {
+                if self.search.selected != rows.single() {
+                    self.select_result(rows.single());
+                }
+            }
+            (view::RESULTS, What::Open(_)) if self.preview.is_some() => {
+                cx.focus(view::MAIN, "mail.body")
+            }
             (view::LIST, What::Select(rows)) => {
                 let at = rows.single();
                 if at != self.selected {
@@ -707,6 +788,7 @@ impl App for Window {
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
+            Msg::Local(answer) => self.local(answer, cx),
             Msg::Picture(update) => self.downloaded(update),
             Msg::Logo(event) => self.logos.received(event),
             Msg::Reflow => self.draw_message(),
@@ -742,7 +824,7 @@ impl App for Window {
             Msg::Cached(..) => {}
             Msg::Indexed(account, result, done) => {
                 if self.address() == Some(&account) {
-                    self.indexed = Some((result, done));
+                    self.updated_index(result, done);
                 }
             }
             Msg::Check => {
@@ -771,7 +853,12 @@ impl App for Window {
     }
 
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
-        (list == view::LIST).then(|| self.inbox.messages.iter().position(|h| h.subject == name))?
+        let rows = match list {
+            view::LIST => &self.inbox,
+            view::RESULTS => &self.search.rows,
+            _ => return None,
+        };
+        rows.messages.iter().position(|h| h.subject == name)
     }
 
     fn menu(&self, _: &str, id: &str) -> Vec<MenuItem> {

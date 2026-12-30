@@ -1,6 +1,7 @@
 //! One worker owns the connections. The window sends at most one request at a time.
 //! While waiting for Gmail it keeps only the latest preview and the latest edit.
 
+pub mod search;
 mod sync;
 
 use crate::app::pictures::{Frame, Images, Update};
@@ -108,6 +109,7 @@ pub enum News {
 }
 
 pub enum Msg {
+    Local(search::Answer),
     Logo(crate::logos::Notice),
     Reflow,
     Picture(Update),

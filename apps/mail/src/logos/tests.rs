@@ -247,3 +247,76 @@ fn logos_start_only_after_consent_and_only_for_visible_inbox_rows() {
     assert!(batches.try_recv().is_err());
     assert!(saved.try_recv().is_err());
 }
+
+#[test]
+fn search_cancels_pending_logos_and_never_looks_up_a_result_or_its_preview() {
+    use crate::worker::{
+        Letter,
+        search::{Answer, Found, Reader, Work},
+    };
+    use doma_mail_core::Message;
+    let (send, batches) = mpsc::channel();
+    let (reader, requests) = Reader::channel();
+    let install = RefCell::new(Some(reader));
+    let tell = Rc::new(RefCell::new(None));
+    let shared = tell.clone();
+    let mut app = Harness::new(APP, move |start, cx| {
+        *shared.borrow_mut() = Some(cx.sender());
+        let mut window = Window::start(start, mpsc::channel().0);
+        window.search.reader = install.take();
+        window.logos = Logos::with(cx.sender(), send.clone());
+        window.ready = true;
+        window.accounts = vec![ACCOUNT.into(), "other@example.org".into()];
+        window.prefs.current = Some(MailSettings {
+            accounts: window.accounts.clone(),
+            selected: Some(ACCOUNT.into()),
+            logos: window.accounts.clone(),
+            ..Default::default()
+        });
+        window.prefs.save = Box::new(|_, _| {});
+        window.inbox = Inbox {
+            total: 1,
+            messages: vec![header("Delivery", "hello@parcel.co.uk")],
+        };
+        window
+    });
+    let tell = tell.take().unwrap();
+    let batch = batches.try_recv().unwrap();
+    app.press("Ctrl+F");
+    app.type_text("alpine");
+    assert!(batch.stop.cancelled());
+    assert!(batches.try_recv().is_err());
+    let Some(Work::Find(ticket, _)) = requests.try_iter().last() else {
+        panic!()
+    };
+    let mut hit = header("Alpine", "sales@alpine.co.uk");
+    hit.id.all_mail = true;
+    let rows = Inbox {
+        messages: vec![hit.clone()],
+        total: 1,
+    };
+    tell.send(Msg::Local(Answer::Found(
+        ticket,
+        Ok(Found {
+            rows,
+            coverage: None,
+        }),
+    )));
+    app.settle();
+    let Work::Read(ticket, id) = requests.try_recv().unwrap() else {
+        panic!()
+    };
+    let letter = Letter::new(Message {
+        header: hit,
+        body: "Alpine train".into(),
+        ..Default::default()
+    });
+    tell.send(Msg::Local(Answer::Read(ticket, id, Ok(letter))));
+    app.settle();
+    assert!(app.has("mail.body"));
+    assert!(batches.try_recv().is_err());
+    app.click("mail.account");
+    app.click("mail.account.1");
+    assert!(!app.has("mail.body"));
+    assert!(batches.try_recv().is_err());
+}
