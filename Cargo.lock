@@ -1892,7 +1892,9 @@ version = "0.2.6"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
+ "doma-bus",
  "doma-key-programs",
+ "doma-keys",
  "doma-who",
  "httparse",
  "libc",
@@ -1902,6 +1904,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "zbus",
  "zeroize",
 ]
 
@@ -1935,6 +1939,11 @@ dependencies = [
 [[package]]
 name = "doma-keys-commands"
 version = "0.2.6"
+dependencies = [
+ "doma-key-programs",
+ "rustix 1.1.7",
+ "serde_json",
+]
 
 [[package]]
 name = "doma-keys-desk"
@@ -1969,18 +1978,23 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "chacha20poly1305",
+ "doma-bus",
  "doma-guard",
+ "doma-key-programs",
  "doma-keys",
  "doma-log",
  "doma-secrets",
  "doma-vault",
+ "doma-who",
  "futures-util",
  "hex",
+ "hkdf",
  "jiff",
  "oo7",
  "rustix 1.1.7",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tracing",

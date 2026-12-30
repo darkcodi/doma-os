@@ -9,16 +9,19 @@ publish.workspace = true
 
 [features]
 # A made-up Doma Keys for tests.
-fake = ["dep:doma-who"]
+fake = []
 
 [lints]
 workspace = true
 
 [dependencies]
 # The cryptography that rustls already brings along.
-aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc"] }
+# `unstable` has signatures with a context, for the keys that also hold against a quantum computer.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc", "unstable"] }
 base64 = "0.22"
-doma-who = { workspace = true, optional = true }
+doma-bus.workspace = true
+doma-keys.workspace = true
+doma-who.workspace = true
 httparse = "1.10"
 libc.workspace = true
 rustix.workspace = true
@@ -26,8 +29,10 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 rustls-native-certs = "0.8"
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
 doma-key-programs = { path = ".", features = ["fake"] }
-tempfile.workspace = true
