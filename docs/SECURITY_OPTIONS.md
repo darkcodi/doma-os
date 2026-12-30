@@ -6,7 +6,7 @@ This page has 20 options for making Doma safer, from A to T, written for the own
 
 | | Option | Agent-hours | When |
 | --- | --- | ---: | --- |
-| A | [A wall around agents and builds](#a-a-wall-around-agents-and-builds) | 8 | First night |
+| A | [Protected files](#a-protected-files) | 12 | First night |
 | B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night |
 | C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night |
 | D | [Old versions that no program can delete](#d-old-versions-that-no-program-can-delete) | 7 | First night |
@@ -29,16 +29,16 @@ This page has 20 options for making Doma safer, from A to T, written for the own
 
 ## Hours and sums
 
-An agent-hour is one hour of one agent, with tests and repairs, estimated from the pace of the two days before this page. The agents disagreed about some hours by a factor of three or four, and there the number is one in between. Several agents work side by side, so a night takes about as long as its largest piece, 8 hours.
+An agent-hour is one hour of one agent, with tests and repairs, estimated from the pace of the two days before this page. The agents disagreed about some hours by a factor of three or four, and there the number is one in between. Several agents work side by side, so a night takes about as long as its largest piece, 8 hours. A is larger, but two agents can share it.
 
 | When | Options | Agent-hours |
 | --- | --- | ---: |
-| First night | A to E | 24 |
+| First night | A to E | 28 |
 | Second night | F to J | 18 |
-| **Both nights** | **A to J** | **42** |
+| **Both nights** | **A to J** | **46** |
 | Good, but later | K to Q | 20 |
 | Skip | R to T | 13.5 |
-| Everything | A to T | 75.5 |
+| Everything | A to T | 79.5 |
 
 Some options also come in another size:
 
@@ -51,23 +51,24 @@ Some options also come in another size:
 | J. Was I hit? | 3 | Without who built it and which keys to replace | 1.5 |
 | S. Who talks to whom | 12 | For isolated apps only | 6 |
 
-We would put the two settings of H into the first night. Then the nights have 25 and 17 agent-hours.
+We would put the two settings of H into the first night. Then the nights have 29 and 17 agent-hours.
 
 ## First night
 
-### A. A wall around agents and builds
+### A. Protected files
 
-**8 agent-hours, first night**
+**12 agent-hours, first night**
 
-<img src="images/security-options/agents-and-builds.png" width="610" alt="The window Agents and builds. On the left are the programs that can't see your keys: Claude Code, Codex, cargo, npm and uv. On the right is what is hidden from them, such as SSH keys, the GitHub token and Firefox. A line below says that they still have your projects and the internet">
+<img src="images/security-options/protected-files.png" width="610" alt="The window Protected files: a list with what is protected, where it is, and the only programs that may open it. SSH keys may be opened by ssh, the GitHub token by gh, Firefox by Firefox, 1Password by 1Password, Telegram by Telegram, and the passwords of apps by the app that saved them. A line below says that all other programs are refused and that your projects stay open">
 
-<img src="images/security-options/agent-behind-the-wall.png" width="680" alt="Terminal, behind the wall: reading the SSH key ends with No such file or directory. Then git push works, after Doma has asked for the key">
+<img src="images/security-options/refused-key.png" width="478" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
 
-- **What:** `claude`, `codex`, `cargo` and everything they start don't see your SSH keys, the GitHub token, Firefox, 1Password and Telegram. They keep all projects and the internet.
-- **You notice:** Nothing, mostly.
-- **For:** The strongest piece here. A bad `build.rs` finds nothing to steal and can't become root. Starting a program through it takes about 7 ms.
-- **Against:** Your source code and the agent's own sign-in stay visible to it. Programs that you start yourself in an open tab aren't behind it. Tried so far with small commands only, not with a whole agent session. Until [F](#f-doma-keys) is there, agents can still push without a question.
-- **Would we take it:** Yes, first. Hiding the folders alone isn't enough: we tried it, and a program got around that through the message bus. So the bus is part of the 8 hours.
+- **What:** Your SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps can be opened only by the programs on a short list. Every other program is refused: Claude Code, Codex, `cargo`, scripts, and whatever you install next year. A balloon says what was refused, and you can allow it there. You can protect more folders, such as Documents.
+- **You notice:** A balloon when a program is refused.
+- **For:** The strongest piece here. It covers every program on the PC, however it was started, also what you start yourself in an open tab. A bad `build.rs` can't open your keys. Agents and builds work as they do today, because your projects stay open to all.
+- **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
+- **Would we take it:** Yes, first. The 12 hours are a rough guess, because nobody has tried it: a small part of Doma has to run as root and answer the kernel each time somebody opens a protected file. The passwords of apps come over the message bus and need a check of their own.
+- **Before:** The first version of A was the other way round, a wall around a few programs that were named. The owner wanted a list of those that are allowed.
 
 ### B. A window for `sudo`
 
@@ -133,9 +134,9 @@ We would put the two settings of H into the first night. Then the nights have 25
 
 - **What:** As Olo Passwords, but for SSH keys and the token of `gh`. Programs can use a key after your click, and never see it. A log says who used which one, and when.
 - **You notice:** 2 to 4 windows a day (a guess).
-- **For:** A stolen file is worth nothing, because there is no file. Agents behind the wall can still push, but only after your click.
+- **For:** A stolen file is worth nothing, because there is no file. It also closes what [A](#a-protected-files) leaves open: nobody uses a key without your click.
 - **Against:** Only the server and the program are certain. What gets pushed is what Git says about it. No passwords of websites: that would be 20 to 45 hours, and a Firefox add-on needs JavaScript.
-- **Would we take it:** Yes, in the second night, because it needs [A](#a-a-wall-around-agents-and-builds) and [B](#b-a-window-for-sudo). Without the window for the list and the log it is 4 hours. No backup is needed: if a key is lost, you sign in at GitHub and make a new one.
+- **Would we take it:** Yes, in the second night, because it needs [A](#a-protected-files) and [B](#b-a-window-for-sudo). Without the window for the list and the log it is 4 hours. No backup is needed: if a key is lost, you sign in at GitHub and make a new one.
 
 ### G. Nothing starts by itself
 
@@ -283,7 +284,7 @@ We would put the two settings of H into the first night. Then the nights have 25
 - **You notice:** It sometimes stops an agent.
 - **For:** It's only a setting, and it catches some mistakes before they happen.
 - **Against:** After several refusals, the agent waits for you, and a night can stand still.
-- **Would we take it:** Not now. The wall ([A](#a-a-wall-around-agents-and-builds)) and old versions ([D](#d-old-versions-that-no-program-can-delete)) cover most of it without ever stopping an agent. Try it for an evening if you're curious.
+- **Would we take it:** Not now. Protected files ([A](#a-protected-files)) and old versions ([D](#d-old-versions-that-no-program-can-delete)) cover most of it without ever stopping an agent. Try it for an evening if you're curious.
 
 ### S. Who talks to whom
 
@@ -311,9 +312,9 @@ We would put the two settings of H into the first night. Then the nights have 25
 
 ## What stays open after both nights
 
-- **A bad program that you start yourself** in an open tab. It can still read your files.
+- **A bad program** can still read what you haven't protected, and send it away.
 - **Your source code.** Agents and builds have to see it, and the internet stays open.
-- **A bad version that nobody notices for more than a week.** The wall still keeps your keys from it.
+- **A bad version that nobody notices for more than a week.** It still can't open your keys.
 - **Somebody who writes an attack for Doma itself.** That would take the big wall that the owner doesn't want, and we agree.
 
 ## Already out
