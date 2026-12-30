@@ -12,7 +12,8 @@
 //!
 //! These files are changed line by line, so that everything else in them stays as somebody has written it.
 
-use super::{Failed, Open, Places, Plan, odd};
+use super::{Failed, Open, Places, Plan, Uses, odd};
+
 use crate::github::PLACEHOLDER;
 use doma_keys::{NewEntry, Secret, field, github};
 use std::ops::Range;
@@ -241,6 +242,24 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
             .into(),
     );
     Ok(plan)
+}
+
+/// For **Status**.
+pub fn gh_is(places: &Places) -> Uses {
+    let file = places.gh.join("hosts.yml");
+    let Ok(open) = Open::at(places, &file) else {
+        return Uses::Nothing;
+    };
+    let account = Account::of(open.text());
+    let mut tokens = account.iter().flat_map(Account::tokens).peekable();
+    match (
+        tokens.peek().is_some(),
+        tokens.any(|line| line.text != PLACEHOLDER),
+    ) {
+        (false, _) => Uses::Nothing,
+        (true, false) => Uses::DomaKeys,
+        (true, true) => Uses::AFile(places.short(&file)),
+    }
 }
 
 /// Only the setting that sends `gh` to Doma Keys.

@@ -1,6 +1,7 @@
 //! Cargo: its tokens stand in `credentials.toml`, and its settings in `config.toml` say who else has some.
 
-use super::{After, Change, Failed, Open, Places, Plan, odd, title};
+use super::{After, Change, Failed, Open, Places, Plan, Uses, odd, title};
+
 use crate::cargo::{CRATES_IO, PROGRAM, entry, server};
 use doma_keys::Secret;
 use std::path::PathBuf;
@@ -159,6 +160,25 @@ fn tidy(file: &mut DocumentMut) {
             file.remove(name);
         }
     }
+}
+
+/// For **Status**.
+pub fn cargo_is(places: &Places) -> Uses {
+    let read = |name: &str| {
+        let open = Open::at(places, &file(places, name)).ok()?;
+        Some((parse(places, &open).ok()?, open))
+    };
+    if let Some((text, open)) = read("credentials")
+        && !registries(&text).is_empty()
+    {
+        return Uses::AFile(places.short(&open.path));
+    }
+    let settings = read("config").map(|(text, _)| text);
+    let list = settings
+        .as_ref()
+        .and_then(|text| text.get("registry")?.get(PROVIDERS)?.as_array());
+    let asks = list.is_some_and(|list| list.iter().any(|one| one.as_str() == Some(PROGRAM)));
+    if asks { Uses::DomaKeys } else { Uses::Nothing }
 }
 
 /// Only the setting that has Cargo ask Doma Keys, for every registry. For one that isn't in there, Cargo goes on to its own file.

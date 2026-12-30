@@ -1406,6 +1406,9 @@ dependencies = [
  "doma-bus",
  "doma-dev",
  "doma-downloads",
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
  "doma-known-holes",
  "doma-log",
  "doma-lookout",
@@ -1427,6 +1430,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]

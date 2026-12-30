@@ -15,9 +15,9 @@ mod cargo;
 mod env;
 mod gh;
 
-pub use cargo::{cargo, cargo_asks_doma, cargo_back, cargo_origins};
+pub use cargo::{cargo, cargo_asks_doma, cargo_back, cargo_is, cargo_origins};
 pub use env::{Which, env, env_back, env_origin};
-pub use gh::{gh, gh_asks_doma, gh_back};
+pub use gh::{gh, gh_asks_doma, gh_back, gh_is};
 
 use crate::env::{Value, reference, values, written};
 use crate::files::{self, Text};
@@ -80,6 +80,16 @@ impl Places {
             None => short.into(),
         }
     }
+}
+
+/// Where a program gets its token. Looking doesn't ask anybody, and doesn't open the keyring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Uses {
+    /// It has none, or it is somewhere else.
+    Nothing,
+    DomaKeys,
+    /// In this file, as people write it. `gh auth login` writes one there again.
+    AFile(String),
 }
 
 /// Why there is no plan, or why it stopped. Each is a sentence for people, and none has a value in it.

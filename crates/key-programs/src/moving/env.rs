@@ -22,7 +22,6 @@ fn parts(file: &Path) -> Option<(&Path, &str)> {
     let name = file.file_name()?.to_str()?;
     let folder = file.parent()?;
     (file.is_absolute() && is_env(name)).then_some((folder, name))
-
 }
 
 /// Where its entry comes from. `.env` belongs to the project, and `.env.production` has the same names with other values.

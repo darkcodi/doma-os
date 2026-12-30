@@ -24,6 +24,7 @@ pub mod hosts;
 pub mod keys;
 pub mod moving;
 pub mod prompt;
+mod proxy;
 pub mod run;
 pub mod wire;
 

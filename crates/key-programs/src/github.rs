@@ -7,7 +7,9 @@
 //! **What is read has to be what GitHub gets.** A request with our token is written anew: one length, only headers that are known here, and
 //! nothing that GitHub could take for another method, another server or another text. Whatever is odd is refused.
 
+use crate::proxy::Proxy;
 use doma_keys::Secret;
+
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use rustls::pki_types::ServerName;
@@ -118,7 +120,7 @@ pub fn command(words: &[String]) -> String {
 }
 
 pub enum Way {
-    Internet(Arc<rustls::ClientConfig>),
+    Internet(Arc<rustls::ClientConfig>, Option<Proxy>),
     /// A made-up GitHub on this computer, without encryption.
     Test(SocketAddr),
 }
@@ -137,28 +139,31 @@ impl Way {
             .map_err(io::Error::other)?
             .with_root_certificates(roots)
             .with_no_client_auth();
-        Ok(Way::Internet(Arc::new(config)))
+        Ok(Way::Internet(Arc::new(config), Proxy::from_environment()?))
     }
 
     fn connect(&self, host: &str) -> io::Result<GitHub> {
-        let config = match self {
+        let (config, proxy) = match self {
             Way::Test(address) => {
                 let line = TcpStream::connect(address)?;
                 let talk = Box::new(line.try_clone()?);
                 return Ok(GitHub { talk, line });
             }
-            Way::Internet(config) => config,
+            Way::Internet(config, proxy) => (config, proxy),
         };
         let name = ServerName::try_from(host.to_owned()).map_err(io::Error::other)?;
-        // A server on this computer may believe that only it can come from here.
-        let found = (host, 443)
-            .to_socket_addrs()?
-            .filter(|address| is_somewhere_else(address.ip()));
-        let connect = |address| TcpStream::connect_timeout(&address, Duration::from_secs(10)).ok();
-        let stream = found
-            .into_iter()
-            .find_map(connect)
-            .ok_or(ErrorKind::HostUnreachable)?;
+        let stream = match proxy.as_ref().filter(|proxy| proxy.is_for(host)) {
+            Some(proxy) => proxy.connect(host)?,
+            None => {
+                // A server on this computer may believe that only it can come from here.
+                let mut found = (host, 443)
+                    .to_socket_addrs()?
+                    .filter(|address| is_somewhere_else(address.ip()));
+                let connect =
+                    |address| TcpStream::connect_timeout(&address, Duration::from_secs(10)).ok();
+                found.find_map(connect).ok_or(ErrorKind::HostUnreachable)?
+            }
+        };
         stream.set_write_timeout(Some(PATIENCE_WITH_GITHUB))?;
         rustix::net::sockopt::set_socket_keepalive(&stream, true)?;
         rustix::net::sockopt::set_tcp_keepidle(&stream, STILL_THERE)?;
