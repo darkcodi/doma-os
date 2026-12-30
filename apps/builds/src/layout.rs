@@ -1,16 +1,20 @@
-//! The profile contains layout choices only. The selected report, filter,
-//! measurements and output are never part of a profile change.
+//! Read layout, server settings and tools together. The selected report,
+//! filter, measurements and output are never part of a profile change.
 
 use crate::{Message, Monitor, News, jobs::view};
+use doma_build_server::State;
+use doma_bus::preferences::{self, Builds};
 use doma_profile::BuildMonitorSettings as Layout;
 use doma_toolkit::{Cx, Look};
 use std::time::Duration;
 
-type Write = Box<dyn Fn(Layout, &mut Cx<Message>)>;
+type Write = Box<dyn Fn(String, Layout, Layout, &mut Cx<Message>)>;
 
 #[derive(Default)]
 pub(super) struct Preferences {
-    write: Option<Write>,
+    pub(super) write: Option<Write>,
+    pub(super) target: String,
+    pub(super) editor: Option<State>,
     loaded: Option<Layout>,
     writing: Option<Layout>,
     dirty: bool,
@@ -19,17 +23,18 @@ pub(super) struct Preferences {
 
 impl Monitor {
     pub(super) fn follow_profile(&mut self, cx: &mut Cx<Message>) {
-        self.preferences.write = Some(Box::new(|layout, cx| {
+        self.preferences.write = Some(Box::new(|target, before, layout, cx| {
             cx.spawn(async move {
-                let result = doma_bus::preferences::save("build-monitor", &layout).await;
-                Message(News::LayoutSaved(result.map_err(|e| e.to_string())))
+                let result = preferences::write("build-monitor", &target, &before, &layout).await;
+                Message(News::LayoutSaved(target, result.map_err(|e| e.to_string())))
             });
         }));
         cx.listen(|sender| async move {
-            let result = doma_bus::preferences::follow(|setup| {
-                sender.send(Message(News::Layout(
-                    setup.build_monitor.unwrap_or_default(),
-                )));
+            let result = preferences::watch("builds", |result| {
+                sender.send(Message(match result {
+                    Ok((target, settings)) => News::Layout(target, Box::new(settings)),
+                    Err(e) => News::ProfileUnavailable(e.to_string()),
+                }));
             })
             .await;
             if let Err(e) = result {
@@ -38,11 +43,44 @@ impl Monitor {
         });
     }
 
-    pub(super) fn restore_layout(&mut self, layout: Layout, cx: &mut Cx<Message>) {
+    pub(super) fn restore_layout(
+        &mut self,
+        target: String,
+        settings: Builds,
+        cx: &mut Cx<Message>,
+    ) {
+        let switched = self.preferences.target != target;
+        if switched {
+            // Unapplied limits, a pending package selection or a pairing code
+            // belong only to the computer that was showing when edited.
+            self.options.resources = Default::default();
+            self.options.tools = Default::default();
+            self.options.invitation = None;
+            self.close_add();
+            self.preferences.writing = None;
+            self.preferences.dirty = false;
+        }
         let prefs = &mut self.preferences;
+        prefs.target = target;
+        if let Some(reader) = &self.reader {
+            let editor = reader.state.with_profile(prefs.target.clone(), &settings);
+            match editor.and_then(|state| Ok((state.tool_settings()?, state))) {
+                Ok((tools, state)) => {
+                    self.options.host = (&settings.server).into();
+                    self.options.preferred_remote = settings.server.remote;
+                    self.options.tools.saved = tools;
+                    prefs.editor = Some(state);
+                }
+                Err(error) => {
+                    prefs.editor = None;
+                    self.error = Some(error.to_string());
+                }
+            }
+        }
+        let layout = settings.monitor;
         // Profile notifications can also concern another app. An echo of our
         // own write must not move the divider back in the middle of a drag.
-        if prefs.loaded.as_ref() == Some(&layout) {
+        if !switched && (prefs.loaded.as_ref() == Some(&layout) || prefs.dirty) {
             return;
         }
         prefs.loaded = Some(layout.clone());
@@ -91,9 +129,11 @@ impl Monitor {
                         *columns != Default::default()
                     }),
             };
-            if prefs.loaded.as_ref() != Some(&layout) {
+            if let Some(before) = &prefs.loaded
+                && before != &layout
+            {
                 prefs.writing = Some(layout.clone());
-                write(layout, cx);
+                write(prefs.target.clone(), before.clone(), layout, cx);
                 return;
             }
         }
@@ -102,8 +142,16 @@ impl Monitor {
         }
     }
 
-    pub(super) fn layout_saved(&mut self, result: Result<(), String>, cx: &mut Cx<Message>) {
+    pub(super) fn layout_saved(
+        &mut self,
+        target: String,
+        result: Result<(), String>,
+        cx: &mut Cx<Message>,
+    ) {
         let prefs = &mut self.preferences;
+        if prefs.target != target {
+            return;
+        }
         let written = prefs.writing.take();
         if let Err(e) = result {
             prefs.quitting = false;
@@ -154,9 +202,9 @@ mod tests {
             let mut monitor = Monitor::with(start, cx, Ok(state.clone()), |_, _| unreachable!());
             feed.send(cx.sender()).unwrap();
             let send = send.clone();
-            monitor.preferences.write = Some(Box::new(move |layout, cx| {
-                send.send(layout).unwrap();
-                cx.sender().send(Message(News::LayoutSaved(Ok(()))));
+            monitor.preferences.write = Some(Box::new(move |target, _, layout, cx| {
+                send.send((target.clone(), layout)).unwrap();
+                cx.sender().send(Message(News::LayoutSaved(target, Ok(()))));
             }));
             monitor
         });
@@ -172,16 +220,26 @@ mod tests {
         live.sort = Some("cpu".into());
         live.backwards = true;
         live.widths.insert("ram".into(), 116.0);
-        notify.send(Message(News::Layout(layout.clone())));
+        let profile = |target: &str, monitor| {
+            Message(News::Layout(
+                target.into(),
+                Box::new(Builds {
+                    monitor,
+                    ..Default::default()
+                }),
+            ))
+        };
+        notify.send(profile("original", layout.clone()));
         app.wait();
         assert!(app.saved()["app"].is_null());
         app.pass(Duration::from_secs(1));
         assert!(saved.try_recv().is_err());
         app.click("builds.history.column.time");
-        notify.send(Message(News::Layout(layout)));
+        notify.send(profile("original", layout.clone()));
         app.wait();
         app.pass(Duration::from_secs(1));
-        let first = saved.try_recv().unwrap();
+        let (target, first) = saved.try_recv().unwrap();
+        assert_eq!(target, "original");
         assert!(first.wrap);
         assert_eq!(first.split, Some(140.0));
         assert_eq!(first.columns.sort.as_deref(), Some("time"));
@@ -191,13 +249,22 @@ mod tests {
         assert_eq!(live.sort.as_deref(), Some("cpu"));
         assert!(live.backwards);
         assert_eq!(live.widths["ram"], 116.0);
+        // A pending drag must be discarded even on a switch to an identical layout.
+        notify.send(profile("second", layout.clone()));
+        app.wait();
+        app.click("builds.history.column.time");
+        notify.send(profile("third", layout));
+        app.wait();
+        app.pass(Duration::from_secs(1));
+        assert!(saved.try_recv().is_err());
         // A profile without Build Monitor settings resets every earlier choice.
-        notify.send(Message(News::Layout(Layout::default())));
+        notify.send(profile("last", Layout::default()));
         app.wait();
         app.click("builds.history.column.time");
         app.close(MAIN);
         app.wait();
-        let last = saved.try_recv().unwrap();
+        let (target, last) = saved.try_recv().unwrap();
+        assert_eq!(target, "last");
         assert!(!last.wrap && last.columns.widths.is_empty());
         assert_eq!(last.split, None);
         assert!(last.live_columns.is_none());
