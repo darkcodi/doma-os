@@ -40,7 +40,9 @@ fn zip(s: &Stage, name: &str, items: &[&str]) {
         .map(|item| s.path("~/made").join(item))
         .collect();
     let out = File::create(s.path(PLACE).join(name)).unwrap();
-    pack(&items, &out, ".", &mut |_| {}).unwrap();
+    // A thread that packs can do nothing else afterwards.
+    let packed = std::thread::spawn(move || pack(&items, &out, ".", &mut |_| {}));
+    packed.join().unwrap().unwrap();
 }
 
 fn in_menu(s: &mut Stage, name: &str, id: &str) -> Option<Item> {
@@ -311,6 +313,77 @@ fn a_stop_ends_it_at_once_and_leaves_nothing() {
         (hidden(dir.path()), dir.path().join("big.zip").exists()),
         (0, false)
     );
+}
+
+/// How often it was told something.
+struct Counting(u32);
+
+impl Talk for Counting {
+    fn progress(&mut self, progress: &Progress) {
+        assert!(progress.name.chars().count() <= 80, "{}", progress.name);
+        self.0 += 1;
+    }
+    fn ask(&mut self, _: Question) -> (Answer, bool) {
+        panic!("there is nothing to ask");
+    }
+    fn stopped(&self) -> bool {
+        false
+    }
+}
+
+/// Whoever takes over the helper can have it say anything. Explorer goes on, and shows no more than usual.
+#[test]
+fn a_helper_that_lies_does_no_harm() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("a.zip");
+    fs::write(&archive, "").unwrap();
+    let helper = dir.path().join("helper");
+    let says = |script: &str| {
+        // Written by another process, because a file that is still open for writing can't be started.
+        let write = r#"printf '%s\n' '#!/bin/sh' "$1" > "$2" && chmod +x "$2""#;
+        let mut sh = std::process::Command::new("sh");
+        let done = sh.args(["-c", write, "sh", script]).arg(&helper).status();
+        assert!(done.unwrap().success());
+        let mut talk = Counting(0);
+        let made = archive::unpack(&archive, dir.path(), None, &helper, &mut talk);
+        assert_eq!(hidden(dir.path()), 0);
+        let Err(Refused::Because(why)) = made else {
+            panic!("{made:?}");
+        };
+        (why, talk.0)
+    };
+    // An error with a number that no system has.
+    for number in [0, -1, 70_000] {
+        says(&format!(
+            "echo '{{\"Done\":{{\"Err\":{{\"disk\":{number}}}}}}}'"
+        ));
+    }
+    // A line that never ends.
+    let (why, _) = says("exec cat /dev/zero");
+    assert!(why.contains("damaged"), "{why}");
+    // Names that are long and turn the writing around, and more of them than there ever are. The new folder is empty, so the first
+    // one is the reason.
+    let name = format!("\u{202e}{}", "x".repeat(500));
+    let left = vec![(name.clone(), "too long".to_owned()); 50];
+    let report = doma_archives::Report {
+        left,
+        left_count: 50,
+        ..Default::default()
+    };
+    let line = serde_json::json!({ "Done": { "Ok": report } });
+    let (why, _) = says(&format!("echo '{line}'"));
+    assert!(
+        why.chars().count() < 120 && !why.contains('\u{202e}'),
+        "{why}"
+    );
+    // Far more news than a window can show.
+    let progress = doma_archives::Progress {
+        name,
+        ..Default::default()
+    };
+    let line = serde_json::json!({ "Progress": progress });
+    let (_, seen) = says(&format!("yes '{line}' | head -n 2000"));
+    assert!(seen < 1000, "{seen}");
 }
 
 #[test]

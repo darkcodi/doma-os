@@ -1,6 +1,9 @@
 //! Extracting and compressing. The work itself is in a process of its own, which is this program once more with [`HELPER`]:
 //! a stranger's archive can end it, but not Explorer and the desktop. **Stop** ends it at any moment.
 //!
+//! It may also be taken over by such an archive. So it gives up everything but that and the new folder before it reads the first byte,
+//! see `doma_archives`, and what it says is only believed as far as it can be shown.
+//!
 //! Everything is made under a hidden name beside its place, as a copy is. So nobody sees half of it, and nothing is left if it
 //! is stopped.
 
@@ -9,21 +12,23 @@ use super::{Trouble, UNFINISHED, free_name, rename_new, unique};
 use crate::words;
 use doma_archives::{self as archives, Error, Report};
 use rustix::io::Errno;
-use rustix::process::{Resource, Rlimit, Signal};
+use rustix::process::{Resource, Signal};
 use serde::{Deserialize, Serialize};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
 /// The argument with which this program does nothing but read or write one archive.
 pub const HELPER: &str = "--archive";
 /// More memory than this no archive needs that somebody can use on another computer.
 const MEMORY: u64 = 3 << 30;
+/// Nothing that it says is longer. A line without an end would fill the memory of Explorer.
+const LONGEST: u64 = 1 << 20;
 /// How long a stop takes at most. Nothing wakes up for it unless an archive is being worked on.
 const LOOK: Duration = Duration::from_millis(100);
 
@@ -86,12 +91,9 @@ pub struct Made {
 pub fn help() -> ExitCode {
     // Without the Explorer that asked for it, nobody wants it.
     let _ = rustix::process::set_parent_process_death_signal(Some(Signal::KILL));
-    let limit = |most| Rlimit {
-        current: Some(most),
-        maximum: Some(most),
-    };
-    let _ = rustix::process::setrlimit(Resource::As, limit(MEMORY));
-    let _ = rustix::process::setrlimit(Resource::Core, limit(0));
+    let _ = doma_limits::inherit_nothing();
+    let _ = doma_limits::at_most(&[(Resource::As, MEMORY), (Resource::Core, 0)]);
+    doma_log::start(doma_log::APPS);
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line).is_err() {
         return ExitCode::FAILURE;
@@ -256,32 +258,44 @@ fn run(task: &Task, hidden: &Path, program: &Path, talk: &mut dyn Talk) -> Resul
     // If it is gone already, there is no answer, and that is noticed below.
     let _ = writeln!(input, "{line}");
     drop(input);
-    let (say, heard) = channel();
+    // If it says more than anybody can hear, it has to wait.
+    let (say, heard) = sync_channel(16);
     let reader = std::thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(Result::ok) {
-            let Ok(said) = serde_json::from_str::<Said>(&line) else {
-                break;
-            };
+        let (mut output, mut line) = (BufReader::new(output), Vec::new());
+        let mut next = || {
+            line.clear();
+            let read = (&mut output).take(LONGEST).read_until(b'\n', &mut line);
+            read.is_ok()
+                .then(|| serde_json::from_slice::<Said>(&line).ok())?
+        };
+        while let Some(said) = next() {
             if say.send(said).is_err() {
                 break;
             }
         }
     });
+    let mut told: Option<Instant> = None;
     let result = loop {
         if talk.stopped() {
             break Err(Refused::Stopped);
         }
         match heard.recv_timeout(LOOK) {
-            Ok(Said::Progress(progress)) => talk.progress(&transfer::Progress {
-                counting: progress.counting,
-                files: progress.files,
-                files_done: progress.files_done,
-                bytes: progress.bytes,
-                bytes_done: progress.bytes_done,
-                name: progress.name,
-                unfinished: Some(hidden.to_owned()),
-            }),
-            Ok(Said::Done(result)) => break result.map_err(refused),
+            // It says how far it is a few times each second. More than that is no work for a window.
+            Ok(Said::Progress(_))
+                if told.is_some_and(|told| told.elapsed() < transfer::EVERY / 2) => {}
+            Ok(Said::Progress(progress)) => {
+                told = Some(Instant::now());
+                talk.progress(&transfer::Progress {
+                    counting: progress.counting,
+                    files: progress.files,
+                    files_done: progress.files_done,
+                    bytes: progress.bytes,
+                    bytes_done: progress.bytes_done,
+                    name: archives::shown(progress.name.as_bytes()),
+                    unfinished: Some(hidden.to_owned()),
+                });
+            }
+            Ok(Said::Done(result)) => break result.map(Report::checked).map_err(refused),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 let why = "it is damaged, or takes more memory than there is";
@@ -292,6 +306,7 @@ fn run(task: &Task, hidden: &Path, program: &Path, talk: &mut dyn Talk) -> Resul
     // It has nothing more to say. Whatever it still does ends here.
     let _ = child.kill();
     let _ = child.wait();
+    drop(heard);
     let _ = reader.join();
     result
 }
@@ -315,7 +330,8 @@ fn refused(e: Error) -> Refused {
         Error::Full { needs: None, .. } => {
             "it needs more room than the disk has. Some archives are made to fill it".into()
         }
-        Error::Disk(e) => Trouble::from(Errno::from_raw_os_error(e)).0,
+        // Any number, if the helper was taken over.
+        Error::Disk(e) => Trouble::from(std::io::Error::from_raw_os_error(e)).0,
     };
     Refused::Because(why)
 }

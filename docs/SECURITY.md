@@ -142,7 +142,7 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 **[Flathub](APP_ISOLATION.md#from-flathub) signs what it has, too,** and Doma checks that with the key in its own source (`crates/updates/data/flathub.gpg`). The signature says that a file is from Flathub, and not that the app is harmless.
 
-**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room or in a VM, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives). What it says about itself is cut to one short line, and each question says that it is a download.
+**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room or in a VM, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives), but not yet within its limits: a mistake in what reads it would have the rights of your session. What it says about itself is cut to one short line, and each question says that it is a download.
 
 ### A new password
 
@@ -278,9 +278,13 @@ An archive from the internet can say anything about itself. Explorer has one rul
 | Devices, and programs that run as somebody else | Devices are left out, and that right is taken away |
 | Names that are too long, or have letters that nobody sees | Left out, or with `_` in place of those letters |
 | A few kilobytes that become petabytes, or millions of files | It ends while 5% of the disk, at most 512 MB, are still free, and after 2,000,000 files |
-| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on |
+| Mistakes in the libraries that read it | It is read in a process of its own, with a limit for its memory. If that ends, Explorer goes on. If somebody takes it over, it reaches nothing else |
 
-Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust. The process isn't in a sandbox, so a mistake that lets an archive run code would have the rights of Explorer.
+Until everything is there, it is in a hidden folder. **Cancel** ends the process and removes that folder. The libraries are all written in Rust.
+
+**The process gives up everything else before it reads the first byte.** It opens the archive and the new folder, and from then on the kernel refuses all other files (Landlock), the internet, other programs and signals to them (seccomp). An archive with a mistake that lets it run code can write nonsense into the new folder, links that lead outside among it, and learn whether a file with a certain name exists, and that is all. What the process says is cut short and cleaned before Explorer shows it. **Compress** works the same way, and there the process can only read what you have chosen.
+
+A kernel that can't refuse one of these is a warning in the log, and the archive is unpacked all the same. Doma's own kernel can.
 
 ## Agents and tests
 

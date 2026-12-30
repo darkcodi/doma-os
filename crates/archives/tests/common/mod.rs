@@ -11,6 +11,16 @@ use zip::write::SimpleFileOptions;
 /// 24 December 2026, 13:05:06 UTC.
 pub const TIME: u64 = 1_798_117_506;
 
+/// In a thread of its own, because it can do nothing else afterwards.
+pub fn apart<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| scope.spawn(work).join().unwrap())
+}
+
+/// New files are for everybody to read, whatever the computer that tests has set.
+pub fn usual_rights() {
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
+}
+
 pub struct Stage {
     dir: tempfile::TempDir,
     pub order: Order,
@@ -19,6 +29,7 @@ pub struct Stage {
 impl Stage {
     /// An archive with this name and content, beside an empty folder. Around both is a file that nobody may touch.
     pub fn new(name: &str, content: &[u8]) -> Self {
+        usual_rights();
         let dir = tempfile::tempdir().unwrap();
         let archive = dir.path().join(name);
         fs::write(&archive, content).unwrap();
@@ -34,7 +45,7 @@ impl Stage {
     }
 
     pub fn unpack(&self) -> Result<Report, Error> {
-        let result = unpack(&self.order, &mut |_| {});
+        let result = apart(|| unpack(&self.order, &mut |_| {}));
         let around: Vec<String> = names(self.dir.path());
         let archive = self.order.archive.file_name().unwrap().to_str().unwrap();
         let mut expected = vec![archive.to_owned(), "mine".into(), "new".into()];

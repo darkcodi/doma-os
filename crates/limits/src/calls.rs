@@ -1,0 +1,116 @@
+//! Which calls a thread may still make (seccomp).
+
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule,
+};
+use std::{collections::BTreeMap, io};
+
+/// What everybody needs who works with what is open already.
+const WORK: &[libc::c_long] = &[
+    // What is open.
+    libc::SYS_read,
+    libc::SYS_write,
+    libc::SYS_writev,
+    libc::SYS_close,
+    libc::SYS_lseek,
+    // Memory.
+    libc::SYS_mmap,
+    libc::SYS_munmap,
+    libc::SYS_mremap,
+    libc::SYS_mprotect,
+    libc::SYS_madvise,
+    libc::SYS_brk,
+    // Threads of its own. `clone` has a condition below, and `clone3` always fails, so that `clone` is used.
+    libc::SYS_clone3,
+    libc::SYS_futex,
+    libc::SYS_sched_yield,
+    libc::SYS_sched_getaffinity,
+    libc::SYS_set_robust_list,
+    libc::SYS_rseq,
+    libc::SYS_gettid,
+    // Ending, also with a panic. `tgkill` has a condition below.
+    libc::SYS_getpid,
+    libc::SYS_sigaltstack,
+    libc::SYS_rt_sigreturn,
+    libc::SYS_rt_sigprocmask,
+    libc::SYS_rt_sigaction,
+    libc::SYS_exit,
+    libc::SYS_exit_group,
+    libc::SYS_getrandom,
+    // On some computers, the time is a question to the kernel.
+    libc::SYS_clock_gettime,
+];
+
+/// One more call that a program keeps.
+#[derive(Debug, Clone, Copy)]
+pub enum Call {
+    Any(libc::c_long),
+    /// Only if the argument with this number is this one.
+    With(libc::c_long, u8, u32),
+    /// Only without the argument with this number, which is the address of something in memory. A filter can't look there.
+    Without(libc::c_long, u8),
+}
+
+type Rules = BTreeMap<libc::c_long, Vec<SeccompRule>>;
+
+fn rule(
+    argument: u8,
+    length: SeccompCmpArgLen,
+    is: SeccompCmpOp,
+    value: u64,
+) -> io::Result<SeccompRule> {
+    let one = SeccompCondition::new(argument, length, is, value);
+    let rule = one.and_then(|one| SeccompRule::new(vec![one]));
+    rule.map_err(io::Error::other)
+}
+
+/// From now on, this thread can use its memory and what is open, make threads and end. Beside that, only these calls work, and
+/// everything else fails: other files, the network, other programs.
+pub fn only(more: &[Call]) -> io::Result<()> {
+    use SeccompCmpArgLen::{Dword, Qword};
+    use SeccompCmpOp::{Eq, MaskedEq};
+    let mut rules: Rules = WORK.iter().map(|call| (*call, Vec::new())).collect();
+    // A new thread, never a new process.
+    let thread = libc::CLONE_THREAD as u64;
+    rules.insert(
+        libc::SYS_clone,
+        vec![rule(0, Dword, MaskedEq(thread), thread)?],
+    );
+    // A signal to itself, never to another program: this call reaches all that the owner runs.
+    let own = u64::from(std::process::id());
+    rules.insert(libc::SYS_tgkill, vec![rule(0, Dword, Eq, own)?]);
+    for call in more {
+        let (call, rule) = match *call {
+            Call::Any(call) => {
+                rules.insert(call, Vec::new());
+                continue;
+            }
+            // The kernel reads no more than the lower half of a number.
+            Call::With(call, argument, value) => {
+                (call, rule(argument, Dword, Eq, u64::from(value))?)
+            }
+            Call::Without(call, argument) => (call, rule(argument, Qword, Eq, 0)?),
+        };
+        rules.entry(call).or_default().push(rule);
+    }
+    // What `clone3` should do is in memory. The C library asks for `clone` if there is none.
+    let clone3 = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
+    let missing = SeccompAction::Errno(libc::ENOSYS as u32);
+    apply(clone3, SeccompAction::Allow, missing)?;
+    apply(rules, refused(), SeccompAction::Allow)
+}
+
+fn refused() -> SeccompAction {
+    SeccompAction::Errno(libc::EPERM as u32)
+}
+
+fn apply(rules: Rules, others: SeccompAction, these: SeccompAction) -> io::Result<()> {
+    let arch = std::env::consts::ARCH
+        .try_into()
+        .map_err(io::Error::other)?;
+    let filter = SeccompFilter::new(rules, others, these, arch).map_err(io::Error::other)?;
+    let filter: BpfProgram = filter.try_into().map_err(io::Error::other)?;
+    // Also sets no_new_privs, which the kernel asks for.
+    seccompiler::apply_filter(&filter).map_err(io::Error::other)
+}

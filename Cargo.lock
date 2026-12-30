@@ -1209,9 +1209,11 @@ name = "doma-archives"
 version = "0.2.6"
 dependencies = [
  "bzip2",
+ "doma-limits",
  "encoding_rs",
  "flate2",
  "jiff",
+ "libc",
  "lzma-rust2 0.27.0",
  "rustix 1.1.7",
  "ruzstd",
@@ -1220,6 +1222,7 @@ dependencies = [
  "tar",
  "tempfile",
  "thiserror 2.0.24",
+ "tracing",
  "zip",
 ]
 
@@ -1585,6 +1588,8 @@ dependencies = [
  "doma-desktop",
  "doma-downloads",
  "doma-hardware",
+ "doma-limits",
+ "doma-log",
  "doma-look",
  "doma-permission-windows",
  "doma-permissions",
@@ -1789,6 +1794,16 @@ dependencies = [
  "roxmltree",
  "tracing",
  "xkbcommon 0.8.0",
+]
+
+[[package]]
+name = "doma-limits"
+version = "0.2.6"
+dependencies = [
+ "landlock",
+ "libc",
+ "rustix 1.1.7",
+ "seccompiler",
 ]
 
 [[package]]
@@ -2070,6 +2085,7 @@ name = "doma-picture-reader"
 version = "0.2.6"
 dependencies = [
  "doma-beside",
+ "doma-limits",
  "doma-pictures",
  "heifer",
  "heifer-isobmff",
@@ -2082,7 +2098,6 @@ dependencies = [
  "rav1d",
  "resvg",
  "rustix 1.1.7",
- "seccompiler",
  "tempfile",
  "usvg",
 ]

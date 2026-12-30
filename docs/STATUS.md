@@ -82,6 +82,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - **Printing** from Notepad, Paint and Picture Viewer, on paper or into a PDF file, also with a printer that needs a driver.
 - **Services, Device Manager, Event Viewer and Task Manager,** and My Computer with every disk and how full it is.
 - **A photo of your own** beside your name.
+- **[Limits](SECURITY.md#archives) for archives,** against tests that try to get out of them.
 - **Terminal,** Doma's own. It shows `vim`, `less`, `htop`, `git`, `tmux` and `cargo` as another terminal does, and stays open with a half-written line while the desktop is replaced.
 - **Third-party apps:** Firefox, GTK 4 apps and X11 apps, with file dialogs, notifications and sharing one window.
 
@@ -113,6 +114,7 @@ All of these work with made-up devices or services.
 | Task Manager, and [an app that is stuck](DESIGN.md#when-something-is-stuck) | A real browser, whether something is taken for stuck that isn't, and what is said when the memory runs short. A small virtual machine with the real systemd slowed down a made-up app and gave it its priority back |
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
 | Terminal | SSH to another computer, and an input method |
+| [Archives](SECURITY.md#archives) within their limits | One on a USB drive |
 
 ## The checks
 

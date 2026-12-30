@@ -20,6 +20,8 @@ doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-downloads.workspace = true
 doma-hardware.workspace = true
+doma-limits.workspace = true
+doma-log.workspace = true
 doma-look.workspace = true
 # Answers that exist only in memory are for virtual screens.
 doma-permission-windows = { workspace = true, features = ["fake"] }
