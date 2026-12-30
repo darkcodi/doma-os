@@ -166,3 +166,16 @@ impl Write for Wire {
         self.socket.flush()
     }
 }
+
+/// The first frame of a Cargo job is unchanged, including for older launchers.
+/// A reserved length switches to the separate Folder protocol before decoding
+/// anything as a Cargo request. No task channel or refresh can select this.
+pub(crate) fn first<T: DeserializeOwned>(input: &mut impl Read) -> Result<Option<T>> {
+    let mut bytes = [0; 4];
+    input.read_exact(&mut bytes)?;
+    if bytes == crate::folder::V1 {
+        Ok(None)
+    } else {
+        receive(&mut bytes.as_slice().chain(input)).map(Some)
+    }
+}
