@@ -355,13 +355,26 @@ fn in_folder(service: &Service, at: jiff::Timestamp, watch: &Handle) -> Result<O
             title: "Doma".into(),
             from: "Running".into(),
             to: "Folder".into(),
-            text: Some(
-                "Doma has changed in its folder. Installing compiles it on this computer.".into(),
-            ),
+            text: Some(folder_offer(&snapshot.setup)),
             ..Update::default()
         });
     }
     Ok(Some(found))
+}
+
+fn folder_offer(setup: &doma_profile::Setup) -> String {
+    use doma_profile::BuildMode;
+    let mode = setup
+        .build_server
+        .as_ref()
+        .filter(|s| s.enabled)
+        .map(|s| s.mode);
+    let where_to = match mode {
+        Some(BuildMode::Remote) => "on your paired build server",
+        Some(BuildMode::Local) => "on the local build server",
+        _ => "on this computer",
+    };
+    format!("Doma has changed in its folder. Install compiles it {where_to}.")
 }
 
 fn running_source(places: &Places, next: &Manifest) -> Result<bool> {
@@ -567,7 +580,7 @@ async fn get(
             });
             let switched = if let Some(wanted) = handle.unless_cancelled(check).await? {
                 let apps = wanted.snapshot.setup.software.apps.clone();
-                let prepared = builds::build_now(&service, &handle, &wanted).await?;
+                let prepared = builds::install_folder(&service, &handle, &wanted).await?;
                 super::calls::switch_to(&service, &handle, true, apps, wanted, prepared).await?
             } else {
                 // The edits were undone after the check.
