@@ -6,6 +6,7 @@
 //! | `memory` | Remembers what was said and what is ignored, and when the last look was |
 //! | `due` | Whether to look now: once a day, and on a battery only when it has to be |
 //! | `copy` | Puts text on the clipboard without a window |
+//! | `keys` | The look for keys that lie around, with `crates/loose-keys` |
 //!
 //! **A button still works when the program has long ended.** Its key is an address such as `doma:lookout/holes/ignore/…`. The program
 //! with the balloons opens that by itself, and the session manager starts the app in the address with it. So a button of a look
@@ -14,6 +15,7 @@
 pub mod balloon;
 pub mod copy;
 pub mod due;
+pub mod keys;
 pub mod memory;
 
 use std::ffi::OsString;

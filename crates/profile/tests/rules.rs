@@ -1340,6 +1340,11 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[security]\nkeys-in-files = false",
+                "Look for keys in your files: off",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),

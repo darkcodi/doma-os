@@ -3767,6 +3767,19 @@
       "value": {
         "is": "switch"
       }
+    },
+    {
+      "key": "security.keys-in-files",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
     }
   ],
   "hardware": [
