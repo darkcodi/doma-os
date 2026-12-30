@@ -3,7 +3,7 @@
 //! Git starts it as `doma-push-check REMOTE ADDRESS`, and says on its standard input which branches go where.
 
 use doma_push_check::{
-    Check, Verdict, ask, git::Git, leaving::Leaving, look::Limits, place::Place,
+    Check, Verdict, git::Git, leaving::Leaving, look::Limits, place::Place, pushing::Pushing,
 };
 use std::io::Read;
 use std::process::ExitCode;
@@ -23,6 +23,10 @@ fn main() -> ExitCode {
     let mut lines = String::new();
     // Git waits until all of it is read, or complains about a broken pipe.
     let _ = std::io::stdin().take(1 << 24).read_to_string(&mut lines);
+    let pushing = Pushing::find();
+    if pushing.is_dry() {
+        return ExitCode::SUCCESS;
+    }
     let git = Git::of_hook();
     let place = Place::of(&address);
     let leaving = if place.is_here() {
@@ -36,7 +40,7 @@ fn main() -> ExitCode {
         leaving,
         limits: Limits::default(),
         github: &github,
-        gone: ask::parent(),
+        gone: pushing.ends(),
         is_git_push: true,
     };
     match check.run() {

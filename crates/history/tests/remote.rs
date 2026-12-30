@@ -130,7 +130,7 @@ fn somebody_looks_before_a_push() {
     assert_eq!(push().unwrap(), Pushed::Done { versions: 1 });
     // Nothing is new, so nobody has to look.
     assert_eq!(push().unwrap(), Pushed::Done { versions: 0 });
-    computer.write("notes.txt", b"new".to_vec());
+    computer.write("notes.txt", b"new");
     computer.commit("Notes");
     push().unwrap();
     let (address, second) = (shared.address(), computer.head());
