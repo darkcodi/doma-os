@@ -225,10 +225,10 @@ impl Selection {
                 packages.clear();
             }
         }
-        if request.custom_linker {
+        if let Some(configured) = request.custom_linker {
             ensure!(
                 one.linker
-                    .is_none_or(|l| l == Linker::Project || Some(l) == project.config_linker),
+                    .is_none_or(|l| l == Linker::Project || l == configured),
                 "The selected linker conflicts with the project's Cargo flags. Use --doma-linker=project."
             );
             linker = Linker::Project;
@@ -352,7 +352,7 @@ impl Selection {
             linker_version?
         };
         report.linker = match self.linker {
-            Linker::Project if request.custom_linker => "Project linker".into(),
+            Linker::Project if request.custom_linker.is_some() => "Project linker".into(),
             Linker::Project => "Rust default".into(),
             other => other.to_string(),
         };
@@ -550,7 +550,13 @@ mod tests {
         assert_eq!(release.linker, Linker::Project);
         job.args = vec!["build".into(), "--target=x86_64-unknown-linux-gnu".into()];
         assert!(!select(&job)?.cranelift());
-        job.args = vec!["build".into(), "--config=target.foo.linker='custom'".into()];
+        job.args = vec![
+            "build".into(),
+            format!(
+                "--config=target.{}-unknown-linux-gnu.linker='custom'",
+                std::env::consts::ARCH
+            ),
+        ];
         assert_eq!(select(&job)?.linker, Linker::Project);
         job.args.insert(0, "--doma-linker=mold".into());
         assert!(select(&job).is_err());

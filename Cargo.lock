@@ -1264,6 +1264,7 @@ name = "doma-build-engine"
 version = "0.2.6"
 dependencies = [
  "anyhow",
+ "cfg-expr",
  "landlock",
  "libc",
  "rustix 1.1.7",

@@ -18,7 +18,11 @@ impl Fixture {
         let engine = Engine::new(
             dir.path().join("state"),
             Config {
-                worker: Some(env!("CARGO_BIN_EXE_doma-build-worker").into()),
+                worker: Some(
+                    std::env::var_os("DOMA_BUILD_WORKER")
+                        .unwrap_or_else(|| env!("CARGO_BIN_EXE_doma-build-worker").into())
+                        .into(),
+                ),
                 processors: 2,
                 parallel: 2,
                 ..Config::default()
@@ -798,5 +802,105 @@ fn custom_harness_is_never_run_for_discovery() -> Result<()> {
         job.target.join("one-call").is_file() && !err.contains("nextest measures"),
         "{err}"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires cargo-nextest and mold"]
+fn cargo_config_keeps_the_warm_linker_and_test_timings_and_respects_tool_overrides() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let mut job = fixture.project(
+        "configured",
+        r#"
+        fn main() {}
+        #[test] fn check_environment() {
+            let value = std::env::var("FIXTURE").unwrap_or_default();
+            if value == "runner" {
+                assert_eq!(std::env::var("CUSTOM_RUNNER").unwrap(), "yes");
+            } else {
+                assert_eq!(std::env::var("NEXTEST").unwrap(), "1");
+            }
+            std::fs::write("/target/observed", value).unwrap();
+        }
+        "#,
+    )?;
+    fs::write(
+        job.workspace.join("src/lib.rs"),
+        r#"
+        /// ```
+        /// let value = std::env::var("FIXTURE").unwrap_or_default();
+        /// std::fs::write("/target/doc", value).unwrap();
+        /// ```
+        pub fn sample() {}
+    "#,
+    )?;
+    job.args[0] = "test".into();
+    let (first, _, _) = fixture.run(&job, 0)?;
+    assert_eq!(first.report.linker, "mold");
+    fs::create_dir(job.workspace.join(".cargo"))?;
+    fs::write(
+        job.workspace.join(".cargo/extra.toml"),
+        "[env]\nFIXTURE = 'from file'\n",
+    )?;
+    for (args, expected) in [
+        (
+            vec![
+                "--config",
+                "env.TZDIR='/usr/share/zoneinfo'",
+                "test",
+                "--offline",
+                "--config=env.FIXTURE='runner linker=-fuse-ld='",
+            ],
+            "runner linker=-fuse-ld=",
+        ),
+        (
+            vec!["test", "--offline", "--config=.cargo/extra.toml"],
+            "from file",
+        ),
+    ] {
+        job.args = args.into_iter().map(String::from).collect();
+        let (run, _, err) = fixture.run(&job, 0)?;
+        assert_eq!(run.report.linker, "mold");
+        assert!(err.contains("nextest measures individual tests"), "{err}");
+        assert!(
+            run.report
+                .tests
+                .iter()
+                .any(|t| t.name == "check_environment" && t.elapsed_ms.is_some() && !t.observed)
+        );
+        assert!(
+            !run.report.spans.iter().any(|s| s.kind == "rustc"),
+            "{:?}",
+            run.report.spans
+        );
+        assert_eq!(fs::read_to_string(job.target.join("observed"))?, expected);
+        assert_eq!(fs::read_to_string(job.target.join("doc"))?, expected);
+    }
+    let host = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    job.args = vec![
+        "test".into(),
+        "--offline".into(),
+        "--config=env.FIXTURE='runner'".into(),
+        "--config".into(),
+        format!("target.{host}.runner=['env','CUSTOM_RUNNER=yes']"),
+    ];
+    let (runner, _, err) = fixture.run(&job, 0)?;
+    assert_eq!(runner.report.linker, "mold");
+    assert!(!err.contains("nextest measures"), "{err}");
+    assert_eq!(fs::read_to_string(job.target.join("observed"))?, "runner");
+
+    for setting in [
+        format!("target.{host}.linker='cc'"),
+        "build.rustflags=['-C','linker=cc']".into(),
+    ] {
+        job.args = vec![
+            "test".into(),
+            "--offline".into(),
+            format!("--config={setting}"),
+        ];
+        let (run, _, err) = fixture.run(&job, 0)?;
+        assert_eq!(run.report.linker, "Project linker");
+        assert!(err.contains("nextest measures individual tests"), "{err}");
+    }
     Ok(())
 }

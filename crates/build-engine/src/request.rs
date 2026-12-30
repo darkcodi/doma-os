@@ -15,18 +15,24 @@ pub(crate) fn relative(path: &Path) -> bool {
 }
 
 /// The last component and every parent come from a client or one of its programs.
-pub(crate) fn regular(root: &Path, path: &Path) -> Option<File> {
-    let root = File::open(root).ok()?;
+pub(crate) fn open_regular(root: &Path, path: &Path) -> std::io::Result<File> {
+    let root = File::open(root)?;
     let fd = openat2(
         root,
         path,
         OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
         Mode::empty(),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
-    )
-    .ok()?;
+    )?;
     let file = File::from(fd);
-    file.metadata().ok()?.is_file().then_some(file)
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(file)
+}
+
+pub(crate) fn regular(root: &Path, path: &Path) -> Option<File> {
+    open_regular(root, path).ok()
 }
 
 pub(crate) fn read(root: &Path, path: &Path, limit: usize) -> Option<Vec<u8>> {
@@ -53,7 +59,8 @@ pub(crate) struct Request {
     pub offline: bool,
     pub targets: Vec<String>,
     pub channel: Option<String>,
-    pub custom_linker: bool,
+    pub custom_linker: Option<crate::Linker>,
+    pub project_linker: Option<(PathBuf, String, crate::Linker)>,
     pub custom_runner: bool,
     pub release: bool,
     pub timings: bool,
@@ -222,32 +229,11 @@ impl Request {
         };
         let test_json = nextest && !formats.is_empty();
         let short = formats.contains(&"short");
-        let mut custom_linker = has("--config");
-        let mut custom_runner = has("--config");
-        let mut custom_sources = false;
-        let mut all_flags = job
-            .env
-            .values()
-            .cloned()
-            .chain(before.iter().cloned())
-            .collect::<Vec<_>>()
-            .join(" ");
-        for dir in job.cwd.ancestors() {
-            for name in [".cargo/config", ".cargo/config.toml"] {
-                if let Some(bytes) = read(&job.workspace, &dir.join(name), 1024 * 1024) {
-                    let text = String::from_utf8_lossy(&bytes);
-                    custom_linker |= text.contains("linker");
-                    custom_runner |= text.contains("runner");
-                    custom_sources |= text.contains("replace-with");
-                    all_flags.push_str(&text);
-                }
-            }
+        let config = crate::config::inspect(job, before)?;
+        let custom_runner = config.runner;
+        if targets.is_empty() {
+            targets = config.targets;
         }
-        ensure!(
-            !all_flags.contains("target-cpu=native"),
-            "The build server has a different processor. Choose a specific target CPU or remove target-cpu=native."
-        );
-        custom_linker |= all_flags.contains("linker=") || all_flags.contains("fuse-ld=");
         let channel = toolchain(job)?;
         if let Some(name) = &channel {
             ensure!(
@@ -294,11 +280,12 @@ impl Request {
                     .is_some_and(|v| v == "true"),
             targets,
             channel,
-            custom_linker,
+            custom_linker: config.linker,
+            project_linker: config.project,
             custom_runner,
             release: has("--release") || has("-r") || has("--profile"),
             timings: has("--timings"),
-            custom_sources,
+            custom_sources: config.sources,
         };
         if nextest {
             if !test_json {

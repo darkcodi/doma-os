@@ -67,7 +67,7 @@ impl Plan {
             let value = match key {
                 "--color" | "-p" | "--package" | "--exclude" | "--manifest-path" | "-j"
                 | "--jobs" | "--profile" | "-F" | "--features" | "--bin" | "--example"
-                | "--test" | "--bench" | "--message-format" => Some(take()?),
+                | "--test" | "--bench" | "--message-format" | "--config" => Some(take()?),
                 "--all"
                 | "--workspace"
                 | "--offline"
@@ -112,7 +112,7 @@ impl Plan {
                         .push(format!("--cargo-message-format={}", value?));
                     continue;
                 }
-                "--manifest-path" => plan.metadata.extend([key.into(), value?.into()]),
+                "--manifest-path" | "--config" => plan.metadata.extend([key.into(), value?.into()]),
                 "--all" | "--workspace" => plan.workspace = true,
                 "-p" | "--package" | "--exclude" => {
                     let package = value?;

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+cfg-expr = "0.20"
 rustix = { workspace = true, features = ["event", "time", "param"] }
 libc.workspace = true
 landlock = "0.4"
