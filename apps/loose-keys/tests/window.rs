@@ -256,10 +256,17 @@ fn don_t_warn_again_is_for_good() {
     app.wait_until("it has gone", |app| rows(app).len() == 3);
     let mut again = home.open();
     assert_eq!(rows(&again).len(), 3);
+    // Only a look at everything can find another one.
+    let other = fake::files()
+        .into_iter()
+        .find(|file| file.0 == ".npmrc")
+        .unwrap()
+        .1;
+    put(home.at(), "Projects/other/.npmrc", &other).unwrap();
     again.press("F5");
-    listed(&mut again);
-    assert_eq!(rows(&again).len(), 3);
-    assert_eq!(List::read(&home.state()).all().len(), 4);
+    again.wait_until("the new one is there", |app| rows(app).len() == 4);
+    let keys = List::read(&home.state());
+    assert_eq!((keys.all().len(), keys.open().count()), (5, 4));
 }
 
 #[test]

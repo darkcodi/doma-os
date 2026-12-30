@@ -1139,6 +1139,10 @@ row = 474
 description = 92
 help = 530
 text = 220                 # how high the text for help is
+root-time = 92              # the columns of the list As root
+root-program = 92
+root-by = 140
+root-answer = 116
 
 [size.services]             # Services
 name = 180                  # its columns
@@ -1181,7 +1185,7 @@ explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
 solitaire = [728, 560]
-control-panel = [772, 722] # six groups of large icons
+control-panel = [772, 736] # six groups of large icons
 history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]

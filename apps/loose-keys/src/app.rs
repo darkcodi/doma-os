@@ -213,6 +213,8 @@ impl App for LooseKeys {
             (view::LIST, What::Columns(columns)) => self.columns = columns,
             (view::LIST, What::Open(_)) => self.go(view::SHOW, cx),
             (id, What::Activate) => self.go(id, cx),
+            // A menu that isn't open hears no key.
+            ("", What::Key(press)) if press.is(doma_toolkit::Key::F(5)) => self.go(view::AGAIN, cx),
             _ => {}
         }
     }
