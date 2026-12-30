@@ -103,6 +103,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | `crates/mail` | `doma-mail-core` | Gmail sign-in, inboxes, replies and drafts. `src/gmail.rs` talks to Gmail, `src/storage.rs` to the keyring and the disk | Private IMAP, SMTP and sign-in tests, including stale messages, a lost connection and competing drafts |
 | `crates/build-engine` | `doma-build-engine` | Runs Cargo on the [build server](docs/ARCHITECTURE.md#rust-builds), schedules compilers and records what took time | Its own, and real projects in `services/build-worker/tests` |
 | `crates/packages` | `doma-packages` | Finds the owner's projects, which are Git repositories and folders with a lock file, and reads lock files of Cargo, npm, pnpm, uv and pip. Only names and versions, no network | Made-up home folders, and lock files that are broken or hostile |
+| `crates/known-holes` | `doma-known-holes` | Compares lock files with the public list of [RustSec](https://rustsec.org), which it gets and keeps, and has the words for the balloon, the terminal and an agent | A made-up list on loopback, broken archives, hostile entries. `the_real_list` takes the real one, and is ignored without it |
 | `crates/pages` | `doma-pages` | Lays a text or a picture out on pages, draws them, and writes them as a PDF with letters that can be searched and copied. Page after page, so a text of 100 MB takes no more memory than its own | Reads its own PDF again. With `DOMA_PAGES=folder` the files stay, for `pdftotext` and `pdftoppm` |
 | `crates/key-finder` | `doma-key-finder` | Finds keys and passwords in the bytes of a file, and shows them without giving them away. `src/lib.rs` says what each file does. A new kind of token is a line in `src/shapes.rs`. `src/remembered.rs` keeps marks of keys that the owner is fine with | Made-up keys, examples that are none, hostile files and the time they take. The feature `fake` lends the keys to others, because **no key may stand in the source,** or GitHub refuses the push. `tests/queue.sh cargo run --release -p doma-key-finder --example look -- FOLDER` shows what it finds in a folder. Try that on many projects after a change: false alarms are what makes people turn it off |
 | `crates/history` | `doma-history` | Commit, visit, return, push and get changes | Real repositories, and a stop at every step. Takes about two minutes |
@@ -189,6 +190,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/terminal` | `doma-terminal` | Terminal: a shell in a window. `src/lib.rs` says what each file does. What `vim`, `htop` and others have written is in `tests/recordings` |
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/services` | `doma-services` | Services: what systemd runs, and starting and stopping it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake systemd` stands in for systemd |
+| `apps/known-holes` | `doma-known-holes-app` | Known holes: packages in the owner's projects that are on the public list. The balloon of the daily look opens it. `services/lookout/src/holes.rs` does the work |
 | `apps/printers` | `doma-printers` | Printers: the folder, **Add Printer**, what waits for each, and its properties. `src/driver.rs` has the pages for a printer that needs a driver, and `src/bring.rs` gets it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake cups` has the printers, and `doma-fake cups-wish empty canon` lets something happen |
 | `apps/print` | `doma-print` | The print window that Notepad, Paint and Picture Viewer share. They start it as a program of its own with `doma_printing::window::show`. `src/lib.rs` says what each file does |
 | `apps/mail` | `doma-mail` | [Mail](docs/DESIGN.md#mail). Only `src/worker.rs` talks to Gmail. `src/reply.rs` keeps the draft while you type |
@@ -206,7 +208,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/installer` | `doma-installer-app` | The window around `crates/installer` |
 | `apps/try` | `doma-try` | Try Doma: starts Doma out of another Linux, and isn't in Doma itself. `src/lib.rs` says what each file does. **Never run its last step, or anything of `src/power.rs`, on a computer that somebody works on:** it ends all programs. Tests have stand-ins, and on a virtual screen it only pretends. `doma-try secure-boot` shows one of its made-up computers there |
 
-Five packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-history`, `doma-installer`, `doma-downloads` and `doma-vm`.
+Six packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-known-holes`, `doma-history`, `doma-installer`, `doma-downloads` and `doma-vm`.
 
 ## See it run
 

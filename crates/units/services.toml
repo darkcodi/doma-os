@@ -433,6 +433,13 @@ about = "Remembers what you have copied"
 needs = "system"
 session = true
 
+[[service]]
+unit = "doma-lookout-holes"
+name = "Known holes"
+about = "Looks for known holes in your projects, once a day"
+icon = "shield-warning"
+session = true
+
 # --- The rest -------------------------------------------------------------------------------------------------------------
 
 # Everything else that comes with NixOS and Doma, by its name. A `*` at the end stands for anything. What isn't in this file at all

@@ -51,7 +51,7 @@ sizes! {
         solitaire: SolitaireSize,
         mail: MailSize, builds: BuildsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
+        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, known_holes: KnownHolesSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
     SharingSize { edge: f32, height: f32, width: f32, group_width: f32, stop: f32, group_stop: f32, side: f32 }
@@ -269,6 +269,10 @@ sizes! {
         window: [f32; 2], least: [f32; 2], inbox: f32, narrow: f32, reading: f32, letter: f32,
         account: f32, reply: [f32; 2], conflict: f32, status: f32,
     }
+    /// Known holes.
+    KnownHolesSize {
+        package: f32, what: f32, fixed: f32, project: f32, about: f32,
+    }
     /// Event Viewer.
     EventsSize {
         tree: f32, kind: f32, date: f32, time: f32, source: f32, message: f32, gap: f32, strip: [f32; 2], filter: f32, field: f32,
@@ -284,6 +288,6 @@ sizes! {
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],
-        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
+        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], known_holes: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
     }
 }

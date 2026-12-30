@@ -21,7 +21,7 @@ impl Screen {
 }
 
 #[test]
-fn classic_view_opens_with_all_five_groups() {
+fn classic_view_opens_with_all_six_groups() {
     let mut screen = open("");
     assert_eq!(screen.app.windows()[0].title, "Control Panel");
     screen.picture("panel");

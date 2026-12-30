@@ -222,6 +222,17 @@ automatic = false
 
 The third setting controls [getting changes from your repository](ARCHITECTURE.md#getting-changes-from-your-repository). It is independent of both boxes and has no control in the window.
 
+### Looking for known holes
+
+Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). This turns it off:
+
+```toml
+[security]
+known-holes = false
+```
+
+It counts at once. **Look once a day** in the window [Known holes](DESIGN.md#known-holes) writes the same line. What was said and what you ignore isn't in the profile. It stays on the computer, in `~/.local/state/doma/lookout`.
+
 ### Keys in a push
 
 ```toml

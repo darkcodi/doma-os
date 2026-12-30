@@ -1,0 +1,77 @@
+# docs/DESIGN.md, "Known holes": the daily look has long ended when somebody clicks a button of its balloon.
+schema = 1
+title = "The balloon about a known hole copies for the agent, and is ignored for good"
+fixture = "studio"
+
+# A project, and a list with one entry. Without a network, the list from before counts.
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+mkdir -p ~/Projects/shop ~/.local/state/doma/lookout ~/list
+printf '[[package]]\nname = "zbus"\nversion = "6.8.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >~/Projects/shop/Cargo.lock
+printf '%s' '{"id": "RUSTSEC-2026-0740", "published": "2026-12-29T12:00:00Z",
+  "summary": "One message can cut a program off from D-Bus or use up its memory", "affected": [{
+  "package": {"ecosystem": "crates.io", "name": "zbus"},
+  "ranges": [{"type": "SEMVER", "events": [{"introduced": "6.0.0-0"}, {"fixed": "6.10.0"}]}]}]}' >~/list/1.json
+tar -czf ~/.local/state/doma/lookout/rustsec.tar.gz -C ~ list
+touch ~/.local/state/doma/lookout/rustsec.tag
+DOMA_KNOWN_HOLES=http://127.0.0.1:1/ doma-lookout holes --now
+''']
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Copy for the agent" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Copy for the agent" }
+
+# The program that has copied has no window, and holds the text until something else is copied.
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+V"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.status" }
+until = { name = "Not saved" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Ctrl+S"
+
+[[step]]
+do = "wait"
+target = { window = "portal", id = "chooser.name" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "for the agent.txt"
+
+[[step]]
+do = "click"
+target = { window = "portal", id = "chooser.accept" }
+
+[[expect]]
+do = "file"
+path = "~/Documents/for the agent.txt"
+contains = "cargo update zbus@6.8.0 --precise 6.10.0"
+timeout-ms = 20000
