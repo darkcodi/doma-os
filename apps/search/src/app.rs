@@ -72,7 +72,7 @@ impl<A: Around> Search<A> {
         let mut model = Model::new(start.saved.as_ref(), notation);
         around.begin(cx);
         cx.desktop(ToCompositor::Watch {
-            what: vec![Topic::Windows, Topic::Lock],
+            what: vec![Topic::Windows, Topic::Lock, Topic::Displays],
         });
         let effects = model.begin(cx.now().timestamp().as_second());
         let mut search = Search {
@@ -281,6 +281,7 @@ impl<A: Around> App for Search<A> {
         // Where the main menu was, in which the first letter was typed.
         let bar = Bar {
             name: ids::SEARCH.into(),
+            display: self.model.display.clone(),
             layer: Layer::Overlay,
             sides: [false, false, true, true],
             margins: [0.0.into(), 0.0.into(), size.edge.into(), size.edge.into()],
@@ -389,6 +390,9 @@ impl<A: Around> App for Search<A> {
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
         let input = match line {
             ToProgram::Windows { list } => Input::Windows(list.iter().map(window).collect()),
+            ToProgram::Displays { list, .. } => {
+                Input::Displays(list.iter().map(|display| display.name.clone()).collect())
+            }
             ToProgram::WindowChanged { window: one } => Input::WindowChanged(window(one)),
             ToProgram::WindowClosed { id } => Input::WindowClosed(*id),
             ToProgram::Lock { state } => Input::Locked(*state != LockState::Open),

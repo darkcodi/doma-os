@@ -49,33 +49,57 @@ pub(super) struct Goal {
     half: Option<Half>,
 }
 
+/// A pointer can go past a shared edge in one movement. Give it this much room on either side, in logical pixels.
+const REACH: i32 = 12;
+
 impl Layout {
-    /// The goal at this spot. Only an outer edge has one: where another display begins, the pointer goes across. In a corner, the
-    /// side counts.
-    fn goal(&self, at: Point) -> Option<Goal> {
+    /// In a corner the side counts. At a shared edge, keep the half on the side we came from until we move clear of it.
+    fn goal(&self, at: Point, from_x: i32) -> Option<Goal> {
         let shows = |at: Point| {
             self.all()
                 .iter()
                 .find(|display| display.area().contains(at))
         };
-        // Rounded sizes can leave a gap of a pixel.
-        let ends = |x: i32, y: i32| {
-            (1..=2).all(|by| shows(Point::new(at.x + x * by, at.y + y * by)).is_none())
-        };
         let display = shows(at)?;
         let area = display.area();
-        let half = if at.x == area.x && ends(-1, 0) {
-            Some(Half::Left)
-        } else if at.x == area.right() - 1 && ends(1, 0) {
-            Some(Half::Right)
-        } else if at.y == area.y && ends(0, -1) {
-            None
-        } else {
-            return None;
-        };
-        Some(Goal {
+        for (half, edge, distance) in [
+            (Half::Left, area.x, at.x - area.x),
+            (Half::Right, area.right(), area.right() - 1 - at.x),
+        ] {
+            if distance >= REACH {
+                continue;
+            }
+            // Only the part alongside another display is shared. Rounding can leave a gap or overlap of one pixel.
+            let across = self.all().iter().find(|other| {
+                let there = other.area();
+                let opposite = match half {
+                    Half::Left => there.right(),
+                    Half::Right => there.x,
+                };
+                other.name != display.name
+                    && edge.abs_diff(opposite) <= 1
+                    && (there.y..there.bottom()).contains(&at.y)
+            });
+            let crossed = match half {
+                Half::Left => from_x < edge,
+                Half::Right => from_x >= edge,
+            };
+            let (display, half) = match across {
+                Some(other) if crossed => (other, half.other()),
+                Some(_) => (display, half),
+                None if distance == 0 => (display, half),
+                None => continue,
+            };
+            return Some(Goal {
+                display: display.name.clone(),
+                half: Some(half),
+            });
+        }
+        // Only an exposed upper edge maximizes a window.
+        let top = at.y == area.y && (1..=2).all(|by| shows(Point::new(at.x, at.y - by)).is_none());
+        top.then(|| Goal {
             display: display.name.clone(),
-            half,
+            half: None,
         })
     }
 }
@@ -154,8 +178,19 @@ impl Wm {
     }
 
     /// What there would be for this window if it was let go here.
-    pub(super) fn goal_at(&self, id: WindowId, pointer: Point) -> Option<Goal> {
-        self.layout.goal(pointer).filter(|_| self.can_halve(id))
+    pub(super) fn goal_at(&self, drag: &Drag, pointer: Point) -> Option<Goal> {
+        // While the line shows, count a slight overshoot as still being on the display with the line.
+        let from_x = drag
+            .goal
+            .as_ref()
+            .and_then(|goal| self.layout.named(&goal.display))
+            .map_or(drag.last_x, |display| {
+                let area = display.area();
+                area.x + area.width / 2
+            });
+        self.layout
+            .goal(pointer, from_x)
+            .filter(|_| self.can_halve(drag.window))
     }
 
     /// The window was let go at an edge. The place it goes back to later is the one from before the drag, on this display: the one
@@ -208,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn only_outer_edges_have_a_goal() {
+    fn shared_edges_have_room_to_aim_only_where_the_displays_meet() {
         let at = |name: &str, x: i32, y: i32, width: u32, height: u32| Display {
             x,
             y,
@@ -222,15 +257,21 @@ mod tests {
             at("above", 0, -600, 800, 600),
         ]);
         let goal = |x, y| {
-            let goal = layout.goal(Point::new(x, y))?;
+            let goal = layout.goal(Point::new(x, y), x)?;
             Some((goal.display, goal.half))
         };
         let is = |display: &str, half| Some((display.to_owned(), half));
         assert_eq!(goal(0, 400), is("panel", Some(Half::Left)));
         assert_eq!(goal(1, 400), None);
         assert_eq!(goal(1279, 200), is("panel", Some(Half::Right)));
-        assert_eq!(goal(1279, 400), None, "the other display begins there");
-        assert_eq!(goal(1281, 400), None);
+        assert_eq!(
+            goal(1275, 200),
+            None,
+            "an outer edge still takes the last pixel"
+        );
+        assert_eq!(goal(1275, 400), is("panel", Some(Half::Right)));
+        assert_eq!(goal(1285, 400), is("dock", Some(Half::Left)));
+        assert_eq!(goal(1285, 900), None, "below the shared part");
         assert_eq!(goal(1281, 900), is("dock", Some(Half::Left)), "below it");
         assert_eq!(goal(3840, 900), is("dock", Some(Half::Right)));
         assert_eq!(goal(500, 0), None, "a display is above");

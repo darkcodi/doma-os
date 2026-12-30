@@ -146,12 +146,12 @@ type About = HashMap<String, zbus::OwnedVariant>;
 /// Search as other programs see it, through the
 /// [standard interface](https://specifications.freedesktop.org/desktop-entry-spec/latest/dbus.html).
 pub struct Application {
-    tap: Box<dyn Fn(Option<String>) + Send + Sync>,
+    tap: Box<dyn Fn(Input) + Send + Sync>,
 }
 
 impl Application {
     /// `tap` is called when Search should open, or go away again. With words, it opens with these.
-    pub fn new(tap: impl Fn(Option<String>) + Send + Sync + 'static) -> Application {
+    pub fn new(tap: impl Fn(Input) + Send + Sync + 'static) -> Application {
         Application { tap: Box::new(tap) }
     }
 }
@@ -159,13 +159,25 @@ impl Application {
 #[zbus::interface(name = "org.freedesktop.Application")]
 impl Application {
     fn activate(&self, _about: About) {
-        (self.tap)(None);
+        (self.tap)(Input::Toggle);
     }
 
-    /// `doma:search/fire` opens it with this text. Search has nothing to do with files.
+    /// `doma:search/fire` gives the text and `doma:search-on/DP-1` the display of the Start menu.
     fn open(&self, files: Vec<String>, _about: About) {
-        let typed = files.iter().find_map(|name| name.strip_prefix(ADDRESS));
-        (self.tap)(typed.map(from_address));
+        let part = |prefix: &str| {
+            files
+                .iter()
+                .find_map(|name| name.strip_prefix(prefix))
+                .map(from_address)
+        };
+        let input = match (part(ADDRESS), part("doma:search-on/")) {
+            (None, None) => Input::Toggle,
+            (typed, display) => Input::Begin {
+                typed: typed.unwrap_or_default(),
+                display,
+            },
+        };
+        (self.tap)(input);
     }
 }
 

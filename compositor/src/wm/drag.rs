@@ -21,6 +21,8 @@ pub(super) struct Drag {
     kind: Kind,
     /// Where the pointer was at the start, and the content.
     from: Point,
+    /// Where the pointer came from on its way to a shared edge.
+    pub(super) last_x: i32,
     content: Rect,
     /// How it was before.
     pub(super) before: Before,
@@ -100,6 +102,7 @@ impl Wm {
             window: id,
             kind,
             from: pointer.limited(),
+            last_x: pointer.limited().x,
             content,
             before,
             goal: None,
@@ -151,10 +154,11 @@ impl Wm {
             Kind::Resize(edges) => self.resize_by(&drag, way, edges),
         }
         let goal = match drag.kind {
-            Kind::Move => self.goal_at(drag.window, pointer),
+            Kind::Move => self.goal_at(&drag, pointer),
             Kind::Resize(_) => None,
         };
         if let Some(drag) = &mut self.drag {
+            drag.last_x = pointer.x;
             drag.goal = goal;
         }
         self.settle();

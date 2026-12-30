@@ -36,6 +36,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | --- | --- |
 | One look, no dark mode, and no custom themes, docks or panels | [Design](DESIGN.md#the-look) |
 | **Every window stands alone.** No stacked or grouped windows, and no workspaces. The owner decided it on 26 December 2026 | [Design](DESIGN.md#windows) |
+| **Where two displays meet, both halves are within reach.** Drag a title to the shared edge from either side to give the window that half. Keep dragging to move it across. The owner asked for this on 29 December 2026 | [Design](DESIGN.md#windows) |
 | **One bar at the bottom,** the taskbar, with the Start menu, a button for every window, and the tray. No bar at a side. The owner decided it on 26 December 2026 | [Design](DESIGN.md#the-taskbar) |
 | **Quick Launch keeps shortcuts beside Start and one button for every window.** The owner chose this on 28 December 2026 over grouping windows under a pinned icon. Show the desktop stays first. The other shortcuts can be added, moved and removed. | [Design](DESIGN.md#the-taskbar), [Profiles](PROFILES.md#the-taskbar) |
 | **Keep after restart works on individual files.** The rule names a path. Explorer updates it on moves and renames, removes it on deletion and restores it on Undo. Changes made by other programs leave the rule at its original path. Only **Include in repository** puts the contents in Git. The owner decided it on 28 December 2026 | [Profiles](PROFILES.md#individual-files) |

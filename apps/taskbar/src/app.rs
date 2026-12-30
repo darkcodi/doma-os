@@ -649,6 +649,22 @@ impl Bar {
         (far / NOTCH).abs() as u32
     }
 
+    /// The Start menu closes before Search opens. Tell it which bar the owner used, even if the active window is elsewhere.
+    fn send_from_bar(&mut self, window: &str, mut sent: Vec<Sent>, cx: &mut Cx<Msg>) {
+        if let [first, _, ..] = self.model.together().parts.as_slice() {
+            let display = window.strip_prefix("taskbar@").unwrap_or(first);
+            for Sent { order, .. } in &mut sent {
+                if let Order::Open { app, files } = order
+                    && app == "search"
+                {
+                    let name = crate::model::menu::in_address(display);
+                    files.push(format!("doma:search-on/{name}"));
+                }
+            }
+        }
+        self.send(sent, cx);
+    }
+
     /// Something happened to a part of the bar, or in one of its menus.
     fn bar_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let id = event.id.as_str();
@@ -658,7 +674,7 @@ impl Bar {
                 && let Some(menu) = self.model.menu_of(&event.target)
             {
                 let sent = self.model.choose(&menu, id);
-                self.send(sent, cx);
+                self.send_from_bar(&event.window, sent, cx);
                 self.model.let_go();
             }
             return;
@@ -668,7 +684,8 @@ impl Bar {
             // Typing in the Start menu means searching. The compositor holds back what follows until Search shows.
             What::Key(press) if id == START => {
                 if let Key::Char(letter) = press.key {
-                    self.act(Act::Search(letter.to_string()), cx);
+                    let sent = self.model.act(Act::Search(letter.to_string()));
+                    self.send_from_bar(&event.window, sent, cx);
                     self.model.let_go();
                 }
             }
