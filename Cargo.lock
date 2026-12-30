@@ -2105,6 +2105,7 @@ name = "doma-notifications"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-look",
  "doma-taskbar",
  "doma-toolkit",

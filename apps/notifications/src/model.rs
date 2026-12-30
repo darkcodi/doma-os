@@ -5,6 +5,7 @@
 //! them have the place while no other one needs it.
 
 use crate::markup::{self, Span};
+use crate::refused;
 use doma_bus::types::{Missed, MissedButton};
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::plain;
@@ -119,7 +120,9 @@ impl Notice {
     /// Its app is gone, or was told that this is over. Nobody hears a button any more. Those that are an address don't need
     /// anybody.
     fn let_go(&mut self) {
-        self.buttons.retain(|button| app_of(&button.key).is_some());
+        // The guard is asked anew about that one.
+        let stays = |key: &str| app_of(key).is_some() || refused::is_button(key);
+        self.buttons.retain(|button| stays(&button.key));
         self.default = false;
         self.sender.clear();
     }
@@ -186,6 +189,8 @@ pub enum Effect {
         id: u32,
         key: String,
     },
+    /// The guard asks how far something that was refused may go, by its number.
+    AllowFile(u64),
     /// Shows the app that a notification came from, or an address in one of Doma's.
     Open { app: String, files: Vec<String> },
     /// The list of missed ones is different.
@@ -664,7 +669,11 @@ fn answer(notice: &mut Notice, key: &str) -> Vec<Effect> {
         key => notice.buttons.iter().any(|button| button.key == key),
     };
     let key = if key.is_empty() { "default" } else { key };
-    let first = if let Some(app) = app_of(key).filter(|_| known) {
+    let first = if let Some(number) = refused::number_in(key).filter(|_| known) {
+        // Once is enough.
+        notice.buttons.retain(|button| button.key != key);
+        Some(Effect::AllowFile(number))
+    } else if let Some(app) = app_of(key).filter(|_| known) {
         Some(Effect::Open {
             app,
             files: vec![key.to_owned()],

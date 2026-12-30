@@ -77,6 +77,11 @@ impl FakeFiles {
         id
     }
 
+    /// The guard was restarted, and nobody knows any more what was refused.
+    pub fn forget_refused(&self) {
+        self.world().refused.clear();
+    }
+
     /// The signal for the balloon.
     pub async fn tell_refused(&self, bus: &zbus::Connection) -> zbus::Result<()> {
         FakeFiles::refused_something(&SignalEmitter::new(bus, GUARD.path)?).await
