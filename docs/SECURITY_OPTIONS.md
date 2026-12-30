@@ -74,15 +74,15 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 **6 agent-hours, first night**
 
-<img src="images/security-options/root-question.png" width="438" alt="A window: Claude Code wants to run systemctl restart tailscaled as root. It names the folder and who started it, and offers Only this command or This agent, for 15 minutes">
+<img src="images/security-options/root-question.png" width="438" alt="A window: Claude Code wants to run systemctl restart tailscaled as root. It names the folder and what started it, and offers Once or Everything it starts, for 15 minutes">
 
 <img src="images/security-options/everything-as-root.png" width="760" alt="Event Viewer with the list As root: time, program, command, who started it, and the answer, which is Allowed once, No or Typed">
 
-- **What:** As in [Olo](https://github.com/benmyles/olo). When a program wants root, you see the exact command, the folder and who started it. What you type yourself stays silent. Event Viewer keeps a list.
-- **You notice:** A few windows a day, only from agents.
+- **What:** As in [Olo](https://github.com/benmyles/olo). When a program wants root, you see the exact command, the folder and what started it. What you type yourself stays silent. A script counts as a program, also if you have started it. Event Viewer keeps a list.
+- **You notice:** A few windows a day, never for what you type yourself.
 - **For:** Today, every program you start can become root without a question. Everything else on this page is worth less as long as that's so.
-- **Against:** Two of the 6 hours close the other doors to root, such as polkit and Doma's own helper. While you allow an agent for 15 minutes, everything it starts has root, too.
-- **Would we take it:** Yes. On 28 December, agents used `sudo` 59 times on the owner's PC, in two bursts. With the 15 minutes, that would have been two or three windows.
+- **Against:** Two of the 6 hours close the other doors to root, such as polkit and Doma's own helper. While you allow a program for 15 minutes, everything it starts has root without a question. That ends early if the program ends, and a second Claude Code in another tab has to ask for itself.
+- **Would we take it:** Yes. On 28 December, agents used `sudo` 59 times on the owner's PC, in two bursts. With the 15 minutes, that would probably have been a handful of windows.
 
 ### C. No crate younger than 7 days
 
@@ -128,7 +128,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 **8 agent-hours, second night**
 
-<img src="images/security-options/key-question.png" width="438" alt="A window: Claude Code wants to push 3 commits to the branch fix-tray at GitHub. It names the key, which stays here, and who started it, and offers Once or This agent, for 4 hours">
+<img src="images/security-options/key-question.png" width="438" alt="A window: Claude Code wants to push 3 commits to the branch fix-tray at GitHub. It names the key, which stays here, and what started it, and offers Once or Everything it starts, for 4 hours">
 
 <img src="images/security-options/doma-keys.png" width="560" alt="The window Doma Keys, with the tabs Keys and Log. Four keys, each with what it is for, when it was used last and by whom">
 
@@ -233,7 +233,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 - **What:** Which agents run, where, for how long, and how often they pushed. **Pause all** and **Stop all** are one click away.
 - **You notice:** A small icon.
 - **For:** Nice to have every day, not only for security.
-- **Against:** It protects nothing by itself.
+- **Against:** It protects nothing by itself. Doma has to know the names of the agents, so a new one is missing until somebody adds it.
 - **Would we take it:** Later, but we'd like to have it.
 
 ### O. A tab that shows root
