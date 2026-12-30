@@ -4,7 +4,7 @@ use crate::app::{Msg, Whom};
 use crate::problems::Order;
 use doma_bus::{ProfileProxy, SessionProxy, WatcherProxy};
 use doma_processes::{Asked, Held, Reader, end, files, me, threads};
-use doma_profile::{Change, Computers, Setup, Startup};
+use doma_profile::Startup;
 use doma_taskbar::installed::Places;
 use doma_taskbar::pictures::read_all;
 use doma_toolkit::{Cx, Sender};
@@ -36,7 +36,7 @@ pub trait Outside: 'static {
     /// Follows the profile: tells [`Msg::Startup`] now and after every change.
     fn startup(&mut self, cx: &mut Cx<Msg>);
     /// Writes into the profile what starts at sign-in. Tells [`Msg::Done`].
-    fn start_these(&mut self, all: Vec<Startup>, cx: &mut Cx<Msg>);
+    fn set_startup(&mut self, target: String, entry: Startup, starts: bool, cx: &mut Cx<Msg>);
     /// Follows the watcher: tells [`Msg::Watched`] now, and whenever it has something new.
     fn watcher(&mut self, cx: &mut Cx<Msg>);
     /// Asks something of the watcher. Tells [`Msg::Done`].
@@ -105,18 +105,16 @@ impl Outside for Here {
         });
     }
 
-    fn start_these(&mut self, all: Vec<Startup>, cx: &mut Cx<Msg>) {
+    fn set_startup(&mut self, target: String, entry: Startup, starts: bool, cx: &mut Cx<Msg>) {
         cx.spawn(async move {
-            let change = Change::Set {
-                key: "startup".into(),
-                value: serde_json::to_value(all).unwrap_or_default(),
-                computers: Computers::All,
-            };
             let applied = async {
-                let changes = serde_json::to_string(&[change]);
-                let changes = changes.map_err(|e| zbus::Error::Failure(e.to_string()))?;
+                let entry = serde_json::to_string(&entry)
+                    .map_err(|e| zbus::Error::Failure(e.to_string()))?;
                 let bus = zbus::Connection::session().await?;
-                ProfileProxy::new(&bus).await?.apply(&changes).await
+                ProfileProxy::new(&bus)
+                    .await?
+                    .set_startup(&target, &entry, starts)
+                    .await
             };
             Msg::Done(match applied.await {
                 Ok(_) => Ok(()),
@@ -250,14 +248,21 @@ async fn follow(tell: &Sender<Msg>) -> zbus::Result<()> {
 async fn follow_profile(tell: &Sender<Msg>) -> zbus::Result<()> {
     let bus = zbus::Connection::session().await?;
     let profile = ProfileProxy::new(&bus).await?;
+    let mut owner = profile.inner().receive_owner_changed().await?;
     let mut changed = profile.receive_changed().await?;
     loop {
-        let setup = profile.setup().await?;
-        let setup: Setup =
-            serde_json::from_str(&setup).map_err(|e| zbus::Error::Failure(e.to_string()))?;
-        tell.send(Msg::Startup(Some(setup.startup)));
-        if changed.next().await.is_none() {
-            return Err(zbus::Error::Failure("the bus has ended".into()));
+        let entries = profile.startup().await.and_then(|json| {
+            serde_json::from_str(&json).map_err(|e| zbus::Error::Failure(e.to_string()))
+        });
+        tell.send(Msg::Startup(
+            entries
+                .inspect_err(|error| tracing::warn!("startup can't be read: {error}"))
+                .ok(),
+        ));
+        tokio::select! {
+            Some(_) = changed.next() => {}
+            Some(_) = owner.next() => {}
+            else => return Err(zbus::Error::Failure("the bus has ended".into())),
         }
     }
 }

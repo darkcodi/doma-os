@@ -4,7 +4,7 @@ use crate::history::{History, used};
 use crate::outside::{self, Here, Outside};
 use crate::problems::{self, Order};
 use crate::{sheet, startup, view, words};
-use doma_bus::types::{Noticed, Watched};
+use doma_bus::types::{Noticed, StartupList, Watched};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic, WindowAction};
 use doma_processes::{Desktop, Look, Process, Thread, cpu_usage};
 use doma_profile::Startup;
@@ -57,7 +57,7 @@ pub enum Msg {
     /// What the watcher knows. `None` if it doesn't answer.
     Watched(Option<Box<Watched>>),
     /// What starts at sign-in. `None` if the profile can't be read.
-    Startup(Option<Vec<Startup>>),
+    Startup(Option<StartupList>),
 }
 
 /// How often the numbers change while somebody can see them.
@@ -138,10 +138,10 @@ pub(crate) struct Ending {
     is_app: bool,
 }
 
-/// What is there again after a restart.
+/// Choices in the profile. The disabled startup entries travel with the enabled ones.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
-struct Saved {
+struct Choices {
     tab: Tab,
     speed: Speed,
     system: bool,
@@ -150,8 +150,6 @@ struct Saved {
     processes: Json,
     problems: Json,
     startups: Json,
-    /// What was turned off here.
-    off: Vec<Startup>,
 }
 
 pub struct TaskManager {
@@ -168,6 +166,9 @@ pub struct TaskManager {
     /// Counts the reasons to look, so that an alarm that was set before the last one does nothing.
     turn: u64,
     pub(crate) speed: Speed,
+    /// A balloon or Go to process can temporarily show another page or more rows.
+    chosen_tab: Tab,
+    chosen_system: bool,
     pub(crate) tab: Tab,
     /// The window that somebody has chosen, and the one that they came from. See [`TaskManager::task`].
     task: Option<u64>,
@@ -184,8 +185,7 @@ pub struct TaskManager {
     problem: Option<u32>,
     pub(crate) problems: Columns,
     /// What the profile starts at sign-in, and what was turned off here.
-    on: Option<Vec<Startup>>,
-    off: Vec<Startup>,
+    entries: Option<StartupList>,
     /// Whether anybody follows the profile already.
     follows_profile: bool,
     /// The chosen row of them.
@@ -209,7 +209,7 @@ impl TaskManager {
 
     /// With another computer, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> TaskManager {
-        let saved: Saved = start.saved_as();
+        let saved: Choices = cx.preferences_as();
         let mut app = TaskManager {
             outside: Box::new(outside),
             look: None,
@@ -221,6 +221,8 @@ impl TaskManager {
             looking: false,
             turn: 0,
             speed: saved.speed,
+            chosen_tab: saved.tab,
+            chosen_system: saved.system,
             tab: saved.tab,
             task: None,
             from: None,
@@ -232,8 +234,7 @@ impl TaskManager {
             watched: None,
             problem: None,
             problems: problems::columns().restored(&saved.problems),
-            on: None,
-            off: saved.off,
+            entries: None,
             follows_profile: false,
             startup: None,
             startups: startup::columns().restored(&saved.startups),
@@ -271,7 +272,8 @@ impl TaskManager {
     }
 
     pub(crate) fn startup_rows(&self) -> Option<Vec<(&Startup, bool)>> {
-        Some(startup::rows(self.on.as_deref()?, &self.off))
+        let entries = self.entries.as_ref()?;
+        Some(startup::rows(&entries.on, &entries.off))
     }
 
     /// Turns the chosen one on or off.
@@ -281,15 +283,10 @@ impl TaskManager {
         let Some((entry, starts)) = chosen.map(|(entry, starts)| (entry.clone(), starts)) else {
             return;
         };
-        let mut all = self.on.clone().unwrap_or_default();
-        self.off.retain(|off| *off != entry);
-        if starts {
-            all.retain(|on| *on != entry);
-            self.off.push(entry);
-        } else {
-            all.push(entry);
+        if let Some(entries) = &self.entries {
+            self.outside
+                .set_startup(entries.target.clone(), entry, !starts, cx);
         }
-        self.outside.start_these(all, cx);
     }
 
     fn add_event(&mut self, event: &Event, cx: &mut Cx<Msg>) {
@@ -302,10 +299,12 @@ impl TaskManager {
                     open: app,
                     run: None,
                 };
-                let mut all = self.on.clone().unwrap_or_default();
-                if entry.open.is_some() && !all.contains(&entry) {
-                    all.push(entry);
-                    self.outside.start_these(all, cx);
+                if let Some(entries) = &self.entries
+                    && entry.open.is_some()
+                    && !entries.on.contains(&entry)
+                {
+                    self.outside
+                        .set_startup(entries.target.clone(), entry, true, cx);
                 }
             }
             ("add.cancel", What::Activate) | (_, What::Close | What::Cancel) => self.adding = None,
@@ -557,7 +556,10 @@ impl TaskManager {
         let noticed = self.watched.iter().flat_map(|watched| &watched.noticed);
         let noticed = noticed.map(|noticed| self.app_icon(&noticed.app));
         let tasks = self.tasks().into_iter().map(|(_, app)| app.icon);
-        let starts = self.on.iter().flatten().chain(&self.off);
+        let starts = self
+            .entries
+            .iter()
+            .flat_map(|entries| entries.on.iter().chain(&entries.off));
         let starts = starts.filter_map(|entry| Some(self.app_icon(entry.open.as_deref()?)));
         let all = self.adding.is_some().then(|| startup::choice(self));
         let all = all.into_iter().flatten().map(|app| app.icon.clone());
@@ -762,6 +764,8 @@ impl TaskManager {
             (view::TABS, What::Change(Value::Choice(at))) => {
                 if let Some((tab, ..)) = Tab::ALL.get(at) {
                     self.tab = *tab;
+                    self.chosen_tab = *tab;
+                    cx.preferences_changed();
                     self.follow_profile(cx);
                 }
             }
@@ -769,16 +773,23 @@ impl TaskManager {
                 let task = chosen.lead.and_then(|at| Some(self.tasks().get(at)?.0.id));
                 self.task = task.or(self.task);
             }
-            (view::APPLICATIONS, What::Columns(columns)) => self.applications = columns,
+            (id, What::Columns(columns)) => {
+                match id {
+                    view::APPLICATIONS => self.applications = columns,
+                    view::PROCESSES => self.processes = columns,
+                    startup::LIST => self.startups = columns,
+                    problems::LIST => self.problems = columns,
+                    _ => return,
+                }
+                cx.preferences_changed();
+            }
             (view::PROCESSES, What::Select(chosen)) => {
                 self.process = chosen.lead.and_then(|at| Some(self.rows().get(at)?.key()));
             }
-            (view::PROCESSES, What::Columns(columns)) => self.processes = columns,
             (view::PROCESSES, What::Open(_)) | ("tasks.properties", What::Activate) => {
                 self.show_properties(self.process, Page::General, cx)
             }
             (startup::LIST, What::Select(chosen)) => self.startup = chosen.lead,
-            (startup::LIST, What::Columns(columns)) => self.startups = columns,
             ("tasks.startup.turn", What::Activate) => self.turn_startup(cx),
             ("tasks.startup.add", What::Activate) => {
                 self.adding = Some(None);
@@ -792,7 +803,6 @@ impl TaskManager {
                 let all: Vec<u32> = all.map(|noticed| noticed.id).collect();
                 self.problem = chosen.lead.and_then(|at| all.get(at).copied());
             }
-            (problems::LIST, What::Columns(columns)) => self.problems = columns,
             ("tasks.why", What::Activate) | (problems::LIST, What::Open(_)) => {
                 let key = self.problem().map(|noticed| (noticed.pid, noticed.start));
                 self.show_properties(key, Page::Signs, cx);
@@ -840,19 +850,25 @@ impl TaskManager {
                     self.outside.hold(whom, on, cx);
                 }
             }
-            ("tasks.system", What::Change(Value::Bool(on))) => self.system = on,
+            ("tasks.system", What::Change(Value::Bool(on))) => {
+                self.system = on;
+                self.chosen_system = on;
+                cx.preferences_changed();
+            }
             ("tasks.refresh", What::Activate) => self.look(cx),
             ("tasks.about", What::Activate) => self.outside.open("about".into(), Vec::new(), cx),
             (id, What::Activate) => {
                 if let Some((speed, ..)) = Speed::ALL.iter().find(|speed| speed.1 == id) {
                     self.speed = *speed;
                     self.go_on(cx);
+                    cx.preferences_changed();
                 } else if let Some(column) = id.strip_prefix("tasks.column.") {
                     if !self.more.remove(column) {
                         self.more.insert(column.to_owned());
                     }
                     let widths = self.processes.saved();
                     self.processes = view::processes_columns(&self.more).restored(&widths);
+                    cx.preferences_changed();
                 }
             }
             (_, What::Key(press)) if press.key == Key::Delete => match self.tab {
@@ -867,6 +883,27 @@ impl TaskManager {
 
 impl App for TaskManager {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let choices: Choices = cx.preferences_as();
+        if self.chosen_tab != choices.tab {
+            (self.tab, self.chosen_tab) = (choices.tab, choices.tab);
+            self.follow_profile(cx);
+        }
+        if self.chosen_system != choices.system {
+            (self.system, self.chosen_system) = (choices.system, choices.system);
+        }
+        if self.speed != choices.speed {
+            self.speed = choices.speed;
+            self.go_on(cx);
+        }
+        self.more = choices.more;
+        self.applications = view::applications_columns().restored(&choices.applications);
+        self.processes = view::processes_columns(&self.more).restored(&choices.processes);
+        self.problems = problems::columns().restored(&choices.problems);
+        self.startups = startup::columns().restored(&choices.startups);
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut all = vec![view::spec()];
@@ -965,9 +1002,18 @@ impl App for TaskManager {
                 }
             }
             Msg::Closing(id) => self.closing(id),
-            Msg::Startup(on) => {
-                self.on = on;
-                self.read_pictures(cx);
+            Msg::Startup(entries) => {
+                if self.entries != entries {
+                    // An old row number must never act on a different command.
+                    self.startup = None;
+                    if self.entries.as_ref().map(|e| &e.target)
+                        != entries.as_ref().map(|e| &e.target)
+                    {
+                        self.adding = None;
+                    }
+                    self.entries = entries;
+                    self.read_pictures(cx);
+                }
             }
             Msg::Watched(watched) => {
                 self.watched = watched.map(|watched| *watched);
@@ -1027,17 +1073,16 @@ impl App for TaskManager {
         }
     }
 
-    fn save(&self) -> Json {
-        let saved = Saved {
-            tab: self.tab,
+    fn preferences(&self) -> Json {
+        let saved = Choices {
+            tab: self.chosen_tab,
             speed: self.speed,
-            system: self.system,
+            system: self.chosen_system,
             more: self.more.clone(),
             applications: self.applications.saved(),
             processes: self.processes.saved(),
             problems: self.problems.saved(),
             startups: self.startups.saved(),
-            off: self.off.clone(),
         };
         serde_json::to_value(saved).unwrap_or_default()
     }

@@ -2,7 +2,7 @@
 //!
 //! `DOMA_PICTURES=folder cargo test -p doma-tasks --test window` writes a picture of every page.
 
-use doma_bus::types::{Deed, Did, Noticed, Sign, Trouble, Watched};
+use doma_bus::types::{Deed, Did, Noticed, Sign, StartupList, Trouble, Watched};
 use doma_desktop::{LockState, ToCompositor, ToProgram, WindowAction};
 use doma_processes::Reader;
 use doma_processes::fake::{self, Made};
@@ -26,7 +26,7 @@ struct Laptop {
     looks: Mutex<u64>,
     done: Mutex<Vec<String>>,
     watched: Mutex<Watched>,
-    startup: Mutex<Vec<Startup>>,
+    startup: Mutex<StartupList>,
 }
 
 #[derive(Clone)]
@@ -43,7 +43,11 @@ impl Laptop {
             looks: Mutex::default(),
             done: Mutex::default(),
             watched: Mutex::new(Watched::default()),
-            startup: Mutex::new(vec![opens("firefox"), runs("sync-photos --quiet")]),
+            startup: Mutex::new(StartupList {
+                target: "laptop".into(),
+                on: vec![opens("firefox"), runs("sync-photos --quiet")],
+                off: Vec::new(),
+            }),
         })
     }
 
@@ -162,8 +166,12 @@ impl Outside for Pretended {
         cx.work(|| Msg::Startup(Some(startup)));
     }
 
-    fn start_these(&mut self, all: Vec<Startup>, cx: &mut Cx<Msg>) {
-        *self.0.startup.lock().unwrap() = all;
+    fn set_startup(&mut self, target: String, entry: Startup, starts: bool, cx: &mut Cx<Msg>) {
+        {
+            let mut entries = self.0.startup.lock().unwrap();
+            assert_eq!(entries.target, target);
+            entries.set(entry, starts);
+        }
         self.startup(cx);
     }
 
@@ -655,13 +663,14 @@ fn what_starts_at_sign_in_is_in_the_profile() {
     picture(&mut app, "startup");
     assert_eq!(app.node("tasks.startup.0").name, "Firefox");
     assert_eq!(app.node("tasks.startup.1").name, "sync-photos --quiet");
-    let now = || laptop.startup.lock().unwrap().clone();
+    let now = || laptop.startup.lock().unwrap().on.clone();
 
     // It stays in the list, so that it can come back.
     app.click("tasks.startup.0");
     app.click("tasks.startup.turn");
     app.wait();
     assert_eq!(now(), [runs("sync-photos --quiet")]);
+    assert_eq!(laptop.startup.lock().unwrap().off, [opens("firefox")]);
     assert_eq!(app.node("tasks.startup.1").name, "Firefox");
     app.restart();
     app.wait();
@@ -670,6 +679,7 @@ fn what_starts_at_sign_in_is_in_the_profile() {
     app.click("tasks.startup.turn");
     app.wait();
     assert_eq!(now(), [runs("sync-photos --quiet"), opens("firefox")]);
+    assert!(laptop.startup.lock().unwrap().off.is_empty());
 
     app.click("tasks.startup.add");
     app.click("add.app.signal");
@@ -725,4 +735,76 @@ fn the_desktop_shows_only_while_it_has_a_window_of_explorer() {
     for all in [2980, 2990, 2460, 2411, 2390, 2350, 1] {
         assert!(app.has(&format!("tasks.process.{all}")), "{all}");
     }
+}
+
+#[test]
+fn task_manager_preferences_follow_the_profile_instead_of_the_old_session() {
+    use serde_json::json;
+    let laptop = Laptop::new();
+    let outside = Pretended(laptop.clone(), |_, _| {});
+    let stale = json!({"app":{"tab":"startup","speed":"high","off":[{"run":"old command"}]}});
+    let choices = json!({
+        "tab":"processes", "speed":"paused", "system":true, "more":["user"],
+        "processes":{"sort":"memory","widths":{"pid":105.0}},
+    });
+    let mut app = Harness::with_preferences(
+        APP,
+        1.0,
+        stale.clone(),
+        vec![],
+        choices,
+        move |start, cx| TaskManager::with(outside.clone(), start, cx),
+    );
+    app.wait();
+    assert!(app.has("tasks.processes"));
+    assert_eq!(app.preferences()["processes"]["sort"], "memory");
+    assert_eq!(app.preferences()["processes"]["widths"]["pid"], 105.0);
+    assert_eq!(app.preferences()["more"], json!(["user"]));
+    let seen = laptop.looks();
+    pass(&mut app, 5);
+    assert_eq!(laptop.looks(), seen);
+
+    app.click("tasks.system");
+    app.click("tasks.processes.column.pid");
+    app.click("tasks.menu.view");
+    app.click("tasks.columns");
+    app.click("tasks.column.threads");
+    app.click("tasks.menu.view");
+    app.click("tasks.speed");
+    app.click("tasks.speed.low");
+    app.restart_with(stale);
+    app.wait();
+    let changed = app.preferences();
+    assert_eq!(changed["system"], false);
+    assert_eq!(changed["processes"]["sort"], "pid");
+    assert_eq!(changed["speed"], "low");
+    assert_eq!(changed["more"], json!(["threads", "user"]));
+    doma_profile::check_preferences("tasks", &changed).unwrap();
+    assert!(app.saved()["app"].is_null());
+
+    app.set_preferences(json!({"tab":"startup","speed":"paused"}));
+    app.wait();
+    assert_eq!(app.node("tasks.startup.1").name, "sync-photos --quiet");
+    assert!(!app.has("tasks.startup.2"));
+    let seen = laptop.looks();
+    pass(&mut app, 5);
+    assert_eq!(laptop.looks(), seen);
+    app.set_preferences(json!({}));
+    assert!(app.has("tasks.applications"));
+    assert_eq!(app.preferences()["more"], json!([]));
+    assert_eq!(app.preferences()["processes"], json!({"widths":{}}));
+    pass(&mut app, 2);
+    assert!(laptop.looks() > seen);
+
+    app.call(&["problems"]);
+    app.click("tasks.menu.view");
+    app.click("tasks.speed");
+    app.click("tasks.speed.paused");
+    app.restart();
+    app.wait();
+    assert!(
+        app.has("tasks.applications"),
+        "a balloon doesn't choose the usual tab"
+    );
+    assert_eq!(app.preferences()["speed"], "paused");
 }
