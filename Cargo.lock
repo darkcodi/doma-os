@@ -1870,6 +1870,24 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "doma-key-programs"
+version = "0.2.6"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "doma-key-programs",
+ "doma-who",
+ "httparse",
+ "libc",
+ "rustix 1.1.7",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tempfile",
  "zeroize",
 ]
 
@@ -1889,6 +1907,9 @@ dependencies = [
  "sha2",
  "tempfile",
  "zip",
+]
+
+[[package]]
 ]
 
 [[package]]

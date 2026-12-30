@@ -1,0 +1,33 @@
+[package]
+name = "doma-key-programs"
+description = "How ssh, git, gh, cargo and any command get what Doma Keys keeps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# A made-up Doma Keys for tests.
+fake = ["dep:doma-who"]
+
+[lints]
+workspace = true
+
+[dependencies]
+# The cryptography that rustls already brings along.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc"] }
+base64 = "0.22"
+doma-who = { workspace = true, optional = true }
+httparse = "1.10"
+libc.workspace = true
+rustix.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+doma-key-programs = { path = ".", features = ["fake"] }
+tempfile.workspace = true
