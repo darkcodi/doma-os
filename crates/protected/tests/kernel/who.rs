@@ -1,0 +1,229 @@
+//! Which program is it, also if it says that it is another one, or if somebody else is in it?
+
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, chown};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use doma_protected::{Hook, Protection, running_for};
+
+use crate::common::{AMBER, Home, SECRET, drives, program};
+
+const REAL: &str = "/tmp/real";
+const OTHER: &str = "/tmp/other";
+
+fn said(command: &mut Command) -> String {
+    let output = command
+        .uid(AMBER)
+        .gid(AMBER)
+        .current_dir("/")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+fn command(program: &str, way: &str, file: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.arg(way).arg(file);
+    command
+}
+
+/// Two programs, and a library that somebody else has made.
+fn files(home: &Home) -> PathBuf {
+    let library = home.beside.join("inside.so");
+    for (from, to) in [
+        ("opens", Path::new(REAL)),
+        ("opens", Path::new(OTHER)),
+        ("libinside_another.so", &library),
+    ] {
+        fs::copy(program(from), to).unwrap();
+        fs::set_permissions(to, Permissions::from_mode(0o755)).unwrap();
+    }
+    // It belongs to root, too: everybody can have Nix build something and put it into its store.
+    library
+}
+
+/// The folders with everything that this program has loaded, which is as much as `opens` needs, and the one with `REAL`.
+fn code() -> Vec<PathBuf> {
+    let maps = fs::read_to_string("/proc/self/maps").unwrap();
+    let files = maps
+        .split_whitespace()
+        .filter(|word| word.contains("/lib") && word.starts_with('/'));
+    let mut folders: Vec<PathBuf> = files
+        .map(|file| Path::new(file).parent().unwrap().into())
+        .collect();
+    folders.push("/tmp".into());
+    folders.sort();
+    folders.dedup();
+    folders
+}
+
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn only_the_right_program() {
+    let Some(drive) = drives().into_iter().next() else {
+        return;
+    };
+    let home = Home::new(&drive, "who");
+    let library = files(&home);
+    let file = home.ssh.join("id");
+    let script = home.beside.join("script");
+    fs::write(
+        &script,
+        format!("#!/usr/bin/bash\necho \"$(<{})\"\n", file.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&script, Permissions::from_mode(0o755)).unwrap();
+    let maps = fs::read_to_string("/proc/self/maps").unwrap();
+    let loader = maps
+        .split_whitespace()
+        .find(|word| word.contains("/ld-linux"))
+        .unwrap();
+
+    let mut protection = Protection::start().unwrap();
+    protection.protect(&home.ssh, 1, false).unwrap();
+    protection
+        .protect(&home.beside.join("inside.so"), 2, false)
+        .unwrap();
+    protection
+        .unprotect(&home.beside.join("inside.so"))
+        .unwrap();
+    for folder in code() {
+        protection.know_code(&folder).unwrap();
+    }
+    protection.allow(Path::new(REAL), 1, None, true).unwrap();
+    let mut refusals = protection.refusals().unwrap();
+    println!();
+    let mut look = |name: &str, command: &mut Command| {
+        let said = said(command);
+        let notes = refusals.read();
+        let note = notes
+            .first()
+            .map(|note| (note.what, note.processes[0].name.clone(), note.file.clone()));
+        println!("  {name}: {said:?} {note:?}");
+        (
+            said,
+            notes
+                .into_iter()
+                .map(|note| note.what)
+                .collect::<Vec<Hook>>(),
+        )
+    };
+    assert_eq!(
+        look("the right one", &mut command(REAL, "plain", &file)),
+        (SECRET.into(), vec![])
+    );
+    let refused = |(said, notes): (String, Vec<Hook>)| {
+        assert!(!said.contains(SECRET));
+        assert!(notes.contains(&Hook::Open), "{notes:?}");
+    };
+    refused(look(
+        "the same program in another file",
+        &mut command(OTHER, "plain", &file),
+    ));
+    let places = [&*home.beside, Path::new(REAL), Path::new(OTHER)];
+    refused(look(
+        "in the place of the right one",
+        command(OTHER, "false-name", &file).args(places),
+    ));
+    refused(look("a script", &mut Command::new(&script)));
+    refused(look(
+        "started by the loader",
+        Command::new(loader).arg(REAL).arg("plain").arg(&file),
+    ));
+    let mut lies = command(OTHER, "look", &file);
+    lies.env("LD_PRELOAD", &library)
+        .env("DOMA_READ", &file)
+        .env("DOMA_SAY_IT_IS", REAL);
+    refused(look(
+        "it tells the kernel that it is the right one",
+        &mut lies,
+    ));
+    refused(look(
+        "the right one, in a room",
+        &mut command(REAL, "covered-in-room", &file),
+    ));
+
+    // It starts without the library, and does what it was asked for.
+    let mut foreign = command(REAL, "look", &file);
+    foreign.env("LD_PRELOAD", &library).env("DOMA_READ", &file);
+    let (answer, notes) = look("the right one, with code of somebody else", &mut foreign);
+    assert_eq!(
+        (&*answer, notes.contains(&Hook::LoadCode)),
+        ("14 bytes", true)
+    );
+    let (answer, notes) = look(
+        "the right one, started by a debugger",
+        command(OTHER, "trace", &file).arg(REAL),
+    );
+    assert_eq!(
+        (answer.contains("can't start"), &notes[..]),
+        (true, &[Hook::StartControlled][..])
+    );
+    let (answer, notes) = look(
+        "the right one, and then a debugger",
+        command(OTHER, "attach", &file).arg(REAL),
+    );
+    assert_eq!(
+        (
+            answer.contains("Operation not permitted"),
+            notes.iter().all(|note| *note == Hook::Control)
+        ),
+        (true, true)
+    );
+    // Everybody else can still be controlled, and use such a library.
+    assert_eq!(
+        look(
+            "a debugger for another one",
+            command(OTHER, "trace", &file).arg(OTHER)
+        )
+        .0,
+        "it runs"
+    );
+    // `sshd` reads the owner's `authorized_keys` like this.
+    let mut root = Command::new("setpriv");
+    root.args(["--euid", "1000", "--", OTHER, "plain"])
+        .arg(&file);
+    let output = root.output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), SECRET);
+}
+
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn one_thing_for_one_program_and_for_some_time() {
+    let Some(drive) = drives().into_iter().next() else {
+        return;
+    };
+    let home = Home::new(&drive, "time");
+    files(&home);
+    let (first, second) = (home.ssh.join("id"), home.ssh.join("below/id"));
+    let mut protection = Protection::start().unwrap();
+    protection.protect(&home.ssh, 1, false).unwrap();
+    // What is further inside comes first.
+    protection
+        .protect(&home.ssh.join("below"), 2, false)
+        .unwrap();
+    let reads = |program: &str, file: &Path| said(&mut command(program, "plain", file)) == SECRET;
+    protection.allow(Path::new(REAL), 1, None, false).unwrap();
+    protection.allow(Path::new(OTHER), 2, None, false).unwrap();
+    assert_eq!([reads(REAL, &first), reads(REAL, &second)], [true, false]);
+    assert_eq!([reads(OTHER, &first), reads(OTHER, &second)], [false, true]);
+
+    let soon = running_for() + Duration::from_millis(1500);
+    protection
+        .allow(Path::new(OTHER), 1, Some(soon), false)
+        .unwrap();
+    assert!(reads(OTHER, &first));
+    std::thread::sleep(soon.saturating_sub(running_for()));
+    assert!(!reads(OTHER, &first));
+    protection.take_back(Path::new(REAL), 1).unwrap();
+    assert!(!reads(REAL, &first));
+
+    // Programs that the owner can change aren't taken.
+    let own = home.beside.join("own");
+    fs::copy(REAL, &own).unwrap();
+    chown(&own, Some(AMBER), None).unwrap();
+    assert!(protection.allow(&own, 1, None, false).is_err());
+}

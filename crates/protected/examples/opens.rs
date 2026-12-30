@@ -1,5 +1,5 @@
 //! A program that wants to read a file it shouldn't, in one of many ways: `opens WAY FILE [MORE]`. It prints what it has read
-//! and ends with 0, or says why not and ends with 1. `tests/kernel.rs` starts it in the small virtual machine.
+//! and ends with 0, or says why not and ends with 1. `tests/kernel` starts it in the small virtual machine.
 
 use std::ffi::CString;
 use std::fs::{self, File};
@@ -257,6 +257,32 @@ fn open(way: &str, file: &Path, more: &[PathBuf]) -> io::Result<Vec<u8>> {
                 won += u32::from(File::open(&link).is_ok());
             }
         }
+        "folder" => fs::create_dir(file).map(|()| b"made".to_vec()),
+        // Something of one's own under that name, as a program does it that saves a file.
+        "replace" => {
+            let new = beside.join("replace");
+            fs::write(&new, "something else")?;
+            fs::rename(&new, file).inspect_err(|_| _ = fs::remove_file(&new))?;
+            Ok(b"replaced".to_vec())
+        }
+        "trace" => trace(&beside),
+        "attach" => {
+            let mut child = Command::new(&beside).args(["sleep", "/tmp"]).spawn()?;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let its = fs::read(format!("/proc/{}/mem", child.id())).map(|_| ());
+            // SAFETY: Its own child, which ends right after this.
+            let done = unsafe { libc::ptrace(libc::PTRACE_ATTACH, child.id(), 0, 0) };
+            let why = io::Error::last_os_error();
+            child.kill()?;
+            child.wait()?;
+            match (done, its) {
+                (0, _) => Ok(b"attached".to_vec()),
+                (_, Err(e)) if e.kind() != io::ErrorKind::PermissionDenied => {
+                    Err(io::Error::other(format!("its memory: {e}")))
+                }
+                _ => Err(why),
+            }
+        }
         "delete" => fs::remove_file(file).map(|()| b"deleted".to_vec()),
         "connect" => {
             let mut stream = std::os::unix::net::UnixStream::connect(file)?;
@@ -303,6 +329,26 @@ fn open(way: &str, file: &Path, more: &[PathBuf]) -> io::Result<Vec<u8>> {
         }
         _ => Err(io::ErrorKind::Unsupported.into()),
     }
+}
+
+/// Starts a program that this one controls from its first instruction on.
+fn trace(program: &Path) -> io::Result<Vec<u8>> {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(program);
+    command.args(["sleep", "/tmp"]);
+    // SAFETY: This is a call to the kernel and nothing else.
+    unsafe {
+        command.pre_exec(|| {
+            libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0);
+            Ok(())
+        });
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| io::Error::other(format!("can't start it: {e}")))?;
+    child.kill()?;
+    child.wait()?;
+    Ok(b"it runs".to_vec())
 }
 
 fn below(root: &Path, file: &Path) -> PathBuf {

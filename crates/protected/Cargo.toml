@@ -1,6 +1,6 @@
 [package]
-name = "doma-fanotify"
-description = "Holds a program that opens one of some chosen files, until a service says yes or no"
+name = "doma-protected"
+description = "Lets only some programs open some files, with small programs in the kernel that decide by themselves"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
