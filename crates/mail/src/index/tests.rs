@@ -232,3 +232,26 @@ fn mixed_accounts_inbox_ids_and_an_erased_folder_are_never_accepted() {
     );
     assert_eq!(clean.progress(), SearchProgress::default());
 }
+
+#[test]
+fn opening_search_results_never_creates_or_recreates_a_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Storage(tmp.path().into());
+    assert!(MailIndex::existing(&store, ACCOUNT).unwrap().is_none());
+    assert!(!store.folder(ACCOUNT).exists());
+    let mut writer = MailIndex::at(&store, ACCOUNT).unwrap();
+    assert!(MailIndex::existing(&store, ACCOUNT).unwrap().is_none());
+    writer.reconcile(17, &[state(1)]).unwrap();
+    let reader = MailIndex::existing(&store, ACCOUNT).unwrap().unwrap();
+    assert_eq!(
+        reader.progress(),
+        SearchProgress {
+            indexed: 0,
+            total: 1
+        }
+    );
+    store.erase(ACCOUNT).unwrap();
+    assert_eq!(reader.search("hello", false, 0, 50), Err(Error::Account));
+    assert!(MailIndex::existing(&store, ACCOUNT).unwrap().is_none());
+    assert!(!store.folder(ACCOUNT).exists());
+}
