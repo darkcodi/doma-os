@@ -586,3 +586,31 @@ fn nothing_comes_back_to_another_place() {
     project.allow(&places, None).unwrap();
     assert!(shop.join(".cargo/config.toml").exists());
 }
+
+/// The kernel doesn't follow `..` while somebody moves a file, wherever that is. A project could hide a link behind that.
+#[test]
+fn a_link_is_followed_while_files_move() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let made = Made::new(&[
+        ("shared/tasks.json", "here"),
+        (".vscode/notes", ""),
+        ("moves/a", ""),
+    ]);
+    symlink("../shared/tasks.json", made.at(".vscode/tasks.json")).unwrap();
+    let root = files::Root::open(made.0.path()).unwrap();
+    let is_done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let (a, b) = (made.at("moves/a"), made.at("moves/b"));
+            while !is_done.load(Ordering::Relaxed) {
+                fs::rename(&a, &b).unwrap();
+                fs::rename(&b, &a).unwrap();
+            }
+        });
+        let read = || root.read(Path::new(".vscode/tasks.json"));
+        let missed = (0..20_000).filter(|_| read() != files::Got::Bytes(b"here".to_vec()));
+        let missed = missed.count();
+        is_done.store(true, Ordering::Relaxed);
+        assert_eq!(missed, 0);
+    });
+}

@@ -59,7 +59,14 @@ impl Root {
             flags | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK
         };
         let how = how | ResolveFlags::BENEATH | ResolveFlags::NO_MAGICLINKS;
-        rustix::fs::openat2(&self.folder, at, flags, Mode::empty(), how)
+        // While anybody on the computer moves a file, the kernel can't say where a `..` in a link leads, and wants to be asked again.
+        // Taken for a no, a project could hide something that way.
+        loop {
+            match rustix::fs::openat2(&self.folder, at, flags, Mode::empty(), how) {
+                Err(Errno::AGAIN | Errno::INTR) => std::thread::yield_now(),
+                done => return done,
+            }
+        }
     }
 
     /// A file, and where it really is if a link inside of the project leads there.
