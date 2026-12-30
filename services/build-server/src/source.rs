@@ -323,7 +323,7 @@ fn skip(name: &OsStr) -> bool {
         || name.starts_with("result-")
 }
 
-fn visible(path: &Path) -> bool {
+pub(crate) fn visible(path: &Path) -> bool {
     path.components()
         .all(|part| matches!(part,Component::Normal(s) if !skip(s)))
 }

@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 pub struct Service {
     pub(crate) state: State,
     pub(crate) engine: Engine,
+    #[cfg(test)]
+    pub(crate) folder_worker: crate::folder::Worker,
 }
 
 impl Service {
@@ -31,7 +33,12 @@ impl Service {
         private(&state.cache)?;
         state.cache = state.cache.canonicalize()?;
         let engine = Engine::new(state.cache.join("engine"), config)?;
-        Ok(Self { state, engine })
+        Ok(Self {
+            state,
+            engine,
+            #[cfg(test)]
+            folder_worker: crate::folder_worker::build,
+        })
     }
 
     pub fn serve(self, listener: TcpListener) -> Result<()> {
@@ -104,7 +111,10 @@ impl Service {
             .set_read_timeout(Some(Duration::from_secs(300)))?;
         wire.socket
             .set_write_timeout(Some(Duration::from_secs(60)))?;
-        let request: Request = wire.receive()?;
+        let Some(request) = crate::wire::first::<Request>(&mut wire)? else {
+            let socket = wire.socket.try_clone()?;
+            return self.serve_folder(&mut wire, Some(&peer), &socket, &Cancellation::default());
+        };
         request.validate()?;
         let mut record = Recorder::start(
             &self.state,

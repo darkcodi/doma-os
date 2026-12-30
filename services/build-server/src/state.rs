@@ -14,7 +14,7 @@ pub const PORT: u16 = 42173;
 
 /// A computer the user chose. The key is public. Never follow a changed key at
 /// the same IP silently; adding that computer again checks ownership afresh.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Server {
     pub address: SocketAddr,
     pub name: String,

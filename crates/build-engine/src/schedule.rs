@@ -24,7 +24,7 @@ impl Cancellation {
     pub fn cancelled(&self) -> bool {
         self.0.ready.load(Ordering::Acquire)
     }
-    pub(crate) fn fd(&self) -> Result<&OwnedFd> {
+    pub fn fd(&self) -> Result<&OwnedFd> {
         self.0.fd()
     }
 }

@@ -151,6 +151,9 @@ fn progress(stage: &str) -> Option<(&'static str, u64, u64)> {
 
 /// The verb describes the request, not the current phase of the worker.
 fn task(args: &[String]) -> (&'static str, &'static str, std::ops::Range<usize>) {
+    if doma_build_server::folder::is_task(args) {
+        return (doma_build_server::folder::TASK, "tray-build-hammer", 0..1);
+    }
     let mut i = usize::from(args.first().is_some_and(|s| s.starts_with('+')));
     while let Some(arg) = args.get(i) {
         match arg.as_str() {
@@ -189,6 +192,26 @@ fn task(args: &[String]) -> (&'static str, &'static str, std::ops::Range<usize>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_jobs_show_queue_build_and_transfers_without_a_cargo_command() {
+        let item = Record {
+            args: vec![doma_build_server::folder::TASK.into()],
+            report: Some(doma_build_engine::Report {
+                queued_ms: 9,
+                build_ms: 63,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(task(&item.args).0, "Install from a folder");
+        assert_eq!(report::command(&item.args), "Install from a folder");
+        let steps = report::time_steps(&item);
+        assert_eq!(
+            &steps[3..],
+            &[("In queue", 9), ("Build programs", 63), ("Return files", 0)]
+        );
+    }
 
     #[test]
     fn task_kind_is_independent_of_the_build_stage_and_test_arguments() {

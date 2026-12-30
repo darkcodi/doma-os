@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::Shutdown;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -253,22 +253,38 @@ impl Watch {
         stop: Cancellation,
         side: Side,
     ) -> Result<Self> {
+        Self::cancellable(state, id, socket, stop, side, None)
+    }
+
+    pub(crate) fn cancellable(
+        state: &State,
+        id: &str,
+        socket: &impl AsFd,
+        stop: Cancellation,
+        side: Side,
+        cancel: Option<BorrowedFd<'_>>,
+    ) -> Result<Self> {
         let listener = UnixListener::bind_addr(&channel(&state.history_dir(), id)?)?;
         let (finish, done) = UnixStream::pair()?;
         let peer = socket.as_fd().try_clone_to_owned()?;
+        let cancel = cancel.map(|fd| fd.try_clone_to_owned()).transpose()?;
         let thread = thread::Builder::new()
             .name("cancel-build".into())
             .spawn(move || {
+                let mut fds = vec![
+                    PollFd::new(&done, PollFlags::IN),
+                    PollFd::new(&listener, PollFlags::IN),
+                    PollFd::new(&peer, PollFlags::RDHUP),
+                ];
+                if let Some(fd) = &cancel {
+                    fds.push(PollFd::new(fd, PollFlags::IN));
+                }
                 loop {
-                    let mut fds = [
-                        PollFd::new(&done, PollFlags::IN),
-                        PollFd::new(&listener, PollFlags::IN),
-                        PollFd::new(&peer, PollFlags::RDHUP),
-                    ];
                     match poll(&mut fds, None) {
                         Err(rustix::io::Errno::INTR) => continue,
                         Err(_) => break,
                         Ok(_) if !fds[0].revents().is_empty() => return,
+                        Ok(_) if fds.get(3).is_some_and(|fd| !fd.revents().is_empty()) => break,
                         Ok(_) if !fds[2].revents().is_empty() => {
                             if matches!(side, Side::Server) {
                                 stop.cancel();

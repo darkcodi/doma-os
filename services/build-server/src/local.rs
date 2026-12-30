@@ -42,7 +42,7 @@ enum Reply {
 }
 
 impl State {
-    fn local_path(&self) -> PathBuf {
+    pub(crate) fn local_path(&self) -> PathBuf {
         self.root.join("local.sock")
     }
 
@@ -62,7 +62,7 @@ impl State {
     }
 }
 
-fn owner(socket: &UnixStream) -> Result<()> {
+pub(crate) fn owner(socket: &UnixStream) -> Result<()> {
     ensure!(
         socket_peercred(socket)?.uid == rustix::process::getuid(),
         "The build server belongs to another user."
@@ -137,10 +137,10 @@ impl Service {
         owner(&socket)?;
         socket.set_read_timeout(Some(Duration::from_secs(300)))?;
         socket.set_write_timeout(Some(Duration::from_secs(60)))?;
-        let (request, base, target, names): (Request, PathBuf, PathBuf, Manifest) =
-            receive(&mut socket)?;
+        let job = crate::wire::first::<(Request, PathBuf, PathBuf, Manifest)>(&mut socket)?;
         let stop = Cancellation::default();
         let watch = socket.try_clone()?;
+        let peer = socket.try_clone()?;
         thread::scope(|scope| {
             // Only watch for a hangup. Reading a byte here would consume
             // the first byte of the refreshed file list.
@@ -150,10 +150,15 @@ impl Service {
                 let _ = rustix::io::retry_on_intr(|| poll(&mut fds, None));
                 cancel.cancel();
             });
-            let result = self.run_local(&mut socket, request, base, target, names, &stop);
-            if let Err(error) = &result {
-                let _ = send(&mut socket, &Reply::Error(format!("{error:#}")));
-            }
+            let result = if let Some((request, base, target, names)) = job {
+                let result = self.run_local(&mut socket, request, base, target, names, &stop);
+                if let Err(error) = &result {
+                    let _ = send(&mut socket, &Reply::Error(format!("{error:#}")));
+                }
+                result
+            } else {
+                self.serve_folder(&mut socket, None, &peer, &stop)
+            };
             let _ = socket.shutdown(Shutdown::Read);
             result
         })

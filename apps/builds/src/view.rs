@@ -326,7 +326,9 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
-        facts.push(fact("Rust", r.toolchain.clone()));
+        if !r.toolchain.is_empty() {
+            facts.push(fact("Rust", r.toolchain.clone()));
+        }
         if !r.backend.is_empty() {
             let llvm = if r.backend == "LLVM" {
                 &*r.llvm_version
@@ -338,18 +340,24 @@ fn overview(app: &Monitor, cx: &ViewCx, item: &Record) -> View {
                 tool(&r.backend, &r.backend_source, llvm),
             ));
         }
-        facts.extend([
-            fact(
+        if !r.linker.is_empty() {
+            facts.push(fact(
                 "Linker",
                 tool(&r.linker, &r.linker_source, &r.linker_version),
-            ),
+            ));
+        }
+        facts.extend([
             fact("CPU time", format!("{cpu} · {processors}")),
             fact(
                 "Peak memory",
-                format!(
-                    "{} in one process",
-                    bytes(report::peak_kib(r).saturating_mul(1024))
-                ),
+                if report::peak_kib(r) == 0 {
+                    "Not recorded".into()
+                } else {
+                    format!(
+                        "{} in one process",
+                        bytes(report::peak_kib(r).saturating_mul(1024))
+                    )
+                },
             ),
         ]);
     }

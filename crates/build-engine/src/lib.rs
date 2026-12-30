@@ -224,6 +224,19 @@ impl Engine {
         })
     }
 
+    /// Hold the same admission slot as Cargo while the installed Folder worker
+    /// runs. Only the build computer chooses the number of compiler threads.
+    pub fn run_folder<T>(
+        &self,
+        stop: &Cancellation,
+        work: impl FnOnce(usize) -> Result<T>,
+    ) -> Result<T> {
+        let Some(permit) = self.queue.enter(true, None, stop)? else {
+            anyhow::bail!("The build was cancelled.");
+        };
+        work(permit.threads)
+    }
+
     pub fn run(
         &self,
         job: &Job,

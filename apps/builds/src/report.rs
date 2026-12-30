@@ -51,6 +51,9 @@ pub fn when(item: &Record, now: &ZonedDateTime, full: bool) -> String {
 
 /// Lossless display and copy of already redacted arguments, including empty ones.
 pub fn command(args: &[String]) -> String {
+    if doma_build_server::folder::is_task(args) {
+        return doma_build_server::folder::TASK.into();
+    }
     let args = arguments(args.iter());
     if args.is_empty() {
         "cargo".into()
@@ -157,15 +160,17 @@ pub fn time_steps(item: &Record) -> Vec<(&'static str, u64)> {
         ("Prepare files", transfer.prepare_ms),
     ];
     if let Some(r) = item.report.as_ref() {
-        steps.extend([
-            ("In queue", r.queued_ms),
-            (
+        steps.push(("In queue", r.queued_ms));
+        if doma_build_server::folder::is_task(&item.args) {
+            steps.push(("Build programs", r.build_ms));
+        } else {
+            steps.push((
                 "Get dependencies",
                 r.fetch_ms
                     .saturating_add(r.dependency_check_ms.unwrap_or_default()),
-            ),
-            ("Build and test", r.build_ms),
-        ]);
+            ));
+            steps.push(("Build and test", r.build_ms));
+        }
     }
     steps.push(("Return files", transfer.download_ms));
     steps

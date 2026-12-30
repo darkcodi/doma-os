@@ -39,7 +39,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Build Monitor.** The window that shows what each local or remote Rust build and test run did and how long it took. Its program is `doma-builds`.
 
-**Build server.** A Doma computer that runs Cargo for itself or another computer. [This kind of build](DEVELOPMENT.md#building-rust-on-another-computer) compiles Rust projects, including Doma's own programs. Nix still builds the system.
+**Build server.** A Doma computer that [builds Rust projects](DEVELOPMENT.md#building-rust-on-another-computer) for itself or another computer. It can also build Doma programs for an update from a folder. The computer receiving the update puts the system together and activates it.
 
 **Bundle.** A folder in a single file. A **replay bundle** holds a failed test run, and the image has the profile it installs in one.
 

@@ -10,6 +10,8 @@ mod cargo;
 mod channel;
 mod client;
 mod files;
+pub mod folder;
+mod folder_worker;
 mod history;
 mod local;
 mod preferences;
