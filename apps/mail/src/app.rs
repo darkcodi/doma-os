@@ -64,6 +64,7 @@ pub struct Window {
     pub account: usize,
     pub google: bool,
     pub inbox: Inbox,
+    pub indexed: Option<(doma_mail_core::Result<doma_mail_core::SearchProgress>, bool)>,
     pub selected: Option<usize>,
     pub preview: Option<Preview>,
     // Let a viewer finish opening the temporary file after D-Bus replies.
@@ -119,6 +120,7 @@ impl Window {
             account: saved["account"].as_u64().unwrap_or_default() as usize,
             google: false,
             inbox: Inbox::default(),
+            indexed: None,
             selected: None,
             preview: None,
             opened: Default::default(),
@@ -194,6 +196,7 @@ impl Window {
             0
         };
         self.inbox = Inbox::default();
+        self.indexed = None;
         self.selected = None;
         self.picked = false;
         self.check_pending = false;
@@ -722,6 +725,11 @@ impl App for Window {
                 self.show(inbox, cx);
             }
             Msg::Cached(..) => {}
+            Msg::Indexed(account, result, done) => {
+                if self.address() == Some(&account) {
+                    self.indexed = Some((result, done));
+                }
+            }
             Msg::Check => {
                 self.check_scheduled = self.address().is_some();
                 if self.check_scheduled {

@@ -1,6 +1,8 @@
 //! One worker owns the connections. The window sends at most one request at a time.
 //! While waiting for Gmail it keeps only the latest preview and the latest edit.
 
+mod sync;
+
 use crate::app::pictures::{Frame, Images, Update};
 use doma_bus::{SessionProxy, handler};
 use doma_mail_core::{
@@ -114,6 +116,8 @@ pub enum Msg {
     Stored(bool),
     /// Progress, without completing the current request.
     Cached(u64, Inbox),
+    /// Account, committed coverage or failure, and whether this pass ended.
+    Indexed(String, Result<doma_mail_core::SearchProgress>, bool),
     Browser(Cancel),
     /// An IMAP IDLE notification from one account, independent of requests.
     Changed(String),
@@ -189,7 +193,9 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
         .name("Gmail".into())
         .spawn(move || {
             let mut mail = None;
+            let mut sync = sync::Sync::default();
             for request in receive {
+                sync.before(&request);
                 let news = if matches!(request, Request::Open | Request::Profile(_)) {
                     // Drop every connection to the previous profile before
                     // opening the new one. Its keyring and drafts stay intact.
@@ -209,6 +215,7 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Request> {
                 } else {
                     News::Open(Err(Error::Storage))
                 };
+                sync.after(&tell, &news);
                 tell.send(Msg::Done(news));
             }
         });
