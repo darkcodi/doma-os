@@ -8,6 +8,7 @@
 //! assert_eq!(fake.asked()[0].wants, "push to GitHub");
 //! ```
 
+use crate::files::fake::FakeFiles;
 use crate::{Answer, By, Entry, Grant, Kind, Question, Verdict};
 use doma_bus::{Error, GUARD};
 use jiff::{Timestamp, ToSpan};
@@ -25,11 +26,15 @@ struct World {
 
 /// Says what it is told to, and without that **Once**.
 #[derive(Debug, Clone, Default)]
-pub struct Fake(Arc<Mutex<World>>);
+pub struct Fake {
+    world: Arc<Mutex<World>>,
+    /// Protected files, on the same service.
+    pub files: FakeFiles,
+}
 
 impl Fake {
     fn world(&self) -> MutexGuard<'_, World> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.world.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The answer to the next question that has none yet.
@@ -58,6 +63,7 @@ impl Fake {
     pub async fn serve(&self, bus: &str) -> zbus::Result<zbus::Connection> {
         zbus::connection::Builder::address(bus)
             .serve_at(GUARD.path, self.clone())
+            .serve_at(GUARD.path, self.files.clone())
             .name(GUARD.bus)
             .build()
             .await

@@ -111,3 +111,63 @@ fn names_and_commands_cant_pretend_to_be_something_else() {
     );
     assert_eq!(by("", "").words(), "A program");
 }
+
+#[tokio::test]
+async fn protected_files_go_there_and_back() {
+    use crate::files::{Files, Refused, Rules, Step};
+    use futures_util::StreamExt;
+    let bus = TestBus::start();
+    let fake = Fake::default();
+    let serving = fake.serve(bus.address()).await.unwrap();
+    let connection = zbus::connection::Builder::address(bus.address());
+    let connection = connection.build().await.unwrap();
+    let files = Files::on(&connection).await.unwrap();
+    let state = files.state().await.unwrap();
+    assert!(state.on && state.trouble.is_empty());
+    assert_eq!(state.rows[0].who(), "ssh");
+
+    let mut changed = files.proxy().receive_files_changed().await.unwrap();
+    let step = Step::Allow {
+        thing: "ssh-keys".into(),
+        program: "restic:bin/restic".into(),
+    };
+    files.change(&step).await.unwrap();
+    changed.next().await.unwrap();
+    assert!(files.change(&step).await.is_err(), "it is there already");
+    assert_eq!(files.state().await.unwrap().rows[0].who(), "ssh, restic");
+    assert_eq!(fake.files.steps(), [step]);
+
+    let mut refusals = files.proxy().receive_refused_something().await.unwrap();
+    let id = fake.files.refuse(Refused {
+        thing: "firefox".into(),
+        ..Refused::default()
+    });
+    fake.files.tell_refused(&serving).await.unwrap();
+    refusals.next().await.unwrap();
+    assert_eq!(files.refused().await.unwrap()[0].id, id);
+    fake.files.will_say(Answer::Until);
+    assert!(files.allow(id).await.unwrap().until.is_some());
+    assert!(files.allow(id + 1).await.is_err());
+
+    // The list of a profile that opens more.
+    let mut profile = fake.files.rules();
+    profile.apply(&Step::TurnOff);
+    fake.files.will_say(Answer::No);
+    let settled = files.settle(&profile).await.unwrap();
+    assert!(settled.rules.on && !settled.waits);
+    let settled = files.settle(&Rules::default()).await.unwrap();
+    assert_eq!(
+        settled.rules,
+        Rules::default(),
+        "taking a program away needs nobody"
+    );
+
+    let seen = files.look("/nix/store/fhydhyv46w7dz1m0jm3bnvbxyim32xh0-restic-0.18/bin/restic");
+    assert_eq!(
+        seen.await.unwrap().program,
+        Some("restic:bin/restic".into())
+    );
+    assert!(files.look("/home/sam/x").await.unwrap().program.is_none());
+    files.here().await.unwrap();
+    assert_eq!(fake.files.were_here(), 1);
+}

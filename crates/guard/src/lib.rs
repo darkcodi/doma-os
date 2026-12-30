@@ -28,6 +28,7 @@
 mod client;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod files;
 pub mod root;
 mod types;
 

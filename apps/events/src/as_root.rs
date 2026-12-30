@@ -140,6 +140,7 @@ pub fn answer(entry: &Entry, zone: &TimeZone) -> (&'static str, String) {
     });
     let (picture, words) = match entry.answer {
         Answer::Once => ("ok", "Allowed once"),
+        Answer::Always => ("ok", "From now on"),
         Answer::Until => return ("ok", until.unwrap_or_else(|| "Allowed".into())),
         Answer::Typed => ("keyboard", "Typed"),
         Answer::Click => ("mouse", "Your click"),

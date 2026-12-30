@@ -587,6 +587,39 @@ pub trait Guard {
     fn guard_changed(&self) -> zbus::Result<()>;
 }
 
+/// Protected files, on the same service. The types are in `doma_guard::files`, as JSON.
+#[zbus::proxy(
+    interface = "os.doma.GuardFiles1",
+    default_service = "os.doma.Guard",
+    default_path = "/os/doma/Guard"
+)]
+pub trait GuardFiles {
+    /// Returns `State`: the list, and whether it is on. Only for the owner, like everything here.
+    fn state(&self) -> zbus::Result<String>;
+    /// Takes a `Step` and changes the list. For everybody but Control Panel and Explorer, the owner is asked first.
+    fn change(&self, step: &str) -> zbus::Result<()>;
+    /// Returns `Seen`: whether this app or program can be allowed for good. Takes a whole path, or `app:` and the ID of an app in a room.
+    fn look(&self, program: &str) -> zbus::Result<String>;
+    /// Returns a list of `Seen`: who has something open in this folder right now.
+    fn using(&self, folder: &str) -> zbus::Result<String>;
+    /// Returns a list of `Refused`, the newest first.
+    fn refused(&self) -> zbus::Result<String>;
+    /// Asks the owner how far one of them is allowed from now on, and does it. Returns `Verdict`.
+    fn allow(&self, refused: u64) -> zbus::Result<String>;
+    /// Takes the `Rules` of the profile and returns `Settled`. Only for the profile service.
+    fn settle(&self, rules: &str) -> zbus::Result<String>;
+    /// Takes `InRoom` and returns `RoomSaid`. Only for `doma-room`.
+    fn room(&self, room: &str) -> zbus::Result<String>;
+    /// Only for Explorer and the profile service: they may open what is protected from now on.
+    fn here(&self) -> zbus::Result<()>;
+    /// The list has changed.
+    #[zbus(signal)]
+    fn files_changed(&self) -> zbus::Result<()>;
+    /// A program was refused, and the owner should hear of it.
+    #[zbus(signal)]
+    fn refused_something(&self) -> zbus::Result<()>;
+}
+
 #[zbus::proxy(
     interface = "os.doma.Confirm1",
     default_service = "os.doma.Confirm",

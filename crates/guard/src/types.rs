@@ -44,6 +44,10 @@ pub struct Question {
     pub item: String,
     /// Offers **Everything it starts, for …** beside **Once**. 0 doesn't.
     pub minutes: u32,
+    /// Offers **From now on** for a program, by its name: `restic`. Only for [`Kind::File`], where nothing is allowed just once.
+    pub for_good: String,
+    /// Whom `minutes` are for, if that isn't whoever wants it: `Claude Code`. A build script has ended long before somebody clicks.
+    pub for_now: String,
     /// How long the question is open. 0 for 5 minutes, which is also the most. A server can hang up sooner.
     pub seconds: u32,
     /// For the log, in the words of [`Entry`].
@@ -59,6 +63,8 @@ pub enum Answer {
     Once,
     /// It was allowed for a while, by this question or by an earlier one.
     Until,
+    /// A click on **Allow**, with **From now on**. The program is on the list of whatever it wanted.
+    Always,
     /// A click on **Don't allow**, or the window was closed.
     No,
     /// The owner typed it, so nobody asked.
@@ -79,7 +85,7 @@ impl Answer {
     pub fn is_yes(self) -> bool {
         matches!(
             self,
-            Answer::Once | Answer::Until | Answer::Typed | Answer::Click
+            Answer::Once | Answer::Until | Answer::Always | Answer::Typed | Answer::Click
         )
     }
 }
@@ -154,6 +160,9 @@ pub struct Entry {
     pub item: String,
     /// What was used, in words for people: `PC`. Empty for root.
     pub used: String,
+    /// How often in a row, if it was more than once.
+    #[serde(skip_serializing_if = "is_once")]
+    pub times: u32,
 }
 
 /// What the guard hands to the window: the question, and what it found out about whoever asks.
@@ -179,4 +188,8 @@ pub struct Grant {
     pub pid: i32,
     pub since: Timestamp,
     pub until: Timestamp,
+}
+
+fn is_once(times: &u32) -> bool {
+    *times < 2
 }
