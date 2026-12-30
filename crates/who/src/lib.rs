@@ -621,7 +621,12 @@ impl Chain {
         let inside = above.iter().rev().find(around);
         inside
             .or_else(|| above.iter().rev().find(|p| p.kind == Kind::KeepsShells))
-            .unwrap_or(&above[0])
+            // The session manager starts what others want.
+            .unwrap_or(if above[0].name == MANAGER {
+                self.first()
+            } else {
+                &above[0]
+            })
     }
 
     /// `claude › bash › sudo`: from the outermost program to the process itself, without the terminal around it. Clean it before it

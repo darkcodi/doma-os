@@ -225,6 +225,7 @@ fn an_agent_is_named_with_all_that_it_starts() {
     let chain = chain(&claude(SUDO));
     assert!(!chain.typed());
     assert_eq!(chain.asker().people(), "Claude Code");
+    assert_eq!(chain.asker().key(), chain.programs[2].key());
     assert_eq!(chain.line(), "claude › bash › sudo");
     assert_eq!(chain.asker().key(), (CLAUDE, CLAUDE as u64));
     assert!(
@@ -374,6 +375,7 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
     let reader = Reader::new(proc(computer.path(), &all), vec![folder.path().join("bin")]);
     let opened = reader.of_pid(SUDO).unwrap();
     assert_eq!(opened.part_of_doma_at(1), None);
+    assert_eq!(opened.asker().pid, SUDO, "and not the session manager");
     assert!(!opened.typed());
 
     // It was something else before, which could have left a connection to somebody. Its limit can't go up again.
