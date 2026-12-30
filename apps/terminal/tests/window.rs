@@ -296,8 +296,10 @@ fn letters_words_and_everything_are_selected() {
     desk.app.type_text("x");
     assert_eq!(desk.copied(), "");
 
-    let mut full = script("for i in $(seq 400); do printf 'src/main.rs '; done; read x");
-    full.until("src/main.rs");
+    let mut full = script(
+        "for i in $(seq 399); do printf 'src/main.rs '; done; printf 'ready       '; read x",
+    );
+    full.until("ready");
     full.app.double_click(SCREEN);
     assert!(
         "src/main.rs".contains(&*full.copied()) && full.copied().len() > 2,
