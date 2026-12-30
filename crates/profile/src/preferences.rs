@@ -125,3 +125,110 @@ pub struct BuildToolsSettings {
     pub defaults: BuildToolChoice,
     pub projects: BTreeMap<String, BuildToolChoice>,
 }
+
+impl crate::Setup {
+    /// Only what the profile specifies. An empty object restores the app's
+    /// defaults, including after switching to a profile made by an older Doma.
+    pub fn preferences(&self, app: &str) -> serde_json::Value {
+        self.preferences
+            .get(app)
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}))
+    }
+}
+
+/// The individual values have already passed their schema checks.
+pub(crate) fn invalid_combination(key: &str, value: &serde_json::Value) -> Option<&'static str> {
+    match key {
+        "preferences.paint" if value["brush"][1] == 3 => {
+            Some("The second brush number has to be between 0 and 2.")
+        }
+        "preferences.minesweeper" => {
+            let size = value.get("own")?;
+            let wide = size["wide"].as_u64()?.saturating_sub(1);
+            let high = size["high"].as_u64()?.saturating_sub(1);
+            (size["mines"].as_u64()? > wide.saturating_mul(high))
+                .then_some("The mines have to fit on the board with one row and one column free.")
+        }
+        _ => None,
+    }
+}
+
+/// Describe only the choices that changed in this window. The service applies
+/// the batch to its latest profile, so another window's edits survive even
+/// under the same map key. Names such as "~/a.b" are one TOML key.
+pub fn preference_changes(
+    app: &str,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    computers: crate::Computers,
+) -> Vec<crate::Change> {
+    use crate::edit::text::{key_text, same};
+    use crate::{Change, Computers, Kind};
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+
+    fn changed(
+        key: String,
+        kind: &Kind,
+        before: &Value,
+        after: &Value,
+        computers: &Computers,
+        changes: &mut Vec<Change>,
+    ) {
+        if same(before, after) {
+            return;
+        }
+        // The dimensions and mine count of a custom board, for example,
+        // make one value. Writing part of it could give an invalid board.
+        let together =
+            matches!(kind, Kind::Table { fields, .. } if fields.iter().any(|f| f.required));
+        if let Some(new) = after.as_object()
+            && !together
+        {
+            let old = before.as_object().into_iter().flat_map(|m| m.keys());
+            let names: BTreeSet<_> = old.chain(new.keys()).collect();
+            for name in names {
+                let item = match kind {
+                    Kind::Table { fields, .. } => {
+                        fields.iter().find(|f| &f.key == name).map(|f| &f.value)
+                    }
+                    Kind::Map { of, .. } => Some(of.as_ref()),
+                    _ => None,
+                };
+                if let Some(item) = item {
+                    changed(
+                        format!("{key}.{}", key_text(name)),
+                        item,
+                        &before[name],
+                        &after[name],
+                        computers,
+                        changes,
+                    );
+                }
+            }
+        } else {
+            let computers = computers.clone();
+            changes.push(if after.is_null() {
+                Change::Unset { key, computers }
+            } else {
+                Change::Set {
+                    key,
+                    value: after.clone(),
+                    computers,
+                }
+            });
+        }
+    }
+
+    let key = format!("preferences.{app}");
+    let mut changes = Vec::new();
+    if let Some(entry) = crate::Schema::current()
+        .profile
+        .iter()
+        .find(|entry| entry.key == key)
+    {
+        changed(key, &entry.value, before, after, &computers, &mut changes);
+    }
+    changes
+}

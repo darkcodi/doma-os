@@ -12,6 +12,9 @@ use serde_json::Value as Json;
 use std::net::IpAddr;
 use std::sync::LazyLock;
 
+#[path = "app_settings.rs"]
+mod app_settings;
+
 /// Everything a build understands in a profile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -70,6 +73,15 @@ pub enum Kind {
     },
     Choice {
         of: Vec<String>,
+    },
+    /// Only the listed sizes or limits are available in the app.
+    IntegerChoice {
+        of: Vec<i64>,
+    },
+    /// Fixed numbers of components, such as the four bytes of a color.
+    Array {
+        length: usize,
+        of: Box<Kind>,
     },
     /// `true` or `false`.
     Switch,
@@ -849,6 +861,7 @@ fn current() -> Schema {
         )
         .sensitive(),
     ]);
+    profile.extend(app_settings::entries());
     for event in SoundEvent::ALL {
         let key = format!("sounds.{}", event.name());
         profile.push(system(&key, Live, text(Format::Sound)).starts_as("doma"));
@@ -1086,6 +1099,8 @@ impl Kind {
         match self {
             Kind::Text { format } => format.expected().into(),
             Kind::Choice { .. } => "text in quotes".into(),
+            Kind::IntegerChoice { .. } => "a whole number".into(),
+            Kind::Array { length, .. } => format!("a list of {length} items"),
             Kind::Switch => "true or false".into(),
             Kind::Integer { .. } => "a whole number".into(),
             Kind::Minutes { .. } => "a number of minutes, or \"never\"".into(),

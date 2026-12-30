@@ -1409,6 +1409,1416 @@
       }
     },
     {
+      "key": "preferences.calculator",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "digit-grouping",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.devices",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "by",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "Sort",
+                "Connection"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.settings",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "shape",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "large",
+                "small",
+                "list",
+                "details"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.printers",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "shape",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "large",
+                "details"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.updates",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "details",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.software",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "only-installed",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.terminal",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "ground",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "white",
+                "black"
+              ]
+            }
+          },
+          {
+            "key": "size",
+            "required": false,
+            "value": {
+              "is": "integer-choice",
+              "of": [
+                10,
+                12,
+                13,
+                15,
+                17,
+                18,
+                20,
+                22,
+                25,
+                30,
+                40
+              ]
+            }
+          },
+          {
+            "key": "cursor",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "block",
+                "bar",
+                "line"
+              ]
+            }
+          },
+          {
+            "key": "blinks",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "kept",
+            "required": false,
+            "value": {
+              "is": "integer-choice",
+              "of": [
+                1000,
+                5000,
+                20000,
+                50000
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.notepad",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "wrap",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "even",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "size",
+            "required": false,
+            "value": {
+              "is": "integer-choice",
+              "of": [
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                16,
+                18,
+                21,
+                24,
+                32,
+                48
+              ]
+            }
+          },
+          {
+            "key": "status",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.services",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "system",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "columns",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.tasks",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "tab",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "applications",
+                "processes",
+                "performance",
+                "startup",
+                "problems"
+              ]
+            }
+          },
+          {
+            "key": "speed",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "high",
+                "normal",
+                "low",
+                "paused"
+              ]
+            }
+          },
+          {
+            "key": "system",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "more",
+            "required": false,
+            "value": {
+              "is": "list",
+              "of": {
+                "is": "choice",
+                "of": [
+                  "threads",
+                  "user"
+                ]
+              },
+              "ordered": true
+            }
+          },
+          {
+            "key": "applications",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "processes",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "problems",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "startups",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "off",
+            "required": false,
+            "value": {
+              "is": "list",
+              "of": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "open",
+                    "required": false,
+                    "value": {
+                      "is": "text",
+                      "format": "app"
+                    }
+                  },
+                  {
+                    "key": "run",
+                    "required": false,
+                    "value": {
+                      "is": "text",
+                      "format": "command"
+                    }
+                  }
+                ],
+                "exactly_one_of": [
+                  "open",
+                  "run"
+                ]
+              },
+              "ordered": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.events",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "log",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "apps",
+                "doma",
+                "security",
+                "system"
+              ]
+            }
+          },
+          {
+            "key": "everything",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "oldest-first",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "unfolded",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "columns",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "widths",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "number",
+                      "min": 0.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "sort",
+                  "required": false,
+                  "value": {
+                    "is": "text",
+                    "format": "line"
+                  }
+                },
+                {
+                  "key": "backwards",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.minesweeper",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "level",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "beginner",
+                "intermediate",
+                "expert",
+                "custom"
+              ]
+            }
+          },
+          {
+            "key": "own",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "wide",
+                  "required": true,
+                  "value": {
+                    "is": "integer",
+                    "min": 9,
+                    "max": 30,
+                    "step": 1
+                  }
+                },
+                {
+                  "key": "high",
+                  "required": true,
+                  "value": {
+                    "is": "integer",
+                    "min": 9,
+                    "max": 24,
+                    "step": 1
+                  }
+                },
+                {
+                  "key": "mines",
+                  "required": true,
+                  "value": {
+                    "is": "integer",
+                    "min": 10,
+                    "max": 667,
+                    "step": 1
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "questions",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.solitaire",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "back",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "weave",
+                "lattice",
+                "houses",
+                "canal",
+                "night",
+                "lake",
+                "lighthouse",
+                "window"
+              ]
+            }
+          },
+          {
+            "key": "rules",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "draw",
+                  "required": false,
+                  "value": {
+                    "is": "choice",
+                    "of": [
+                      "one",
+                      "three"
+                    ]
+                  }
+                },
+                {
+                  "key": "scoring",
+                  "required": false,
+                  "value": {
+                    "is": "choice",
+                    "of": [
+                      "standard",
+                      "vegas",
+                      "none"
+                    ]
+                  }
+                },
+                {
+                  "key": "timed",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "status-bar",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.paint",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "tool",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "free-select",
+                "select",
+                "eraser",
+                "fill",
+                "pick",
+                "zoom",
+                "pencil",
+                "brush",
+                "spray",
+                "text",
+                "line",
+                "curve",
+                "box",
+                "polygon",
+                "ellipse",
+                "rounded"
+              ]
+            }
+          },
+          {
+            "key": "colors",
+            "required": false,
+            "value": {
+              "is": "array",
+              "length": 2,
+              "of": {
+                "is": "array",
+                "length": 4,
+                "of": {
+                  "is": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "step": 1
+                }
+              }
+            }
+          },
+          {
+            "key": "palette",
+            "required": false,
+            "value": {
+              "is": "array",
+              "length": 28,
+              "of": {
+                "is": "array",
+                "length": 4,
+                "of": {
+                  "is": "integer",
+                  "min": 0,
+                  "max": 255,
+                  "step": 1
+                }
+              }
+            }
+          },
+          {
+            "key": "line",
+            "required": false,
+            "value": {
+              "is": "integer",
+              "min": 1,
+              "max": 100,
+              "step": 1
+            }
+          },
+          {
+            "key": "filling",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "outline",
+                "both",
+                "solid"
+              ]
+            }
+          },
+          {
+            "key": "brush",
+            "required": false,
+            "value": {
+              "is": "array",
+              "length": 2,
+              "of": {
+                "is": "integer",
+                "min": 0,
+                "max": 3,
+                "step": 1
+              }
+            }
+          },
+          {
+            "key": "eraser",
+            "required": false,
+            "value": {
+              "is": "integer",
+              "min": 1,
+              "max": 255,
+              "step": 1
+            }
+          },
+          {
+            "key": "spray",
+            "required": false,
+            "value": {
+              "is": "integer",
+              "min": 1,
+              "max": 255,
+              "step": 1
+            }
+          },
+          {
+            "key": "covers",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "text-covers",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "letters",
+            "required": false,
+            "value": {
+              "is": "integer",
+              "min": 8,
+              "max": 400,
+              "step": 1
+            }
+          },
+          {
+            "key": "bold",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "grid",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "mark",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "tool",
+                  "required": true,
+                  "value": {
+                    "is": "choice",
+                    "of": [
+                      "free-select",
+                      "select",
+                      "eraser",
+                      "fill",
+                      "pick",
+                      "zoom",
+                      "pencil",
+                      "brush",
+                      "spray",
+                      "text",
+                      "line",
+                      "curve",
+                      "box",
+                      "polygon",
+                      "ellipse",
+                      "rounded"
+                    ]
+                  }
+                },
+                {
+                  "key": "color",
+                  "required": true,
+                  "value": {
+                    "is": "array",
+                    "length": 4,
+                    "of": {
+                      "is": "integer",
+                      "min": 0,
+                      "max": 255,
+                      "step": 1
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.explorer",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "habits",
+            "required": false,
+            "value": {
+              "is": "table",
+              "fields": [
+                {
+                  "key": "tree",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                },
+                {
+                  "key": "size",
+                  "required": false,
+                  "value": {
+                    "is": "array",
+                    "length": 2,
+                    "of": {
+                      "is": "number",
+                      "min": 1.0,
+                      "max": 65535.0
+                    }
+                  }
+                },
+                {
+                  "key": "columns",
+                  "required": false,
+                  "value": {
+                    "is": "table",
+                    "fields": [
+                      {
+                        "key": "widths",
+                        "required": false,
+                        "value": {
+                          "is": "map",
+                          "keys": "line",
+                          "of": {
+                            "is": "number",
+                            "min": 0.0,
+                            "max": 65535.0
+                          }
+                        }
+                      },
+                      {
+                        "key": "sort",
+                        "required": false,
+                        "value": {
+                          "is": "text",
+                          "format": "line"
+                        }
+                      },
+                      {
+                        "key": "backwards",
+                        "required": false,
+                        "value": {
+                          "is": "switch"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "key": "columns-chosen",
+                  "required": false,
+                  "value": {
+                    "is": "map",
+                    "keys": "line",
+                    "of": {
+                      "is": "switch"
+                    }
+                  }
+                },
+                {
+                  "key": "extracts",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                },
+                {
+                  "key": "disks-as-details",
+                  "required": false,
+                  "value": {
+                    "is": "switch"
+                  }
+                },
+                {
+                  "key": "disk-columns",
+                  "required": false,
+                  "value": {
+                    "is": "table",
+                    "fields": [
+                      {
+                        "key": "widths",
+                        "required": false,
+                        "value": {
+                          "is": "map",
+                          "keys": "line",
+                          "of": {
+                            "is": "number",
+                            "min": 0.0,
+                            "max": 65535.0
+                          }
+                        }
+                      },
+                      {
+                        "key": "sort",
+                        "required": false,
+                        "value": {
+                          "is": "text",
+                          "format": "line"
+                        }
+                      },
+                      {
+                        "key": "backwards",
+                        "required": false,
+                        "value": {
+                          "is": "switch"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "key": "folders",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "line",
+              "of": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "view",
+                    "required": false,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "thumbnails",
+                        "small-icons",
+                        "list",
+                        "details",
+                        "large-icons"
+                      ]
+                    }
+                  },
+                  {
+                    "key": "hidden",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  },
+                  {
+                    "key": "sort",
+                    "required": false,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "after-restart",
+                        "repository",
+                        "size",
+                        "type",
+                        "changed",
+                        "created",
+                        "items",
+                        "name"
+                      ]
+                    }
+                  },
+                  {
+                    "key": "backwards",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  },
+                  {
+                    "key": "places",
+                    "required": false,
+                    "value": {
+                      "is": "map",
+                      "keys": "line",
+                      "of": {
+                        "is": "array",
+                        "length": 2,
+                        "of": {
+                          "is": "integer",
+                          "min": -2147483648,
+                          "max": 2147483647,
+                          "step": 1
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.print",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "apps",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "app",
+              "of": {
+                "is": "table",
+                "fields": [
+                  {
+                    "key": "paper",
+                    "required": false,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "A3",
+                        "A4",
+                        "A5",
+                        "A6",
+                        "B5",
+                        "Letter",
+                        "Legal",
+                        "Tabloid"
+                      ]
+                    }
+                  },
+                  {
+                    "key": "margins",
+                    "required": false,
+                    "value": {
+                      "is": "choice",
+                      "of": [
+                        "normal",
+                        "narrow",
+                        "wide",
+                        "none"
+                      ]
+                    }
+                  },
+                  {
+                    "key": "both-sides",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  },
+                  {
+                    "key": "head",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  },
+                  {
+                    "key": "foot",
+                    "required": false,
+                    "value": {
+                      "is": "switch"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.watcher",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "lowers",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "left-alone",
+            "required": false,
+            "value": {
+              "is": "map",
+              "keys": "line",
+              "of": {
+                "is": "text",
+                "format": "line"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "preferences.dialogs",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "table",
+        "fields": [
+          {
+            "key": "hidden",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "sort",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "after-restart",
+                "repository",
+                "size",
+                "type",
+                "changed",
+                "name"
+              ]
+            }
+          },
+          {
+            "key": "backwards",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "shape",
+            "required": false,
+            "value": {
+              "is": "choice",
+              "of": [
+                "details",
+                "list"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
       "key": "sounds.question",
       "scope": "system",
       "storage": "profile",

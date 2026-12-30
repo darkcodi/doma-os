@@ -407,6 +407,26 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     printer_drivers(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
+    let apps: BTreeSet<_> = old
+        .preferences
+        .keys()
+        .chain(new.preferences.keys())
+        .collect();
+    for app in apps {
+        if old.preferences.get(app) != new.preferences.get(app) {
+            let name = match app.as_str() {
+                "dialogs" => "File dialog",
+                "watcher" => "Task Manager priority",
+                "print" => "Print",
+                _ => own_title(app).unwrap_or("App"),
+            };
+            out.push(Said::new(
+                format!("preferences.{app}"),
+                rank::LOOK,
+                format!("{name} settings changed"),
+            ));
+        }
+    }
     for (changed, key, rank, text) in [
         (
             old.mail != new.mail,

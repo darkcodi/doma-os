@@ -102,3 +102,161 @@ fn mail_and_build_choices_round_trip_but_credentials_and_bad_limits_do_not() {
             .is_empty()
     );
 }
+
+#[test]
+fn app_preferences_accept_only_known_choices_on_import_and_in_the_profile() {
+    use doma_profile::check_preferences;
+    let folder = tempfile::tempdir().unwrap();
+    let mut profile = Profile::create(folder.path(), "Test", "1.0").unwrap();
+    let original = profile.setup(None).unwrap();
+    assert!(original.preferences.is_empty());
+    assert_eq!(original.preferences("calculator"), json!({}));
+    assert!(check_preferences("calculator", &json!({})).is_ok());
+    assert!(check_preferences("unknown", &json!({})).is_err());
+    for (app, value) in [
+        ("terminal", json!({"size":14})),
+        ("terminal", json!({"kept":500000})),
+        ("notepad", json!({"files":["draft.txt"]})),
+        ("tasks", json!({"off":[{"open":"terminal","run":"id"}]})),
+        ("tasks", json!({"processes":{"widths":{"pid":-1}}})),
+        ("events", json!({"messages":["private"]})),
+        ("devices", json!({"chosen":"private"})),
+        ("dialogs", json!({"folders":{"app":"~/Private"}})),
+        ("print", json!({"apps":{"paint":{"job":"secret"}}})),
+        ("watcher", json!({"noticed":[]})),
+        ("minesweeper", json!({"own":{"wide":9,"high":9,"mines":65}})),
+        ("minesweeper", json!({"name":"private"})),
+        ("solitaire", json!({"game":{"seed":1}})),
+        (
+            "explorer",
+            json!({"folders":{"~/a":{"places":{"one":[1]}}}}),
+        ),
+        ("paint", json!({"colors":[[255,0,0,255],[1,2,3,256]]})),
+        ("paint", json!({"brush":[3,3]})),
+        ("paint", json!({"palette":[[255,0,0,255]]})),
+    ] {
+        assert!(check_preferences(app, &value).is_err(), "{app}: {value}");
+        assert!(
+            profile
+                .apply(&set(&format!("preferences.{app}"), value))
+                .is_err(),
+            "{app}"
+        );
+    }
+    assert_eq!(profile.setup(None).unwrap(), original);
+}
+
+#[test]
+fn app_preferences_merge_edits_from_stale_windows_and_restore_defaults() {
+    use doma_profile::{check_preferences, preference_changes};
+    let folder = tempfile::tempdir().unwrap();
+    let mut profile = Profile::create(folder.path(), "Test", "1.0").unwrap();
+    let original = profile.setup(None).unwrap();
+    let first = json!({"folders":{"~/a.b":{"view":"list","places":{"it's \"a.b\"":[120,30]}}}});
+    let second = json!({"folders":{"~/a.b":{"hidden":true},"~/c":{"sort":"created"}}});
+    for settings in [&first, &second] {
+        check_preferences("explorer", settings).unwrap();
+        let changes = preference_changes("explorer", &json!({}), settings, Computers::All);
+        for change in changes {
+            assert_eq!(profile.apply(&change).unwrap().activation, Activation::Live);
+        }
+    }
+    profile.save().unwrap();
+    let mut profile = Profile::load(folder.path(), None).unwrap();
+    let setup = profile.setup(None).unwrap();
+    assert_eq!(
+        setup.preferences("explorer"),
+        json!({"folders":{
+            "~/a.b":{"view":"list","places":{"it's \"a.b\"":[120,30]},"hidden":true},
+            "~/c":{"sort":"created"}
+        }})
+    );
+    let diff = differences(&original, &setup);
+    assert_eq!(diff.len(), 1);
+    assert_eq!(diff[0].key, "preferences.explorer");
+    assert_eq!(diff[0].activation, Activation::Live);
+    assert!(!diff[0].text.contains("a.b"));
+    let settings = setup.preferences("explorer");
+    assert!(preference_changes("explorer", &settings, &settings, Computers::All).is_empty());
+    for change in preference_changes(
+        "explorer",
+        &settings,
+        &json!({"folders":{}}),
+        Computers::All,
+    ) {
+        profile.apply(&change).unwrap();
+    }
+    profile.save().unwrap();
+    let restored = Profile::load(folder.path(), None)
+        .unwrap()
+        .setup(None)
+        .unwrap();
+    assert_eq!(restored.preferences("explorer"), json!({}));
+    assert!(restored.preferences.is_empty());
+}
+
+#[test]
+fn app_preferences_keep_computers_separate_and_change_a_complete_board_together() {
+    use doma_profile::preference_changes;
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("doma.toml"),
+        "schema = 1\n[preferences.minesweeper]\nquestions = false\n",
+    )
+    .unwrap();
+    for name in ["desktop", "laptop"] {
+        let dir = folder.path().join("hosts").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("doma.toml"), "").unwrap();
+    }
+    let mut profile = Profile::load(folder.path(), None).unwrap();
+    let before = json!({"level":"beginner","own":{"wide":9,"high":9,"mines":10}});
+    let after = json!({"level":"custom","own":{"wide":20,"high":16,"mines":120}});
+    let changes = preference_changes(
+        "minesweeper",
+        &before,
+        &after,
+        Computers::Only(vec!["laptop".into()]),
+    );
+    assert_eq!(changes.len(), 2);
+    for change in changes {
+        profile.apply(&change).unwrap();
+    }
+    profile.save().unwrap();
+    let profile = Profile::load(folder.path(), None).unwrap();
+    assert_eq!(
+        profile
+            .setup(Some("desktop"))
+            .unwrap()
+            .preferences("minesweeper"),
+        json!({"questions":false})
+    );
+    let mut expected = after;
+    expected["questions"] = false.into();
+    assert_eq!(
+        profile
+            .setup(Some("laptop"))
+            .unwrap()
+            .preferences("minesweeper"),
+        expected
+    );
+}
+
+#[test]
+fn app_preferences_merge_independent_fields_but_keep_a_pair_together() {
+    use doma_profile::merge_toml;
+    let base = "[preferences.explorer.habits]\ntree = true\nsize = [350, 400]\n";
+    let ours = base.replace("true", "false");
+    let theirs = base.replace("350", "360");
+    let (text, conflicts) = merge_toml("doma.toml", base, &ours, &theirs).unwrap();
+    assert!(conflicts.is_empty());
+    let merged: serde_json::Value = toml::from_str(&text).unwrap();
+    assert_eq!(
+        merged["preferences"]["explorer"]["habits"],
+        json!({"tree": false, "size": [360, 400]})
+    );
+    let ours = base.replace("400", "450");
+    let (_, conflicts) = merge_toml("doma.toml", base, &ours, &theirs).unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].key, "preferences.explorer.habits.size");
+}

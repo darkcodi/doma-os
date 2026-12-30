@@ -385,7 +385,7 @@ enum Layer {
 #[derive(Debug)]
 enum Spot {
     /// One value, such as `night-light.on`, or a field of it, such as `appearance.wallpaper.fit`.
-    Value(&'static Entry, Option<String>),
+    Value(&'static Entry, Vec<String>),
     /// Something that adds up, such as `software.apps` or `files`.
     List(&'static Entry),
     /// One of its items, such as `shortcut.Super+B`.
@@ -425,7 +425,7 @@ fn spot(key: &str) -> Result<(Spot, bool), Problem> {
                 let spot = if adds_up {
                     Spot::List(entry)
                 } else {
-                    Spot::Value(entry, None)
+                    Spot::Value(entry, Vec::new())
                 };
                 return Ok((spot, hardware));
             }
@@ -437,10 +437,15 @@ fn spot(key: &str) -> Result<(Spot, bool), Problem> {
             if adds_up {
                 return Ok((Spot::Item(entry, inside.to_owned()), hardware));
             }
+            if entry.key.starts_with("preferences.")
+                && let Some(path) = field_path(&entry.value, inside)
+            {
+                return Ok((Spot::Value(entry, path), hardware));
+            }
             if let Kind::Table { fields, .. } = &entry.value
                 && fields.iter().any(|field| field.key == inside)
             {
-                return Ok((Spot::Value(entry, Some(inside.to_owned())), hardware));
+                return Ok((Spot::Value(entry, vec![inside.to_owned()]), hardware));
             }
         }
         let section: Vec<&Entry> = entries
@@ -470,6 +475,22 @@ fn spot(key: &str) -> Result<(Spot, bool), Problem> {
         "unknown-key",
         format!("There is no setting \"{}\".{hint}", shown(key)),
     ))
+}
+
+/// Map keys can contain dots themselves, so use the TOML spelling of each
+/// step just as when resolving a conflict.
+fn field_path(mut kind: &Kind, inside: &str) -> Option<Vec<String>> {
+    let keys = toml_edit::Key::parse(inside).ok()?;
+    let mut path = Vec::new();
+    for key in &keys {
+        kind = match kind {
+            Kind::Table { fields, .. } => &fields.iter().find(|f| f.key == key.get())?.value,
+            Kind::Map { of, .. } => of,
+            _ => return None,
+        };
+        path.push(key.get().to_owned());
+    }
+    (!path.is_empty()).then_some(path)
 }
 
 /// Whether a change can install or remove apps. That a computer goes away doesn't count: nothing happens on the others.
@@ -864,9 +885,7 @@ impl Profile {
                 }
                 Ok(())
             }
-            Spot::Value(entry, field) => {
-                self.set_value(entry, field.as_deref(), Some(value), reach)
-            }
+            Spot::Value(entry, field) => self.set_value(entry, field, Some(value), reach),
             Spot::List(entry) => self.set_list(entry, value, reach),
             Spot::Item(entry, id) => {
                 let kind = item_kind(entry);
@@ -900,7 +919,7 @@ impl Profile {
                 }
                 Ok(())
             }
-            Spot::Value(entry, field) => self.set_value(entry, field.as_deref(), None, reach),
+            Spot::Value(entry, field) => self.set_value(entry, field, None, reach),
             Spot::List(entry) => {
                 let layers = match reach {
                     Reach::Common => vec![Layer::Shared],
@@ -997,7 +1016,7 @@ impl Profile {
     fn set_value(
         &mut self,
         entry: &Entry,
-        field: Option<&str>,
+        field: &[String],
         value: Option<&Json>,
         reach: &Reach,
     ) -> Result<(), Problem> {
@@ -1042,10 +1061,10 @@ impl Profile {
         for layer in &layers {
             // A computer's own value replaces the whole setting, so a single field needs the rest of it as well.
             let whole = match field {
-                None => value
+                [] => value
                     .map(|v| self.incoming(&entry.key, &entry.value, v, layer))
                     .transpose()?,
-                Some(field) => {
+                path => {
                     let mut now = self.value(layer, entry)?;
                     if now.is_none() && value.is_none() {
                         continue;
@@ -1057,11 +1076,13 @@ impl Profile {
                         Some(Json::Object(fields)) => fields,
                         _ => Map::new(),
                     };
-                    match value {
-                        Some(value) => fields.insert(field.to_owned(), value.clone()),
-                        None => fields.shift_remove(field),
-                    };
-                    Some(self.incoming(&entry.key, &entry.value, &fields.into(), layer)?)
+                    change_field(&mut fields, path, value);
+                    if fields.is_empty() && value.is_none() && entry.key.starts_with("preferences.")
+                    {
+                        None
+                    } else {
+                        Some(self.incoming(&entry.key, &entry.value, &fields.into(), layer)?)
+                    }
                 }
             };
             match whole {
@@ -2638,6 +2659,31 @@ fn canonical_id(entry: &Entry, id: &str) -> String {
     };
     let canonical = format.and_then(|format| format.check(id).ok());
     canonical.unwrap_or_else(|| id.to_owned())
+}
+
+/// Edit the current value under the writer lock. Taking away a map's last
+/// item also takes away the empty tables that led to it.
+fn change_field(fields: &mut Map<String, Json>, path: &[String], value: Option<&Json>) {
+    let Some((key, rest)) = path.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        if let Some(value) = value {
+            fields.insert(key.clone(), value.clone());
+        } else {
+            fields.shift_remove(key);
+        }
+        return;
+    }
+    let child = fields
+        .entry(key.clone())
+        .or_insert_with(|| Json::Object(Map::new()));
+    if let Some(nested) = child.as_object_mut() {
+        change_field(nested, rest, value);
+        if nested.is_empty() {
+            fields.shift_remove(key);
+        }
+    }
 }
 
 /// The canonical form of a value: texts as the schema writes them, and fields in its order. What has the wrong type is
