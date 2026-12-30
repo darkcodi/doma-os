@@ -142,7 +142,15 @@ impl Grid {
         let mut grid = match (page, item.report.as_ref()) {
             (Page::Timeline, Some(r)) => timeline(r),
             (Page::Tests, Some(r)) => tests(r, suites),
-            (Page::Crates, Some(r)) => crates(r),
+            (Page::Crates, Some(r)) => {
+                let mut grid = crates(r);
+                if doma_build_server::folder::is_task(&item.args) {
+                    let (built, fresh) = report::counts(r);
+                    grid.note = format!("{built} built, {fresh} up to date.");
+                    grid.foot.clear();
+                }
+                grid
+            }
             (Page::Transfers, _) => transfers(item),
             (Page::Compare, _) if before.is_some() => comparison(before.unwrap(), item),
             _ => Self::default(),
@@ -478,7 +486,11 @@ fn transfers(item: &Record) -> Grid {
         Some(t.uploaded_files),
     );
     phase("Prepare files on server", Some(t.prepare_ms), None, None);
-    if let Some(r) = &item.report {
+    let cargo = item
+        .report
+        .as_ref()
+        .filter(|_| !doma_build_server::folder::is_task(&item.args));
+    if let Some(r) = cargo {
         phase(
             if r.fetch_reused {
                 "Dependencies already available"
@@ -502,7 +514,7 @@ fn transfers(item: &Record) -> Grid {
         Some(t.downloaded_bytes),
         Some(t.downloaded_files),
     );
-    if let Some(r) = &item.report {
+    if let Some(r) = cargo {
         for name in &r.downloads {
             phase(&format!("Downloaded · {name}"), None, None, None);
         }

@@ -15,6 +15,9 @@ use tokio::sync::Notify;
 /// Read just Cargo's command name. Arguments following the name (especially
 /// after --) can contain private paths and credentials.
 fn command(args: &[String]) -> &'static str {
+    if doma_build_server::folder::is_task(args) {
+        return doma_build_server::folder::TASK;
+    }
     let mut words = args.iter().map(String::as_str);
     while let Some(word) = words.next() {
         match word {
@@ -141,6 +144,17 @@ mod tests {
     use std::fs;
     use std::time::Duration;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn a_folder_update_in_the_queue_names_the_install() {
+        let job = shown(Record {
+            args: vec![doma_build_server::folder::TASK.into()],
+            stage: "Waiting for the build server".into(),
+            ..Default::default()
+        });
+        assert_eq!(job.command, "Install from a folder");
+        assert!(job.queued);
+    }
 
     #[tokio::test]
     async fn the_hammer_follows_settings_and_only_active_reports() -> Result<()> {
