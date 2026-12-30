@@ -357,7 +357,7 @@ impl Vault {
         let text = Zeroizing::new(json(&written)?);
         self.secrets.encrypt_password("vault", &text, &For::All)?;
         // This computer's own copy. So no list that comes from somewhere can close the vault here.
-        // TODO in the service: sealed with the password of the sign-in, together with the key of this computer.
+        // The service seals it with what the password of the sign-in opens, together with the key of this computer.
         write(&self.state.join(OWN_KEY), &text)
     }
 
