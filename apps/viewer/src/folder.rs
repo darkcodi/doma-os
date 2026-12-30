@@ -2,29 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use doma_explorer::{disk::read, home::Home, model::Saved};
+use doma_explorer::{disk::read, model::Look};
 use doma_pictures::is_picture;
-use serde::Deserialize;
 
-/// What Explorer keeps, as the toolkit writes it.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct State {
-    app: Saved,
-}
-
-/// Where Explorer keeps how each folder is shown.
-pub fn explorers_state(home: &Path) -> PathBuf {
-    let folder = std::env::var_os("DOMA_STATE").filter(|folder| !folder.is_empty());
-    let folder = folder.map_or_else(|| home.join(".local/state/doma"), PathBuf::from);
-    folder.join("apps/explorer.json")
-}
-
-/// The pictures of a folder. `state` is what [`explorers_state`] names, and without it they go by name.
-pub fn pictures_in(folder: &Path, home: &Path, state: &Path) -> Vec<PathBuf> {
-    let state = std::fs::read(state).unwrap_or_default();
-    let state: State = serde_json::from_slice(&state).unwrap_or_default();
-    let look = state.app.look_of(&Home::new(home), folder);
+/// The pictures of a folder, in the order chosen for it in Explorer.
+pub fn pictures_in(folder: &Path, look: &Look) -> Vec<PathBuf> {
     let mut entries = read::read(folder, &Default::default()).unwrap_or_default();
     entries.retain(|entry| {
         !entry.folder && (look.hidden || !entry.is_hidden()) && is_picture(Path::new(&entry.name))
@@ -184,17 +166,21 @@ mod tests {
         ] {
             std::fs::write(album.join(name), vec![0; long]).unwrap();
         }
-        let state = home.join("explorer.json");
-        let names = || -> Vec<String> {
-            let files = pictures_in(&album, home, &state);
+        let names = |value| -> Vec<String> {
+            let choices = doma_explorer::model::Preferences::read(&value);
+            let look = choices.order_of(&doma_explorer::home::Home::new(home), &album);
+            let files = pictures_in(&album, &look);
             files
                 .iter()
                 .map(|file| file.file_name().unwrap().to_string_lossy().into())
                 .collect()
         };
-        assert_eq!(names(), ["raw.NEF", "walk-9.png", "walk-10.jpg"]);
-        let saved = r#"{"app":{"folders":[{"folder":"~/Pictures/Summer","view":"details","sort":"size","backwards":true}]}}"#;
-        std::fs::write(&state, saved).unwrap();
-        assert_eq!(names(), ["walk-9.png", "raw.NEF", "walk-10.jpg"]);
+        assert_eq!(
+            names(serde_json::json!({})),
+            ["raw.NEF", "walk-9.png", "walk-10.jpg"]
+        );
+        let profile =
+            serde_json::json!({"folders":{"~/Pictures/Summer":{"sort":"size","backwards":true}}});
+        assert_eq!(names(profile), ["walk-9.png", "raw.NEF", "walk-10.jpg"]);
     }
 }

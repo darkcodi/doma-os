@@ -4,7 +4,7 @@
 use doma_bus::types::{Cleared, FileVersion, Job, JobState, Reach, Status, Uncommitted, Version};
 use doma_explorer::home::Home;
 use doma_explorer::model::{
-    Answers, Ask, Explorer, Folder, Item, Moving, News, Saved, Show, Window,
+    Answers, Ask, Explorer, Folder, Item, Moving, News, Preferences, Saved, Show, Window,
 };
 use doma_explorer::outside::{Hands, apps::Apps};
 use doma_explorer::rules::Rules;
@@ -401,17 +401,20 @@ impl Stage {
         }
         let mut service = Service::new();
         set_up(&mut service);
-        Self::on(dir, service, Saved::default())
-    }
-
-    fn on(dir: tempfile::TempDir, service: Service, saved: Saved) -> Self {
-        Self::holding(dir, service, saved, Vec::new())
+        Self::holding(
+            dir,
+            service,
+            Saved::default(),
+            Preferences::default(),
+            Vec::new(),
+        )
     }
 
     fn holding(
         dir: tempfile::TempDir,
         service: Service,
         saved: Saved,
+        preferences: Preferences,
         hold: Vec<fn(&Ask) -> bool>,
     ) -> Self {
         let root = fs::canonicalize(dir.path()).unwrap();
@@ -431,7 +434,7 @@ impl Stage {
         let mut stage = Stage {
             dir,
             apps,
-            files: Explorer::new(home, saved),
+            files: Explorer::with_preferences(home, saved, preferences),
             service,
             hands,
             tell,
@@ -450,16 +453,24 @@ impl Stage {
     pub fn restart(self) -> Self {
         let saved = serde_json::to_string(&self.files.save("boot")).unwrap();
         let saved: Saved = serde_json::from_str(&saved).unwrap();
+        let choices = Preferences::read(&serde_json::json!(self.files.preferences()));
         let Stage { dir, service, .. } = self;
-        Self::on(dir, service, saved.in_session("boot", None))
+        Self::holding(
+            dir,
+            service,
+            saved.in_session("boot", None),
+            choices,
+            Vec::new(),
+        )
     }
 
     /// The same, and what was held back is held back from the start.
     pub fn restart_held(self) -> Self {
         let hold = self.hold.clone();
         let saved = self.files.save("boot");
+        let choices = self.files.preferences().clone();
         let Stage { dir, service, .. } = self;
-        Self::holding(dir, service, saved, hold)
+        Self::holding(dir, service, saved, choices, hold)
     }
 
     /// The end of Explorer, as after SIGTERM.

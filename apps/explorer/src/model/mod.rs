@@ -44,7 +44,7 @@ pub use openers::{AppIcon, OpenWith, Opener, Openers};
 pub use properties::{Earlier, Of, One, Properties, Tab, Tick, Ticks};
 pub use reach::{Answers, Known, Reach, Reaches, Right, Rights};
 pub use repo::Include;
-pub use saved::{Saved, SavedWork};
+pub use saved::{Preferences, Saved, SavedWork};
 pub use work::{Job as Work, WorkKind};
 
 use crate::disk::drives::Drive;
@@ -112,7 +112,8 @@ pub struct Explorer {
     windows: Vec<Window>,
     /// What windows remember besides what they show, by their keys.
     frames: HashMap<String, Frame>,
-    habits: Habits,
+    preferences: Preferences,
+    preferences_changed: bool,
     /// The folders in the folders that are open in a tree, and whether there are folders in them.
     branches: BTreeMap<PathBuf, Vec<(OsString, bool)>>,
     /// Which window goes to a link or a drive that is being opened.
@@ -151,7 +152,6 @@ pub struct Explorer {
     pub(crate) model_icon: Option<AppIcon>,
     /// Another program has put files on the clipboard.
     others_clip: bool,
-    looks: saved::Looks,
     /// All but the one with Doma on it.
     drives: Vec<Drive>,
     disks: disks::Disks,
@@ -179,11 +179,16 @@ enum Wait {
 
 impl Explorer {
     pub fn new(home: Home, saved: Saved) -> Self {
+        Self::with_preferences(home, saved, Preferences::default())
+    }
+
+    pub fn with_preferences(home: Home, saved: Saved, preferences: Preferences) -> Self {
         let mut files = Explorer {
             home,
             windows: Vec::new(),
             frames: HashMap::new(),
-            habits: Habits::default(),
+            preferences,
+            preferences_changed: false,
             branches: BTreeMap::new(),
             wanted_in: HashMap::new(),
             undo: undo::Undo::default(),
@@ -207,7 +212,6 @@ impl Explorer {
             model_icon_turn: None,
             model_icon: None,
             others_clip: false,
-            looks: saved::Looks::default(),
             drives: Vec::new(),
             disks: disks::Disks::default(),
             devices: None,
@@ -869,10 +873,12 @@ impl Explorer {
             folder.path.clone(),
             hidden != folder.look.hidden,
         );
-        let known = self.look_key(key, &path);
-        self.looks.keep(&known, &look);
+        let known = Self::look_key(&self.home, key, &path);
+        self.preferences.folders.insert(known, look);
+        self.preferences_changed = true;
         if hidden {
             self.count(&path);
+            self.read_those(|folder| folder.path == path && folder.finding.is_some());
         }
     }
 
@@ -903,7 +909,7 @@ impl Explorer {
     pub fn resized(&mut self, key: &str, size: (f32, f32)) {
         if key != DESK && self.place(key).is_some() {
             self.frame_mut(key).size = Some(size);
-            self.habits.size = Some(size);
+            self.habits_mut().size = Some(size);
         }
     }
 
@@ -1505,13 +1511,29 @@ impl Explorer {
                 .collect();
         }
         self.branches.retain(|folder, _| !is_in(folder, from));
-        self.looks.moved(&self.home.key(from), &self.home.key(to));
+        self.preferences_changed |= self
+            .preferences
+            .moved(&self.home.key(from), &self.home.key(to));
         // An icon keeps its place under its new name.
         if let (Some(old), Some(new)) = (
             from.file_name().and_then(OsStr::to_str).map(String::from),
             to.file_name().and_then(OsStr::to_str).map(String::from),
         ) && from.parent() == to.parent()
         {
+            if let Some(parent) = to.parent() {
+                let mut keys = vec![self.home.key(parent)];
+                if parent == self.home.path().join("Desktop") {
+                    keys.push(Self::look_key(&self.home, DESK, parent));
+                }
+                for key in keys {
+                    if let Some(look) = self.preferences.folders.get_mut(&key)
+                        && let Some(place) = look.places.remove(&old)
+                    {
+                        look.places.insert(new.clone(), place);
+                        self.preferences_changed = true;
+                    }
+                }
+            }
             for folder in self
                 .folders_mut()
                 .filter(|folder| Some(&*folder.path) == to.parent())

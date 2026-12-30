@@ -3,19 +3,12 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-/// Folders whose look is remembered. The ones that weren't open for the longest time are forgotten first.
-const MOST: usize = 1000;
-
 /// Written by this version, and read by older and newer ones. So every field can be missing, and unknown ones are skipped.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Saved {
     /// The windows that were open, by key.
     pub open: Vec<SavedWindow>,
-    /// What counts for every window.
-    pub habits: Habits,
-    /// The folder that was open last comes last.
-    pub folders: Vec<SavedLook>,
     /// Which boot `leftovers` and `open` are about.
     pub boot: String,
     /// Which sign-in the windows belong to. Older versions only saved the boot.
@@ -52,8 +45,6 @@ pub struct SavedWindow {
     pub back: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub forward: Vec<String>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub tree: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub selected: Vec<String>,
     /// The name somebody was typing.
@@ -61,57 +52,112 @@ pub struct SavedWindow {
     pub renaming: Option<(String, String)>,
 }
 
+/// The profile has the owner's choices, independently of any open windows.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
-pub struct SavedLook {
-    pub folder: String,
-    #[serde(flatten)]
-    pub look: Look,
+pub struct Preferences {
+    pub(super) habits: Habits,
+    pub(super) folders: BTreeMap<String, Look>,
 }
 
-/// How each folder is shown.
-#[derive(Debug, Default)]
-pub(super) struct Looks(Vec<SavedLook>);
-
-impl Looks {
-    /// `None` for a folder that nobody has changed.
-    pub fn of(&self, folder: &str) -> Option<Look> {
-        let known = self.0.iter().find(|saved| saved.folder == folder);
-        known.map(|saved| saved.look.clone())
+impl Preferences {
+    /// The order and visibility that Picture Viewer follows. It has no use for icon positions.
+    pub fn order_of(&self, home: &Home, folder: &Path) -> Look {
+        let mut order = Look::default();
+        if let Some(look) = self.folders.get(&home.key(folder)) {
+            order.hidden = look.hidden;
+            order.sort = look.sort;
+            order.backwards = look.backwards;
+        }
+        order
     }
 
-    pub fn keep(&mut self, folder: &str, look: &Look) {
-        self.0.retain(|saved| saved.folder != folder);
-        if self.0.len() >= MOST {
-            self.0.remove(0);
+    /// A sparse entry for Pictures can choose an order without changing its thumbnails.
+    pub fn read(value: &serde_json::Value) -> Self {
+        let mut choices = Self::deserialize(value).unwrap_or_default();
+        for (key, look) in &mut choices.folders {
+            if Path::new(key).starts_with("~/Pictures")
+                && value["folders"][key].get("view").is_none()
+            {
+                look.view = View::Thumbnails;
+            }
         }
-        self.0.push(SavedLook {
-            folder: folder.into(),
-            look: look.clone(),
-        });
+        choices
     }
 
     /// A folder has another path now, and so have the folders in it.
-    pub fn moved(&mut self, from: &str, to: &str) {
-        for saved in &mut self.0 {
-            let rest = saved.folder.strip_prefix(from).map(String::from);
-            if let Some(rest) = rest.filter(|rest| rest.is_empty() || rest.starts_with('/')) {
-                saved.folder = format!("{to}{rest}");
+    pub(super) fn moved(&mut self, from: &str, to: &str) -> bool {
+        let keys: Vec<_> = self
+            .folders
+            .range(from.to_owned()..)
+            .map(|(name, _)| name)
+            .take_while(|name| name.starts_with(from))
+            .filter(|name| Path::new(name).starts_with(from))
+            .cloned()
+            .collect();
+        for key in &keys {
+            if let Some(look) = self.folders.remove(key) {
+                self.folders
+                    .insert(format!("{to}{}", &key[from.len()..]), look);
             }
         }
-    }
-}
-
-impl Saved {
-    /// How Explorer shows this folder, for a program that goes through what is in it, as Picture Viewer does.
-    pub fn look_of(&self, home: &Home, folder: &Path) -> Look {
-        let key = home.key(folder);
-        let known = self.folders.iter().find(|saved| saved.folder == key);
-        known.map_or_else(|| Look::first(home, folder), |saved| saved.look.clone())
+        !keys.is_empty()
     }
 }
 
 impl Explorer {
+    pub fn preferences(&self) -> &Preferences {
+        &self.preferences
+    }
+
+    /// Only a change to a choice needs another copy of the folder map.
+    pub(crate) fn take_preferences_changed(&mut self) -> bool {
+        std::mem::take(&mut self.preferences_changed)
+    }
+
+    /// Keep the windows, navigation, searches and work in progress where they are.
+    pub fn set_preferences(&mut self, choices: Preferences) {
+        if self.preferences == choices {
+            return;
+        }
+        self.preferences = choices;
+        let tree = self.habits().tree;
+        let mut branches = Vec::new();
+        for (key, frame) in &mut self.frames {
+            if key != DESK && frame.tree != tree {
+                frame.tree = tree;
+                branches.push(key.clone());
+            }
+        }
+        for key in branches {
+            self.look_into_branches(&key);
+        }
+        let mut hidden = BTreeSet::new();
+        for window in &mut self.windows {
+            let Show::Folder(folder) = &mut window.what else {
+                continue;
+            };
+            let key = Self::look_key(&self.home, &window.key, &folder.path);
+            let look = self
+                .preferences
+                .folders
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| Look::first(&self.home, &folder.path));
+            if look != folder.look {
+                if look.hidden != folder.look.hidden {
+                    hidden.insert(folder.path.clone());
+                }
+                folder.look = look;
+                folder.arrange(self.rules.as_ref(), &self.home);
+            }
+        }
+        for path in hidden {
+            self.count(&path);
+            self.read_those(|folder| folder.path == path && folder.finding.is_some());
+        }
+    }
+
     /// What has to survive a restart of Explorer. `boot` names the boot, because some of it is over with the next one.
     pub fn save(&self, boot: &str) -> Saved {
         let open = self.windows.iter().filter(|window| window.key != DESK);
@@ -132,7 +178,6 @@ impl Explorer {
                 window: own.then(|| window.key.clone()),
                 back: keys(&frame.back),
                 forward: keys(&frame.forward),
-                tree: frame.tree,
                 selected: selected
                     .into_iter()
                     .filter_map(|name| name.to_str().map(String::from))
@@ -147,8 +192,6 @@ impl Explorer {
         });
         Saved {
             open: open.collect(),
-            habits: self.habits.clone(),
-            folders: self.looks.0.clone(),
             boot: boot.into(),
             session: None,
             leftovers: self
@@ -181,8 +224,6 @@ impl Explorer {
     }
 
     pub(super) fn restore(&mut self, saved: Saved) {
-        self.habits = saved.habits;
-        self.looks = Looks(saved.folders);
         self.leftovers = saved
             .leftovers
             .iter()
@@ -210,7 +251,7 @@ impl Explorer {
             };
             let (back, forward) = (steps(&window.back), steps(&window.forward));
             let frame = self.frame_mut(&key);
-            (frame.back, frame.forward, frame.tree) = (back, forward, window.tree);
+            (frame.back, frame.forward) = (back, forward);
             if let Some(folder) = self.folder_mut(&key) {
                 folder.select_next = window.selected.iter().map(OsString::from).collect();
                 let path = folder.path.clone();

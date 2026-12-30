@@ -202,7 +202,7 @@ impl Explorer {
 
     /// The ways to show it, also behind the last tool.
     pub fn disk_views(&self) -> Vec<Item> {
-        let details = self.habits.disks_as_details;
+        let details = self.habits().disks_as_details;
         vec![
             Item::new("explorer.view.tiles", "Tiles", "").dot(!details),
             Item::new("explorer.view.details", "Details", "").dot(details),
@@ -241,8 +241,8 @@ impl Explorer {
                 let node = chosen.unwrap_or(Node::Place(Place::Computer));
                 self.show_properties_of_node(Some(key), &node);
             }
-            ("explorer.view.tiles", _) => self.habits.disks_as_details = false,
-            ("explorer.view.details", _) => self.habits.disks_as_details = true,
+            ("explorer.view.tiles", _) => self.habits_mut().disks_as_details = false,
+            ("explorer.view.details", _) => self.habits_mut().disks_as_details = true,
             ("explorer.try-again", _) => self.look_at_disks(),
             ("explorer.control-panel", _) => self.ask(Ask::Settings(String::new())),
             _ => match id.strip_prefix("explorer.pane.eject.") {

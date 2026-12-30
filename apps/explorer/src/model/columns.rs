@@ -65,7 +65,7 @@ impl Explorer {
         let name = Item::new("explorer.column.name", "Name", "").tick(true);
         let others = COLUMNS.iter().map(|column| {
             let id = format!("explorer.column.{}", column.id);
-            Item::new(id, column.title, "").tick(self.habits.shows(column))
+            Item::new(id, column.title, "").tick(self.habits().shows(column))
         });
         [name.only_if(false)].into_iter().chain(others).collect()
     }
@@ -75,8 +75,8 @@ impl Explorer {
         let Some(column) = COLUMNS.iter().find(|column| column.id == id) else {
             return;
         };
-        let shows = !self.habits.shows(column);
-        let chosen = &mut self.habits.columns_chosen;
+        let shows = !self.habits().shows(column);
+        let chosen = &mut self.habits_mut().columns_chosen;
         // Only what somebody has chosen is written down.
         match shows == column.usual {
             true => chosen.remove(id),

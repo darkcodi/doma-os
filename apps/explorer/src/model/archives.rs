@@ -119,7 +119,7 @@ impl Explorer {
 
     /// A double-click on an archive that no app opens. The first time, it is a question.
     pub(super) fn open_archive(&mut self, archive: &Path) {
-        if self.habits.extracts {
+        if self.habits().extracts {
             return self.extract_beside(archive.to_owned(), None);
         }
         let name = name_of(archive);
@@ -140,7 +140,7 @@ impl Explorer {
     }
 
     pub(super) fn extract_from_now_on(&mut self, archive: PathBuf, key: Option<&str>) {
-        self.habits.extracts = true;
+        self.habits_mut().extracts = true;
         self.extract_beside(archive, key);
     }
 
