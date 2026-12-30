@@ -25,7 +25,7 @@
 pub mod fake;
 mod types;
 
-pub use types::{Answer, By, Entry, Grant, Kind, Question, Verdict};
+pub use types::{Answer, By, Entry, Grant, Kind, Question, Shown, Verdict};
 
 use doma_bus::{Error, GuardProxy};
 use doma_who::{Chain, Reader};

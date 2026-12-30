@@ -2360,6 +2360,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-question"
+version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-guard",
+ "doma-toolkit",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "doma-radio-keeper"
 version = "0.2.6"
 dependencies = [
