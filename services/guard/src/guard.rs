@@ -138,6 +138,7 @@ impl Guard {
             used: question.used.clone(),
             // Whoever hears a no gets nothing.
             seen: question.seen && verdict.answer.is_yes(),
+            private: question.private,
             ..Entry::default()
         });
         verdict

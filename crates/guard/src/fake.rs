@@ -103,6 +103,7 @@ impl Fake {
                     pid: 1,
                     since: now,
                     until,
+                    private: question.private,
                 });
             }
             world.log.push(Entry {
@@ -116,6 +117,7 @@ impl Fake {
                 item: question.item.clone(),
                 used: question.used.clone(),
                 seen: question.seen && answer.is_yes(),
+                private: question.private,
                 ..Entry::default()
             });
             world.asked.push(question);
