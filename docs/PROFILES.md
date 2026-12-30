@@ -222,6 +222,17 @@ automatic = false
 
 The third setting controls [getting changes from your repository](ARCHITECTURE.md#getting-changes-from-your-repository). It is independent of both boxes and has no control in the window.
 
+### Looking for keys in your files
+
+Once a day, Doma looks for [keys that every program can read](SECURITY.md#keys-that-lie-around). This turns it off:
+
+```toml
+[security]
+keys-in-files = false
+```
+
+It counts at once. **Look once a day** in the menu of the window [Keys in your files](DESIGN.md#keys-in-your-files) writes the same line. The list and what you don't want to be warned about aren't in the profile. They stay on the computer.
+
 ### A photo of your own
 
 The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. No line in `doma.toml` names it.

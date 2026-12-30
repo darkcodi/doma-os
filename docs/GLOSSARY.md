@@ -81,6 +81,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
+**Keys in your files.** The list of [keys that lie around](SECURITY.md#keys-that-lie-around) in plain files, and the window that shows it. Its program is `doma-loose-keys`.
+
 **Link to your apps.** It says which app set counts.
 
 **Lock file.** `flake.lock`, which records the exact version of every input.

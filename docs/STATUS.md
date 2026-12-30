@@ -98,6 +98,7 @@ All of these work with made-up devices or services.
 | [Halves of the screen](DESIGN.md#windows) | A real mouse or touchpad against the edge of a real monitor |
 | [Printers](DESIGN.md#printers) and [the print window](DESIGN.md#the-print-window) | Paper. How Doma's font looks in print, whether margins, both sides, landscape and colors come out as the window shows them, and what a real printer says when it has no paper or is switched off |
 | A printer that needs a driver | A real Brother, Samsung or Epson: whether a page comes out right, what it says about itself over USB and in the network, and how long **Install** takes |
+| [Keys in your files](DESIGN.md#keys-in-your-files) | A look at a home folder that somebody has used for years: how long it takes, how many of the keys are none, and which are missing. After a move: `cargo publish`, the commands of AWS, Docker, Git and `gh`, and `ssh`, each with a real account |
 | [Services](DESIGN.md#services) | Stopping a service of a real Doma computer, or turning one off for good. Some may show up as added by you although NixOS brought them: then they are missing in `crates/units/services.toml` |
 | My Computer | Its numbers on a Doma computer. They were right on a PC with an encrypted Btrfs. A real Windows partition, above all one of a Windows that was put to sleep instead of shut down, a real USB drive, and Doma that runs from one |
 | [A photo of your own](DESIGN.md#users-and-passwords) | A photo from a phone, and the sign-in of a real computer with it |
