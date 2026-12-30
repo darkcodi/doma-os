@@ -199,7 +199,7 @@ git push
 
 **Before each release, run `tests/queue.sh nix run .#check-release` on the commit to tag.** It runs all checks outside virtual machines and two VM tests, one after the other. `vm-boot-menu` tries the menu with the versions at startup. `vm-unlock` opens an encrypted disk with its passphrase. For all the VM tests too, use `tests/queue.sh nix run .#check`. Both commands check the finished programs last.
 
-Before the tag of a release is pushed, do step 3 again with `--upload --release`.
+When the owner asks for a release, [upload and check the permanent copies](#publishing-a-release) before tagging it.
 
 **Before every push of main, run `nix/programs.sh --check`.** It takes some seconds and downloads no program. It says whether the last commit names its own programs, whether they are on GitHub, and whether they are the same ones. Git can do that by itself. Turn it on once in your copy of the repository:
 
@@ -229,35 +229,63 @@ HP's package is only needed for one file in it, and no computer with Doma gets i
 
 ## Release pages
 
-The page of a release on GitHub is for people who want to see what is new, and not for engineers. Its text is in `docs/releases/v0.2.0.md`, and its pictures are in `docs/images/releases/v0.2.0`. From the top:
+**Every release goes to Doma Update.** It follows the version tags in Git and uses the [finished programs](#finished-programs). It doesn't need an ISO. From 0.2.7 on, the last number decides what else to prepare and publish.
+
+| Version | What goes on the GitHub release |
+| --- | --- |
+| Patch, such as 0.2.7 | The page with its pictures. Skip building, packing and uploading all five installer files, even during local preparation |
+| `x.y.0`, such as 0.3.0 | The page and five matching files. Include `doma.iso`, `doma.iso.sha256`, `try-doma.sh`, the Try Doma `.deb` and the AppImage |
+
+Write the page for somebody who wants to see what is new. Its text goes in `docs/releases/vVERSION.md` and its pictures in `docs/images/releases/vVERSION/`. Keep this order.
 
 1. **One large picture of the desktop,** and two or three sentences: what this version is, and why somebody would want it.
 2. **In short:** three to five lines, which [a program reads, too](#in-short).
 3. **What's new:** a table with two columns. It has only the biggest changes, 8 to 10 of them, and the most visible ones first. Each is a picture, a bold name, and one or two short sentences about what you can do now, not about how it is made. Below the table stands *...and many more!* A folded list of small things can follow, with at most ten lines.
-4. **Update** and **Try it:** the shortest way for somebody who has Doma, and for somebody who has never heard of it, with the warning about files.
+4. **Update** says how to install the update in Doma Update. **Try it** warns about losing files. For `x.y.0`, link all five downloads under that tag. For a patch, link to **Try it** on the installer page for that series, [0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it) until 0.3.0, then `x.y.0`. Never point a download at the patch tag or `latest`. Say which version starts, how to update after signing in and [when a restore can fail](INSTALLER.md#getting-everything-back).
 5. **Good to know:** what doesn't work yet and what nobody has tried, from [Status](STATUS.md).
-6. **Files, checksum, licenses and source code,** folded away in `<details>`. The licenses of other programs [ask for their part of it](INSTALLER.md#making-an-image), so nothing of that may get lost.
+6. Fold **licenses and source code** away in `<details>`. Include the files and checksum when there is a new installer. Keep the [sources of the other programs](INSTALLER.md#making-an-image) with the version that ships them.
 
 **Pictures** are real ones of that version, from a [virtual screen](TESTING.md#virtual-screens) of 1920 × 1080 at 150%, with made-up people. System Properties and the free space in Explorer show the computer that the screen runs on, so look at them twice. In the table, a picture is only about 400 pixels wide. So cut out the window or the menu that it is about, three units wide and two high. They are saved as WebP without loss, or as PNG, below 300 KB each.
 
-**The order matters,** because the page takes its pictures from `main`, by their full address: `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`. So push the pictures and the text first, and make the page after that. Later, the pictures stay where they are.
+### Preparing a release locally
+
+Keep the candidate on this PC until the owner asks for the release. No GitHub draft, tag or release upload. Ordinary work on `main` and its program cache continues.
+
+1. Set the version in `Cargo.toml` and [`nix/starter/doma.toml`](INSTALLER.md#making-an-image). Update `Cargo.lock`, `crates/profile/tests/data/schema.json` and `nix/starter/setup.json` too. Change the release link in the candidate README. Change its installer link and the links in [Installer](INSTALLER.md) only for a new installer.
+2. Take the pictures, write the page and check it. The `release_pages` test in `doma-fakes` checks the pictures, **In short** and the download links. Commit the changes locally. [Pack the finished programs](#finished-programs) and commit `nix/programs.json` if it changed.
+3. Record the version and the exact commit. Run `tests/queue.sh nix run .#check-release` on that clean commit. Patches keep **every** check, including `try-doma` with a dummy file, then `vm-boot-menu` and `vm-unlock` one at a time and `finished-programs` last.
+4. **Only for `x.y.0`**, run `tests/queue.sh nix build --out-link result-image .#image` and `tests/queue.sh nix build --out-link result-try .#try-doma` on that same commit. Put the ISO and its checksum from `result-image/`, both packages from `result-try/` and `nix/iso/try-doma.sh` together. Run `sha256sum --check doma.iso.sha256` in that folder. Read `image.toml` with `dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`. The two packages share this file. Check the size and SHA-256 of the ISO and its address ending in `releases/download/vVERSION/doma.iso`.
+
+If the version or commit changes, prepare and check the new one. The aim is to publish within five minutes once that exact commit is ready. Never leave out a check to make the time.
+
+### Publishing a release
+
+**Only when the owner asks**, put the prepared commit on `main`. Check that the version and commit still match. Run `tests/queue.sh nix run .#check-release` on the clean commit to tag, and stop on any failure. Follow [Finished programs](#finished-programs) for the usual upload and `nix/programs.sh --check` before pushing `main`. Push the text and pictures first, because the page reads them from `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`.
+
+**Before creating the tag**, run `tests/queue.sh nix/programs.sh --upload --release /tmp/programs`. For each path in `nix/programs.json`, compare its `narHash` with `NarHash` in the corresponding `.narinfo` in `programs-releases`. Check that the file named by its `URL` is there too. The usual `--check` can also find copies in `programs-main`, which expire. Stop if the permanent copies are missing or the commit needs a change.
+
+Tag the checked commit and push that tag. Set `version` to the release number without the `v`. In Bash, pass files to GitHub only for an installer release, with `installer` set to the folder prepared above.
 
 ```sh
-git push
-gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh try-doma_0.2.0_amd64.deb Try-Doma-0.2.0-x86_64.AppImage --title "Doma OS 0.2.0" --notes-file docs/releases/v0.2.0.md
-gh release edit v0.2.0 --notes-file docs/releases/v0.2.0.md        # When the text has changed
+files=()
+if [[ $version == *.0 ]]; then
+  files=("$installer"/{doma.iso,doma.iso.sha256,try-doma.sh}
+         "$installer/try-doma_${version}_amd64.deb" "$installer/Try-Doma-$version-x86_64.AppImage")
+fi
+gh release create "v$version" --verify-tag --title "Doma OS $version" \
+  --notes-file "docs/releases/v$version.md" "${files[@]}"
 ```
 
-**The two files of [Try Doma](INSTALLER.md#try-doma-the-app) belong to exactly this `doma.iso`.** `nix build .#try-doma` takes the image of `nix build .#image` from the same commit. So compare before you upload: `sha256` in the `image.toml` of the package (`dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`) is what `doma.iso.sha256` says. The app looks for the image at `releases/download/vVERSION/doma.iso`, so that name has to stay.
+Check the published tag, page, pictures and links. There should be five installer files on `x.y.0` and none on a patch. Leave earlier release pages, pictures and downloads untouched.
 
-**Then name the release in `nix/released.nix`,** and commit that. It is one line, and the test of a [real update](TESTING.md#acceptance-tests) starts with this version from then on. This prints the line, once the tag is on GitHub and the programs are in `programs-releases`:
+### After a release
+
+**After every release, including a patch,** update the line in `nix/released.nix` and commit it on `main`. The test of a [real update](TESTING.md#acceptance-tests) starts with the newest release, even when the installer is older. Once the tag and permanent programs are on GitHub, this prints the line.
 
 ```sh
-tests/nix.sh flake prefetch --json github:darkcodi/doma-os/v0.2.2 |
+tests/nix.sh flake prefetch --json "github:darkcodi/doma-os/v$version" |
   jq --raw-output '"\"github:darkcodi/doma-os/\(.locked.rev)?narHash=\(.hash | @uri)\""'
 ```
-
-`cargo test -p doma-fakes --test release_pages` looks whether all pictures are there and small enough, and whether **In short** has its form.
 
 ### In short
 
