@@ -112,6 +112,19 @@ fn typed_for(who: &Who, what: &Use) -> Option<(i32, u64)> {
     fits.then_some((typed.pid, typed.start))
 }
 
+/// The window tries a key that has just moved in, at a server that takes it. The owner has clicked on it there. What a `ProxyCommand` of
+/// theirs starts is a child of that `ssh`, and not this one.
+fn tried_by_the_window(who: &Who, what: &Use) -> Option<(i32, u64)> {
+    let [ssh, window, ..] = &who.programs[..] else {
+        return None;
+    };
+    let fits = matches!(what, Use::SignIn { .. })
+        && ssh.name == "ssh"
+        && ssh.of_system
+        && window.part == "doma-keys";
+    fits.then_some((ssh.pid, ssh.start))
+}
+
 /// Somebody who wants something, as the front ends of the service hand them on.
 #[derive(Debug, Clone)]
 pub struct Asker {
@@ -161,6 +174,15 @@ impl Asker {
     /// Whether this may happen without a question. **What leaves Doma Keys always needs a click.** What only uses a key doesn't if the
     /// owner has typed it, and if it goes where the words of the command lead.
     pub fn is_free(&self, what: &Use) -> Option<Free> {
+        if let Some(tried) = tried_by_the_window(&self.who, what) {
+            let Use::SignIn { server, .. } = what else {
+                return None;
+            };
+            return (server.is_proven && server.is_meant).then_some(Free {
+                answer: Answer::Click,
+                once_for: Some(tried),
+            });
+        }
         let typed = typed_for(&self.who, what)?;
         let once_for = match what {
             Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. } => {
@@ -404,6 +426,34 @@ mod tests {
                 "{not_typed:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_window_may_try_a_key_and_nobody_else_below_it() {
+        let below = |first: &str, part: &str| {
+            let mut asker = chain(&[(first, false, true), ("doma-keys", false, true)]);
+            asker.who.programs[1].part = part.into();
+            asker
+        };
+        let good = sign_in(server(true, true));
+        let free = below("ssh", "doma-keys").is_free(&good).unwrap();
+        assert_eq!((free.answer, free.once_for), (Answer::Click, Some((10, 0))));
+        // A program with the same name, another part, and another program below the window.
+        for (first, part) in [("ssh", ""), ("ssh", "doma-search"), ("curl", "doma-keys")] {
+            assert_eq!(below(first, part).is_free(&good), None);
+        }
+        let window = below("ssh", "doma-keys");
+        assert_eq!(window.is_free(&sign_in(server(false, true))), None);
+        assert_eq!(window.is_free(&sign_in(server(true, false))), None);
+        assert_eq!(window.is_free(&push(server(true, true))), None);
+        // `ProxyCommand` of the owner's settings.
+        let mut proxy = chain(&[
+            ("ssh", false, true),
+            ("ssh", false, true),
+            ("doma-keys", false, true),
+        ]);
+        proxy.who.programs[2].part = "doma-keys".into();
+        assert_eq!(proxy.is_free(&good), None);
     }
 
     #[test]

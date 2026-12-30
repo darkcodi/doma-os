@@ -49,6 +49,7 @@ pub trait Core: Send + Sync {
     fn details(&self, id: &Id) -> Result<Details, Refusal>;
 
     /// The entry that this server took last, by the checksum of its key. It goes first, because the first key that fits decides the account.
+    /// The SSH agent keeps more of the kind under names of its own, such as `git@SHA256:… <number>` for an account where this entry was used.
     fn takes(&self, server: &str) -> Option<Id>;
     fn took(&self, server: &str, id: &Id);
 
@@ -69,6 +70,9 @@ pub trait Core: Send + Sync {
     /// **Whoever calls this vouches for the click.** Those are the socket of the owner after [`crate::may`], Firefox after
     /// [`Core::offer`], and the Secret Service for an app that gets back what it has saved itself.
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal>;
+
+    /// Writes down that somebody wanted this and that nobody was asked, because a rule says no: [`Use::Forwarded`].
+    fn refuse(&self, _by: &Asker, _id: &Id, _what: &Use) {}
 
     /// Asks about something that isn't about one entry, such as [`Use::Export`], and writes it down.
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal>;
