@@ -58,6 +58,19 @@ impl Places {
         })
     }
 
+    /// Records of projects that were deleted. If files of one are still in the safe place, it may only be on another disk.
+    fn forget_what_is_gone(&self) {
+        for entry in fs::read_dir(&self.state).into_iter().flatten().flatten() {
+            let file = entry.path();
+            let is_gone = |record: Record| record.away.is_empty() && !record.path.exists();
+            if file.extension().is_some_and(|end| end == "json") && read(&file).is_some_and(is_gone)
+            {
+                fs::remove_file(file.with_extension("lock")).ok();
+                fs::remove_file(file).ok();
+            }
+        }
+    }
+
     fn file(&self, key: &Path) -> PathBuf {
         self.state
             .join(format!("{}.json", crate::id_of([&key.to_string_lossy()])))
@@ -189,6 +202,7 @@ impl Project {
         project.record.is_quiet = project.state() == State::Quiet;
         // A folder without anything to say would only leave files behind.
         if repository.is_some() || !project.look.is_empty() {
+            places.forget_what_is_gone();
             project.save(places)?;
         }
         Ok(Some(project))

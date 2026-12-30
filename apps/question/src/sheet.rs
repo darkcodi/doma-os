@@ -53,6 +53,8 @@ pub enum Part {
     Text(String),
     /// Something exact, such as a command. A long one scrolls, and nothing of it is left out.
     Exactly(String),
+    /// A whole file. It is always as high, so that the buttons stay in their place from file to file.
+    File(String),
     /// `Folder:` and what it is, line by line.
     Facts(Vec<(String, String)>),
     /// Two columns with small heads.

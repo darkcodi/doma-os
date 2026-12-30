@@ -84,7 +84,7 @@ impl Kind for Project {
                 };
                 let is_last = at + 1 == self.files.len();
                 let next = if is_last { "Back" } else { "Next file" };
-                (head, vec![Part::Exactly(lines(&file.text))], next)
+                (head, vec![Part::File(lines(&file.text))], next)
             }
         };
         let mut buttons = vec![

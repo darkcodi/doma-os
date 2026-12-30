@@ -10,6 +10,8 @@ use doma_toolkit::*;
 const HEIGHT: f32 = 104.0;
 /// So many lines of a table or of facts show. More of them scroll.
 const LINES: usize = 10;
+/// And of a file.
+const FILE: usize = 14;
 
 /// So many rows of a list show.
 const ROWS: usize = 6;
@@ -101,6 +103,16 @@ fn part(part: &Part) -> View {
     match part {
         Part::Text(text) => words(text),
         Part::Exactly(text) => ask::whole(text),
+        Part::File(text) => {
+            let height = Look::built_in().size.row * FILE as f32;
+            let inside = column([words(text).rigid()]).paddings(3.0, 6.0, 3.0, 6.0);
+            scroll("question.file", inside)
+                .name(text.as_str())
+                .bar_when_needed()
+                .height(height)
+                .rigid()
+                .surface(doma_toolkit::Part::Sunk)
+        }
         Part::Facts(facts) => {
             let cells = facts
                 .iter()

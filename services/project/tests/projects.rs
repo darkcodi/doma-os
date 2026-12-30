@@ -560,6 +560,17 @@ fn another_project_in_the_same_place_is_another_question() {
     home.git("", "clone -q https://github.com/eve/shop");
     home.settle();
     assert_eq!(home.asked().len(), 2);
+    // Nothing is left of projects that are gone.
+    let records = || {
+        let all = fs::read_dir(home.at(".local/state/doma/projects"))
+            .unwrap()
+            .flatten();
+        all.filter(|entry| entry.path().extension().is_some_and(|end| end == "json"))
+            .count()
+    };
+    fs::remove_dir_all(home.at("shop")).unwrap();
+    home.git("", "clone -q https://github.com/eve/shop other");
+    assert_eq!(records(), 1);
 }
 
 #[test]

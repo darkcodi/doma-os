@@ -1768,9 +1768,7 @@ let
               "post-merge"
               "post-rewrite"
             ];
-            claude =
-              claude != null
-              && lib.hasSuffix "/bin/doma-claude-policy" (builtins.fromJSON claude.text).policyHelper.path;
+            claude = claude != null && lib.hasInfix "/bin/doma-claude-policy\"" claude.text;
             npm = lib.filter (lib.hasSuffix "_CONFIG_SCRIPT_SHELL") (
               lib.attrNames config.environment.sessionVariables
             );
