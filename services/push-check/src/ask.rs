@@ -3,9 +3,7 @@
 use crate::look::Key;
 use crate::words::{Said, Why};
 use rustix::event::{PollFd, PollFlags, poll};
-use rustix::process::{
-    Pid, PidfdFlags, Signal, getppid, pidfd_open, set_parent_process_death_signal,
-};
+use rustix::process::{Signal, getppid, set_parent_process_death_signal};
 use rustix::time::Timespec;
 use serde::Deserialize;
 use std::env;
@@ -38,11 +36,6 @@ struct Line {
     /// The one that is chosen in the list.
     #[serde(default)]
     key: usize,
-}
-
-/// Something that ends with the program that has started this one. Then the window closes, because nobody waits for the answer.
-pub fn parent() -> Option<OwnedFd> {
-    pidfd_open(getppid()?, PidfdFlags::empty()).ok()
 }
 
 /// Somebody who has signed in over the network sees no window of this computer.
@@ -200,10 +193,4 @@ fn copy(said: &Said<'_>, commit: &str, path: &[u8]) -> io::Result<PathBuf> {
     // Changing the copy would change nothing.
     fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o400))?;
     Ok(file)
-}
-
-/// The words that a program was started with, or none if it is gone.
-pub fn words_of(pid: Pid) -> Vec<Vec<u8>> {
-    let words = fs::read(format!("/proc/{}/cmdline", pid.as_raw_nonzero())).unwrap_or_default();
-    words.split(|b| *b == 0).map(<[u8]>::to_vec).collect()
 }

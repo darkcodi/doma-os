@@ -1344,9 +1344,9 @@ mod differences_in_plain_words {
                 "Look for keys in your files: off",
             ),
             (
-                "",
                 "[security]\nkeys-in-pushes = false",
-                "Ask before a push with a key in it: off",
+                "",
+                "Ask before a push with a key in it: on",
             ),
             (
                 "",

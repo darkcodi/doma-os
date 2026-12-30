@@ -213,13 +213,21 @@ fn a_key_stays_here_and_the_agent_reads_why() {
     assert_eq!(asked["keys"][0]["file"], "src/config.rs");
     assert_eq!(asked["keys"][0]["line"], 3);
     assert!(!asked.to_string().contains(&key[4..20]));
+    // The window reads the same one in its own tests.
+    let sample = include_str!("../../../apps/question/questions/push.json");
+    let sample: serde_json::Value = serde_json::from_str(sample).unwrap();
+    let names = |value: &serde_json::Value| -> Vec<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(names(&asked), names(&sample));
+    assert_eq!(names(&asked["keys"][0]), names(&sample["keys"][0]));
 
     // Taking it out on top doesn't help, and the text says so.
     desk.commit("src/config.rs", "// Settings\n");
     let (ok, text) = desk.push();
     assert!(!ok);
     assert!(
-        text.contains(&format!("Taking it out in a new commit isn't enough")),
+        text.contains("Taking it out in a new commit isn't enough"),
         "{text}"
     );
     assert!(
@@ -358,6 +366,14 @@ fn a_window_that_does_not_open_is_no_yes() {
 #[test]
 fn the_window_goes_with_the_push() {
     let desk = Desk::new();
+    // A shell that waits is between Git and the program.
+    let program = desk.at("bin/doma-push-check").display().to_string();
+    script(&desk.at("bin/waits"), &format!("{program} \"$@\"\nexit $?"));
+    let hook = format!(
+        "[hook \"doma-keys\"]\n\tevent = pre-push\n\tcommand = {}\n",
+        desk.at("bin/waits").display()
+    );
+    fs::write(desk.at("gitconfig"), hook).unwrap();
     desk.commit("src/config.rs", &settings(&fake::aws_secret(1)));
     let folder = desk.folder.path().display().to_string();
     let pid = desk.at("pid");
@@ -476,6 +492,22 @@ fn a_fork_needs_no_look_at_the_original() {
     desk.commit("a.txt", "a\n");
     let (ok, text) = desk.push();
     assert!(ok, "{text}");
+}
+
+#[test]
+fn a_push_that_only_pretends_asks_nobody() {
+    let desk = Desk::new();
+    desk.commit("src/config.rs", &settings(&fake::aws_secret(1)));
+    assert!(
+        said(
+            desk.command(&["push", "--dry-run", "origin", "HEAD"])
+                .output()
+                .unwrap()
+        )
+        .0
+    );
+    assert!(desk.asked().is_none());
+    assert!(!desk.push().0);
 }
 
 #[test]
