@@ -2372,6 +2372,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-project"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-log",
+ "doma-starts",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "doma-question"
 version = "0.2.6"
 dependencies = [
@@ -2704,6 +2717,21 @@ version = "0.2.6"
 dependencies = [
  "doma-log",
  "serde",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "doma-starts"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "hex",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
 ]

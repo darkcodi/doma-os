@@ -63,9 +63,11 @@ doma-preview = { path = "crates/preview" }
 doma-printing = { path = "crates/printing" }
 doma-units = { path = "crates/units" }
 doma-profile = { path = "crates/profile" }
+doma-project = { path = "services/project" }
 doma-screens = { path = "crates/screens" }
 doma-secrets = { path = "crates/secrets" }
 doma-snapshot = { path = "crates/snapshot" }
+doma-starts = { path = "crates/starts" }
 
 age = { version = "0.13", features = ["armor"] }
 anyhow = "1"
