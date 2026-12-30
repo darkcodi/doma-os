@@ -53,7 +53,7 @@ impl Fingers {
         let ways = self.way.iter().skip(1).map(|(_, dx, dy)| used(*dx, *dy));
         let (x, y) = ways.fold((0.0, 0.0), |all, way| (all.0 + way.0, all.1 + way.1));
         let seconds = f64::from(last.wrapping_sub(*first)) / 1000.0;
-        (seconds > 0.0).then(|| (x / seconds, y / seconds))
+        (seconds > 0.0).then_some((x / seconds, y / seconds))
     }
 }
 

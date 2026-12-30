@@ -31,7 +31,7 @@ fn every_link_in_the_docs_leads_somewhere() {
                     } else {
                         headings
                             .entry(file)
-                            .or_insert_with_key(|file| anchors(file))
+                            .or_insert_with_key(anchors)
                             .contains(heading)
                     };
                 if !is_right {
