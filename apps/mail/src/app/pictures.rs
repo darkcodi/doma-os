@@ -125,19 +125,18 @@ pub fn connect(tell: Sender<Msg>) -> mpsc::Sender<Download> {
     send
 }
 
-impl Window {
+impl Preview {
     pub fn show_formatting(&mut self, cx: &Cx<Msg>) {
-        let Some(preview) = &mut self.preview else {
-            return;
-        };
-        if preview.rendered.is_some() {
-            preview.pictures = Pictures::default();
-            preview.rendered = None;
-        } else if preview.message.html.is_some() {
-            preview.pictures.reflow = Some(cx.sender());
+        if self.rendered.is_some() {
+            self.pictures = Pictures::default();
+            self.rendered = None;
+        } else if self.message.html.is_some() {
+            self.pictures.reflow = Some(cx.sender());
         }
     }
+}
 
+impl Window {
     pub fn draw_message(&mut self) {
         let Some(preview) = &mut self.preview else {
             return;
