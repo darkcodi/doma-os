@@ -17,6 +17,14 @@ use std::time::Duration;
 /// Fields with their values.
 pub type Values = Vec<(String, Secret)>;
 
+/// A file in which oo7 has passwords of apps. It is encrypted with the password of the sign-in.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OldFile {
+    /// `login.keyring`
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
 /// **What is open when.** Passwords of apps ([`crate::Kind::App`]) follow [`Status::apps_open`], and everything else follows
 /// [`Status::is_open`]. That counts for every method here: `details`, `change`, `delete`, `keep` and `click` say [`Refusal::Locked`]
 /// otherwise. Only `use_it` goes on with what a running permission covers.
@@ -49,6 +57,7 @@ pub trait Core: Send + Sync {
     fn details(&self, id: &Id) -> Result<Details, Refusal>;
 
     /// The entry that this server took last, by the checksum of its key. It goes first, because the first key that fits decides the account.
+    /// The SSH agent keeps more of the kind under names of its own, such as `git@SHA256:… <number>` for an account where this entry was used.
     fn takes(&self, server: &str) -> Option<Id>;
     fn took(&self, server: &str, id: &Id);
 
@@ -69,6 +78,17 @@ pub trait Core: Send + Sync {
     /// **Whoever calls this vouches for the click.** Those are the socket of the owner after [`crate::may`], Firefox after
     /// [`Core::offer`], and the Secret Service for an app that gets back what it has saved itself.
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal>;
+
+    /// An app gets back what it has saved itself, see [`crate::apps::may`]. Nobody is asked, and **it isn't in the log:** Mail does this every
+    /// few minutes. When it was used last is worth writing down once an hour.
+    fn own_app(&self, by: &Asker, id: &Id) -> Result<Secret, Refusal>;
+
+    /// This came from oo7, and now it is known whose it is: the field [`crate::field::APP`] gets this name. The line in the log is there
+    /// already.
+    fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal>;
+
+    /// Writes down that somebody wanted this and that nobody was asked, because a rule says no: [`Use::Forwarded`].
+    fn refuse(&self, _by: &Asker, _id: &Id, _what: &Use) {}
 
     /// Asks about something that isn't about one entry, such as [`Use::Export`], and writes it down.
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal>;
@@ -105,6 +125,7 @@ pub trait Core: Send + Sync {
     /// [`crate::firefox::Place::patience`], and if another one takes its place. A list takes the place of a list, and a balloon that of a
     /// balloon. Whoever waited for the old one hears `None` right away.
     fn offer(&self, offer: Offer) -> Option<usize>;
+    /// Also one that hasn't opened yet: then it never does, and [`Core::offer`] gives `None` at once. A page can stop waiting at any moment.
     fn close(&self, offer: u64);
 
     /// Opens the window at this place. See [`crate::window`] for programs that aren't the service.
@@ -124,6 +145,13 @@ pub trait Core: Send + Sync {
     /// For the Secret Service: waits for the next desk, and gives the files that it has brought, the open session bus first. `None` once the
     /// service ends.
     fn next_bus(&self) -> Option<Vec<OwnedFd>>;
+
+    /// What was in the files of oo7 that came with the desk. They are sealed and kept, and those that the password of the last sign-in opens
+    /// are taken over. That takes up to a second for each new one, and nothing for one that is known.
+    fn take_old(&self, files: Vec<OldFile>);
+
+    /// Whether oo7 has files here that nothing has opened yet. **Then an app that finds nothing must not hear that there is nothing.**
+    fn old_waits(&self) -> bool;
 
     /// What only the socket of the owner asks for. [`crate::may`] has said yes already.
     fn more(&self, by: &Asker, request: Request) -> Result<Reply, Refusal>;
@@ -188,6 +216,17 @@ impl Feed {
         let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
         inside.1 = true;
         self.rings.notify_all();
+    }
+
+    /// Waits until nobody listens any more.
+    pub fn wait_closed(&self) {
+        let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
+        while !inside.1 {
+            inside = self
+                .rings
+                .wait(inside)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 

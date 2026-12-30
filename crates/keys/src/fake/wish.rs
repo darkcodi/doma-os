@@ -19,6 +19,7 @@ pub const WISHES: &str = "\
   hint WHAT                              still-at-host, not-confirmed, went-back or old-passwords
   list                                   The list at a field of shop.example, at the pointer
   save                                   The balloon after a sign-in at npmjs.com
+  passkey WHAT                           The window for a passkey: use, make, has or unlock
   add TITLE                              An entry comes from the other computer";
 
 impl Fake {
@@ -77,6 +78,20 @@ impl Fake {
                     Choice::new(What::Open),
                 ],
             ),
+            ("passkey", what) => {
+                let what = match what {
+                    "" | "use" => What::Passkey,
+                    "make" => What::NewPasskey,
+                    "has" => What::HasPasskey,
+                    "unlock" => What::Unlock,
+                    _ => return Err(odd()),
+                };
+                let mut choices = vec![Choice::of(what, "sam"), Choice::new(What::AnotherWay)];
+                if what == What::Passkey {
+                    choices.insert(1, Choice::of(what, "sam-bot"));
+                }
+                self.offers(Place::Window, "shop.example", "", choices)
+            }
             ("save", _) => self.offers(
                 Place::Balloon,
                 "npmjs.com",
@@ -119,6 +134,19 @@ mod tests {
     use crate::fake::asker;
     use crate::request::{Reply, Request};
     use crate::{Role, door};
+
+    #[test]
+    fn the_code_of_the_picture_comes_each_time() {
+        let keys = Fake::with_content();
+        let github = keys.rows().into_iter().find(|row| row.title == "GitHub");
+        let id = github.unwrap().id;
+        let digits = Request::Digits { id, copied: false };
+        let Ok(Reply::Digits(digits)) = door::answer(&keys, &asker(Role::Window), digits) else {
+            panic!("it has a code");
+        };
+        assert_eq!(digits.digits.reveal(), "492031");
+        assert!((15..=18).contains(&digits.left), "{}", digits.left);
+    }
 
     #[test]
     fn a_wish_changes_what_a_window_sees() {

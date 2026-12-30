@@ -81,6 +81,20 @@ async fn whoever_calls_is_found_by_the_bus() {
     assert!(caller(&service, &reader, &name).await.is_none());
 }
 
+/// `ssh` runs what is in its words. Whoever reads them must never take a cut one for the whole.
+#[test]
+fn cut_words_say_that_they_are_cut() {
+    let words = |words: &[String]| Who::words(words);
+    let short = ["ssh".to_owned(), "github.com".to_owned()];
+    assert_eq!(words(&short), short);
+    let long = ["ssh".to_owned(), "ä".repeat(5000)];
+    let cut = words(&long);
+    assert_eq!((cut.len(), cut[1].len(), cut[2].as_str()), (3, 4096, "…"));
+    let many = vec![String::new(); 65];
+    let cut = words(&many);
+    assert_eq!((cut.len(), cut[64].as_str()), (65, "…"));
+}
+
 #[test]
 fn what_a_newer_program_says_is_no_yes() {
     let verdict: Verdict = read(r#"{"answer":"perhaps","new":1}"#).unwrap();

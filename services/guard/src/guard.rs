@@ -2,8 +2,9 @@
 
 use crate::grants::{Grants, ended};
 use crate::log::Log;
+use crate::proof::Proofs;
 use crate::window::Window;
-use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict};
+use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict, clean};
 use doma_permissions::Patience;
 use doma_who::{Chain, Program, Reader};
 use jiff::Timestamp;
@@ -52,6 +53,7 @@ pub struct Guard {
     pub log: Log,
     pub grants: Grants,
     pub changed: Changed,
+    pub proofs: Proofs,
     home: PathBuf,
     window: Window,
     /// How long a question is open.
@@ -82,6 +84,7 @@ impl Guard {
             log,
             grants: Grants::new(changed.clone()),
             changed,
+            proofs: Proofs::default(),
             home: setup.home,
             window: setup.window,
             open: setup.patience,
@@ -174,10 +177,20 @@ impl Guard {
                 ..by
             };
         }
-        let asker = chain.asker().folder.as_deref();
+        let asker = chain.asker();
+        if is_only_called_that(chain) {
+            // Any program can have this name.
+            let folder = asker.file.as_deref().and_then(Path::parent);
+            let folder = folder.map(|folder| self.short(folder)).unwrap_or_default();
+            return By {
+                name: clean(&format!("A program named {}", asker.name), 60),
+                place: clean(&folder, 60),
+                ..by
+            };
+        }
         By {
             // Not the name of the owner.
-            place: if asker == Some(&self.home) {
+            place: if asker.folder.as_deref() == Some(&self.home) {
                 String::new()
             } else {
                 by.place
@@ -189,7 +202,7 @@ impl Guard {
     /// `sudo` whose starter has ended says nothing about who wanted it.
     fn by_for(&self, kind: Kind, chain: &Chain) -> By {
         let by = self.by(chain);
-        if kind == Kind::Root && chain.programs.len() == 1 {
+        if kind == Kind::Root && chain.asker().key() == chain.first().key() {
             return By {
                 name: "A program".into(),
                 place: String::new(),
@@ -209,6 +222,10 @@ impl Guard {
             until: None,
         };
         let allowed = || {
+            // What always asks isn't covered by what somebody else has allowed for a while.
+            if question.minutes == 0 {
+                return None;
+            }
             let until = self.grants.covers(question.kind, &question.item, chain)?;
             Some(Verdict {
                 answer: Answer::Until,
@@ -217,6 +234,9 @@ impl Guard {
         };
         if let Some(verdict) = allowed() {
             return verdict;
+        }
+        if question.quiet {
+            return only(Answer::NotAllowed);
         }
         let asker = format!("{:?}", chain.asker().key());
         let turned_away = self.patience().pauses(&asker, Instant::now()).is_some();
@@ -240,6 +260,7 @@ impl Guard {
                     .as_deref()
                     .map(|folder| self.short(folder))
                     .unwrap_or_default(),
+                waiting: self.waiting.load(Ordering::Relaxed).saturating_sub(1),
             };
             let kind = if question.kind == Kind::Key {
                 "key"
@@ -249,10 +270,7 @@ impl Guard {
             match self.window.ask(&self.reader, kind, &shown).await {
                 Ok(answer @ (Answer::Once | Answer::No)) => only(answer),
                 Ok(Answer::Until) if question.minutes > 0 => {
-                    let (kind, item) = (question.kind, &question.item);
-                    let (by, wants) = (self.by(chain), &question.wants);
-                    let minutes = question.minutes;
-                    let until = self.grants.give(chain, by, kind, item, wants, minutes);
+                    let until = self.grants.give(chain, self.by(chain), question);
                     Verdict {
                         answer: Answer::Until,
                         until,
@@ -271,7 +289,11 @@ impl Guard {
         };
         let verdict = tokio::select! {
             verdict = answer => verdict,
-            () = tokio::time::sleep(open) => only(Answer::Nobody),
+            () = tokio::time::sleep(open) => {
+                self.patience().nobody_came(&asker, Instant::now());
+                only(Answer::Nobody)
+            }
+            // Somebody has pressed Ctrl+C, or it has given up.
             () = gone(chain, who) => only(Answer::Nobody),
         };
         if verdict.answer != Answer::Nobody {
@@ -280,6 +302,55 @@ impl Guard {
         }
         verdict
     }
+}
+
+/// Whether it calls itself Claude Code or Codex and nothing speaks for that: root hasn't installed it, the owner hasn't typed it, and it isn't
+/// where its installer puts it. That is no wall, because the owner's programs can write there, too. But a copy somewhere else is odd.
+fn is_only_called_that(chain: &Chain) -> bool {
+    const USUAL: [&str; 6] = [
+        "/.local/share/claude/versions/",
+        "/.local/bin/",
+        "/.claude/local/",
+        "/node_modules/@anthropic-ai/claude-code/",
+        "/node_modules/@openai/codex/",
+        // The owner's apps
+        "/etc/profiles/per-user/",
+    ];
+    let asker = chain.asker();
+    if !matches!(
+        asker.kind,
+        doma_who::Kind::ClaudeCode | doma_who::Kind::Codex
+    ) {
+        return false;
+    }
+    let at = chain.programs.iter().position(|p| p.key() == asker.key());
+    let file = asker.file.as_deref().map(Path::to_string_lossy);
+    let mut said = file.into_iter().chain(asker.words.get(1).map(Into::into));
+    let is_usual = said.any(|file| USUAL.iter().any(|place| file.contains(place)));
+    !is_usual
+        && !is_of_the_system(asker)
+        && !is_an_app_of_the_owner(asker)
+        && !at.is_some_and(|at| chain.typed_at(at))
+}
+
+/// Whether it is in the set of apps that the profile leads to. Its starter there is often another file, so the package counts.
+fn is_an_app_of_the_owner(program: &Program) -> bool {
+    let package = |file: &Path| {
+        file.ancestors()
+            .nth(file.components().count().saturating_sub(4))
+            .map(Path::to_owned)
+    };
+    let Some(own) = program.file.as_deref().and_then(package) else {
+        return false;
+    };
+    let folders = std::fs::read_dir("/etc/profiles/per-user")
+        .into_iter()
+        .flatten()
+        .flatten();
+    folders.into_iter().any(|folder| {
+        let file = folder.path().join("bin").join(&program.name).canonicalize();
+        file.is_ok_and(|file| package(&file) == Some(own.clone()))
+    })
 }
 
 /// The programs that root has installed for everybody.

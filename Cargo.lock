@@ -1501,6 +1501,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
+ "doma-guard",
  "doma-profile",
  "doma-toolkit",
  "futures-util",
@@ -1753,6 +1754,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
  "zbus",
 ]
 
@@ -2583,6 +2585,7 @@ dependencies = [
  "doma-bus",
  "doma-downloads",
  "doma-explorer",
+ "doma-guard",
  "doma-history",
  "doma-key-finder",
  "doma-log",

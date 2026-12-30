@@ -265,17 +265,27 @@ fn load(path: &Path) -> Result<Option<Own>> {
     file.take(16 * 1024)
         .read_to_string(&mut text)
         .map_err(|e| Error::io(path, e))?;
-    text.lines()
-        .map(str::trim)
+    first_key(&text).map(Some).ok_or_else(|| {
+        Error::Other(format!(
+            "{0} doesn't hold a key that Doma can read. Move it away, and Doma makes a new key.",
+            path.display()
+        ))
+    })
+}
+
+/// The key in the text of such a file.
+pub(crate) fn first_key(text: &str) -> Option<Own> {
+    let mut lines = text.lines().map(str::trim);
+    lines
         .find(|line| !line.is_empty() && !line.starts_with('#'))
         .and_then(Own::parse)
-        .map(Some)
-        .ok_or_else(|| {
-            Error::Other(format!(
-                "{0} doesn't hold a key that Doma can read. Move it away, and Doma makes a new key.",
-                path.display()
-            ))
-        })
+}
+
+pub(crate) fn content(own: &Own) -> Zeroizing<String> {
+    Zeroizing::new(format!(
+        "# The key of this computer. It opens your secrets, so never copy it anywhere.\n{}\n",
+        *own.text()
+    ))
 }
 
 fn make_folder(path: &Path) -> Result<()> {
@@ -293,12 +303,8 @@ fn make_folder(path: &Path) -> Result<()> {
 pub(crate) fn write(path: &Path, own: &Own, over: Over) -> Result<bool> {
     let (folder, name) = split(path)?;
     let mut draft = folder.draft(&name, 0o600, 0o700)?;
-    let text = Zeroizing::new(format!(
-        "# The key of this computer. It opens your secrets, so never copy it anywhere.\n{}\n",
-        *own.text()
-    ));
     draft
-        .write_all(text.as_bytes())
+        .write_all(content(own).as_bytes())
         .map_err(|e| Error::io(path, e))?;
     draft.place(over)
 }
