@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (recovery, cancel) = (RecoveryKey::generate(), Cancel::new());
     let (folder, own) = (dir.path().join("vault"), Arc::<InMemory>::default());
     let mut pc = Vault::new(&folder, own.clone(), "pc")?;
-    pc.set_words(&recovery)?;
+    pc.set_words(&recovery, 1)?;
     let repository = Repository::open(&dir.path().join("profile"), Options::default())?;
 
     let at = |time| Stamp {

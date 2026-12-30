@@ -3,10 +3,14 @@
 //! | File | What it does |
 //! | --- | --- |
 //! | `entry.rs` | One entry with its earlier values, and how two versions become one |
-//! | `seal.rs` | Closes a file for everybody without the key of the vault |
-//! | `vault.rs` | All entries of this computer, and what it exchanges with the owner's other ones |
+//! | `vault.rs` | All entries of this computer, and what opens them |
+//! | `circle.rs` | The owner's computers and the 24 words: coming in, letting in, taking one off |
+//! | `take_in.rs` | What comes from the other computers and what goes there, and the same thing twice |
+//! | `set.rs` | The files that travel, and looking into them with nothing but the words |
+//! | `keys.rs`, `seal.rs` | The key of the vault, and closing a file for everybody without it |
 //! | `import.rs` | Takes in many entries at once. `doma-key-import` reads them out of files |
-//! | `export.rs` | A copy that only the recovery key opens, and a table that everybody can read |
+//! | `export.rs` | The whole set in one file, and a table that everybody can read |
+//! | `cuts.rs` | Tests with a power cut after each file |
 //!
 //! # How two computers come together
 //!
@@ -19,19 +23,34 @@
 //!   hears of it, and the next exchange puts it back.
 //! - **A computer that has just come in can't know better.** It sees who has written the set last, and when.
 
+mod circle;
+#[cfg(test)]
+mod cuts;
+mod disk;
 pub mod entry;
 mod export;
 mod import;
+mod keys;
 mod seal;
+mod set;
+mod take_in;
 mod vault;
 
-pub use entry::{Entry, Stamp, Value};
-pub use export::{Copied, table};
+pub use circle::{HostKey, Paper, Removed};
+pub use entry::{Elsewhere, Entry, ITEM, Stamp, Value};
+pub use export::table;
 pub use import::Imported;
 pub use seal::{Closed, VaultKey};
-pub use vault::{Files, Notice, Vault};
+pub use set::{Files, Set};
+pub use take_in::Notice;
+pub use vault::Vault;
 
 pub use doma_secrets::{Access, Asking, Drawer, InMemory, RecoveryKey};
+
+/// Whether an entry is one of the owner, and not only for the vault. Also one that is deleted.
+pub(crate) fn is_there(entry: &Entry) -> bool {
+    !circle::is_for_the_vault(entry) && entry.became().is_none()
+}
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -48,6 +67,9 @@ pub enum Error {
     },
     #[error("There are no keys in your repository yet.")]
     NothingThere,
+    /// There are entries, and nothing that opens them. The 24 words do, see [`Vault::again`].
+    #[error("The key of your vault is damaged. Your 24 words open it again.")]
+    Damaged,
     #[error("There is no such entry any more.")]
     Gone,
     #[error("{0}")]

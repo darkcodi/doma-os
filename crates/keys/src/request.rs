@@ -288,6 +288,14 @@ impl fmt::Debug for Files {
     }
 }
 
+/// How an encrypted copy begins, see [`How::Sealed`]. After that comes [`Files`] as JSON.
+pub const COPY_START: &[u8] = b"DOMA KEYS COPY 1\n";
+
+/// Whether a file with this beginning is an encrypted copy, also one of a newer Doma. The 24 words open it.
+pub fn is_a_copy(first: &[u8]) -> bool {
+    first.starts_with(b"DOMA KEYS COPY ")
+}
+
 /// Bytes that aren't secret. In a message they are Base64.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct Bytes(pub Vec<u8>);

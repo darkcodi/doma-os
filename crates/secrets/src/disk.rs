@@ -397,6 +397,7 @@ impl Draft {
     /// Makes the content safe on the disk and then visible in one step. Returns false if something is there already and
     /// may not go.
     pub fn place(mut self, over: Over) -> Result<bool> {
+        crate::stops::step().map_err(|e| Error::io(&self.path, e))?;
         let path = self.path.clone();
         self.put(over).map_err(|e| Error::io(&path, e))
     }
