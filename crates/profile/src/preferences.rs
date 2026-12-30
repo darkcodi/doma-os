@@ -140,6 +140,7 @@ impl crate::Setup {
 /// The individual values have already passed their schema checks.
 pub(crate) fn invalid_combination(key: &str, value: &serde_json::Value) -> Option<&'static str> {
     match key {
+        "preferences.printers" => crate::printers::invalid(value),
         "preferences.paint" if value["brush"][1] == 3 => {
             Some("The second brush number has to be between 0 and 2.")
         }
