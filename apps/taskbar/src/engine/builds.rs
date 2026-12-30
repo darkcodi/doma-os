@@ -205,11 +205,16 @@ mod tests {
         assert_eq!(jobs[0].command, "cargo test");
         assert_eq!(jobs[0].project, "Program name");
         current.stage = "Testing · 7 of 20 tests".into();
-        write(&current)?;
-        assert_eq!(event().await?.unwrap()[0].progress, Some((7, 20)));
-        current.status = Some(0);
-        write(&current)?;
-        assert_eq!(event().await?, Some(Vec::new()));
+        // Success, failure and cancellation all leave the tray, even before
+        // the recorder closes its marker.
+        for status in [0, 1, 130] {
+            current.status = None;
+            write(&current)?;
+            assert_eq!(event().await?.unwrap()[0].progress, Some((7, 20)));
+            current.status = Some(status);
+            write(&current)?;
+            assert_eq!(event().await?, Some(Vec::new()));
+        }
         save(false)?;
         assert_eq!(event().await?, None);
         task.abort();

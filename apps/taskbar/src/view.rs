@@ -1,6 +1,8 @@
 //! How the taskbar looks. Every size and color comes from the look, and every word from the model.
 
-use crate::controls::{Bell, Cross, Drawing, Face, Knob, Mark, Marked, Pin, Place, Progress};
+use crate::controls::{
+    Cross, Drawing, Face, Knob, Mark, Marked, NumberedIcon, Pin, Place, Progress,
+};
 use crate::drawn::{Screens, drawn};
 use crate::model::apps::Icon;
 use crate::model::changes::Saying;
@@ -328,9 +330,16 @@ impl Shown<'_> {
     fn sign(&self, sign: &Sign, width: f32, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.taskbar;
         let drawing = match (sign.id, &sign.number) {
-            (_, Some(number)) => View::of("", Role::None, Bell(number.clone()))
-                .size(width, sizes.button)
-                .rigid(),
+            (_, Some(number)) => View::of(
+                "",
+                Role::None,
+                NumberedIcon {
+                    icon: sign.icon.clone(),
+                    number: number.clone(),
+                },
+            )
+            .size(width, sizes.button)
+            .rigid(),
             ("tray.layout", _) => doma_layouts::badge(&sign.value),
             _ => icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on),
         };

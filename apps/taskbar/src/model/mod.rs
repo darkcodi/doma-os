@@ -561,6 +561,7 @@ impl Taskbar {
         signs.extend(tray::printer_sign(&system));
         if let Some(jobs) = &self.builds {
             signs.push(Sign {
+                number: tray_number(jobs.len()),
                 opens: Opens::Panel,
                 ..Sign::new(
                     "tray.builds",
@@ -684,11 +685,7 @@ impl Taskbar {
         };
         Sign {
             hint: format!("Notification Center ({new} unread)"),
-            number: match new {
-                0 => None,
-                1..=99 => Some(new.to_string()),
-                _ => Some("99+".into()),
-            },
+            number: tray_number(new),
             opens: Opens::Panel,
             ..Sign::new("taskbar.missed", icon, &name, new.to_string())
         }
@@ -1886,6 +1883,14 @@ impl Taskbar {
                 ],
             },
         })
+    }
+}
+
+fn tray_number(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1..=99 => Some(count.to_string()),
+        _ => Some("99+".into()),
     }
 }
 
