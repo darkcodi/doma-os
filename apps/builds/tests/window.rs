@@ -215,6 +215,135 @@ fn populate(state: &State) {
 }
 
 #[test]
+fn older_folder_timelines_show_only_recorded_step_durations() {
+    let (_dir, state) = private();
+    let item = Record {
+        args: vec![doma_build_server::folder::TASK.into()],
+        elapsed_ms: 2_375_245,
+        transfer: Transfer {
+            scan_ms: 48,
+            upload_ms: 177,
+            prepare_ms: 355,
+            download_ms: 2189,
+            files: 2690,
+            downloaded_files: 54,
+            ..Transfer::default()
+        },
+        report: Some(Report {
+            elapsed_ms: 2_372_411,
+            build_ms: 2_372_411,
+            cpu_ms: 840,
+            peak_kib: 20_028,
+            units: vec![Unit {
+                name: "doma-calculator".into(),
+                kind: "Program".into(),
+                ..Unit::default()
+            }],
+            ..Report::default()
+        }),
+        ..sample(0)
+    };
+    write(&state, &item);
+    let mut app = open(&state, &[]);
+    app.click("builds.page.timeline");
+    assert_eq!(
+        app.node("builds.summary").name,
+        "Step durations · 39m 35s total"
+    );
+    for (i, (name, time)) in [
+        ("Find changes", "48 ms"),
+        ("Send source", "177 ms"),
+        ("Prepare files", "355 ms"),
+        ("In queue", "0 ms"),
+        ("Build programs", "39m 32s"),
+        ("Return files", "2.19 s"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = app.node(&format!("builds.detail.{i}"));
+        assert_eq!(row.name, name);
+        assert_eq!(row.value, Some(format!("—  —  {time}  —  —  —")));
+        assert!(!app.has(&format!("builds.range.{i}")));
+    }
+    assert!(!app.has("builds.detail.6"));
+    app.click("builds.detail.4");
+    app.click("builds.copy-row");
+    assert_eq!(
+        app.copied(),
+        Some(&Carried::text("Build programs\t—\t—\t39m 32s\t—\t—\t—"))
+    );
+}
+
+#[test]
+fn folder_timelines_show_overlapping_commands_and_package_builds() {
+    let (_dir, state) = private();
+    let item = Record {
+        args: vec![doma_build_server::folder::TASK.into()],
+        report: Some(Report {
+            queued_ms: 100,
+            build_ms: 4900,
+            elapsed_ms: 5000,
+            spans: vec![
+                Span {
+                    kind: "Nix".into(),
+                    name: "nix build".into(),
+                    start_ms: 100,
+                    elapsed_ms: 4200,
+                    cpu_ms: 2300,
+                    peak_kib: 4096,
+                    ..Span::default()
+                },
+                Span {
+                    kind: "Build".into(),
+                    name: "doma-calculator".into(),
+                    start_ms: 350,
+                    elapsed_ms: 1700,
+                    ..Span::default()
+                },
+                Span {
+                    kind: "Nix".into(),
+                    name: "nix store gc".into(),
+                    start_ms: 4400,
+                    elapsed_ms: 500,
+                    ..Span::default()
+                },
+            ],
+            ..Report::default()
+        }),
+        ..sample(0)
+    };
+    write(&state, &item);
+    let mut app = open(&state, &[]);
+    app.click("builds.page.timeline");
+    assert!(
+        app.node("builds.summary")
+            .name
+            .contains("5.00 s on the server")
+    );
+    assert_eq!(app.node("builds.detail.0").name, "nix build");
+    assert_eq!(app.node("builds.range.0").name, "4.20 s after 100 ms");
+    assert_eq!(
+        app.node("builds.detail.0").value.as_deref(),
+        Some("100 ms  4.30 s  4.20 s  2.30 s  4.0 MiB  0")
+    );
+    assert_eq!(app.node("builds.detail.1").name, "Build · doma-calculator");
+    assert_eq!(app.node("builds.range.1").name, "1.70 s after 350 ms");
+    assert_eq!(
+        app.node("builds.detail.1").value.as_deref(),
+        Some("350 ms  2.05 s  1.70 s  —  —  —")
+    );
+    assert_eq!(
+        app.node("builds.detail.2").value.as_deref(),
+        Some("4.40 s  4.90 s  500 ms  —  —  0")
+    );
+    app.click("builds.filter");
+    app.type_text("calculator");
+    assert!(app.has("builds.detail.1"));
+    assert!(!app.has("builds.detail.0"));
+}
+
+#[test]
 fn choose_a_build_and_follow_its_work() {
     let (_dir, state) = private();
     populate(&state);
