@@ -606,8 +606,9 @@ If the running session manager is too old for this, or the new one can't go on, 
 | 2 | [Doma's menu](DESIGN.md#before-the-start), `EFI/doma/menu.efi`. It shows a picture for one second, and the versions if somebody presses `Space` | The firmware goes on with systemd-boot, which comes right after it on the list |
 | 3 | systemd-boot. It starts the system that was chosen or the newest one, and counts the starts of a new one | The next system, see [When something fails](#when-something-fails) |
 | 4 | The kernel, and the [unlock screen](DESIGN.md#unlocking-the-disk) | |
-| 5 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
-| 6 | The greeter | The next system, as in step 3 |
+| 5 | `doma-starts-boot.service`. It [puts away](SECURITY.md#nothing-starts-by-itself) what would start by itself from the home folder and that nobody has declared | Nothing waits for it for more than 25 seconds. Nothing is put away then, and Control Panel says so |
+| 6 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
+| 7 | The greeter | The next system, as in step 3 |
 
 **Doma's menu decides nothing.** It tells systemd-boot which system to start, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
 
@@ -715,6 +716,8 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | A new compositor doesn't start | The previous one is started again, with the same windows |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
+| Power is lost while something is put away | It is in its place or in `~/.local/state/doma/put-away`, and complete. The next start finishes |
+| The list of what may start is broken | It begins anew, and everything that is there counts as allowed. The broken one stays beside it |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |

@@ -103,6 +103,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
+**Put away.** Taken out of its place at the start of the computer, because it would [start by itself](SECURITY.md#nothing-starts-by-itself) and nobody has declared it. It is in `~/.local/state/doma/put-away`, and comes back with **Allow**. The program is `doma-starts`.
+
 **Question at the first touch.** An app that opens a file or folder of yours by itself [has to wait](APP_ISOLATION.md#an-app-wants-a-file) until you have answered.
 
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.

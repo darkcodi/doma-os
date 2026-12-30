@@ -363,7 +363,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
-- **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
+- **System and maintenance** has Build server, Event Viewer, Power Options, Services, Starts by Itself, Storage and System Properties.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
@@ -376,6 +376,7 @@ A click describes an item at the left. A double-click opens it. The headings sta
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | App Permissions | [What each app may reach](APP_ISOLATION.md#app-permissions-in-control-panel), sorted by what it is about, with a search. The camera and the microphone can be turned off for all apps |
+| Starts by Itself | [What was put away](#starts-by-itself) at the start of the computer, and what may start |
 | Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
 | Build server | Let your other computers build Rust projects here, or [choose another computer](DEVELOPMENT.md#building-rust-on-another-computer) by its IP address |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
@@ -585,6 +586,17 @@ The page has one thing to do at a time: **Turn on**, **Your changes** until that
 - **The exit node** is the device through which everything goes to the internet, or **None**. If it goes offline, nothing reaches the internet, and the page says that. Printers and others in the local network can stay reachable meanwhile. This computer can offer itself as one, but not while it uses another. An admin of the network has to allow that first, and those words lead to the page of Tailscale for it. It also only works if the other devices may connect to this computer, and the page says so if not.
 - **The tab This computer** has what this one is for the others: whether it offers itself as an exit node, and whether they may connect to it.
 - **Let the other devices connect to this computer** is part of the profile, as is the switch that turns Tailscale on. Everything else stays with Tailscale on this computer, and so does the sign-in.
+
+#### Starts by Itself
+
+After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-starts-by-itself). It stays for 30 seconds, and after that it is in Notification Center with both buttons.
+
+![A balloon with a yellow shield: Something wanted to start by itself. nix-update.service in your home folder isn't declared. It was put away. The buttons are Show it and Allow](images/security-options/started-by-itself.png)
+
+- **One thing, one click.** A service, the link that turns it on and the script that it starts are one thing, and so are all changed settings of one file. **Allow** lets it start from the next sign-in on.
+- **More than one:** the balloon names the first and counts the others, and its only button is **Show them**. Nobody allows something unseen.
+- **Allow does nothing in the first 0.7 seconds,** so a click that was meant for something else allows nothing.
+- **Show it** opens **Starts by Itself** in Control Panel. **Put Away** has what went, with **Allow**, **Show it** in Explorer, and the check box that turns all of it off. **Allowed** has what may start, and **Put away** for each.
 
 ### Software
 

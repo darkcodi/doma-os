@@ -37,6 +37,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | An app reads your files, or sends something away | It runs in [a room of its own](#what-an-app-sees) and has to ask. What you allow, it can do. An app with **Allow everything** and one from before isolation have no room | |
 | An app answers a question of Doma itself, covers it, or draws one | Only parts of the desktop can make that layer. The compositor draws it above everything, and gives it every key and click. The buttons wait until nobody types or clicks any more. An answer in a picture of a question allows nothing | |
 | An app gets out through another one, with a link, a file or a program | Each pair of apps is a question, and what could start something is asked every time. A program from outside runs in the room of the app that started it | |
+| Something that ran once starts again after each restart | [What nobody has declared is put away](#nothing-starts-by-itself) before anything of yours runs, and a balloon says so | |
 | A shared window shows more than you meant | One window, read-only, never a sign-in prompt or the lock screen | 4 |
 | A file or another computer writes something into [Terminal](DESIGN.md#terminal) that should run a command, read the clipboard or lead to a false address | Nothing that a program writes is taken for something typed, but the answers that terminals give. The clipboard is only ever written to. A link opens with `Ctrl` and a click, and shows its true address before | |
 | The lock screen crashes, or an update replaces it, and the session shows | The compositor keeps the session covered, and a new compositor starts locked | 21, 23 |
@@ -78,6 +79,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Locking later when nobody is there, or never
+- Letting [new things start by themselves](#nothing-starts-by-itself) again
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - Allowing an app more than it may do on this computer now, in **Get changes**. A program from outside Doma needs your yes for that, and Doma never does it by itself. **A whole setup that comes to a new computer brings its [answers](PROFILES.md#what-each-app-may-do) without a word in the review.** Whoever can write to your repository could have changed them. Control Panel, **App Permissions**, shows what counts
 
@@ -110,6 +112,45 @@ Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up wh
 **It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
 
 `crates/limits/src/apps.rs` has the list, and the tab [**Permissions**](APP_ISOLATION.md#the-properties-of-an-app) shows it. Explorer, Terminal, Task Manager and Control Panel give up nothing, because their work is all of that.
+
+### Nothing starts by itself
+
+A bad program that ran once would like to run again tomorrow. For that it leaves something behind that starts without you: a service in your home folder, a line in `~/.bashrc`, a hook in the settings of an agent. **After a restart, only what your system declares or you have allowed starts from your home folder.** The system itself is made anew at each start anyway.
+
+**At the start of the computer, before anything of yours runs,** `doma-starts` looks at the places from which something starts:
+
+| What | Where, for example |
+| --- | --- |
+| Services, timers and the environment of all programs | `~/.config/systemd/user`, `~/.config/environment.d`, `~/.local/share/dbus-1`, the settings of the sound service |
+| What a shell reads | `~/.bashrc`, `~/.profile`, `~/.zshenv`, `~/.config/fish`, what completes your commands, tmux, direnv |
+| Programs and menu entries in place of one of the system | `~/.local/bin/git`, `~/.cargo/bin/cargo`, what `nix profile` has installed, a `firefox.desktop` in `~/.local/share/applications` |
+| Settings that start a program | Hooks, servers and plugins of Claude Code, Codex, Gemini and Cursor, `core.hooksPath`, `core.fsmonitor` and aliases with `!` in Git, `ProxyCommand` in SSH, `rustc-wrapper` and others in Cargo, npm, Nix, GnuPG, and the start files of Vim, Neovim and Emacs |
+| Scripts that one of these names | `~/.claude/hooks/done.sh` |
+
+- **New ones are put away,** into `~/.local/state/doma/put-away`. Nothing is ever erased.
+- **Changed ones go back to the version that was allowed last,** so your aliases are there also on the morning after somebody has touched `~/.bashrc`. The changed one is put away.
+- **Of files that change all the time, such as `~/.claude.json`, only the setting goes.** The rest stays.
+- **[A balloon](DESIGN.md#starts-by-itself) says so after you sign in,** with **Show it** and **Allow**. What you allow comes back and stays, until it changes.
+
+**The first start after the update puts nothing away.** Whatever is there then counts as allowed, once. The same goes for a new computer, and for one where this was turned off for a while.
+
+**You change `~/.bashrc` yourself every week?** Then the balloon comes after the next restart, with one click. For what Doma writes for you there is none: files from your repository, and earlier versions that you bring back.
+
+**Who can say Allow?** Only a click in the balloon or in Control Panel, or you in a terminal with `doma-starts allow nix-update.service`. If another program says it, a window asks you. The list of what may start belongs to root, and the words beside the button come from there, too.
+
+**Nobody is locked out.** Nothing waits for this for more than 25 seconds. If it fails, the computer starts as it did before, and Control Panel says that nobody has looked. `doma-starts list` shows everything in a terminal, and the files are in your home folder. `nothing-by-itself = false` under `[security]` in your profile turns it off. That needs an activation, so no program can do it by changing a file.
+
+**What it doesn't stop:**
+
+- **What a bad program does right now.** It can steal in the minute in which it runs. This only keeps it from coming back.
+- **Your profile.** What it starts at sign-in or with a shortcut counts as declared, and so do its apps. A program that changes your profile shows up under **Your changes**, but no balloon says so.
+- **Your projects.** Their hooks, `build.rs`, `.envrc` and direnv's list of allowed ones aren't looked at.
+- **Programs that you start by their own name,** such as `~/.cargo/bin/shop`, and the files of a program that isn't a script. They change with every update.
+- **A changed plugin** of an agent or an editor. What turns it on is looked at, and what it consists of isn't.
+- **`~/.ssh/authorized_keys`.** It starts nothing, and whoever works from another computer would be locked out.
+- **A program that has become root.** It can write the list.
+
+`services/starts/src/places.rs` has the whole list of places, and what isn't in it and why.
 
 ### Finished programs
 

@@ -126,6 +126,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Apps | `system` | `profile` | `live`, or `rebuild` for the few that [need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
 | Apps from Flathub | `system` | `profile` | `live` |
 | Services and how they start, drivers for printers | `system` | `profile` | `rebuild` |
+| Whether [what starts by itself](SECURITY.md#nothing-starts-by-itself) is put away: `nothing-by-itself` under `[security]`, on unless you say `false` | `system` | `profile` | `rebuild` |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |
