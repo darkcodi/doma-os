@@ -136,6 +136,19 @@ mod tests {
     use crate::{Role, door};
 
     #[test]
+    fn the_code_of_the_picture_comes_each_time() {
+        let keys = Fake::with_content();
+        let github = keys.rows().into_iter().find(|row| row.title == "GitHub");
+        let id = github.unwrap().id;
+        let digits = Request::Digits { id, copied: false };
+        let Ok(Reply::Digits(digits)) = door::answer(&keys, &asker(Role::Window), digits) else {
+            panic!("it has a code");
+        };
+        assert_eq!(digits.digits.reveal(), "492031");
+        assert!((15..=18).contains(&digits.left), "{}", digits.left);
+    }
+
+    #[test]
     fn a_wish_changes_what_a_window_sees() {
         let keys = Fake::with_content();
         for (wish, state) in [

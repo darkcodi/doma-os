@@ -73,6 +73,14 @@ pub enum Use {
         user: String,
         command: String,
     },
+    /// Another computer wants to sign in somewhere or to sign something, over `ssh -A`. It never may, and nobody is asked. This is for the log.
+    Forwarded {
+        /// Where to. Empty for anything else.
+        server: String,
+        user: String,
+        /// The computer that wants it.
+        from: String,
+    },
     /// A commit or a tag, whose text was compared with its checksum. Without a `title`, nobody knows what gets signed.
     Sign {
         /// `commit`, `tag`
@@ -283,6 +291,10 @@ impl Use {
             Use::Push { server, .. } => format!("Push to {}", name(&server.name)),
             Use::Fetch { server, .. } => format!("Fetch from {}", name(&server.name)),
             Use::SignIn { server, .. } => format!("Sign in at {}", name(&server.name)),
+            Use::Forwarded { server, .. } if !server.is_empty() => {
+                format!("Sign in at {}", name(server))
+            }
+            Use::Forwarded { .. } => "Sign something".into(),
             Use::Sign { what, title, .. } if !title.is_empty() => format!("Sign a {}", name(what)),
             Use::Sign { .. } => "Sign something".into(),
             Use::GitHub { command, .. } => clean(command, 80),
@@ -341,6 +353,10 @@ impl Use {
             Use::SignIn { user, command, .. } => match command.is_empty() {
                 true => format!("As {}", name(user)),
                 false => format!("As {}, to run {}", name(user), clean(command, 200)),
+            },
+            Use::Forwarded { user, from, .. } => match user.is_empty() {
+                true => format!("For {}, over ssh -A", name(from)),
+                false => format!("As {}, for {}, over ssh -A", name(user), name(from)),
             },
             Use::Sign { title, author, .. } if !title.is_empty() => {
                 format!("“{}” by {}", clean(title, 80), name(author))
@@ -865,6 +881,33 @@ mod tests {
         assert!(question.what.ends_with("replaces what is there"));
     }
 
+    #[test]
+    fn another_computer_is_named_in_the_log() {
+        let forwarded = |server: &str, user: &str| Use::Forwarded {
+            server: server.into(),
+            user: user.into(),
+            from: "10.0.0.4".into(),
+        };
+        let by = By {
+            name: "Claude Code".into(),
+            ..By::default()
+        };
+        let line = |what: &Use| what.line(Some(&row("PC")), &by, Answer::NotAllowed);
+        let signs_in = line(&forwarded("github.com", "git"));
+        assert_eq!(
+            sentence(&signs_in),
+            "Claude Code wanted to sign in at github.com."
+        );
+        assert_eq!(signs_in.what, "As git, for 10.0.0.4, over ssh -A");
+        assert_eq!(what_it_saw(&signs_in), "PC. It got nothing.");
+        assert_eq!(
+            sentence(&line(&forwarded("", ""))),
+            "Claude Code wanted to sign something."
+        );
+        // Nobody can allow it for a while.
+        assert_eq!(forwarded("github.com", "git").minutes(), 0);
+    }
+
     /// The upper list of `docs/images/security-options/doma-keys-log.png`, as sentences.
     #[test]
     fn each_line_of_the_log_is_a_sentence() {
@@ -882,6 +925,10 @@ mod tests {
                 "Firefox used the passkey for github.com.",
             ]
         );
+        let before = content::log_before(&content::now());
+        let refused = before.iter().filter(|line| !line.answer.is_yes()).count();
+        assert_eq!((before.len(), refused), (206, 2));
+        assert!(before.is_sorted_by_key(|line| std::cmp::Reverse(line.at)));
         let log = content::log(&content::now());
         assert_eq!(what_it_saw(&log[0]), "PC. The program never saw it.");
         assert_eq!(what_it_saw(&log[2]), "shop. The program has seen it.");

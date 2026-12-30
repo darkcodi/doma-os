@@ -678,6 +678,26 @@ fn only_the_program_that_was_looked_at_is_heard() {
     assert!(!hears(&stream));
 }
 
+/// The same for a language without a greeting, such as that of the SSH agent.
+#[test]
+fn in_every_language_only_the_program_that_has_connected_is_heard() {
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let peer = door::Peer::of(&own).unwrap();
+    let mut heard = door::Heard::new(&own, &peer);
+    (&theirs).write_all(b"first").unwrap();
+    let mut read = [0; 5];
+    heard.read_exact(&mut read).unwrap();
+    assert_eq!(&read, b"first");
+    // A child that has the same connection.
+    from_another_program(&theirs, b"other");
+    let error = heard.read_exact(&mut read).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    heard.write_all(b"bye").unwrap();
+    (&theirs).read_exact(&mut [0; 3]).unwrap();
+    drop(theirs);
+    assert_eq!(heard.read(&mut read).unwrap(), 0);
+}
+
 #[test]
 fn a_request_that_is_too_new_gets_an_answer() {
     let keys = Fake::with_content();
