@@ -15,6 +15,9 @@ use doma_watcher::first;
 use tokio::sync::mpsc;
 use zbus::Connection;
 
+#[path = "common/profile.rs"]
+mod profile;
+
 const SOON: Duration = Duration::from_secs(60);
 /// A minute and a half until it is sure, and some time to find it on a computer that has much to do.
 const SURE: Duration = Duration::from_secs(240);
@@ -156,6 +159,8 @@ async fn stage() -> (Connection, mpsc::UnboundedReceiver<Balloon>, Fake) {
     fs::write("/tmp/amber/data/applications/firefox.desktop", file).unwrap();
     let (tell, balloons) = mpsc::unbounded_channel();
     let bus = zbus::connection::Builder::session()
+        .serve_at(doma_bus::PROFILE.path, profile::Profile::default())
+        .name(doma_bus::PROFILE.bus)
         .serve_at("/org/freedesktop/Notifications", Notifications(tell))
         .name("org.freedesktop.Notifications")
         .build()

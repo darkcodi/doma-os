@@ -20,13 +20,15 @@
 //! | [`timers`] | The kernel's timers on processor time, and its news about programs that start and memory that runs short |
 //! | [`groups`] | Which processes belong to an app, and its priority |
 //! | [`first`] | Which app goes before which other one, by what somebody sees of it. Nothing to do with being stuck |
-//! | [`state`] | What is remembered: what was noticed, and whom to leave alone |
+//! | [`state`] | Local incident history and which priorities need restoring |
+//! | [`policy`] | The profile's priority settings and exceptions |
 //! | [`words`] | The balloons |
 //! | [`watch`] | Puts all of it together |
 
 pub mod first;
 pub mod groups;
 pub mod judge;
+mod policy;
 pub mod state;
 pub mod timers;
 pub mod watch;

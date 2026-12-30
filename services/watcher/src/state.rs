@@ -1,11 +1,11 @@
-//! What is remembered: what was noticed, whom to leave alone, and which groups have a low priority.
+//! Local recovery records. Only the profile remembers whom to leave alone.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use doma_bus::types::{Deed, Did, Noticed, Watched};
+use doma_bus::types::{Deed, Did, Noticed};
 use serde::{Deserialize, Serialize};
 
 /// A week.
@@ -15,12 +15,19 @@ const MOST: usize = 50;
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct State {
-    pub watched: Watched,
+    pub watched: History,
     /// The units whose priority is low. If this program was cut off, the next one puts them back.
     pub low: Vec<String>,
     last: u32,
     #[serde(skip)]
     path: PathBuf,
+}
+
+/// Keep the old nesting for recovery across updates, ignoring any old settings.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History {
+    pub noticed: Vec<Noticed>,
 }
 
 impl State {
@@ -102,11 +109,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn what_was_noticed_stays_for_a_week_and_whom_to_leave_alone_for_good() {
+    fn what_was_noticed_stays_for_a_week_without_storing_preferences() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("doma/watcher.json");
         let mut state = State::open(path.clone());
-        assert!(state.watched.lowers, "it is on from the start");
         let one = |app: &str, at| Noticed {
             app: app.into(),
             did: vec![Did {
@@ -118,11 +124,13 @@ mod tests {
         let old = state.add(one("old", now() - KEPT_FOR - 1));
         let young = state.add(one("young", now() - 60));
         assert_ne!(old, young);
-        state.watched.lowers = false;
-        let gimp = ("org.gimp.GIMP".to_owned(), "GIMP".to_owned());
-        state.watched.left_alone.extend([gimp]);
         state.low = vec!["app-doma-old-1.scope".into()];
         state.save();
+
+        let mut old = serde_json::to_value(&state).unwrap();
+        old["watched"]["lowers"] = false.into();
+        old["watched"]["left-alone"] = serde_json::json!({"org.gimp.GIMP":"GIMP"});
+        fs::write(&path, old.to_string()).unwrap();
 
         let mut state = State::open(path.clone());
         assert_eq!(state.low.len(), 1, "somebody has to put it back");
@@ -132,9 +140,11 @@ mod tests {
         assert_eq!(apps.collect::<Vec<_>>(), ["new", "young"]);
         state.clear();
         assert_eq!(state.watched.noticed.len(), 1);
-        assert!(!state.watched.lowers && state.watched.left_alone.contains_key("org.gimp.GIMP"));
+        state.save();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("lowers") && !saved.contains("left-alone"));
 
         fs::write(&path, "{ half").unwrap();
-        assert_eq!(State::open(path).watched, Watched::default());
+        assert_eq!(State::open(path).watched, History::default());
     }
 }
