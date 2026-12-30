@@ -9,14 +9,15 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::{Hook, Thing};
+use crate::{Doubt, Hook, Thing};
 
 /// For more than a hundred of them. What doesn't fit is refused without a note.
 pub const ROOM: usize = 1 << 16;
 
-/// One note: the thing, the hook, then processes, each with its beginning, its number and its name, and then a file.
+/// One note: the thing, the hook, why it was no clear case, then processes, each with its beginning, its number and its name, and then a file.
 pub const SIZE: usize = FILE + FILE_ROOM;
-pub const CHAIN: usize = 16;
+pub const DOUBT: usize = 16;
+pub const CHAIN: usize = 24;
 pub const PROCESS: usize = 32;
 pub const PROCESSES: usize = 10;
 pub const FILE: usize = CHAIN + PROCESS * PROCESSES;
@@ -31,6 +32,8 @@ pub struct Refusal {
     /// 0 for the hooks about code and control, which aren't about a file.
     pub thing: Thing,
     pub what: Hook,
+    /// Whether it could be the right program all the same.
+    pub doubt: Doubt,
     /// The process itself, then the one that started it, and so on, up to the first one of the computer at most.
     pub processes: Vec<Process>,
     /// The whole way to the file as that process sees it, or for some hooks only its name. It can be cut off, and it is text
@@ -38,7 +41,7 @@ pub struct Refusal {
     pub file: PathBuf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Process {
     pub id: i32,
     /// How long the computer had been running when it began. With this, nobody takes a later process for it.
@@ -48,6 +51,11 @@ pub struct Process {
 }
 
 impl Process {
+    /// Without a thing.
+    pub(crate) fn by_itself(&self) -> [u64; 2] {
+        [self.since.as_nanos() as u64, self.id as u64]
+    }
+
     /// As the programs in the kernel look for it.
     pub(crate) fn key(&self, thing: Thing) -> [u64; 2] {
         let beginning = self.since.as_nanos() as u64;
@@ -165,6 +173,7 @@ fn refusal(note: &[u8]) -> Option<Refusal> {
     Some(Refusal {
         thing: number(note, 0)? as Thing,
         what: *Hook::ALL.get(number(note, 8)? as usize)?,
+        doubt: Doubt::of(number(note, DOUBT)?),
         processes,
         file: OsStr::from_bytes(text(note.get(FILE..SIZE)?)).into(),
     })
@@ -175,6 +184,7 @@ fn a_note() {
     let mut note = [0_u8; SIZE];
     note[0] = 7;
     note[8] = 1;
+    note[DOUBT] = 2;
     for (step, (id, name)) in [(300, "cargo"), (200, "claude"), (1, "systemd")]
         .into_iter()
         .enumerate()
@@ -187,6 +197,7 @@ fn a_note() {
     note[FILE..FILE + 3].copy_from_slice(b"/id");
     let refusal = refusal(&note).unwrap();
     assert_eq!((refusal.thing, refusal.what), (7, Hook::Link));
+    assert_eq!(refusal.doubt, Doubt::Code);
     let names: Vec<&str> = refusal
         .processes
         .iter()

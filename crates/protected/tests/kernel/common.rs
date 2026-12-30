@@ -158,3 +158,31 @@ pub fn opens(user: u32, way: &str, file: &Path, more: &[&Path]) -> Result<String
         false => Err(said.trim_start_matches("no: ").to_owned()),
     }
 }
+
+/// Files in a folder that have another name, too.
+pub fn other_names(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let held = fs::File::open(folder).unwrap();
+    let mut add = |way: &Path, _: std::os::fd::BorrowedFd| found.push(folder.join(way));
+    doma_protected::with_other_names(std::os::fd::AsFd::as_fd(&held), |_| false, &mut add).unwrap();
+    found
+}
+
+/// Runs a line in a shell as the owner. What it said, or that it failed.
+pub fn shell(line: &str) -> Result<String, String> {
+    let output = Command::new("timeout")
+        .args(["-s", "KILL", "60", "bash", "-c", line])
+        .uid(AMBER)
+        .gid(AMBER)
+        .current_dir("/")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    match output.status.success() {
+        true => Ok(said),
+        false => Err(format!(
+            "{said} {}",
+            String::from_utf8_lossy(&output.stderr)
+        )),
+    }
+}

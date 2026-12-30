@@ -7,6 +7,7 @@ const NEW_TABLE: u32 = 0;
 const GET: u32 = 1;
 const PUT: u32 = 2;
 const REMOVE: u32 = 3;
+const NEXT: u32 = 4;
 const LOAD: u32 = 5;
 const ATTACH: u32 = 17;
 
@@ -44,22 +45,28 @@ fn descriptor(fd: impl AsFd) -> u64 {
 pub struct Table(OwnedFd);
 
 impl Table {
-    fn new(sort: u64, key: u64, value: u64, most: u64) -> io::Result<Table> {
-        let numbers = [(0, sort), (4, key), (8, value), (12, most)];
+    fn new(sort: u64, key: u64, value: u64, most: u64, flags: u64) -> io::Result<Table> {
+        let numbers = [(0, sort), (4, key), (8, value), (12, most), (16, flags)];
         new_descriptor(NEW_TABLE, &numbers).map(Table)
     }
 
     pub fn hash(key: u64, value: u64, most: u64) -> io::Result<Table> {
-        Table::new(1, key, value, most)
+        Table::new(1, key, value, most, 0)
     }
 
     pub fn list(most: u64, value: u64) -> io::Result<Table> {
-        Table::new(2, 4, value, most)
+        Table::new(2, 4, value, most, 0)
     }
 
     /// What comes out in the order in which it was put in.
     pub fn ring(bytes: usize) -> io::Result<Table> {
-        Table::new(27, 0, 0, bytes as u64)
+        Table::new(27, 0, 0, bytes as u64, 0)
+    }
+
+    /// Finds the longest entry that a key begins with. An entry says in its first four bytes how many bits of it count.
+    pub fn beginnings(key: u64, value: u64, most: u64) -> io::Result<Table> {
+        const AS_IT_GROWS: u64 = 1;
+        Table::new(11, key, value, most, AS_IT_GROWS)
     }
 
     pub fn number(&self) -> i32 {
@@ -91,16 +98,40 @@ impl Table {
 }
 
 impl Table {
-    /// The first entry of a list, which has as many bytes as this.
-    pub fn first<const N: usize>(&self) -> io::Result<[u64; N]> {
-        let (key, mut value) = (0_u32, [0_u64; N]);
+    /// The value of an entry.
+    pub fn get<Key: ?Sized, const N: usize>(&self, key: &Key) -> io::Result<[u64; N]> {
+        let mut value = [0_u64; N];
         let places = [
             (0, descriptor(&self.0)),
-            (8, &raw const key as u64),
+            (8, std::ptr::from_ref(key).cast::<u8>() as u64),
             (16, value.as_mut_ptr() as u64),
         ];
         bpf(GET, &places)?;
         Ok(value)
+    }
+
+    /// Every key. What comes or goes meanwhile may be missing.
+    pub fn keys<Key: Copy + Default>(&self) -> Vec<Key> {
+        let mut found: Vec<Key> = Vec::new();
+        let mut next = Key::default();
+        loop {
+            let last = found.last();
+            let places = [
+                (0, descriptor(&self.0)),
+                (8, last.map_or(0, |key| std::ptr::from_ref(key) as u64)),
+                (16, &raw mut next as u64),
+            ];
+            // The kernel begins anew if the last one is gone.
+            if bpf(NEXT, &places).is_err() || found.len() > 1 << 20 {
+                return found;
+            }
+            found.push(next);
+        }
+    }
+
+    /// The first entry of a list, which has as many bytes as this.
+    pub fn first<const N: usize>(&self) -> io::Result<[u64; N]> {
+        self.get(&0_u32)
     }
 }
 

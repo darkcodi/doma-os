@@ -15,6 +15,7 @@ pub enum Call {
     Put = 2,
     Remove = 3,
     ThreadAndProcess = 14,
+    ReadMemory = 113,
     TimeSinceStart = 125,
     ReadText = 115,
     Reserve = 131,
@@ -31,6 +32,9 @@ pub enum If {
     /// Some of these bits are set.
     Has = 0x40,
     Not = 0x50,
+    /// Without a sign, like `More`.
+    Less = 0xa0,
+    NotMore = 0xb0,
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +83,11 @@ impl Code {
         self.add(0x61, to, from, field, 0)
     }
 
+    /// Two bytes.
+    pub fn load_quarter(&mut self, to: Register, from: Register, field: i16) -> &mut Code {
+        self.add(0x69, to, from, field, 0)
+    }
+
     pub fn store(&mut self, to: Register, place: i16, from: Register) -> &mut Code {
         self.add(0x7b, to, from, place, 0)
     }
@@ -110,6 +119,24 @@ impl Code {
 
     pub fn or(&mut self, to: Register, other: Register) -> &mut Code {
         self.add(0x4f, to, other, 0, 0)
+    }
+
+    /// The kernel makes a number of eight bytes of this one, so its highest bit has to be 0. Before [`Code::upper_half`], that is lost.
+    pub fn or_number(&mut self, to: Register, number: i32) -> &mut Code {
+        self.add(0x47, to, 0, 0, number)
+    }
+
+    pub fn and(&mut self, to: Register, number: i32) -> &mut Code {
+        self.add(0x57, to, 0, 0, number)
+    }
+
+    pub fn add_register(&mut self, to: Register, other: Register) -> &mut Code {
+        self.add(0x0f, to, other, 0, 0)
+    }
+
+    /// How many instructions there are so far.
+    pub fn length(&self) -> usize {
+        self.all.len()
     }
 
     pub fn table(&mut self, to: Register, table: &Table) -> &mut Code {
