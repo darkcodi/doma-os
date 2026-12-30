@@ -101,7 +101,6 @@ struct Intent {
 #[serde(rename_all = "kebab-case", default)]
 struct Saved {
     query: String,
-    only_installed: bool,
     selected: Option<String>,
     dialog: Option<serde_json::Value>,
 }
@@ -169,7 +168,7 @@ impl Model {
             shelf: None,
             shelf_trouble: None,
             query: saved.query,
-            only_installed: saved.only_installed,
+            only_installed: false,
             rows: Rows::Places(Vec::new()),
             rows_for: String::new(),
             searching: None,
@@ -187,7 +186,6 @@ impl Model {
     pub fn save(&self) -> serde_json::Value {
         let saved = Saved {
             query: self.query.clone(),
-            only_installed: self.only_installed,
             selected: self.selected.clone(),
             dialog: self
                 .dialog

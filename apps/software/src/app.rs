@@ -107,8 +107,16 @@ fn cache() -> PathBuf {
         .join("doma")
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct Choices {
+    only_installed: bool,
+}
+
 pub struct Software {
     pub(crate) model: Model,
+    /// Following a link can show Everything without changing the owner's choice.
+    choices: Choices,
     shelf: Option<Arc<dyn Shelf>>,
     outside: Box<dyn Outside>,
     pub(crate) pictures: Pictures,
@@ -125,8 +133,12 @@ impl Software {
     /// With other services, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> Software {
         let wanted = start.args.first().cloned();
+        let choices: Choices = cx.preferences_as();
+        let mut model = Model::start(start.saved, wanted);
+        model.show_only_installed(choices.only_installed);
         let mut software = Software {
-            model: Model::start(start.saved, wanted),
+            model,
+            choices,
             shelf: None,
             outside: Box::new(outside),
             pictures: Pictures::new(cx.sender()),
@@ -166,6 +178,12 @@ impl Software {
     fn go_to(&mut self, row: usize, cx: &mut Cx<Msg>) {
         self.model.select(row);
         cx.reveal(view::MAIN, view::LIST, row);
+    }
+
+    fn choose_filter(&mut self, only_installed: bool, cx: &mut Cx<Msg>) {
+        self.choices.only_installed = only_installed;
+        self.model.show_only_installed(only_installed);
+        cx.preferences_changed();
     }
 
     /// The arrow keys lead through the list while the search field has the keyboard.
@@ -220,6 +238,21 @@ impl Software {
 
 impl App for Software {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "software";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.choices)
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let choices: Choices = cx.preferences_as();
+        // An answer to an earlier click mustn't hide an app just opened by a link.
+        if self.choices.only_installed != choices.only_installed {
+            self.choices = choices;
+            self.model.show_only_installed(self.choices.only_installed);
+            self.carry_out(cx);
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         view::windows(self)
@@ -255,9 +288,9 @@ impl App for Software {
                 self.default_action();
             }
             ("software.close", What::Activate) => return cx.quit(),
-            (view::TABS, What::Change(Value::Choice(at))) => model.show_only_installed(*at == 1),
-            ("software.show.everything", What::Activate) => model.show_only_installed(false),
-            ("software.show.installed", What::Activate) => model.show_only_installed(true),
+            (view::TABS, What::Change(Value::Choice(at))) => self.choose_filter(*at == 1, cx),
+            ("software.show.everything", What::Activate) => self.choose_filter(false, cx),
+            ("software.show.installed", What::Activate) => self.choose_filter(true, cx),
             ("software.about", What::Activate) => model.open_about(),
             ("software.read-again", What::Activate) => model.read_shelf_again(),
             ("software.try-again", What::Activate) => model.try_service_again(),

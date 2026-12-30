@@ -31,6 +31,12 @@ pub const MAIN: &str = "main";
 /// The question that comes before a change while an earlier version is in place.
 const KEEP_FIRST: &str = "keep-first";
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Choices {
+    shape: panel::Shape,
+}
+
 pub struct ControlPanel {
     frame: Frame,
     state: State,
@@ -53,6 +59,7 @@ impl ControlPanel {
             frame: Frame::new(service, clock, pages),
             state: State::restored(saved).unwrap_or_default(),
         };
+        app.set_preferences(cx);
         app.act(cx, |frame, cx| frame.start(saved, cx));
         let shown: Vec<_> = app.frame.shown().collect();
         for page in shown {
@@ -232,6 +239,7 @@ impl ControlPanel {
     fn show_as(&mut self, view: &str, cx: &mut Cx<Msg>) {
         if let Some((shape, ..)) = panel::Shape::ALL.into_iter().find(|(_, id, _)| *id == view) {
             self.state.shape = shape;
+            cx.preferences_changed();
             self.arrived(cx);
             if let Some(at) = self.state.row() {
                 cx.reveal(MAIN, LIST, at);
@@ -432,6 +440,15 @@ impl ControlPanel {
 
 impl App for ControlPanel {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "settings";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!({"shape": self.state.shape})
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.state.shape = cx.preferences_as::<Choices>().shape;
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let look = Look::built_in();
@@ -541,12 +558,9 @@ impl App for ControlPanel {
 
     fn save(&self) -> serde_json::Value {
         let mut saved = self.frame.save();
-        let closed = !self.state.open && self.frame.shown().next().is_none();
-        let state = match closed {
-            true => self.state.next_time(),
-            false => self.state.clone(),
-        };
-        saved["window"] = serde_json::to_value(state).unwrap_or_default();
+        if self.state.open || self.frame.shown().next().is_some() {
+            saved["window"] = serde_json::to_value(&self.state).unwrap_or_default();
+        }
         saved
     }
 }

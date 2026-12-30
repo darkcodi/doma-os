@@ -191,6 +191,29 @@ fn everything_works_from_the_keyboard() {
 }
 
 #[test]
+fn profile_preferences_fold_the_details_without_losing_the_selected_update() {
+    use serde_json::json;
+
+    let mut window = Window::open(FakeDoma::new());
+    window.click("updates.details");
+    window.click("updates.item.firefox");
+    assert_eq!(window.app.preferences(), json!({"details": true}));
+    let mut saved = window.app.saved();
+    assert!(saved["app"].get("details").is_none());
+    assert_eq!(saved["app"]["selected"], "firefox");
+    saved["app"]["details"] = json!(false);
+    window.app.restart_with(saved);
+    window.app.wait();
+    assert!(window.app.node("updates.item.firefox").selected);
+    window.app.set_preferences(json!({}));
+    assert!(!window.app.has("updates.list"));
+    window.app.set_preferences(json!({"details": true}));
+    assert!(window.app.node("updates.item.firefox").selected);
+    window.click("updates.details");
+    assert_eq!(window.app.preferences(), json!({"details": false}));
+}
+
+#[test]
 fn the_details_fold_out_and_scroll() {
     let mut doma = FakeDoma::new();
     doma.updates.list[1].title = "Something with a name that is much too long for its line".into();

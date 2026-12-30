@@ -396,6 +396,7 @@ pub struct State {
     pub at: Where,
     pub back: Vec<Where>,
     pub forward: Vec<Where>,
+    #[serde(skip)]
     pub shape: Shape,
     /// The key of the item that is selected.
     pub selected: Option<String>,
@@ -425,14 +426,6 @@ impl State {
             }
         }
         Some(state)
-    }
-
-    /// What is left when the last window has closed: only how the icons show.
-    pub fn next_time(&self) -> State {
-        State {
-            shape: self.shape,
-            ..State::default()
-        }
     }
 
     /// Goes somewhere, with a way back. Returns whether that is another place.
@@ -715,7 +708,7 @@ mod tests {
         }});
         let mut state = State::restored(Some(&saved)).unwrap();
         assert!(state.open && state.has_icons());
-        assert_eq!(state.shape, Shape::Details);
+        assert_eq!(state.shape, Shape::Large, "the view comes from the profile");
         assert_eq!(state.tab("display"), 2);
         assert_eq!(state.chosen(), item_of("mouse"));
         assert_eq!(state.forward, [Where::Search]);
