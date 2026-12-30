@@ -1683,7 +1683,11 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     }
     if old.security.keys_in_pushes != new.security.keys_in_pushes {
         let title = "Ask before a push with a key in it";
-        let said = Said::new("security.keys-in-pushes", asks(new.security.keys_in_pushes), title);
+        let said = Said::new(
+            "security.keys-in-pushes",
+            asks(new.security.keys_in_pushes),
+            title,
+        );
         out.push(said.then(": ", on_or_off(new.security.keys_in_pushes)));
     }
     if old.security.new_projects != new.security.new_projects {

@@ -11,6 +11,7 @@
 //! | `look.rs` | The keys in there, and the limits for a very long history |
 //! | `place.rs` | Where a push goes, and whether everybody can read it there |
 //! | `ask.rs` | The window, and what follows from each button |
+//! | `pushing.rs` | The `git push` that has started this program |
 //! | `words.rs` | What the terminal, or the agent that pushed, gets to read |
 //!
 //! **It stops nobody who wants to push a key.** `git push --no-verify` goes around it. If something in here doesn't work, the push
@@ -22,6 +23,7 @@ pub mod git;
 pub mod leaving;
 pub mod look;
 pub mod place;
+pub mod pushing;
 pub mod words;
 
 use ask::Answer;
