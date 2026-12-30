@@ -203,8 +203,21 @@ impl Helper {
         }
     }
 
-    /// Whether this user may ask for anything. The owner can also use `sudo` without a password, so this gives nobody
-    /// a right they don't have. It keeps out everyone else, such as a service that was broken into.
+    /// Whether a program needs a click before it becomes root, as the system says.
+    fn asks_for_root(&self) -> bool {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "kebab-case")]
+        struct System {
+            #[serde(default)]
+            asks_for_root: bool,
+        }
+        let system = machine::text(&self.owner);
+        let system = system.and_then(|text| serde_json::from_str::<System>(&text).ok());
+        system.is_some_and(|system| system.asks_for_root)
+    }
+
+    /// Whether this user may ask for anything. It keeps out everyone else, such as a service that was broken into. The owner's programs
+    /// still need the owner for a switch, see [`Interface::agrees`].
     fn check(&self, user: Option<u32>) -> Result<()> {
         #[derive(Deserialize)]
         struct System {
@@ -780,6 +793,52 @@ impl Interface {
         )?)
     }
 
+    /// Whoever can switch to a system of their choice is root. So the owner has to be behind it: in Doma, in a command of Doma that they
+    /// have typed, or with a click in a window that this opens.
+    async fn agrees(
+        &self,
+        header: &Header<'_>,
+        connection: &zbus::Connection,
+        what: &str,
+    ) -> std::result::Result<(), doma_bus::Error> {
+        if !self.helper.asks_for_root() {
+            return Ok(());
+        }
+        let user = match header.sender() {
+            Some(sender) => {
+                let known = zbus::fdo::DBusProxy::new(connection).await?;
+                known
+                    .get_connection_unix_user(sender.to_owned().into())
+                    .await
+                    .ok()
+            }
+            None => None,
+        };
+        if user == Some(0) {
+            return Ok(());
+        }
+        let Some(sender) = header.sender() else {
+            return Err(Error::denied("The caller has no name.").into());
+        };
+        let question = doma_guard::Question {
+            kind: doma_guard::Kind::Root,
+            title: "Root".into(),
+            icon: "terminal".into(),
+            wants: "change the system of this computer".into(),
+            facts: vec![("What".into(), what.into())],
+            program: "doma-activation-helper".into(),
+            what: what.into(),
+            ..doma_guard::Question::default()
+        };
+        doma_guard::agrees(
+            connection,
+            sender,
+            &[crate::services::ASKS_FIRST],
+            &question,
+        )
+        .await
+    }
+
     async fn prepare_from(
         &self,
         header: &Header<'_>,
@@ -898,6 +957,8 @@ impl Interface {
     ) -> std::result::Result<(), doma_bus::Error> {
         let mut counted = self.helper.count();
         self.check(&header, connection).await?;
+        self.agrees(&header, connection, "Switch to another version")
+            .await?;
         counted.changes();
         Ok(self.helper.switch(&prepared, &when).await?)
     }
@@ -921,6 +982,8 @@ impl Interface {
     ) -> std::result::Result<(), doma_bus::Error> {
         let mut counted = self.helper.count();
         self.check(&header, connection).await?;
+        let what = format!("Switch to version {generation}");
+        self.agrees(&header, connection, &what).await?;
         counted.changes();
         Ok(self.helper.go_to(generation, &when).await?)
     }
@@ -934,6 +997,8 @@ impl Interface {
     ) -> std::result::Result<(), doma_bus::Error> {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
+        let what = format!("Switch to version {generation}");
+        self.agrees(&header, connection, &what).await?;
         Ok(self.helper.switch_again(generation, &when).await?)
     }
 
@@ -968,6 +1033,8 @@ impl Interface {
     ) -> std::result::Result<u32, doma_bus::Error> {
         let _counted = self.helper.count();
         self.check(&header, connection).await?;
+        let what = format!("Remove versions that are older than {days} days");
+        self.agrees(&header, connection, &what).await?;
         Ok(self.helper.tidy(days).await?)
     }
 

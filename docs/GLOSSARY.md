@@ -69,6 +69,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
 
+**Guard.** The service that decides as root [what a program may do](SECURITY.md#becoming-root) with your consent, such as becoming root. It shows the window for that, and keeps the list **As root**.
+
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
 **Host.** The computer whose [setup](PROFILES.md#one-setup-for-one-computer) is in a folder such as `hosts/thinkpad/`. Each computer has one of its own.

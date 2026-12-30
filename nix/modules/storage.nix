@@ -124,6 +124,11 @@ in
             mode = "0700";
           }
           {
+            # What became root, and who allowed it.
+            directory = "/var/lib/doma/guard";
+            mode = "0700";
+          }
+          {
             directory = "/etc/NetworkManager/system-connections";
             mode = "0700";
           }

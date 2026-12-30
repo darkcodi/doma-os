@@ -4,7 +4,8 @@
 //! The service knows the asking process from the kernel. It answers with [`Step::Heard`] at once, and with [`Step::Over`] once it is
 //! decided.
 
-use crate::Verdict;
+use crate::{Answer, Verdict};
+use doma_who::Chain;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use rustix::net::sockopt::{Timeout, set_socket_timeout};
@@ -18,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Only root gets to it.
-pub const SOCKET: &str = "/run/doma/guard/root.sock";
+pub const SOCKET: &str = "/run/doma-guard/root.sock";
 
 /// Longer than any command that Linux starts.
 pub const LONGEST: u64 = 8 << 20;
@@ -44,8 +45,8 @@ pub struct Request {
     pub is_edit: bool,
     /// What the caller has set beside what every command gets: `LD_PRELOAD=/tmp/x.so`.
     pub environment: Vec<String>,
-    /// The hook has seen that the owner typed it. Then this is only for the log.
-    pub is_typed: bool,
+    /// The hook has seen that nobody has to be asked, see [`free`]. Then this is only for the log.
+    pub free: Option<Answer>,
 }
 
 /// What the service says.
@@ -78,6 +79,15 @@ impl fmt::Display for Trouble {
 
 fn silent(why: impl fmt::Display) -> Trouble {
     Trouble::Silent(why.to_string())
+}
+
+/// Whether the first process of the chain, such as `sudo`, may go on without a question, and why.
+pub fn free(chain: &Chain) -> Option<Answer> {
+    if chain.typed() {
+        return Some(Answer::Typed);
+    }
+    // A part of Doma has started it by itself. It has the owner's click, or has asked.
+    chain.part_of_doma_at(1).map(|_| Answer::Click)
 }
 
 /// Asks and waits. `waiting` is called if the owner has to click first.
@@ -164,7 +174,7 @@ impl Lines {
 
 /// What a caller has set for the command, without what every command gets. With some of these, `ls` does something else than `ls`.
 pub fn unusual(environment: impl IntoIterator<Item = String>) -> Vec<String> {
-    const USUAL: [&str; 34] = [
+    const USUAL: [&str; 36] = [
         "COLORFGBG",
         "COLORS",
         "COLORTERM",
@@ -175,6 +185,8 @@ pub fn unusual(environment: impl IntoIterator<Item = String>) -> Vec<String> {
         "HOME",
         "HOSTNAME",
         "INPUTRC",
+        "KRB5CCNAME",
+        "XDG_CURRENT_DESKTOP",
         "KDEDIR",
         "LANG",
         "LANGUAGE",
@@ -213,7 +225,6 @@ pub fn unusual(environment: impl IntoIterator<Item = String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Answer;
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;

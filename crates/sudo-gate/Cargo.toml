@@ -1,0 +1,23 @@
+[package]
+name = "doma-sudo-gate"
+description = "The part of sudo that asks the owner before a program becomes root"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# sudo loads the first one. The other is for its tests.
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-guard = { path = "../guard", default-features = false }
+doma-who.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

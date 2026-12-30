@@ -13,7 +13,7 @@ pub const LIST: &str = "holes.list";
 
 /// So many letters of a paragraph from the list, and so many paragraphs.
 const LETTERS: usize = 700;
-const PARAGRAPHS: usize = 3;
+const PARAGRAPHS: usize = 8;
 
 pub fn spec() -> WindowSpec {
     let [width, height] = Look::built_in().size.open.known_holes;
@@ -216,14 +216,33 @@ fn one(entry: &Entry, today: Date) -> Vec<View> {
             .role(Role::None),
         paragraph(from).soft(),
     ];
-    let paragraphs = entry.details.split("\n\n").map(|text| {
-        let plain = text.trim_start_matches(['#', ' ']).replace('`', "");
-        clean(&plain, LETTERS)
-    });
-    let paragraphs = paragraphs.filter(|text| !text.is_empty());
-    parts.extend(paragraphs.take(PARAGRAPHS).map(paragraph));
+    parts.extend(
+        paragraphs(&entry.details)
+            .into_iter()
+            .take(PARAGRAPHS)
+            .map(paragraph),
+    );
     parts.push(gap(4.0));
     parts
+}
+
+/// The text of an entry has a few signs of Markdown. Each point of a list is a paragraph of its own here.
+fn paragraphs(text: &str) -> Vec<String> {
+    let mut paragraphs = vec![String::new()];
+    for line in text.lines() {
+        let line = line.trim();
+        let is_point = line.starts_with("- ") || line.starts_with("* ");
+        if line.is_empty() || is_point {
+            paragraphs.push(String::new());
+        }
+        let line = line
+            .trim_start_matches(['#', '*', '-', ' '])
+            .replace('`', "");
+        let last = paragraphs.last_mut().expect("there is always one");
+        *last = format!("{last} {}{line}", if is_point { "• " } else { "" });
+    }
+    let paragraphs = paragraphs.iter().map(|text| clean(text, LETTERS));
+    paragraphs.filter(|text| !text.is_empty()).collect()
 }
 
 fn short(path: &Path, home: &Path) -> String {
@@ -232,4 +251,24 @@ fn short(path: &Path, home: &Path) -> String {
         _ => path.display().to_string(),
     };
     clean(&path, 500)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_text_of_an_entry_reads_like_text() {
+        let text = "# Impact\n\nAffected versions of `zbus`\nstop reading:\n\n- One, with a\n  second line\n- Two\u{202e}\n\n\n";
+        assert_eq!(
+            paragraphs(text),
+            [
+                "Impact",
+                "Affected versions of zbus stop reading:",
+                "• One, with a second line",
+                "• Two?"
+            ]
+        );
+        assert_eq!(paragraphs(""), Vec::<String>::new());
+    }
 }

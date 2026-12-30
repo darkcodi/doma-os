@@ -436,7 +436,7 @@ session = true
 [[service]]
 unit = "doma-lookout-holes"
 name = "Known holes"
-about = "Looks for packages with known holes in your projects, once a day"
+about = "Looks for known holes in your projects, once a day"
 icon = "shield-warning"
 session = true
 
