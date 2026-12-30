@@ -119,10 +119,10 @@ Many tools are installed with one line from a page, such as `curl https://… | 
 
 ### Doma's own apps
 
-Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
+Notepad, Paint, Picture Viewer, Calculator, Keys in your files, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
 
 - **The internet and devices at home.** The kernel refuses every connection but those to programs on this computer, and also refuses it to every program that the app starts. Printing still works, because the print service talks to the printer.
-- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The other three start nothing at all.
+- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The others start nothing at all.
 - **Looking into other programs** that run, or changing their memory.
 
 **It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
@@ -264,6 +264,41 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 - **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
 - **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
+
+## Keys that lie around
+
+Many programs keep their keys in plain files, and every program you start can read those. Once a day, Doma looks for such keys, and the window [Keys in your files](DESIGN.md#keys-in-your-files) shows them. For each, you choose: move it into Doma Keys, or protect the file.
+
+**Where it looks.** First where programs are known to keep their keys, such as `~/.cargo/credentials.toml`, `~/.aws/credentials` and the history of a shell. Then `.env` files and other small texts in your home folder. The list of places is in `crates/loose-keys/src/places.rs`.
+
+**Where it doesn't look:**
+
+- **What Git has.** [A key in a push](#keys-in-a-push) is found there. Only a `.env` that Git has counts here, too.
+- **Browsers, password managers and apps in rooms,** which guard what is theirs.
+- **What agents have written down about their work,** in `~/.claude` and `~/.codex`. It changes all the time, and nothing in it could move. Their sign-in in there does count.
+- **Caches, folders with what builds made, other people's packages, and files over 256 KB.**
+- **Links, other computers and phones.** A drive that isn't there can't hold it up.
+- **Keys with a passphrase.** The file alone opens nothing.
+
+**It keeps no key.** The list in `~/.local/state/doma/loose-keys` has the place, the kind, the date and a short checksum with salt. The program that looks gives up the internet before it opens the first file, and so does the window. It reads files of strangers, so it follows no link, starts no program and waits for nothing. It asks Git nothing either: the settings of a project could have Git run something.
+
+**A move loses no key.** Doma Keys has the key and says that it is the same, before anything goes out of the file. After a power cut in the middle, it is in one of the two, or in both, and you can move it again. Doma makes no copy of the file, because the key would be in it.
+
+| Kind | What stays in the file | How its program gets the key |
+| --- | --- | --- |
+| Cargo, AWS, Docker, Podman, Git, `gh` | Everything else | It asks Doma Keys |
+| An SSH key | The public half beside it | From the agent of Doma Keys |
+| `.env` | A reference in place of each key | You start the program with `doma keys run` |
+| `.npmrc`, `.pypirc`, Hetzner | Everything else | The same |
+| The history of a shell, a note | Stars, or where the key is now | Nobody needs it there |
+| A service key of Google | A note beside it. The file goes | You take it out when you need it |
+| `.netrc`, `~/.kube/config`, `gcloud`, Claude Code, Codex and others | All of it | It can't move, because the program only reads this file. Protect it |
+
+**What it can't do:**
+
+- **It doesn't find every key.** A password that you thought of yourself looks like any other word, and only counts in a file such as `.env`.
+- **What was in a file may still be on the disk,** in a backup or in Git's history. If somebody may have read a key, make a new one. For a `.env` that Git has, the window says so.
+- **A bad program can read the files before you act,** and it can change the list. The list is a help and no wall.
 
 ## Keys in a push
 

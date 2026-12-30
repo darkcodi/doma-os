@@ -209,10 +209,11 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, a Cargo token, an AWS key, a Google key and an old SSH key, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
 
+- **Partly built.** The daily look, the window, the list and the moves are there. **Move into Doma Keys** and **Protect the file…** stay grey until [F](#f-doma-keys) and [A](#a-protected-files) are in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
 - **What:** Doma looks for keys and tokens in your files and shows them. For each, you choose: move it into [Doma Keys](#f-doma-keys), or protect the file ([A](#a-protected-files)), so that only the programs you name can open it.
-- **You notice:** A window once, then only for new ones.
+- **You notice:** A balloon once, two days after the start or the update, then only for new ones. It opens the window.
 - **For:** It finds the ones you've forgotten, such as an old `.env`. That is the gap [A](#a-protected-files) leaves open. Protecting works for every kind of key, also when a program wants its key in a certain file.
-- **Against:** Moving takes most of the 5 hours, because each kind has to be moved in its own way. A protected `.env` is still open to everything that an allowed program starts.
+- **Against:** Moving takes most of the 5 hours, because each kind has to be moved in its own way. Some kinds can't move at all, such as those in `.netrc`, `~/.kube/config` and `gcloud`: their programs only read the file. For npm, PyPI, Hetzner and `.env`, you start the program with `doma keys run` afterwards. A protected `.env` is still open to everything that an allowed program starts.
 - **Order:** Finding and protecting comes first and needs only [A](#a-protected-files). Moving needs [F](#f-doma-keys).
 
 ## What stays open after both nights

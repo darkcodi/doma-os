@@ -19,6 +19,7 @@ doma-dev.workspace = true
 doma-guard.workspace = true
 doma-known-holes.workspace = true
 doma-lookout.workspace = true
+doma-loose-keys.workspace = true
 doma-packages.workspace = true
 doma-profile.workspace = true
 doma-profile-service = { path = "../services/profile-service" }
@@ -42,6 +43,7 @@ zbus = { workspace = true, features = ["p2p"] }
 flate2 = "1"
 tar.workspace = true
 doma-downloads.workspace = true
+doma-loose-keys = { workspace = true, features = ["fake"] }
 tracing.workspace = true
 doma-log.workspace = true
 

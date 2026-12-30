@@ -1,0 +1,30 @@
+[package]
+name = "doma-key-helpers"
+description = "Gives AWS, Docker and Git their keys out of Doma Keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "doma_key_helpers"
+
+[[bin]]
+name = "doma-aws-key"
+path = "src/bin/aws.rs"
+
+# Docker and Git choose the start of these names.
+[[bin]]
+name = "docker-credential-doma"
+path = "src/bin/docker.rs"
+
+[[bin]]
+name = "git-credential-doma"
+path = "src/bin/git.rs"
+
+[dependencies]
+doma-loose-keys.workspace = true

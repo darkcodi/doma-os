@@ -166,6 +166,7 @@ automatic = true
 
 [security]
 known-holes = false
+keys-in-files = false
 ask-for-root = false
 keys-in-pushes = false
 new-projects = false

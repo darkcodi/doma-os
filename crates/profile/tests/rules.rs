@@ -1339,6 +1339,11 @@ mod differences_in_plain_words {
                 "Look for known holes in packages: off",
             ),
             (
+                "",
+                "[security]\nkeys-in-files = false",
+                "Look for keys in your files: off",
+            ),
+            (
                 "[security]\nask-for-root = false",
                 "",
                 "Ask before a program becomes root: on",

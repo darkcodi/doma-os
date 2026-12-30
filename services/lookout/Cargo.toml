@@ -21,7 +21,9 @@ path = "src/main.rs"
 doma-bus.workspace = true
 doma-download.workspace = true
 doma-known-holes.workspace = true
+doma-limits.workspace = true
 doma-log.workspace = true
+doma-loose-keys.workspace = true
 doma-packages.workspace = true
 jiff.workspace = true
 serde.workspace = true
@@ -34,6 +36,7 @@ wayland-protocols.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-loose-keys = { workspace = true, features = ["fake"] }
 flate2 = "1"
 tar.workspace = true
 tempfile.workspace = true

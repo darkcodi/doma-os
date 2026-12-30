@@ -117,6 +117,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | `crates/beside` | `doma-beside` | Finds the build that a program belongs to. In a build, `bin` has links, and each program is in a folder of its own | Made-up builds |
 | `crates/limits` | `doma-limits` | What a program gives up for good as it starts, with seccomp and Landlock: `only` and `folders` for whoever reads a file from a stranger, and `give_up` for [Doma's own apps](docs/SECURITY.md#domas-own-apps). `src/apps.rs` has the list, which Control Panel shows. **An app that needs a new program names it there** | Each limit in a process of its own that tries to get out |
 | `crates/numbers` | `doma-numbers` | Exact numbers for Search and Calculator: how people write them, rounding and roots | Its own |
+| `crates/loose-keys` | `doma-loose-keys` | [Keys that lie around](docs/SECURITY.md#keys-that-lie-around): finds them, keeps the list and moves them into Doma Keys. `src/way.rs` has the table with what each program needs afterwards. **No key may get into the list, a log or an error,** and none goes out of a file before Doma Keys has it | Made-up homes with every kind, hostile files, and a stop at each step of a move. The feature `fake` lends its home and its Doma Keys to others |
 | `crates/layouts` | `doma-layouts` | Keyboard layouts: their names, what each key writes, the picture of that, and choosing one. All of it comes from xkeyboard-config | Its own, with the layouts of this computer |
 | `crates/download` | `doma-download` | Fetches one file whose size and checksum are known, in as many attempts as it takes. For the installer and Try Doma | `lightweight.rs` in `crates/installer` and `download.rs` in `apps/try` have servers that break off and lie |
 | `crates/log` | `doma-log` | What every program of Doma writes about itself: each calls `doma_log::start`, or the toolkit does. In the journal, each line has its level in front | Its own |
@@ -162,6 +163,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | `services/portal` | `doma-portal` | What third-party apps ask of a desktop: file dialogs, settings, sharing a window. `src/rooms.rs` finds out which isolated app asks, and what it may | The real portal on a bus of its own, with the compositor in memory |
 | `services/vm` | `doma-vm-app` | `doma-vm` starts the small machine for one downloaded app, and `doma-vm-init` is the first program in it | `tests/machine.rs` starts the real one. It needs `/dev/kvm` and what `nix/vm-guest` makes, and says how to get that |
 | `services/downloads` | `doma-downloads-app` | The program `doma-downloads`: `open FILE` asks whether to open it in a VM, and opens it | None of its own. `crates/downloads` and `services/profile-service/tests/downloads.rs` test what it does |
+| `services/key-helpers` | `doma-key-helpers` | `doma-aws-key`, `docker-credential-doma` and `git-credential-doma`, which give AWS, Docker and Git a key out of Doma Keys | None of its own. `crates/loose-keys/tests/helpers.rs` tests what they say |
 | `services/login-service` | | Empty, because greetd does its job. Not in the package | |
 
 The helpers that run as root treat every request as hostile. A change there needs a test with a caller that lies. **The same goes for everything that an app in a room can send:** files, packets, commands, windows and messages.
@@ -194,6 +196,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/devices` | `doma-devices` | Device Manager: every device with its driver, and what is wrong with it. `crates/hardware` finds that out |
 | `apps/services` | `doma-services` | Services: what systemd runs, and starting and stopping it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake systemd` stands in for systemd |
 | `apps/known-holes` | `doma-known-holes-app` | Known holes: packages in the owner's projects that are on the public list. The balloon of the daily look opens it. `services/lookout/src/holes.rs` does the work |
+| `apps/loose-keys` | `doma-loose-keys-app` | Keys in your files: what `crates/loose-keys` has found, and where it goes |
 | `apps/printers` | `doma-printers` | Printers: the folder, **Add Printer**, what waits for each, and its properties. `src/driver.rs` has the pages for a printer that needs a driver, and `src/bring.rs` gets it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake cups` has the printers, and `doma-fake cups-wish empty canon` lets something happen |
 | `apps/print` | `doma-print` | The print window that Notepad, Paint and Picture Viewer share. They start it as a program of its own with `doma_printing::window::show`. `src/lib.rs` says what each file does |
 | `apps/mail` | `doma-mail` | [Mail](docs/DESIGN.md#mail). Only `src/worker.rs` talks to Gmail. `src/reply.rs` keeps the draft while you type |
@@ -211,7 +214,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/installer` | `doma-installer-app` | The window around `crates/installer` |
 | `apps/try` | `doma-try` | Try Doma: starts Doma out of another Linux, and isn't in Doma itself. `src/lib.rs` says what each file does. **Never run its last step, or anything of `src/power.rs`, on a computer that somebody works on:** it ends all programs. Tests have stand-ins, and on a virtual screen it only pretends. `doma-try secure-boot` shows one of its made-up computers there |
 
-Six packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-known-holes`, `doma-history`, `doma-installer`, `doma-downloads` and `doma-vm`.
+Seven packages end in `-app`, because a library already has the name. Their programs are called `doma-updates`, `doma-known-holes`, `doma-loose-keys`, `doma-history`, `doma-installer`, `doma-downloads` and `doma-vm`.
 
 ## See it run
 

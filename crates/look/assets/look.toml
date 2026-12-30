@@ -982,6 +982,14 @@ sum = 176                 # "1 device has a problem", at the bottom
 label = 76                # "Location:", before its value
 fact = 112                # the column with the names of facts
 
+[size.loose-keys]           # Keys in your files
+width = 532               # and the frame around it, which makes 540
+list = 112                # with room for four keys
+most = 12                 # so many rows it grows to
+what = 140                # its columns
+place = [240, 180]        # the least, once a bar needs room
+since = 110
+
 [size.settings]
 padding = [8, 8]          # above and below, left and right
 gap = 15                  # between two boxes
@@ -1181,7 +1189,7 @@ explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
 solitaire = [728, 560]
-control-panel = [772, 722] # six groups of large icons
+control-panel = [772, 736] # six groups of large icons
 history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]

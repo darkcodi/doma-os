@@ -726,6 +726,8 @@ impl Default for Storage {
 pub struct Security {
     /// Compares the lock files of the projects with the public list of holes once a day.
     pub known_holes: bool,
+    /// Looks for keys that lie around in the owner's files once a day.
+    pub keys_in_files: bool,
     /// Asks before a program becomes root.
     pub ask_for_root: bool,
     /// Asks before a push takes a key along.
@@ -738,6 +740,7 @@ impl Default for Security {
     fn default() -> Self {
         Security {
             known_holes: true,
+            keys_in_files: true,
             ask_for_root: true,
             keys_in_pushes: true,
             new_projects: true,
