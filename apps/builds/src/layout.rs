@@ -16,7 +16,7 @@ pub(super) struct Preferences {
     pub(super) target: String,
     pub(super) editor: Option<State>,
     loaded: Option<Layout>,
-    writing: Option<Layout>,
+    writing: Option<(Layout, Layout)>,
     dirty: bool,
     quitting: bool,
 }
@@ -59,6 +59,10 @@ impl Monitor {
             self.close_add();
             self.preferences.writing = None;
             self.preferences.dirty = false;
+            if self.preferences.quitting {
+                cx.quit();
+                return;
+            }
         }
         let prefs = &mut self.preferences;
         prefs.target = target;
@@ -66,7 +70,11 @@ impl Monitor {
             let editor = reader.state.with_profile(prefs.target.clone(), &settings);
             match editor.and_then(|state| Ok((state.tool_settings()?, state))) {
                 Ok((tools, state)) => {
-                    self.options.host = (&settings.server).into();
+                    let host = doma_build_server::Settings::from(&settings.server);
+                    self.options
+                        .resources
+                        .refresh(self.options.host.limits, host.limits);
+                    self.options.host = host;
                     self.options.preferred_remote = settings.server.remote;
                     self.options.tools.saved = tools;
                     prefs.editor = Some(state);
@@ -84,7 +92,11 @@ impl Monitor {
             return;
         }
         prefs.loaded = Some(layout.clone());
-        if prefs.writing.as_ref() == Some(&layout) {
+        if prefs
+            .writing
+            .as_ref()
+            .is_some_and(|(_, written)| written == &layout)
+        {
             return;
         }
         prefs.dirty = false;
@@ -132,7 +144,7 @@ impl Monitor {
             if let Some(before) = &prefs.loaded
                 && before != &layout
             {
-                prefs.writing = Some(layout.clone());
+                prefs.writing = Some((before.clone(), layout.clone()));
                 write(prefs.target.clone(), before.clone(), layout, cx);
                 return;
             }
@@ -161,7 +173,11 @@ impl Monitor {
             ));
             return;
         }
-        prefs.loaded = written;
+        if let Some((before, after)) = written
+            && prefs.loaded.as_ref() == Some(&before)
+        {
+            prefs.loaded = Some(after);
+        }
         self.flush_layout(cx);
     }
 
