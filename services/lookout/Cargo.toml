@@ -1,0 +1,32 @@
+[package]
+name = "doma-lookout"
+description = "Looks after the owner's files once a day, and says what it finds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "doma_lookout"
+
+[[bin]]
+name = "doma-lookout"
+path = "src/main.rs"
+
+[dependencies]
+doma-log.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

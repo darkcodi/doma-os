@@ -1,0 +1,22 @@
+[package]
+name = "doma-who"
+description = "Which programs have started a process, and whether the owner typed it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up /proc for tests.
+fake = []
+
+[dependencies]
+rustix.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
