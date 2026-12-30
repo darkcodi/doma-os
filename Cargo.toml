@@ -22,6 +22,10 @@ backend = "cranelift"
 "registry+https://github.com/rust-lang/crates.io-index#sha3@0.12.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#shake@0.1.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#x-wing@0.1.1" = "llvm"
+# Pictures: what decodes a JPEG, turns its colors into those of the display and makes it smaller.
+"registry+https://github.com/rust-lang/crates.io-index#filtra_kernels@0.1.1" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#moxcms@0.8.2" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#zune-jpeg@0.5.19" = "llvm"
 
 [workspace.package]
 version = "0.2.6"
