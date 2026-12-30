@@ -2214,6 +2214,7 @@ version = "0.2.6"
 dependencies = [
  "doma-beside",
  "doma-printing",
+ "doma-profile",
  "futures-util",
  "jiff",
  "rustix 1.1.7",

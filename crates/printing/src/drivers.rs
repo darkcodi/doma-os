@@ -332,6 +332,18 @@ pub fn of_printer(printer: &Printer) -> Option<Driver> {
     known.iter().find_map(|at| LIST.models[*at].driver())
 }
 
+/// A saved queue needs the exact model, including which description to use.
+/// Two drivers with a similar name are not interchangeable.
+pub(crate) fn exact(printer: &Printer) -> Option<&'static Model> {
+    let key = maker_of(&LIST, &printer.model)?;
+    let [one] = LIST.names.get(&key)?.as_slice() else {
+        return None;
+    };
+    let model = &LIST.models[*one];
+    model.driver()?;
+    Some(model)
+}
+
 /// Whether a driver has written something behind the model.
 pub(crate) fn has_driver(model: &str) -> bool {
     without_driver(model) != model
