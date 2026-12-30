@@ -1866,6 +1866,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-known-holes-app"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-known-holes",
+ "doma-lookout",
+ "doma-profile",
+ "doma-toolkit",
+ "flate2",
+ "futures-util",
+ "jiff",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-layouts"
 version = "0.2.6"
 dependencies = [

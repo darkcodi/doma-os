@@ -854,6 +854,20 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
 
+### Known holes
+
+![A balloon at the tray: a package you use has a known hole. zbus 6.8.0 in doma-os, one message can cut a program off from D-Bus or use up its memory, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one](images/security-options/known-hole.png)
+
+Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). If there is something new, one balloon says so, however many there are. For one package, its text is the title of the entry in that list, with the project and the version that repairs it.
+
+- **Show** opens the window **Known holes**, which is in Search, too. It has a list with each package, what is wrong, where it is repaired and in which projects it is. Below that is what the list says about the selected one.
+- **Copy for the agent** copies what an agent needs for the repair: the package, the project, the entries, the commands for Cargo, and how to take a version that is younger than a week.
+- **Ignore this one** is about this entry in this project. In the window, **Show ignored ones** brings it back into the list, in grey, and **Warn again** undoes it.
+- **Nothing is said twice.** A hole that was repaired and comes back is new.
+- **Look once a day** turns the daily look off, and **Look now** doesn't wait for it.
+
+The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
+
 ### Build Monitor
 
 The steel hammer in the tray counts running and queued jobs together. Like the bell, it shows the number in red at the lower right, **99+** above 99 and no number when idle. Point at the hammer to see how many jobs are running and how many are waiting.

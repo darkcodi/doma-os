@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use std::collections::HashSet;
 use std::io::IsTerminal;
 use std::str::FromStr;
+use std::sync::Arc;
 
 const MORE: &str = "\
 Examples:
@@ -83,14 +84,14 @@ fn packages(names: &[Name]) -> Result<Vec<Asked>> {
 }
 
 /// Looks into the list on this computer first. The whole list is fetched if that doesn't have it, so nobody learns which entry it was.
-fn entry(id: &str, list: &mut Option<List>) -> Result<doma_known_holes::Entry> {
+fn entry(id: &str, list: &mut Option<List>) -> Result<Arc<doma_known_holes::Entry>> {
     let places = doma_lookout::holes::Places::from_environment().map_err(Error::failed)?;
     let copy = places.copy();
     if list.is_none() {
         *list = copy.read().ok();
     }
-    if let Some(entry) = list.as_ref().and_then(|list| list.entry(id)) {
-        return Ok(entry.clone());
+    if let Some(entry) = list.as_ref().and_then(|list| list.by_id(id)) {
+        return Ok(entry);
     }
     copy.update(&doma_lookout::holes::agent(), &places.list)
         .map_err(|why| {
@@ -102,7 +103,7 @@ fn entry(id: &str, list: &mut Option<List>) -> Result<doma_known_holes::Entry> {
     let newer = copy
         .read()
         .map_err(|why| Error::failed(format!("The list of holes can't be read, because {why}.")))?;
-    let entry = list.insert(newer).entry(id).cloned();
+    let entry = list.insert(newer).by_id(id);
     entry.ok_or_else(|| {
         Error::not_found(format!(
             "The list of rustsec.org has no {id} for Cargo or npm."

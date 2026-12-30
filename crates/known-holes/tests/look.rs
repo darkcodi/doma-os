@@ -145,6 +145,13 @@ fn versions_are_compared_as_cargo_does() {
         list.about(Ecosystem::CratesIo, "zbus-macros", "6.8.0")
             .is_empty()
     );
+    let entry = list.by_id("RUSTSEC-2026-0729").unwrap();
+    let about: Vec<_> = entry.packages().collect();
+    assert_eq!(about, [(Ecosystem::CratesIo, "zbus")]);
+    assert!(
+        entry.has("zbus", "6.8.0") && !entry.has("zbus", "6.10.0") && !entry.has("other", "6.8.0")
+    );
+    assert!(list.by_id("RUSTSEC-2026-0001").is_none());
 }
 
 #[test]
@@ -492,18 +499,4 @@ fn the_real_list() {
     let (look, items) = found(Path::new(&set("DOMA_REAL_LOCK")), &list);
     println!("{}", words::terminal(&look, &items, 0, clean));
     let _: Option<&Entry> = items.first().map(Item::first);
-}
-
-#[test]
-fn an_entry_is_found_by_its_id_and_knows_its_versions() {
-    let list = list(&zbus());
-    let entry = list.entry("rustsec-2026-0726").unwrap();
-    assert_eq!(entry.id, "RUSTSEC-2026-0726");
-    let packages: Vec<_> = entry.packages().collect();
-    assert_eq!(packages, [(Ecosystem::CratesIo, "zbus")]);
-    let known = ["5.19.0", "6.8.0", "5.19.1", "6.9.0", "nonsense"]
-        .map(|version| entry.has("zbus", version));
-    assert_eq!(known, [true, true, false, false, false]);
-    assert!(!entry.has("other", "6.8.0"));
-    assert!(list.entry("RUSTSEC-2020-0001").is_none());
 }

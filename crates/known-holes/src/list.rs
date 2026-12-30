@@ -56,16 +56,16 @@ impl Entry {
         format!("https://rustsec.org/advisories/{}.html", self.id)
     }
 
-    /// The packages that it is about. One can be there more than once.
+    /// What it is about.
     pub fn packages(&self) -> impl Iterator<Item = (Ecosystem, &str)> {
-        let all = self.affected.iter();
-        all.map(|one| (one.ecosystem, one.package.as_str()))
+        self.affected
+            .iter()
+            .map(|one| (one.ecosystem, one.package.as_str()))
     }
 
-    /// Whether this version of one of them has it.
+    /// Whether this version of the package has it. One that can't be compared hasn't.
     pub fn has(&self, package: &str, version: &str) -> bool {
-        let version = Version::parse(version);
-        version.is_ok_and(|version| self.affects(package, &version).is_some())
+        Version::parse(version).is_ok_and(|version| self.affects(package, &version).is_some())
     }
 
     /// Whether this version has it, and if so, the next one that doesn't, as far as there is one.
@@ -145,13 +145,6 @@ impl List {
         self.count == 0
     }
 
-    /// The entry with this ID, in capitals or not.
-    pub fn entry(&self, id: &str) -> Option<&Entry> {
-        let mut all = self.entries.values().flatten();
-        let found = all.find(|entry| entry.id.eq_ignore_ascii_case(id));
-        found.map(Arc::as_ref)
-    }
-
     /// Everything that is known about this version, the newest entry first.
     pub fn about(&self, ecosystem: Ecosystem, name: &str, version: &str) -> Vec<Arc<Entry>> {
         let known = self.entries.get(&(ecosystem, name.to_owned()));
@@ -163,6 +156,12 @@ impl List {
         let mut found: Vec<_> = known.iter().filter(has).cloned().collect();
         found.sort_by(|a, b| (b.published, &b.id).cmp(&(a.published, &a.id)));
         found
+    }
+
+    /// The entry with this ID, such as `RUSTSEC-2026-0740`.
+    pub fn by_id(&self, id: &str) -> Option<Arc<Entry>> {
+        let mut all = self.entries.values().flatten();
+        all.find(|entry| entry.id == id).cloned()
     }
 
     /// The nearest version without any of these entries. `None` if there is none yet.
@@ -212,11 +211,11 @@ impl List {
                 .ok()
                 .and_then(entry)
             {
-                Some((ecosystems, entry)) => {
+                Some(entry) => {
                     let entry = Arc::new(entry);
                     list.count += 1;
-                    for (ecosystem, one) in ecosystems.into_iter().zip(&entry.affected) {
-                        let known = list.entries.entry((ecosystem, one.package.clone()));
+                    for one in &entry.affected {
+                        let known = list.entries.entry((one.ecosystem, one.package.clone()));
                         let known = known.or_default();
                         if !known.iter().any(|other| Arc::ptr_eq(other, &entry)) {
                             known.push(Arc::clone(&entry));
@@ -287,8 +286,8 @@ struct Specific {
     informational: Option<String>,
 }
 
-/// With the ecosystem of each part of `affected`. `None` if it was withdrawn, or is about nothing that Doma knows.
-fn entry(written: Written) -> Option<(Vec<Ecosystem>, Entry)> {
+/// `None` if it was withdrawn, or is about nothing that Doma knows.
+fn entry(written: Written) -> Option<Entry> {
     let is_plain = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
     if written.withdrawn.is_some()
         || !(1..=60).contains(&written.id.len())
@@ -297,7 +296,7 @@ fn entry(written: Written) -> Option<(Vec<Ecosystem>, Entry)> {
         return None;
     }
     let mut kind = Kind::Notice;
-    let (mut ecosystems, mut affected) = (Vec::new(), Vec::new());
+    let mut affected = Vec::new();
     for one in written.affected {
         let said = one.database_specific.and_then(|more| more.informational);
         // A word that Doma doesn't know yet is no hole. RustSec has these for everything that isn't one.
@@ -314,7 +313,6 @@ fn entry(written: Written) -> Option<(Vec<Ecosystem>, Entry)> {
             // Versions of Python can't be compared yet.
             _ => continue,
         };
-        ecosystems.push(ecosystem);
         affected.push(Affected {
             ecosystem,
             package: package.name,
@@ -324,15 +322,14 @@ fn entry(written: Written) -> Option<(Vec<Ecosystem>, Entry)> {
     }
     (!affected.is_empty()).then(|| {
         let published = written.published.unwrap_or_default();
-        let entry = Entry {
+        Entry {
             id: written.id,
             kind,
             title: written.summary,
             details: written.details,
             published: published.get(..10).and_then(|day| day.parse().ok()),
             affected,
-        };
-        (ecosystems, entry)
+        }
     })
 }
 

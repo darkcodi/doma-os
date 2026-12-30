@@ -192,16 +192,21 @@ pub fn run(now: bool) -> Result<(), String> {
         .enable_all()
         .build();
     let runtime = runtime.map_err(|e| e.to_string())?;
-    let bus = runtime.block_on(tokio::time::timeout(SOON, zbus::Connection::session()));
-    let bus = bus.map_err(|_| "the session bus doesn't answer")?;
+    let bus =
+        soon(&runtime, zbus::Connection::session()).ok_or("the session bus doesn't answer")?;
     let bus = bus.map_err(|e| format!("the session bus can't be reached: {e}"))?;
     if !now && !runtime.block_on(is_on(&bus)) {
         return Ok(());
     }
     daily(&places, |balloon| {
-        let shown = runtime.block_on(tokio::time::timeout(SOON, balloon.show(&bus)));
-        shown.map_err(|_| "nobody answers".to_owned())?
+        soon(&runtime, balloon.show(&bus)).unwrap_or_else(|| Err("nobody answers".into()))
     })
+}
+
+/// What comes out of it, unless it takes too long.
+fn soon<T>(runtime: &tokio::runtime::Runtime, work: impl Future<Output = T>) -> Option<T> {
+    // The clock of a runtime can only be asked from inside.
+    runtime.block_on(async { tokio::time::timeout(SOON, work).await.ok() })
 }
 
 /// Whether the profile has it switched on. Nobody has switched it off if nobody can say.
@@ -586,6 +591,14 @@ mod tests {
                 "{button:?}"
             );
         }
+    }
+
+    #[test]
+    fn whoever_answers_soon_is_heard() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        assert_eq!(soon(&runtime.unwrap(), async { 7 }), Some(7));
     }
 
     #[test]
