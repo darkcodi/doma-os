@@ -13,6 +13,10 @@ use std::collections::{BTreeMap, HashMap};
 /// Who has made a change, for **Earlier values**. The same on every computer, so the same file on two of them makes the same entries.
 const BY: &str = "import";
 
+/// The other computers refuse a set with more than 20,000 files, and a file of more than 1 MB. So nothing comes in that could never travel.
+const MOST: usize = 15_000;
+const LARGEST: usize = 512 << 10;
+
 /// What came of it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Imported {
@@ -76,6 +80,11 @@ impl Vault {
     /// Puts everything into the vault, or nothing if the disk is full. What came from the same place before is changed, and keeps its
     /// earlier values.
     pub fn import(&mut self, entries: &[NewEntry], now: u64) -> Result<Imported> {
+        if self.entries().count() + entries.len() > MOST {
+            return Err(Error::Other(
+                "These are too many entries for Doma Keys.".into(),
+            ));
+        }
         let mut index = Index::default();
         for (name, entry) in self.entries() {
             index.add(name, entry);
@@ -85,7 +94,8 @@ impl Vault {
         let mut work: BTreeMap<String, Entry> = BTreeMap::new();
         for new in entries {
             // Passwords of apps have a place of their own, and nobody here knows what else a newer Doma has.
-            if matches!(new.kind, Kind::App | Kind::Other(_)) {
+            let size: usize = new.fields.iter().map(|(_, text)| text.reveal().len()).sum();
+            if matches!(new.kind, Kind::App | Kind::Other(_)) || size > LARGEST {
                 return Err(Error::Other(
                     "There is something in this import that Doma Keys can't keep.".into(),
                 ));

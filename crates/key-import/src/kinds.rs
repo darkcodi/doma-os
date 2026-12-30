@@ -7,9 +7,32 @@ use zeroize::Zeroizing;
 
 /// Nobody has a longer table, `.env` or key. An export of 1Password can be larger, because the attached files are in it, too.
 pub const LARGEST: u64 = 64 << 20;
+/// With all of its values. Every entry is one file on its way to the other computer, and those have a limit.
+const LARGEST_ENTRY: usize = 256 << 10;
 
 /// Reads a file right here. [`crate::reader::read`] is the same in a program of its own, and the one for a window.
-pub fn read_here(mut file: impl Read + Seek, question: &Question) -> Result<Import, Trouble> {
+pub fn read_here(file: impl Read + Seek, question: &Question) -> Result<Import, Trouble> {
+    let mut import = read_any(file, question)?;
+    let size = |entry: &NewEntry| -> usize {
+        let fields = entry.fields.iter().map(|(name, text)| (name, text));
+        let earlier = entry.earlier.iter().map(|(name, text, _)| (name, text));
+        let all = fields.chain(earlier);
+        all.map(|(name, text)| name.len() + text.reveal().len())
+            .sum()
+    };
+    let left_out = &mut import.left_out;
+    import.entries.retain(|entry| {
+        let fits = size(entry) <= LARGEST_ENTRY;
+        if !fits {
+            let title = crate::found::short(entry.plain(field::TITLE));
+            left_out.push(format!("{title} is too large."));
+        }
+        fits
+    });
+    Ok(import)
+}
+
+fn read_any(mut file: impl Read + Seek, question: &Question) -> Result<Import, Trouble> {
     let mut first = [0; 4];
     let is_zip = file.read_exact(&mut first).is_ok() && first == *b"PK\x03\x04";
     let unread = |_| Trouble::Other("This file can't be read.".into());
@@ -108,6 +131,17 @@ mod tests {
         assert_eq!(own.plain(field::TITLE), "id_old");
         assert_eq!(own.plain(field::WAS_IN), "~/Projects/shop/id_old");
         assert!(own.plain(field::FROM).starts_with("ssh:SHA256:"));
+    }
+
+    #[test]
+    fn an_entry_as_large_as_a_book_is_left_out() {
+        let table = format!(
+            "name,url,username,password,note\nsmall,https://a.example,sam,pw,\nlarge,https://b.example,sam,pw,{}\n",
+            "x".repeat(300 << 10)
+        );
+        let read = read("a.csv", table.as_bytes()).unwrap();
+        assert_eq!(read.entries.len(), 1);
+        assert_eq!(read.left_out, ["large is too large."]);
     }
 
     #[test]

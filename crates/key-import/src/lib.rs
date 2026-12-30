@@ -58,6 +58,16 @@ pub fn table(text: &str) -> Result<Import, String> {
     csv::table(text)
 }
 
+/// The values that somebody has pasted or typed in the form of a `.env`, for the project in this folder. A file goes through [`reader`].
+pub fn env(folder: &str, text: &str) -> Import {
+    let question = Question {
+        name: ".env".into(),
+        folder: folder.into(),
+        ..Question::default()
+    };
+    env::env(&question, text)
+}
+
 /// What the reader has to know beside the file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]

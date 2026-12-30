@@ -61,17 +61,25 @@ impl Vault {
 
 /// These entries as a table.
 pub fn table(entries: &[&Entry]) -> Zeroizing<String> {
-    let mut text = Zeroizing::new(String::from(
-        "title,url,username,password,otpauth,notes\r\n",
-    ));
+    const HEAD: &str = "title,url,username,password,otpauth,notes\r\n";
+    const COLUMNS: [&str; 6] = ["title", "website", "user", "password", "code", "note"];
+    // As long as it can get, so that it never moves and leaves a copy behind.
+    let cells = entries
+        .iter()
+        .flat_map(|entry| COLUMNS.map(|column| entry.get(column).unwrap_or_default().len()));
+    let length = cells.map(|length| 2 * length + 5).sum::<usize>() + HEAD.len();
+    let mut text = Zeroizing::new(String::with_capacity(length));
+    text.push_str(HEAD);
     for entry in entries {
-        let columns = ["title", "website", "user", "password", "code", "note"];
-        for (i, column) in columns.into_iter().enumerate() {
-            if i > 0 {
-                text.push(',');
+        for (i, column) in COLUMNS.into_iter().enumerate() {
+            text.push_str(if i > 0 { ",\"" } else { "\"" });
+            for letter in entry.get(column).unwrap_or_default().chars() {
+                // A quotation mark stands there twice.
+                if letter == '"' {
+                    text.push(letter);
+                }
+                text.push(letter);
             }
-            text.push('"');
-            text.push_str(&entry.get(column).unwrap_or_default().replace('"', "\"\""));
             text.push('"');
         }
         text.push_str("\r\n");

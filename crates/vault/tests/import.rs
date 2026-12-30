@@ -313,6 +313,12 @@ fn all_of_it_comes_in_or_nothing() {
     assert_eq!(again.entries().count(), 1);
     assert_eq!(only(&again, "Site 1").get(field::PASSWORD), Some("one"));
 
+    // More or larger than what can travel to the other computer.
+    let large = NewEntry::note("book", Secret::new("x".repeat(600 << 10)));
+    assert!(there.vault.import(&[large], NOW).is_err());
+    let many = vec![NewEntry::note("n", Secret::new("x")); 15_001];
+    assert!(there.vault.import(&many, NOW).is_err());
+
     // One that has no place here stops all of it, too.
     file.push(NewEntry::new(
         Kind::Other("removed-computer".into()),
