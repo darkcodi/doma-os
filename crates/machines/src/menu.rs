@@ -32,9 +32,10 @@ pub fn display(picture: &Picture) -> Shows {
     let low = height - 80;
     let ground = (picture.at(4, low), picture.at(width - 5, low));
     if ground == (BLACK, BLACK) {
-        return match picture.colors().len() {
-            1 => Shows::Black,
-            _ => Shows::Text,
+        return if picture.bytes.iter().all(|&byte| byte == 0) {
+            Shows::Black
+        } else {
+            Shows::Text
         };
     }
     if ground != (DESK, DESK) {
@@ -63,7 +64,11 @@ pub fn wait_for(wanted: Shows) {
         };
         let now = display(&picture);
         if Some(now) != last {
-            machine().log(&format!("the display shows {now:?}, {picture:?}"));
+            // The firmware gives us one second to press Space. Printing the picture counts all its colors first.
+            machine().log(&format!(
+                "the display shows {now:?}, {} x {} pixels",
+                picture.width, picture.height
+            ));
             last = Some(now);
         }
         now == wanted
@@ -82,6 +87,11 @@ pub fn restart_into_the_firmware() {
 
 /// Keeps a picture, once the firmware has drawn all of it.
 pub fn settled(name: &str) {
+    machine().save(&settled_picture(), name);
+}
+
+/// Waits for the same picture twice, leaving the test to save it when it has time.
+pub fn settled_picture() -> Picture {
     let mut before = machine().pixels();
     wait_until(PATIENCE, "the picture doesn't come to rest", || {
         sleep(Duration::from_millis(100));
@@ -90,7 +100,7 @@ pub fn settled(name: &str) {
         before = now;
         rests
     });
-    machine().save(&before, name);
+    before
 }
 
 /// The number of the commit that somebody has chosen in the menu before this start, for the system.
@@ -122,6 +132,18 @@ mod tests {
             height,
             bytes: bytes.collect(),
         }
+    }
+
+    #[test]
+    fn a_single_lit_pixel_distinguishes_text_from_black() {
+        let mut picture = Picture {
+            width: 1280,
+            height: 800,
+            bytes: vec![0; 1280 * 800 * 3],
+        };
+        assert_eq!(display(&picture), Shows::Black);
+        *picture.bytes.last_mut().unwrap() = 1;
+        assert_eq!(display(&picture), Shows::Text);
     }
 
     #[test]

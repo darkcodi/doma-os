@@ -256,8 +256,9 @@ pub fn test() {
     install_menu();
     restart_into_the_firmware();
     wait_for(HOUSES);
-    settled("menu-quiet");
+    let quiet = settled_picture();
     machine().send_key("spc");
+    machine().save(&quiet, "menu-quiet");
     wait_for(MENU_OPEN);
     settled("menu");
 
