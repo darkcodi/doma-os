@@ -9,7 +9,7 @@ fn state(root: &Path, name: &str) -> State {
     State::new(root.join(name), root.join(name).join("cache"))
 }
 
-fn server(state: &State) -> Result<Service> {
+fn configured_server(state: &State) -> Result<Service> {
     private(&state.root)?;
     fs::write(
         state.settings_path(),
@@ -19,7 +19,11 @@ fn server(state: &State) -> Result<Service> {
             ..Default::default()
         })?,
     )?;
-    let mut service = Service::new(state.clone(), Default::default())?;
+    Service::new(state.clone(), Default::default())
+}
+
+fn server(state: &State) -> Result<Service> {
+    let mut service = configured_server(state)?;
     service.folder_worker = |source, cache, plan, output, threads, stop, stage| {
         ensure!(threads > 0 && !stop.cancelled());
         ensure!(fs::read(source.join("apps/editor/src/main.rs"))? == b"unsaved");
@@ -77,24 +81,30 @@ fn check_result(mut file: File) -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn paired_folder_builds_reuse_only_the_frozen_inputs_and_report_on_both_computers() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let source = source(dir.path())?;
-    let laptop = state(dir.path(), "laptop");
-    let pc = state(dir.path(), "pc");
-    let service = server(&pc)?;
+fn pair_for_two_builds(
+    laptop: &State,
+    service: Service,
+) -> Result<(Builder, thread::JoinHandle<Result<()>>)> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?.to_string();
-    let invitations = pc.pairing_code()?;
+    let invitation = service.state.pairing_code()?;
     let serving = thread::spawn(move || -> Result<()> {
         for _ in 0..3 {
             service.handle(listener.accept()?.0)?;
         }
         Ok(())
     });
-    laptop.connect(&address, Some(&invitations))?;
-    let builder = laptop.folder_builder()?.unwrap();
+    laptop.connect(&address, Some(&invitation))?;
+    Ok((laptop.folder_builder()?.unwrap(), serving))
+}
+
+#[test]
+fn paired_folder_builds_reuse_only_the_frozen_inputs_and_report_on_both_computers() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = source(dir.path())?;
+    let laptop = state(dir.path(), "laptop");
+    let pc = state(dir.path(), "pc");
+    let (builder, serving) = pair_for_two_builds(&laptop, server(&pc)?)?;
     for _ in 0..2 {
         check_result(builder.build(&source, &plan())?)?;
     }
@@ -123,6 +133,83 @@ fn paired_folder_builds_reuse_only_the_frozen_inputs_and_report_on_both_computer
     laptop.disconnect()?;
     assert!(laptop.folder_builder()?.is_none());
     assert!(builder.build(&source, &plan()).is_err());
+    Ok(())
+}
+
+fn identity_nar(mut file: File, path: &str) -> Result<Vec<u8>> {
+    assert_eq!(file.metadata()?.nlink(), 0);
+    assert!(file.write_all(b"changed").is_err());
+    let mut size = [0; 8];
+    file.read_exact(&mut size)?;
+    let info: serde_json::Value = serde_json::from_reader((&file).take(u64::from_be_bytes(size)))?;
+    assert_eq!(info.as_object().unwrap().len(), 1);
+    assert_eq!(info[path]["references"], serde_json::json!([]));
+    file.read_exact(&mut size)?;
+    let mut nar = Vec::new();
+    file.read_to_end(&mut nar)?;
+    assert_eq!(u64::from_be_bytes(size), nar.len() as u64);
+    assert_eq!(info[path]["narSize"], nar.len());
+    assert!(nar.starts_with(b"\r\0\0\0\0\0\0\0nix-archive-1"));
+    Ok(nar)
+}
+
+// Use the installed worker and the independent plan for its source. Editing
+// Calculator changes its program, but leaves the desktop's identity alone.
+#[test]
+#[ignore = "needs a configured Folder builder and DOMA_TEST_FOLDER_PLAN"]
+fn paired_worker_reuses_the_folder_base_after_an_app_edit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let laptop = state(dir.path(), "laptop");
+    let pc = state(dir.path(), "pc");
+    let installed = PathBuf::from(std::env::var("DOMA_FOLDER_SOURCE")?);
+    let mut plan: Plan =
+        serde_json::from_reader(File::open(std::env::var("DOMA_TEST_FOLDER_PLAN")?)?)?;
+    plan.outputs.retain(|p| p.ends_with("-doma-folder-base"));
+    assert_eq!(plan.outputs.len(), 1);
+
+    let files = snapshot(&installed)?;
+    let root = File::open(installed)?;
+    let id = "a".repeat(64);
+    let frozen = crate::store::Store::acquire(&laptop, &id, &id, &root, || Ok(()))?;
+    frozen.prepare_view(&files, Some(&root))?;
+    let (builder, serving) = pair_for_two_builds(&laptop, configured_server(&pc)?)?;
+    let build = || identity_nar(builder.build(&frozen.source, &plan)?, &plan.outputs[0]);
+    let first = build()?;
+    let edit = b"\n// A local edit to Calculator.\n";
+    File::options()
+        .append(true)
+        .open(frozen.source.join("apps/calculator/src/main.rs"))?
+        .write_all(edit)?;
+    for path in ["hardware.toml", "profile.toml", "apps/calculator/src/.env"] {
+        fs::write(frozen.source.join(path), "private")?;
+    }
+    assert_eq!(build()?, first);
+    serving.join().unwrap()?;
+
+    let remote = laptop.remote()?.unwrap();
+    for (machine, server_id) in [(&laptop, remote.key.as_str()), (&pc, "local")] {
+        let mut jobs = machine.history()?;
+        assert_eq!(jobs.len(), 2);
+        jobs.sort_by_key(|j| j.started_ms);
+        assert!(jobs[0].transfer.uploaded_files > 1);
+        assert_eq!(jobs[1].transfer.uploaded_files, 1);
+        assert_eq!(
+            jobs[1].transfer.source_bytes,
+            jobs[0].transfer.source_bytes + edit.len() as u64
+        );
+        for (attempt, job) in jobs.iter().enumerate() {
+            assert_eq!(job.server_id, server_id);
+            assert_eq!(job.status, Some(0));
+            assert_eq!(job.transfer.files, files.len() as u64);
+            assert_eq!(job.transfer.downloaded_files, 2);
+            assert!(job.transfer.downloaded_bytes > first.len() as u64);
+            let units = &job.report.as_ref().unwrap().units;
+            assert_eq!(units.len(), 1);
+            assert_eq!(units[0].name, "doma-folder-base");
+            assert_eq!(units[0].fresh, attempt == 1);
+        }
+        assert!(machine.running()?.is_empty());
+    }
     Ok(())
 }
 
