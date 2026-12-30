@@ -705,11 +705,16 @@ impl Default for Storage {
 pub struct Security {
     /// Compares the lock files of the projects with the public list of holes once a day.
     pub known_holes: bool,
+    /// Asks before a program becomes root.
+    pub ask_for_root: bool,
 }
 
 impl Default for Security {
     fn default() -> Self {
-        Security { known_holes: true }
+        Security {
+            known_holes: true,
+            ask_for_root: true,
+        }
     }
 }
 

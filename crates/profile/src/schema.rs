@@ -987,6 +987,10 @@ fn current() -> Schema {
         each("changes.auto-push", Kind::Switch, true.into()),
         system("security.known-holes", Live, Kind::Switch)
             .starts_as(crate::Security::default().known_holes),
+        // `nix/modules/guard.nix` puts it into the system.
+        system("security.ask-for-root", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().ask_for_root)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2279,6 +2283,7 @@ mod tests {
                 "shortcut",
                 "startup",
                 "account.name",
+                "security.ask-for-root",
             ]
         );
     }
