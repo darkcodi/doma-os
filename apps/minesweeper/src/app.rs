@@ -1,7 +1,7 @@
 //! Minesweeper as an app: menus, clicks and keys become a game, and the clock runs beside it.
 
 use crate::board::{Act, Done};
-use crate::game::{Game, Phase};
+use crate::game::{Game, Phase, Shown};
 use crate::levels::{Best, BestTimes, LONGEST, LONGEST_NAME, Level, NOBODY, Size};
 use crate::view::{self, ids};
 use doma_toolkit::*;
@@ -26,12 +26,9 @@ pub(crate) enum Dialog {
 
 pub struct Minesweeper {
     pub(crate) game: Game,
-    /// None for a board of your own.
-    pub(crate) level: Option<Level>,
-    /// The size of the last one of these.
-    own: Size,
-    /// The right button also puts question marks.
-    pub(crate) questions: bool,
+    pub(crate) choices: Choices,
+    /// Only the level of the board being played counts for a best time.
+    playing: Option<Level>,
     pub(crate) best: BestTimes,
     /// Who was asked for a name last.
     name: String,
@@ -54,13 +51,55 @@ pub struct Minesweeper {
     is_shown: bool,
 }
 
-/// All that is remembered.
+/// The profile names a custom board explicitly. An absent level means Beginner.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Board {
+    Custom,
+    #[serde(untagged)]
+    Standard(Level),
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
-struct Saved {
-    level: Option<Level>,
+pub(crate) struct Choices {
+    level: Board,
     own: Size,
-    questions: bool,
+    pub questions: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            level: Board::Standard(Level::Beginner),
+            own: Level::Beginner.size(),
+            questions: true,
+        }
+    }
+}
+
+impl Choices {
+    fn read(cx: &Cx<Msg>) -> Self {
+        let mut choices: Self = cx.preferences_as();
+        choices.own = choices.own.within_limits();
+        choices
+    }
+
+    pub fn level(&self) -> Option<Level> {
+        match self.level {
+            Board::Standard(level) => Some(level),
+            Board::Custom => None,
+        }
+    }
+
+    fn size(&self) -> Size {
+        self.level().map_or(self.own, Level::size)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
     best: BestTimes,
     name: String,
 }
@@ -68,9 +107,6 @@ struct Saved {
 impl Default for Saved {
     fn default() -> Saved {
         Saved {
-            level: Some(Level::Beginner),
-            own: Level::Beginner.size(),
-            questions: true,
             best: BestTimes::default(),
             name: NOBODY.into(),
         }
@@ -101,15 +137,14 @@ async fn open_about() -> zbus::Result<u32> {
 }
 
 impl Minesweeper {
-    pub fn new(start: Start, _: &mut Cx<Msg>) -> Minesweeper {
+    pub fn new(start: Start, cx: &mut Cx<Msg>) -> Minesweeper {
         let saved: Saved = start.saved_as();
-        let own = saved.own.within_limits();
-        let size = saved.level.map_or(own, Level::size);
+        let choices = Choices::read(cx);
+        let size = choices.size();
         let mut app = Minesweeper {
             game: Game::new(size, 0),
-            level: saved.level,
-            own,
-            questions: saved.questions,
+            playing: choices.level(),
+            choices,
             best: saved.best,
             name: saved.name,
             seed: seed(&start.args),
@@ -127,7 +162,8 @@ impl Minesweeper {
     }
 
     fn new_game(&mut self) {
-        let size = self.level.map_or(self.own, Level::size);
+        self.playing = self.choices.level();
+        let size = self.choices.size();
         let seed = match &mut self.seed {
             Some(seed) => {
                 let this = *seed;
@@ -146,8 +182,9 @@ impl Minesweeper {
         self.seconds = 0;
     }
 
-    fn play(&mut self, level: Option<Level>) {
-        self.level = level;
+    fn play(&mut self, level: Board, cx: &mut Cx<Msg>) {
+        self.choices.level = level;
+        cx.preferences_changed();
         self.new_game();
     }
 
@@ -164,7 +201,7 @@ impl Minesweeper {
             }
             Act::Mark(at) => {
                 (self.cursor, self.shows_cursor) = (at, false);
-                self.game.mark(at, self.questions);
+                self.game.mark(at, self.choices.questions);
             }
             Act::Go(at) => (self.cursor, self.shows_cursor) = (at, true),
             Act::Use => {
@@ -173,7 +210,7 @@ impl Minesweeper {
                 let done = if is_number { Done::Around } else { Done::Open };
                 self.done(Some(done(at)), cx);
             }
-            Act::MarkHere => self.game.mark(self.cursor, self.questions),
+            Act::MarkHere => self.game.mark(self.cursor, self.choices.questions),
         }
     }
 
@@ -195,7 +232,7 @@ impl Minesweeper {
         if !self.game.is_on() {
             self.began = None;
         }
-        if let (Phase::Won, Some(level)) = (phase, self.level)
+        if let (Phase::Won, Some(level)) = (phase, self.playing)
             && self.best.is_beaten_by(level, self.seconds)
         {
             self.dialog = Some(Dialog::Name(level, self.seconds, self.name.clone()));
@@ -232,7 +269,7 @@ impl Minesweeper {
         self.dialog = Some(Dialog::Best);
     }
 
-    fn in_dialog(&mut self, id: &str, what: What) {
+    fn in_dialog(&mut self, id: &str, what: What, cx: &mut Cx<Msg>) {
         match (&mut self.dialog, id, what) {
             // Without an answer it is the name from before.
             (Some(Dialog::Name(..)), ids::NAME_OK, What::Activate)
@@ -250,9 +287,9 @@ impl Minesweeper {
                 *size = size.within_limits();
             }
             (Some(Dialog::Custom(size)), ids::CUSTOM_OK, What::Activate) => {
-                self.own = *size;
+                self.choices.own = *size;
                 self.dialog = None;
-                self.play(None);
+                self.play(Board::Custom, cx);
             }
             (Some(Dialog::Best), ids::RESET, What::Activate) => self.best = BestTimes::default(),
             (_, ids::CUSTOM_CANCEL | ids::BEST_OK, What::Activate)
@@ -264,6 +301,25 @@ impl Minesweeper {
 
 impl App for Minesweeper {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::to_value(&self.choices).unwrap_or_default()
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.choices = Choices::read(cx);
+        let size = self.game.size();
+        // An untouched board may change immediately. Keep even the marks
+        // made before the first click until the player starts another game.
+        if (self.choices.size() != size || self.choices.level() != self.playing)
+            && self.held.is_none()
+            && self.game.phase() == Phase::Ready
+            && (0..size.wide * size.high).all(|at| self.game.shown(at) == Shown::Closed)
+        {
+            self.new_game();
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         view::windows(self, Look::built_in())
@@ -281,7 +337,7 @@ impl App for Minesweeper {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         if event.window != view::MAIN {
-            return self.in_dialog(&event.id, event.what);
+            return self.in_dialog(&event.id, event.what, cx);
         }
         match (event.id.as_str(), event.what) {
             (view::BOARD, What::Custom(act)) => {
@@ -290,8 +346,11 @@ impl App for Minesweeper {
                 }
             }
             (view::FACE | ids::NEW, What::Activate) => self.new_game(),
-            (ids::OWN, What::Activate) => self.dialog = Some(Dialog::Custom(self.game.size())),
-            (ids::QUESTIONS, What::Activate) => self.questions = !self.questions,
+            (ids::OWN, What::Activate) => self.dialog = Some(Dialog::Custom(self.choices.size())),
+            (ids::QUESTIONS, What::Activate) => {
+                self.choices.questions = !self.choices.questions;
+                cx.preferences_changed();
+            }
             (ids::TIMES, What::Activate) => self.dialog = Some(Dialog::Best),
             (ids::ABOUT, What::Activate) => {
                 cx.spawn(async { Msg::AboutOpened(open_about().await) });
@@ -300,7 +359,7 @@ impl App for Minesweeper {
             (id, What::Activate) => {
                 let level = ids::LEVELS.iter().position(|level| *level == id);
                 if let Some(level) = level {
-                    self.play(Some(Level::ALL[level]));
+                    self.play(Board::Standard(Level::ALL[level]), cx);
                 }
             }
             (_, What::Shown(shown)) => {
@@ -326,9 +385,6 @@ impl App for Minesweeper {
 
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(Saved {
-            level: self.level,
-            own: self.own,
-            questions: self.questions,
             best: self.best.clone(),
             name: self.name.clone(),
         })

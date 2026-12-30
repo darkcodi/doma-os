@@ -26,10 +26,9 @@ pub struct CalculatorApp {
     presses: u64,
 }
 
-/// All that is remembered.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
-struct Saved {
+struct Choices {
     digit_grouping: bool,
 }
 
@@ -44,12 +43,11 @@ impl CalculatorApp {
         CalculatorApp::with(Notation::here(), start, cx)
     }
 
-    pub fn with(notation: Notation, start: Start, _: &mut Cx<Msg>) -> CalculatorApp {
-        let saved: Saved = start.saved_as();
+    pub fn with(notation: Notation, _: Start, cx: &mut Cx<Msg>) -> CalculatorApp {
         CalculatorApp {
             model: Calculator::new(notation),
             notation,
-            grouping: saved.digit_grouping,
+            grouping: cx.preferences_as::<Choices>().digit_grouping,
             down: None,
             presses: 0,
         }
@@ -75,6 +73,18 @@ async fn open_about() -> zbus::Result<u32> {
 
 impl App for CalculatorApp {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::to_value(Choices {
+            digit_grouping: self.grouping,
+        })
+        .unwrap_or_default()
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.grouping = cx.preferences_as::<Choices>().digit_grouping;
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         vec![WindowSpec {
@@ -105,7 +115,10 @@ impl App for CalculatorApp {
             }
             (view::PASTE, What::Activate) => cx.paste(MAIN, view::DISPLAY),
             (view::DISPLAY, What::Paste(text)) => self.model.paste(&text),
-            (view::GROUPING, What::Activate) => self.grouping = !self.grouping,
+            (view::GROUPING, What::Activate) => {
+                self.grouping = !self.grouping;
+                cx.preferences_changed();
+            }
             (view::ABOUT, What::Activate) => {
                 cx.spawn(async { Msg::AboutOpened(open_about().await) });
             }
@@ -134,12 +147,5 @@ impl App for CalculatorApp {
                 tracing::warn!("System Properties can't be opened: {error}")
             }
         }
-    }
-
-    fn save(&self) -> serde_json::Value {
-        serde_json::to_value(Saved {
-            digit_grouping: self.grouping,
-        })
-        .unwrap_or_default()
     }
 }
