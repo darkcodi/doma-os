@@ -284,7 +284,11 @@ impl Mail {
                 true
             }
         });
-        if let Ok(mut inbox) = self.cached_inbox(&id.account)
+        // As with cached Inbox headers, a local storage failure must never
+        // turn a confirmed Gmail command into one that should be retried.
+        if id.all_mail {
+            let _ = self.change_index(id, (!remove).then_some(false));
+        } else if let Ok(mut inbox) = self.cached_inbox(&id.account)
             && let Some(index) = inbox.messages.iter().position(|h| h.id == *id)
         {
             if remove {

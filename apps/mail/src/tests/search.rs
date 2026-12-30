@@ -186,8 +186,9 @@ fn search_changes_scope_updates_partial_results_and_ignores_late_answers_across_
     assert_eq!(query.text, "travel");
     found(&mut desk, fresh, rows());
     let preview = read(&requests);
-    desk.notify(Msg::Indexed(HOME.into(), Err(Error::Offline), true));
+    desk.notify(Msg::Indexed(HOME.into(), Ok(PARTIAL), false));
     let (late, _) = last_query(&requests);
+    desk.notify(Msg::Indexed(HOME.into(), Err(Error::Offline), true));
     assert_eq!(
         desk.app.node("mail.status").name,
         "Offline. 18,420 of 27,000 messages available to search."
@@ -239,6 +240,9 @@ fn search_inbox_refresh_does_not_replace_a_result_and_actions_use_the_all_mail_u
     deliver(&mut desk, read(&requests));
     assert_eq!(desk.app.node("mail.subject").name, "Found 99");
     assert!(desk.app.has("mail.undo"));
+    desk.notify(Msg::Indexed(HOME.into(), Err(Error::Offline), true));
+    assert!(requests.try_recv().is_err());
+    assert_eq!(desk.app.node("mail.matches").name, "2 results");
     desk.done(News::Inbox(ticket, Ok(letters(HOME))));
     desk.app.click("mail.clear");
     assert_eq!(desk.app.node("mail.subject").name, "Saturday at the lake");

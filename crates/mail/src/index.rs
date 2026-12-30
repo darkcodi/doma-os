@@ -123,6 +123,19 @@ impl Mail {
         self.known(address)?;
         MailIndex::at(&self.storage, address)
     }
+
+    /// Gmail has confirmed a change to an All Mail UID. Resolve it in the
+    /// existing snapshot before another connection or mailbox scan is needed.
+    pub(crate) fn change_index(&self, id: &Id, unread: Option<bool>) -> Result<()> {
+        if id.all_mail
+            && let Some(mut index) = MailIndex::existing(&self.storage, &id.account)?
+            && index.manifest.validity == id.validity
+            && let Some(state) = index.live.get(&id.uid)
+        {
+            index.change(state.number, unread)?;
+        }
+        Ok(())
+    }
 }
 
 impl MailIndex {
