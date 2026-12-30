@@ -96,6 +96,59 @@ impl Stage {
 }
 
 #[test]
+fn viewer_follows_explorer_preferences_without_changing_the_current_picture() {
+    let home = home();
+    std::fs::write(
+        home.path().join("explorer.json"),
+        r#"{"app":{"folders":[{"folder":"~/Pictures","hidden":true}]}}"#,
+    )
+    .unwrap();
+    two(10, 10)
+        .save(home.path().join("Pictures/.hidden.png"))
+        .unwrap();
+    let mut s = open(home, &["2 lighthouse.jpg"]);
+    // The title follows the chosen file even while the decoder is still at work.
+    let shows = |s: &Stage, name: &str| {
+        assert_eq!(s.app.windows()[0].title, format!("{name} - Picture Viewer"));
+    };
+    s.app.press("Home");
+    s.app.wait();
+    shows(&s, "1 harbor.jpg");
+    s.app.press("Right");
+    s.app.wait();
+    shows(&s, "2 lighthouse.jpg");
+    let choices = serde_json::json!({"folders":{"~/Pictures":{"backwards":true,"hidden":true}}});
+    s.app.set_preferences(choices.clone());
+    s.app.wait();
+    shows(&s, "2 lighthouse.jpg");
+    s.app.press("Right");
+    s.app.wait();
+    shows(&s, "1 harbor.jpg");
+    s.app.restart();
+    s.app.wait();
+    s.app.press("Right");
+    s.app.wait();
+    shows(&s, ".hidden.png");
+    s.app.press("Left");
+    s.app.wait();
+    s.app.set_preferences(serde_json::json!({}));
+    s.app.wait();
+    s.app.press("Right");
+    s.app.wait();
+    shows(&s, "2 lighthouse.jpg");
+    let selected = [s.file("1 harbor.jpg"), s.file("3 logo.png")];
+    s.app
+        .call(&selected.each_ref().map(|file| file.to_str().unwrap()));
+    s.app.wait();
+    s.app.set_preferences(choices);
+    s.app.wait();
+    shows(&s, "1 harbor.jpg");
+    s.app.press("Right");
+    s.app.wait();
+    shows(&s, "3 logo.png");
+}
+
+#[test]
 fn one_picture_leads_to_all_others_of_its_folder() {
     let mut s = open(home(), &["2 lighthouse.jpg"]);
     assert!(

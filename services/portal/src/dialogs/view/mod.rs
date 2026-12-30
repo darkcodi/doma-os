@@ -154,6 +154,20 @@ impl Dialog {
 
 impl App for Dialog {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "dialogs";
+
+    fn preferences(&self) -> serde_json::Value {
+        match &self.what {
+            Shows::Files(files) => serde_json::json!(files.preferences()),
+            _ => serde_json::Value::Null,
+        }
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        if let Shows::Files(files) = &mut self.what {
+            files.set_preferences(cx);
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         if self.decided {

@@ -113,14 +113,19 @@ impl Explorer {
     }
 
     pub fn habits(&self) -> &Habits {
-        &self.habits
+        &self.preferences.habits
+    }
+
+    pub(super) fn habits_mut(&mut self) -> &mut Habits {
+        self.preferences_changed = true;
+        &mut self.preferences.habits
     }
 
     /// Somebody has pulled at the columns of a window.
     pub fn set_columns(&mut self, key: &str, columns: serde_json::Value) {
         match self.window(key).map(|window| &window.what) {
-            Some(Show::Folder(_)) => self.habits.columns = columns,
-            Some(Show::Computer(_)) => self.habits.disk_columns = columns,
+            Some(Show::Folder(_)) => self.habits_mut().columns = columns,
+            Some(Show::Computer(_)) => self.habits_mut().disk_columns = columns,
             _ => {}
         }
     }
@@ -249,12 +254,12 @@ impl Explorer {
             key.push('\'');
         }
         let look = from.and_then(|key| Some(self.folder(key)?.look.clone()));
-        let tree = from.map_or(self.habits.tree, |key| self.frame(key).tree);
+        let tree = from.map_or(self.habits().tree, |key| self.frame(key).tree);
         self.frames.insert(
             key.clone(),
             Frame {
                 tree,
-                size: self.habits.size,
+                size: self.habits().size,
                 ..Frame::default()
             },
         );
@@ -365,26 +370,33 @@ impl Explorer {
         let turn = self.turn();
         let what = match &place {
             Place::Folder(path) => {
-                let look = self.looks.of(&self.home.key(path)).unwrap_or_else(|| {
-                    let before = self.folder(key).map(|folder| folder.path.clone());
-                    let first = Look::first(&self.home, path);
-                    // A folder that nobody has changed looks like the one before. Only the way into Pictures and out of it
-                    // begins anew.
-                    let is_picture_folder = self.home.is_picture_folder(path);
-                    let goes_on = |look: &&Look| match &before {
-                        Some(before) => self.home.is_picture_folder(before) == is_picture_folder,
-                        // A new window.
-                        None => !is_picture_folder && look.view != View::Thumbnails,
-                    };
-                    Look {
-                        view: look
-                            .as_ref()
-                            .filter(goes_on)
-                            .map_or(first.view, |look| look.view),
-                        hidden: look.is_some_and(|look| look.hidden),
-                        ..first
-                    }
-                });
+                let look = self
+                    .preferences
+                    .folders
+                    .get(&self.home.key(path))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        let before = self.folder(key).map(|folder| folder.path.clone());
+                        let first = Look::first(&self.home, path);
+                        // A folder that nobody has changed looks like the one before. Only the way into Pictures and out of it
+                        // begins anew.
+                        let is_picture_folder = self.home.is_picture_folder(path);
+                        let goes_on = |look: &&Look| match &before {
+                            Some(before) => {
+                                self.home.is_picture_folder(before) == is_picture_folder
+                            }
+                            // A new window.
+                            None => !is_picture_folder && look.view != View::Thumbnails,
+                        };
+                        Look {
+                            view: look
+                                .as_ref()
+                                .filter(goes_on)
+                                .map_or(first.view, |look| look.view),
+                            hidden: look.is_some_and(|look| look.hidden),
+                            ..first
+                        }
+                    });
                 let mut folder =
                     Folder::new(path.clone(), look, turn, self.rules.as_ref(), &self.home);
                 folder.select_next = selected.into_iter().collect();
@@ -631,7 +643,7 @@ impl Explorer {
         let frame = self.frame_mut(key);
         frame.tree = tree;
         self.close_search(key);
-        self.habits.tree = tree;
+        self.habits_mut().tree = tree;
         self.look_into_branches(key);
     }
 

@@ -631,6 +631,69 @@ fn the_menu_of_a_file_opens_by_keyboard() {
 }
 
 #[test]
+fn explorer_preferences_follow_each_folder_across_profiles_and_restarts() {
+    use serde_json::json;
+
+    let mut s = screen("profile", HOME, &["~"], |_| {});
+    let defaults = s.app.preferences();
+    assert_eq!(defaults, json!({"habits":{}, "folders":{}}));
+    s.click("explorer.views");
+    s.click("explorer.view.details");
+    s.click("explorer.list.column.size");
+    s.click("explorer.folders");
+    s.app.resize("~", 804.0, 433.0);
+    s.app.double_click("explorer.item.Scratch");
+    s.app.wait();
+    s.click("explorer.views");
+    s.click("explorer.view.list");
+    s.click("explorer.item.ideas.txt");
+    let profile = s.app.preferences();
+    assert_eq!(profile["habits"]["tree"], true);
+    assert_eq!(profile["habits"]["size"], json!([804.0, 433.0]));
+    assert_eq!(profile["folders"]["~"]["view"], "details");
+    assert_eq!(profile["folders"]["~"]["sort"], "size");
+    assert_eq!(profile["folders"]["~/Scratch"]["view"], "list");
+    assert_eq!(profile["folders"].as_object().unwrap().len(), 2);
+    assert!(!profile.to_string().contains("ideas.txt"));
+    doma_profile::check_preferences("explorer", &profile).unwrap();
+    let mut saved = s.app.saved();
+    assert!(saved["app"].get("habits").is_none());
+    assert!(saved["app"].get("folders").is_none());
+    assert!(saved["app"]["open"][0].get("tree").is_none());
+    saved["app"]["habits"] = json!({"tree":false});
+    saved["app"]["folders"] = json!([{"folder":"~/Scratch","view":"details"}]);
+    saved["app"]["open"][0]["tree"] = json!(false);
+    s.app.restart_with(saved);
+    s.app.wait();
+    assert_eq!(s.app.windows()[0].title, "Scratch");
+    assert!(s.app.has("explorer.tree"));
+    assert!(!s.app.has("explorer.list.column.size"));
+    assert!(s.app.node("explorer.item.ideas.txt").selected);
+    s.app.set_preferences(
+        json!({"folders":{"~/Scratch":{"view":"details","sort":"type"}},
+        "habits":{"columns-chosen":{"size":false,"created":true},"extracts":true}}),
+    );
+    s.app.wait();
+    assert_eq!(s.app.windows()[0].title, "Scratch");
+    assert!(s.app.node("explorer.item.ideas.txt").selected);
+    assert!(!s.app.has("explorer.tree"));
+    assert!(s.app.has("explorer.list.column.created"));
+    assert!(!s.app.has("explorer.list.column.size"));
+    s.app.set_preferences(json!({}));
+    s.app.wait();
+    assert_eq!(s.app.preferences(), defaults);
+    assert!(!s.app.has("explorer.list.column.created"));
+    s.press("Alt+Left");
+    assert_eq!(s.app.windows()[0].title, "Home");
+    s.app.set_preferences(profile.clone());
+    s.app.restart_with(serde_json::Value::Null);
+    s.app.wait();
+    assert!(s.app.has("explorer.list.column.size"));
+    assert!(s.app.has("explorer.tree"));
+    assert_eq!(s.app.preferences(), profile);
+}
+
+#[test]
 fn icons_stay_where_they_are_put() {
     let mut s = screen("icons", HOME, &["~/Scratch"], |_| {});
     s.look("icons");
@@ -1678,7 +1741,7 @@ fn a_right_click_on_the_columns_says_which_of_them_show() {
     s.app.click("explorer.list.column.created");
     s.look("created");
     // It is remembered, and counts for the next window as well.
-    let saved = s.app.saved()["app"]["habits"]["columns-chosen"].clone();
+    let saved = s.app.preferences()["habits"]["columns-chosen"].clone();
     assert_eq!(
         saved,
         serde_json::json!({ "created": true, "repository": false })

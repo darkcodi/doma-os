@@ -249,6 +249,62 @@ fn super_simple() -> FilesRequest {
 }
 
 #[test]
+fn file_dialog_preferences_follow_the_profile_and_keep_the_open_folder() {
+    let home = home();
+    let history = home.path().join("state/dialogs.json");
+    std::fs::create_dir(history.parent().unwrap()).unwrap();
+    std::fs::write(
+        &history,
+        r#"{"hidden":true,"sort":"type","backwards":true,"shape":"details"}"#,
+    )
+    .unwrap();
+    let (mut app, _) = open(Request::Files(super_simple()), home.path());
+    app.wait();
+    let defaults =
+        serde_json::json!({"hidden":false,"sort":"name","backwards":false,"shape":"list"});
+    assert_eq!(app.preferences(), defaults);
+    assert!(!app.has(&chooser::item(".hidden")));
+    app.click(chooser::VIEWS);
+    app.click(chooser::AS_DETAILS);
+    app.click("chooser.list.column.size");
+    app.click("chooser.list.column.size");
+    app.press("Ctrl+H");
+    app.wait();
+    let choices =
+        serde_json::json!({"hidden":true,"sort":"size","backwards":true,"shape":"details"});
+    assert_eq!(app.preferences(), choices);
+    doma_profile::check_preferences("dialogs", &choices).unwrap();
+    app.restart_with(serde_json::Value::Null);
+    app.wait();
+    assert!(app.has(&chooser::item(".hidden")));
+    assert!(app.has("chooser.list.column.size"));
+    assert_eq!(app.preferences(), choices);
+    app.double_click(&chooser::item("Projects"));
+    app.wait();
+    app.click(&chooser::item("logo.png"));
+    app.set_preferences(serde_json::json!({"sort":"changed"}));
+    app.wait();
+    assert!(!app.has("chooser.list.column.size"));
+    assert_eq!(app.preferences()["sort"], "changed");
+    app.set_preferences(serde_json::json!({}));
+    app.wait();
+    assert_eq!(app.preferences(), defaults);
+    assert_eq!(app.node(chooser::FOLDER).value.as_deref(), Some("Projects"));
+    assert_eq!(app.node(chooser::NAME).value.as_deref(), Some("logo.png"));
+    app.click(chooser::ACCEPT);
+    app.wait();
+    let local: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(history).unwrap()).unwrap();
+    assert_eq!(local.as_object().unwrap().len(), 1);
+    assert!(
+        local["folders"]["org.mozilla.firefox"]["folder"]
+            .as_str()
+            .unwrap()
+            .ends_with("/Projects")
+    );
+}
+
+#[test]
 fn everything_by_keyboard() {
     let home = home();
     let (mut app, decision) = open(Request::Files(super_simple()), home.path());

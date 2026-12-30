@@ -655,6 +655,9 @@ fn a_folder_remembers_how_it_looks() {
     s.files.rename_for_test(&walks, "walk-01.mp4", "first.mp4");
     s.settle();
     assert_eq!(s.folder(&walks).look.places["first.mp4"], (120, 40));
+    let mut s = s.restart();
+    let walks = s.open("~/Walks");
+    assert_eq!(s.folder(&walks).look.places["first.mp4"], (120, 40));
 }
 
 #[test]
@@ -675,9 +678,9 @@ fn the_same_windows_come_back_after_a_restart() {
     s.click("~/Documents", "explorer.back");
     assert_eq!(s.title("~/Documents"), "Documents");
     // A state from another version, with things that nobody knows here.
-    let odd = r#"{"open":[{"key":"~","future":1},{"key":"../x"}],"folders":7,"x":[]}"#;
+    let odd = r#"{"open":[{"key":"~","future":1},{"key":"../x"}],"works":7,"x":[]}"#;
     assert!(serde_json::from_str::<doma_explorer::model::Saved>(odd).is_err());
-    let odd = r#"{"open":[{"key":"~","future":1},{"key":"../x"}],"x":[]}"#;
+    let odd = r#"{"open":[{"key":"~","future":1},{"key":"../x"}],"folders":7,"x":[]}"#;
     assert_eq!(
         serde_json::from_str::<doma_explorer::model::Saved>(odd)
             .unwrap()

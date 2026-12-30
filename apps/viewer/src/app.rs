@@ -8,7 +8,10 @@ use std::{
     time::Duration,
 };
 
-use doma_explorer::model::Opener;
+use doma_explorer::{
+    home::Home,
+    model::{Opener, Preferences},
+};
 use doma_pictures::{Frame, is_picture};
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -46,8 +49,11 @@ pub enum Mode {
 pub struct Viewer {
     places: Places,
     pub(crate) row: Row,
-    /// Only these, because somebody has selected them. Otherwise all of the folder.
-    chosen: bool,
+    /// None for an explicit selection, which stays in the order it was opened in.
+    folder: Option<PathBuf>,
+    preferences: Preferences,
+    /// A new folder or profile makes any earlier listing out of date.
+    listing: u64,
     pub(crate) is_listing: bool,
     /// The picture that shows, with its file. It stays until the next one is ready.
     held: Option<(PathBuf, Held)>,
@@ -77,8 +83,8 @@ pub struct Viewer {
 }
 
 pub enum Msg {
-    /// The pictures of a folder. `None` for the ones that were chosen.
-    Listed(PathBuf, Vec<PathBuf>),
+    /// The pictures of a folder, with the request that asked for them.
+    Listed(u64, Vec<PathBuf>),
     Read(Read),
     Frame(u64, Option<Frame>),
     FrameOver(u64),
@@ -115,7 +121,9 @@ impl Viewer {
             looked_up: None,
             places,
             row: Row::default(),
-            chosen: false,
+            folder: None,
+            preferences: Preferences::read(cx.preferences()),
+            listing: 0,
             is_listing: false,
             held: None,
             problem: None,
@@ -148,8 +156,8 @@ impl Viewer {
     fn open(&mut self, files: Vec<PathBuf>, cx: &mut Cx<Msg>) {
         let absolute = |file: PathBuf| std::path::absolute(&file).unwrap_or(file);
         let mut files: Vec<PathBuf> = files.into_iter().map(absolute).collect();
-        self.chosen = files.len() > 1;
-        if self.chosen {
+        let chosen = files.len() > 1;
+        if chosen {
             files.retain(|file| is_picture(file));
         }
         let folder = match files.as_slice() {
@@ -159,19 +167,22 @@ impl Viewer {
             _ => None,
         };
         self.row = Row::new(files);
-        if let Some(folder) = folder.filter(|_| !self.chosen) {
-            self.list(folder, cx);
-        }
+        self.folder = folder.filter(|_| !chosen);
+        self.list(cx);
         self.show(cx);
     }
 
-    fn list(&mut self, folder: PathBuf, cx: &mut Cx<Msg>) {
-        self.is_listing = true;
-        let places = self.places.clone();
-        cx.work(move || {
-            let files = pictures_in(&folder, &places.home, &places.looks);
-            Msg::Listed(folder, files)
-        });
+    fn list(&mut self, cx: &mut Cx<Msg>) {
+        self.listing += 1;
+        self.is_listing = self.folder.is_some();
+        let Some(folder) = self.folder.clone() else {
+            return;
+        };
+        let turn = self.listing;
+        let order = self
+            .preferences
+            .order_of(&Home::new(&self.places.home), &folder);
+        cx.work(move || Msg::Listed(turn, pictures_in(&folder, &order)));
     }
 
     /// Shows the picture whose turn it is, as soon as it is there.
@@ -489,6 +500,18 @@ impl Viewer {
 
 impl App for Viewer {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "explorer";
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let choices = Preferences::read(cx.preferences());
+        let before = std::mem::replace(&mut self.preferences, choices);
+        if let Some(folder) = &self.folder {
+            let home = Home::new(&self.places.home);
+            if self.preferences.order_of(&home, folder) != before.order_of(&home, folder) {
+                self.list(cx);
+            }
+        }
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let title = match self.row.now() {
@@ -575,9 +598,8 @@ impl App for Viewer {
                     film.look(cx);
                 }
                 // Something may have come or gone meanwhile.
-                let folder = self.row.now().and_then(Path::parent).map(Path::to_owned);
-                if let Some(folder) = folder.filter(|_| !self.chosen && !self.is_listing) {
-                    self.list(folder, cx);
+                if self.folder.is_some() && !self.is_listing {
+                    self.list(cx);
                 }
             }
             _ => {}
@@ -586,17 +608,12 @@ impl App for Viewer {
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
-            Msg::Listed(folder, files) => {
-                self.is_listing = false;
-                let now = self.row.now().map(Path::to_owned);
-                // Somebody has opened another folder meanwhile.
-                if self.chosen
-                    || now
-                        .as_ref()
-                        .is_some_and(|now| now.parent() != Some(&folder))
-                {
+            Msg::Listed(turn, files) => {
+                if turn != self.listing {
                     return;
                 }
+                self.is_listing = false;
+                let now = self.row.now().map(Path::to_owned);
                 self.row.renew(files);
                 if let Some(now) = now.filter(|now| now.exists()) {
                     self.row.go_to(&now);

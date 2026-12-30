@@ -18,8 +18,6 @@ pub struct Places {
     pub home: PathBuf,
     /// `~/.local/share`, or what `XDG_DATA_HOME` says.
     pub data: PathBuf,
-    /// Where Explorer keeps how each folder is shown.
-    pub looks: PathBuf,
     /// What is installed.
     pub apps: Apps,
     /// Shows the print window, and waits until it is gone.
@@ -34,7 +32,6 @@ impl Places {
             data: data
                 .filter(|data| data.is_absolute())
                 .unwrap_or_else(|| home.join(".local/share")),
-            looks: crate::folder::explorers_state(&home),
             apps: Apps::from_environment(&home),
             print: Arc::new(|ask| window::show(&ask, [])),
             home,

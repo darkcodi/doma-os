@@ -14,7 +14,8 @@ mod window;
 use crate::disk::watch::Changes;
 use crate::home::Home;
 use crate::model::{
-    Ask, DESK, Explorer, Folder, News, Node, Place, Reading, Saved, Show, Thing, Window,
+    Ask, DESK, Explorer, Folder, News, Node, Place, Preferences, Reading, Saved, Show, Thing,
+    Window,
 };
 use crate::outside::apps::Apps;
 use crate::outside::bus::{self, Call, Services};
@@ -316,7 +317,7 @@ impl<W: World> ExplorerApp<W> {
         let again = !saved.open.is_empty() && start.args.is_empty();
         let walls = Walls::new(world.profile(), cx.sender());
         let mut app = ExplorerApp {
-            files: Explorer::new(home, saved),
+            files: Explorer::with_preferences(home, saved, Preferences::read(cx.preferences())),
             world,
             leads: HashMap::new(),
             typed: String::new(),
@@ -359,6 +360,9 @@ impl<W: World> ExplorerApp<W> {
 
     /// Passes on what the model wants from the world.
     fn carry_out(&mut self, window: Option<&str>, cx: &mut Cx<Msg>) {
+        if self.files.take_preferences_changed() {
+            cx.preferences_changed();
+        }
         let places = self
             .files
             .drives()
@@ -838,6 +842,17 @@ impl<W: World> ExplorerApp<W> {
 
 impl<W: World> App for ExplorerApp<W> {
     type Msg = Msg;
+    const PREFERENCES: &'static str = "explorer";
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!(self.files.preferences())
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.files
+            .set_preferences(Preferences::read(cx.preferences()));
+        self.carry_out(None, cx);
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let shown = self

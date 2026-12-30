@@ -3,7 +3,7 @@
 use super::small::{choices, chosen};
 use super::{ASK, Around, Msg};
 use crate::dialogs::chooser::{
-    Act, Ask, Chooser, Do, News, Question, Reading, Row, Shape, Sort, Ticket,
+    Act, Ask, Before, Chooser, Do, News, Question, Reading, Row, Shape, Sort, Ticket,
 };
 use crate::dialogs::folder::Disk;
 use crate::dialogs::ids::chooser as ids;
@@ -82,12 +82,11 @@ impl Files {
         if !ready {
             cx.after(LOOK_FIRST, Msg::Ready);
         }
-        let before = around
+        let mut before: Before = cx.preferences_as();
+        before.folder = around
             .memory
             .as_deref()
-            .map(Memory::load)
-            .unwrap_or_default()
-            .before(&app);
+            .and_then(|file| Memory::load(file).folder(&app));
         let (chooser, work) = Chooser::start(request, &before, around.home.clone());
         let sender = cx.sender();
         let tell = move |changes: Changes| {
@@ -156,18 +155,32 @@ impl Files {
     }
 
     fn remember(&self, folder: Option<PathBuf>, cx: &mut Cx<Msg>) {
-        let Some(file) = self.memory.clone() else {
+        let (Some(file), Some(folder)) = (self.memory.clone(), folder) else {
             return;
         };
-        let (app, look) = (self.app.clone(), self.chooser.look());
+        let app = self.app.clone();
         cx.work_with(move |_| {
             // Two dialogs at once may forget one of two folders, which is no loss.
             let mut memory = Memory::load(&file);
-            memory.used(&app, folder.as_deref(), look);
+            memory.used(&app, &folder);
             if let Err(error) = memory.save(&file) {
                 tracing::error!("{} can't be written: {error}", file.display());
             }
         });
+    }
+
+    pub fn preferences(&self) -> Before {
+        self.chooser.look()
+    }
+
+    pub fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        let before: Before = cx.preferences_as();
+        if before == self.chooser.look() {
+            return;
+        }
+        self.columns = columns(before.sort, before.backwards);
+        let work = self.chooser.set_look(&before);
+        self.hand_out(work, cx);
     }
 
     fn act(&mut self, act: Act, cx: &mut Cx<Msg>) -> Option<Answer> {
@@ -175,7 +188,11 @@ impl Files {
             self.chooser.folder().to_path_buf(),
             self.chooser.question().is_some(),
         );
+        let before = self.chooser.look();
         let work = self.chooser.act(act);
+        if self.chooser.look() != before {
+            cx.preferences_changed();
+        }
         let answer = self.hand_out(work, cx);
         if self.chooser.folder() != folder
             && !matches!(self.chooser.purpose(), Purpose::Save { .. })

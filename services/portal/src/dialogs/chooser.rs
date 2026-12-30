@@ -220,8 +220,8 @@ pub struct Chooser {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Before {
-    /// The folder this app used last.
-    #[serde(with = "uri::maybe_path")]
+    /// Only in this computer's history. The other fields follow the profile.
+    #[serde(skip)]
     pub folder: Option<PathBuf>,
     pub hidden: bool,
     pub sort: Sort,
@@ -1167,6 +1167,21 @@ impl Chooser {
                 "",
             ),
         }
+    }
+
+    /// Apply another profile even behind a question, keeping the active folder and edits.
+    pub fn set_look(&mut self, look: &Before) -> Vec<Do> {
+        let mut work = Vec::new();
+        let hidden = self.hidden != look.hidden;
+        self.hidden = look.hidden;
+        self.sort = look.sort;
+        self.backwards = look.backwards;
+        self.shape = look.shape;
+        self.arrange();
+        if hidden {
+            self.count_inside(&mut work);
+        }
+        work
     }
 
     /// For the next time.

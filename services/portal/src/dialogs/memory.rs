@@ -1,6 +1,5 @@
-//! What dialogs remember: the folder that each app used last, and how the list is ordered.
+//! The folder that each app used last. How the list is shown belongs to the profile.
 
-use super::chooser::Before;
 use super::uri;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -14,17 +13,6 @@ const MOST_APPS: usize = 100;
 #[serde(rename_all = "kebab-case", default)]
 pub struct Memory {
     folders: BTreeMap<String, Used>,
-    #[serde(flatten)]
-    look: Look,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", default)]
-struct Look {
-    hidden: bool,
-    sort: super::chooser::Sort,
-    backwards: bool,
-    shape: super::chooser::Shape,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,37 +54,30 @@ impl Memory {
         std::fs::rename(&new, file)
     }
 
-    pub fn before(&self, app: &str) -> Before {
-        Before {
-            folder: self
-                .folders
-                .get(app)
-                .and_then(|used| uri::path(&used.folder)),
-            hidden: self.look.hidden,
-            sort: self.look.sort,
-            backwards: self.look.backwards,
-            shape: self.look.shape,
-        }
+    pub fn folder(&self, app: &str) -> Option<PathBuf> {
+        self.folders
+            .get(app)
+            .and_then(|used| uri::path(&used.folder))
     }
 
-    /// `look` says how the list was shown at the end.
-    pub fn used(&mut self, app: &str, folder: Option<&Path>, look: Before) {
+    pub fn used(&mut self, app: &str, folder: &Path) {
+        // An app that nobody knows shares nothing with the next one that nobody knows.
+        if app.is_empty() || app.len() > 255 {
+            return;
+        }
         let turn = self
             .folders
             .values()
             .map(|used| used.turn)
             .max()
             .map_or(1, |last| last.saturating_add(1));
-        // An app that nobody knows shares nothing with the next one that nobody knows.
-        if let Some(folder) = folder.filter(|_| !app.is_empty() && app.len() <= 255) {
-            self.folders.insert(
-                app.into(),
-                Used {
-                    folder: uri::of(folder),
-                    turn,
-                },
-            );
-        }
+        self.folders.insert(
+            app.into(),
+            Used {
+                folder: uri::of(folder),
+                turn,
+            },
+        );
         while self.folders.len() > MOST_APPS {
             let oldest = self
                 .folders
@@ -105,55 +86,41 @@ impl Memory {
                 .map(|(app, _)| app.clone());
             oldest.and_then(|app| self.folders.remove(&app));
         }
-        self.look = Look {
-            hidden: look.hidden,
-            sort: look.sort,
-            backwards: look.backwards,
-            shape: look.shape,
-        };
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::chooser::Sort;
     use super::*;
-
-    fn how(hidden: bool, sort: Sort, backwards: bool) -> Before {
-        Before {
-            hidden,
-            sort,
-            backwards,
-            ..Before::default()
-        }
-    }
 
     #[test]
     fn every_app_has_a_folder_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
         let file = Memory::below(dir.path());
         assert_eq!(Memory::load(&file), Memory::default());
-        let mut memory = Memory::default();
-        memory.used(
-            "org.mozilla.firefox",
-            Some(Path::new("/home/ana/Downloads")),
-            how(true, Sort::Changed, true),
-        );
-        memory.used(
-            "org.blender.Blender",
-            Some(Path::new("/home/ana/Projects")),
-            how(true, Sort::Changed, true),
-        );
-        memory.used("", Some(Path::new("/tmp")), how(true, Sort::Changed, true));
+        std::fs::write(
+            &file,
+            r#"{"hidden":true,"sort":"changed","backwards":true,"shape":"details"}"#,
+        )
+        .unwrap();
+        let mut memory = Memory::load(&file);
+        memory.used("org.mozilla.firefox", Path::new("/home/ana/Downloads"));
+        memory.used("org.blender.Blender", Path::new("/home/ana/Projects"));
+        memory.used("", Path::new("/tmp"));
         memory.save(&file).unwrap();
+        let stored: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(stored.as_object().unwrap().len(), 1);
         let memory = Memory::load(&file);
-        let before = memory.before("org.mozilla.firefox");
-        assert_eq!(before.folder, Some("/home/ana/Downloads".into()));
         assert_eq!(
-            (before.hidden, before.sort, before.backwards),
-            (true, Sort::Changed, true)
+            memory.folder("org.mozilla.firefox"),
+            Some("/home/ana/Downloads".into())
         );
-        assert_eq!(memory.before("").folder, None);
+        assert_eq!(
+            memory.folder("org.blender.Blender"),
+            Some("/home/ana/Projects".into())
+        );
+        assert_eq!(memory.folder(""), None);
 
         std::fs::write(&file, "{\"folders\": 3").unwrap();
         assert_eq!(Memory::load(&file), Memory::default());
@@ -170,15 +137,9 @@ mod tests {
     fn the_memory_does_not_grow_without_end() {
         let mut memory = Memory::default();
         for n in 0..250 {
-            memory.used(
-                &format!("app{n}"),
-                Some(Path::new("/a")),
-                Default::default(),
-            );
+            memory.used(&format!("app{n}"), Path::new("/a"));
         }
         assert_eq!(memory.folders.len(), MOST_APPS);
-        assert!(
-            memory.before("app249").folder.is_some() && memory.before("app100").folder.is_none()
-        );
+        assert!(memory.folder("app249").is_some() && memory.folder("app100").is_none());
     }
 }

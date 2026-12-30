@@ -59,8 +59,13 @@ impl Explorer {
         }
         let path = self.home.path().join("Desktop");
         let turn = self.turn();
-        let look = self.looks.of(&self.look_key(DESK, &path));
-        let look = look.unwrap_or_default();
+        let key = Self::look_key(&self.home, DESK, &path);
+        let look = self
+            .preferences
+            .folders
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         let folder = Folder::new(path.clone(), look, turn, self.rules.as_ref(), &self.home);
         let desk = Window {
             key: DESK.into(),
@@ -303,10 +308,10 @@ impl Explorer {
     }
 
     /// The name under which the look of a window's folder is remembered. The desktop isn't the window of `~/Desktop`.
-    pub(super) fn look_key(&self, key: &str, path: &Path) -> String {
+    pub(super) fn look_key(home: &Home, key: &str, path: &Path) -> String {
         match key {
             DESK => format!(":{DESK}"),
-            _ => self.home.key(path),
+            _ => home.key(path),
         }
     }
 }
