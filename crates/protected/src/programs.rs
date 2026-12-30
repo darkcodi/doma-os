@@ -444,7 +444,7 @@ impl Writer<'_> {
             self.code.load(1, 6, since).store(10, -48, 1);
             self.code
                 .load_half(1, 6, process)
-                .to_upper_half(1)
+                .upper_half(1)
                 .or(1, 8)
                 .store(10, -40, 1);
             self.code

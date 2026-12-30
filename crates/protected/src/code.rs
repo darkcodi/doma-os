@@ -104,7 +104,7 @@ impl Code {
         self.add(0xbc, to, to, 0, 0)
     }
 
-    pub fn to_upper_half(&mut self, to: Register) -> &mut Code {
+    pub fn upper_half(&mut self, to: Register) -> &mut Code {
         self.add(0x67, to, 0, 0, 32)
     }
 
