@@ -26,7 +26,7 @@ pub(crate) enum Route {
     Task(PathBuf),
 }
 
-pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32> {
+pub(crate) fn build(state: &State, route: &Route, call: Call) -> Result<i32> {
     let cwd = env::current_dir()?;
     let mut recorder = Recorder::start(
         state,
@@ -55,7 +55,7 @@ pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32>
         },
     )?;
     let stop = Cancellation::default();
-    let result = send(state, route, &mut call, &cwd, &mut recorder, &stop);
+    let result = send(state, route, &call, &cwd, &mut recorder, &stop);
     match result {
         Ok((status, target, bins)) => {
             recorder.finish(status)?;
@@ -92,7 +92,7 @@ pub(crate) fn build(state: &State, route: &Route, mut call: Call) -> Result<i32>
 fn send(
     state: &State,
     route: &Route,
-    call: &mut Call,
+    call: &Call,
     cwd: &Path,
     record: &mut Recorder,
     stop: &Cancellation,
@@ -120,19 +120,16 @@ fn send(
 
 pub(crate) fn describe(
     state: &State,
-    call: &mut Call,
+    call: &Call,
     cwd: &Path,
     record: &mut Recorder,
     local: bool,
+    queued: Option<(&Source, &Request)>,
 ) -> Result<(Source, Request, PathBuf)> {
     record.stage("Finding changes")?;
     let start = Instant::now();
     let source = Source::scan(state, cwd, call.manifest.as_deref(), call.target.as_deref())?;
-    call.prepare(&source)?;
-    record.record.project = source.project.clone();
-    record.record.project_key = source.workspace_key.clone();
-    record.record.branch = source.branch.clone();
-    record.record.commit = source.commit.clone();
+    let args = call.prepared_args(&source);
     let previous = state.cache.join("sent").join(&source.key);
     let changes = if local {
         Changes::default()
@@ -140,17 +137,10 @@ pub(crate) fn describe(
         private(previous.parent().unwrap())?;
         Changes::new(&previous, &source.files)?
     };
-    let scan_ms = start.elapsed().as_millis() as u64;
-    record.record.transfer.scan_ms = scan_ms;
-    record.record.transfer.files = source.files.len() as u64;
-    record.record.transfer.source_bytes = source.bytes;
-    record.stage(if local {
-        "Preparing the worktree"
-    } else {
-        "Sending changes"
-    })?;
+    let scan_ms = record.record.transfer.scan_ms + start.elapsed().as_millis() as u64;
     let request = Request {
         live_usage: true,
+        refresh: true,
         project: source.project.clone(),
         client: computer(),
         branch: source.branch.clone(),
@@ -160,7 +150,7 @@ pub(crate) fn describe(
         tools_key: source.tools_key.clone(),
         cwd: source.working.clone(),
         scan_ms,
-        args: call.args.clone(),
+        args,
         display: record.record.args.clone(),
         env: cargo::environment(),
         toolchain: call.toolchain.clone().or_else(|| source.toolchain.clone()),
@@ -168,20 +158,43 @@ pub(crate) fn describe(
         interactive: stderr().is_terminal(),
         changes,
     };
+    if let Some((first, original)) = queued {
+        original.check_refresh(&request)?;
+        ensure!(
+            first.base == source.base
+                && first.target == source.target
+                && first.manifest == source.manifest,
+            "The build directories changed while waiting for the worktree. Try again."
+        );
+    }
+    record.record.project = source.project.clone();
+    record.record.project_key = source.workspace_key.clone();
+    record.record.branch = source.branch.clone();
+    record.record.commit = source.commit.clone();
+    record.record.transfer.scan_ms = scan_ms;
+    record.record.transfer.files = source.files.len() as u64;
+    record.record.transfer.source_bytes = source.bytes;
+    record.stage(if local {
+        "Preparing the worktree"
+    } else {
+        "Sending changes"
+    })?;
     Ok((source, request, previous))
 }
 
 fn exchange<L: Link>(
     state: &State,
-    call: &mut Call,
+    call: &Call,
     cwd: &Path,
     record: &mut Recorder,
     connection: impl FnOnce() -> Result<L>,
 ) -> Result<(i32, PathBuf, Vec<PathBuf>)> {
-    let (source, request, previous) = describe(state, call, cwd, record, false)?;
+    let (mut source, mut request, previous) = describe(state, call, cwd, record, false, None)?;
     // No task-channel slot or handshake timeout while scanning a large tree.
     let mut wire = connection()?;
     wire.begin(&request)?;
+    request.changes = Changes::default();
+    let mut refreshed = false;
     let mut ready = false;
     let mut uploaded = false;
     let mut artifacts = None;
@@ -190,6 +203,13 @@ fn exchange<L: Link>(
             .reply()
             .context("Lost contact with the build server.")?;
         match message {
+            Message::Refresh if !refreshed && !uploaded => {
+                let (next, update, _) =
+                    describe(state, call, cwd, record, false, Some((&source, &request)))?;
+                wire.begin(&update)?;
+                source = next;
+                refreshed = true;
+            }
             Message::Full if !uploaded => wire::send(&mut wire, &source.files)?,
             Message::Missing(paths) if !uploaded => {
                 files::send(&mut wire, &source.base, &source.files, &paths)?;
@@ -201,7 +221,9 @@ fn exchange<L: Link>(
                 record.stage("Waiting for the build server")?;
                 ready = true;
             }
-            Message::Stage(stage) if ready => record.stage(&stage)?,
+            Message::Stage(stage) if ready || stage == "Waiting for the worktree" => {
+                record.stage(&stage)?
+            }
             Message::Usage(sample) if ready && artifacts.is_none() => record.usage(sample)?,
             Message::Output { stderr, text } if ready => {
                 let text = local_paths(text, &source.base, &source.target, stderr);
@@ -343,6 +365,161 @@ pub(crate) fn local_paths(text: String, source: &Path, target: &Path, err: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Service, Settings, store::Store};
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::fs::inotify;
+    use std::fs;
+    use std::net::TcpListener;
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+
+    #[test]
+    fn queued_local_build_refreshes_the_whole_worktree() -> Result<()> {
+        edit_while_queued(true, false)
+    }
+
+    #[test]
+    fn queued_remote_build_refreshes_the_whole_worktree() -> Result<()> {
+        edit_while_queued(false, false)
+    }
+
+    #[test]
+    #[ignore = "requires server tools installed outside the build sandbox"]
+    fn queued_tool_queries_finish_once_on_both_routes() -> Result<()> {
+        edit_while_queued(true, true)?;
+        edit_while_queued(false, true)
+    }
+
+    fn edit_while_queued(local: bool, installed_tools: bool) -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let pc = State::new(root.join("server"), root.join("store"));
+        let service = Service::new(pc.clone(), Default::default())?;
+        let laptop = State::new(root.join("client"), root.join("cache"));
+        let state = if local { &pc } else { &laptop };
+        let project = root.join("example");
+        fs::create_dir(&project)?;
+        fs::write(
+            project.join("Cargo.toml"),
+            "[package]\nname='sample'\nversion='0.1.0'\n",
+        )?;
+        fs::write(project.join("changed"), "before")?;
+        fs::write(project.join("removed"), "before")?;
+        let old = Source::scan(state, &project, None, None)?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let (route, peer) = if local {
+            fs::write(
+                pc.settings_path(),
+                serde_json::to_vec(&Settings {
+                    enabled: true,
+                    ..Settings::default()
+                })?,
+            )?;
+            (Route::Local, files::digest(&b"local"[..])?)
+        } else {
+            let code = pc.pairing_code()?;
+            let server = thread::scope(|scope| -> Result<_> {
+                let task = scope.spawn(|| service.handle(listener.accept()?.0));
+                let server = state.connect(&listener.local_addr()?.to_string(), Some(&code))?;
+                task.join().unwrap()?;
+                Ok(server)
+            })?;
+            let pin = fs::read_dir(pc.root.join("computers"))?.next().unwrap()?;
+            (
+                Route::Direct(server),
+                pin.file_name().into_string().unwrap(),
+            )
+        };
+        let local_listener = local.then(|| pc.local_listener()).transpose()?;
+        let (socket, _other) = UnixStream::pair()?;
+        let held = Store::acquire(&pc, &peer, &old.key, &socket, || unreachable!())?;
+        let view = held.source.clone();
+        let mut record = Recorder::start(state, Record::default())?;
+        let id = record.record.id.clone();
+        let watch = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+        inotify::add_watch(&watch, state.history_dir(), inotify::WatchFlags::MOVED_TO)?;
+        // A tool query uses the ordinary lease, source view and report but
+        // doesn't start another compiler or require a nested sandbox.
+        let call = Call {
+            args: vec!["--doma-tools".into()],
+            display: vec!["--doma-tools".into()],
+            toolchain: None,
+            explicit_toolchain: false,
+            manifest: None,
+            target: None,
+            run: None,
+        };
+        thread::scope(|scope| -> Result<()> {
+            let server = scope.spawn(|| match &local_listener {
+                Some(socket) => service.handle_local(socket.accept()?.0),
+                None => service.handle(listener.accept()?.0),
+            });
+            let edit = scope.spawn(|| -> Result<()> {
+                let lease = held;
+                let until = Instant::now() + Duration::from_secs(10);
+                while state.record(&id)?.unwrap().stage != "Waiting for the worktree" {
+                    let mut fds = [PollFd::new(&watch, PollFlags::IN)];
+                    let left = Timespec::try_from(until.saturating_duration_since(Instant::now()))?;
+                    ensure!(poll(&mut fds, Some(&left))? > 0, "The job never queued.");
+                    rustix::io::read(&watch, &mut [0; 4096])?;
+                }
+                fs::write(project.join("changed"), "after!")?;
+                fs::remove_file(project.join("removed"))?;
+                fs::write(project.join("added"), "new")?;
+                if !installed_tools {
+                    // This edit must reach the server's project validation.
+                    // The ordinary test needs no second installed toolchain.
+                    fs::write(project.join("Cargo.toml"),
+                        "[package]\nname='sample'\nversion='0.1.0'\n[package.metadata.doma]\nbackend='unknown'\n")?;
+                }
+                // The pre-queue description cannot be copied any more.
+                assert!(
+                    lease
+                        .prepare_view(&old.files, Some(&File::open(&project)?))
+                        .is_err()
+                );
+                Ok(())
+            });
+            let result = send(
+                state,
+                &route,
+                &call,
+                &project,
+                &mut record,
+                &Cancellation::default(),
+            );
+            edit.join().unwrap()?;
+            let served = server.join().unwrap();
+            if installed_tools {
+                assert_eq!(result?.0, 0);
+                served?;
+            } else {
+                let error = result.unwrap_err();
+                assert!(
+                    error
+                        .to_string()
+                        .contains("Invalid build settings in Cargo.toml"),
+                    "{error:#}"
+                );
+                assert!(served.is_err());
+            }
+            Ok(())
+        })?;
+        record.finish(if installed_tools { 0 } else { 101 })?;
+        assert_eq!(fs::read_to_string(view.join("changed"))?, "after!");
+        assert_eq!(fs::read_to_string(view.join("added"))?, "new");
+        assert!(!view.join("removed").exists());
+        let fresh = Source::scan(state, &project, None, None)?;
+        assert_eq!(record.record.transfer.source_bytes, fresh.bytes);
+        assert_eq!(record.record.transfer.files, fresh.files.len() as u64);
+        assert_eq!(
+            record.record.transfer.uploaded_files,
+            if local { 0 } else { 3 }
+        );
+        assert_eq!(pc.history()?.len(), 1);
+        assert_eq!(state.history()?.len(), 1);
+        Ok(())
+    }
 
     #[test]
     fn local_paths_remain_valid_cargo_json_even_with_unusual_names() {

@@ -13,10 +13,11 @@ use crate::wire::{receive, send};
 use crate::{BuildMode, Service};
 use anyhow::{Context, Result, bail, ensure};
 use doma_build_engine::{Cancellation, Event, Report};
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::net::sockopt::socket_peercred;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Serialize, Deserialize)]
 enum Reply {
+    Refresh,
     Stage(String),
     Usage(Option<doma_build_engine::Usage>),
     Output {
@@ -70,7 +72,7 @@ fn owner(socket: &UnixStream) -> Result<()> {
 
 pub(crate) fn build(
     state: &State,
-    call: &mut Call,
+    call: &Call,
     cwd: &Path,
     record: &mut Recorder,
     stop: &Cancellation,
@@ -85,13 +87,22 @@ pub(crate) fn build(
         stop.clone(),
         Side::Laptop,
     )?;
-    let (source, request, _) = describe(state, call, cwd, record, true)?;
+    let (mut source, request, _) = describe(state, call, cwd, record, true, None)?;
     send(
         &mut socket,
-        &(request, &source.base, &source.target, &source.files),
+        &(&request, &source.base, &source.target, &source.files),
     )?;
+    let mut refreshed = false;
     loop {
         match receive(&mut socket)? {
+            Reply::Refresh => {
+                ensure!(!refreshed, "Repeated source request from the build server.");
+                let (next, update, _) =
+                    describe(state, call, cwd, record, true, Some((&source, &request)))?;
+                send(&mut socket, &(update, &next.files))?;
+                source = next;
+                refreshed = true;
+            }
             Reply::Stage(stage) => record.stage(&stage)?,
             Reply::Usage(sample) => record.usage(sample)?,
             Reply::Output { error, bytes } => match String::from_utf8(bytes) {
@@ -124,15 +135,15 @@ impl Service {
         socket.set_write_timeout(Some(Duration::from_secs(60)))?;
         let (request, base, target, names): (Request, PathBuf, PathBuf, Manifest) =
             receive(&mut socket)?;
-        socket.set_read_timeout(None)?;
         let stop = Cancellation::default();
-        let mut watch = socket.try_clone()?;
+        let watch = socket.try_clone()?;
         thread::scope(|scope| {
-            // There are no more client messages. EOF means the launcher
-            // exited or Build Monitor asked it to cancel this particular job.
+            // Only watch for a hangup. Reading a byte here would consume
+            // the first byte of the refreshed file list.
             let cancel = stop.clone();
             scope.spawn(move || {
-                let _ = watch.read(&mut [0]);
+                let mut fds = [PollFd::new(&watch, PollFlags::RDHUP)];
+                let _ = rustix::io::retry_on_intr(|| poll(&mut fds, None));
                 cancel.cancel();
             });
             let result = self.run_local(&mut socket, request, base, target, names, &stop);
@@ -147,10 +158,10 @@ impl Service {
     fn run_local(
         &self,
         socket: &mut UnixStream,
-        request: Request,
+        mut request: Request,
         base: PathBuf,
         target: PathBuf,
-        names: Manifest,
+        mut names: Manifest,
         stop: &Cancellation,
     ) -> Result<()> {
         ensure!(
@@ -164,14 +175,22 @@ impl Service {
             "Invalid local build directories."
         );
         let wait = Instant::now();
-        send(socket, &Reply::Stage("Waiting for the worktree".to_owned()))?;
         let store = Store::acquire(
             &self.state,
             &files::digest(&b"local"[..])?,
             &request.key,
-            socket,
+            &socket.try_clone()?,
+            || send(socket, &Reply::Stage("Waiting for the worktree".to_owned())),
         )?;
         let worktree_ms = wait.elapsed().as_millis() as u64;
+        ensure!(!stop.cancelled(), "The build was cancelled.");
+        if store.waited && request.refresh {
+            send(socket, &Reply::Refresh)?;
+            let (next, files) = receive(socket)?;
+            request.check_refresh(&next)?;
+            request = next;
+            names = files;
+        }
         let start = Instant::now();
         send(socket, &Reply::Stage("Preparing the worktree".to_owned()))?;
         let root = File::open(&base)?;

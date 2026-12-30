@@ -190,9 +190,29 @@ impl Service {
         stop: &Cancellation,
     ) -> Result<i32> {
         let wait = Instant::now();
-        let store = Store::acquire(&self.state, peer, &request.key, &wire.socket)?;
+        let store = Store::acquire(
+            &self.state,
+            peer,
+            &request.key,
+            &wire.socket.try_clone()?,
+            || {
+                if request.refresh {
+                    wire.send(&Message::Stage("Waiting for the worktree".into()))?;
+                }
+                Ok(())
+            },
+        )?;
         let worktree_ms = wait.elapsed().as_millis() as u64;
         ensure!(!stop.cancelled(), "The build was cancelled.");
+        if store.waited && request.refresh {
+            record.stage("Finding changes")?;
+            wire.send(&Message::Refresh)?;
+            let next = wire.receive()?;
+            request.check_refresh(&next)?;
+            request = next;
+            record.record.branch.clone_from(&request.branch);
+            record.record.commit.clone_from(&request.commit);
+        }
         record.stage("Receiving source files")?;
         let start = Instant::now();
         let names = std::mem::take(&mut request.changes).apply(store.previous(), || {
