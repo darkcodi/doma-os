@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-guard.workspace = true
 doma-keys.workspace = true
 doma-log.workspace = true
 doma-vault.workspace = true
@@ -26,6 +27,8 @@ zbus.workspace = true
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 # Same version as age.
 chacha20poly1305 = "0.11"
+base64 = "0.23"
+futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
 # The list of leaked passwords goes by it.
 sha1 = "0.11"
@@ -34,5 +37,6 @@ oo7 = { version = "0.7", features = ["unstable"] }
 zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
 doma-secrets.workspace = true
 tempfile.workspace = true
