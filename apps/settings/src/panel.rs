@@ -200,6 +200,19 @@ pub const ITEMS: &[Item] = &[
         &["printers and faxes", "print", "add printer", "print queue"],
     ),
     item(
+        ("protected-files", "Protected files", "protected-files"),
+        Opens::Page("protected-files"),
+        "Your SSH keys, Firefox and others, and the only programs that may open them.",
+        &[
+            "security",
+            "ssh keys",
+            "passwords",
+            "tokens",
+            "protect a folder",
+            "refused",
+        ],
+    ),
+    item(
         ("region", "Regional Options", "internet"),
         Opens::Page("region"),
         "The language of your apps, and how numbers, times and dates look.",
@@ -327,7 +340,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
-    ("Security", &["known-holes"]),
+    ("Security", &["protected-files", "known-holes"]),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {

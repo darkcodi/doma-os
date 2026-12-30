@@ -284,8 +284,9 @@ impl Picker {
             .surface(Part::Sunk)
             .height(cx.look().size.row * LINES + 4.0)
             .rigid();
-        let other =
-            text_field(OTHER, self.typed.as_str()).name("Another program, by its name or path");
+        let other = text_field(OTHER, self.typed.as_str())
+            .name("Another program, by its name or path")
+            .width(Len::Part(1.0));
         let (words, is_no) = match &self.seen {
             Some(Err(why)) => (why.as_str(), true),
             Some(Ok(seen)) if seen.program.is_none() => (seen.why_not.as_str(), true),

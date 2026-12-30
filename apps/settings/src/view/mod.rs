@@ -23,6 +23,9 @@ mod power_tests;
 pub mod program;
 #[cfg(test)]
 mod program_tests;
+pub mod protected;
+#[cfg(test)]
+mod protected_tests;
 pub mod recovery;
 pub mod region;
 pub mod saver;

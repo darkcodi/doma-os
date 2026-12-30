@@ -20,9 +20,9 @@ pub use who::Who;
 
 use doma_guard::files::is_folder;
 
-/// Opens the window in Control Panel at one line: `doma:settings/protected/ssh-keys`.
+/// Opens the window in Control Panel at one line: `doma:settings/protected-files/ssh-keys`.
 pub fn address(thing: &str) -> String {
-    let mut address = String::from("doma:settings/protected/");
+    let mut address = String::from("doma:settings/protected-files/");
     for c in thing.chars() {
         match c {
             // What is behind these belongs to something else in an address.
@@ -58,7 +58,9 @@ mod tests {
     fn an_address_leads_back() {
         for thing in ["ssh-keys", "~/Documents", "~/a#b?c%3f/ä"] {
             let address = address(thing);
-            let place = address.strip_prefix("doma:settings/protected/").unwrap();
+            let place = address
+                .strip_prefix("doma:settings/protected-files/")
+                .unwrap();
             assert!(!place.contains(['?', '#']));
             assert_eq!(thing_in(place), thing);
         }

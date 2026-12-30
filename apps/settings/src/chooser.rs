@@ -50,6 +50,8 @@ pub struct Chooser {
     refused: Option<String>,
     /// **Choose** was clicked, which takes a folder and doesn't open it.
     takes: bool,
+    /// Hidden folders are in the list, too.
+    hidden: bool,
     latest: Latest,
 }
 
@@ -73,6 +75,7 @@ impl Chooser {
             problem: None,
             refused: None,
             takes: false,
+            hidden: false,
             latest: Latest::default(),
         };
         chooser.read(folder, cx, wrap);
@@ -85,13 +88,13 @@ impl Chooser {
         cx: &mut Cx<M>,
         wrap: impl Fn(Listed) -> M + Send + Sync + 'static,
     ) {
-        let (asked, wanted) = (self.latest.next(), self.wanted);
+        let (asked, wanted, hidden) = (self.latest.next(), self.wanted, self.hidden);
         self.folder = folder.clone();
         self.selected = None;
         self.problem = None;
         self.refused = None;
         self.reading = true;
-        cx.block(move || wrap(Listed(asked, list(&folder, wanted))));
+        cx.block(move || wrap(Listed(asked, list(&folder, wanted, hidden))));
     }
 
     pub fn listed(&mut self, listed: Listed) {
@@ -199,12 +202,27 @@ impl Chooser {
         }
     }
 
+    pub fn is_showing_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub fn show_hidden<M: Send + 'static>(
+        &mut self,
+        hidden: bool,
+        cx: &mut Cx<M>,
+        wrap: impl Fn(Listed) -> M + Send + Sync + 'static,
+    ) {
+        self.hidden = hidden;
+        self.read(self.folder.clone(), cx, wrap);
+    }
+
     pub fn can_go_up(&self) -> bool {
         self.folder.parent().is_some()
     }
 }
 
-fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
+/// `hidden` is about folders.
+fn list(folder: &Path, wanted: Wanted, hidden: bool) -> Result<Listing, String> {
     let read = fs::read_dir(folder).map_err(|error| match error.kind() {
         ErrorKind::NotFound => "This folder doesn't exist.".to_owned(),
         ErrorKind::PermissionDenied => "You may not look into this folder.".to_owned(),
@@ -223,7 +241,7 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
             continue;
         };
         let fits = if meta.is_dir() {
-            !name.starts_with('.')
+            hidden || !name.starts_with('.')
         } else {
             meta.is_file()
                 && match wanted {
