@@ -1119,6 +1119,23 @@ let
         [ "root" ]
       ];
     };
+    # What the owner types needs nothing, and a program needs a click, through `sudo` and through polkit. One switch turns off both.
+    a-program-has-to-ask-for-root =
+      let
+        both = config: [
+          (config.environment.etc ? "sudo.conf")
+          (lib.hasInfix "doma-guard-service" config.security.polkit.extraConfig)
+          (lib.hasInfix "--polkit" config.systemd.services.doma-guard-service.serviceConfig.ExecStart)
+        ];
+      in
+      {
+        expr = both plain;
+        expected = [
+          true
+          true
+          true
+        ];
+      };
 
     disk = {
       expr = [
@@ -1682,7 +1699,8 @@ let
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
       ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages
-      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program;
+      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program
+      ++ [ plain.doma.build.sudoGate ];
       expected = finished;
     };
     # Doma's selection of firmware isn't there, so anything made from it would be made on every computer.
