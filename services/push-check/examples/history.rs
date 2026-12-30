@@ -17,7 +17,9 @@ fn main() {
             folder.clone().into()
         };
         let git = Git::at(Path::new("git"), &own);
-        let head = git.line(&["rev-parse", "HEAD"]).expect("a repository");
+        let head = git
+            .line(&["rev-list", "--all", "--max-count=1"])
+            .expect("a repository with commits");
         let leaving = Leaving {
             new: vec![head],
             ..Leaving::default()
