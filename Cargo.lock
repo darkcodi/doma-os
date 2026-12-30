@@ -1804,6 +1804,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-key-finder"
+version = "0.2.6"
+dependencies = [
+ "aho-corasick",
+ "doma-key-finder",
+ "hex",
+ "sha2",
+ "tempfile",
+ "walkdir",
+]
+
+[[package]]
 name = "doma-layouts"
 version = "0.2.6"
 dependencies = [
