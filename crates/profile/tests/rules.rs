@@ -1335,6 +1335,11 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[security]\nknown-holes = false",
+                "Look for known holes in packages: off",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),
@@ -1486,6 +1491,7 @@ mod differences_in_plain_words {
             "[git]\nprivate = \"git@a.example:b\"",
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
+            "[security]\nknown-holes = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1594,6 +1600,7 @@ mod differences_in_plain_words {
             ("[system]\nautomatic-time = false", Activation::Live),
             ("[keep]\nfolders = [\"~/Sample\"]", Activation::Live),
             ("[storage]\nversions-days = 30", Activation::Live),
+            ("[security]\nknown-holes = false", Activation::Live),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

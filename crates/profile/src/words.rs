@@ -1673,6 +1673,11 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         );
         out.push(said.then(": ", on_or_off(new.changes.automatic)));
     }
+    if old.security.known_holes != new.security.known_holes {
+        let title = "Look for known holes in packages";
+        let said = Said::new("security.known-holes", rank::OWNER, title);
+        out.push(said.then(": ", on_or_off(new.security.known_holes)));
+    }
 }
 
 /// What is in one list and not in the other: added and removed. The order and repetitions don't count.
