@@ -6,9 +6,9 @@ use crate::{Kind, NewEntry, Passkey, Row, Secret, Server, Use, Used};
 use doma_guard::{Answer, By, Entry, Grant, Kind as Of};
 use jiff::Timestamp;
 
-/// Today in the pictures, 30 December 2026, 14:05 in UTC.
+/// Today in the pictures, 30 December 2026, 14:05:12 in UTC. The one-time code of GitHub is 492 031 then, for 18 seconds more.
 pub fn now() -> Timestamp {
-    in_the_picture(30, 14, 5)
+    in_the_picture(30, 14, 5) + jiff::SignedDuration::from_secs(12)
 }
 
 fn in_the_picture(day: u8, hour: u8, minute: u8) -> Timestamp {
@@ -102,7 +102,7 @@ pub(super) fn items(now: &Timestamp) -> Vec<Item> {
     let github = login("GitHub", "github.com", "made-up horse 12")
         .with_secret(
             CODE,
-            Secret::new("otpauth://totp/GitHub:sam?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"),
+            Secret::new("otpauth://totp/GitHub:sam?secret=JBSWY3DPEHP3PNGA&issuer=GitHub"),
         )
         .with_secret(&name, Secret::new(key));
     let token = |title: &str, from: &str, server: &str| {
@@ -378,6 +378,23 @@ pub fn log(now: &Timestamp) -> Vec<Entry> {
             Answer::Click,
         ),
     ]
+}
+
+/// What was in the log before [`log`], the newest first. Both together are the 214 uses of the picture, 3 of them not allowed.
+pub fn log_before(now: &Timestamp) -> Vec<Entry> {
+    let today = log(now);
+    let day = |ago: i64| {
+        let earlier = jiff::SignedDuration::from_hours(24 * ago);
+        let lines = today
+            .iter()
+            .filter(move |line| line.answer.is_yes() || [3, 11].contains(&ago));
+        lines.map(move |line| Entry {
+            at: line.at - earlier,
+            until: line.until.map(|until| until - earlier),
+            ..line.clone()
+        })
+    };
+    (1..).flat_map(day).take(206).collect()
 }
 
 /// **Allowed now**, for [`doma_guard::fake::Fake::has_allowed`].

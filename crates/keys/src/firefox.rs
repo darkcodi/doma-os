@@ -52,10 +52,15 @@ pub enum Ask {
     /// The key in Firefox's toolbar.
     Button,
     /// `passkey`, `mediation`, `options`. The page waits for an answer with the same number.
+    ///
+    /// **A page that waits for its passkey in the list at a field doesn't ask with this.** Such a page can stand there for days, and nothing
+    /// may run for it. The add-on keeps the question, and [`Ask::Field`] brings it along in `passkey` and `options`.
     GetPasskey,
     CreatePasskey,
     /// The page doesn't wait any more for the `passkey`.
     Enough,
+    /// Whether a page may promise passkeys. The answer is [`ToPage::Ready`].
+    Ready,
     /// From a newer add-on.
     #[default]
     #[serde(other)]
@@ -83,6 +88,8 @@ pub struct FromPage {
     /// A program controls this Firefox (`navigator.webdriver`). It gets nothing. The messenger looks at `MOZ_MARIONETTE` and
     /// `MOZ_REMOTE_AGENT` itself and says it in its [`crate::door::Greeting`].
     pub is_driven: bool,
+    /// The number that the add-on has given to a question for a passkey. With [`Ask::Field`]: the page waits for one, so passkeys are in the
+    /// list, and the answer is [`ToPage::Passkey`]. Otherwise it is empty.
     pub passkey: String,
     pub mediation: String,
     /// As `PublicKeyCredentialRequestOptionsJSON` or `…CreationOptionsJSON`.
@@ -104,6 +111,15 @@ pub struct Page {
     /// The address of the tab.
     pub top: String,
     pub private: bool,
+}
+
+impl Page {
+    /// Whether the tab has another site around this frame. Only the add-on sees what is in between.
+    pub fn is_in_another(&self) -> bool {
+        let end = self.top.match_indices('/').nth(2).map(|(at, _)| at);
+        let top = &self.top[..end.unwrap_or(self.top.len())];
+        self.origin.is_empty() || !top.eq_ignore_ascii_case(&self.origin)
+    }
 }
 
 /// A field as the page describes it, so none of it is true just because it says so. Only `seen` is the add-on's own word.
@@ -134,6 +150,7 @@ pub enum ToPage {
     /// How many logins fit, at the key in the toolbar.
     Button { tab: i64, text: String },
     /// The answer to a passkey. Without a credential and not refused, Firefox asks for a security key.
+    /// `refused` is the name of the error that the page gets, such as `NotAllowedError`.
     Answer {
         number: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -141,6 +158,17 @@ pub enum ToPage {
         #[serde(skip_serializing_if = "Option::is_none")]
         refused: Option<String>,
     },
+    /// Somebody has chosen a passkey in the list at a field, see [`FromPage::passkey`].
+    Passkey {
+        page: Page,
+        passkey: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        credential: Option<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
+    },
+    /// The answer to [`Ask::Ready`].
+    Ready { number: u64, passkeys: bool },
 }
 
 /// A list that Doma shows, for the owner to click in. **The click is the consent.** No secret is in it.
@@ -213,6 +241,8 @@ pub enum What {
     Passkey,
     /// Makes a passkey for this account.
     NewPasskey,
+    /// There is one for this account already, and the page doesn't want a second one.
+    HasPasskey,
     NewPassword,
     /// Fills in the code of this account.
     Code,
@@ -290,6 +320,7 @@ impl Choice {
             What::Login => name,
             What::Passkey => format!("Passkey: {name}"),
             What::NewPasskey => format!("Make a passkey for {name}"),
+            What::HasPasskey => format!("There is a passkey for {name}"),
             What::NewPassword => "New password...".into(),
             What::Code => format!("Code: {name}"),
             What::Open => "Open Doma Keys".into(),
@@ -306,7 +337,7 @@ impl Choice {
     pub fn icon(&self) -> Option<&'static str> {
         match self.what {
             What::Login | What::Code => Some("key"),
-            What::Passkey | What::NewPasskey => Some("fingerprint"),
+            What::Passkey | What::NewPasskey | What::HasPasskey => Some("fingerprint"),
             What::Unlock => Some("lock"),
             _ => None,
         }
@@ -369,6 +400,64 @@ mod tests {
         assert_eq!(
             serde_json::to_value(not_ours).unwrap(),
             json!({ "do": "answer", "number": 4 })
+        );
+    }
+
+    #[test]
+    fn it_knows_a_frame_of_another_site() {
+        let is_in_another = |origin: &str, top: &str| {
+            let (origin, top) = (origin.into(), top.into());
+            Page {
+                origin,
+                top,
+                ..Page::default()
+            }
+            .is_in_another()
+        };
+        assert!(!is_in_another(
+            "https://shop.example",
+            "https://shop.example/a/b?c=/d"
+        ));
+        assert!(!is_in_another("http://localhost:80", "http://localhost:80"));
+        assert!(is_in_another(
+            "https://shop.example",
+            "https://shop.example:8443/"
+        ));
+        assert!(is_in_another(
+            "https://shop.example",
+            "https://news.example/https://shop.example/"
+        ));
+        assert!(is_in_another("", "") && is_in_another("https://shop.example", ""));
+    }
+
+    #[test]
+    fn a_passkey_goes_back_to_the_question_that_waited() {
+        let field = json!({ "ask": "field", "passkey": "p-1", "options": { "challenge": "AAAA" }, "page": { "tab": 2 } });
+        let field: FromPage = serde_json::from_value(field).unwrap();
+        assert_eq!((field.ask, field.passkey.as_str()), (Ask::Field, "p-1"));
+        let chosen = ToPage::Passkey {
+            page: field.page,
+            passkey: field.passkey,
+            credential: Some(json!({ "id": "x" })),
+            refused: None,
+        };
+        let chosen = serde_json::to_value(chosen).unwrap();
+        assert_eq!(
+            (&chosen["do"], &chosen["passkey"]),
+            (&json!("passkey"), &json!("p-1"))
+        );
+        assert_eq!(
+            (&chosen["page"]["tab"], &chosen["credential"]["id"]),
+            (&json!(2), &json!("x"))
+        );
+        let ready = serde_json::to_value(ToPage::Ready {
+            number: 3,
+            passkeys: true,
+        })
+        .unwrap();
+        assert_eq!(
+            ready,
+            json!({ "do": "ready", "number": 3, "passkeys": true })
         );
     }
 

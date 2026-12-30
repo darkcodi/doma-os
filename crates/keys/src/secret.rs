@@ -47,6 +47,13 @@ impl From<Zeroizing<String>> for Secret {
     }
 }
 
+/// For whoever shows it or puts it on the clipboard. It is the same place in memory, and still wiped.
+impl From<Secret> for Zeroizing<String> {
+    fn from(secret: Secret) -> Zeroizing<String> {
+        secret.0
+    }
+}
+
 impl From<&str> for Secret {
     fn from(text: &str) -> Secret {
         Secret::new(text)

@@ -207,6 +207,14 @@ pub enum Request {
         why: Why,
     },
 
+    // ---- For the portal ----
+    /// The key of an app in a room, which has no way to the Secret Service. It seals its own passwords with that (libsecret and Chromium do),
+    /// and they stay in its room. The first time, a new one is made. [`Reply::Secret`]
+    RoomKey {
+        /// The ID that the session manager has given the room.
+        app: String,
+    },
+
     // ---- For the part that is on the desktop ----
     /// With the open connection to the session bus as the first file, and then the files of oo7. Afterwards come [`Event`]s.
     Desk,

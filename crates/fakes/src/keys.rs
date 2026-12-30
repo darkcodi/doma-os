@@ -36,7 +36,8 @@ pub async fn serve(now: jiff::Timestamp) -> Result<(), String> {
     });
 
     let guard = Guard::default();
-    content::log(&now)
+    let lines = [content::log(&now), content::log_before(&now)].concat();
+    lines
         .into_iter()
         .rev()
         .for_each(|line| guard.has_logged(line));

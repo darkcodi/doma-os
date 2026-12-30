@@ -31,7 +31,7 @@ use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What opens it.
 pub const PASSWORD: &str = "amber";
@@ -152,6 +152,8 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// Lists that somebody has closed.
+    closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
     buses: VecDeque<Vec<OwnedFd>>,
@@ -161,16 +163,24 @@ struct World {
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
+    /// For a test with real processes.
+    finds: Option<Arc<Finds>>,
+    looks: Option<Arc<Looks>>,
     /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
     spent: BTreeSet<(i32, u64)>,
     runs: BTreeSet<(i32, u64)>,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
     only_i_read_it: bool,
+    /// When it began, by the clock that a picture or a virtual screen has. `None`: the real one.
+    clock: Option<(Timestamp, Instant)>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
     revealed: Vec<String>,
     last: u128,
 }
+
+type Finds = dyn Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync;
+type Looks = dyn Fn(&Asker) -> Option<String> + Send + Sync;
 
 /// Copies share what is in there.
 #[derive(Clone, Default)]
@@ -203,6 +213,7 @@ impl Fake {
     pub fn with_content_at(now: &Timestamp) -> Fake {
         let fake = Fake::new();
         let mut world = fake.world();
+        world.clock = Some((*now, Instant::now()));
         world.items = content::items(now);
         let id = |title: &str| {
             let item = world
@@ -297,6 +308,19 @@ impl Fake {
         self.world().seen = Some(said.into());
     }
 
+    /// Whoever asks is found out by this, for a test with real processes.
+    pub fn finds_with(
+        &self,
+        finds: impl Fn(Arc<OwnedFd>) -> Option<Asker> + Send + Sync + 'static,
+    ) {
+        self.world().finds = Some(Arc::new(finds));
+    }
+
+    /// The same for what they are about to do.
+    pub fn looks_with(&self, looks: impl Fn(&Asker) -> Option<String> + Send + Sync + 'static) {
+        self.world().looks = Some(Arc::new(looks));
+    }
+
     /// Sends this to every window and to the carrier.
     pub fn tell(&self, event: Event) {
         feed(&mut self.world().feeds, &event);
@@ -332,6 +356,13 @@ impl Fake {
 
     pub fn set_state(&self, state: State) {
         self.world().set_state(state);
+    }
+
+    /// Nobody has signed in yet, for example. A locked screen leaves the passwords of apps open.
+    pub fn set_apps_open(&self, open: bool) {
+        let mut world = self.world();
+        world.status.apps_open = open;
+        world.changed();
     }
 
     pub fn set_travel(&self, travel: Travel) {
@@ -380,8 +411,9 @@ impl Fake {
         if answer == Answer::Until {
             world.allowed.insert(allowed);
         }
+        let at = world.now();
         world.log.push(Line {
-            at: Timestamp::now(),
+            at,
             kind: question.kind,
             program: question.program,
             what: question.what,
@@ -437,9 +469,8 @@ pub fn asker(role: Role) -> Asker {
         Role::Desk => ("doma-keys-desk", ""),
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
-        Role::Carrier => ("doma-profile-service", ""),
         Role::Typed => ("", "doma"),
-        Role::GitHub | Role::Program => ("", ""),
+        Role::Carrier | Role::Portal | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
     let by = match role {
         Role::Program => ("Claude Code", "shop", "claude › bash"),
@@ -455,6 +486,10 @@ pub fn asker(role: Role) -> Asker {
         },
         part: part.into(),
         from_session: !part.is_empty(),
+        service: match role {
+            Role::Carrier => "doma-profile-service".into(),
+            _ => String::new(),
+        },
         typed_part: typed_part.into(),
         ..Who::default()
     };
@@ -465,6 +500,14 @@ pub fn asker(role: Role) -> Asker {
 }
 
 impl World {
+    /// So that what happens in a picture happens on its day, and a one-time code is the same each time.
+    fn now(&self) -> Timestamp {
+        match self.clock {
+            Some((then, since)) => then + since.elapsed(),
+            None => Timestamp::now(),
+        }
+    }
+
     fn item(&self, id: &Id) -> Result<&Item, Refusal> {
         let mut items = self.items.iter();
         items
@@ -511,7 +554,7 @@ impl World {
     fn add(&mut self, entry: NewEntry) -> Id {
         self.last += 1;
         let id = format!("{:032x}", 0xadd_0000 + self.last);
-        let item = Item::new(&id, entry, Timestamp::now(), "pc");
+        let item = Item::new(&id, entry, self.now(), "pc");
         let id = item.id.clone();
         self.items.push(item);
         self.is_different();
@@ -537,7 +580,7 @@ impl World {
 
     fn values(&mut self, id: &Id, fields: &[&str], by: &Asker) -> Result<Values, Refusal> {
         let used = Used {
-            at: Timestamp::now(),
+            at: self.now(),
             by: by.by.words(),
         };
         let item = self.item(id)?;
@@ -565,6 +608,10 @@ impl Core for Fake {
     }
 
     fn who(&self, process: Arc<OwnedFd>) -> Option<Asker> {
+        let finds = self.world().finds.clone();
+        if let Some(finds) = finds {
+            return finds(process);
+        }
         let somebody = self.world().somebody.clone();
         let somebody = somebody.unwrap_or_else(|| asker(Role::Program));
         Some(Asker {
@@ -573,8 +620,12 @@ impl Core for Fake {
         })
     }
 
-    fn look(&self, _by: &Asker) -> Option<String> {
-        self.world().seen.clone()
+    fn look(&self, by: &Asker) -> Option<String> {
+        let looks = self.world().looks.clone();
+        match looks {
+            Some(looks) => looks(by),
+            None => self.world().seen.clone(),
+        }
     }
 
     fn rows(&self) -> Vec<Row> {
@@ -681,6 +732,23 @@ impl Core for Fake {
         Ok(value)
     }
 
+    fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal> {
+        let mut world = self.world();
+        world.is_open_for(id)?;
+        let app = Some(Secret::new(app));
+        let item = world.item_mut(id)?;
+        item.set(field::APP, app, Timestamp::now(), "pc");
+        Ok(())
+    }
+
+    fn refuse(&self, by: &Asker, id: &Id, what: &Use) {
+        let mut world = self.world();
+        if let Ok(row) = world.item(id).map(Item::row) {
+            let line = what.line(Some(&row), &by.by, Answer::NotAllowed);
+            world.log.push(line);
+        }
+    }
+
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal> {
         self.agrees(what.question(None, ""), by)
     }
@@ -708,11 +776,12 @@ impl Core for Fake {
         let id = match &compared.id {
             None => world.add(entry),
             Some(id) => {
+                let now = world.now();
                 let item = world.item_mut(id)?;
                 for (name, value) in entry.fields {
                     // Its name and note may have changed here.
                     if is_secret(&entry.kind, &name) || item.get(&name).is_none() {
-                        item.set(&name, Some(value), Timestamp::now(), "pc");
+                        item.set(&name, Some(value), now, "pc");
                     }
                 }
                 world.is_different();
@@ -745,9 +814,10 @@ impl Core for Fake {
     ) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        let now = world.now();
         let item = world.item_mut(id)?;
         for (name, value) in fields {
-            item.set(&name, value, Timestamp::now(), "pc");
+            item.set(&name, value, now, "pc");
         }
         let row = item.row();
         if row.asks_always {
@@ -766,9 +836,10 @@ impl Core for Fake {
         for id in ids {
             world.is_open_for(id)?;
         }
+        let now = world.now();
         for id in ids {
             let item = world.item_mut(id)?;
-            item.deleted = Some(Timestamp::now());
+            item.deleted = Some(now);
             let row = item.row();
             world
                 .log
@@ -781,6 +852,9 @@ impl Core for Fake {
     fn offer(&self, offer: Offer) -> Option<usize> {
         let chosen = {
             let mut world = self.world();
+            if world.closed.contains(&offer.number) {
+                return None;
+            }
             world.offered.push(offer.clone());
             if let Some(click) = world.clicks.pop_front() {
                 return click.filter(|row| *row < offer.choices.len());
@@ -802,6 +876,7 @@ impl Core for Fake {
     fn close(&self, offer: u64) {
         let mut world = self.world();
         world.open.remove(&offer);
+        world.closed.insert(offer);
         if let Some(desk) = &world.desk {
             desk.send(Event::Gone { offer });
         }
@@ -912,7 +987,7 @@ impl Core for Fake {
                 let code = world.item(&id)?.get(field::CODE).cloned();
                 let code = Code::parse(code.ok_or(Refusal::NoSuchEntry)?.reveal());
                 let code = code.map_err(|why| Refusal::Other(why.into()))?;
-                let now = Timestamp::now().as_second().unsigned_abs();
+                let now = world.now().as_second().unsigned_abs();
                 return Ok(Reply::Digits(code.at(now)));
             }
             Request::MakeSshKey { title } => {
@@ -966,6 +1041,7 @@ impl Core for Fake {
             }
             Request::Import { entries } => {
                 let (mut new, mut changed, mut same, mut deleted) = (0, 0, 0, 0);
+                let now = world.now();
                 for entry in entries {
                     let from = entry.plain(field::FROM).to_owned();
                     let was_deleted =
@@ -996,7 +1072,7 @@ impl Core for Fake {
                         false => changed += 1,
                     }
                     for (name, value) in fields {
-                        item.set(&name, Some(value), Timestamp::now(), "import");
+                        item.set(&name, Some(value), now, "import");
                     }
                 }
                 world.is_different();
@@ -1080,7 +1156,7 @@ impl Core for Fake {
                 )]));
                 let is_there = there == own;
                 if is_there {
-                    let last = Some(Timestamp::now());
+                    let last = Some(world.now());
                     world.status.travel = Travel::Together { last, waits: false };
                     world.changed();
                 }

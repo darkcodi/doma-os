@@ -57,6 +57,7 @@ pub trait Core: Send + Sync {
     fn details(&self, id: &Id) -> Result<Details, Refusal>;
 
     /// The entry that this server took last, by the checksum of its key. It goes first, because the first key that fits decides the account.
+    /// The SSH agent keeps more of the kind under names of its own, such as `git@SHA256:… <number>` for an account where this entry was used.
     fn takes(&self, server: &str) -> Option<Id>;
     fn took(&self, server: &str, id: &Id);
 
@@ -81,6 +82,13 @@ pub trait Core: Send + Sync {
     /// An app gets back what it has saved itself, see [`crate::apps::may`]. Nobody is asked, and **it isn't in the log:** Mail does this every
     /// few minutes. When it was used last is worth writing down once an hour.
     fn own_app(&self, by: &Asker, id: &Id) -> Result<Secret, Refusal>;
+
+    /// This came from oo7, and now it is known whose it is: the field [`crate::field::APP`] gets this name. The line in the log is there
+    /// already.
+    fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal>;
+
+    /// Writes down that somebody wanted this and that nobody was asked, because a rule says no: [`Use::Forwarded`].
+    fn refuse(&self, _by: &Asker, _id: &Id, _what: &Use) {}
 
     /// Asks about something that isn't about one entry, such as [`Use::Export`], and writes it down.
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal>;
@@ -117,6 +125,7 @@ pub trait Core: Send + Sync {
     /// [`crate::firefox::Place::patience`], and if another one takes its place. A list takes the place of a list, and a balloon that of a
     /// balloon. Whoever waited for the old one hears `None` right away.
     fn offer(&self, offer: Offer) -> Option<usize>;
+    /// Also one that hasn't opened yet: then it never does, and [`Core::offer`] gives `None` at once. A page can stop waiting at any moment.
     fn close(&self, offer: u64);
 
     /// Opens the window at this place. See [`crate::window`] for programs that aren't the service.
@@ -207,6 +216,17 @@ impl Feed {
         let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
         inside.1 = true;
         self.rings.notify_all();
+    }
+
+    /// Waits until nobody listens any more.
+    pub fn wait_closed(&self) {
+        let mut inside = self.inside.lock().unwrap_or_else(PoisonError::into_inner);
+        while !inside.1 {
+            inside = self
+                .rings
+                .wait(inside)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 }
 

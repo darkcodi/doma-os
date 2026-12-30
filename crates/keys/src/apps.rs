@@ -53,7 +53,7 @@ pub fn name(who: &Who) -> String {
     let first = who.programs.first();
     let own = first.map(|program| program.name.to_lowercase());
     let own = own.unwrap_or_default();
-    if own.starts_with("doma") {
+    if own.starts_with("doma") || own.contains(':') {
         return format!("a program named {own}");
     }
     if hands_on(&own) && !first.is_some_and(|program| program.typed) {
@@ -63,6 +63,11 @@ pub fn name(who: &Who) -> String {
         Some(id) if own.is_empty() || is_runner(&own) => id.to_lowercase(),
         _ => own,
     }
+}
+
+/// The name for an app in a room, which gets one key of its own. No program can have a name like that.
+pub fn of_room(app: &str) -> String {
+    format!("room:{}", app.to_lowercase())
 }
 
 fn hands_on(name: &str) -> bool {
@@ -87,6 +92,7 @@ fn of_group(unit: &str) -> Option<&str> {
 /// What a sentence calls an app that has saved something: `Signal` for `org.signal.signal`. `label` is what the app calls the entry, such
 /// as *Chromium Safe Storage*. It only says how the name is written, and never which one it is.
 pub fn people(name: &str, label: &str) -> String {
+    let name = name.strip_prefix("room:").unwrap_or(name);
     if let Some(own) = name.strip_prefix("doma-") {
         let mut letters = own.chars();
         let first = letters.next().map(|first| first.to_ascii_uppercase());
@@ -108,11 +114,9 @@ pub fn of(entry: &Details) -> String {
     let owner = owner.and_then(|field| field.value.clone());
     owner.filter(|owner| !owner.is_empty()).unwrap_or_else(|| {
         let attributes = attributes(entry);
-        said(&attributes).map_or_else(String::new, |said| {
-            match said.starts_with("doma-") {
-                true => said.to_owned(),
-                false => words(said).next().unwrap_or_default(),
-            }
+        said(&attributes).map_or_else(String::new, |said| match said.starts_with("doma-") {
+            true => said.to_owned(),
+            false => words(said).next().unwrap_or_default(),
         })
     })
 }
@@ -269,8 +273,10 @@ mod tests {
     #[test]
     fn nobody_but_doma_is_called_like_doma() {
         assert_eq!(name(&part("doma-mail")), "doma-mail");
-        let false_one = name(&who("doma-mail", "app-doma-mail-7.scope"));
-        assert_eq!(false_one, "a program named doma-mail");
+        for wrong in ["doma-mail", "room:org.signal.signal"] {
+            let false_one = name(&who(wrong, "app-doma-mail-7.scope"));
+            assert_eq!(false_one, format!("a program named {wrong}"));
+        }
     }
 
     #[test]
@@ -343,7 +349,10 @@ mod tests {
         let later = now + SignedDuration::from_hours(31 * 24);
         let old = entry("");
         assert_eq!(attributes(&old)["application"], "chromium");
-        assert_eq!((of(&old).as_str(), of(&entry("x")).as_str()), ("chromium", "x"));
+        assert_eq!(
+            (of(&old).as_str(), of(&entry("x")).as_str()),
+            ("chromium", "x")
+        );
         assert_eq!(may(&chromium, &old, now), May::Fits);
         assert_eq!(may(&chromium, &old, later), May::Ask);
         assert_eq!(may(&curl, &old, now), May::Ask);

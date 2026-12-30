@@ -1,5 +1,7 @@
 //! What each caller gets over the socket. The made-up service answers through the same door as the real one.
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use doma_guard::Answer;
 use doma_keys::fake::Fake;
 use doma_keys::firefox::{Choice, Offer, Place, What};
@@ -678,6 +680,26 @@ fn only_the_program_that_was_looked_at_is_heard() {
     assert!(!hears(&stream));
 }
 
+/// The same for a language without a greeting, such as that of the SSH agent.
+#[test]
+fn in_every_language_only_the_program_that_has_connected_is_heard() {
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let peer = door::Peer::of(&own).unwrap();
+    let mut heard = door::Heard::new(&own, &peer);
+    (&theirs).write_all(b"first").unwrap();
+    let mut read = [0; 5];
+    heard.read_exact(&mut read).unwrap();
+    assert_eq!(&read, b"first");
+    // A child that has the same connection.
+    from_another_program(&theirs, b"other");
+    let error = heard.read_exact(&mut read).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    heard.write_all(b"bye").unwrap();
+    (&theirs).read_exact(&mut [0; 3]).unwrap();
+    drop(theirs);
+    assert_eq!(heard.read(&mut read).unwrap(), 0);
+}
+
 #[test]
 fn a_request_that_is_too_new_gets_an_answer() {
     let keys = Fake::with_content();
@@ -836,4 +858,36 @@ fn a_window_behind_the_lock_screen_gets_nothing() {
         assert_eq!(window.ask(&request), Err(Refusal::Locked), "{request:?}");
     }
     assert!(keys.revealed().is_empty());
+}
+
+#[test]
+fn an_app_in_a_room_has_one_key_and_only_the_portal_brings_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = Fake::new();
+    let at = |role: Role| {
+        let socket = folder.path().join(format!("{role:?}"));
+        keys.serve(&socket, role).unwrap();
+        Client::at(&socket).unwrap()
+    };
+    let mut portal = at(Role::Portal);
+    let signal = portal.room_key("org.signal.Signal").unwrap();
+    assert_eq!(signal.len(), 64);
+    // It stays the same while the screen is locked.
+    keys.set_state(State::Locked);
+    assert_eq!(portal.room_key("org.signal.Signal").unwrap(), signal);
+    assert_ne!(portal.room_key("firefox").unwrap(), signal);
+    assert_eq!(keys.apps().unwrap().len(), 2);
+    assert_eq!(portal.room_key(""), Err(Refusal::NotForYou));
+    // Its log has when a key was made, and not each use.
+    assert_eq!(keys.logged().len(), 2);
+    let shown = format!("{:?}{:?}", keys.logged(), keys.apps());
+    assert!(!shown.contains(&BASE64_STANDARD.encode(&*signal)));
+
+    for role in [Role::Program, Role::Window, Role::Typed, Role::Carrier] {
+        let refused = at(role).room_key("org.signal.Signal");
+        assert_eq!(refused, Err(Refusal::NotForYou), "{role:?}");
+    }
+    keys.set_apps_open(false);
+    keys.set_state(State::New);
+    assert_eq!(portal.room_key("org.signal.Signal"), Err(Refusal::Locked));
 }
