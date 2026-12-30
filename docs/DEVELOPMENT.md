@@ -48,6 +48,16 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 
 **Test compatibility.** The build log identifies nextest when used automatically. Each case runs in its own process. Doma preserves package, feature, target and name selection and never retries a failed case. Explicit `cargo nextest run` keeps your nextest configuration. Ordinary `cargo test` uses Cargo directly for custom harnesses, explicit target triples, JSON diagnostics, `--doc`, `--nocapture`, `--test-threads` and other options the adapter cannot translate. If nextest is missing, the server tells you and uses Cargo. Stable Cargo may give a time for the suite only.
 
+**Run related tests together.** The build server reserves a worktree until it returns the results, even if the next command uses another target folder. Send one command at a time per worktree. When the package, features, environment and requested outputs match, give the test harness all the full test names together.
+
+```sh
+tests/queue.sh cargo test -p doma-build-server --lib -- --exact \
+    client::tests::queued_local_build_refreshes_the_whole_worktree \
+    client::tests::queued_remote_build_refreshes_the_whole_worktree
+```
+
+Check that both names appear in the results. Filters apply to every selected test program. Keep checks with separate results, different settings or a required order in separate commands. Wait for a command to finish before starting one that needs its output.
+
 **Worktrees and agents.** There is no need to commit or push. Each worktree sends its current files, including staged and unstaged edits and new files that Git doesn't ignore. For example, give Codex and Claude separate worktrees. The PC builds [several worktrees at once](ARCHITECTURE.md#rust-builds). For `doma dev check`, the [selected tree](#commit-what-was-tested) still decides which edits count. Keep a working development environment on the laptop for `cargo metadata`, `cargo fmt` and the dependencies that `doma dev` fetches locally. Nix builds of the system stay separate.
 
 **If it doesn't work**
