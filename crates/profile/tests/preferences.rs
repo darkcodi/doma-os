@@ -260,3 +260,58 @@ fn app_preferences_merge_independent_fields_but_keep_a_pair_together() {
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts[0].key, "preferences.explorer.habits.size");
 }
+
+#[test]
+fn app_preferences_clearing_an_inherited_field_affects_only_this_computer() {
+    use doma_profile::preference_changes;
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("doma.toml"),
+        "schema = 1\n[preferences.services]\nsystem = true\ncolumns = {sort = 'name'}\n",
+    )
+    .unwrap();
+    for name in ["desktop", "laptop"] {
+        let dir = folder.path().join("hosts").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("doma.toml"), "").unwrap();
+    }
+    let read = || Profile::load(folder.path(), None).unwrap();
+    let original = json!({"system":true,"columns":{"sort":"name"}});
+    let mut before = original.clone();
+    for after in [json!({"system":true,"columns":{}}), json!({})] {
+        let mut profile = read();
+        let here = Computers::Only(vec!["laptop".into()]);
+        for change in preference_changes("services", &before, &after, here) {
+            profile.apply(&change).unwrap();
+        }
+        profile.save().unwrap();
+        let laptop = read()
+            .setup(Some("laptop"))
+            .unwrap()
+            .preferences("services");
+        assert_eq!(laptop.get("system"), after.get("system"));
+        assert_eq!(laptop["columns"]["sort"], serde_json::Value::Null);
+        assert_eq!(
+            read()
+                .setup(Some("desktop"))
+                .unwrap()
+                .preferences("services"),
+            original
+        );
+        before = after;
+    }
+}
+
+#[test]
+fn app_preferences_omitting_an_empty_map_keeps_unseen_additions() {
+    use doma_profile::preference_changes;
+    let before = json!({"left-alone":{"org.example.Editor":"Editor"}});
+    let changes = preference_changes("watcher", &before, &json!({}), Computers::All);
+    assert_eq!(
+        changes,
+        [Change::Unset {
+            key: "preferences.watcher.left-alone.\"org.example.Editor\"".into(),
+            computers: Computers::All,
+        }]
+    );
+}

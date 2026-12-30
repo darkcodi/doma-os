@@ -1066,7 +1066,14 @@ impl Profile {
                     .transpose()?,
                 path => {
                     let mut now = self.value(layer, entry)?;
-                    if now.is_none() && value.is_none() {
+                    // A window clearing e.g. the last column width means
+                    // "use the app default here", even when a shared table
+                    // supplied the old width. Keep an empty override then.
+                    let preference = entry.key.starts_with("preferences.");
+                    let inherited = preference
+                        && *layer != Layer::Shared
+                        && self.value(&Layer::Shared, entry)?.is_some();
+                    if now.is_none() && value.is_none() && !inherited {
                         continue;
                     }
                     if now.is_none() {
@@ -1077,8 +1084,7 @@ impl Profile {
                         _ => Map::new(),
                     };
                     change_field(&mut fields, path, value);
-                    if fields.is_empty() && value.is_none() && entry.key.starts_with("preferences.")
-                    {
+                    if fields.is_empty() && value.is_none() && preference && !inherited {
                         None
                     } else {
                         Some(self.incoming(&entry.key, &entry.value, &fields.into(), layer)?)
