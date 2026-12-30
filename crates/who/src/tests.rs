@@ -237,31 +237,56 @@ fn a_build_script_speaks_for_itself() {
     assert!(chain.is_covered_by((3201, 3201)));
 }
 
+/// The file of a program that says it is a part of Doma counts, and who has started it.
 #[test]
 fn only_real_parts_of_doma_speak_for_the_owner() {
+    let folder = tempfile::tempdir().unwrap();
+    let place = |name: &str| -> &'static str {
+        let file = folder.path().join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "").unwrap();
+        file.to_str().unwrap().to_owned().leak()
+    };
+    let (settings, inner) = (
+        place("bin/doma-settings"),
+        place("bin/.doma-settings-wrapped"),
+    );
+    let (manager, notifications) = (
+        place("bin/doma-session-manager"),
+        place("bin/doma-notifications"),
+    );
+    let (command, room) = (place("bin/doma"), place("bin/doma-room"));
+    let other = place("other/bin/doma-settings");
     let part = |change: &dyn Fn(&mut Made<'static>)| {
         let mut all = terminal(SHELL);
+        at(&mut all, SESSION).file = manager;
         let mut made = Made {
             pid: SUDO,
             parent: SESSION,
-            file: "/nix/store/x-doma/bin/.doma-settings-wrapped",
+            file: settings,
             unit: "app-doma-settings-4711.scope",
             ..Made::default()
         };
         change(&mut made);
         all.push(made);
-        chain(&all).part_of_doma().map(str::to_owned)
+        let computer = tempfile::tempdir().unwrap();
+        let reader = Reader::new(proc(computer.path(), &all), vec![folder.path().join("bin")]);
+        let chain = reader.of_pid(SUDO).unwrap();
+        chain.part_of_doma().map(str::to_owned)
     };
     assert_eq!(part(&|_| {}).as_deref(), Some("doma-settings"));
     assert_eq!(
-        part(&|made| made.file = "/home/sam/bin/doma-settings"),
-        None
+        part(&|made| made.file = inner).as_deref(),
+        Some("doma-settings")
     );
-    assert_eq!(part(&|made| made.file = "/nix/store/x-doma/bin/doma"), None);
+    // A link to something else, in the Nix store or not, isn't the file of Doma.
+    assert_eq!(part(&|made| made.file = other), None);
     assert_eq!(
-        part(&|made| made.file = "/nix/store/x-doma/bin/doma-room"),
+        part(&|made| made.file = "/nix/store/x-doma/bin/doma-settings"),
         None
     );
+    assert_eq!(part(&|made| made.file = command), None);
+    assert_eq!(part(&|made| made.file = room), None);
     assert_eq!(
         part(&|made| made.parent = SHELL),
         None,
@@ -273,7 +298,7 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
     );
     let service = |made: &mut Made<'static>| {
         made.parent = 1;
-        made.file = "/nix/store/x-doma/bin/doma-notifications";
+        made.file = notifications;
         made.unit = "session.slice/doma-notifications.service";
     };
     assert_eq!(part(&service).as_deref(), Some("doma-notifications"));
