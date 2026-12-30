@@ -1201,6 +1201,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-addon-signing"
+version = "0.2.6"
+
+[[package]]
 name = "doma-app-proxy"
 version = "0.2.6"
 dependencies = [
@@ -1863,6 +1867,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-key-import"
+version = "0.2.6"
+dependencies = [
+ "base64 0.23.1",
+ "doma-keys",
+ "ed25519-dalek",
+ "hex",
+ "jiff",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
 name = "doma-key-programs"
 version = "0.2.6"
 dependencies = [
@@ -1901,6 +1922,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-keys-app"
+version = "0.2.6"
+dependencies = [
+ "doma-keys",
+ "doma-toolkit",
+]
+
+[[package]]
+name = "doma-keys-commands"
+version = "0.2.6"
+
+[[package]]
+name = "doma-keys-desk"
+version = "0.2.6"
+
+[[package]]
 name = "doma-keys-firefox"
 version = "0.2.6"
 dependencies = [
@@ -1919,11 +1956,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-keys-github"
+version = "0.2.6"
+
+[[package]]
 name = "doma-keys-service"
 version = "0.2.6"
 dependencies = [
  "argon2",
  "chacha20poly1305",
+ "doma-keys",
  "doma-log",
  "hex",
  "oo7",
@@ -3126,13 +3168,14 @@ dependencies = [
 name = "doma-vault"
 version = "0.2.6"
 dependencies = [
- "base64 0.23.1",
  "chacha20poly1305",
  "doma-history",
+ "doma-key-import",
  "doma-keys",
  "doma-secrets",
  "ed25519-dalek",
  "hex",
+ "jiff",
  "rustix 1.1.7",
  "serde",
  "serde_json",
@@ -3140,7 +3183,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "zeroize",
- "zip",
 ]
 
 [[package]]

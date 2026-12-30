@@ -30,6 +30,7 @@
     ./clipboard.nix
     ./clock.nix
     ./dbus.nix
+    ./doma-keys.nix
     ./firefox.nix
     ./first.nix
     ./guard.nix

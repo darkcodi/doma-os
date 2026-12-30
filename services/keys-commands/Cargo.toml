@@ -1,0 +1,24 @@
+[package]
+name = "doma-keys-commands"
+description = "Small programs between Doma Keys and Git, Cargo and the guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Each is started by another program under exactly this name.
+[[bin]]
+name = "cargo-credential-doma"
+path = "src/bin/cargo-credential-doma.rs"
+
+[[bin]]
+name = "git-credential-doma"
+path = "src/bin/git-credential-doma.rs"
+
+[[bin]]
+name = "doma-key-look"
+path = "src/bin/doma-key-look.rs"

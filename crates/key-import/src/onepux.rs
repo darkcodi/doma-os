@@ -4,8 +4,8 @@
 //! What the page doesn't say: passkeys aren't in it, an SSH key is in the field `sshKey`, and the numbers of the kinds.
 //! Bitwarden and KeePassXC read the same ones.
 
-use super::ssh::ssh_key;
-use super::{Found, Import};
+use crate::found::{Found, Import};
+use crate::ssh::ssh_key;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::io::{Read, Seek};
@@ -381,8 +381,8 @@ fn day(seconds: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ssh::tests::of_1password;
     use super::*;
+    use crate::ssh::tests::of_1password;
     use serde_json::json;
     use std::io::{Cursor, Write};
 

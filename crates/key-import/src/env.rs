@@ -1,6 +1,6 @@
 //! `.env` files, the usual place for the keys of a project.
 
-use super::{Found, Import};
+use crate::found::{Found, Import};
 
 /// Reads the values of one project. `folder` is where it is.
 ///
@@ -8,7 +8,7 @@ use super::{Found, Import};
 /// these files would replace it.
 pub fn env(folder: &str, text: &str) -> Import {
     let mut import = Import::default();
-    let mut project = Found::new("project", format!("env:{folder}"));
+    let mut project = Found::new("project", format!("project:{folder}"));
     let title = folder.trim_end_matches('/').rsplit('/').next();
     project.add("title", title.unwrap_or(folder));
     project.add("folder", folder);

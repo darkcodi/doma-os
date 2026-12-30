@@ -1,0 +1,11 @@
+[package]
+name = "doma-keys-github"
+description = "Between gh and GitHub: adds the token of Doma Keys to a request that the owner allows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

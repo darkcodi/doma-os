@@ -619,11 +619,14 @@ fn a_copy_on_a_drive_opens_with_the_words() {
     // A table goes out and comes in again.
     let (table, left_out) = other.vault().as_table();
     assert_eq!(left_out, 0);
-    let import = doma_vault::import::table(&table).unwrap();
-    assert_eq!(import.found[0].get("password"), Some("a \"b\", c"));
-    let first = other.vault().import(&import.found, START).unwrap();
+    let import = doma_key_import::table(&table).unwrap();
+    assert_eq!(
+        import.entries[0].get("password").unwrap().reveal(),
+        "a \"b\", c"
+    );
+    let first = other.vault().import(&import.entries, START).unwrap();
     assert_eq!((first.new, first.changed, first.same), (1, 0, 0));
-    let again = other.vault().import(&import.found, START).unwrap();
+    let again = other.vault().import(&import.entries, START).unwrap();
     assert_eq!((again.new, again.changed, again.same), (0, 0, 1));
 }
 
@@ -666,4 +669,19 @@ fn one_paper_opens_both_setups_and_the_vault() {
     // Versions from before still need the old paper.
     assert!(typed.open(&before).is_err());
     assert_eq!(*other.open(&before).unwrap(), b"at home");
+}
+
+/// The second import of the same file, after the owner has deleted something here.
+#[test]
+fn what_was_deleted_doesnt_come_back_with_the_file() {
+    let mut pc = Computer::first("pc", &RecoveryKey::generate());
+    let table = "name,url,username,password\nForum,https://forum.example,sam,x\n";
+    let file = doma_key_import::table(table).unwrap();
+    pc.vault().import(&file.entries, START).unwrap();
+    let name = pc.vault().entries().next().unwrap().0.to_owned();
+    pc.vault()
+        .change(&name, START + 1, |entry, at| entry.delete(at))
+        .unwrap();
+    let again = pc.vault().import(&file.entries, START + 2).unwrap();
+    assert_eq!((again.new, again.deleted), (0, 1));
 }

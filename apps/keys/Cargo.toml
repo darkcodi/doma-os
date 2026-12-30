@@ -1,0 +1,23 @@
+[package]
+name = "doma-keys-app"
+description = "Doma Keys: everything secret in one window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# doma-keys is the name of the library.
+[lib]
+name = "doma_keys_app"
+
+[[bin]]
+name = "doma-keys"
+path = "src/main.rs"
+
+[dependencies]
+doma-keys.workspace = true
+doma-toolkit.workspace = true

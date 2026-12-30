@@ -196,7 +196,7 @@ pub fn does(method: &str, path: &str, query: Option<&str>) -> Does {
     };
     let is_work = WORK
         .iter()
-        .any(|(with, forms)| *with == method && forms.iter().any(|form| fits(&form)));
+        .any(|(with, forms)| *with == method && forms.iter().any(fits));
     match is_work && is_plain {
         true => Does::Works,
         false => Does::Changes(format!("{} of {owner}/{name}", change(&method, inside))),

@@ -5,7 +5,7 @@
 //! | `entry.rs` | One entry with its earlier values, and how two versions become one |
 //! | `seal.rs` | Closes a file for everybody without the key of the vault |
 //! | `vault.rs` | All entries of this computer, and what it exchanges with the owner's other ones |
-//! | `import/` | 1Password, tables of browsers, `.env` files and SSH keys |
+//! | `import.rs` | Takes in many entries at once. `doma-key-import` reads them out of files |
 //! | `export.rs` | A copy that only the recovery key opens, and a table that everybody can read |
 //!
 //! # How two computers come together
@@ -21,12 +21,13 @@
 
 pub mod entry;
 mod export;
-pub mod import;
+mod import;
 mod seal;
 mod vault;
 
 pub use entry::{Entry, Stamp, Value};
 pub use export::{Copied, table};
+pub use import::Imported;
 pub use seal::{Closed, VaultKey};
 pub use vault::{Files, Notice, Vault};
 

@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-keys.workspace = true
 doma-log.workspace = true
 rustix = { workspace = true, features = ["rand"] }
 serde.workspace = true

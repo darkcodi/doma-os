@@ -1,7 +1,7 @@
 //! The tables of Firefox, Chrome, 1Password, Bitwarden, KeePassXC and others. They have different names for the same
 //! columns, and nothing else in common.
 
-use super::{Found, Import};
+use crate::found::{Found, Import};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 

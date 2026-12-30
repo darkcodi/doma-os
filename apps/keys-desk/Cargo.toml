@@ -1,0 +1,11 @@
+[package]
+name = "doma-keys-desk"
+description = "What Doma Keys shows on the desktop: the list at a field, and balloons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
