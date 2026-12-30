@@ -95,10 +95,9 @@ pub struct Found {
 ///
 /// It reads each folder once and no file but lock files' names, and still can take seconds. Give the process a low priority.
 pub fn projects(home: &Path, limits: &Limits) -> Found {
-    let mounts = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
     Search {
         limits,
-        elsewhere: elsewhere(&mounts),
+        elsewhere: elsewhere(),
         ends: Instant::now() + limits.time,
     }
     .run(home)
@@ -107,7 +106,11 @@ pub fn projects(home: &Path, limits: &Limits) -> Found {
 /// Mounts that aren't [`DISKS`]. Asking the mount itself would wait for a server that is gone.
 ///
 /// On Doma, each folder that is kept after a restart is a mount of its own, so not every mount can be left out.
-fn elsewhere(mounts: &[u8]) -> HashSet<PathBuf> {
+pub fn elsewhere() -> HashSet<PathBuf> {
+    elsewhere_in(&std::fs::read("/proc/self/mountinfo").unwrap_or_default())
+}
+
+fn elsewhere_in(mounts: &[u8]) -> HashSet<PathBuf> {
     let one = |line: &[u8]| {
         // `36 35 98:0 /root /place options - type source more`
         let words: Vec<&[u8]> = line.split(|b| *b == b' ').collect();
@@ -401,7 +404,7 @@ mod tests {
         let mounts = b"36 35 0:33 /persistent/home/me/Projects /home/me/Projects rw shared:7 - btrfs /dev/mapper/doma rw\n\
             37 35 0:40 / /home/me/My\\040Server rw - nfs4 server:/ rw\n38 35 0:41 / /home/me/phone rw - fuse.x x rw\nodd\n\n36 - x";
         let expected = ["/home/me/My Server", "/home/me/phone"].map(PathBuf::from);
-        assert_eq!(elsewhere(mounts), HashSet::from(expected));
+        assert_eq!(elsewhere_in(mounts), HashSet::from(expected));
     }
 
     #[test]
