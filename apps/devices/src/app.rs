@@ -47,11 +47,16 @@ pub struct Sheet {
     pub private: bool,
 }
 
-/// What is there again after a restart.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Preferences {
+    by: By,
+}
+
+/// Which parts of this computer were open before a restart.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
-    by: By,
     turned: BTreeSet<String>,
     chosen: Option<String>,
     sheets: Vec<Sheet>,
@@ -86,7 +91,7 @@ impl DeviceManager {
             found: None,
             looking: false,
             again: false,
-            by: saved.by,
+            by: cx.preferences_as::<Preferences>().by,
             turned: saved.turned,
             chosen: saved.chosen,
             sheets: saved.sheets,
@@ -233,6 +238,15 @@ pub(crate) fn key(node: &Node) -> String {
 
 impl App for DeviceManager {
     type Msg = Msg;
+    const PREFERENCES: &'static str = APP.id;
+
+    fn preferences(&self) -> serde_json::Value {
+        serde_json::json!({ "by": self.by })
+    }
+
+    fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
+        self.by = cx.preferences_as::<Preferences>().by;
+    }
 
     fn windows(&self) -> Vec<WindowSpec> {
         let mut windows = vec![view::spec()];
@@ -320,8 +334,14 @@ impl App for DeviceManager {
                 }
             }
             ("devices.scan", What::Activate) => self.look(cx),
-            ("devices.by-sort", What::Activate) => self.by = By::Sort,
-            ("devices.by-connection", What::Activate) => self.by = By::Connection,
+            ("devices.by-sort", What::Activate) => {
+                self.by = By::Sort;
+                cx.preferences_changed();
+            }
+            ("devices.by-connection", What::Activate) => {
+                self.by = By::Connection;
+                cx.preferences_changed();
+            }
             ("devices.about", What::Activate) => self.outside.open("about", &[], cx),
             _ => {}
         }
@@ -359,7 +379,6 @@ impl App for DeviceManager {
 
     fn save(&self) -> serde_json::Value {
         let saved = Saved {
-            by: self.by,
             turned: self.turned.clone(),
             chosen: self.chosen.clone(),
             sheets: self.sheets.clone(),
