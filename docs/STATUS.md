@@ -114,7 +114,7 @@ All of these work with made-up devices or services.
 | Task Manager, and [an app that is stuck](DESIGN.md#when-something-is-stuck) | A real browser, whether something is taken for stuck that isn't, and what is said when the memory runs short. A small virtual machine with the real systemd slowed down a made-up app and gave it its priority back |
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
 | Terminal | SSH to another computer, and an input method |
-| [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real desktop with the programs of a real build: the windows for files and printing, the preview in them, and moving a picture into the Trash. An archive on a USB drive |
+| [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
 ## The checks
 
