@@ -1,18 +1,21 @@
 //! What the owner has changed about the list. It travels with the profile, and the guard keeps the copy that counts.
 //!
 //! Everything that can be changed is a [`Step`]. So a click in a window, a question and a change in the profile go the same way, and all of
-//! them know which steps open something ([`Step::opens`]).
+//! them know which steps open something ([`Rules::opens`]).
 
 use super::Program;
 use super::list::{Thing, USUAL};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 /// More would be a mistake, or somebody who wants to fill the memory of the kernel.
 pub const MOST_FOLDERS: usize = 100;
 pub const MOST_PROGRAMS: usize = 200;
+/// The longest name of a folder on the list.
+const LONGEST: usize = 1000;
 
-/// Only what differs from [`USUAL`], so that a newer Doma can add to that list.
+/// Only what differs from [`USUAL`], so that a newer Doma can add to that list. In the profile, it is `protected-files.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Rules {
@@ -51,6 +54,28 @@ fn is_no(value: &bool) -> bool {
     !value
 }
 
+/// What the profile service brings to the guard.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct InProfile {
+    /// `None`: the file isn't there or can't be read. That says nothing, and takes nothing away.
+    pub rules: Option<Rules>,
+    /// The profile service ran while it changed. So the owner has done it, with **Get changes** or by hand. What it only finds when it starts can
+    /// come from a crash, or from an older Doma that went back in History.
+    ///
+    /// If nobody answered the last time, the guard still knows what the profile said, and takes the same list for seen.
+    pub was_seen: bool,
+}
+
+/// What the profile wants to be different.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Wishes {
+    /// Nobody can open more after these, so they count at once.
+    pub now: Vec<Step>,
+    /// These open something, so the owner is asked first.
+    pub asks: Vec<Step>,
+}
+
 /// One change of the list. Things are named as in [`Rules::things`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "step")]
@@ -79,7 +104,7 @@ pub enum Step {
         thing: String,
         program: Program,
     },
-    /// A folder of the owner has another name now.
+    /// A folder of the owner has another name now, and with it all those in it.
     Move {
         from: String,
         to: String,
@@ -111,6 +136,52 @@ impl Rules {
         all.filter(|thing| self.protects(thing)).collect()
     }
 
+    /// What a file or folder of the owner belongs to: `~/.ssh/work` to `ssh-keys`, `~/Documents/a.txt` to `~/Documents`. The innermost one
+    /// counts. `None` if every program may open it. For links, take what they lead to.
+    pub fn thing_of(&self, file: &str) -> Option<&str> {
+        if !self.on {
+            return None;
+        }
+        for thing in USUAL.iter().filter(|thing| self.protects(thing.id)) {
+            for place in thing.places() {
+                let place = format!("~/{place}");
+                if file == place {
+                    return Some(thing.id);
+                }
+                if let Some(rest) = below(file, &place) {
+                    let name = rest.split('/').next().unwrap_or(rest);
+                    return (!thing.leaves_open(name)).then_some(thing.id);
+                }
+            }
+        }
+        match self.things.get_key_value(file) {
+            Some((folder, _)) if is_folder(folder) => Some(folder),
+            _ => self.around(file),
+        }
+    }
+
+    /// The innermost folder of the owner's own on the list that this one is in.
+    fn around(&self, file: &str) -> Option<&str> {
+        let own = self.things.keys().map(String::as_str);
+        own.filter(|thing| is_folder(thing) && below(file, thing).is_some())
+            .max_by_key(|thing| thing.len())
+    }
+
+    /// Whether anybody can open more after this step than before. Then it needs the owner's click, wherever it comes from.
+    ///
+    /// A folder in a protected one has a list of its own, and only that one counts there. So adding it can let somebody in.
+    pub fn opens(&self, step: &Step) -> bool {
+        match step {
+            Step::TurnOff | Step::Open { .. } | Step::Allow { .. } | Step::Move { .. } => true,
+            Step::Add { folder, programs } => self.around(folder).is_some_and(|around| {
+                let may = self.programs(around);
+                let mut new = programs.iter().filter(|one| !may.contains(one));
+                new.any(|one| !one.does_what_others_say())
+            }),
+            Step::TurnOn | Step::Close { .. } | Step::Refuse { .. } | Step::Other => false,
+        }
+    }
+
     /// Who may open it, without the parts of Doma that help.
     pub fn programs(&self, thing: &str) -> BTreeSet<Program> {
         let mut programs: BTreeSet<Program> = Thing::of(thing)
@@ -140,7 +211,7 @@ impl Rules {
             Step::TurnOn => self.on = true,
             Step::TurnOff => self.on = false,
             Step::Add { folder, programs } => {
-                if is_folder(folder)
+                if can_be_protected(folder).is_ok()
                     && !self.things.contains_key(folder)
                     && self.things.keys().filter(|thing| is_folder(thing)).count() < MOST_FOLDERS
                 {
@@ -181,11 +252,21 @@ impl Rules {
                     }
                 });
             }
-            Step::Move { from, to } if is_folder(from) && is_folder(to) => {
-                if !self.things.contains_key(to)
-                    && let Some(change) = self.things.remove(from)
-                {
-                    self.things.insert(to.clone(), change);
+            Step::Move { from, to } if is_folder(from) && can_be_protected(to).is_ok() => {
+                let is_moved = |thing: &String| thing == from || below(thing, from).is_some();
+                let moved: Vec<String> = self
+                    .things
+                    .keys()
+                    .filter(|thing| is_moved(thing))
+                    .cloned()
+                    .collect();
+                if moved.contains(from) && !self.things.contains_key(to) {
+                    for old in moved {
+                        if let Some(change) = self.things.remove(&old) {
+                            self.things
+                                .insert(format!("{to}{}", &old[from.len()..]), change);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -197,14 +278,21 @@ impl Rules {
         Thing::of(thing).is_some() || (is_folder(thing) && self.things.contains_key(thing))
     }
 
-    /// What the profile wants to be different here, those that open nothing first. `last` is what it said the last time, or
-    /// [`Rules::default`] if that was never. Only what has changed in there since counts: a profile that hasn't heard yet of a click here
-    /// mustn't take it back.
-    pub fn wishes_of(&self, last: &Rules, profile: &Rules) -> Vec<Step> {
+    /// What the profile wants to be different here. `last` is what it said the last time, or `None` if that was never. Only what has changed
+    /// in there since counts: a profile that hasn't heard yet of a click here mustn't take it back.
+    pub fn wishes_of(&self, last: Option<&Rules>, profile: &InProfile) -> Wishes {
+        let Some(wanted) = &profile.rules else {
+            return Wishes::default();
+        };
         let mut now = self.clone();
-        let mut steps = last.steps_to(profile);
+        let mut steps = last.unwrap_or(&Rules::default()).steps_to(wanted);
         steps.retain(|step| now.apply(step));
-        steps
+        let (mut asks, now) = steps.into_iter().partition(|step| self.opens(step));
+        // An older Doma that went back in History, or a crash. Nobody has wanted that.
+        if last.is_some() && !profile.was_seen {
+            asks = Vec::new();
+        }
+        Wishes { now, asks }
     }
 
     /// The steps that make `wanted` of these, those that open nothing first.
@@ -256,7 +344,7 @@ impl Rules {
         }
         let mut now = self.clone();
         steps.retain(|step| now.apply(step));
-        steps.sort_by_key(Step::opens);
+        steps.sort_by_key(|step| self.opens(step));
         steps
     }
 }
@@ -266,18 +354,6 @@ fn is_usual(thing: &str, program: &Program) -> bool {
 }
 
 impl Step {
-    /// Whether anybody can open more after it than before. Then it needs the owner's click, wherever it comes from.
-    pub fn opens(&self) -> bool {
-        match self {
-            Step::TurnOff | Step::Open { .. } | Step::Allow { .. } | Step::Move { .. } => true,
-            Step::TurnOn
-            | Step::Add { .. }
-            | Step::Close { .. }
-            | Step::Refuse { .. }
-            | Step::Other => false,
-        }
-    }
-
     /// After the name of whoever wants it: `let restic open ~/Documents`.
     pub fn words(&self) -> String {
         match self {
@@ -323,9 +399,29 @@ pub fn name_of(thing: &str, program: &Program) -> String {
     }
 }
 
+/// What is below a folder: `work/a` for `~/.ssh/work/a` in `~/.ssh`.
+fn below<'a>(file: &'a str, folder: &str) -> Option<&'a str> {
+    file.strip_prefix(folder)?.strip_prefix('/')
+}
+
 /// Turns a folder that somebody has picked into its name on the list, or says why it can't be protected. `home` and `folder` are whole paths
 /// without links in them.
-pub fn folder_id(home: &std::path::Path, folder: &std::path::Path) -> Result<String, String> {
+pub fn folder_id(home: &Path, folder: &Path) -> Result<String, String> {
+    let text = |path: &Path| path.to_str().map(str::to_owned).ok_or(ODD.to_owned());
+    let id = match folder.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", text(rest)?),
+        Err(_) => text(folder)?,
+    };
+    can_be_protected(&id)?;
+    Ok(id)
+}
+
+const ODD: &str = "The name of this folder has letters that Doma can't read.";
+
+/// Whether a folder can be on the list, by its name there, and why not. [`Rules::apply`] looks at this, too, because a profile can say
+/// anything. **The guard looks once more when it has the folder,** at where it really is: a link can lead to one that can't.
+pub fn can_be_protected(id: &str) -> Result<(), String> {
     // Every program has something in these. Without them, nothing starts any more.
     const NEEDED: [&str; 9] = [
         ".config/doma",
@@ -338,43 +434,44 @@ pub fn folder_id(home: &std::path::Path, folder: &std::path::Path) -> Result<Str
         ".local/state/nix",
         ".config/autostart",
     ];
-    let name = folder.file_name().unwrap_or_default().to_string_lossy();
-    let is_drive = folder.starts_with("/run/media") && folder.components().count() > 4;
-    let Ok(rest) = folder.strip_prefix(home) else {
-        if is_drive {
-            return Ok(folder.display().to_string());
-        }
-        return Err("Only your own folders can be protected.".into());
-    };
-    if rest.as_os_str().is_empty() {
+    if id == "~" {
         return Err("Your whole home folder can't be protected, because every program needs something in it. Choose a folder in it.".into());
     }
-    let needed = NEEDED.iter().map(std::path::Path::new);
-    if needed.clone().any(|needed| needed.starts_with(rest)) {
+    let mut parts = id.split('/').skip(1);
+    let is_odd = parts.any(|part| matches!(part, "" | "." | ".."));
+    if is_odd || id.len() > LONGEST || id.chars().any(char::is_control) {
+        return Err(ODD.into());
+    }
+    let Some(rest) = id.strip_prefix("~/").map(Path::new) else {
+        let is_drive = id.starts_with("/run/media/") && id.split('/').count() > 4;
+        return match is_drive {
+            true => Ok(()),
+            false => Err("Only your own folders can be protected.".into()),
+        };
+    };
+    if NEEDED
+        .iter()
+        .any(|needed| Path::new(needed).starts_with(rest))
+    {
+        let name = rest.file_name().unwrap_or_default().to_string_lossy();
         return Err(format!(
             "{name} can't be protected, because every program needs something in it. Choose a folder in it."
         ));
     }
-    if needed.into_iter().any(|needed| rest.starts_with(needed)) {
+    // The homes of apps in rooms are below one of these, and belong to their apps.
+    let usual = USUAL
+        .iter()
+        .find(|thing| thing.places().any(|place| rest.starts_with(place)));
+    if let Some(thing) = usual {
+        return Err(format!(
+            "This folder is on the list already, as a part of {}.",
+            thing.words
+        ));
+    }
+    if NEEDED.iter().any(|needed| rest.starts_with(needed)) {
         return Err("Doma and your apps need this folder, so it can't be protected.".into());
     }
-    if rest
-        .to_str()
-        .is_none_or(|text| text.chars().any(char::is_control))
-    {
-        return Err("The name of this folder has letters that Doma can't read.".into());
-    }
-    for thing in &USUAL {
-        for place in thing.places() {
-            if rest.starts_with(&place) {
-                return Err(format!(
-                    "This folder is protected already, with {}.",
-                    thing.words
-                ));
-            }
-        }
-    }
-    Ok(format!("~/{}", rest.display()))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -509,7 +606,7 @@ mod tests {
         assert_eq!(now, there);
         let opens: Vec<String> = steps
             .iter()
-            .filter(|step| step.opens())
+            .filter(|step| here.opens(step))
             .map(Step::words)
             .collect();
         assert_eq!(
@@ -523,12 +620,19 @@ mod tests {
         );
         // Without them, nobody can open more than before.
         let mut careful = here.clone();
-        for step in steps.iter().filter(|step| !step.opens()) {
+        for step in steps.iter().filter(|step| !here.opens(step)) {
             careful.apply(step);
         }
         assert!(careful.on && careful.protects("~/Old") && careful.protects("telegram"));
         assert!(careful.programs("~/Documents").is_empty());
         assert!(here.steps_to(&here).is_empty());
+    }
+
+    fn seen(rules: &Rules) -> InProfile {
+        InProfile {
+            rules: Some(rules.clone()),
+            was_seen: true,
+        }
     }
 
     #[test]
@@ -538,14 +642,12 @@ mod tests {
         let mut here = Rules::default();
         assert!(here.apply(&restic) && here.apply(&add("~/Documents", &["gimp:*"])));
         // It has never heard of these clicks, and says so.
-        assert!(here.wishes_of(&nothing, &nothing).is_empty());
+        assert_eq!(here.wishes_of(None, &seen(&nothing)), Wishes::default());
         // It has written them down.
-        assert!(here.wishes_of(&nothing, &here).is_empty());
-        // On another computer, with the same profile. Only the first needs nobody.
-        let wishes = nothing.wishes_of(&nothing, &here);
-        let opens: Vec<bool> = wishes.iter().map(Step::opens).collect();
-        assert_eq!(opens, [false, true]);
-        assert_eq!(wishes[1], restic);
+        assert_eq!(
+            here.wishes_of(Some(&nothing), &seen(&here)),
+            Wishes::default()
+        );
         // Somebody has edited it meanwhile. What was clicked here since stays.
         let mut profile = here.clone();
         let gone = Step::Open {
@@ -554,7 +656,124 @@ mod tests {
         assert!(profile.apply(&gone));
         let last = here.clone();
         assert!(here.apply(&add("~/Taxes", &[])));
-        assert_eq!(here.wishes_of(&last, &profile), [gone]);
+        assert_eq!(here.wishes_of(Some(&last), &seen(&profile)).asks, [gone]);
+        // The file is gone.
+        assert_eq!(
+            here.wishes_of(Some(&last), &InProfile::default()),
+            Wishes::default()
+        );
+    }
+
+    #[test]
+    fn a_new_installation_asks_once_and_a_crash_never() {
+        let nothing = Rules::default();
+        let restic = allow("ssh-keys", "restic:bin/restic");
+        let documents = add("~/Documents", &["gimp:*"]);
+        let mut there = Rules::default();
+        assert!(there.apply(&restic) && there.apply(&documents));
+        let found = InProfile {
+            was_seen: false,
+            ..seen(&there)
+        };
+        let wishes = Wishes {
+            now: vec![documents],
+            asks: vec![restic],
+        };
+        assert_eq!(nothing.wishes_of(None, &found), wishes);
+        // This computer and the profile have agreed before, and then an older Doma was here. Only what is stricter counts.
+        let wishes = Wishes {
+            asks: vec![],
+            ..wishes
+        };
+        assert_eq!(nothing.wishes_of(Some(&nothing), &found), wishes);
+    }
+
+    #[test]
+    fn a_line_in_the_profile_opens_nothing_in_silence() {
+        let mut here = Rules::default();
+        assert!(here.apply(&add("~/Documents", &["gimp:*"])));
+        // What the profile says goes through JSON or TOML, and not through a step.
+        let profile = |folder: &str, program: &str| {
+            let mut rules = here.clone();
+            let allow = BTreeSet::from([program.into()]);
+            let change = Change {
+                allow,
+                ..Change::default()
+            };
+            rules.things.insert(folder.into(), change);
+            here.wishes_of(Some(&here), &seen(&rules))
+        };
+        for never in [
+            "~/.ssh",
+            "~/.ssh/work",
+            "~/.config",
+            "~",
+            "~/",
+            "~/x/../.ssh",
+            "~/.",
+            "/etc",
+            "~//.ssh",
+            "~sam/x",
+        ] {
+            assert_eq!(
+                profile(never, "restic:bin/restic"),
+                Wishes::default(),
+                "{never}"
+            );
+        }
+        // The innermost list counts, so this lets restic in.
+        assert_eq!(
+            profile("~/Documents/Taxes", "restic:bin/restic").asks.len(),
+            1
+        );
+        for stricter in [
+            ("~/Documents/Taxes", "gimp:*"),
+            ("~/Documents/Taxes", "bash:bin/bash"),
+            ("~/Documents2", "restic:bin/restic"),
+        ] {
+            let wishes = profile(stricter.0, stricter.1);
+            assert!(
+                wishes.now.len() == 1 && wishes.asks.is_empty(),
+                "{stricter:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_a_file_belongs_to() {
+        let mut rules = Rules::default();
+        for folder in [
+            "~/Documents",
+            "~/Documents/Taxes",
+            "~/.local/share/TelegramDesktop",
+        ] {
+            assert!(rules.apply(&add(folder, &[])));
+        }
+        for (file, thing) in [
+            ("~/.ssh", Some("ssh-keys")),
+            ("~/.ssh/id_ed25519", Some("ssh-keys")),
+            ("~/.ssh/config", None),
+            ("~/.sshx", None),
+            ("~/Documents", Some("~/Documents")),
+            ("~/Documents/a.txt", Some("~/Documents")),
+            ("~/Documents/Taxes/2026/a.pdf", Some("~/Documents/Taxes")),
+            ("~/.local/share/TelegramDesktop/tdata/x", Some("telegram")),
+            (
+                "~/.local/share/TelegramDesktop/log.txt",
+                Some("~/.local/share/TelegramDesktop"),
+            ),
+            ("~/.local/share/doma/rooms/firefox/home/x", Some("firefox")),
+            ("~/Projects/shop", None),
+        ] {
+            assert_eq!(rules.thing_of(file), thing, "{file}");
+        }
+        let moved = Step::Move {
+            from: "~/Documents".into(),
+            to: "~/Papers".into(),
+        };
+        assert!(rules.apply(&moved));
+        assert_eq!(rules.thing_of("~/Papers/Taxes/x"), Some("~/Papers/Taxes"));
+        assert!(rules.apply(&Step::TurnOff) && rules.thing_of("~/.ssh/id_ed25519").is_none());
     }
 
     #[test]
@@ -608,7 +827,7 @@ mod tests {
         let words = id("/home/sam/.ssh").unwrap_err();
         assert_eq!(
             words,
-            "This folder is protected already, with your SSH keys."
+            "This folder is on the list already, as a part of your SSH keys."
         );
     }
 }

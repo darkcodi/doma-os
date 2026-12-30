@@ -13,7 +13,7 @@ workspace = true
 [features]
 default = ["bus"]
 # Asking the service over the system bus. The part of `sudo` does without, because it asks over a socket.
-bus = ["dep:doma-bus", "dep:zbus"]
+bus = ["dep:doma-bus", "dep:tokio", "dep:zbus"]
 # A made-up service for the tests of other packages, and for virtual screens.
 fake = ["bus"]
 
@@ -24,6 +24,7 @@ jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
 
 [dev-dependencies]

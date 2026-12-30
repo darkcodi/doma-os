@@ -23,9 +23,10 @@ pub use client::Files;
 pub use list::{FOR_FOLDERS, Thing, USUAL, room_home};
 pub use program::{InStore, Program};
 pub use rules::{
-    Change, MOST_FOLDERS, MOST_PROGRAMS, Rules, Step, folder_id, in_words, is_folder, name_of,
+    Change, InProfile, MOST_FOLDERS, MOST_PROGRAMS, Rules, Step, Wishes, can_be_protected,
+    folder_id, in_words, is_folder, name_of,
 };
-pub use types::{Allowed, InRoom, Refused, RoomSaid, Row, Seen, Settled, State, Wanted, rows};
+pub use types::{Allowed, InRoom, Refused, RoomSaid, Row, Seen, Settled, State, Wanted, Why, rows};
 
 /// How long **Allow** lets a program and everything that it starts open something, if it can't be for good.
 pub const MINUTES: u32 = 240;

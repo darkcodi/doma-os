@@ -1,8 +1,9 @@
 //! What travels between the guard and whoever shows or changes the list, as JSON. **Only add fields, with a default.**
 
 use super::list::USUAL;
+use super::program::fits;
 use super::rules::{in_words, is_folder, name_of};
-use super::{Program, Rules};
+use super::{InStore, Program, Rules};
 use crate::clean;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,12 @@ pub struct State {
     /// Why nothing is protected although it is on, as a sentence. Empty if all is well.
     pub trouble: String,
     pub rows: Vec<Row>,
+    /// What counts, for [`Rules::thing_of`]: Explorer has to know what is protected when it moves something to the Trash or puts it into the
+    /// profile.
+    pub rules: Rules,
+    /// The usual things that were there already when this began on this computer, by their IDs. If there are any, `doma-notifications` says once
+    /// that they are protected now: a backup that runs as the owner misses them from then on.
+    pub began_with: Vec<String>,
 }
 
 /// One protected thing.
@@ -40,7 +47,7 @@ pub struct Row {
     pub programs: Vec<Allowed>,
     /// In place of the names of the programs, if it isn't empty.
     pub only: String,
-    /// What is wrong with this one, as a sentence.
+    /// What is wrong with this one, as a sentence. Such as a Firefox that was open before this began: its room stays open until it is closed.
     pub trouble: String,
 }
 
@@ -141,8 +148,10 @@ pub struct Seen {
     pub icon: String,
     /// What gets onto the list. `None`: it can't be allowed for good.
     pub program: Option<Program>,
-    /// Why not, as a sentence.
+    /// Why not, as a sentence: [`Program::why_not`], or that other programs can change it.
     pub why_not: String,
+    /// What the owner should know before they allow it: [`Program::careful`].
+    pub careful: String,
 }
 
 /// What somebody wanted to do.
@@ -160,6 +169,27 @@ pub enum Wanted {
     #[default]
     #[serde(other)]
     Open,
+}
+
+/// Why a program was refused, if that isn't clear. The kernel says it, or the guard finds out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Why {
+    /// It has a name from the list and runs in a user namespace of its own, where it could be anything: a dev container, or VS Code in a
+    /// Linux of its own.
+    InContainer,
+    /// It is on the list and has loaded something from [`Refused::from`] that isn't known.
+    ForeignCode,
+    /// It has a name from the list, but Nix has built it on this computer. Everybody can have Nix build a program with this name.
+    BuiltHere,
+    /// It is on the list, but something like `strace` has started it or holds it.
+    Watched,
+    /// It is on the list, and Doma didn't know it yet because it had only just come. Now it does. There is no balloon for this.
+    TooNew,
+    /// It isn't on the list. Also whatever a newer guard says.
+    #[default]
+    #[serde(other)]
+    NotListed,
 }
 
 /// Something that was refused. Many in a row of the same program for the same thing are one.
@@ -181,6 +211,9 @@ pub struct Refused {
     pub starter: String,
     /// What that one has started: `cargo`. Empty if it is the program itself.
     pub started: String,
+    pub why: Why,
+    /// For [`Why::ForeignCode`], where that is from: `~/miniconda3/lib`. Cleaned.
+    pub from: String,
     /// **Allow** has something to offer. Without that, whoever wanted it has ended, and is no program that can be allowed for good.
     pub can_allow: bool,
 }
@@ -191,7 +224,8 @@ impl Refused {
         format!("Refused: {}", in_words(&self.thing))
     }
 
-    /// `A build script of the project shop wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there.`
+    /// `A build script of the project shop wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there.` If the program is on the
+    /// list, the second sentence says why it was refused all the same.
     pub fn sentence(&self) -> String {
         let who = match self.who.is_empty() {
             true => "A program",
@@ -205,12 +239,39 @@ impl Refused {
             Wanted::Reach => "talk to",
         };
         let mut words = format!("{who} wanted to {wanted} {}.", self.file);
+        let because = self.because();
+        if !because.is_empty() {
+            return format!("{words} {because}");
+        }
         match (self.starter.as_str(), self.started.as_str()) {
             ("", _) => {}
             (starter, "") => words += &format!(" {starter} had started it."),
             (starter, started) => words += &format!(" {starter} had started {started} there."),
         }
         words
+    }
+
+    /// Why a program was refused that seems to be on the list, as a sentence. Empty if it isn't. The question has it, too, and doesn't offer
+    /// **From now on** then, because that is so already and doesn't help.
+    pub fn because(&self) -> String {
+        match self.why {
+            Why::NotListed => String::new(),
+            Why::InContainer => {
+                "It runs in a container of its own, so Doma can't tell whether it is the real one."
+                    .into()
+            }
+            Why::ForeignCode if self.from.is_empty() => {
+                "It is on the list, but runs with code that Doma doesn't know.".into()
+            }
+            Why::ForeignCode => {
+                format!("It is on the list, but runs with code from {}.", self.from)
+            }
+            Why::BuiltHere => {
+                "It is called like one on the list, but was built on this computer.".into()
+            }
+            Why::Watched => "It is on the list, but another program looks into it.".into(),
+            Why::TooNew => "It is on the list, but had only just come. Now it works.".into(),
+        }
     }
 }
 
@@ -230,6 +291,45 @@ pub struct InRoom {
     pub trees: Vec<PathBuf>,
 }
 
+impl InRoom {
+    /// How a list names this app. In a room, Doma knows which app it is, also if its program is one that many share: Obsidian runs in
+    /// `electron`, and is `obsidian:*` here.
+    pub fn listed(&self) -> Program {
+        match self.of_package() {
+            Some(found) => Program::Package {
+                package: found.package,
+                file: "*".into(),
+            },
+            None => Program::App(self.app.clone()),
+        }
+    }
+
+    /// Whether this app is meant by a line of a list. All of its room counts as one, so only the package has to fit. **Prove the package first.**
+    pub fn is(&self, listed: &Program) -> bool {
+        match (listed, self.of_package()) {
+            (Program::Package { package, .. }, Some(found)) => {
+                fits(package, &found.package) && !self.listed().does_what_others_say()
+            }
+            (Program::App(id), None) => *id == self.app,
+            _ => false,
+        }
+    }
+
+    /// What comes from elsewhere belongs to the owner, whatever it says about a package.
+    fn of_package(&self) -> Option<InStore> {
+        let mut foreign = ["flathub.", "download."].iter();
+        if foreign.any(|start| self.app.starts_with(start)) {
+            return None;
+        }
+        InStore::of(
+            &self
+                .package
+                .as_ref()
+                .map_or(self.program.clone(), |package| package.join("*")),
+        )
+    }
+}
+
 /// What the guard says about it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
@@ -246,7 +346,7 @@ pub struct RoomSaid {
 pub struct Settled {
     /// What counts now. The profile should say the same.
     pub rules: Rules,
-    /// Nobody has answered yet whether the profile may open more. It stays as it is until then.
+    /// The profile opens something, and nobody has answered yet whether it may. Leave it as it is, and ask again after `files_changed`.
     pub waits: bool,
 }
 
@@ -281,6 +381,50 @@ mod tests {
             refused.sentence(),
             "A program wanted to delete ~/Documents/a.txt."
         );
+        refused = Refused {
+            who: "ssh".into(),
+            file: "~/.ssh/id_ed25519".into(),
+            starter: "Terminal".into(),
+            why: Why::ForeignCode,
+            from: "~/miniconda3/lib".into(),
+            ..Refused::default()
+        };
+        assert_eq!(
+            refused.sentence(),
+            "ssh wanted to open ~/.ssh/id_ed25519. It is on the list, but runs with code from ~/miniconda3/lib."
+        );
+        let newer: Refused = serde_json::from_str(r#"{"why":"asleep"}"#).unwrap();
+        assert_eq!(newer.why, Why::NotListed);
+    }
+
+    #[test]
+    fn an_app_in_its_room_is_known_by_its_package() {
+        let store = |rest: &str| {
+            PathBuf::from("/nix/store/fhydhyv46w7dz1m0jm3bnvbxyim32xh0-".to_owned() + rest)
+        };
+        let room = |app: &str, package: Option<&str>, program: &str| InRoom {
+            app: app.into(),
+            package: package.map(store),
+            program: store(program),
+            ..InRoom::default()
+        };
+        let is = |room: &InRoom, listed: &str| room.is(&listed.into());
+        let obsidian = room(
+            "obsidian",
+            Some("obsidian-1.10.3"),
+            "obsidian-1.10.3/bin/obsidian",
+        );
+        assert_eq!(obsidian.listed().to_string(), "obsidian:*");
+        assert!(is(&obsidian, "obsidian:*") && !is(&obsidian, "app:obsidian"));
+        // The program that starts is a script, and becomes the one on the list.
+        let firefox = room("firefox", None, "firefox-162.0.2/bin/firefox");
+        assert!(is(&firefox, "firefox*:lib/firefox*/firefox*") && !is(&firefox, "obsidian:*"));
+        // Its files belong to the owner, whatever is around them.
+        let id = "flathub.org.mozilla.firefox";
+        let flathub = room(id, Some("firefox-162.0.2"), "firefox-162.0.2/bin/firefox");
+        assert!(is(&flathub, &format!("app:{id}")) && !is(&flathub, "firefox*:*"));
+        let shell = room("bash", None, "bash-5.3/bin/bash");
+        assert!(shell.listed().does_what_others_say() && !is(&shell, "bash*:*"));
     }
 
     #[test]

@@ -46,6 +46,11 @@ pub struct Question {
     pub minutes: u32,
     /// Offers **From now on** for a program, by its name: `restic`. Only for [`Kind::File`], where nothing is allowed just once.
     pub for_good: String,
+    /// One more sentence below the choices: why **From now on** isn't there, or what the owner should know before they take it.
+    pub note: String,
+    /// What else the same program was refused lately: the ID and the words of each, `github-token` and `your GitHub token`. Each is a box that
+    /// isn't ticked, and what they tick is allowed as far as the rest. The window says it in [`Said::also`].
+    pub also: Vec<(String, String)>,
     /// Whom `minutes` are for, if that isn't whoever wants it: `Claude Code`. A build script has ended long before somebody clicks.
     pub for_now: String,
     /// How long the question is open. 0 for 5 minutes, which is also the most. A server can hang up sooner.
@@ -99,6 +104,15 @@ pub struct Verdict {
     pub answer: Answer,
     /// Until when everything that the program starts may do the same.
     pub until: Option<Timestamp>,
+}
+
+/// What the window prints for the guard.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Said {
+    pub answer: Answer,
+    /// The IDs of [`Question::also`] that are ticked.
+    pub also: Vec<String>,
 }
 
 /// Who did it, for a list. Nothing in it is needed for a decision.

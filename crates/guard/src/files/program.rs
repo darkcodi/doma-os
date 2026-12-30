@@ -121,16 +121,26 @@ impl Program {
         }
     }
 
-    /// Whether it does whatever it is told: a shell, a language, or something that copies any file. If one of these could open a protected
-    /// file for good, everybody could. It can only be allowed for a while, together with whoever has started it.
+    /// Whether it does whatever it is told: a shell, a language, or something that is made for many apps. If one of these could open a
+    /// protected file for good, everybody could. It can only be allowed for a while, together with whoever has started it.
     pub fn does_what_others_say(&self) -> bool {
-        const THESE: [&str; 45] = [
+        !self.why_not().is_empty()
+    }
+
+    /// Why it can't be allowed for good, for the owner. Empty if it can.
+    pub fn why_not(&self) -> &'static str {
+        const OBEYS: &[&str] = &[
+            "7z",
+            "7zz",
             "ash",
             "awk",
+            "base64",
             "bash",
+            "bsdtar",
             "bun",
             "busybox",
             "bwrap",
+            "bzip2",
             "cat",
             "coreutils",
             "curl",
@@ -139,27 +149,34 @@ impl Program {
             "deno",
             "doma-room",
             "doma-terminal",
+            "emacs",
             "env",
             "fish",
             "gawk",
             "gdb",
             "git",
+            "gpg",
             "grep",
+            "gzip",
             "java",
+            "jq",
             "ksh",
             "ld-linux-x86-64.so",
             "less",
             "lua",
             "luajit",
             "mawk",
+            "nc",
+            "ncat",
             "nix",
             "node",
             "nodejs",
+            "nvim",
+            "openssl",
             "perl",
             "php",
             "python",
             "rg",
-            "rsync",
             "ruby",
             "scp",
             "sed",
@@ -169,23 +186,71 @@ impl Program {
             "strace",
             "tar",
             "toybox",
+            "vim",
+            "wget",
+            "xz",
+            "zip",
             "zsh",
+            "zstd",
         ];
+        // `gjs` and `wine` are wrappers around the others.
+        const SHARED: &[&str] = &[
+            "electron",
+            "gjs",
+            "gjs-console",
+            "wine",
+            "wine-preloader",
+            "wine64-preloader",
+        ];
+        match self {
+            Program::App(_) => "",
+            Program::Other(_) => "This version of Doma doesn't know what this is.",
+            _ if self.is_one_of(OBEYS) => {
+                "It does whatever it is told, so every program could use it. It can only be allowed for a while."
+            }
+            _ if self.is_one_of(SHARED) => {
+                "Several apps run in this program, and Doma can't tell them apart. It can only be allowed for a while."
+            }
+            _ => "",
+        }
+    }
+
+    /// What the owner should know before they allow it for good. Empty for most.
+    ///
+    /// A program that copies files copies them for everybody. It can be allowed all the same: a backup at night has nobody to ask, and
+    /// this is the owner's computer.
+    pub fn careful(&self) -> &'static str {
+        const COPIES: &[&str] = &[
+            "duplicacy",
+            "kopia",
+            "rclone",
+            "restic",
+            "rsync",
+            "rustic",
+            "syncthing",
+            "unison",
+        ];
+        match self.is_one_of(COPIES) {
+            true => {
+                "It copies files to anywhere. Once it is on the list, every program can use it for that."
+            }
+            false => "",
+        }
+    }
+
+    fn is_one_of(&self, these: &[&str]) -> bool {
+        let Program::Package { package, file } = self else {
+            return false;
+        };
         let is_one = |name: &str| {
+            let name = name.trim_end_matches('*');
             let name = name.strip_suffix("-interactive").unwrap_or(name);
             // `python3.13`
-            let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
-            THESE.contains(&name)
+            let short = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
+            these.contains(&name) || these.contains(&short)
         };
-        match self {
-            Program::Package { package, file } => {
-                let last = file.rsplit('/').next().unwrap_or(file);
-                let package = package.trim_end_matches('*');
-                is_one(last.trim_end_matches('*')) || (last.starts_with('*') && is_one(package))
-            }
-            Program::App(_) => false,
-            Program::Other(_) => true,
-        }
+        let last = file.rsplit('/').next().unwrap_or(file);
+        is_one(last) || (last.starts_with('*') && is_one(package))
     }
 }
 
@@ -394,17 +459,26 @@ mod tests {
             "git:libexec/git-core/git",
             "glibc:lib/ld-linux-x86-64.so.2",
             "doma-room:bin/doma-room",
+            "electron-unwrapped:libexec/electron/electron",
+            "gjs:bin/gjs-console",
+            "neovim:bin/nvim",
+            "7zz:bin/7zz",
         ] {
             assert!(Program::from(program).does_what_others_say(), "{program}");
         }
         for program in [
             "openssh:bin/ssh",
-            "restic:bin/restic",
             "gh:bin/gh",
             "libreoffice:*",
             "app:flathub.org.gimp.GIMP",
         ] {
-            assert!(!Program::from(program).does_what_others_say(), "{program}");
+            let program = Program::from(program);
+            let words = (program.why_not(), program.careful());
+            assert_eq!(words, ("", ""), "{program}");
+        }
+        for program in ["restic:bin/restic", "rsync:*", "rclone:bin/rclone"] {
+            let program = Program::from(program);
+            assert!(program.why_not().is_empty() && !program.careful().is_empty());
         }
         // Whatever a star stands for.
         for (program, path) in [

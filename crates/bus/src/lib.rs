@@ -608,12 +608,16 @@ pub trait GuardFiles {
     fn refused(&self) -> zbus::Result<String>;
     /// Asks the owner how far one of them is allowed from now on, and does it. Returns `Verdict`.
     fn allow(&self, refused: u64) -> zbus::Result<String>;
-    /// Takes the `Rules` of the profile and returns `Settled`. Only for the profile service.
-    fn settle(&self, rules: &str) -> zbus::Result<String>;
+    /// Takes `InProfile` and returns `Settled`, without waiting for the owner. Only for the profile service.
+    fn settle(&self, profile: &str) -> zbus::Result<String>;
     /// Takes `InRoom` and returns `RoomSaid`. Only for `doma-room`.
     fn room(&self, room: &str) -> zbus::Result<String>;
     /// Only for Explorer and the profile service: they may open what is protected from now on.
     fn here(&self) -> zbus::Result<()>;
+    /// Takes a list of whole paths that the owner has picked in the file dialog, and the process that they are for. Only for `doma-portal`.
+    fn picked(&self, files: &str, who: zbus::Fd<'_>) -> zbus::Result<()>;
+    /// Keeps something protected that Explorer has moved to the Trash. Takes the thing it was from and where it is now. Only for Explorer.
+    fn trashed(&self, thing: &str, item: &str) -> zbus::Result<()>;
     /// The list has changed.
     #[zbus(signal)]
     fn files_changed(&self) -> zbus::Result<()>;

@@ -46,16 +46,21 @@ pub const USUAL: [Thing; 6] = [
         folders: &[".ssh"],
         rooms: &[],
         // A key can have any name. What an editor makes beside `config` has to work, too, or nobody could change it.
+        // Sockets of an agent have many names. `agent*` isn't one of these, because a key can be called `agent-work`.
         open: &[
             "config*",
             ".config.sw*",
+            ".4913*",
+            "conf.d",
             "known_hosts*",
             "authorized_keys*",
             "*.pub",
             "allowed_signers",
             "rc",
-            "environment",
+            "environment*",
             "agent",
+            "agent.env",
+            "*sock",
         ],
         // `scp`, `sftp`, `rsync` and `git` start `ssh`. On this list, `scp` would simply copy a key.
         programs: &[(
@@ -120,8 +125,8 @@ pub const USUAL: [Thing; 6] = [
         place: "~/.config/1Password",
         folders: &[".config/1Password", ".config/op"],
         rooms: &["flathub.com.onepassword.OnePassword"],
-        // `ssh` has only settings, which people write by hand.
-        open: &["logs", "crashes", "ssh"],
+        // `ssh` has only settings, which people write by hand. Every new shell reads `plugins.sh`.
+        open: &["logs", "crashes", "ssh", "plugins.sh"],
         programs: &[(
             "1Password",
             &[
@@ -168,12 +173,14 @@ pub const USUAL: [Thing; 6] = [
     },
 ];
 
-/// Parts of Doma that show what is in a file and can't send it anywhere (`crates/limits`): name, icon and program. The window has them ready
-/// when a folder is added, beside those that `Files::using` finds. Explorer needs no entry.
-pub const FOR_FOLDERS: [(&str, &str, &str); 3] = [
+/// Parts of Doma that open only what somebody has picked in their window, or save there: name, icon and program. The window has them ready when a
+/// folder is added, beside those that `Files::using` finds. Explorer needs no entry, and Mail opens no files of the owner.
+pub const FOR_FOLDERS: [(&str, &str, &str); 5] = [
     ("Notepad", "note", "doma-notepad:bin/doma-notepad"),
     ("Paint", "paint", "doma-paint:bin/doma-paint"),
     ("Picture Viewer", "viewer", "doma-viewer:bin/doma-viewer"),
+    ("Snipping Tool", "cut", "doma-snipping:bin/doma-snipping"),
+    ("Print", "printer", "doma-print:bin/doma-print"),
 ];
 
 impl Thing {
@@ -273,6 +280,7 @@ mod tests {
             "work.pem",
             "pub",
             "id.pub.old",
+            "agent-work",
             "my-config",
             "cm-git@github.com",
         ] {
@@ -286,6 +294,9 @@ mod tests {
             "known_hosts.old",
             "work.pub",
             "authorized_keys2",
+            "agent.sock",
+            "ssh_auth_sock",
+            ".4913.swp",
             ".config.swp",
         ] {
             assert!(ssh.leaves_open(open), "{open}");

@@ -2,7 +2,9 @@
 //!
 //! It keeps the list as the real one does. It never protects anything, and everybody may change it.
 
-use super::{InRoom, InStore, Program, Refused, RoomSaid, Rules, Seen, Settled, State, Step, rows};
+use super::{
+    InProfile, InRoom, InStore, Program, Refused, RoomSaid, Rules, Seen, Settled, State, Step, rows,
+};
 use crate::client::{json, read};
 use crate::{Answer, Verdict};
 use doma_bus::{Error, GUARD};
@@ -15,8 +17,11 @@ use zbus::object_server::SignalEmitter;
 #[derive(Debug, Default)]
 struct World {
     rules: Rules,
-    /// What the profile said the last time.
-    last: Rules,
+    /// What the profile said the last time, if it ever did.
+    last: Option<Rules>,
+    /// What the profile said when nobody answered.
+    open: Option<Rules>,
+    began_with: Vec<String>,
     trouble: String,
     refused: Vec<Refused>,
     seen: BTreeMap<String, Seen>,
@@ -26,6 +31,8 @@ struct World {
     rooms: Vec<InRoom>,
     room_says: RoomSaid,
     here: u32,
+    picked: Vec<String>,
+    trashed: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -48,6 +55,11 @@ impl FakeFiles {
     /// Nothing is protected, for this reason.
     pub fn has_trouble(&self, sentence: &str) {
         self.world().trouble = sentence.into();
+    }
+
+    /// These things were there when it began, so the owner has to hear of it once.
+    pub fn began_with(&self, things: &[&str]) {
+        self.world().began_with = things.iter().map(|thing| thing.to_string()).collect();
     }
 
     /// Something was refused before, or a moment ago: see [`FakeFiles::tell_refused`]. Returns its number.
@@ -79,7 +91,8 @@ impl FakeFiles {
         self.world().using = programs;
     }
 
-    /// The answer to the next **Allow** or to the next list of a profile that opens more. Without one, it is **From now on**.
+    /// The answer to the next **Allow** or to the next list of a profile that opens more. Without one, it is **From now on**. After
+    /// [`Answer::Nobody`], the list of the profile waits until it says something else.
     pub fn will_say(&self, answer: Answer) {
         self.world().answers.push_back(answer);
     }
@@ -101,6 +114,16 @@ impl FakeFiles {
     pub fn were_here(&self) -> u32 {
         self.world().here
     }
+
+    /// Files that the owner has picked in a dialog.
+    pub fn were_picked(&self) -> Vec<String> {
+        self.world().picked.clone()
+    }
+
+    /// Things and what of them is in the Trash.
+    pub fn are_trashed(&self) -> Vec<(String, String)> {
+        self.world().trashed.clone()
+    }
 }
 
 #[zbus::interface(name = "os.doma.GuardFiles1")]
@@ -111,6 +134,8 @@ impl FakeFiles {
             on: world.rules.on,
             trouble: world.trouble.clone(),
             rows: rows(&world.rules),
+            rules: world.rules.clone(),
+            began_with: world.began_with.clone(),
         })
     }
 
@@ -145,14 +170,11 @@ impl FakeFiles {
             });
         };
         let program = found.program();
-        let why_not = match program.does_what_others_say() {
-            true => "Every program can use this one, so it can only be allowed for a while.",
-            false => "",
-        };
         json(&Seen {
             name: program.short().into(),
-            program: why_not.is_empty().then_some(program),
-            why_not: why_not.into(),
+            why_not: program.why_not().into(),
+            careful: program.careful().into(),
+            program: (!program.does_what_others_say()).then_some(program),
             ..Seen::default()
         })
     }
@@ -196,32 +218,42 @@ impl FakeFiles {
         json(&verdict)
     }
 
+    /// As the real one, it says at first that it waits, also if a test has the answer ready.
     async fn settle(
         &self,
-        rules: &str,
+        profile: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<String, Error> {
-        let wanted: Rules = read(rules)?;
-        let settled = {
+        let profile: InProfile = read(profile)?;
+        let (settled, is_new) = {
             let mut world = self.world();
-            let steps = world.rules.wishes_of(&world.last, &wanted);
-            let answer = match steps.iter().any(Step::opens) {
-                true => world.answers.pop_front().unwrap_or(Answer::Always),
-                false => Answer::Always,
-            };
-            for step in steps.iter().filter(|step| answer.is_yes() || !step.opens()) {
+            let before = world.rules.clone();
+            let wishes = world.rules.wishes_of(world.last.as_ref(), &profile);
+            for step in &wishes.now {
                 world.rules.apply(step);
             }
-            let waits = answer == Answer::Nobody;
-            if !waits {
-                world.last = wanted;
+            let waits = !wishes.asks.is_empty();
+            let mut is_answered = false;
+            if waits && world.open != profile.rules {
+                let answer = world.answers.pop_front().unwrap_or(Answer::Always);
+                is_answered = answer != Answer::Nobody;
+                for step in wishes.asks.iter().filter(|_| answer.is_yes()) {
+                    world.rules.apply(step);
+                }
+                world.open = profile.rules.clone().filter(|_| !is_answered);
             }
-            Settled {
+            if profile.rules.is_some() && (is_answered || !waits) {
+                world.last = profile.rules;
+            }
+            let settled = Settled {
                 rules: world.rules.clone(),
                 waits,
-            }
+            };
+            (settled, is_answered || world.rules != before)
         };
-        let _ = FakeFiles::files_changed(&emitter).await;
+        if is_new {
+            let _ = FakeFiles::files_changed(&emitter).await;
+        }
         json(&settled)
     }
 
@@ -234,6 +266,16 @@ impl FakeFiles {
 
     fn here(&self) {
         self.world().here += 1;
+    }
+
+    fn picked(&self, files: &str, _who: zbus::OwnedFd) -> Result<(), Error> {
+        let files: Vec<String> = read(files)?;
+        self.world().picked.extend(files);
+        Ok(())
+    }
+
+    fn trashed(&self, thing: &str, item: &str) {
+        self.world().trashed.push((thing.into(), item.into()));
     }
 
     #[zbus(signal)]
