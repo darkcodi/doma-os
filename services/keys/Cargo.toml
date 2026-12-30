@@ -27,6 +27,8 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "zero
 # Same version as age.
 chacha20poly1305 = "0.11"
 hex.workspace = true
+# The list of leaked passwords goes by it.
+sha1 = "0.11"
 # How apps and the Secret Service agree on a key, and what the service before this one has written.
 oo7 = { version = "0.7", features = ["unstable"] }
 zeroize = { version = "1.9", features = ["serde"] }
