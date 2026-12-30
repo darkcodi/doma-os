@@ -2,25 +2,31 @@
 
 use doma_key_import::table;
 use doma_keys::{Kind, NewEntry, Secret, field};
-use doma_secrets::RecoveryKey;
-use doma_vault::{Entry, Imported, Vault};
+use doma_vault::{Entry, Imported, InMemory, Vault};
 use jiff::Timestamp;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const NOW: u64 = 1_798_000_000_000;
 
 struct Place {
     folder: tempfile::TempDir,
+    own: Arc<InMemory>,
     vault: Vault,
 }
 
 fn place() -> Place {
     let folder = tempfile::tempdir().unwrap();
-    let state = folder.path().join("state");
-    std::fs::create_dir_all(&state).unwrap();
-    let words = RecoveryKey::generate();
-    let vault = Vault::set_up(&folder.path().join("set"), &state, "pc", &words).unwrap();
-    Place { folder, vault }
+    let own = Arc::new(InMemory::default());
+    let vault = Vault::new(&folder.path().join("set"), own.clone(), "pc").unwrap();
+    Place { folder, own, vault }
+}
+
+impl Place {
+    /// What is on the disk.
+    fn again(&self) -> Vault {
+        Vault::open(&self.folder.path().join("set"), self.own.clone(), "pc").unwrap()
+    }
 }
 
 fn counts(done: &Imported) -> [usize; 4] {
@@ -85,8 +91,7 @@ fn eight_hundred_come_in_within_seconds_and_only_once() {
     assert_eq!(there.vault.entries().count(), 800);
 
     // And it is all on the disk.
-    let state = there.folder.path().join("state");
-    let again = Vault::open(&there.folder.path().join("set"), &state, "pc").unwrap();
+    let again = there.again();
     assert_eq!(again.entries().count(), 800);
 }
 
@@ -304,9 +309,7 @@ fn all_of_it_comes_in_or_nothing() {
         Some("one")
     );
     std::fs::remove_file(set.join(blocked.unwrap().to_string())).unwrap();
-    let state = there.folder.path().join("state");
-    let set = there.folder.path().join("set");
-    let again = Vault::open(&set, &state, "pc").unwrap();
+    let again = there.again();
     assert_eq!(again.entries().count(), 1);
     assert_eq!(only(&again, "Site 1").get(field::PASSWORD), Some("one"));
 

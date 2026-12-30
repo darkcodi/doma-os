@@ -210,7 +210,7 @@ fn sentence(error: doma_vault::Error) -> Refusal {
 pub(crate) mod tests {
     use super::*;
     use doma_keys::Secret;
-    use doma_vault::Vault;
+    use doma_vault::{InMemory, RecoveryKey, Vault};
 
     const NOW: u64 = 1_798_632_300_000;
 
@@ -220,10 +220,8 @@ pub(crate) mod tests {
 
     pub(crate) fn empty() -> (tempfile::TempDir, Open) {
         let folder = tempfile::tempdir().unwrap();
-        let state = folder.path().join("state");
-        std::fs::create_dir_all(&state).unwrap();
-        let words = doma_secrets::RecoveryKey::generate();
-        let vault = Vault::set_up(&folder.path().join("set"), &state, "pc", &words).unwrap();
+        let own = std::sync::Arc::new(InMemory::default());
+        let vault = Vault::new(&folder.path().join("set"), own, "pc").unwrap();
         let here = Here::default();
         (folder, Open { vault, here })
     }
@@ -379,6 +377,10 @@ pub(crate) mod tests {
         };
         assert!(table.reveal().contains("\"sam\",\"made-up\""));
         assert_eq!(left_out, 1);
+        // Nothing could open it before the words are typed.
+        let sealed = Request::Export { how: How::Sealed };
+        assert!(more(&mut open, sealed).is_err());
+        open.vault.set_words(&RecoveryKey::generate()).unwrap();
         let reply = more(&mut open, Request::Export { how: How::Sealed }).unwrap();
         let Reply::Exported {
             file: Exported::Sealed(file),
