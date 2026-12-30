@@ -266,6 +266,15 @@ For the sign-in, Doma's profile service puts the pixels beside your name in pers
 
 The time zone is used before you sign in, too, when nobody can read your profile yet. So the last one that counted is kept in persistent storage, together with the switch for the time from the internet. The date and time that you set by hand aren't a setting. They are only on the clock of that computer.
 
+### Security
+
+```toml
+[security]
+ask-for-root = true
+```
+
+- **`ask-for-root`** has [a window](DESIGN.md#a-program-that-wants-root) ask before a program becomes root. It is on, also if the line is missing. Off, every program that runs as you can become root at once, as up to version 0.2.7. It needs a build and an activation, and it is one of the [sensitive settings](SECURITY.md#sensitive-settings).
+
 ### What each app may do
 
 Your answers about [isolated apps](APP_ISOLATION.md) are in `permissions.toml`, in the folder of this computer. Paths belong to one computer, so each has its own answers.

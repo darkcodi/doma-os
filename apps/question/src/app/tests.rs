@@ -30,11 +30,11 @@ fn root(command: &str) -> String {
     serde_json::to_string(&shown).unwrap()
 }
 
-const ROOT: &str = include_str!("../../questions/root.json");
-const KEY: &str = include_str!("../../questions/key.json");
-const PROJECT: &str = include_str!("../../questions/project.json");
-const PUSH: &str = include_str!("../../questions/push.json");
-const PUSH_SEVERAL: &str = include_str!("../../questions/push-several.json");
+const ROOT: &str = include_str!("../../tests/questions/root.json");
+const KEY: &str = include_str!("../../tests/questions/key.json");
+const PROJECT: &str = include_str!("../../tests/questions/project.json");
+const PUSH: &str = include_str!("../../tests/questions/push.json");
+const PUSH_SEVERAL: &str = include_str!("../../tests/questions/push-several.json");
 
 fn all() -> [(&'static str, String); 5] {
     [

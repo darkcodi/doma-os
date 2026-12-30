@@ -19,6 +19,8 @@ pub struct Made<'a> {
     pub terminal: i32,
     /// Its job. 0 for one of its own.
     pub group: i32,
+    /// The first process in its terminal. 0 for itself.
+    pub session: i32,
     pub foreground: i32,
     pub start: u64,
     pub unit: &'a str,
@@ -38,6 +40,7 @@ impl Default for Made<'_> {
             folder: "/home/sam",
             terminal: 0,
             group: 0,
+            session: 0,
             foreground: -1,
             start: 0,
             unit: "session-3.scope",
@@ -68,7 +71,7 @@ pub fn write(proc: &Path, all: &[Made<'_>]) {
             made.pid,
             made.parent,
             or(made.group, made.pid),
-            made.pid,
+            or(made.session, made.pid),
             made.terminal,
             made.foreground,
         );
@@ -191,4 +194,11 @@ pub fn proc(folder: &Path, all: &[Made<'_>]) -> PathBuf {
     let proc = folder.join("proc");
     write(&proc, all);
     proc
+}
+
+/// Puts a process into a user namespace, such as `user:[4026531837]`. Without that, the kernel doesn't say.
+pub fn namespace(proc: &Path, process: &str, name: &str) {
+    let place = proc.join(process).join("ns");
+    fs::create_dir_all(&place).unwrap();
+    symlink(name, place.join("user")).unwrap();
 }

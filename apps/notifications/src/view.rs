@@ -84,7 +84,7 @@ pub fn notice(
 ) -> View {
     let look = cx.look();
     let size = look.size.icon_small;
-    let width = if notice.buttons.len() > 2 {
+    let width = if notice.buttons.len() == 3 {
         WIDE
     } else {
         WIDTH

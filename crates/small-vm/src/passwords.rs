@@ -71,7 +71,7 @@ impl Passwords {
         shared.copy(&self.tests, "program")?;
         shared.copy(&self.check, "programs/doma-check-password")?;
         let mut machine = Machine::new("systemd.unit=doma-test.target")?;
-        machine.share(&shared);
+        machine.share(&shared)?;
         machine.run(shared, self.common.time, false)
     }
 }

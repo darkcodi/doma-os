@@ -51,7 +51,7 @@ impl Groups {
             shared.copy(program, PathBuf::from("programs").join(name))?;
         }
         let mut machine = Machine::new("systemd.unit=doma-test.target")?;
-        machine.share(&shared);
+        machine.share(&shared)?;
         machine.run(shared, self.common.time, false)
     }
 }

@@ -707,6 +707,8 @@ pub struct Security {
     pub known_holes: bool,
     /// Looks for keys that lie around in the owner's files once a day.
     pub keys_in_files: bool,
+    /// Asks before a program becomes root.
+    pub ask_for_root: bool,
     /// Asks before a push takes a key along.
     pub keys_in_pushes: bool,
 }
@@ -716,6 +718,7 @@ impl Default for Security {
         Security {
             known_holes: true,
             keys_in_files: true,
+            ask_for_root: true,
             keys_in_pushes: true,
         }
     }

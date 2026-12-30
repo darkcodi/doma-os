@@ -1166,6 +1166,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
+ "doma-guard",
  "doma-log",
  "doma-profile",
  "doma-snapshot",
@@ -1572,6 +1573,7 @@ version = "0.2.6"
 dependencies = [
  "doma-about",
  "doma-bus",
+ "doma-guard",
  "doma-hardware",
  "doma-profile",
  "doma-screens",
@@ -2477,6 +2479,7 @@ dependencies = [
  "doma-snapshot",
  "doma-units",
  "doma-updates",
+ "doma-who",
  "futures-util",
  "hex",
  "image",
@@ -2691,6 +2694,7 @@ dependencies = [
  "doma-processes",
  "doma-profile",
  "doma-tunes",
+ "doma-who",
  "futures-util",
  "jiff",
  "libc",
@@ -2845,6 +2849,16 @@ dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+]
+
+[[package]]
+name = "doma-sudo-gate"
+version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-who",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

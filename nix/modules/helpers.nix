@@ -18,6 +18,8 @@ in
     computer = config.doma.computer;
     platform = pkgs.stdenv.hostPlatform.system;
     inherit (setup) build;
+    # Whether the activation helper needs a click for a program that isn't a part of Doma.
+    asks-for-root = config.doma.guard.asksForRoot;
   };
 
   # What this version was made from. The activation helper and the session read it as `/run/current-system/doma`.

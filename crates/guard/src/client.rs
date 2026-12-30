@@ -1,6 +1,6 @@
 //! Asking the service over the system bus.
 
-use crate::{Entry, Grant, Kind, Question, Verdict};
+use crate::{Entry, Grant, Kind, Question, Verdict, Who};
 use doma_bus::{Error, GuardProxy};
 use doma_who::{Chain, Reader};
 use serde::de::DeserializeOwned;
@@ -38,6 +38,18 @@ impl Guard {
         read(&answer.map_err(Error::from)?)
     }
 
+    /// Who this process is, and who has started it. For the same ones: a system user may not look at the owner's programs itself. An error if
+    /// it has ended.
+    pub async fn who(&self, who: impl AsFd) -> Result<Who, Error> {
+        read(&self.proxy.who(who.as_fd().into()).await?)
+    }
+
+    /// What this program of the owner is about to do, as `doma-key-look` says it in JSON. That runs as the owner, so nobody may take it for
+    /// proof. For the same ones.
+    pub async fn look(&self, who: impl AsFd) -> Result<String, Error> {
+        Ok(self.proxy.look(who.as_fd().into()).await?)
+    }
+
     /// Adds a line to the log, for something that nobody was asked about. For the same ones.
     pub async fn write(&self, entry: &Entry) -> Result<(), Error> {
         Ok(self.proxy.write(&json(entry)?).await?)
@@ -65,7 +77,8 @@ impl Guard {
 
 /// Which program has sent this message, for a service of root. `None` if it has gone, or the bus doesn't know.
 ///
-/// The owner clicked in it if [`Chain::part_of_doma`] is a name, and typed it if [`Chain::typed`]. Ask for everything else.
+/// The owner clicked in it if [`Chain::part_of_doma`] is a name, and typed it if [`Chain::typed_part_of_doma`] is one. Ask for everything
+/// else. [`Chain::typed`] alone isn't enough: `claude` is typed, too, and sends whatever it likes.
 pub async fn caller(
     bus: &zbus::Connection,
     reader: &Reader,
@@ -78,6 +91,35 @@ pub async fn caller(
     let chain = reader.of_pidfd(held.as_fd())?;
     // Its number could have gone to another process before anybody held it. Then its connection is over.
     (ask().await.ok()?.process_id() == Some(pid)).then_some((chain, held))
+}
+
+/// For a service of root that gets a message: whether the owner is behind it. That is so if one of these parts of Doma has sent it, or
+/// a program of Doma that the owner has typed. For anybody else, the owner is asked. `Err` is what the caller should hear.
+pub async fn agrees(
+    bus: &zbus::Connection,
+    sender: &UniqueName<'_>,
+    parts: &[&str],
+    question: &Question,
+) -> Result<(), Error> {
+    let gone = || Error::Denied("Whoever asked for this has ended.".into());
+    let (chain, held) = caller(bus, &Reader::default(), sender)
+        .await
+        .ok_or_else(gone)?;
+    let is_part = chain
+        .part_of_doma()
+        .is_some_and(|name| parts.contains(&name));
+    if is_part || chain.typed_part_of_doma().is_some() {
+        return Ok(());
+    }
+    let guard = Guard::on(bus).await?;
+    let answer = guard.ask(question, &held).await;
+    let answer = answer.map_err(|error| {
+        Error::Unavailable(format!("Doma can't ask the owner about this: {error}"))
+    })?;
+    if answer.answer.is_yes() {
+        return Ok(());
+    }
+    Err(Error::Denied("The owner didn't agree to this.".into()))
 }
 
 pub(crate) fn json(value: &impl serde::Serialize) -> Result<String, Error> {
