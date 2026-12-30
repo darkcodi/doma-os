@@ -1076,11 +1076,12 @@ fn offline_formatting_starts_on_preview_and_falls_back_to_plain_text_if_isolatio
     desk.done(News::Preview(id.clone(), Ok(letter)));
     assert!(desk.app.has("mail.body"));
     assert!(!desk.app.has("pictures.get"));
-    let Request::Render(ticket, html, width, images) = desk.next() else {
+    let Request::Render(ticket, html, pane, images) = desk.next() else {
         panic!()
     };
     assert!(images.is_empty());
     assert_eq!(html.as_ref(), "<h1>News</h1>");
+    let width = pane.width;
     assert!(width > 200);
     desk.done(News::Rendered(ticket, Err(Error::Render)));
     assert!(desk.app.has("mail.warning"));
@@ -1182,14 +1183,14 @@ impl Desk {
     }
 
     fn frame(&mut self, links: &[&str], loaded: usize) {
-        let Request::Render(ticket, _, width, images) = self.next() else {
+        let Request::Render(ticket, _, pane, images) = self.next() else {
             panic!()
         };
         assert_eq!(images.len(), loaded);
         self.done(News::Rendered(
             ticket,
             Ok((
-                test_picture(width),
+                test_picture(pane.width),
                 links.iter().map(|s| s.to_string()).collect(),
             )),
         ));
@@ -1500,6 +1501,7 @@ fn cancelling_pictures_ignores_late_downloads_and_a_profile_change_dismisses_the
     desk.profile(choices());
     desk.with_links(WORK, &LINKS);
     desk.app.resize("main", 532., 256.);
+    desk.frame(&LINKS, 0);
     desk.app.click("pictures.get");
     desk.app.click("pictures.allow");
     let batch = desk.downloads.try_recv().unwrap();
@@ -1526,14 +1528,14 @@ fn the_newsletter_stays_visible_before_and_after_loading_its_pictures() {
     use ureq::{Body, http::Response};
 
     fn compose(desk: &mut Desk, loaded: usize) -> doma_toolkit::Picture {
-        let Request::Render(ticket, html, width, images) = desk.next() else {
+        let Request::Render(ticket, html, pane, images) = desk.next() else {
             panic!("expected the renderer to draw the newsletter")
         };
         assert_eq!(images.len(), loaded);
         let program = std::env::var_os("DOMA_MAIL_RENDERER")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::current_exe().unwrap());
-        let frame = crate::render_with_pictures(&program, &html, width, &images).unwrap();
+        let frame = crate::render::render(&program, &html, pane, &images).unwrap();
         assert_eq!(frame.1.len(), 4);
         let picture = frame.0.clone();
         desk.done(News::Rendered(ticket, Ok(frame)));
@@ -1654,5 +1656,122 @@ fn the_newsletter_stays_visible_before_and_after_loading_its_pictures() {
     assert!(!before.pixels.windows(stripe.len()).any(|row| row == stripe));
     assert!(loaded.pixels.windows(stripe.len()).any(|row| row == stripe));
     desk.picture("pictures-loaded");
+    desk.idle();
+}
+
+#[test]
+fn resizing_while_formatting_only_draws_the_latest_width_and_scale() {
+    let (mut desk, _) = profile_desk();
+    desk.profile(choices());
+    desk.html(WORK);
+    desk.app.resize("main", 800., 420.);
+    let Request::Render(ticket, _, first, _) = desk.next() else {
+        panic!()
+    };
+    desk.app.resize("main", 790., 420.);
+    desk.app.set_scale(2.);
+    desk.app.resize("main", 760., 420.);
+    desk.idle();
+    // Even a failed render for an obsolete size cannot dismiss the preview.
+    desk.done(News::Rendered(ticket, Err(Error::Render)));
+    assert!(!desk.app.has("mail.warning"));
+    let Request::Render(ticket, _, last, _) = desk.next() else {
+        panic!()
+    };
+    assert_eq!(last.scale, 2.);
+    assert_eq!(last.width, (first.width - 40) * 2);
+    desk.done(News::Rendered(
+        ticket,
+        Ok((test_picture(last.width), vec![])),
+    ));
+    desk.app.resize("main", 760., 360.);
+    desk.idle();
+}
+
+#[test]
+fn a_formatted_receipt_uses_the_reading_panes_scale_and_keeps_the_plain_address() {
+    let destination = format!(
+        "https://dispatch.example/receipt/{}",
+        "birch-press-".repeat(24)
+    );
+    let html = format!(
+        "<center><a href='https://birch.example'><img alt='Birch Press' width='1' height='1' src='https://assets.example/dot'></a>\
+        <h1>Birch Press</h1><p>Thank you for your order.</p>\
+        <h2>Payment received</h2><p><b>$24.00</b><br>29 December 2026</p>\
+        <p>Field notes, set of three<br>Order 0149</p>\
+        <p><a href='{destination}'>Download receipt</a></p>\
+        <p>Questions? Write to shop@birch.example.</p></center>"
+    );
+    let mut desk = Desk::open(&[HOME], false);
+    desk.app.set_scale(2.);
+    desk.app.resize("main", 908., 558.);
+    let Request::Inbox { ticket, .. } = desk.next() else {
+        panic!()
+    };
+    let mut inbox = letters(HOME);
+    let header = &mut inbox.messages[0];
+    header.sender = "Birch Press".into();
+    header.from = "shop@birch.example".into();
+    header.subject = "Your receipt from Birch Press".into();
+    let header = header.clone();
+    desk.done(News::Inbox(ticket, Ok(inbox)));
+    let Request::Preview(id) = desk.next() else {
+        panic!()
+    };
+    let message = Message {
+        header,
+        body: format!("Download receipt <{destination}>"),
+        html: Some(html.into()),
+        ..Message::default()
+    };
+    desk.done(News::Preview(id, Ok(Letter::new(message))));
+    for scale in [2.0, 1.5, 1.0] {
+        desk.app.set_scale(scale);
+        let Request::Render(ticket, html, pane, images) = desk.next() else {
+            panic!()
+        };
+        assert_eq!(pane.scale, scale);
+        let program = std::env::current_exe().unwrap();
+        let frame = crate::render::render(&program, &html, pane, &images).unwrap();
+        assert!(frame.1.is_empty());
+        let picture = frame.0.clone();
+        desk.done(News::Rendered(ticket, Ok(frame)));
+        desk.picture(&format!("receipt-{}", scale * 100.));
+        let port = desk.app.node("mail.formatted").bounds;
+        let scroll = doma_toolkit::Look::built_in().size.scroll.width;
+        assert!(
+            ((port.width as f32 - scroll) * scale - pane.width as f32).abs() <= 1.,
+            "scale={scale}, port={}, pane={pane:?}",
+            port.width
+        );
+        let mut ink = picture
+            .pixels
+            .chunks_exact(pane.width as usize)
+            .filter(|row| row.iter().filter(|p| p[0] < 80).count() > 20);
+        let shown = |desk: &mut Desk, line: &[[u8; 4]]| {
+            desk.app
+                .picture()
+                .pixels
+                .windows(line.len())
+                .any(|row| row == line)
+        };
+        assert!(shown(&mut desk, ink.next().unwrap()));
+        if scale == 2. {
+            let last = ink.next_back().unwrap();
+            desk.app.resize("main", 908., 310.);
+            assert!(!shown(&mut desk, last));
+            desk.app.scroll("mail.formatted", 10_000.);
+            assert!(shown(&mut desk, last));
+            desk.app.resize("main", 908., 558.);
+        }
+        desk.idle();
+    }
+    desk.app.click("mail.message");
+    desk.app.click("mail.once");
+    desk.app.click("mail.body");
+    desk.app.press("Ctrl+A");
+    desk.app.press("Ctrl+C");
+    assert!(desk.app.clipboard().contains(&destination));
+    desk.app.set_scale(2.);
     desk.idle();
 }
