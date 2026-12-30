@@ -72,7 +72,7 @@ impl Fake {
         _who: zbus::OwnedFd,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<String, Error> {
-        let question: Question = crate::read(question)?;
+        let question: Question = crate::client::read(question)?;
         let verdict = {
             let mut world = self.world();
             let answer = world.answers.pop_front().unwrap_or(Answer::Once);
@@ -114,7 +114,7 @@ impl Fake {
             Verdict { answer, until }
         };
         let _ = Fake::guard_changed(&emitter).await;
-        crate::json(&verdict)
+        crate::client::json(&verdict)
     }
 
     async fn write(
@@ -122,7 +122,7 @@ impl Fake {
         entry: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), Error> {
-        let entry = crate::read(entry)?;
+        let entry = crate::client::read(entry)?;
         self.world().log.push(entry);
         let _ = Fake::guard_changed(&emitter).await;
         Ok(())
@@ -131,18 +131,18 @@ impl Fake {
     fn log(&self, kind: &str) -> Result<String, Error> {
         let kind: Option<Kind> = match kind {
             "" => None,
-            kind => Some(crate::read(&format!("\"{kind}\""))?),
+            kind => Some(crate::client::read(&format!("\"{kind}\""))?),
         };
         let world = self.world();
         let lines = world.log.iter().rev();
         let lines: Vec<&Entry> = lines
             .filter(|entry| kind.is_none_or(|kind| kind == entry.kind))
             .collect();
-        crate::json(&lines)
+        crate::client::json(&lines)
     }
 
     fn allowed(&self) -> Result<String, Error> {
-        crate::json(&self.world().allowed)
+        crate::client::json(&self.world().allowed)
     }
 
     async fn take_back(

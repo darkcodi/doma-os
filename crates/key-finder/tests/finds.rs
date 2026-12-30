@@ -382,6 +382,7 @@ fn examples_are_no_keys() {
         "password: ${{ secrets.DB_PASSWORD }}".into(),
         "password = \"/run/secrets/db-password-2024-A1b2\"".into(),
         "token_url = \"https://a.org/x9Kd83jHs72Kdm39\"".into(),
+        "password = \"SCRAM-SHA-256$4096:7dkf93KdkfLsk2$kdJf83jd0sKq\"".into(),
         "hashedPassword = \"$6$gb7edn7ixjvvz9gt$tuixegp3rfvxhlep\"".into(),
         "secret_name = \"x9Kd83jHs72Kdm39sKw0\"".into(),
     ] {

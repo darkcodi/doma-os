@@ -138,6 +138,8 @@ pub(crate) struct Doc {
     drafts: bool,
     /// What was selected before the desktop was replaced, until the file is read.
     returns_to: Option<Range<usize>>,
+    /// The line that somebody wants to see once the file is there, from 1.
+    goes_to: Option<usize>,
 }
 
 /// Later ones sort behind earlier ones, and none has the name of another.
@@ -171,6 +173,7 @@ impl Doc {
             drafted: None,
             drafts: false,
             returns_to: None,
+            goes_to: None,
         }
     }
 
@@ -359,9 +362,22 @@ impl Notepad {
     }
 
     fn open_all(&mut self, files: Vec<String>, cx: &mut Context) {
+        let mut line = None;
         for file in files {
+            if let Some(number) = file.strip_prefix(crate::LINE) {
+                line = number.parse().ok();
+                continue;
+            }
             let file = crate::outside::path(&file).unwrap_or_else(|| file.into());
-            self.open(file, None, cx);
+            self.open(file.clone(), None, cx);
+            let line = line.take();
+            let mut docs = self.docs.iter_mut();
+            if let Some(doc) = docs.find(|doc| doc.file.as_ref() == Some(&file)) {
+                match (line, doc.stage) {
+                    (Some(line), Stage::Ready) => doc.paper.go_to_line(line),
+                    _ => doc.goes_to = line,
+                }
+            }
         }
     }
 
@@ -443,6 +459,9 @@ impl Notepad {
         doc.paper.set(opened.text);
         if let Some(selected) = doc.returns_to.take() {
             doc.paper.select(selected);
+        }
+        if let Some(line) = doc.goes_to.take() {
+            doc.paper.go_to_line(line);
         }
         doc.format = opened.format;
         doc.stamp = opened.stamp;

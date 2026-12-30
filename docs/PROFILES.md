@@ -233,6 +233,15 @@ keys-in-files = false
 
 It counts at once. **Look once a day** in the menu of the window [Keys in your files](DESIGN.md#keys-in-your-files) writes the same line. The list and what you don't want to be warned about aren't in the profile. They stay on the computer.
 
+### Keys in a push
+
+```toml
+[security]
+keys-in-pushes = true   # Doma asks before a push takes a key or a password along
+```
+
+`false` turns that [question](SECURITY.md#keys-in-a-push) off, for every project and at once. A program from outside Doma can't do that without your yes. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
+
 ### A photo of your own
 
 The picture beside your name can be a photo. It is no setting: if the profile has a file `assets/account-photo.png`, that is the photo. No line in `doma.toml` names it.

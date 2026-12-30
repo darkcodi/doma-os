@@ -34,13 +34,15 @@ const ROOT: &str = include_str!("../../questions/root.json");
 const KEY: &str = include_str!("../../questions/key.json");
 const PROJECT: &str = include_str!("../../questions/project.json");
 const PUSH: &str = include_str!("../../questions/push.json");
+const PUSH_SEVERAL: &str = include_str!("../../questions/push-several.json");
 
-fn all() -> [(&'static str, String); 4] {
+fn all() -> [(&'static str, String); 5] {
     [
         ("root", ROOT.into()),
         ("key", KEY.into()),
         ("project", PROJECT.into()),
         ("push", PUSH.into()),
+        ("push", PUSH_SEVERAL.into()),
     ]
 }
 
@@ -85,7 +87,8 @@ fn root_says_who_wants_what() {
 fn each_click_says_one_line() {
     let once = json!({ "answer": "once" });
     let no = json!({ "answer": "no" });
-    let clicks: [(&str, &dyn Fn(&mut Harness<Window>), &Value); 6] = [
+    type Click = dyn Fn(&mut Harness<Window>);
+    let clicks: [(&str, &Click, &Value); 6] = [
         ("Return", &|app| app.press("Return"), &once),
         ("Allow", &|app| app.click("question.allow"), &once),
         ("Don't allow", &|app| app.click("question.deny"), &no),
@@ -97,7 +100,7 @@ fn each_click_says_one_line() {
         let (mut app, said) = open("root", root("true"));
         ready(&mut app);
         click(&mut app);
-        assert_eq!(*said.borrow(), [answer.clone()], "{name}");
+        assert_eq!(*said.borrow(), std::slice::from_ref(answer), "{name}");
         assert!(app.has_quit());
     }
     let (mut app, said) = open("root", root("true"));
@@ -167,6 +170,67 @@ fn the_others_answer_with_their_own_words() {
         [json!({ "answer": "stop" })],
         "Return is the safe one"
     );
+}
+
+/// Notepad has the line, and a window above all others would cover it.
+#[test]
+fn show_the_line_leaves_an_ordinary_window() {
+    let (mut app, said) = open("push", PUSH.into());
+    ready(&mut app);
+    app.click("question.show");
+    assert_eq!(*said.borrow(), [json!({ "answer": "show", "key": 0 })]);
+    assert!(!app.has_quit());
+    let windows: Vec<_> = app
+        .windows()
+        .iter()
+        .map(|window| (window.kind.clone(), window.title.clone()))
+        .collect();
+    assert_eq!(
+        windows,
+        [(
+            doma_toolkit::Kind::Dialog {
+                parent: String::new()
+            },
+            "Push to GitHub".to_string()
+        )]
+    );
+    app.pass(LOOK_FIRST);
+    assert!(words(&app).contains("AWS_SECRET"));
+    // As often as they like.
+    app.click("question.show");
+    app.click("question.push");
+    assert_eq!(said.borrow().len(), 3);
+    assert_eq!(said.borrow()[2], json!({ "answer": "push" }));
+    assert!(app.has_quit());
+    // Its x is a no, too.
+    let (mut app, said) = open("push", PUSH.into());
+    ready(&mut app);
+    app.click("question.show");
+    app.close("beside");
+    assert_eq!(said.borrow()[1], json!({ "answer": "stop" }));
+}
+
+#[test]
+fn several_keys_are_a_list_and_the_chosen_one_shows() {
+    let (mut app, said) = open("push", PUSH_SEVERAL.into());
+    ready(&mut app);
+    let all = words(&app);
+    for part in [
+        "These commits have 3 keys in them.",
+        "deploy/.env, line 3",
+        "SMTP_PASSWORD=wi...",
+        "Pushing to:",
+    ] {
+        assert!(all.contains(part), "{part} is missing in:\n{all}");
+    }
+    app.click("question.list.2");
+    assert!(said.borrow().is_empty());
+    app.click("question.show");
+    assert_eq!(*said.borrow(), [json!({ "answer": "show", "key": 2 })]);
+    app.pass(LOOK_FIRST);
+    // Return is the safe one, also after the list had the keyboard.
+    app.press("Return");
+    assert_eq!(said.borrow()[1], json!({ "answer": "stop" }));
 }
 
 #[test]

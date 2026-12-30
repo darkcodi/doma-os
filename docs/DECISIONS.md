@@ -369,6 +369,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | **Cleared away**, where Explorer lists temporary files from earlier starts | [Design](DESIGN.md#explorer) |
 | The keys for windows, and what a click on each sign in the tray opens | [Design](DESIGN.md#windows) |
 | That the journal keeps three months and 1 GB at most, and that what is left of crashes takes another 1 GB at most. Each could take 4 GB otherwise | [Design](DESIGN.md#event-viewer) |
+| What counts as a key in a push, how many commits are looked at, and that a folder on this computer isn't | [Security](SECURITY.md#keys-in-a-push) |
 | That the version before the current one always stays on the disk | [Design](DESIGN.md#history) |
 | The key names in `doma.toml`, and the place and files of a profile repository | [Profiles](PROFILES.md#an-example) |
 | The values for scope, storage and activation, and what a shortcut can do | [Profiles](PROFILES.md#three-questions-about-every-setting), [shortcuts](PROFILES.md#shortcuts) |
