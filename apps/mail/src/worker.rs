@@ -50,7 +50,7 @@ pub enum Request {
     },
     Preview(Id),
     Attachment(Id, usize),
-    Render(u64, Arc<str>, u32, Images),
+    Render(u64, Arc<str>, crate::render::Pane, Images),
     Change(Id, Action),
     Draft(Arc<Message>),
     Choose(Arc<Message>, bool),
@@ -106,6 +106,7 @@ pub enum News {
 }
 
 pub enum Msg {
+    Reflow,
     Picture(Update),
     Done(News),
     Profile(doma_profile::MailSettings),
@@ -255,14 +256,10 @@ fn answer(mail: &mut Mail, tell: &Sender<Msg>, request: Request) -> News {
             let result = mail.read(&id).map(Letter::new);
             News::Preview(id, result)
         }
-        Request::Render(ticket, html, width, images) => {
-            let picture = crate::render::render_with_pictures(
-                std::path::Path::new("/proc/self/exe"),
-                &html,
-                width,
-                &images,
-            )
-            .map_err(|_| Error::Render);
+        Request::Render(ticket, html, pane, images) => {
+            let picture =
+                crate::render::render(std::path::Path::new("/proc/self/exe"), &html, pane, &images)
+                    .map_err(|_| Error::Render);
             News::Rendered(ticket, picture)
         }
         Request::Attachment(id, index) => {

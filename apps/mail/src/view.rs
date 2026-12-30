@@ -234,7 +234,7 @@ fn main(app: &Window, cx: &ViewCx) -> View {
             row([
                 list(app, cx).width(left).rigid(),
                 splitter("mail.split", left, size.mail.narrow..=max),
-                reading(app, cx).grow(),
+                reading(app, cx, left).grow(),
             ])
             .align(Align::Stretch)
             .grow(),
@@ -426,7 +426,7 @@ fn letter(header: &Header, cx: &ViewCx) -> View {
         .with_menu()
 }
 
-fn reading(app: &Window, cx: &ViewCx) -> View {
+fn reading(app: &Window, cx: &ViewCx, left: f32) -> View {
     let size = &cx.look().size;
     let Some(header) = app.header() else {
         let (what, more) = if app.fetching {
@@ -467,6 +467,18 @@ fn reading(app: &Window, cx: &ViewCx) -> View {
     ];
     let mut extra = Vec::new();
     let body = if let Some(preview) = &app.preview {
+        if !cx.is_trial() {
+            // Reserve a scrollbar even for short letters so that wrapping
+            // cannot toggle it on and off between two renderings.
+            let width = cx.px(cx.window_size().0)
+                - cx.px(left)
+                - cx.px(size.pane.divider)
+                - cx.px(size.scroll.width)
+                - 2 * cx.px(inset);
+            preview
+                .pictures
+                .fit(crate::render::Pane::new(width, cx.scale()));
+        }
         for (id, caption, value) in [
             ("mail.to", "To:", &preview.message.addresses.to),
             ("mail.copy", "Cc:", &preview.message.addresses.cc),

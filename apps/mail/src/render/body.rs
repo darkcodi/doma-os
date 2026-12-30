@@ -2,7 +2,7 @@
 //! slots. No selector engine, URL expansion, CSS functions or active elements.
 
 use super::images::{attribute, declarations, dimension, source, visible, void};
-use doma_toolkit::{Look, Paint, Span, TextAlign, TextSpec, Type};
+use doma_toolkit::{Look, Paint, Span, TextAlign, TextSpec, Type, px};
 use html5gum::{HtmlString, StartTag, Token};
 
 #[derive(Clone, Copy, Default)]
@@ -88,7 +88,6 @@ struct Body {
     spans: Vec<Span>,
     space: bool,
     style: Style,
-    link: Option<String>,
     text_bytes: usize,
     pictures: usize,
 }
@@ -163,23 +162,20 @@ impl Body {
         }
     }
 
-    fn image(&mut self, tag: &StartTag<()>, width: i32) {
+    fn image(&mut self, tag: &StartTag<()>, pane: super::Pane) {
         let alt = attribute(tag, b"alt").unwrap_or_default();
         let Some(url) = source(tag) else {
             self.add(alt);
             return;
         };
         self.flush();
+        let width = pane.width as i32;
         let width = dimension(tag, "width").and_then(|d| {
             if let Some(percent) = d.strip_suffix('%') {
                 Some(width * percent.parse::<i32>().ok()?.clamp(1, 100) / 100)
             } else {
-                Some(
-                    d.trim_end_matches("px")
-                        .parse::<i32>()
-                        .ok()?
-                        .clamp(1, width),
-                )
+                let logical = d.trim_end_matches("px").parse::<i32>().ok()?;
+                Some(px(logical as f32, pane.scale).clamp(1, width))
             }
         });
         self.blocks.push(Block::Image(Slot {
@@ -192,7 +188,7 @@ impl Body {
         self.pictures += 1;
     }
 
-    fn start(&mut self, tag: &StartTag<()>, row: usize, width: i32) {
+    fn start(&mut self, tag: &StartTag<()>, row: usize, pane: super::Pane) {
         let mut style = self.style;
         match tag.name.as_ref() {
             b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" => {
@@ -229,17 +225,20 @@ impl Body {
                 self.add("• ");
             }
             b"a" => {
-                self.link = tag
+                // Keep the sender's label here. The selectable plain text
+                // already includes web addresses for HTML-only mail.
+                if tag
                     .attributes
                     .get(b"href".as_slice())
-                    .and_then(|href| doma_mail_core::destination(href));
-                if self.link.is_some() {
+                    .and_then(|href| doma_mail_core::destination(href))
+                    .is_some()
+                {
                     style.ink = Some(Paint::Link);
                     style.underline = true;
                 }
             }
             b"img" => {
-                self.image(tag, width);
+                self.image(tag, pane);
                 return;
             }
             _ => {}
@@ -262,26 +261,19 @@ impl Body {
             b"p" | b"pre" => self.line(true),
             b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6" | b"div" | b"tr" | b"li"
             | b"blockquote" => self.line(false),
-            b"a" => {
-                if let Some(url) = self.link.take()
-                    && !self.words.ends_with(&url)
-                {
-                    self.add(&format!(" <{url}>"));
-                }
-            }
             _ => {}
         }
     }
 }
 
-pub(super) fn blocks(html: &str, width: i32) -> Option<Vec<Block>> {
+pub(super) fn blocks(html: &str, pane: super::Pane) -> Option<Vec<Block>> {
     let mut body = Body::default();
     let mut stack: Vec<(HtmlString, Style)> = Vec::new();
     for (index, token) in visible(html).enumerate() {
         match token {
             Token::StartTag(tag) => {
                 let previous = body.style;
-                body.start(&tag, index, width);
+                body.start(&tag, index, pane);
                 if !void(&tag.name) && !tag.self_closing {
                     stack.push((tag.name, previous));
                 }
