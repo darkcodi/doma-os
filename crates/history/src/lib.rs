@@ -32,6 +32,7 @@
 //! version, so whoever calls it brings them up to date first, and writes them back after [`Repository::get_changes`].
 //! What it hasn't written yet when it ends is in [`Repository::arriving`] at the next start.
 
+mod answers;
 mod cancel;
 mod changes;
 mod disk;
@@ -51,6 +52,7 @@ mod tree;
 mod versions;
 mod visit;
 
+pub use answers::{ANSWERS, Answers, KEY as ANSWERS_KEY, LARGEST as LARGEST_ANSWERS};
 pub use cancel::Cancel;
 pub use changes::Edit;
 pub use error::{Error, Result};

@@ -135,7 +135,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                     .map(|more| paragraph(breakable(more)).name(more.as_str())),
             );
             if !sheet.reach.is_empty() {
-                body.push(reaches(sheet, picks.reach));
+                body.push(reaches(sheet, picks.reach).enabled(ready));
             }
             body.extend(sheet.boxes.iter().map(|(tick, words, _)| {
                 check_box(
@@ -144,6 +144,7 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                     picks.ticked.contains(tick),
                 )
                 .name(words.as_str())
+                .enabled(ready)
             }));
             let height = if sheet.boxes.len() > 1 {
                 QUESTION
@@ -176,7 +177,8 @@ pub fn question(open: &Open, picture: &Icon, ready: bool) -> View {
                 let now = first.levels.get(kind);
                 let marks = LEVELS.iter().map(|(level, level_id, words)| {
                     let mark = radio(format!("ask.{id}.{level_id}"), "", now == Some(level))
-                        .name(format!("{what}: {words}"));
+                        .name(format!("{what}: {words}"))
+                        .enabled(ready);
                     row([mark]).width(LEVEL).rigid()
                 });
                 let marks = radios_across(format!("ask.{id}"), *what, marks).gap(0.0);
@@ -209,7 +211,7 @@ pub fn open_in_vm(file: &str, internet: bool, ready: bool) -> View {
             paragraph(
                 "It runs on a small computer inside of yours, without your files. When you close it, all of it is gone.",
             ),
-            check_box("vm.internet", "With internet", internet),
+            check_box("vm.internet", "With internet", internet).enabled(ready),
         ],
         vec![
             button("vm.open", "Open in VM").on_return().enabled(ready),

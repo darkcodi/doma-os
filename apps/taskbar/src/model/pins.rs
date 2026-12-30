@@ -55,10 +55,27 @@ impl Taskbar {
         self.launcher(&app.id).map(|app| app.id)
     }
 
-    /// The page of Control Panel about what the app of a window may do.
-    pub(super) fn app_page(&self, window: u64) -> Option<String> {
-        let app = self.apps.find(&self.windows.get(window)?.app)?;
-        super::menu::app_page(&app)
+    /// The properties of the app that a window says it belongs to, or its program in Explorer. With its process, whoever answers looks
+    /// whether that is true.
+    pub(super) fn about_window(
+        &mut self,
+        window: u64,
+        process: Option<u32>,
+        explorer: bool,
+    ) -> Vec<Sent> {
+        let Some(window) = self.windows.get(window) else {
+            return Vec::new();
+        };
+        let known = self.apps.find(&window.app).map(|app| app.id);
+        let app = known.unwrap_or_else(|| window.app.clone());
+        if explorer {
+            return self.one(Order::ShowProgram { app, process });
+        }
+        let page = super::menu::app_page(&app);
+        self.act(Act::Settings(match process {
+            Some(process) => format!("{page}?process={process}"),
+            None => page,
+        }))
     }
 
     fn launcher(&self, id: &str) -> Option<App> {

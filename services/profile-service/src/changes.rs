@@ -14,7 +14,7 @@ use crate::{
     others::git_host,
 };
 use doma_bus::types::{Status, Uncommitted};
-use doma_history::{Cancel, Pushed, Repository};
+use doma_history::{ANSWERS_KEY, Cancel, Pushed, Repository};
 use doma_profile::{Difference, differences};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -166,6 +166,9 @@ async fn look(service: &Arc<Service>) -> Result<Status> {
 /// has arrived and isn't there yet. Returns what the owner should know about these files.
 pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Found> {
     let places = &writer.service.places;
+    if let Err(failure) = crate::answers::settle(writer) {
+        tracing::warn!("What apps may do isn't in the profile yet: {failure}");
+    }
     let (mut seen, _) = arrivals::bring_in(writer)?;
     let before = seen.clone();
     let mut look = || -> Result<Found> {
@@ -572,7 +575,10 @@ pub async fn undo(service: &Arc<Service>, caller: &Caller, change: &str) -> Resu
         let Some(apps) = done.await? else {
             return Ok(());
         };
-        let wants = apps::in_the_question(&apps);
+        let wants = match apps.iter().any(|one| one.key.starts_with(ANSWERS_KEY)) {
+            true => "take back what you have answered about an app".into(),
+            false => apps::in_the_question(&apps),
+        };
         caller
             .confirm(&service.places, &wants, apps.clone())
             .await?;
@@ -585,7 +591,11 @@ pub async fn undo(service: &Arc<Service>, caller: &Caller, change: &str) -> Resu
 }
 
 /// Returns the apps that the owner has to agree to first. Then nothing has changed.
-fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<Vec<Difference>>> {
+pub(crate) fn take_back(
+    service: &Service,
+    change: &str,
+    agreed: &Agreed,
+) -> Result<Option<Vec<Difference>>> {
     let writer = service.write()?;
     // The repository compares what is on the disk, and somebody may have written that a moment ago.
     writer.reload();
@@ -602,7 +612,13 @@ fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<
                 .find(|known| known.difference.key == change)
         });
     let key = found.map_or(change, |found| &found.difference.key);
-    let asks = apps::at_once(&service.places, the_other_way(&loaded, key, found));
+    let mut asks = apps::at_once(&service.places, the_other_way(&loaded, key, found));
+    // Going back can give an app a right again that the owner has taken away.
+    let answer = found.filter(|found| found.difference.key.starts_with(ANSWERS_KEY));
+    asks.extend(answer.map(|found| Difference {
+        sensitive: true,
+        ..found.difference.clone()
+    }));
     if let Agreed::To(agreed) = agreed
         && asks.iter().any(|one| !agreed.contains(one))
     {
@@ -614,6 +630,7 @@ fn take_back(service: &Service, change: &str, agreed: &Agreed) -> Result<Option<
             None => drop(repository.undo(std::slice::from_ref(&found.id))?),
         }
         writer.reload();
+        crate::answers::settle_after_a_click(&writer)?;
         service.tell(News::Status);
         return Ok(None);
     }

@@ -10,5 +10,6 @@ pub mod engine;
 pub mod installed;
 pub mod model;
 pub mod pictures;
+pub mod program;
 pub mod sni;
 pub mod view;

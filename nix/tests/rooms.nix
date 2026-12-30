@@ -16,16 +16,17 @@ let
     inherit pkgs;
     doma = desktop;
   };
-  # The programs that came with app isolation. Without them, everything is as it was before.
-  before = pkgs.runCommand "doma-before" { } ''
-    cp -r --no-preserve=ownership ${now} $out
-    chmod -R u+w $out
-    grep -rlZ --fixed-strings ${now} $out/share | xargs -0r sed -i "s|${now}|$out|g"
-    rm $out/bin/{doma-ask,doma-outside,doma-permission-service,doma-room,doma-room-bring}
-    rm $out/share/dbus-1/services/os.doma.{Ask,Permissions}.service
-    # The session manager takes over from the one of this build, so it has to be another file.
-    cp --remove-destination "$(readlink -f ${now}/bin/doma-session-manager)" $out/bin/doma-session-manager
-  '';
+  # The last release that knew no rooms, 0.2.5, with the very programs that people have. This source without its rooms wouldn't do: it
+  # refuses to open an app that needs one. This line stays as it is after a release.
+  before = import ./lib/seen.nix {
+    inherit pkgs;
+    inherit
+      (import ./lib/released.nix {
+        release = builtins.getFlake "github:darkcodi/doma-os/798b4b3d360621c48cd1687d2fb26cb37f6c6338?narHash=sha256-BDPg%2Bvhasx1ybeOAi90RL1eK%2FNXKplmQHAfDBXdkBss%3D";
+      })
+      doma
+      ;
+  };
 in
 {
   name = "doma-rooms";

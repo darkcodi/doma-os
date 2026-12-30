@@ -144,7 +144,9 @@ impl Screen {
                 faces(),
                 folders.clone(),
             )));
-            pages.push(Box::new(Properties::new(answers, faces(), folders.clone())));
+            let programs = Arc::new(super::program_tests::MadeUp);
+            let properties = Properties::new(answers, faces(), folders.clone());
+            pages.push(Box::new(properties.with_programs(programs)));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),

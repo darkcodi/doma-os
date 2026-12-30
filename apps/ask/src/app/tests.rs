@@ -349,6 +349,31 @@ fn the_first_start_asks_for_everything_at_once() {
     }
 }
 
+/// As the tests of whole systems do it, and everybody who goes by what looks as if it could be clicked.
+#[test]
+fn whatever_can_be_chosen_counts() {
+    let first = FirstStart {
+        app: "probe".into(),
+        name: "Probe".into(),
+        ..FirstStart::default()
+    };
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    let said = service(&bus, vec![Err(first)]);
+    shows(&mut app);
+    for button in ["ask.home.ask", "ask.start"] {
+        while app.node(button).disabled {
+            app.pass(LOOK_FIRST / 10);
+        }
+        app.click(button);
+    }
+    let answer = said
+        .recv_timeout(Duration::from_secs(20))
+        .expect("an answer");
+    let answer: FirstStart = serde_json::from_str(&answer.1).expect("a first start");
+    assert_eq!(answer.levels[&Kind::Home], Level::Ask);
+}
+
 /// Every kind of question, with ordinary names or with the longest and strangest ones.
 fn all(strange: bool) -> Vec<(&'static str, Question)> {
     let pick = |plain: &str, odd: String| if strange { odd } else { plain.to_owned() };

@@ -34,9 +34,29 @@ fn rows(bench: &Bench, app: &str) -> Vec<String> {
 
 #[test]
 fn an_address_leads_to_an_app_and_a_tab() {
-    assert_eq!(read_place("firefox"), Some(("firefox".into(), None)));
-    assert_eq!(read_place("a%20b?programs"), Some(("a b".into(), Some(3))));
-    assert_eq!(read_place("%C3%B6?else"), Some(("ö".into(), None)));
+    let app = |app: &str, spot| Some((app.to_owned(), spot, None));
+    let list = |kind| Some((Tab::Permissions, kind));
+    assert_eq!(read_place("firefox"), app("firefox", None));
+    // These were tabs once, and the permission service and older programs still name them.
+    for (place, spot) in [
+        ("app", Some((Tab::General, None))),
+        ("permissions", list(None)),
+        ("general", list(None)),
+        ("internet", list(Some(Kind::Internet))),
+        ("folders", list(Some(Kind::Folders))),
+        ("programs", list(Some(Kind::Programs))),
+        ("else", None),
+        ("process=", None),
+        ("process=x", None),
+    ] {
+        assert_eq!(read_place(&format!("a%20b?{place}")), app("a b", spot));
+    }
+    assert_eq!(read_place("%C3%B6?else"), app("ö", None));
+    // The window of a process can call itself anything, or nothing.
+    let window = |app: &str| Some((app.to_owned(), None, Some(4711)));
+    assert_eq!(read_place("firefox?process=4711"), window("firefox"));
+    assert_eq!(read_place("?process=4711"), window(""));
+    assert_eq!(read_place("a%0A%ff?process=4711"), window("a\n\u{fffd}"));
     for bad in ["", "?internet", "a%", "a%zz", "a%0Ab", "%ff"] {
         assert_eq!(read_place(bad), None, "{bad}");
     }
@@ -170,5 +190,30 @@ fn what_was_changed_survives_a_new_control_panel() {
     assert_eq!(rows(&again, "blender").len(), 3);
     let page: &Properties = again.page();
     let sheet = page.sheet("blender").unwrap();
-    assert_eq!((sheet.tab, sheet.is_changed()), (2, true));
+    assert_eq!(
+        (sheet.list, sheet.is_changed()),
+        (Some(Kind::Folders), true)
+    );
+}
+
+/// Whoever is replaced while a window is open wrote it down in another way.
+#[test]
+fn an_older_control_panel_had_four_tabs() {
+    let (mut bench, _) = open("doma:settings/app/gimp");
+    on(&mut bench, |page, _| {
+        page.close("gimp");
+        let old = |app: &str, tab: usize| json!({ "app": app, "tab": tab, "changes": [] });
+        page.restore(&json!([old("a", 0), old("b", 2), old("c", 9)]));
+    });
+    let page: &Properties = bench.page();
+    let spots = page.sheets().iter().map(|sheet| (sheet.tab, sheet.list));
+    let list = |kind| (Tab::Permissions, kind);
+    assert_eq!(
+        spots.collect::<Vec<_>>(),
+        [
+            list(None),
+            list(Some(Kind::Folders)),
+            list(Some(Kind::Programs))
+        ]
+    );
 }

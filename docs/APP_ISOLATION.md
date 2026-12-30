@@ -54,7 +54,7 @@ On 28 December 2026:
 On 29 December 2026, after it was built:
 
 - **Apps from before stay as they are,** and every app that is installed from now on is isolated, also from nixpkgs.
-- **The answers belong into the profile,** so that a new computer knows them and History shows each change. This is being built.
+- **The answers belong into the profile,** so that a new computer knows them and History shows each change.
 - **The question about an address** asks how far a yes goes, **everything behind a question goes dark,** and **Allow** is the default for the camera and the microphone.
 
 What the agent decided while it was built is marked as such in [Decisions](DECISIONS.md#app-isolation).
@@ -104,20 +104,32 @@ If the name alone doesn't say where the file is, the whole path stands below the
 
 ### The properties of an app
 
-![The tab General of Blender's properties, as it was built](images/app-isolation/built-general.png)
+![The tab General of Firefox's properties](images/app-isolation/app-general.png)
 
-Right-click the app in the Start menu, its shortcut or its button in the taskbar, and choose **Properties**. The tabs are **General**, **Internet**, **Folders** and **Programs**. As in every property sheet, a change counts with **OK** or **Apply**.
+Every app has properties, also Doma's own. Right-click it in the Start menu, its shortcut, its button in the taskbar or the title of its window, and choose **Properties**. The tabs are **General** and **Permissions**. As in every property sheet, a change counts with **OK** or **Apply**.
 
-**General** has a list for each right, and two buttons:
+**General** says what the app is, where its program is, how large it is, its version, and when it was installed and last opened. The path is that of the file that really starts, behind all links, and it is selected, so `Ctrl+C` copies it. **Open in Explorer** opens its folder with this file selected. It is above **Properties** in the menus of the Start menu, of a shortcut and of a button in the taskbar, too.
+
+**A path is never a guess.** A window can say that it belongs to any app, so Doma asks the kernel which program its process runs. If that is another one, the window shows that program and not the app's. If Doma doesn't know a path, it says why, and there is no **Open in Explorer**: the program has ended, for example, or it belongs to another user. Windows of X11 apps say nothing about their program, so there the entry in the Start menu counts.
+
+![The tab Permissions of Blender's properties](images/app-isolation/app-permissions.png)
+
+**Permissions** has a list for each right. Internet, folders and programs have a button beside it, for [single answers](#single-answers), and how many there are. Below are two buttons:
 
 | Control | What it does |
 | --- | --- |
 | **Allow everything** | The app runs without a room from its next start on, and uses your home folder. The button is then called **Don't allow everything**, and leads back to the app's own home folder and to the answers from before |
 | **Forget all answers** | The next start asks as the first one did |
 
-Each of the other tabs says at the top what happens with everything that isn't in its list.
+![The tab Permissions of Explorer's properties](images/app-isolation/app-of-doma.png)
 
-![The tab Internet of Blender's properties](images/app-isolation/props-internet.png)
+**What can't be isolated** has the same tab, with eight grey answers that say **Yes** and the reason below them. These are Doma's own apps, those that are [a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) such as Steam, and programs that nobody has opened from the Start menu.
+
+#### Single answers
+
+**Addresses…**, **Folders…** and **Programs…** open a window with a list. It says at the top what happens with everything that isn't in it. What you change there counts with **OK** or **Apply** of the properties, too. **Close** loses nothing and applies nothing.
+
+![The internet addresses of Blender](images/app-isolation/app-internet.png)
 
 | Control | What it does |
 | --- | --- |
@@ -126,7 +138,7 @@ Each of the other tabs says at the top what happens with everything that isn't i
 | **Add**, then **Allow** or **Don't allow** | Puts a typed address into the list |
 | **Change…**, **Remove** | Changes or forgets the chosen line |
 
-![The tab Folders of Blender's properties](images/app-isolation/props-folders.png)
+![The files and folders of Blender](images/app-isolation/app-folders.png)
 
 | Control | What it does |
 | --- | --- |
@@ -135,7 +147,7 @@ Each of the other tabs says at the top what happens with everything that isn't i
 | **Add file…**, **Add folder…** | Gives a right before the app asks |
 | **Change…**, **Remove** | Changes or forgets the chosen line |
 
-![The tab Programs of Kdenlive's properties](images/app-isolation/props-programs.png)
+![The other programs of Kdenlive](images/app-isolation/app-programs.png)
 
 | Control | What it does |
 | --- | --- |
@@ -144,7 +156,7 @@ Each of the other tabs says at the top what happens with everything that isn't i
 | The list | **Program**, **From** (the app itself or **Your apps**), **Answer** and **Last started** |
 | **Allow**, **Don't allow**, **Ask me** | The answer for the chosen program |
 
-The mock windows also have a tab **History**. It belongs to the [later plan](FILE_HISTORY.md) and wasn't built.
+A tab **History** belongs to the [later plan](FILE_HISTORY.md) and isn't built.
 
 ### App Permissions in Control Panel
 
@@ -229,7 +241,9 @@ It comes when you open a downloaded app.
 - **What an app starts has the rights of that app.** If Kdenlive starts your `ffmpeg`, it sees what Kdenlive may see.
 - **A link opens in the other app with the rights of that one.** So that is a way out of the room, and the question says what the address can carry. Without **Don't ask again**, it is asked each time. For Terminal, scripts and other files that could start something, an answer counts only for that one link or file.
 - **Files with a dot in front, such as `~/.ssh`, are never a question.** For the app they aren't there. Only a line that you add in its properties gives one away.
-- **The answers stay on this computer.** They survive restarts, and [History](DESIGN.md#history) doesn't touch them. They aren't in your profile, so after a new installation the apps ask again.
+- **The answers are in your profile,** in a [file of their own](PROFILES.md#what-each-app-may-do), and so in your private repository. A new installation knows them, and [History](DESIGN.md#history) shows each change. Going back there leaves them as they are, so no app gets an old right again.
+- **They count at once,** also if the profile can't be written right then.
+- **Some things stay on this computer:** when something was used last, answers for one time or until the app is closed, and files that you chose in a dialog. So using an app never changes your profile.
 
 ## What an app can still learn without a yes
 

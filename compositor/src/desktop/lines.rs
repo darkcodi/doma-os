@@ -30,6 +30,8 @@ use smithay::{
 
 use crate::{
     away::{Held, Times},
+    clients,
+    frame::menu::Offers,
     options::{Keyboard, Listen},
     run::StartError,
     sockets::{Socket, SocketError},
@@ -208,6 +210,12 @@ impl Lines {
             .any(|program| program.watches.contains(&topic))
     }
 
+    fn has_taskbar(&self) -> bool {
+        let mut programs = self.programs.values();
+        programs
+            .any(|program| program.app == "taskbar" && program.watches.contains(&Topic::Windows))
+    }
+
     /// Sends a line to everybody who watches this.
     pub(super) fn tell(&mut self, topic: Topic, line: &ToProgram) {
         let Some(server) = &mut self.server else {
@@ -383,6 +391,11 @@ pub(super) fn listen(state: &mut State, listen: Listen) -> Result<(), StartError
 
 /// Reading and sending.
 impl State {
+    /// Whether the taskbar is there, which knows the apps.
+    pub(crate) fn has_taskbar(&self) -> bool {
+        self.desktop.lines.has_taskbar()
+    }
+
     pub(crate) fn tell_pin_app(&mut self, window: WindowId, pinned: bool) {
         self.desktop.lines.tell(
             Topic::Windows,
@@ -393,9 +406,23 @@ impl State {
         );
     }
 
-    pub(crate) fn tell_app_properties(&mut self, window: WindowId) {
-        let line = ToProgram::AppProperties { id: window.0 };
+    pub(crate) fn tell_app_properties(&mut self, window: WindowId, explorer: bool) {
+        let line = ToProgram::AppProperties {
+            id: window.0,
+            process: self.process_of(window),
+            explorer,
+        };
         self.desktop.lines.tell(Topic::Windows, &line);
+    }
+
+    /// Which process a window comes from, for whoever wants to know its program. An app in a room has none: its ID is certain, and what
+    /// its process runs has a path that only the room knows.
+    fn process_of(&self, window: WindowId) -> Option<u32> {
+        let client = self.windows.toplevel(window)?.wl_surface().client()?;
+        if clients::room(&client).is_some() {
+            return None;
+        }
+        clients::living(&client)?.try_into().ok()
     }
 
     pub(crate) fn stop_sharing(&mut self, id: ProgramId) {
@@ -499,10 +526,16 @@ impl State {
                 id,
                 pinned,
                 properties,
+                explorer,
             } => {
+                let offers = Offers {
+                    pinned,
+                    explorer,
+                    properties,
+                };
                 self.leave_taskbar();
                 let at = self.seat.pointer_location();
-                self.window_menu_at(WindowId(id), at, pinned, properties);
+                self.window_menu_at(WindowId(id), at, offers);
             }
             ToCompositor::ToggleDesktop => {
                 self.focused_layer = None;

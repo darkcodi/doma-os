@@ -44,6 +44,7 @@ impl App {
                     !is_in
                 });
                 self.files.retain(|line| line.path != path);
+                self.from_dialogs.remove(&path);
                 put_line(
                     &mut self.files,
                     FileRule {
@@ -56,6 +57,7 @@ impl App {
             Change::RemoveFile { path } => {
                 let path = path::tidy(path).unwrap_or_else(|| path.clone());
                 self.files.retain(|line| line.path != path);
+                self.from_dialogs.remove(&path);
                 self.only_read
                     .retain(|line| !path::covers(&path, &line.path));
                 self.forget_noes(Kind::Folders);
@@ -83,6 +85,7 @@ impl App {
                     self.decided = false;
                 }
                 self.everything = *on;
+                self.from_before = on.then_some(false);
                 self.decided |= on;
             }
             Change::Forget => {
@@ -173,7 +176,7 @@ impl App {
     }
 
     /// One request for each case that the answers tell apart.
-    fn samples(&self) -> impl Iterator<Item = Request> {
+    pub(crate) fn samples(&self) -> impl Iterator<Item = Request> {
         let addressed = |kind: Kind, name: Option<String>, ip: Option<IpAddr>| match kind {
             Kind::Home => Request::Home {
                 name,
@@ -240,6 +243,7 @@ impl App {
         self.decided = true;
         self.levels.extend(levels);
         self.everything = all_yes(levels);
+        self.from_before = self.everything.then_some(false);
     }
 }
 
@@ -252,7 +256,7 @@ fn all_yes(levels: &std::collections::BTreeMap<Kind, Level>) -> bool {
         .all(|kind| levels.get(kind) == Some(&Level::Yes))
 }
 
-fn checked_program(name: &str) -> Result<String, String> {
+pub(crate) fn checked_program(name: &str) -> Result<String, String> {
     let name = name.trim();
     let is_fine = !name.is_empty()
         && name.len() <= 255

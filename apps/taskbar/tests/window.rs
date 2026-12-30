@@ -1007,6 +1007,7 @@ fn a_button_shows_and_minimizes_its_window() {
                 id: 1,
                 pinned: Some(true),
                 properties: true,
+                explorer: true,
             },
             ToCompositor::ToggleDesktop,
         ]
@@ -2603,6 +2604,7 @@ fn taskbar_pins_from_programs_and_windows_keep_windows_separate() {
             id: 3,
             pinned: Some(false),
             properties: true,
+            explorer: true,
         }]
     );
     desk.says(ToProgram::PinApp {
@@ -2654,6 +2656,7 @@ fn taskbar_pins_drag_and_move_past_an_app_only_another_computer_has() {
         ["terminal", "firefox", "explorer", "elsewhere"]
     );
     desk.app.right_click("taskbar.quick.terminal");
+    desk.save("pin-menu");
     desk.app.click("pin.terminal.right");
     assert_eq!(
         saved_pins(&mut desk),

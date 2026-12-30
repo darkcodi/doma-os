@@ -10,7 +10,7 @@ use smithay::{
 
 use super::{Input, drags::Holder};
 use crate::{
-    frame::menu::Choice,
+    frame::menu::{Choice, Offers},
     state::State,
     wm::{self, Edges, Rect, WindowId},
 };
@@ -19,19 +19,20 @@ use crate::{
 const STEP: f64 = 10.0;
 
 impl State {
-    /// Opens the menu of a window at this spot, also if the window is minimized.
+    /// Opens the menu of a window at this spot, also if the window is minimized. It leads to the properties of the app, if somebody is
+    /// there who opens them. A dialog has none, because its window does.
     pub fn open_window_menu(&mut self, window: WindowId, at: Point<f64, Logical>) {
-        self.window_menu_at(window, at, None, false);
+        let info = self.windows.wm.info(window);
+        let is_first = info.is_some_and(|info| info.parent.is_none());
+        let offers = Offers {
+            properties: is_first && self.has_taskbar(),
+            ..Offers::default()
+        };
+        self.window_menu_at(window, at, offers);
     }
 
-    /// With what a button in the taskbar offers besides: to pin the app or not any more, and its properties.
-    pub fn window_menu_at(
-        &mut self,
-        window: WindowId,
-        at: Point<f64, Logical>,
-        pinned: Option<bool>,
-        properties: bool,
-    ) {
+    /// The same with what a button in the taskbar offers.
+    pub fn window_menu_at(&mut self, window: WindowId, at: Point<f64, Logical>, offers: Offers) {
         self.close_window_menu();
         if self.is_covered() {
             return;
@@ -42,7 +43,7 @@ impl State {
         let Some(dress) = self.dress(window) else {
             return;
         };
-        let Some(mut menu) = self.decor.menu(&dress, info.minimized, pinned, properties) else {
+        let Some(mut menu) = self.decor.menu(&dress, info.minimized, offers) else {
             return;
         };
         self.dismiss_popups();
@@ -208,7 +209,8 @@ impl State {
             Some(Choice::Maximize) => self.maximize_window(window),
             Some(Choice::Close) => self.close_window(window),
             Some(Choice::Pin(pinned)) => self.tell_pin_app(window, pinned),
-            Some(Choice::Properties) => self.tell_app_properties(window),
+            Some(Choice::Explorer) => self.tell_app_properties(window, true),
+            Some(Choice::Properties) => self.tell_app_properties(window, false),
             None => {}
         }
     }
