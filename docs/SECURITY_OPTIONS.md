@@ -66,17 +66,18 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 ### C. No crate younger than 7 days
 
-**1 agent-hour, first night**
+**Built.** How it works is in [Security](SECURITY.md#no-package-younger-than-7-days), and the setting in [Profiles](PROFILES.md#how-old-a-package-has-to-be).
 
-<img src="images/security-options/cargo-holds-back.png" width="760" alt="Terminal: cargo update stays at arrayref 0.3.9, because 0.3.10 was published 41 minutes ago. Asking for 0.3.10 by name ends with an error: the version is too new, the minimum age is 7 days">
+<img src="images/security-options/cargo-holds-back.png" width="760" alt="Terminal: cargo update takes syn 3.0.10, because 3.0.13 was published 47 minutes ago. Asking for async-trait 0.1.95 by name ends with an error: the version is too new, published 4 days ago, the minimum age is 7 days">
 
-<img src="images/security-options/packages.png" width="440" alt="The window Packages: take no package younger than 7 days, for Cargo, npm and pnpm, pip and uv, and 3 days for Nix packages. Below is a list of exceptions with zbus 6.10.0, which fixes a known hole">
+<img src="images/security-options/packages.png" width="440" alt="The window Packages, which isn't built: take no package younger than 7 days, for Cargo, npm and pnpm, pip and uv, and 3 days for Nix packages. Below is a list of exceptions with zbus 6.10.0, which fixes a known hole">
 
-- **What:** Cargo only takes versions that have been public for a week. The same setting covers npm, pip and uv, if you ever install them.
+- **What:** Cargo only takes versions that have been public for a week. npm and pip do the same, if you ever install them, and uv does in part.
 - **You notice:** Almost nothing.
 - **For:** Bad versions are usually found within hours. On 20 August, `arrayref`, a crate that Doma uses, was bad for 86 minutes. Doma never had that version: we looked through all 261 versions of its lock file.
 - **Against:** Fixes wait a week, too, so they need an exception. `cargo install` ignores the setting.
-- **The hour:** It is the setting, with exceptions in a file. The window in the second picture would be 4 more and stays out for now.
+- **What turned out differently:** Cargo has a setting for the age but no list of exceptions. So Doma's own `cargo` command lets them in, one version at a time. pnpm has a limit of its own of one day, and Doma leaves it at that: with seven days, pnpm refuses projects that already use something younger. The same setting for all of uv would do that to every project it has, so it only counts for `uv pip`.
+- **What isn't built:** The window in the second picture, and the age of Nix packages. The exceptions are lines in your profile.
 
 ### E. A daily look for known holes
 

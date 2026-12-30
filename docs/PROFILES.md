@@ -126,6 +126,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Apps | `system` | `profile` | `live`, or `rebuild` for the few that [need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
 | Apps from Flathub | `system` | `profile` | `live` |
 | Services and how they start, drivers for printers | `system` | `profile` | `rebuild` |
+| [How old a package has to be](#how-old-a-package-has-to-be), and exceptions | `system` | `profile` | `rebuild`, and `live` for exceptions |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |
@@ -565,6 +566,31 @@ show-layout = true          # The two letters in the taskbar, if there is more t
 ```
 
 A [shortcut](#shortcuts) of your own with `Super+Space` comes before the next layout. With `next-layout = "caps-lock"`, that key changes over, whatever `caps-lock` says, and writes capitals with Shift.
+
+## How old a package has to be
+
+Cargo and other tools for programmers only choose versions that have been [public for a few days](SECURITY.md#no-package-younger-than-7-days).
+
+```toml
+[packages]
+minimum-days = 7            # From 0 to 365. 0 turns it off
+
+[packages.exceptions]       # For Cargo: a version that may be younger, and why
+"zbus@6.10.0" = "Fixes a known hole"
+```
+
+- **`minimum-days`** needs a build. The value here is the one that counts if the profile says nothing. Taking fewer days than before is a [sensitive setting](SECURITY.md#sensitive-settings).
+- **`exceptions`** count at once. You or an agent can write one with a command, and then take the version:
+
+  ```sh
+  doma profile set packages.exceptions.zbus@6.10.0 'Fixes a known hole'
+  cargo update zbus --precise 6.10.0
+  ```
+
+- **An old exception does no harm.** Once the version is old enough, the line makes no difference, and you can delete it.
+- **The other tools don't read the exceptions.** Security has [the option for each](SECURITY.md#no-package-younger-than-7-days).
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ## Files in your repository
 

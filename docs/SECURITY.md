@@ -74,6 +74,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Allowing incoming connections over Tailscale, or opening a network port
 - Changing Mail accounts or which senders may load pictures automatically
 - Changing the build server, the access a project has, or the tools used to compile and link it
+- Taking [younger packages](#no-package-younger-than-7-days) than before
 - Running a command from a shortcut or at sign-in
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
@@ -260,6 +261,33 @@ The installed worker accepts only a list of expected program outputs and support
 - On the computer that builds a project, you can allow the network, KVM or FUSE for that project. Network access includes local services. KVM exposes only `/dev/kvm` and FUSE only `/dev/fuse`. These choices apply to the next build, including its dependencies, scripts and tests. They follow the workspace across Git worktrees of the same computer. Another client with the same project name gets its own settings. Only the owner can make these choices in Build server. A project manifest cannot grant access.
 
 The [profile](PROFILES.md#mail-and-rust-builds) keeps the destination and build settings. A restored address cannot authorize a connection. The pairing keys, a copy of the current choices and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
+
+## No package younger than 7 days
+
+Bad versions of packages for programming are usually found within hours. So a version has to be public for 7 days before a tool chooses it. **Only choosing waits.** What a `Cargo.lock` names already is taken, whatever its age, so no build fails because of this.
+
+| Tool | Where Doma's setting is | What it holds back | One exception |
+| --- | --- | --- | --- |
+| Cargo, from 1.100 | `/.cargo/config.toml` | `cargo update`, `cargo add` and every build that has to choose a version | A line in the [profile](PROFILES.md#how-old-a-package-has-to-be), and `cargo update zbus --precise 6.10.0` |
+| npm, from 11.10 | `/etc/npmrc` | `npm install` and `npm update` | `npm install NAME@VERSION --min-release-age-exclude=NAME` |
+| pip, from 26.1 | `/etc/pip.conf` | `pip install`, also for a version that a `requirements.txt` names | `pip install NAME==VERSION --uploaded-prior-to=P0D` |
+| uv | `/etc/uv/uv.toml` | Only `uv pip` | `uv pip install NAME==VERSION --exclude-newer-package NAME=false` |
+| pnpm | None | Its own limit of one day | `minimumReleaseAgeExclude` in the project's `pnpm-workspace.yaml` |
+
+- **Your own settings go first,** such as `~/.cargo/config.toml` or `~/.npmrc`. Doma touches no file in your home folder. For a project outside of your home folder, Cargo reads Doma's file before yours.
+- **An exception is for one version of one package.** Cargo can only let in every young version or none. So Doma's `cargo` command lets Cargo do that for this one update, and has everything else that came along chosen again by the usual rule. If the version needs other young ones, `Cargo.lock` stays as it was, and you get a list of them with the commands that let them in.
+- **A later `cargo update` keeps a version with an exception.** Without one, Cargo goes back to the newest version that is old enough, also if a younger one was in `Cargo.lock`.
+- **The build server keeps the same rule.** The computer that asks sends its rule along. A server with an older Doma ignores that and takes the newest.
+
+What it doesn't stop:
+
+- **`cargo install NAME` takes the newest version** and whatever that needs. Cargo ignores the setting there, still in 1.100. `cargo install --path` keeps to it.
+- **A program that runs as you can go around it,** with a variable, with an exception or with a file of its own. This is against bad versions and not against bad programs.
+- **A bad version that nobody notices for a week.** [Known holes](https://rustsec.org) are another matter.
+- **Other registries,** if they don't say when something was published. Cargo takes such a version. pip and `uv pip` refuse everything from there, such as from the index of PyTorch. For `uv pip`, the exception in the table helps. For pip, write `PIP_CONFIG_FILE=/dev/null` in front of the command, which leaves out all of its settings.
+- **A pinned version that is young stops pip,** because pip has no lock file. It then only says that it can't find that version.
+- **Whole uv projects.** The same setting for all of uv makes it treat every `uv.lock` without that setting as out of date. `uv sync --locked` then fails. For a project of your own, write `exclude-newer = "7 days"` below `[tool.uv]` in its `pyproject.toml`.
+- **pnpm with seven days.** pnpm checks the age of what is locked, too, and refuses the project. If you want that all the same, `minimumReleaseAge: 10080` belongs into `~/.config/pnpm/config.yaml`.
 
 ## Printing
 
