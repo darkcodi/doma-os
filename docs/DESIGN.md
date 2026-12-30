@@ -845,7 +845,7 @@ The steel hammer in the tray counts running and queued jobs together. Like the b
 
 ![The hammer counts three builds while the bell shows one unread notification](images/builds/hammer.png)
 
-Click the hammer to see the jobs. Each shows the project, branch and Cargo command. The bar counts crates in a build or tests in the current suite. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
+Click the hammer to see the jobs. Each shows the project, branch and Cargo command or **Install from a folder**. The bar counts crates in a build, tests in the current suite or packages downloaded and built for a Folder update. The total can grow as more packages turn up. While the total is unknown, the panel shows the current step. Completed jobs leave the panel and stay in Build Monitor.
 
 ![The build server list with two jobs running and one queued](images/builds/tray.png)
 

@@ -37,20 +37,6 @@ fn command(args: &[String]) -> &'static str {
     "Cargo"
 }
 
-fn count(stage: &str) -> Option<(u64, u64)> {
-    let (phase, count) = stage.split_once(" · ")?;
-    let (done, rest) = count.split_once(" of ")?;
-    let (total, unit) = rest.split_once(' ')?;
-    if !matches!(
-        (phase, unit),
-        ("Building", "crate" | "crates") | ("Testing", "test" | "tests")
-    ) {
-        return None;
-    }
-    let (done, total) = (done.parse().ok()?, total.parse().ok()?);
-    (total != 0 && done <= total).then_some((done, total))
-}
-
 fn shown(record: Record) -> Build {
     let queued = matches!(
         record.stage.as_str(),
@@ -66,11 +52,12 @@ fn shown(record: Record) -> Build {
         project.push_str(" · ");
         project.push_str(&plain(&record.branch, 44));
     }
+    let progress = record.progress().map(|(_, done, total)| (done, total));
     Build {
         id: record.id,
         project,
         command: command(&record.args).into(),
-        progress: count(&stage),
+        progress,
         stage,
         queued,
     }
@@ -144,6 +131,18 @@ mod tests {
     use std::fs;
     use std::time::Duration;
     use tokio::sync::mpsc;
+
+    #[test]
+    fn a_folder_build_shows_the_server_package_count_in_the_tray() {
+        let job = shown(Record {
+            args: vec![doma_build_server::folder::TASK.into()],
+            stage: "Building · 118 of 301 packages".into(),
+            ..Default::default()
+        });
+        assert_eq!(job.command, "Install from a folder");
+        assert_eq!(job.progress, Some((118, 301)));
+        assert!(!job.queued);
+    }
 
     #[test]
     fn a_folder_update_in_the_queue_names_the_install() {

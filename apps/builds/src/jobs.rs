@@ -134,21 +134,6 @@ impl Monitor {
     }
 }
 
-/// Only these stages have a known denominator. The test count starts over
-/// when the next suite begins.
-fn progress(stage: &str) -> Option<(&'static str, u64, u64)> {
-    let (phase, count) = stage.split_once(" · ")?;
-    let (done, rest) = count.split_once(" of ")?;
-    let (total, unit) = rest.split_once(' ')?;
-    let label = match (phase, unit) {
-        ("Building", "crate" | "crates") => "Compiling",
-        ("Testing", "test" | "tests") => "Testing",
-        _ => return None,
-    };
-    let (done, total) = (done.parse().ok()?, total.parse().ok()?);
-    (total != 0 && done <= total).then_some((label, done, total))
-}
-
 /// The verb describes the request, not the current phase of the worker.
 fn task(args: &[String]) -> (&'static str, &'static str, std::ops::Range<usize>) {
     if doma_build_server::folder::is_task(args) {
@@ -232,6 +217,13 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(task(&args).0, expected);
         }
+        let progress = |stage: &str| {
+            Record {
+                stage: stage.into(),
+                ..Default::default()
+            }
+            .progress()
+        };
         assert_eq!(
             progress("Building · 12 of 47 crates"),
             Some(("Compiling", 12, 47))

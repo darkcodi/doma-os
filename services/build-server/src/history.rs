@@ -67,6 +67,24 @@ pub struct Record {
     pub owner_start: Option<u64>,
 }
 
+impl Record {
+    /// The phase and completed work shared by Build Monitor and the tray.
+    /// The count can start over for another test suite or build step.
+    pub fn progress(&self) -> Option<(&'static str, u64, u64)> {
+        let (phase, count) = self.stage.split_once(" · ")?;
+        let (done, rest) = count.split_once(" of ")?;
+        let (total, unit) = rest.split_once(' ')?;
+        let label = match (phase, unit) {
+            ("Building", "crate" | "crates") => "Compiling",
+            ("Building", "package" | "packages") => "Building",
+            ("Testing", "test" | "tests") => "Testing",
+            _ => return None,
+        };
+        let (done, total) = (done.parse().ok()?, total.parse().ok()?);
+        (total != 0 && done <= total).then_some((label, done, total))
+    }
+}
+
 const MAX_LOG: u64 = 16 * 1024 * 1024;
 const LOG_END: &[u8] = b"\nThis log reached 16 MB.\n";
 

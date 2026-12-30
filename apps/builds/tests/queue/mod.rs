@@ -135,6 +135,38 @@ fn busy(state: &State) {
 }
 
 #[test]
+fn a_folder_build_shows_packages_and_live_readings_until_transfer() {
+    let (_dir, state) = private();
+    let mut job = active(1, "", "Building · 118 of 301 packages", 0);
+    job.args = vec![doma_build_server::folder::TASK.into()];
+    job.usage = Some(Usage {
+        cpu_hundredths: Some(17250),
+        memory_bytes: Some(384 << 20),
+    });
+    write(&state, &job);
+    let mut app = open(&state, &[]);
+    app.resize("main", 980., 668.);
+    let bar = format!("builds.progress.{}", job.id);
+    let cpu = format!("builds.cpu.{}", job.id);
+    let ram = format!("builds.ram.{}", job.id);
+    assert!(app.has(&bar));
+    assert!(
+        app.node(&id(1))
+            .value
+            .unwrap()
+            .starts_with("Install from a folder, Building 118 of 301")
+    );
+    assert_eq!(app.node(&cpu).name, "172.50%");
+    assert_eq!(app.node(&ram).name, "384.0 MiB");
+    job.stage = "Returning files".into();
+    job.usage = None;
+    write(&state, &job);
+    app.wait_until("the programs are on their way", |app| !app.has(&bar));
+    assert_eq!(app.node(&cpu).name, "—");
+    assert_eq!(app.node(&ram).name, "—");
+}
+
+#[test]
 fn live_jobs_stay_above_independently_scrolling_history() {
     let (_dir, state) = private();
     busy(&state);

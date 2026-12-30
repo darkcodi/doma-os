@@ -1,7 +1,7 @@
 //! The live list stays above history. Only its rows have live measurements.
 //! Both tables grow the command first and share the report below the divider.
 
-use super::{progress as count, queued, task};
+use super::{queued, task};
 use crate::report::{MISSING, bytes, command, duration, state_icon, status, when};
 use crate::{LIST, LIVE, Monitor};
 use doma_build_server::{Record, UsageTotal, usage_totals};
@@ -150,7 +150,7 @@ fn table(app: &Monitor, cx: &ViewCx, id: &str) -> View {
             .align(Align::Center)
             .tooltip(&words);
             let mut cells = vec![task];
-            let progress_at = count(&r.stage);
+            let progress_at = r.progress();
             if !compact {
                 cells.extend([
                     text(&r.project).cut_end().tooltip(&r.project),
