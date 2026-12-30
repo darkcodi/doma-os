@@ -17,6 +17,8 @@ pub(crate) struct Request {
     /// Older peers ignore new request fields and cannot decode new replies.
     #[serde(default)]
     pub(crate) live_usage: bool,
+    #[serde(default)]
+    pub(crate) refresh: bool,
     pub(crate) project: String,
     pub(crate) client: String,
     pub(crate) branch: String,
@@ -39,6 +41,31 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    // A new file list may describe a different commit. It must still belong
+    // to the same invocation, lease and permission grant.
+    pub(crate) fn check_refresh(&self, next: &Self) -> Result<()> {
+        next.validate()?;
+        ensure!(
+            self.refresh
+                && next.refresh
+                && self.key == next.key
+                && self.workspace_key == next.workspace_key
+                && self.tools_key == next.tools_key
+                && self.project == next.project
+                && self.client == next.client
+                && self.cwd == next.cwd
+                && self.args == next.args
+                && self.display == next.display
+                && self.env == next.env
+                && self.interactive == next.interactive
+                && self.live_usage == next.live_usage
+                && self.toolchain == next.toolchain
+                && self.explicit_toolchain == next.explicit_toolchain,
+            "The project or command changed while waiting for the worktree. Try again."
+        );
+        Ok(())
+    }
+
     // A paired computer may name its own workspaces. It never inherits
     // permissions granted to another computer or to a local checkout.
     pub(crate) fn project_key(&self, peer: &str) -> Result<String> {
@@ -178,6 +205,7 @@ pub(crate) fn remember(path: &Path, files: &Manifest) -> Result<()> {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Message {
+    Refresh,
     Full,
     Missing(Vec<PathBuf>),
     Ready(Transfer),

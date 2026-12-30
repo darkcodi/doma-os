@@ -177,17 +177,21 @@ impl Destination {
         let mut first = [0];
         guest.read_exact(&mut first)?;
         ensure!(first[0] == REPLY, "Missing build channel handshake.");
-        if let Some(source) = &self.source {
-            request.project.clone_from(&source.project);
-            request.branch.clone_from(&source.branch);
-            request.commit.clone_from(&source.commit);
-        }
-        request.validate()?;
-        request.key = files::digest(format!("task/{namespace}/{}", request.key).as_bytes())?;
-        request.workspace_key.clone_from(&request.key);
-        request.tools_key.clear();
-        request.client = computer();
-        request.interactive = interactive;
+        let prepare = |request: &mut Request| -> Result<()> {
+            if let Some(source) = &self.source {
+                request.project.clone_from(&source.project);
+                request.branch.clone_from(&source.branch);
+                request.commit.clone_from(&source.commit);
+            }
+            request.validate()?;
+            request.key = files::digest(format!("task/{namespace}/{}", request.key).as_bytes())?;
+            request.workspace_key.clone_from(&request.key);
+            request.tools_key.clear();
+            request.client = computer();
+            request.interactive = interactive;
+            Ok(())
+        };
+        prepare(&mut request)?;
         let mut record = Recorder::start(
             &self.state,
             Record {
@@ -222,8 +226,12 @@ impl Destination {
                 Side::Laptop,
             )?;
             server.send(&request)?;
+            request.changes = Default::default();
             record.stage("Sending changes")?;
-            relay(guest, &mut server, &mut record)
+            relay(guest, &mut server, &mut record, |next| {
+                prepare(next)?;
+                request.check_refresh(next)
+            })
         })();
         match result {
             Ok(status) => record.finish(status),
@@ -283,7 +291,12 @@ impl Drop for TaskChannel {
     }
 }
 
-fn relay(guest: &mut UnixStream, server: &mut Wire, record: &mut Recorder) -> Result<i32> {
+fn relay(
+    guest: &mut UnixStream,
+    server: &mut Wire,
+    record: &mut Recorder,
+    prepare: impl Fn(&mut Request) -> Result<()>,
+) -> Result<i32> {
     let mut data = vec![0u8; u16::MAX as usize];
     let mut op = [REPLY];
     loop {
@@ -303,7 +316,7 @@ fn relay(guest: &mut UnixStream, server: &mut Wire, record: &mut Recorder) -> Re
                     .receive()
                     .context("Lost contact with the build server.")?;
                 let status = match &message {
-                    Message::Full | Message::Missing(_) => None,
+                    Message::Refresh | Message::Full | Message::Missing(_) => None,
                     Message::Ready(transfer) => {
                         record.record.transfer = transfer.clone();
                         record.stage("Waiting for the build server")?;
@@ -344,6 +357,17 @@ fn relay(guest: &mut UnixStream, server: &mut Wire, record: &mut Recorder) -> Re
                     }
                 };
                 wire::send(guest, &message)?;
+                if matches!(message, Message::Refresh) {
+                    // A fresh description crosses the same boundary as the
+                    // first. The task may never choose a host worktree key.
+                    let mut next: Request = wire::receive(guest)?;
+                    prepare(&mut next)?;
+                    record.record.branch.clone_from(&next.branch);
+                    record.record.commit.clone_from(&next.commit);
+                    record.record.transfer.scan_ms = next.scan_ms;
+                    record.stage("Sending changes")?;
+                    server.send(&next)?;
+                }
                 if let Some(code) = status {
                     return Ok(code);
                 }
@@ -445,6 +469,7 @@ mod tests {
     fn request() -> Request {
         Request {
             live_usage: true,
+            refresh: true,
             project: "example".into(),
             branch: "task/test".into(),
             commit: String::new(),
@@ -482,6 +507,68 @@ mod tests {
             },
             pc,
         ))
+    }
+
+    #[test]
+    fn a_refresh_cannot_redirect_a_queued_command() -> Result<()> {
+        let first = request();
+        let mut revision = request();
+        revision.commit = "new".into();
+        first.check_refresh(&revision)?;
+        let mut legacy = serde_json::to_value(&first)?;
+        legacy.as_object_mut().unwrap().remove("refresh");
+        let legacy: Request = serde_json::from_value(legacy)?;
+        assert!(!legacy.refresh);
+        assert!(legacy.check_refresh(&revision).is_err());
+        for change in [
+            |next: &mut Request| next.key = "a".repeat(64),
+            |next: &mut Request| next.workspace_key = "a".repeat(64),
+            |next: &mut Request| next.tools_key = "a".repeat(64),
+            |next: &mut Request| next.args.push("--release".into()),
+            |next: &mut Request| next.cwd = "..".into(),
+        ] {
+            let mut next = request();
+            change(&mut next);
+            assert!(first.check_refresh(&next).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_queued_task_keeps_its_assigned_worktree_and_commit() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let (mut destination, pc) = pair(home.path(), &listener)?;
+        destination.frozen("original".into(), "task".into(), "trusted".into());
+        thread::scope(|scope| -> Result<()> {
+            let job = scope.spawn(|| -> Result<()> {
+                let (mut wire, _) = auth::answer(&pc, listener.accept()?.0)?.unwrap();
+                let first: Request = wire.receive()?;
+                wire.send(&Message::Refresh)?;
+                let next = wire.receive()?;
+                first.check_refresh(&next)?;
+                assert_ne!(next.key, request().key);
+                assert_eq!(next.workspace_key, next.key);
+                assert!(next.tools_key.is_empty());
+                assert_eq!(next.commit, "trusted");
+                wire.send(&Message::Cancelled(None))
+            });
+            let channel = destination.channel(home.path(), false)?;
+            let mut guest = Guest::connect(&channel.path())?;
+            guest
+                .socket
+                .set_read_timeout(Some(Duration::from_secs(5)))?;
+            guest.begin(&request())?;
+            assert!(matches!(guest.reply()?, Message::Refresh));
+            let mut edit = request();
+            edit.commit = "untrusted".into();
+            guest.begin(&edit)?;
+            assert!(matches!(guest.reply()?, Message::Cancelled(None)));
+            drop(channel);
+            job.join().unwrap()
+        })?;
+        assert_eq!(destination.state.history()?[0].commit, "trusted");
+        Ok(())
     }
 
     #[test]

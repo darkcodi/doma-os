@@ -199,7 +199,8 @@ impl Call {
         })
     }
 
-    pub(crate) fn prepare(&mut self, source: &Source) -> Result<()> {
+    pub(crate) fn prepared_args(&self, source: &Source) -> Vec<String> {
+        let mut args = self.args.clone();
         if self.run.is_some()
             && option(&self.args, "--bin").is_none()
             && option(&self.args, "--example").is_none()
@@ -234,21 +235,20 @@ impl Call {
                     .and_then(|p| p.get("default-run"))
                     .and_then(toml::Value::as_str)
             {
-                self.args.push(format!("--bin={default}"));
+                args.push(format!("--bin={default}"));
             }
         }
         if self.manifest.is_some() {
-            let index = self
-                .args
+            let index = args
                 .iter()
                 .position(|arg| arg == "--")
-                .unwrap_or(self.args.len());
-            self.args.insert(
+                .unwrap_or(args.len());
+            args.insert(
                 index,
                 format!("--manifest-path=/workspace/{}", source.manifest.display()),
             );
         }
-        Ok(())
+        args
     }
 }
 
