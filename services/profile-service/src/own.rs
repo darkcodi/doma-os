@@ -176,6 +176,7 @@ pub async fn apply(
 
 pub(crate) enum Request {
     Changes(Vec<Change>),
+    Choices(crate::preferences::Choices),
     /// Read both lists under the writer lock, including after a confirmation.
     Startup {
         entry: doma_profile::Startup,
@@ -244,12 +245,16 @@ fn change_to(
     if target.is_some_and(|target| target != crate::preferences::target(service, &before)) {
         return Err(Failure::new("changed", "The selected setup has changed."));
     }
-    let startup;
+    let edits;
     let changes = match request {
         Request::Changes(changes) => changes,
+        Request::Choices(choices) => {
+            edits = vec![choices.change(&before.setup)?];
+            &edits
+        }
         Request::Startup { entry, starts } => {
-            startup = crate::preferences::set_startup(service, &before, entry, *starts)?;
-            &startup
+            edits = crate::preferences::set_startup(service, &before, entry, *starts)?;
+            &edits
         }
     };
     change_with(&writer, &before, changes, agreed)

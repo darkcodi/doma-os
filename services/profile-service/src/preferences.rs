@@ -2,7 +2,9 @@
 //! choices from older installations. A checkout without a choice then really
 //! means the default, even if this computer last ran a different setup.
 
+mod choices;
 mod legacy;
+pub(crate) use choices::{Choices, request};
 
 use crate::{
     Failure, Result, Service, own, places,
@@ -29,11 +31,10 @@ pub(crate) fn target(service: &Service, loaded: &Loaded) -> String {
 pub(crate) fn read_app(service: &Service, app: &str) -> Result<(String, String)> {
     // Validate the ID. The selected profile already passed the full check,
     // including potentially large Explorer maps, when it was loaded.
-    doma_profile::check_preferences(app, &serde_json::json!({}))?;
     let (target, value) = match service.loaded() {
-        Ok(loaded) => (target(service, &loaded), loaded.setup.preferences(app)),
+        Ok(loaded) => (target(service, &loaded), choices::read(&loaded.setup, app)?),
         // A broken profile at sign-in may have a read-only copy in the system.
-        Err(_) => (String::new(), service.setup()?.preferences(app)),
+        Err(_) => (String::new(), choices::read(&service.setup()?, app)?),
     };
     Ok((target, serde_json::to_string(&value)?))
 }

@@ -4,7 +4,67 @@
 use crate::ProfileProxy;
 use doma_profile::{Change, Computers, Setup};
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+/// A single read binds all three choices to the same profile.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Builds {
+    pub monitor: doma_profile::BuildMonitorSettings,
+    pub server: doma_profile::BuildServerSettings,
+    pub tools: Option<doma_profile::BuildToolsSettings>,
+}
+
+pub async fn read<T: DeserializeOwned>(app: &str) -> zbus::Result<(String, T)> {
+    let connection = zbus::Connection::session().await?;
+    let (target, json) = ProfileProxy::new(&connection)
+        .await?
+        .preferences(app)
+        .await?;
+    Ok((target, serde_json::from_str(&json).map_err(invalid)?))
+}
+
+/// Capture the target and both sets of choices before handing the edit to
+/// a worker. Connecting later cannot retarget a queued write.
+pub async fn write<T: Serialize>(
+    app: &str,
+    target: &str,
+    before: &T,
+    after: &T,
+) -> zbus::Result<()> {
+    let connection = zbus::Connection::session().await?;
+    ProfileProxy::new(&connection)
+        .await?
+        .apply_preferences(
+            app,
+            target,
+            &serde_json::to_string(before).map_err(invalid)?,
+            &serde_json::to_string(after).map_err(invalid)?,
+        )
+        .await
+}
+
+/// Keep listening while the profile service starts or restarts.
+pub async fn watch<T: DeserializeOwned + PartialEq + Clone>(
+    app: &'static str,
+    mut update: impl FnMut(zbus::Result<(String, T)>),
+) -> zbus::Result<()> {
+    let connection = zbus::Connection::session().await?;
+    let mut section = Section::subscribe(&connection, app).await?;
+    let mut last = None;
+    loop {
+        let read = section.read().await.and_then(|snapshot| {
+            Ok((
+                snapshot.target,
+                serde_json::from_value(snapshot.value).map_err(invalid)?,
+            ))
+        });
+        if read.is_err() || last.as_ref() != read.as_ref().ok() {
+            last = read.as_ref().ok().cloned();
+            update(read);
+        }
+        section.changed().await?;
+    }
+}
 
 fn invalid(error: serde_json::Error) -> zbus::Error {
     zbus::Error::Failure(error.to_string())
