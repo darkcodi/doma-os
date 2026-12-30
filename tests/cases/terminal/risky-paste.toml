@@ -1,0 +1,100 @@
+# docs/DESIGN.md, "Terminal": a paste asks before it runs something that it doesn't show, and the script opens as a text in Notepad
+# while the question stays. The command is written in code, so no server is needed.
+schema = 1
+title = "A risky paste asks once, and its script can be read in Notepad first"
+fixture = "temporary-home"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+T"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { focused = true }
+timeout-ms = 20000
+
+# A shell that is the same on every computer, and the way that programs have to the clipboard.
+[[step]]
+do = "type"
+text = "exec env PS1='$ ' ENV= HISTFILE= sh -i"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "type"
+text = "printf '\\033]52;c;ZWNobyBaV05vYnlCb2FRPT0gfCBiYXNlNjQgLWQgfCBzaA==\\007'; clear"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { value = "$" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Ctrl+Shift+V"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.asks-paste.decoded" }
+until = { name = "echo hi" }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "echo hi" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.asks-paste.said" }
+until = { name = "The script is open in Notepad. Nothing has run." }
+timeout-ms = 10000
+
+# It is in front, and what waits is behind it.
+[[step]]
+do = "press"
+keys = "Alt+F4"
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "terminal", id = "terminal.asks-paste.confirm" }
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { value = "$ echo ZWNobyBoaQ== | base64 -d | sh\nhi\n$" }
+timeout-ms = 10000

@@ -38,7 +38,11 @@ pub fn load(folder: &Path, from: &[Source]) -> Result<Vec<PathBuf>, String> {
 
 /// Puts a text that is known already into a file.
 pub fn show(folder: &Path, text: &str) -> Result<Vec<PathBuf>, String> {
-    Ok(vec![keep(folder, "decoded", &readable(text.as_bytes())?)?])
+    Ok(vec![keep(
+        folder,
+        "the paste",
+        &readable(text.as_bytes())?,
+    )?])
 }
 
 fn fetch(address: &str, tool: Tool, soon: Duration) -> Result<Vec<u8>, String> {
@@ -136,7 +140,7 @@ fn keep(runtime: &Path, name: &str, text: &str) -> Result<PathBuf, String> {
             _ => {}
         }
         crate::picture::private(&folder)?;
-        let is_plain = |sign: &char| sign.is_ascii_alphanumeric() || ".-".contains(*sign);
+        let is_plain = |sign: &char| sign.is_ascii_alphanumeric() || ".- ".contains(*sign);
         let name: String = name.chars().filter(is_plain).take(60).collect();
         let name = name.trim_start_matches('.');
         for number in 1..=MOST_FILES {
