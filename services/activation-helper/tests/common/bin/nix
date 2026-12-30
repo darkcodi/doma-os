@@ -54,6 +54,9 @@ case "$1 $2" in
     ;;
 "build --json")
     echo "$*" >>"$here/builds"
+    if [ -e "$here/app-plan" ]; then
+        case $* in *" --dry-run "*) cat "$here/app-plan" >&2; exit 0 ;; esac
+    fi
     case $last in *-doma-1.0.drv^out)
         [ ! -e "$here/compiles" ] || {
             echo '@nix {"action":"start","id":3,"type":104}' >&2

@@ -278,7 +278,58 @@ fn options(hook: &Path, caches: &str) -> Vec<OsString> {
     args
 }
 
+/// Even a dependency whose name resembles a system unit needs a finished
+/// package. Only the exact recipe for the folder of links may run here.
+fn guard_apps(places: &Places, hook: &Path, set: &Path) -> Result<()> {
+    if package(set)? != "doma-apps.drv" {
+        return Err(invalid());
+    }
+    guard(places, hook, &BTreeSet::from([set.to_owned()]))
+}
+
 impl Nix {
+    /// Pin every app until the system itself keeps the set. An app that
+    /// happens to have a system recipe's name still needs a signed download.
+    async fn assemble_apps(
+        &self,
+        set: &Path,
+        cache: &Path,
+        caches: &str,
+        progress: impl FnMut(Progress),
+    ) -> Result<PathBuf> {
+        let hook = cache.join("assemble-apps");
+        guard_apps(&self.places, &hook, set)?;
+        let link = cache.join("apps");
+        let order = |options| Order {
+            targets: vec![out_of(set)],
+            options,
+            keep_at: Some(&link),
+            ..Order::default()
+        };
+        // Stop before fetching a compiler and its inputs. The hook also
+        // covers a cache that loses a package after this check.
+        let mut check = options(&hook, caches);
+        check.push("--dry-run".into());
+        let (done, watch) = self.make(order(check), |_| {}).await?;
+        if !done.success {
+            return Err(retry(watch.what_went_wrong(&done)));
+        }
+        if let Some(drv) = watch.builds.iter().find(|drv| *drv != set) {
+            return Err(Error::build(format!(
+                "A finished package is missing for your apps. The running system is unchanged. Try again.\n\n{}",
+                package(drv)?
+            )));
+        }
+        let (done, watch) = self.make(order(options(&hook, caches)), progress).await?;
+        if !done.success {
+            return Err(Error::build(format!(
+                "Doma couldn't put your apps together from finished packages. The running system is unchanged. Try again.\n\n{}",
+                watch.what_went_wrong(&done)
+            )));
+        }
+        self.built(&done.answer)
+    }
+
     async fn import_programs(&self, cache: &Path, caches: &str, paths: &Paths) -> Result<()> {
         let hook = cache.join("no-builds");
         guard(&self.places, &hook, &BTreeSet::new())?;
@@ -373,6 +424,10 @@ impl Nix {
         self.verify_import(all, &imported).await?;
         // The public release list still applies to every matching path.
         self.compare(listed, &BTreeSet::new(), None).await?;
+        let set = plan.set().ok_or_else(invalid)?;
+        let apps = self
+            .assemble_apps(&set.path, cache, &caches, &mut progress)
+            .await?;
         let hook = cache.join("assemble");
         let mut order = Order {
             targets: vec![out_of(&plan.path)],
@@ -396,7 +451,11 @@ impl Nix {
         if !done.success {
             return Err(retry(watch.what_went_wrong(&done)));
         }
-        self.built(&done.answer)
+        let system = self.built(&done.answer)?;
+        if std::fs::read_link(system.join("doma/apps")).as_ref().ok() != Some(&apps) {
+            return Err(invalid());
+        }
+        Ok(system)
     }
 }
 
@@ -539,6 +598,88 @@ mod tests {
                     .is_err()
             );
             assert!(!cache.path().join("nix-cache-info").exists());
+        }
+    }
+
+    #[test]
+    fn only_the_exact_folder_app_set_can_build_after_a_cache_miss() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("hook");
+        let places = Places::default();
+        let drv = |id: usize, part: &str| PathBuf::from(format!("/nix/store/{id:032}-{part}.drv"));
+        let set = drv(1, "doma-apps");
+        assert!(guard_apps(&places, &script, &drv(1, "etc")).is_err());
+        guard_apps(&places, &script, &set).unwrap();
+        for path in [
+            set.clone(),
+            drv(2, "doma-apps"),
+            drv(3, "unit-tool"),
+            drv(4, "hello"),
+        ] {
+            let done = std::process::Command::new("/bin/sh")
+                .arg(&script)
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert_eq!(done.status.success(), path == set, "{path:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn folder_apps_can_use_signed_downloads_but_never_retry_with_fallback() {
+        use std::fs;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let places = crate::places::tests::inside(root);
+        fs::create_dir(&places.nix).unwrap();
+        fs::create_dir(&places.store).unwrap();
+        let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/bin/nix");
+        fs::copy(fake, places.nix.join("nix")).unwrap();
+        let plan = places
+            .store
+            .join("00000000000000000000000000000001-doma-apps.drv");
+        fs::write(&plan, r#"{"apps":["hello"]}"#).unwrap();
+        let dry_run = root.join("app-plan");
+        fs::write(&dry_run, "").unwrap();
+        let nix = Nix::new(places);
+        let caches = nix.other_caches(false).await.unwrap();
+        let cache = root.join("first");
+        fs::create_dir(&cache).unwrap();
+        let set = nix
+            .assemble_apps(&plan, &cache, &caches, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(fs::read_link(cache.join("apps")).unwrap(), set);
+        fs::write(root.join("github-is-down"), "").unwrap();
+        let cache = root.join("second");
+        fs::create_dir(&cache).unwrap();
+        let error = nix
+            .assemble_apps(&plan, &cache, &caches, |_| {})
+            .await
+            .unwrap_err();
+        assert!(error.text.contains("finished packages"));
+        fs::write(&dry_run, r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/00000000000000000000000000000002-hello.drv"}"#).unwrap();
+        let cache = root.join("third");
+        fs::create_dir(&cache).unwrap();
+        let error = nix
+            .assemble_apps(&plan, &cache, &caches, |_| {})
+            .await
+            .unwrap_err();
+        assert!(error.text.contains("hello.drv"));
+        let builds = fs::read_to_string(root.join("builds")).unwrap();
+        assert_eq!(builds.lines().count(), 5, "{builds}");
+        assert!(builds.lines().last().unwrap().contains("--dry-run"));
+        for call in builds.lines() {
+            assert!(call.contains("--store local"));
+            assert!(
+                call.contains(
+                    "--option substituters https://cache.nixos.org/ https://cache.example"
+                )
+            );
+            assert!(call.contains("--option require-sigs true"));
+            assert!(call.contains("--option pre-build-hook "));
+            assert!(call.contains("--option fallback false"));
+            assert!(!call.contains("--fallback") && !call.contains("trusted="));
         }
     }
 
