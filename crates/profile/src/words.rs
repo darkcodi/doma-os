@@ -1712,43 +1712,49 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         );
         out.push(said.then(": ", on_or_off(new.changes.automatic)));
     }
-    let asks = |on| if on { rank::OWNER } else { rank::ASK };
-    if old.security.known_holes != new.security.known_holes {
-        let title = "Look for known holes in packages";
-        let said = Said::new("security.known-holes", rank::OWNER, title);
-        out.push(said.then(": ", on_or_off(new.security.known_holes)));
-    }
-    if old.security.keys_in_files != new.security.keys_in_files {
-        let title = "Look for keys in your files";
-        let said = Said::new("security.keys-in-files", rank::OWNER, title);
-        out.push(said.then(": ", on_or_off(new.security.keys_in_files)));
-    }
-    if old.security.ask_for_root != new.security.ask_for_root {
-        let title = "Ask before a program becomes root";
-        let said = Said::new(
+    // Without one of the first three, something happens that would have asked. The others only say something.
+    let (was, is) = (&old.security, &new.security);
+    for (key, without, title, before, now) in [
+        (
             "security.ask-for-root",
-            asks(new.security.ask_for_root),
-            title,
-        );
-        out.push(said.then(": ", on_or_off(new.security.ask_for_root)));
-    }
-    if old.security.keys_in_pushes != new.security.keys_in_pushes {
-        let title = "Ask before a push with a key in it";
-        let said = Said::new(
-            "security.keys-in-pushes",
-            asks(new.security.keys_in_pushes),
-            title,
-        );
-        out.push(said.then(": ", on_or_off(new.security.keys_in_pushes)));
-    }
-    if old.security.new_projects != new.security.new_projects {
-        let title = "Ask before a new project starts something";
-        let said = Said::new(
+            rank::ASK,
+            "Ask before a program becomes root",
+            was.ask_for_root,
+            is.ask_for_root,
+        ),
+        (
             "security.new-projects",
-            asks(new.security.new_projects),
-            title,
-        );
-        out.push(said.then(": ", on_or_off(new.security.new_projects)));
+            rank::ASK,
+            "Ask before a new project starts something",
+            was.new_projects,
+            is.new_projects,
+        ),
+        (
+            "security.keys-in-pushes",
+            rank::ASK,
+            "Ask before a push with a key in it",
+            was.keys_in_pushes,
+            is.keys_in_pushes,
+        ),
+        (
+            "security.keys-in-files",
+            rank::OWNER,
+            "Look for keys in your files",
+            was.keys_in_files,
+            is.keys_in_files,
+        ),
+        (
+            "security.known-holes",
+            rank::OWNER,
+            "Look for known holes in packages",
+            was.known_holes,
+            is.known_holes,
+        ),
+    ] {
+        if before != now {
+            let rank = if now { rank::OWNER } else { without };
+            out.push(Said::new(key, rank, title).then(": ", on_or_off(now)));
+        }
     }
 }
 
