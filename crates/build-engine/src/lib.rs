@@ -3,6 +3,7 @@
 //! Paths sent back to the client refer to /workspace and /target inside the sandbox.
 
 mod process;
+pub use process::run_folder_command;
 mod schedule;
 pub use schedule::Cancellation;
 

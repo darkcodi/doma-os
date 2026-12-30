@@ -1,7 +1,7 @@
 //! The only process outside each sandbox is Bubblewrap. Stop that exact child and
 //! the private PID namespace goes with it. Never signal by a name.
 
-use crate::{Cancellation, Span, Usage, usage};
+use crate::{Cancellation, Event, Report, Span, Usage, usage};
 use anyhow::{Context, Result};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
@@ -78,6 +78,54 @@ pub(crate) fn run(
     command: &mut Command,
     stop: &Cancellation,
     span: Span,
+    update: impl FnMut(Update) -> Result<()>,
+) -> Result<Span> {
+    run_with_stdout(command, Stdio::piped(), stop, span, update)
+}
+
+/// Finish the server's Bubblewrap command with the installed worker and the
+/// program and arguments of one Folder step. As for a fetch, there is no
+/// compiler cache to supervise. Only the supervisor sees the sampling socket.
+/// The JSON and binary archives on stdout go straight to the caller's file.
+pub fn run_folder_command(
+    sandbox: &mut Command,
+    program: &Command,
+    stdout: Stdio,
+    stop: &Cancellation,
+    mut emit: impl FnMut(Event) -> Result<()>,
+) -> Result<Report> {
+    let measurements = tempfile::tempdir()?;
+    sandbox
+        .arg("--bind")
+        .arg(measurements.path())
+        .args(["/measure", "--ro-bind"])
+        .arg(crate::tools::worker(&None)?)
+        .args(["/tools/fetch-in-sandbox", "--", "/tools/fetch-in-sandbox"])
+        .arg(program.get_program())
+        .args(program.get_args());
+    // This is the worker's existing cache-free entry point. It collects
+    // child resource usage inside the PID namespace and writes /measure/fetch.
+    let span = Span {
+        kind: "fetch".into(),
+        ..Default::default()
+    };
+    let span = run_with_stdout(sandbox, stdout, stop, span, |update| {
+        emit(match update {
+            Update::Usage(sample) => Event::Usage(sample),
+            Update::Line(true, bytes, _) => Event::Stderr(bytes),
+            Update::Line(false, bytes, _) => Event::Stdout(bytes),
+        })
+    })?;
+    let mut output = crate::output::Output::default();
+    output.account(span, measurements.path());
+    Ok(output.report)
+}
+
+fn run_with_stdout(
+    command: &mut Command,
+    stdout: Stdio,
+    stop: &Cancellation,
+    span: Span,
     mut update: impl FnMut(Update) -> Result<()>,
 ) -> Result<Span> {
     if stop.cancelled() {
@@ -93,7 +141,7 @@ pub(crate) fn run(
     };
     let mut child = command
         .stdin(input)
-        .stdout(Stdio::piped())
+        .stdout(stdout)
         .stderr(Stdio::piped())
         .spawn()
         .context("Could not start the isolated build. Check that Bubblewrap is installed.")?;
@@ -230,6 +278,37 @@ mod tests {
     use std::os::fd::AsRawFd;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn folder_stdout_stays_binary_and_diagnostics_reach_the_observer() -> Result<()> {
+        let mut out = tempfile::tempfile()?;
+        let mut child = Command::new("sh");
+        child.args(["-c", "printf 'a\\000b'; printf 'one\\ntwo' >&2; exit 7"]);
+        let mut diagnostics = Vec::new();
+        let mut usage = Vec::new();
+        let span = run_with_stdout(
+            &mut child,
+            out.try_clone()?.into(),
+            &Cancellation::default(),
+            Span::default(),
+            |update| {
+                match update {
+                    Update::Usage(sample) => usage.push(sample),
+                    Update::Line(true, bytes, _) => diagnostics.push(bytes),
+                    Update::Line(false, ..) => panic!("stdout went through the line reader"),
+                }
+                Ok(())
+            },
+        )?;
+        assert_eq!(span.status, 7);
+        assert_eq!(usage, [Some(Usage::default()), None]);
+        assert_eq!(diagnostics, [b"one\n".as_slice(), b"two"]);
+        std::io::Seek::rewind(&mut out)?;
+        let mut bytes = Vec::new();
+        out.read_to_end(&mut bytes)?;
+        assert_eq!(bytes, b"a\0b");
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires a fresh Bubblewrap namespace outside the build server's sandbox"]
