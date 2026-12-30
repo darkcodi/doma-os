@@ -57,6 +57,11 @@ impl Places {
             home: home.canonicalize().unwrap_or(home),
         })
     }
+
+    fn file(&self, key: &Path) -> PathBuf {
+        self.state
+            .join(format!("{}.json", crate::id_of([&key.to_string_lossy()])))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +85,8 @@ pub struct Record {
     pub allowed: Vec<String>,
     /// What stood in a window that was closed without an answer.
     pub seen: Vec<String>,
+    /// At the last look, there was nothing to ask about.
+    pub is_quiet: bool,
     pub away: Vec<block::Away>,
     pub keys: Vec<block::Key>,
 }
@@ -111,9 +118,7 @@ impl Project {
         };
         let repository = whose::repository_of(&root);
         let key = repository.clone().unwrap_or_else(|| root.clone());
-        let file = places
-            .state
-            .join(format!("{}.json", crate::id_of([&key.to_string_lossy()])));
+        let file = places.file(&key);
         let folder = folder_id(&key);
         let known = read(&file).filter(|record| record.folder == folder && !folder.is_empty());
         let nothing = |root: &Path| Look {
@@ -128,12 +133,18 @@ impl Project {
             } else {
                 look(&root, record.came_unpacked)?
             };
-            return Ok(Some(Project {
+            let mut project = Project {
                 root,
                 record,
                 look,
                 file,
-            }));
+            };
+            let is_quiet = project.state() == State::Quiet;
+            if project.record.is_quiet != is_quiet {
+                project.record.is_quiet = is_quiet;
+                project.save(places)?;
+            }
+            return Ok(Some(project));
         }
         let is_owners =
             repository.is_some() && whose::is_owners(&root, &whose::accounts(&places.profile));
@@ -169,17 +180,32 @@ impl Project {
                 record.allowed.push(id);
             }
         }
-        let project = Project {
+        let mut project = Project {
             root,
             record,
             look,
             file,
         };
+        project.record.is_quiet = project.state() == State::Quiet;
         // A folder without anything to say would only leave files behind.
         if repository.is_some() || !project.look.is_empty() {
             project.save(places)?;
         }
         Ok(Some(project))
+    }
+
+    /// Whether the project around this folder needs another look when somebody only goes there. What Git changes is looked at right away,
+    /// and nobody should wait for that at every `cd`.
+    pub fn is_settled(places: &Places, folder: &Path) -> bool {
+        root_of(folder, &places.home).is_none_or(|root| {
+            let key = whose::repository_of(&root).unwrap_or(root);
+            read(&places.file(&key)).is_some_and(|record| {
+                record.folder == folder_id(&key)
+                    && (record.is_owners
+                        || record.is_quiet
+                        || record.answer == Some(Answer::Blocked))
+            })
+        })
     }
 
     pub fn state(&self) -> State {

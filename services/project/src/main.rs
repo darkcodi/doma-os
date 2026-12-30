@@ -99,6 +99,9 @@ fn is_a_persons_place(places: &Places, root: &Path) -> bool {
 }
 
 fn entered(places: &Places, folder: &Path) -> io::Result<()> {
+    if Project::is_settled(places, folder) {
+        return Ok(());
+    }
     let Some(mut project) = Project::at(places, folder)? else {
         return Ok(());
     };

@@ -18,6 +18,9 @@ __doma_entered() {
 # Not in the first place, which a line such as PROMPT_COMMAND=... in ~/.bashrc overwrites.
 PROMPT_COMMAND=("${PROMPT_COMMAND[@]-}" __doma_entered)
 # The first folder. Ctrl+C ends only the waiting and not the rest of the start.
-trap : INT
-__doma_entered
-trap - INT
+__doma_at=$PWD
+if [[ -x @program@ ]]; then
+  trap : INT
+  @program@ entered "$PWD"
+  trap - INT
+fi

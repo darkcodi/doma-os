@@ -55,6 +55,9 @@ pub fn walk(root: &Root, finds: &mut Finds) -> bool {
     let mut left = MOST;
     let mut is_whole = true;
     let mut folders = VecDeque::from([(PathBuf::new(), 0)]);
+    // An archive can bring other repositories inside of its own.
+    let own = Path::new(".git");
+    let has_own = !finds.came_unpacked && (root.is(own, Is::Folder) || root.is(own, Is::File));
     if finds.came_unpacked {
         git::repository(root, Path::new(".git"), Path::new(""), false, finds);
     }
@@ -63,6 +66,11 @@ pub fn walk(root: &Root, finds: &mut Finds) -> bool {
         left -= entries.len();
         if left == 0 {
             return false;
+        }
+        // Somebody has cloned another project into this one. It has a look of its own.
+        let is_another = has_own && !at.as_os_str().is_empty();
+        if is_another && entries.contains(&(".git".into(), Is::Folder)) {
+            continue;
         }
         // Packages that were installed. Their scripts aren't the project's.
         let is_installed = at

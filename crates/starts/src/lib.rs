@@ -180,29 +180,29 @@ pub fn root_of(folder: &Path, home: &Path) -> Option<PathBuf> {
         }
         return Some(own.to_owned());
     }
-    const TELLS: [&str; 15] = [
+    // A folder full of projects can have an AGENTS.md of its own, so that alone says nothing about what is above.
+    const TELLS: [&str; 13] = [
         ".cargo",
         ".claude",
         ".codex",
         ".cursor",
         ".gemini",
         ".mcp.json",
+        ".mise.toml",
         ".opencode",
         ".vscode",
         "AGENTS.md",
         "CLAUDE.md",
-        "Cargo.toml",
         "mise.toml",
-        ".mise.toml",
         "opencode.json",
-        "package.json",
     ];
-    let tells = |at: &&Path| {
-        TELLS
-            .iter()
-            .any(|name| at.join(name).symlink_metadata().is_ok())
+    let has = |at: &Path, names: &[&str]| {
+        let is_there = |name: &&str| at.join(name).symlink_metadata().is_ok();
+        names.iter().any(is_there)
     };
-    inside().filter(tells).last().map(Path::to_owned)
+    let outermost = inside().filter(|at| has(at, &["Cargo.toml", "package.json"]));
+    let nearest = || inside().find(|at| has(at, &TELLS));
+    outermost.last().or_else(nearest).map(Path::to_owned)
 }
 
 #[cfg(test)]

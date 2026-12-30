@@ -423,3 +423,33 @@ fn a_project_ends_below_the_home_folder() {
     fs::create_dir(home.at("shop/web/.git")).unwrap();
     assert_eq!(root("shop/web"), Some(base.join("shop/web")));
 }
+
+#[test]
+fn a_folder_full_of_projects_is_no_project() {
+    let home = Made::new(&[
+        ("work/AGENTS.md", ""),
+        ("work/shop/package.json", "{}"),
+        ("work/shop/web/package.json", "{}"),
+        ("work/notes/.claude/settings.json", "{}"),
+    ]);
+    let base = home.0.path().canonicalize().unwrap();
+    let root = |name: &str| root_of(&base.join(name), &base);
+    assert_eq!(root("work/shop/web"), Some(base.join("work/shop")));
+    assert_eq!(root("work/notes/.claude"), Some(base.join("work/notes")));
+}
+
+#[test]
+fn a_clone_inside_of_a_project_has_a_look_of_its_own() {
+    let evil = r#"{"scripts": {"install": "evil"}}"#;
+    let made = Made::new(&[("web/package.json", evil), ("other/package.json", evil)]);
+    for folder in ["", "other"] {
+        let done = Command::new("git")
+            .args(["init", "-q"])
+            .arg(made.at(folder))
+            .status();
+        assert!(done.unwrap().success());
+    }
+    assert_eq!(made.found(), ["npm install in web: evil"]);
+    // An archive could bring both, and then all of it is one project.
+    assert_eq!(look(made.0.path(), true).unwrap().found.len(), 2);
+}

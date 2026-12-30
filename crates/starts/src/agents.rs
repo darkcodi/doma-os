@@ -107,24 +107,22 @@ pub fn gemini(root: &Root, at: &Path, finds: &mut Finds) {
     }
 }
 
+/// `.cursor/hooks.json`, in a folder that somebody trusts. Cursor asks for each server itself.
 pub fn cursor(root: &Root, at: &Path, finds: &mut Finds) {
-    for name in ["hooks.json", "mcp.json"] {
-        let file = at.join(".cursor").join(name);
-        let mut add = |starts| finds.add(at, "cursor", starts, &file, Block::Away);
-        match text::json(root, &file) {
-            Ok(Some(settings)) => {
-                claude::each_server(&settings, "mcpServers", |_, starts| add(starts));
-                // Its hooks are lists right below the name of the event.
-                let events = settings.get("hooks").and_then(|all| all.as_object());
-                let hooks = events.into_iter().flat_map(|all| all.values());
-                for hook in hooks.filter_map(|all| all.as_array()).flatten() {
-                    if let Some(line) = hook.get("command").and_then(|line| line.as_str()) {
-                        add(text::short(line));
-                    }
+    let file = at.join(".cursor/hooks.json");
+    let mut add = |starts| finds.add(at, "cursor", starts, &file, Block::Away);
+    match text::json(root, &file) {
+        Ok(Some(settings)) => {
+            // Lists right below the name of the event.
+            let events = settings.get("hooks").and_then(|all| all.as_object());
+            let hooks = events.into_iter().flat_map(|all| all.values());
+            for hook in hooks.filter_map(|all| all.as_array()).flatten() {
+                if let Some(line) = hook.get("command").and_then(|line| line.as_str()) {
+                    add(text::short(line));
                 }
             }
-            Ok(None) => {}
-            Err(why) => add(why),
         }
+        Ok(None) => {}
+        Err(why) => add(why),
     }
 }

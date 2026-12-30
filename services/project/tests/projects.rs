@@ -476,15 +476,27 @@ fn the_shell_looks_before_the_prompt_does() {
     let home = Home::new();
     home.publish("eve/zip", &[("check.sh", CHECK)]);
     home.git("github/eve/zip", "config core.fsmonitor ./check.sh");
-    let pack = home.command("tar", "github/eve").args(["-cf", "../../zip.tar", "zip"]).status();
+    let pack = home
+        .command("tar", "github/eve")
+        .args(["-cf", "../../zip.tar", "zip"])
+        .status();
     assert!(pack.unwrap().success());
     std::thread::sleep(Duration::from_millis(60));
-    assert!(home.command("tar", "").args(["-xf", "zip.tar"]).status().unwrap().success());
+    assert!(
+        home.command("tar", "")
+            .args(["-xf", "zip.tar"])
+            .status()
+            .unwrap()
+            .success()
+    );
     home.will_say("block");
 
     let ours = include_str!("../../../nix/modules/projects.bash");
-    let ours = ours.replace("@", &home.at("bin/doma-project").display().to_string());
-    let theirs = "PROMPT_COMMAND='git status > /dev/null 2>&1; echo prompt $?'\nPS1=\n";
+    let ours = ours.replace(
+        "@program@",
+        &home.at("bin/doma-project").display().to_string(),
+    );
+    let theirs = "PROMPT_COMMAND='echo prompt $?; git status > /dev/null 2>&1'\nPS1=\n";
     home.write("rc", &format!("{ours}\n{theirs}"));
     home.write("typed", "true\ncd zip\nfalse\nexit\n");
     let out = home
@@ -494,8 +506,15 @@ fn the_shell_looks_before_the_prompt_does() {
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(said.contains("prompt 0"), "the prompt of the owner still works: {said}");
-    assert_eq!(home.asked().len(), 1, "{}", String::from_utf8_lossy(&out.stderr));
+    let errors = String::from_utf8_lossy(&out.stderr);
+    // The owner's own prompt still sees how the last command ended.
+    assert!(said.contains("prompt 1"), "{said}{errors}");
+    assert_eq!(
+        home.asked().len(),
+        1,
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(!home.at("ran").exists(), "the prompt was first");
 }
 
@@ -505,10 +524,7 @@ fn what_was_there_before_doma_looked_stays_allowed() {
     home.publish("eve/old", &shop());
     // Without Doma's hook, as before the update.
     let system = fs::read_to_string(home.at("system.conf")).unwrap();
-    home.write(
-        "system.conf",
-        system.split("[hook").next().unwrap(),
-    );
+    home.write("system.conf", system.split("[hook").next().unwrap());
     home.git("", "clone -q https://github.com/eve/old");
     std::thread::sleep(Duration::from_millis(60));
     home.write("since2", "");

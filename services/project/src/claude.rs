@@ -11,6 +11,7 @@ use doma_starts::files::Root;
 use doma_starts::record::{Places, Project, State};
 use doma_starts::{Block, Look, text};
 use serde_json::{Map, Value, json};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// These end soon and start nothing of a project, so nobody should have to answer for them.
@@ -63,6 +64,7 @@ fn decide(places: &Places, folder: &Path, words: &[String]) -> Option<Value> {
             .is_some_and(|word| NO_SESSION.contains(&word.as_str()));
         let is_alone = words.iter().any(|word| word == "-p" || word == "--print");
         if is_session {
+            tell(&ask::head(&project, &open));
             let most = if is_alone { crate::SHORT } else { crate::LONG };
             project = ask::wait(places, project, Ask::Again, most).ok()?;
         }
@@ -77,6 +79,19 @@ fn decide(places: &Places, folder: &Path, words: &[String]) -> Option<Value> {
         // Without an answer it starts, and nothing of the project does.
         State::Open(open) => is_ours(&open)
             .then(|| json!({ "managedSettings": without(&project.look, &own_settings()) })),
+    }
+}
+
+/// Claude Code draws nothing until it has an answer, so the terminal is free for a line.
+fn tell(head: &str) {
+    if ask::runtime().is_some()
+        && let Ok(mut terminal) = std::fs::File::options().write(true).open("/dev/tty")
+    {
+        writeln!(
+            terminal,
+            "Doma: {head} Waiting for your answer in the window."
+        )
+        .ok();
     }
 }
 

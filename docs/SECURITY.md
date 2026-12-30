@@ -339,9 +339,9 @@ A kernel that can't refuse one of these is a warning in the log, and the archive
 
 A project can bring settings that start programs, and most tools don't say so. A cloned project once ran a command here as soon as something called `git status` in one of its folders. So Doma looks at every project that isn't yours before it can start something, and [a window](DESIGN.md#a-new-project) shows each command.
 
-**What it knows:** hooks, MCP servers, key helpers and risky variables of Claude Code (`.claude`, `.mcp.json`), servers of Codex, plugins and servers of opencode, Gemini and Cursor, the scripts of `npm install` and its relatives, a Git repository hidden inside of the project, a `.git` that came in an archive, `.cargo/config.toml`, `rust-toolchain.toml`, tasks of VS Code that start with the folder, and `mise install`. It also counts characters that nobody sees in files for agents, such as `AGENTS.md`. `doma look FOLDER` prints the same for you and for agents.
+**What it knows:** hooks, MCP servers, key helpers and risky variables of Claude Code (`.claude`, `.mcp.json`), servers of Codex and Gemini, hooks of Gemini and Cursor, plugins and servers of opencode, the scripts of `npm install` and its relatives, a Git repository hidden inside of the project, a `.git` that came in an archive, `.cargo/config.toml`, `rust-toolchain.toml`, tasks of VS Code that start with the folder, and `mise install`. It also counts characters that nobody sees in files for agents, such as `AGENTS.md`. `doma look FOLDER` prints the same for you and for agents.
 
-**What it doesn't know:** a `build.rs`, a `Makefile` or a test, because whoever builds a project runs its code. What direnv, Codex and Neovim ask themselves isn't repeated. A tool that isn't in this list can start something without a word.
+**What it doesn't know:** a `build.rs`, a `Makefile` or a test, because whoever builds a project runs its code. What direnv asks itself isn't repeated, and neither are the hooks of Codex and the servers of Cursor. A tool that isn't in this list can start something without a word.
 
 | When it looks | How |
 | --- | --- |
@@ -349,6 +349,8 @@ A project can bring settings that start programs, and most tools don't say so. A
 | You go to a folder for the first time in bash, zsh or fish, or open a terminal there | Before the prompt appears. That is how a project from an archive is seen |
 | Claude Code starts | It asks Doma for settings before it reads the project (`/etc/claude-code/managed-settings.d/50-doma.json`) |
 | npm or pnpm is about to run a script of the project | They run it through `doma-script-shell` |
+
+Explorer shows files and starts none, so it doesn't look. **A clone in a hidden folder or outside of your home folder opens no window by itself,** because package managers clone there, too. Claude Code, npm and pnpm still ask before they start something of it.
 
 **Until you answer,** and if you close the window, this much is held:
 
