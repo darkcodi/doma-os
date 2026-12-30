@@ -413,6 +413,27 @@ impl Vault {
         Ok(names)
     }
 
+    /// A name for an entry that isn't there yet.
+    pub(crate) fn new_name() -> Result<String> {
+        let name = hex::encode(random::<16>()?.as_slice());
+        Ok(format!("{ENTRIES}{}/{}", &name[..1], &name[1..]))
+    }
+
+    /// Puts new and changed entries on the disk together. All of them, or none if it is full.
+    pub(crate) fn put_all(&mut self, entries: BTreeMap<String, Entry>) -> Result<()> {
+        let mut new = Vec::with_capacity(entries.len());
+        for (path, entry) in entries {
+            let sealed = sealed(&self.current.key, &path, &entry)?;
+            new.push((path, Kept { entry, sealed }));
+        }
+        write_all(
+            &self.folder,
+            new.iter().map(|(path, kept)| (path, &kept.sealed)),
+        )?;
+        self.entries.extend(new);
+        Ok(())
+    }
+
     /// Changes an entry. The closure gets the time that this change has.
     pub fn change(
         &mut self,

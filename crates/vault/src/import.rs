@@ -1,9 +1,17 @@
 //! Many entries at once, as `doma-key-import` reads them out of a file.
+//!
+//! **Bringing the same file again changes and doubles nothing,** and neither does another file with the same logins, such as the table of a
+//! browser after an export of 1Password. What the owner has changed or deleted here in the meantime stays like that.
 
 use crate::entry::{Entry, Stamp};
-use crate::{Result, Vault};
-use doma_keys::{NewEntry, Secret, field};
+use crate::{Error, Result, Vault};
+use doma_keys::{Kind, NewEntry, Secret, field, host};
 use jiff::Timestamp;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
+
+/// Who has made a change, for **Earlier values**. The same on every computer, so the same file on two of them makes the same entries.
+const BY: &str = "import";
 
 /// What came of it.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -13,77 +21,200 @@ pub struct Imported {
     pub same: usize,
     /// The owner has deleted these here, so they stay deleted.
     pub deleted: usize,
+    /// The names of the changed ones.
+    pub touched: Vec<String>,
+}
+
+/// Finds the entry that a new one belongs to. Passwords are in here only as checksums.
+#[derive(Default)]
+struct Index {
+    from: HashMap<(String, String), Vec<String>>,
+    same: HashMap<[u8; 32], Vec<String>>,
+}
+
+/// The program that gives numbers to its entries: `1password` or `firefox`. A table has none, and there we make one up out of what the row
+/// says.
+fn numbered(from: &str) -> Option<&str> {
+    let (program, _) = from.split_once(':')?;
+    (program != "table").then_some(program)
+}
+
+/// A checksum of what makes two entries the same thing, wherever they come from: site, name and password, or the key itself.
+fn identity<'a>(kind: &str, get: impl Fn(&str) -> Option<&'a str>) -> Option<[u8; 32]> {
+    let some = |name| get(name).filter(|text: &&str| !text.is_empty());
+    let parts = match Kind::parse(kind) {
+        Kind::Login => {
+            let site = host(some(field::WEBSITE)?);
+            let user = some(field::USER).unwrap_or_default();
+            [site, user, some(field::PASSWORD)?]
+        }
+        Kind::SshKey => [some(field::PUBLIC_KEY)?, "", ""],
+        _ => return None,
+    };
+    let mut sum = Sha256::new_with_prefix(kind);
+    for part in parts {
+        sum.update([0]);
+        sum.update(part.len().to_be_bytes());
+        sum.update(part);
+    }
+    Some(sum.finalize().into())
+}
+
+impl Index {
+    fn add(&mut self, name: &str, entry: &Entry) {
+        if let Some(from) = entry.get(field::FROM).filter(|from| !from.is_empty()) {
+            let from = (entry.kind.clone(), from.to_owned());
+            self.from.entry(from).or_default().push(name.into());
+        }
+        if let Some(same) = identity(&entry.kind, |name| entry.get(name)) {
+            self.same.entry(same).or_default().push(name.into());
+        }
+    }
 }
 
 impl Vault {
-    /// Puts everything into the vault. What came from the same place before is changed, and keeps its earlier values.
+    /// Puts everything into the vault, or nothing if the disk is full. What came from the same place before is changed, and keeps its
+    /// earlier values.
     pub fn import(&mut self, entries: &[NewEntry], now: u64) -> Result<Imported> {
+        let mut index = Index::default();
+        for (name, entry) in self.entries() {
+            index.add(name, entry);
+        }
         let mut done = Imported::default();
-        let mut new = Vec::new();
-        for entry in entries {
-            let from = entry.plain(field::FROM);
-            let is_same = |old: &Entry| {
-                !from.is_empty()
-                    && old.get(field::FROM) == Some(from)
-                    && old.kind == entry.kind.as_str()
+        // New ones and changed ones, by their names.
+        let mut work: BTreeMap<String, Entry> = BTreeMap::new();
+        for new in entries {
+            // Passwords of apps have a place of their own, and nobody here knows what else a newer Doma has.
+            if matches!(new.kind, Kind::App | Kind::Other(_)) {
+                return Err(Error::Other(
+                    "There is something in this import that Doma Keys can't keep.".into(),
+                ));
+            }
+            let from = new.plain(field::FROM);
+            let own = |name: &String| work.get(name).or_else(|| self.get(name));
+            let is_there = |name: &&String| own(name).is_some_and(|own| own.deleted().is_none());
+            let by_from = index
+                .from
+                .get(&(new.kind.as_str().to_owned(), from.to_owned()));
+            let by_from = by_from.map_or(&[][..], Vec::as_slice);
+            let same = identity(new.kind.as_str(), |name| new.get(name).map(Secret::reveal));
+            let same = same.and_then(|same| index.same.get(&same));
+            let same = same.map_or(&[][..], Vec::as_slice);
+            let one_of_from = by_from.iter().find(is_there);
+            let one_of_same = same.iter().filter(is_there).find(|name| {
+                // A program that has two entries with the same password means two.
+                let theirs = own(name).and_then(|own| own.get(field::FROM));
+                let program = numbered(from);
+                program.is_none() || theirs.and_then(numbered) != program || theirs == Some(from)
+            });
+            // The number of a table is made of its title, so what is in the row says more.
+            let found = match numbered(from) {
+                Some(_) => one_of_from.or(one_of_same),
+                None => one_of_same.or(one_of_from),
             };
-            let same = || self.entries().filter(|(_, old)| is_same(old));
-            let was_there = same().next().is_some();
-            let there = same()
-                .find(|(_, old)| old.deleted().is_none())
-                .map(|(name, old)| (name.to_owned(), old.clone()));
-            let Some((name, old)) = there else {
-                match was_there {
-                    true => done.deleted += 1,
-                    false => new.push(self.entry_of(entry, now)),
+            let Some(name) = found.cloned() else {
+                if !by_from.is_empty() {
+                    done.deleted += 1;
+                    continue;
                 }
+                let (name, entry) = (Vault::new_name()?, entry_of(new, now));
+                index.add(&name, &entry);
+                work.insert(name, entry);
+                done.new += 1;
                 continue;
             };
-            let knows = |field: &(String, Secret)| {
-                let (name, text) = field;
-                let earlier = old.earlier(name).iter();
-                // What was changed here in the meantime is newer than the file.
-                old.get(name) == Some(text.reveal())
-                    || earlier
-                        .into_iter()
-                        .any(|v| v.text.as_deref() == Some(text.reveal()))
-            };
-            let new: Vec<_> = entry.fields.iter().filter(|field| !knows(field)).collect();
-            if new.is_empty() {
+            let is_own = by_from.contains(&name);
+            let Some(old) = own(&name) else { continue };
+            let mut entry = old.clone();
+            take_in(&mut entry, new, is_own, now);
+            if entry == *old {
                 done.same += 1;
                 continue;
             }
-            self.change(&name, now, |entry, at| {
-                for (field, text) in new {
-                    entry.set(field, Some(text.reveal()), at.clone());
+            let was_there = self.get(&name).is_some() && !done.touched.contains(&name);
+            match was_there {
+                true => {
+                    done.changed += 1;
+                    done.touched.push(name.clone());
                 }
-            })?;
-            done.changed += 1;
+                // The same thing twice in one file.
+                false => done.same += 1,
+            }
+            work.insert(name, entry);
         }
-        done.new = self.add_all(new)?.len();
+        self.put_all(work)?;
         Ok(done)
     }
+}
 
-    fn entry_of(&self, new: &NewEntry, now: u64) -> Entry {
-        let at = |time: Option<Timestamp>| Stamp {
-            // A program could name any time. One that is still to come would win over every change.
-            time: match time.map(|time| u64::try_from(time.as_millisecond()).unwrap_or(1)) {
-                None => now,
-                Some(time) => time.clamp(1, now),
-            },
-            by: "import".into(),
+/// Changes an entry that is there. If it is from somewhere else (`is_own` is false), it only gets what it doesn't have yet.
+fn take_in(entry: &mut Entry, new: &NewEntry, is_own: bool, now: u64) {
+    let had = |entry: &Entry, name: &str, text: &Secret| {
+        let earlier = entry.earlier(name).iter();
+        let mut earlier = earlier.filter_map(|value| value.text.as_deref());
+        entry.get(name) == Some(text.reveal()) || earlier.any(|text_of| text_of == text.reveal())
+    };
+    for (name, text) in &new.fields {
+        let is_new_field = entry.since(name).is_none();
+        // A real number is worth more than one that we made up for a table.
+        let is_better = name == field::FROM
+            && numbered(text.reveal()).is_some()
+            && entry.get(name).and_then(numbered).is_none();
+        // What was there before the last change here isn't news.
+        if had(entry, name, text) || !is_own && !is_new_field && !is_better {
+            continue;
+        }
+        let told = new.changed.and_then(milliseconds);
+        let newest = entry.since(name).map_or(0, |at| at.time);
+        let at = match told {
+            // The file is older than what is here. Its value isn't lost, and it doesn't count.
+            Some(told) if told < newest => stamp(told),
+            _ => entry.next(now, BY),
         };
-        let mut entry = Entry::new(new.kind.as_str(), at(new.made));
-        for (name, text) in &new.fields {
-            entry.put(name, Some(text.reveal()), at(new.changed));
-        }
-        for (name, text, until) in &new.earlier {
-            // Before the value that counts, whatever the other program says.
-            let mut earlier = at(Some(*until));
-            let newest = at(new.changed).time.saturating_sub(1);
-            earlier.time = earlier.time.min(newest);
-            entry.put(name, Some(text.reveal()), earlier);
-        }
-        entry
+        entry.put(name, Some(text.reveal()), at);
     }
+    if !is_own {
+        return;
+    }
+    for (name, text, until) in &new.earlier {
+        if !had(entry, name, text) {
+            let newest = entry.since(name).map_or(now, |at| at.time);
+            let until = milliseconds(*until).unwrap_or(1);
+            entry.put(
+                name,
+                Some(text.reveal()),
+                stamp(until.min(newest.saturating_sub(1))),
+            );
+        }
+    }
+}
+
+fn milliseconds(time: Timestamp) -> Option<u64> {
+    u64::try_from(time.as_millisecond()).ok()
+}
+
+fn stamp(time: u64) -> Stamp {
+    Stamp {
+        time: time.max(1),
+        by: BY.into(),
+    }
+}
+
+fn entry_of(new: &NewEntry, now: u64) -> Entry {
+    // A file can name any time. One that is still to come would win over every change.
+    let at = |time: Option<Timestamp>| match time {
+        None => stamp(now),
+        Some(time) => stamp(milliseconds(time).unwrap_or(1).min(now)),
+    };
+    let mut entry = Entry::new(new.kind.as_str(), at(new.made));
+    for (name, text) in &new.fields {
+        entry.put(name, Some(text.reveal()), at(new.changed));
+    }
+    for (name, text, until) in &new.earlier {
+        // Before the value that counts, whatever the other program says.
+        let newest = at(new.changed).time.saturating_sub(1);
+        let earlier = at(Some(*until)).time.min(newest);
+        entry.put(name, Some(text.reveal()), stamp(earlier));
+    }
+    entry
 }
