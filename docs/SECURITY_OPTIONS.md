@@ -23,7 +23,7 @@ This page has 20 options for making Doma safer, from A to T, written for the own
 | O | [A tab that shows root](#o-a-tab-that-shows-root) | 2 | Later |
 | P | [Switch off unused parts of the kernel](#p-switch-off-unused-parts-of-the-kernel) | 2.5 | Later |
 | Q | [Keys that lie around](#q-keys-that-lie-around) | 5 | Later |
-| R | [A second model that watches Claude](#r-a-second-model-that-watches-claude) | 0.5 | Skip |
+| R | [A second model that watches the agent](#r-a-second-model-that-watches-the-agent) | 0.5 | Skip |
 | S | [Who talks to whom](#s-who-talks-to-whom) | 12 | Skip |
 | T | [News from your GitHub account](#t-news-from-your-github-account) | 1 | Skip |
 
@@ -46,7 +46,7 @@ Some options also come in another size:
 | --- | ---: | --- | ---: |
 | C. No crate younger than 7 days | 1 | With a window for the setting and its exceptions | 5 |
 | D. Old versions that no program can delete | 7 | Without saying who deleted the files | 5 |
-| H. A project that starts things | 3 | Only the two settings, for Git and for Claude | 1 |
+| H. A project that starts things | 3 | Only the two settings, for Git and for Claude Code | 1 |
 | J. Was I hit? | 3 | Without who built it and which keys to replace | 1.5 |
 | S. Who talks to whom | 12 | For isolated apps only | 6 |
 
@@ -162,12 +162,12 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 **3 agent-hours, second night**
 
-<img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts things by itself. It lists a script when Claude opens it, .envrc when you enter the folder and .vscode/tasks.json when you open the editor, and says that AGENTS.md has 41 hidden characters">
+<img src="images/security-options/project-starts-things.png" width="438" alt="A window: the project shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too, and each is named. AGENTS.md has 41 characters that you can't see. The buttons are Show the files, Allow for this project and Block all">
 
-- **What:** When you clone or open a project of somebody else, Doma shows what would start by itself, before it does. Two settings, for Git and for Claude, are part of it.
+- **What:** When you clone or open a project of somebody else, Doma shows which programs it would start without telling you, before that happens. Two settings, for Git and for Claude Code, are part of it.
 - **You notice:** A window, once for each new project that does this.
 - **For:** Fake job tests and several npm worms came this way. We tried one: a cloned project ran a command here as soon as something called `git status` in one of its folders. One of the two settings stops that.
-- **Against:** It knows the usual places, not all of them. A `build.rs` still runs when you build.
+- **Against:** It knows the usual places, not all of them. A `build.rs` still runs when you build. Claude Code itself asks whether you trust a new folder, but names only the file and not the command. With `claude -p` it doesn't ask at all.
 - **Would we take it:** Yes. The two settings alone are one hour, and we'd put them into the first night.
 
 ### I. New crate that runs code while building
@@ -282,7 +282,7 @@ We would put the two settings of H into the first night. Then the nights have 29
 
 ## We would skip these
 
-### R. A second model that watches Claude
+### R. A second model that watches the agent
 
 **0.5 agent-hours, skip**
 
