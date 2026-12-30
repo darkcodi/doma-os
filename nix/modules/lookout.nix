@@ -5,6 +5,7 @@ let
   inherit (config.doma) owner package;
   # The name of the subcommand, and what it does in the words of the app Services.
   looks = {
+    holes = "Looks for packages with known holes in your projects";
     keys = "Looks for keys that every program can read";
   };
   low = description: {

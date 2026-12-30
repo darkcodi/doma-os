@@ -9,5 +9,5 @@
 mod find;
 mod lock;
 
-pub use find::{Found, Limits, LockFile, Project, elsewhere, projects};
+pub use find::{Found, Limits, LockFile, Project, elsewhere, projects, projects_in};
 pub use lock::{Ecosystem, Kind, Package, Source, Unreadable};

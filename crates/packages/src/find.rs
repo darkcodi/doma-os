@@ -95,12 +95,21 @@ pub struct Found {
 ///
 /// It reads each folder once and no file but lock files' names, and still can take seconds. Give the process a low priority.
 pub fn projects(home: &Path, limits: &Limits) -> Found {
-    Search {
-        limits,
-        elsewhere: elsewhere(),
-        ends: Instant::now() + limits.time,
+    Search::new(limits).run(home, true)
+}
+
+/// The same for one folder, such as that of a project or of all projects. The repository that it is in counts as its project.
+pub fn projects_in(folder: &Path, limits: &Limits) -> Found {
+    let is_repository = |place: &&Path| place.join(".git").exists();
+    let root = folder.ancestors().find(is_repository).unwrap_or(folder);
+    let mut found = Search::new(limits).run(root, false);
+    for project in &mut found.projects {
+        project.locks.retain(|lock| lock.path.starts_with(folder));
     }
-    .run(home)
+    found
+        .projects
+        .retain(|project| !project.locks.is_empty() || project.folder.starts_with(folder));
+    found
 }
 
 /// Mounts that aren't [`DISKS`]. Asking the mount itself would wait for a server that is gone.
@@ -149,12 +158,20 @@ struct Search<'a> {
     ends: Instant,
 }
 
-impl Search<'_> {
-    fn run(&self, home: &Path) -> Found {
+impl<'a> Search<'a> {
+    fn new(limits: &'a Limits) -> Search<'a> {
+        Search {
+            limits,
+            elsewhere: elsewhere(),
+            ends: Instant::now() + limits.time,
+        }
+    }
+
+    fn run(&self, root: &Path, is_home: bool) -> Found {
         let mut found = Found::default();
         let mut looked = 0;
         // Everything near comes first, so that a limit cuts off what is deep inside. Each with the project that it is in.
-        let mut next = VecDeque::from([(home.to_owned(), 0, None::<usize>)]);
+        let mut next = VecDeque::from([(root.to_owned(), 0, None::<usize>)]);
         while let Some((folder, depth, mut project)) = next.pop_front() {
             let Ok(entries) = std::fs::read_dir(&folder) else {
                 continue;
@@ -199,8 +216,9 @@ impl Search<'_> {
                         .and_then(|_| main_of(&folder)),
                     locks: Vec::new(),
                 });
-                project = (depth > 0).then_some(found.projects.len() - 1);
-                if depth == 0 {
+                let is_home = is_home && depth == 0;
+                project = (!is_home).then_some(found.projects.len() - 1);
+                if is_home {
                     found.projects.last_mut().unwrap().locks.append(&mut locks);
                 }
             }
@@ -338,6 +356,32 @@ mod tests {
         let mut all = vec![": Cargo.lock"];
         all.extend(expected);
         assert_eq!(seen(home, &Limits::default()), all);
+    }
+
+    #[test]
+    fn one_folder_belongs_to_its_repository() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        put(
+            home,
+            &[
+                "shop/.git/HEAD",
+                "shop/Cargo.lock",
+                "shop/web/package-lock.json",
+                "mail/Cargo.lock",
+                "mail/fuzz/Cargo.lock",
+            ],
+        );
+        let locks = |folder: &str| -> Vec<(String, usize)> {
+            let found = projects_in(&home.join(folder), &Limits::default());
+            let one = |project: &Project| (project.name(), project.locks.len());
+            found.projects.iter().map(one).collect()
+        };
+        assert_eq!(locks("shop"), [("shop".into(), 2)]);
+        assert_eq!(locks("shop/web"), [("shop".into(), 1)]);
+        assert_eq!(locks("mail"), [("mail".into(), 2)]);
+        assert_eq!(locks(""), [("mail".into(), 2), ("shop".into(), 2)]);
+        assert_eq!(locks("nothing"), []);
     }
 
     #[test]

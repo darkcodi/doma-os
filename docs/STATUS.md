@@ -101,6 +101,7 @@ All of these work with made-up devices or services.
 | A printer that needs a driver | A real Brother, Samsung or Epson: whether a page comes out right, what it says about itself over USB and in the network, and how long **Install** takes |
 | [Keys in your files](DESIGN.md#keys-in-your-files) | A look at a home folder that somebody has used for years: how long it takes, how many of the keys are none, and which are missing. After a move: `cargo publish`, the commands of AWS, Docker, Git and `gh`, and `ssh`, each with a real account |
 | [Services](DESIGN.md#services) | Stopping a service of a real Doma computer, or turning one off for good. Some may show up as added by you although NixOS brought them: then they are missing in `crates/units/services.toml` |
+| [Known holes](DESIGN.md#known-holes) | The timer after a real sign-in, and how long a look through a large home folder takes on the laptop. An agent that repairs something with the copied text |
 | My Computer | Its numbers on a Doma computer. They were right on a PC with an encrypted Btrfs. A real Windows partition, above all one of a Windows that was put to sleep instead of shut down, a real USB drive, and Doma that runs from one |
 | [A photo of your own](DESIGN.md#users-and-passwords) | A photo from a phone, and the sign-in of a real computer with it |
 | [A new password](DESIGN.md#users-and-passwords) | Changing it on a real computer. The real `passwd` and PAM did it in a small virtual machine |

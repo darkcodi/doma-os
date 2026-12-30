@@ -4,6 +4,7 @@ mod builds;
 mod dev;
 mod error;
 mod files;
+mod holes;
 mod keys;
 mod mcp;
 mod nix;
@@ -58,6 +59,8 @@ enum Command {
     Include(files::Include),
     /// Leave files out of your repository
     Exclude(files::Exclude),
+    /// Say which packages in your projects are on the public list of known holes
+    Holes(holes::Args),
     /// Say which keys lie around in your files
     Keys(keys::Args),
     /// Open a virtual screen, read it and act on it. Always prints JSON
@@ -92,6 +95,7 @@ fn main() -> ExitCode {
         Command::Status(place) => profile::run(profile::Args::status(place)),
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
+        Command::Holes(args) => holes::run(&args),
         Command::Keys(args) => keys::run(args),
         Command::Screen(args) => screen::run(args),
         Command::Test(args) => testing::test(&args),

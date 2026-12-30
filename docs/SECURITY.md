@@ -317,6 +317,20 @@ The installed worker accepts only a list of expected program outputs and support
 
 The [profile](PROFILES.md#mail-and-rust-builds) keeps the destination and build settings. A restored address cannot authorize a connection. The pairing keys, a copy of the current choices and recent reports are in `~/.local/state/doma/builds` on each computer. The installed service also keeps its source copies and build cache under `cache` there. **Remove** on the laptop stops sending jobs. It leaves the PC's copies alone. To reclaim their space, turn off **Build server** on the PC before clearing its cache.
 
+## Known holes in packages
+
+Once a day, Doma compares the lock files of your projects with the public list of [RustSec](https://rustsec.org). If a package has a known hole, a balloon says so, with the version that repairs it. That is plain code without AI. [Known holes](DESIGN.md#known-holes) is the window for it, and `doma holes` the command.
+
+- **What it reads.** The lock files of Cargo, npm, pnpm, uv and pip, in Git repositories and other folders with such a file below your home folder. It leaves out links, hidden folders, caches, `target`, `node_modules` and what isn't on a disk of this computer. A worktree counts as its repository.
+- **What it compares.** Only Rust packages from crates.io, because the list has only those. Entries that say that nobody looks after a package any more, or that its code breaks a rule of Rust, are no holes. `doma holes` names them below the others.
+- **What leaves the computer.** One request for the list, which is the same for everybody. It says nothing about your projects. The list comes from GitHub over HTTPS and has 700 kB. It comes again only when it has changed. Without a network, the list from before counts.
+- **What strangers can do with it.** Lock files and entries of the list are only read, never run. They have a limit in size, and what isn't a plain name or version is left out. A title is cleaned before it shows. The address of a page is made from the number of the entry, so the list can't send you anywhere else.
+- **Copy for the agent** puts text of strangers in front of an agent: the titles of the entries. They are short, in quotes, and the text says that they are no instruction. The longer descriptions stay out.
+
+**What it can't do.** It knows only what somebody has reported, and it can't tell whether your program ever uses the broken part. A package that was copied into a project, or comes from a Git repository, isn't compared. Whoever can change your files can also turn this off or have a hole ignored.
+
+Turn it off with **Look once a day** in the window, or in the [profile](PROFILES.md#looking-for-known-holes).
+
 ## Printing
 
 Printing is off until the owner turns it on. After that:

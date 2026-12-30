@@ -372,19 +372,20 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 ### Control Panel
 
-[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under five headings.
+[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under six headings.
 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
-- **Date, region and accounts** has Date and time, Keys in your files, Regional Options and Users and Passwords.
+- **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
+- **Security** has Keys in your files and Known holes.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Keys in your files, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
+- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Keys in your files, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
@@ -854,6 +855,20 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
 
+### Known holes
+
+![A balloon at the tray: a package you use has a known hole. zbus 6.8.0 in doma-os, one message can cut a program off from D-Bus or use up its memory, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one](images/security-options/known-hole.png)
+
+Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). If there is something new, one balloon says so, however many there are. For one package, its text is the title of the entry in that list, with the project and the version that repairs it.
+
+- **Show** opens the window **Known holes**, which is in Control Panel and Search, too. It has a list with each package, what is wrong, where it is repaired and in which projects it is. Below that is what the list says about the selected one.
+- **Copy for the agent** copies what an agent needs for the repair: the package, the project, the entries, the commands for Cargo, and how to take a version that is younger than a week.
+- **Ignore this one** is about this entry in this project. In the window, **Show ignored ones** brings it back into the list, in grey, and **Warn again** undoes it.
+- **Nothing is said twice.** A hole that was repaired and comes back is new.
+- **Look once a day** turns the daily look off, and **Look now** doesn't wait for it.
+
+The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
+
 ### Keys in your files
 
 ![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
@@ -867,7 +882,7 @@ Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can r
 - **Don't warn again** takes the row out of the list, for good. The same key in another file stays quiet, too, and so does a new key of the same kind in this file. `doma keys lying --all` still shows it.
 - **A right-click** has the same, **Show in Explorer**, **Look again** (`F5`) and **Look once a day**, which turns the daily look off.
 
-The look starts at the same time as that for [known holes](SECURITY_OPTIONS.md#e-a-daily-look-for-known-holes), and everything else on the computer goes first. After ten minutes it ends, and the next one goes on from there. Files that haven't changed aren't read again.
+The look starts at the same time as that for [known holes](#known-holes), and everything else on the computer goes first. After ten minutes it ends, and the next one goes on from there. Files that haven't changed aren't read again.
 
 ### Build Monitor
 

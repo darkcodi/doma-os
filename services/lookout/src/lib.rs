@@ -6,6 +6,7 @@
 //! | `memory` | Remembers what was said and what is ignored, and when the last look was |
 //! | `due` | Whether to look now: once a day, and on a battery only when it has to be |
 //! | `copy` | Puts text on the clipboard without a window |
+//! | `holes` | The look for packages with known holes |
 //! | `keys` | The look for keys that lie around, with `crates/loose-keys` |
 //!
 //! **A button still works when the program has long ended.** Its key is an address such as `doma:lookout/holes/ignore/…`. The program
@@ -15,6 +16,7 @@
 pub mod balloon;
 pub mod copy;
 pub mod due;
+pub mod holes;
 pub mod keys;
 pub mod memory;
 
@@ -36,4 +38,54 @@ pub fn state_folder(get: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     set("DOMA_STATE")
         .or_else(|| Some(set("XDG_STATE_HOME")?.join("doma")))
         .or_else(|| Some(set("HOME")?.join(".local/state/doma")))
+}
+
+/// Anything as a part of an address, on one line and in plain letters: `a b` is `a%20b`.
+pub fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'/' => {
+                escaped.push(byte.into());
+            }
+            _ => escaped.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    escaped
+}
+
+/// The other way round. What is no such sign stays as it is.
+pub fn unescape(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after.get(..2).filter(|_| first == b'%');
+        let code = code.and_then(|code| std::str::from_utf8(code).ok());
+        match code.and_then(|code| u8::from_str_radix(code, 16).ok()) {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_comes_back_from_an_address() {
+        for text in ["RUSTSEC-2026-0740 /home/me/a b", "ä\n%41%\u{202e}<>&?#", ""] {
+            let escaped = escape(text);
+            assert!(escaped.is_ascii() && !escaped.contains([' ', '\n', '<']));
+            assert_eq!(unescape(&escaped), text);
+        }
+        assert_eq!(unescape("%4"), "%4");
+    }
 }
