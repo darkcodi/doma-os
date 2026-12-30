@@ -1387,11 +1387,14 @@ dependencies = [
  "doma-bus",
  "doma-dev",
  "doma-downloads",
+ "doma-known-holes",
  "doma-log",
+ "doma-lookout",
  "doma-profile",
  "doma-profile-service",
  "doma-screens",
  "doma-snapshot",
+ "flate2",
  "futures-util",
  "jiff",
  "notify",
@@ -1399,6 +1402,7 @@ dependencies = [
  "serde",
  "serde_json",
  "strsim",
+ "tar",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
@@ -1822,6 +1826,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-known-holes-app"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-known-holes",
+ "doma-lookout",
+ "doma-profile",
+ "doma-toolkit",
+ "flate2",
+ "futures-util",
+ "jiff",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-layouts"
 version = "0.2.6"
 dependencies = [
@@ -1907,13 +1931,20 @@ dependencies = [
 name = "doma-lookout"
 version = "0.2.6"
 dependencies = [
+ "doma-bus",
+ "doma-download",
+ "doma-known-holes",
  "doma-log",
+ "doma-packages",
+ "flate2",
  "jiff",
  "serde",
  "serde_json",
+ "tar",
  "tempfile",
  "tokio",
  "tracing",
+ "ureq",
  "wayland-client",
  "wayland-protocols",
  "zbus",

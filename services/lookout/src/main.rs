@@ -1,5 +1,6 @@
 //! `doma-lookout`: one look after the owner's files, or what a button of its balloon leads to. `src/lib.rs` says how both work.
 
+use doma_lookout::holes;
 use std::process::ExitCode;
 
 const HELP: &str = "Usage:
@@ -16,7 +17,7 @@ type Look = (
     fn(what: &str) -> Result<(), String>,
 );
 
-const LOOKS: &[Look] = &[];
+const LOOKS: &[Look] = &[("holes", holes::run, holes::open)];
 
 fn main() -> ExitCode {
     doma_log::start("warn,doma=info");
