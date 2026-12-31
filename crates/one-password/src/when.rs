@@ -4,7 +4,7 @@
 //! | When | How soon |
 //! | --- | --- |
 //! | Somebody clicks into a field to sign in, and nothing fits | At once |
-//! | The same, and something fits | At once, if the last look is more than 30 seconds ago |
+//! | The same, and something fits | At once, too, because the phone may have a newer password. With a service account only if the last look is more than 30 seconds ago |
 //! | Doma Keys has opened, its window has opened, the computer was asleep, the network is back, somebody is there again | At once, if the last look is more than 30 seconds ago |
 //! | Something has changed here | After 5 seconds, so that somebody who types has finished |
 //! | The entries of the other computers have come, and something was waiting for that ([`crate::Outcome::holds`]) | At once |
@@ -111,6 +111,8 @@ impl When {
             }
             Reason::Others => now,
             Reason::Field { fits: false } => after_last(LEAST),
+            // The password that fits may have changed on the phone a moment ago. A service account can't ask that often.
+            Reason::Field { fits: true } if !self.is_seldom => after_last(LEAST),
             Reason::Network => {
                 self.has_no_network = false;
                 now
@@ -190,11 +192,20 @@ mod tests {
         }
         assert_eq!(when.next(start + 2 * SECOND), Some(2 * SECOND));
         when.begins();
-        // Something fits already, and what is here is ten seconds old.
+        // Something fits already, but the phone may have a newer password for it.
         when.wants(Reason::Field { fits: true }, start + 11 * SECOND);
-        assert_eq!(when.next(start + 11 * SECOND), None);
-        when.wants(Reason::Field { fits: true }, start + 40 * SECOND);
-        assert_eq!(when.next(start + 40 * SECOND), Some(Duration::ZERO));
+        assert_eq!(when.next(start + 11 * SECOND), Some(Duration::ZERO));
+        when.begins();
+        when.ends(None, start + 11 * SECOND);
+        when.wants(Reason::Field { fits: true }, start + 12 * SECOND);
+        assert_eq!(when.next(start + 12 * SECOND), Some(2 * SECOND));
+        when.begins();
+        // Each look counts there.
+        when.is_service_account(true);
+        when.wants(Reason::Field { fits: true }, start + 21 * SECOND);
+        assert_eq!(when.next(start + 21 * SECOND), None);
+        when.wants(Reason::Field { fits: true }, start + 50 * SECOND);
+        assert_eq!(when.next(start + 50 * SECOND), Some(Duration::ZERO));
     }
 
     #[test]

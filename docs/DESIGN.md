@@ -1428,7 +1428,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Words | Where |
 | --- | --- |
 | *Always the same as 1Password*, **Turn on**, *Sign in without the app…*, *Use a service account…* | The first page. No page says *sync* |
-| *This happens when you click Start* | Before the first time |
+| *This happens when you click Start*, *1 is newer here, and 1Password gets that*, *1 is newer here, and 1Password keeps what it has for now* | Before the first time |
 | *Both are the same*, *Something waits for you*, *1Password isn’t open*, **Look now**, **Use this one…** after a sign-in to another account, **Turn off…** | **General** |
 | *Is this right?* **Go on**, **Not now** | Many at once |
 | *Same as 1Password, 14:05*, *Looking in 1Password...*, *3 changes wait for the network*, *1Password needs you* | The status bar. The last one is also the balloon |
