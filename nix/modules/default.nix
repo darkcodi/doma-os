@@ -31,6 +31,7 @@
     ./clock.nix
     ./dbus.nix
     ./doma-keys.nix
+    ./doma-keys-apps.nix
     ./doma-keys-commands.nix
     ./doma-keys-ssh.nix
     ./firefox.nix

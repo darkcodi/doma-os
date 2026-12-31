@@ -2125,6 +2125,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
+ "doma-keys",
  "doma-layouts",
  "doma-look",
  "doma-picture-reader",
@@ -2510,6 +2511,7 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-keys",
  "doma-log",
  "doma-look",
  "doma-permissions",
@@ -2531,6 +2533,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -2721,6 +2724,7 @@ dependencies = [
  "doma-permissions",
  "doma-room-files",
  "doma-room-net",
+ "doma-who",
  "futures-util",
  "hex",
  "libc",

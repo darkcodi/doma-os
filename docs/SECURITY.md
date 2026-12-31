@@ -79,6 +79,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Letting programs become root [without a question](#becoming-root)
+- Turning off [Doma Keys](DOMA_KEYS.md), or leaving it open while the screen is locked
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - No longer asking before a [push with a key in it](#keys-in-a-push)
@@ -286,11 +287,11 @@ The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can re
 
 ## Mail
 
-[Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes in the keyring that opens at sign-in. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
+[Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes into [Doma Keys](DOMA_KEYS.md), which opens at sign-in and gives it only to Mail. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
 
 **Browser sign-in** is optional. An app password works without it. For browser sign-in Mail needs a [Google OAuth client ID for a desktop app](https://developers.google.com/identity/protocols/oauth2/native-app). This is a registration and a settings file. There is no separate program to run. Doma ships no Google client ID. For a project allowed to use Gmail with your account, download the **Desktop app** client settings. Create `~/.local/state/doma/mail` (or `$XDG_STATE_HOME/doma/mail` if set) if it doesn't exist yet. Save the file there as `google.json`, keep it private and reopen Mail. The browser returns to a temporary address on this computer. Google requires [full mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) for IMAP and SMTP. Only grant it to a client you know.
 
-The [profile repository](PROFILES.md#mail-and-rust-builds) records the ordered account addresses, the selected address, the divider position and which senders may load pictures automatically in each account. Anyone who can read the repository can see these addresses. Loading another profile leaves credentials and unfinished work on this computer. On a new computer, choose **Sign in again** for an account whose password isn't in the keyring.
+The [profile repository](PROFILES.md#mail-and-rust-builds) records the ordered account addresses, the selected address, the divider position and which senders may load pictures automatically in each account. Anyone who can read the repository can see these addresses. Loading another profile leaves credentials and unfinished work on this computer. On a new computer, choose **Sign in again** for an account whose password isn't in Doma Keys there.
 
 The private Mail folder holds the last inbox lists, unfinished replies, the text of messages available offline and the search index for each account. These files stay outside the profile repository. Programs running as you can read them. **Remove account** deletes the local copies along with the credentials. Switching accounts or profiles leaves them on this computer.
 

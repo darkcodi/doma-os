@@ -549,6 +549,72 @@ async fn a_file_from_a_dialog_is_allowed_before_the_app_hears_of_it() {
     assert!(heard.try_recv().is_err(), "nothing was chosen");
 }
 
+/// What an app gets that asks for its key, and the answer of the portal.
+async fn key_for(desk: &Desk, app: &Connection, token: &str) -> (u32, Vec<u8>) {
+    use std::io::Read;
+    let (mut read, write) = std::io::pipe().unwrap();
+    let write = zbus::OwnedFd::from(std::os::fd::OwnedFd::from(write));
+    // The name says nothing. Every app can choose one for itself.
+    let body = (
+        handle("request", app, token),
+        "org.other.App",
+        &write,
+        Given::new(),
+    );
+    let reply = desk.call("Secret", "RetrieveSecret", &body).await.unwrap();
+    drop(write);
+    let mut key = Vec::new();
+    read.read_to_end(&mut key).unwrap();
+    (reply.0, key)
+}
+
+#[tokio::test]
+async fn an_app_in_a_room_gets_a_key_of_its_own_and_nobody_else_gets_one() {
+    use doma_keys::{Client, Core, Role, State, fake::Fake};
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("owner");
+    let doma_keys = Fake::new();
+    doma_keys.serve(&socket, Role::Portal).unwrap();
+    let keys: doma_portal::service::secret::Keys = Arc::new(move |app| {
+        let key = Client::at(&socket).and_then(|mut keys| keys.room_key(app));
+        key.map_err(|why| why.to_string())
+    });
+    // The first one that asks is in a room, and the second one isn't.
+    let first = Arc::new(Mutex::new(None));
+    let rooms = Arc::new(move |pid| {
+        let _ = pid;
+        let mut first = first.lock().unwrap();
+        let count = first.get_or_insert(0);
+        *count += 1;
+        (*count != 3).then(|| "org.example.Room".to_owned())
+    });
+    let change = |portal: Portal| portal.with_rooms(rooms).with_keys(keys);
+    let desk = Desk::made(&["300x200"], change).await;
+    desk.frontend.request_name(FRONTEND).await.unwrap();
+    let app = connect(&desk.address).await;
+    let (yes, key) = key_for(&desk, &app, "a").await;
+    assert_eq!((yes, key.len()), (0, 64));
+    doma_keys.set_state(State::Locked);
+    assert_eq!(key_for(&desk, &app, "b").await, (0, key), "the same again");
+    assert_eq!(key_for(&desk, &app, "c").await, (2, Vec::new()), "no room");
+    let entry = &doma_keys.apps().unwrap()[0];
+    assert_eq!(entry.row.about, "room:org.example.room");
+
+    // An app that asks this program itself could say that it is another one.
+    let (_read, write) = std::io::pipe().unwrap();
+    let write = zbus::OwnedFd::from(std::os::fd::OwnedFd::from(write));
+    let body = (handle("request", &app, "d"), "", &write, Given::new());
+    let interface = Some("org.freedesktop.impl.portal.Secret");
+    let asked = app
+        .call_method(Some(NAME), PATH, interface, "RetrieveSecret", &body)
+        .await;
+    assert!(asked.unwrap_err().to_string().contains("AccessDenied"));
+
+    // Nobody has signed in yet.
+    doma_keys.set_apps_open(false);
+    assert_eq!(key_for(&desk, &app, "e").await, (2, Vec::new()));
+}
+
 #[tokio::test]
 async fn the_permission_service_decides_about_the_camera_for_an_app_in_a_room() {
     use doma_permissions::Verdict;
