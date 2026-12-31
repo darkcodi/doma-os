@@ -58,11 +58,13 @@ If your repository can be read by everybody, nothing leaves the computer. Doma c
 
 ### Git, `gh` and SSH
 
-- **SSH keys** move in with a button in the window. Doma tries the key, then takes the private file away and leaves the `.pub`. Your `~/.ssh/config` works unchanged. Doma's own key for your profile, `~/.ssh/doma_ed25519`, always stays in its file.
+- **SSH keys** move in with a button in the window. Doma signs in with the key at a server that takes it, then removes the private file and leaves the `.pub`. If the server can't be reached, the file stays, and you can move it again later. Your `~/.ssh/config` works unchanged. Only `ssh -i ~/.ssh/work` needs the end `.pub` from then on.
+- **Doma's own key for your profile,** `~/.ssh/doma_ed25519`, always stays in its file. If you have chosen another key for that, Doma goes back to its own first, and that one has to be at your Git host already.
 - **The window names the server** only if that has proven who it is. The branch and the number of commits are what Git says. A yes counts for this key, this account and the key of this server, and for no other.
-- **What you type yourself** needs no window: `ssh`, `git push`, and what `gh` does every day. It is good for one sign-in at the server that you typed. A hook of the project could take that one, and the next asks.
-- **Signing commits** is off. A box at each SSH key turns it on, and `git commit` then needs Doma Keys. A yes for pushing covers it.
-- **Nobody there?** The question closes after 100 seconds, because GitHub hangs up soon after. A balloon says what was wanted. It has no **Allow**, because another program could fake that click.
+- **What you type yourself** needs no window: `ssh`, `git push`, and what `gh` does every day. It is good for one sign-in at the server that you typed. A hook of the project could take that one, and the next asks. `ssh` through another computer (`ProxyJump`) asks for that one, too.
+- **Signing commits** is off. A box at each SSH key turns it on, on all of your computers. `git commit` and `git tag -m` then need Doma Keys. What you type needs no window, and a yes for pushing covers the rest. Your own settings for signing stay and go first.
+- **`ssh-add FILE`** puts a key in, too, after a question. The file stays where it is.
+- **Nobody there?** The question closes after 100 seconds, because GitHub hangs up soon after. A balloon says what was wanted, also if the screen was locked. It has no **Allow**, because another program could fake that click.
 - **While it is locked,** `ssh` still sees your keys, under names such as *PC, in Doma Keys, which is locked*. So an agent doesn't think that its key is wrong and make another one.
 - **`ssh -A`:** requests that come from another computer are always refused, and are in the log.
 - **`gh`** has one token for everything. **Everything it starts, for 4 hours** covers reading, and issues, pull requests, comments, labels, releases and runs. Everything else asks each time and says what it is, such as adding a key, inviting somebody or making a repository public. Doma reads that from the request itself. `cargo publish` asks each time, too.
@@ -259,9 +261,23 @@ The service asks through [the guard](SECURITY.md#becoming-root), which has a win
 - **What asks each time** isn't covered by a permission that runs: a server that hasn't proven itself, `cargo publish`, what `gh` does beyond everyday work, and entries with **Ask: every time**.
 - **The title and the sentence have only what is certain:** the entry, its server, and what the kernel says. What the program says about itself stands behind *It says:*.
 - **The process is held by the kernel** (`SO_PEERPIDFD`) from the moment it connects, so its number can't go to another one.
-- **What is proven, and what is only said:** `ssh` hands over a signature of the server at the start (`session-bind@openssh.com`), and what it wants signed later belongs to that connection. For a commit, the service compares the text with the checksum. Branches, numbers and commands are only said.
+- **What is proven, and what is only said:** `ssh` hands over a signature of the server at the start (`session-bind@openssh.com`), and what it wants signed later belongs to that connection. For a commit, the service compares the text with the checksum. What a server is asked to do stands in the words of `ssh`, which the kernel keeps, and only exactly what Git sends counts as a push or a fetch. Branches and numbers are only said, by `doma-key-look`.
+- **The name of a server** comes from `known_hosts`, where every program can write. So the keys of GitHub, GitLab and Codeberg are built in, and nobody else is called like that. If one of them gets another key, the window says *a server* and offers only **Once**, until an update of Doma knows it.
+- **A program that only has the name `ssh`** can do something else than its words say. Its question says *sign in* and not *push*, except at those three, where Git is all there is.
 - **The log is the guard's,** `Kind::Key`: `program` has the short words (*Push to github.com*), `what` the exact ones, `used` the entry, and `item` its number with the sort of use. Lines about logins, notes and apps are `private`: only a real part of Doma reads them, or `doma` typed in a terminal. `seen` says that the program got the value itself. `doma hit` reads that after a bad crate: what was seen has to be replaced.
 - **The log and "used last" stay on this computer.** Otherwise each use would be a commit.
+
+## SSH and Git
+
+- **The agent is Doma's own code** (`crates/key-programs/src/agent.rs`), about 200 lines, and the cryptography is what Doma has for TLS already. It signs with Ed25519, RSA, ECDSA and the new `mldsa44-ed25519` of OpenSSH 10.6. It signs nothing but sign-ins and what `ssh-keygen -Y sign` makes, because nobody could say what a yes to anything else means.
+- **It hears only the program that has connected.** Every message is from that process (`SO_PASSCRED`), and who that is gets looked at again for each signature, because a program can turn into another one.
+- **The order of the keys:** first the one that this server took last, then those with its name under **Website**. At GitHub, the first key that fits decides which account it is.
+- **A key has one form in here:** a file of OpenSSH without a passphrase and without a name, which is always the same text for the same key. Its origin is `ssh:SHA256:…`. So a key that both computers have is one entry.
+- **Moving in** (`move_in.rs`) lets `ssh-add` read the file, whatever form it has, and hand the key to an agent that is there only for that. To try the key, `ssh` gets nothing but the public half and the way to Doma Keys. So a server that lets it in has proven that the file isn't needed any more.
+- **Signing commits:** the service writes the public half of the key whose box is on into `/run/doma-keys-git/config`, and `/etc/gitconfig` includes that file. Nothing of yours is changed. `git log --show-signature` knows the signatures by the file `signers` beside it.
+- **What stays in its file:** keys on a security key and certificates. `ssh-add -t` is refused, because nobody here would keep that time. `AddKeysToAgent yes` brings nothing in, or each `ssh` would ask.
+- **The profile service asks nobody:** its `ssh` has no agent. A source over SSH that only your own key opens can't be fetched once that key is in here.
+- **Rooms** have no agent.
 
 ## Firefox
 
@@ -361,4 +377,4 @@ The service takes about 5 MB and never wakes up by itself. The only timers run a
 - **The sign-in** is tried with the real PAM, greetd and `passwd` in `services/keys/trial/machine.nix`, without root on your computer.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 
-**Nobody has tried yet:** a real website, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a push to the real GitHub out of Doma Keys, a real website, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
