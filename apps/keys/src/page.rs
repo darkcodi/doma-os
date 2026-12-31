@@ -100,7 +100,14 @@ fn several(app: &Keys, count: usize) -> View {
 /// `Login, made on 3 May 2024, changed on 12 November`
 fn below_title(row: &Row, cx: &ViewCx) -> String {
     let day = |at: Timestamp| when::day(at, cx.now());
-    let kind = row.kind.one();
+    let kind = match rows::shared(row) {
+        // Before the rest, which can be cut off.
+        Some(vault) => format!(
+            "From the vault “{vault}”, which you share. {}",
+            row.kind.one()
+        ),
+        None => row.kind.one().to_owned(),
+    };
     match row.deleted {
         Some(deleted) => format!("{kind}, deleted on {}", day(deleted)),
         None if day(row.made) == day(row.changed) => format!("{kind}, made on {}", day(row.made)),

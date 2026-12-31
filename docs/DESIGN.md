@@ -946,6 +946,7 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 - **At the left** are the kinds with their numbers, and below them **Allowed now**, **Log**, **To look at** and **Deleted**. **View › Passwords of apps** adds what apps have saved themselves.
 - **The list** begins with what was used last. **Find** looks at names, addresses and folders, and never at what is secret.
+- **An entry from a vault of 1Password that you share** has the name of that vault in gray behind its title, as in *Router (Family)*. Below the title it says *From the vault “Family”, which you share*, and Search says so, too. Others can change its title and its website.
 - **General** has the fields of the chosen entry. A secret is a row of dots, always the same number, and **Show** and **Copy** are beside it. What shows hides again after a minute, with another entry, and when the screen locks. The status bar says what is on the clipboard for a minute.
 - **A one-time code** shows by itself, with a clock that empties. Only that clock moves, and only while somebody can see it.
 - **Who may use it** says it in a sentence for each kind. For what programs use, it has the choice **Ask, and let me allow it for 4 hours** or **Ask every time**, and what is allowed right now, with **Take back**.

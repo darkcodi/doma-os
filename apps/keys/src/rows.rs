@@ -104,9 +104,17 @@ pub fn a(kind: &Kind) -> &'static str {
     }
 }
 
+/// The vault of 1Password that it is from, if others can write in there, too. Then its title and its website can be from somebody else.
+///
+/// It is short, and has to stand in a place of its own: a long title must not push it out of sight.
+pub fn shared(row: &Row) -> Option<String> {
+    let vault = doma_guard::clean(&row.shared, 20);
+    (!vault.is_empty()).then_some(vault)
+}
+
 /// Every word has to be somewhere in what the list knows of an entry. The values themselves aren't there.
 pub fn fits(row: &Row, words: &str) -> bool {
-    let texts = [&row.title, &row.about, &row.user, &row.folder].into_iter();
+    let texts = [&row.title, &row.about, &row.user, &row.folder, &row.shared].into_iter();
     let more = [&row.websites, &row.tags, &row.values]
         .into_iter()
         .flatten();

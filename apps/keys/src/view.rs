@@ -24,6 +24,8 @@ pub const FIND: &str = "keys.find";
 pub const TABS: &str = "keys.tabs";
 /// A row of the list, with the number of the entry behind.
 pub const ROW: &str = "keys.item.";
+/// The name of a shared vault behind a title. The ID of the entry follows.
+const VAULT: &str = "keys.vault.";
 /// A row at the left, with [`Where::key`] behind.
 pub const PLACE: &str = "keys.place.";
 /// The same in the menu **View**.
@@ -617,8 +619,26 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             let title = clean(&row.title, 100);
             let [used, by] = last(row);
             let never = row.used.is_none() && row.deleted.is_none();
+            let vault = rows::shared(row).map(|vault| format!("({vault})"));
+            let name = match &vault {
+                Some(vault) => format!("{title} {vault}"),
+                None => title.clone(),
+            };
+            let title = named(rows::icon(&row.kind), title, false);
             let cells = [
-                named(rows::icon(&row.kind), title.as_str(), false),
+                match vault {
+                    // The title becomes shorter, and the vault stays whole.
+                    Some(vault) => self::row([
+                        title.min_width(0.0),
+                        text(vault).soft().rigid().id(format!("{VAULT}{}", row.id)),
+                    ])
+                    .gap(4.0)
+                    .align(Align::Center)
+                    // The icon has its room already, and stands below the others.
+                    .padding(0.0)
+                    .min_width(0.0),
+                    None => title,
+                },
                 text(about(row)).cut_end(),
                 text(used).cut_end().when(never, View::soft),
                 text(by).cut_end(),
@@ -626,7 +646,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             columns
                 .row(cx, cells)
                 .id(format!("{ROW}{}", row.id))
-                .name(title)
+                .name(name)
                 .value(about(row))
                 .with_menu()
         })
