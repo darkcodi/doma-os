@@ -150,7 +150,7 @@ A path proves nothing: anybody can have Nix build a package that is called `open
 2. Nix has it from a cache that root trusts: `ca` is empty and `ultimate` is false. This holds for `nix develop`, `nix run` and older versions. Signatures in the database of Nix prove nothing, because anybody can add one.
 3. Root works out the path of the app from the running system's own list of apps. This is for the few that are built here, such as those that aren't free software.
 
-The guard looks for them when it starts, after each new system or set of apps, and when a package with such a name comes into the store. **It does the same for the libraries that these programs need,** by their names, such as `openssl`. So `ssh` works at once in a dev shell with an openssl of its own. What is proven once is written down in `/var/lib/doma/guard`, because a folder in the store never changes. If a program is refused and turns out to be the right one a moment later, there is no balloon.
+The guard looks for them when it starts, after each new system or set of apps, and when a package with such a name comes into the store. **It does the same for the libraries that these programs need,** by their names, such as `openssl`. So `ssh` works at once in a dev shell with an openssl of its own. Everything in the running system counts, too, and so do your apps, each of them if it is real: a browser loads the driver of the graphics card only once it runs. What is proven once is written down in `/var/lib/doma/guard`, because a folder in the store never changes. If a program is refused and turns out to be the right one a moment later, there is no balloon.
 
 - **A list names programs without a version:** `openssh*:bin/ssh`, `libreoffice:*` for a whole package, `app:flathub.org.mozilla.firefox` for an app in a room that isn't from nixpkgs.
 - **What an allowed program starts gets nothing.** The right belongs to the file that runs.
@@ -158,6 +158,7 @@ The guard looks for them when it starts, after each new system or set of apps, a
 - **So does a debugger.** An allowed program that `strace` or `gdb` starts goes on as an ordinary one. Nobody but root can look into one that has its right already.
 - **In a user namespace, a program can say that it is anything,** so there its file counts for nothing. A unit of an allowed program must not have an option of systemd that makes one, such as `PrivateUsers=`, `ProtectSystem=` or `PrivateTmp=` in a user unit. The password store comes with some, and `nix/modules/session.nix` takes them away.
 - **Explorer and the profile service count as processes,** not as programs, because anybody can start a second Explorer on a screen of their own. They call `here`, and the guard checks that the session or systemd has started them. What they start gets nothing, but for copies of themselves.
+- **A note about a refusal has the program and all that have started it,** up to ten of them, as they were in that moment. Many programs have ended before anybody could look into `/proc`.
 - **A folder counts for as long as it is there.** The kernel knows a folder by its place in memory, and gives that to another one later. So a small program takes it off the list in the moment when it is gone.
 
 ## Files that count by themselves

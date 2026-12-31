@@ -247,6 +247,7 @@ Test the package you changed, then the packages that use it: `cargo tree --works
 | Who may become root, `services/guard`, `crates/who`, `crates/sudo-gate` or `nix/modules/guard.nix` | `real_sudo` in the small machine, then `vm-guard`. **A way around it that somebody finds goes into one of these** |
 | Who gets the clipboard, the screen or the keys, or the layer `ask` in the compositor | `tests/queue.sh cargo test -p doma-compositor --test rooms --test desktop` |
 | A new program | It is in the package by itself. `services/session-manager/session.toml` says when it starts. For a name on the bus, add it to `onDemand` in `nix/package.nix` and to `tests/stage.sh` |
+| What the kernel refuses, `crates/protected`, or a new kernel in `flake.lock` | `doma-small-vm files` with `crates/protected/tests/kernel` and with `services/guard/tests/kernel.rs`, about four minutes together. Then `vm-files` |
 | A new crate | Put it into one of the folders above and add it here |
 | nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |
 | How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, then `vm-switch`. A set that comes out otherwise has to be made anew on every computer |
