@@ -6,12 +6,13 @@
 //! - A look without news changes nothing.
 //! - Bookmarks never vanish, and no container and no extension is ever taken out of Firefox.
 //!
-//! `DOMA_SEEDS=3000` tries more.
+//! With LLVM, it looks for the shortest day that goes wrong. Cranelift can't catch a panic, so there it only fails: `cargo --doma-backend=llvm test`.
 
 use super::desk::{Desk, Start, container, extension};
 use crate::bookmarks::tests::mark;
 use crate::look::{Answer, checksum};
 use crate::value::is_like;
+use crate::words::Sentence;
 use crate::{
     Changes, Container, Item, Key, Permission, Row, Rule, Settings, Tree, Value, changes, list,
     opens,
@@ -21,6 +22,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+
+/// Each time others. After a change of the rules, let it try 3,000 once, which takes two minutes.
+const DAYS: u32 = 150;
 
 const ROUTER: &str = "https://me:secret@router.example/";
 
@@ -115,6 +119,8 @@ struct Owner {
     last: u32,
     plans: usize,
     has_stopped: bool,
+    /// Something that a program has written waits for an answer.
+    has_waiting: bool,
     log: Log,
 }
 
@@ -144,6 +150,7 @@ impl Owner {
             last: 5,
             plans: 0,
             has_stopped: false,
+            has_waiting: false,
             log: log.clone(),
         }
     }
@@ -157,7 +164,7 @@ impl Owner {
     fn opens(&mut self) {
         if !self.desk.firefox.is_running {
             self.desk.firefox.start();
-            self.desk.look();
+            self.looks();
         }
     }
 
@@ -234,7 +241,7 @@ impl Owner {
 
     /// Something writes `firefox.toml`. A trusted one is **Get changes** or **Discard**.
     fn writes(&mut self, changes: &[(Key, Option<Value>)], is_trusted: bool) {
-        self.desk.look();
+        self.looks();
         self.desk.edit(changes);
         let text = self.desk.settings.clone().unwrap_or_default();
         if is_trusted || self.desk.memory.knows(&checksum(&text)) {
@@ -246,6 +253,7 @@ impl Owner {
         if is_silent(&self.desk.settings) {
             return;
         }
+        self.has_waiting = true;
         for (key, value) in changes {
             let old = self.expected.settings.get(key);
             match (key, value) {
@@ -268,8 +276,36 @@ impl Owner {
         }
     }
 
-    fn answers(&mut self, answer: Answer) {
+    /// With a click in it, the text can be the same as one from before, and then everything in it counts.
+    fn waits(&mut self) {
+        if !self.has_waiting || self.visit.is_some() {
+            return;
+        }
+        let is_known = |text: &Option<String>| {
+            let text = text.clone().unwrap_or_default();
+            self.desk.memory.knows(&checksum(&text))
+        };
+        let (settings, bookmarks) = (
+            is_known(&self.desk.settings),
+            is_known(&self.desk.bookmarks),
+        );
+        if settings {
+            self.trusts_all();
+        }
+        if bookmarks {
+            self.trusts_bookmarks();
+        }
+        self.has_waiting = !(settings && bookmarks);
         self.desk.look();
+    }
+
+    fn looks(&mut self) {
+        self.desk.look();
+        self.waits();
+    }
+
+    fn answers(&mut self, answer: Answer) {
+        self.looks();
         let Some(question) = self.desk.question.clone() else {
             return;
         };
@@ -287,7 +323,7 @@ impl Owner {
     }
 
     fn visits(&mut self, which: usize) {
-        self.desk.look();
+        self.looks();
         let text = self.versions[which % self.versions.len()].clone();
         self.desk.visit(text);
         let file = self.desk.file();
@@ -311,7 +347,7 @@ impl Owner {
     }
 
     fn ends_the_visit(&mut self, keeps: bool) {
-        self.desk.look();
+        self.looks();
         let mut visit = self.visit.take().unwrap();
         match keeps {
             true => self.desk.keep(),
@@ -354,12 +390,12 @@ impl Owner {
     fn marks(&mut self, what: usize, which: usize) {
         self.opens();
         let number = self.next();
-        let is_quiet = self
-            .desk
-            .memory
-            .seen
-            .values()
-            .all(|seen| seen.import.is_none());
+        // One that the profile wants to have otherwise stays, and so does one that is still coming.
+        let agreed = self.desk.memory.agreed_bookmarks.as_ref();
+        let is_same = |had: &Tree| agreed.is_some_and(|agreed| agreed.is_like(had));
+        let mut seen = self.desk.memory.seen.values();
+        let is_quiet =
+            seen.all(|seen| seen.import.is_none() && seen.bookmarks.as_ref().is_some_and(is_same));
         let tree = self.desk.firefox.tree();
         let root = crate::Root::ALL[which % 3];
         let items = tree.root_mut(root);
@@ -391,7 +427,7 @@ impl Owner {
     }
 
     fn writes_bookmarks(&mut self, what: usize, which: usize, is_trusted: bool) {
-        self.desk.look();
+        self.looks();
         let number = self.next();
         self.desk.edit_bookmarks(|tree| {
             let items = tree.root_mut(crate::Root::ALL[which % 3]);
@@ -408,6 +444,8 @@ impl Owner {
             self.desk.trusts();
             self.trusts_all();
             self.trusts_bookmarks();
+        } else {
+            self.has_waiting = true;
         }
     }
 
@@ -436,7 +474,7 @@ impl Owner {
         ];
         // The service comes back before anybody can click.
         if std::mem::take(&mut self.has_stopped) {
-            self.desk.look();
+            self.looks();
         }
         let is_visit = self.visit.is_some();
         let name = NAMES[usize::from(what % 20)];
@@ -470,7 +508,7 @@ impl Owner {
                 self.writes(&[evil], false);
             }
             9 if !is_visit => {
-                self.desk.look();
+                self.looks();
                 let file = self.desk.file();
                 let numbers = file.keys().filter_map(|key| match key {
                     Key::Container(number) => Some(*number),
@@ -503,12 +541,12 @@ impl Owner {
                 self.desk.firefox.start_with(how);
             }
             14 if !is_visit => {
-                self.desk.look();
+                self.looks();
                 self.desk.commit();
                 self.versions.push(self.desk.settings.clone());
             }
             15 if !is_visit && self.desk.version.iter().all(Option::is_some) => {
-                self.desk.look();
+                self.looks();
                 self.desk.discard();
                 self.trusts_all();
                 self.trusts_bookmarks();
@@ -535,9 +573,16 @@ impl Owner {
         }
         for plan in &self.desk.plans[self.plans..] {
             for (key, wish) in &plan.changes {
+                // One that is off and one that is gone from the profile are the same for whoever is in Firefox.
+                let is_off = |value: &Option<Value>| match value {
+                    Some(Value::Extension(one)) => !one.enabled,
+                    value => value.is_none(),
+                };
                 let is_agreed = || {
-                    let mut agreed = self.agreed.iter();
-                    agreed.any(|(one, value)| one == key && is_like(value.as_ref(), wish.as_ref()))
+                    let mut agreed = self.agreed.iter().filter(|(one, _)| one == key);
+                    agreed.any(|(_, value)| {
+                        is_like(value.as_ref(), wish.as_ref()) || is_off(wish) && is_off(value)
+                    })
                 };
                 let comes = wish.is_some() && opens(key, None, wish.as_ref());
                 let goes = wish.is_none() && matches!(key, Key::Extension(_));
@@ -551,13 +596,13 @@ impl Owner {
         if self.visit.is_some() {
             self.ends_the_visit(false);
         }
-        self.desk.look();
+        self.looks();
         self.desk.sign_in += 1;
         for _ in 0..3 {
             self.answers(Answer::No);
         }
         self.desk.firefox.quit();
-        self.desk.look();
+        self.looks();
         for _ in 0..4 {
             self.desk.restart();
         }
@@ -583,17 +628,16 @@ impl Owner {
         assert!(gone.is_empty(), "{gone:?} vanished");
         let back: Vec<_> = self.dead.intersection(&there).collect();
         assert!(back.is_empty(), "{back:?} came back");
+        if desk.says.contains(&Sentence::BookmarksNeverArrived) {
+            // Somebody has closed Firefox three times in the middle of it.
+            return;
+        }
         let tree = desk.firefox.tree();
         assert!(tree.for_profile().0.is_like(&file), "{tree:?}\n{file:?}");
         let marks = tree.marks();
         let routers = marks.iter().filter(|(_, mark)| mark.url == ROUTER);
         assert_eq!(routers.count(), 1);
     }
-}
-
-fn cases() -> u32 {
-    let wanted = std::env::var("DOMA_SEEDS").ok();
-    wanted.and_then(|wanted| wanted.parse().ok()).unwrap_or(150)
 }
 
 /// What the owner does, and after which step the service stops then.
@@ -608,6 +652,9 @@ fn lives(day: Day, log: &Log) {
         if owner.desk.look_until(stop).is_none() {
             owner.log(format!("  the service stops after {stop}"));
             owner.has_stopped = true;
+        } else {
+            owner.waits();
+            owner.desk.assert_quiet();
         }
         owner.check();
     }
@@ -616,7 +663,7 @@ fn lives(day: Day, log: &Log) {
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: cases(),
+        cases: DAYS,
         failure_persistence: None,
         max_shrink_iters: 2000,
         ..ProptestConfig::default()

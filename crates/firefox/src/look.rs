@@ -18,6 +18,16 @@
 //!
 //! After a crash in the middle of 5, [`resume`] says how the step ends. Before that, a look doesn't compare this Firefox.
 //!
+//! What the service does beside that:
+//!
+//! - It [learns](Memory::learn) a text before it puts it in its place, if the owner has clicked in a window of Doma: **Get changes**, **Discard**, or
+//!   an earlier version. For anybody else, it learns nothing. **It never learns today's text at the end of a visit,** because something in there can
+//!   still wait for an answer. Whatever counted before is known anyway.
+//! - **Discard** of a file that no version has yet takes the file away and turns its switch off. A missing file alone would say nothing.
+//! - A switch that the owner turns on in a window of Doma goes into [`Memory::switches`], too. Otherwise a look asks about it.
+//! - Right before the first file gets to its place, under Firefox's lock, it looks once more. If the plan is another one, somebody has clicked since,
+//!   and the step begins again.
+//!
 //! The four sets are called the same everywhere:
 //!
 //! | Set | Is | Where |
@@ -197,6 +207,9 @@ pub struct Seen {
     pub step: Option<Step>,
     /// Bookmarks that are on their way into Firefox.
     pub import: Option<Import>,
+    /// The last step that was done, as a [`checksum`]. The same one again without another start wouldn't help and would never end, because each
+    /// step wakes the service.
+    pub done: Option<String>,
 }
 
 /// If none of these has changed, nobody has written the file.
@@ -225,9 +238,11 @@ pub struct Step {
     pub plan: Plan,
     /// [The last start](FirefoxNow::start) before it. After another one, nothing that is ready fits any more.
     pub start: Option<u64>,
-    /// Files that are ready beside the old ones: the name of the file, and the [`checksum`] of what is ready. `prefs.js` is renamed
-    /// first, so if that one is in its place, the step has to be finished, and if not, it can be taken back.
+    /// Files that are ready beside the old ones: the name of the file, and the [`checksum`] of what is ready. Once the first one is in its place,
+    /// the others have to follow, because half of a step is worse than none.
     pub ready: BTreeMap<String, String>,
+    /// [`Seen::import`] from before. If the step is taken back, that file is still the one that Firefox takes.
+    pub import: Option<Import>,
 }
 
 /// An import of bookmarks that Firefox does at its next start. Kept until its last piece was seen.
@@ -253,8 +268,12 @@ pub struct Import {
 pub struct Visit {
     /// `A` from before.
     pub agreed: Settings,
-    /// What the visit has changed. At the return, today's profile counts for these, and a click in Firefox for all others.
+    /// What the visit has changed. At the return, today's profile counts for these, and a click in Firefox for all others. If the owner keeps that
+    /// version, a click counts for these, too.
     pub changed: BTreeSet<Key>,
+    /// What somebody has clicked in the meantime. It counts at the return, also if it is back to what it was: in between, the profile can have wanted
+    /// something else.
+    pub clicked: BTreeSet<Key>,
 }
 
 /// Facts about a Firefox that are no choice, but that a rule needs.

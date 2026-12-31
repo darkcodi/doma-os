@@ -1,7 +1,7 @@
 //! Which container of the profile is which one in this Firefox. **The cookies hang on the number in Firefox,** and each Firefox gives out its own
 //! numbers. So a container never takes over the number of another one, and none is ever taken out of Firefox: only **Remove** there does that.
 
-use super::Seen;
+use super::{FirefoxNow, Seen};
 use crate::key::Key;
 use crate::value::{Container, Settings, USUAL_CONTAINERS, Value, containers_in_order};
 use std::collections::{BTreeMap, BTreeSet};
@@ -168,7 +168,8 @@ pub(super) fn target(
     seen: &Seen,
     agreed: &Settings,
     now: &Settings,
-    was_never_open: bool,
+    firefox: &FirefoxNow,
+    waiting: &BTreeSet<Key>,
 ) -> (Settings, BTreeMap<u32, u32>) {
     let mut target = Settings::new();
     let mut numbers = BTreeMap::new();
@@ -186,32 +187,38 @@ pub(super) fn target(
         let wanted = agreed.get(&key);
         let is_gone = |value: Option<&Value>| value == Some(&Value::Container(Container::Gone));
         // Its cookies are there.
-        let stays = is_gone(wanted) && !is_gone(now.get(&key)) && !was_never_open;
+        let stays = is_gone(wanted) && !is_gone(now.get(&key)) && firefox.start.is_some();
         if let Some(value) = if stays { now.get(&key) } else { wanted } {
             target.insert(key, value.clone());
         }
     }
-    let mut taken: BTreeSet<u32> = made(now).map(|(here, _)| here).collect();
-    taken.extend(seen.facts.last_container);
+    // Also one that somebody has made during a visit.
+    let there = &firefox.known.settings;
+    let mut used: BTreeSet<u32> = made(now).chain(made(there)).map(|(here, _)| here).collect();
+    used.extend(waiting.iter().filter_map(|key| match key {
+        Key::Container(here) => Some(*here),
+        _ => None,
+    }));
     let mut order = BTreeMap::new();
     for (number, value) in made(agreed) {
         let place = match is_here(seen, now, number) {
             true => here(seen, number),
             false => {
-                let is_free = !has(now, number) && !order.values().any(|here| *here == number);
+                let is_free = !used.contains(&number);
                 let place = match is_free {
                     true => number,
                     false => {
                         // Another one that is still to come keeps its number.
                         let others = made(agreed).map(|(number, _)| number);
                         let others = others.filter(|number| !is_here(seen, now, *number));
-                        next(taken.iter().copied().chain(others))
+                        let last = firefox.facts.last_container;
+                        next(used.iter().copied().chain(last).chain(others))
                     }
                 };
                 if place != number {
                     numbers.insert(number, place);
                 }
-                taken.insert(place);
+                used.insert(place);
                 place
             }
         };
@@ -219,21 +226,29 @@ pub(super) fn target(
         target.insert(Key::Container(place), value.clone());
     }
 
-    let have = containers_in_order(now);
-    let mut wanted: Vec<u32> = Vec::new();
-    for number in containers_in_order(agreed) {
-        wanted.push(order.get(&number).copied().unwrap_or(number));
+    // Somebody has removed it during a visit, and that waits.
+    let is_there = |here: &u32| is_usual(*here) || !has(now, *here) || has(there, *here);
+    let mut have = containers_in_order(now);
+    have.retain(is_there);
+    let wanted = containers_in_order(agreed).into_iter();
+    let wanted = wanted.map(|number| order.get(&number).copied().unwrap_or(number));
+    let wanted: Vec<u32> = wanted.filter(is_there).collect();
+    let old = now.get(&Key::ContainerOrder);
+    let mut new: Vec<u32> = wanted.clone();
+    new.retain(|here| !have.contains(here));
+    new.sort_unstable();
+    // As it is if nobody says anything about the order.
+    let mut all: Vec<u32> = have.iter().copied().chain(new).collect();
+    if old.is_none() {
+        all.sort_unstable();
     }
-    let (theirs, own): (Vec<u32>, Vec<u32>) = have.iter().partition(|here| wanted.contains(here));
-    let whole = match super::is_same_order(&theirs, &wanted) {
-        true => have
-            .iter()
-            .chain(&wanted[theirs.len()..])
-            .copied()
-            .collect(),
-        false => wanted.into_iter().chain(own).collect(),
-    };
-    target.insert(Key::ContainerOrder, Value::Numbers(whole));
-    crate::tidy(&mut target);
+    let (theirs, own): (Vec<u32>, Vec<u32>) = all.iter().partition(|here| wanted.contains(here));
+    if theirs == wanted {
+        target.extend(old.map(|order| (Key::ContainerOrder, order.clone())));
+    } else {
+        let whole = wanted.into_iter().chain(own).collect();
+        target.insert(Key::ContainerOrder, Value::Numbers(whole));
+        crate::tidy(&mut target);
+    }
     (target, numbers)
 }

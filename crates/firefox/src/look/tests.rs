@@ -805,6 +805,23 @@ mod wishes {
         desk.assert_quiet();
     }
 
+    /// Whatever goes wrong: each step wakes the service, so the same one again would go on all day.
+    #[test]
+    fn the_same_step_is_never_done_twice_after_one_start() {
+        let mut desk = known();
+        desk.edit(&[(density(), number(2))]);
+        desk.look();
+        let seen = desk.memory.seen.values_mut().next().unwrap();
+        seen.settings.as_mut().unwrap().remove(&density());
+        desk.firefox.settings.remove(&density());
+        desk.look();
+        desk.look();
+        assert_eq!(desk.plans.len(), 1);
+        desk.restart();
+        assert_eq!(desk.plans.len(), 2);
+        desk.assert_everywhere(&density(), number(2).as_ref());
+    }
+
     #[test]
     fn another_wish_does_not_wait() {
         let mut desk = known();
@@ -1389,6 +1406,30 @@ mod bookmarks {
         desk
     }
 
+    /// With 5,000 bookmarks it takes ten seconds, and somebody opens **Your changes** meanwhile.
+    #[test]
+    fn a_look_in_the_middle_of_an_import_waits_for_its_end() {
+        let mut desk = many();
+        desk.edit_bookmarks(|tree| tree.menu.truncate(5));
+        desk.trusts();
+        desk.look();
+        desk.firefox.start_with(Start::Killed(1));
+        desk.firefox.is_running = true;
+        let decision = desk.look();
+        assert_eq!((decision.says, decision.plan), (vec![], None));
+        assert_eq!(desk.file_tree().marks().len(), 25);
+        let whole = desk.firefox.import.clone().unwrap();
+        let now = desk.firefox.bookmarks.as_mut().unwrap();
+        now.tree = whole;
+        now.import_waits = false;
+        desk.look();
+        desk.firefox.quit();
+        desk.look();
+        assert_eq!(desk.file_tree().marks().len(), 25);
+        assert!(desk.has_the_same_bookmarks() && desk.plans.len() == 1);
+        desk.assert_quiet();
+    }
+
     #[test]
     fn a_file_that_doma_has_not_written_is_asked_about() {
         let mut desk = known();
@@ -1399,7 +1440,7 @@ mod bookmarks {
             question.lines(&desk.memory, &|_| None),
             [
                 "Bookmarks: 1 changed",
-                "Bookmark A: evil.example instead of a.example"
+                "Bookmark “A”: evil.example instead of a.example"
             ]
         );
         desk.restart();
@@ -1481,6 +1522,25 @@ mod bookmarks {
         assert_eq!(desk.firefox.tree().marks().len(), 30);
         assert_eq!(desk.file_tree().marks().len(), 30);
         desk.assert_quiet();
+    }
+
+    /// The first import still waits for Firefox, and the service stops while it writes another one.
+    #[test]
+    fn a_stop_does_not_mix_up_two_imports() {
+        for steps in 0..9 {
+            let mut desk = many();
+            desk.edit_bookmarks(|tree| tree.menu.truncate(5));
+            desk.trusts();
+            desk.look();
+            desk.edit_bookmarks(|tree| tree.other.truncate(5));
+            desk.trusts();
+            desk.look_until(steps);
+            desk.look();
+            desk.restart();
+            assert_eq!(desk.file_tree().marks().len(), 20, "stopped after {steps}");
+            assert!(desk.has_the_same_bookmarks(), "stopped after {steps}");
+            desk.assert_quiet();
+        }
     }
 
     #[test]
