@@ -315,7 +315,7 @@ pub(crate) fn change_with(
     };
     // Before bringing a new wallpaper into assets, so it can be told apart
     // from a file that somebody had already edited there.
-    let automatic = match agreed {
+    let mut automatic = match agreed {
         Agreed::Window(window) => crate::automatic::begin(service, Some(window.clone())),
         _ => None,
     };
@@ -383,15 +383,17 @@ pub(crate) fn change_with(
         && changes
             .iter()
             .any(|change| matches!(change, Change::Set { key, .. } if key == "build"));
+    // Build server can fail to follow a profile that arrives. The owner's next Apply tries again, also without a change.
+    let again = |name: &str| {
+        matches!(agreed, Agreed::ToAll | Agreed::Window(_))
+            && changes
+                .iter()
+                .any(|change| matches!(change, Change::Set { key, .. } if key == name))
+    };
     if !applied.changed {
-        // Starting Build server can fail after the profile was saved. Let
-        // the owner's next Apply retry without changing the profile again.
-        if matches!(agreed, Agreed::ToAll | Agreed::Window(_))
-            && changes.iter().any(|change| {
-                matches!(change, Change::Set { key, .. } if key == "build-server" || key == "build-tools")
-            })
-        {
-            crate::preferences::project(service, &service.now(), false);
+        let setup = &before.setup;
+        if let Some(ahead) = crate::preferences::go_ahead(service, setup, setup, again)? {
+            ahead.stay();
         }
         if from_folder {
             set_local(places, "build", None)?;
@@ -418,6 +420,14 @@ pub(crate) fn change_with(
         }
     }
     let named = named_files(&before.profile, changes);
+    // It may not start, so it comes before the profile.
+    let ahead = crate::preferences::go_ahead(service, &before.setup, &after, again)?;
+    if ahead.is_some()
+        && let Agreed::Window(window) = agreed
+    {
+        // That can take minutes. What somebody has edited by hand meanwhile is no click.
+        automatic = crate::automatic::begin(service, Some(window.clone()));
+    }
     // This runs on a blocking writer thread. Hold the list lock until the new setup is visible
     // so a background refresh cannot put an older list back after the helper acknowledges it.
     let _carrying = if before.setup.keep.files != after.keep.files {
@@ -433,6 +443,9 @@ pub(crate) fn change_with(
         profile.save()?;
         None
     };
+    if let Some(ahead) = ahead {
+        ahead.stay();
+    }
     copies.stay();
     photos.carry_out(places)?;
     let named_now = named_files(&profile, changes);

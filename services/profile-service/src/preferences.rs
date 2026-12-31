@@ -10,9 +10,10 @@ use crate::{
     Failure, Result, Service, own, places,
     service::{Loaded, Now},
 };
-use doma_build_server::{State, ToolSettings};
+use doma_build_server::{StartCancelled, State, ToolSettings};
 use doma_profile::{
-    BuildMonitorSettings, BuildServerSettings, Change, Computers, MailSettings, Setup,
+    BuildMonitorSettings, BuildServerSettings, BuildToolsSettings, Change, Computers, MailSettings,
+    Setup,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -197,27 +198,121 @@ pub fn start(service: &Service, state: &Path) -> Result<()> {
         .app_settings
         .set(server)
         .map_err(|_| Failure::failed("App settings already started."))?;
-    project(service, &service.now(), true);
+    project(service, None, &service.now(), true);
     Ok(())
 }
 
 /// Called on the writer thread before Changed is announced, including on a
 /// pull, restore, or hand edit. A broken edit keeps the last good settings.
-pub(crate) fn project(service: &Service, now: &Now, startup: bool) {
-    let Some(server) = service.app_settings.get() else {
-        return;
-    };
-    let defaults = BuildServerSettings::default();
+///
+/// Such a profile is the owner's wish, so it stays as it is even if Build
+/// server can't follow it. Only what is different from `before` counts. A
+/// start that has failed isn't tried again with some other change, but once
+/// this setting changes, somebody applies it, or at the next sign-in.
+pub(crate) fn project(service: &Service, before: Option<&Setup>, now: &Now, startup: bool) {
     let (host, tools) = match now {
         Now::Good(loaded) => (
-            loaded.setup.build_server.as_ref().unwrap_or(&defaults),
+            loaded.setup.build_server.as_ref(),
             loaded.setup.build_tools.as_ref(),
         ),
-        Now::Nothing => (&defaults, None),
+        Now::Nothing => (None, None),
         Now::Broken { .. } => return,
     };
-    if let Err(error) = server.restore_profile(host, tools, startup) {
-        tracing::warn!("Build server could not follow the profile: {error:#}");
+    if before.is_none_or(|before| before.build_tools.as_ref() != tools)
+        && let Err(why) = follow_tools(service, tools)
+    {
+        tracing::warn!("The build tools could not follow the profile: {why}");
+    }
+    if before.is_none_or(|before| before.build_server.as_ref() != host)
+        && let Err(why) = follow_server(service, host, startup)
+    {
+        tracing::warn!("Build server could not follow the profile: {why}");
+    }
+}
+
+pub(crate) fn follow_tools(service: &Service, tools: Option<&BuildToolsSettings>) -> Result<()> {
+    let Some(server) = service.app_settings.get() else {
+        return Ok(());
+    };
+    let followed = server.restore_tools(tools);
+    followed.map_err(|error| Failure::failed(format!("{error:#}")))
+}
+
+/// Waits until the server runs, except for `startup`. If it doesn't, everything but the profile is as before.
+pub(crate) fn follow_server(
+    service: &Service,
+    host: Option<&BuildServerSettings>,
+    startup: bool,
+) -> Result<()> {
+    let Some(server) = service.app_settings.get() else {
+        return Ok(());
+    };
+    let host = host.cloned().unwrap_or_default();
+    let followed = server.restore_host(&host, startup);
+    followed.map_err(|error| match error.is::<StartCancelled>() {
+        true => Failure::new("cancelled", error.to_string()),
+        false => Failure::failed(format!("{error:#}")),
+    })
+}
+
+/// Build server already does what the profile is about to say. Without [`Self::stay`], it goes back.
+pub(crate) struct Ahead<'a> {
+    service: &'a Service,
+    tools: Option<Option<&'a BuildToolsSettings>>,
+    /// What it did, which isn't always what the profile said.
+    host: Option<BuildServerSettings>,
+}
+
+/// Somebody's own change, before it is saved. If the server doesn't start or somebody cancels that, there is nothing to take
+/// back in the profile, and nothing that a commit or a power cut could keep. `None` if the change is about something else.
+/// `again` says which settings the owner applies, even if they are the same as before.
+pub(crate) fn go_ahead<'a>(
+    service: &'a Service,
+    before: &'a Setup,
+    after: &Setup,
+    again: impl Fn(&str) -> bool,
+) -> Result<Option<Ahead<'a>>> {
+    let tools = before.build_tools != after.build_tools || again("build-tools");
+    let host = before.build_server != after.build_server || again("build-server");
+    let Some(server) = service.app_settings.get().filter(|_| tools || host) else {
+        return Ok(None);
+    };
+    let mut ahead = Ahead {
+        service,
+        tools: None,
+        host: None,
+    };
+    if tools {
+        follow_tools(service, after.build_tools.as_ref())?;
+        ahead.tools = Some(before.build_tools.as_ref());
+    }
+    if host {
+        let runs = server.import_host();
+        let runs = runs.map_err(|error| Failure::failed(format!("{error:#}")))?;
+        follow_server(service, after.build_server.as_ref(), false)?;
+        ahead.host = Some(runs);
+    }
+    Ok(Some(ahead))
+}
+
+impl Ahead<'_> {
+    /// The profile says it now, too.
+    pub fn stay(mut self) {
+        (self.tools, self.host) = (None, None);
+    }
+}
+
+impl Drop for Ahead<'_> {
+    fn drop(&mut self) {
+        let tools = self.tools.take();
+        let tools = tools.map_or(Ok(()), |tools| follow_tools(self.service, tools));
+        let host = self.host.take();
+        let host = host.map_or(Ok(()), |host| {
+            follow_server(self.service, Some(&host), false)
+        });
+        if let Err(why) = tools.and(host) {
+            tracing::warn!("Build server could not go back: {why}");
+        }
     }
 }
 
@@ -246,21 +341,34 @@ mod tests {
     }
 
     #[test]
-    fn an_identical_build_setting_retries_a_failed_runtime_update() {
+    fn only_the_owner_retries_an_arrived_build_setting_that_failed() {
         let tmp = tempfile::tempdir().unwrap();
         let service = temporary(tmp.path());
         own::create(&service, "Studio", "office").unwrap();
         start(&service, &service.places.state).unwrap();
         let server = service.app_settings.get().unwrap();
+        let path = service.places.active().join("doma.toml");
+        let original = fs::read_to_string(&path).unwrap();
         let mut host = BuildServerSettings::default();
         host.limits.parallel = 3;
         let changes = [setting("build-server", &host).unwrap()];
 
-        // A temporary failure after the profile was saved leaves the launcher
-        // using the previous settings. No real service is started in this test.
+        // A temporary failure. No real service is started in this test. The
+        // owner's own change isn't saved then.
         fs::create_dir(server.settings_path()).unwrap();
-        own::change(&service, &changes, &own::Agreed::ToAll).unwrap();
+        assert!(own::change(&service, &changes, &own::Agreed::ToAll).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(service.setup().unwrap().build_server, None);
+
+        // A profile that arrives stays, and the launcher goes on with the
+        // previous settings.
+        let arrived = format!("{original}\n[build-server.limits]\nparallel = 3\n");
+        fs::write(&path, &arrived).unwrap();
+        service.reload().unwrap();
         assert_eq!(service.setup().unwrap().build_server, Some(host));
+        let again = own::change(&service, &changes, &own::Agreed::ToAll);
+        assert!(again.is_err(), "the owner has to hear why");
+        assert_eq!(fs::read_to_string(&path).unwrap(), arrived);
         fs::remove_dir(server.settings_path()).unwrap();
         // An outside caller cannot restart services by restating a setting.
         own::change(&service, &changes, &own::Agreed::To(vec![])).unwrap();

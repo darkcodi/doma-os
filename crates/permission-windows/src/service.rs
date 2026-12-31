@@ -229,6 +229,7 @@ fn problem(error: zbus::Error) -> Problem {
         | Error::InvalidProfile(text)
         | Error::NewerSchema(text)
         | Error::BuildFailed(text)
+        | Error::Cancelled(text)
         | Error::Failed(text) => text,
     };
     Problem(match text.trim() {

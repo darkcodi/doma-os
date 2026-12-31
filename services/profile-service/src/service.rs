@@ -650,12 +650,8 @@ impl Writer<'_> {
             }) {
                 service.printers.changed.notify_one();
             }
-            if keys
-                .iter()
-                .any(|key| matches!(key.as_str(), "profile" | "build-server" | "build-tools"))
-            {
-                crate::preferences::project(service, &now, false);
-            }
+            let before = last.as_ref().map(|last| &last.setup);
+            crate::preferences::project(service, before, &now, false);
             service.apps.wish_changed(&keys);
             service.flathub.wish_changed(&keys);
             if keys.iter().any(|key| {

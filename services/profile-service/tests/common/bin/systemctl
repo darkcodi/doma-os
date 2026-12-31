@@ -1,0 +1,23 @@
+#!/bin/sh
+# Stands in for systemd, for Build server alone. What the test wants is beside `bin`, in `systemd/`:
+#
+#   calls   what was asked, without `--user`
+#   hold    a pipe. A start waits until the test writes to it, or until somebody stops the service
+#   waits   is there while one waits
+#   fails   no start works. The text is what systemctl says
+here=$(cd "$(dirname "$0")/.." && pwd)/systemd
+echo "$*" | sed 's/--user //' >>"$here/calls"
+case "$*" in
+--no-block*) ;;
+*" start "* | *" restart "*)
+    if [ -p "$here/hold" ]; then
+        : >"$here/waits"
+        # Without a line, the test is over, and so is this.
+        read -r word <"$here/hold" || exit 1
+        rm "$here/waits"
+        [ "$word" != canceled ] || { echo "Job for doma-build-server.service canceled." >&2; exit 1; }
+    fi
+    [ ! -e "$here/fails" ] || { cat "$here/fails" >&2; exit 1; }
+    ;;
+*" stop "*) [ ! -e "$here/waits" ] || { echo canceled >"$here/hold"; rm "$here/hold"; } ;;
+esac

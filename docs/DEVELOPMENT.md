@@ -79,6 +79,7 @@ With Cargo 1.100 or later, ordinary development builds, tests, checks and Clippy
 
 **If it doesn't work**
 
+- If the build server on this computer doesn't start, Doma says why and leaves its settings and your profile as they were. To cancel a start that takes too long, run `systemctl --user stop doma-build-server.service`.
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
 - To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose a local mode. **Remove** forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
 - If an agent builds locally, check `command -v cargo` in its shell. Doma puts its launcher first in the session and its own `nix develop` shell. Calling another Cargo by absolute path or replacing `PATH` can bypass it. `doma-build-server status` shows the chosen computer.
