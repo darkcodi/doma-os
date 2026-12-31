@@ -135,6 +135,23 @@ rm -r $rings
 sign_in horse
 is "Chromium finds its key" one "$(as chromium read chromium)"
 is "Mail, too" token-3 "$(part doma-mail read doma-mail)"
+
+say "a program that wants to end Doma Keys"
+pid=$(systemctl show -P MainPID doma-keys)
+as stranger nonsense
+is "it goes on after a message that nobody has sealed" "$pid" "$(systemctl show -P MainPID doma-keys)"
+as mkdir -p $rings
+for i in 1 2 3 4 5 6 7 8 9 10; do as truncate -s 64M "$rings/large-$i.keyring"; done
+for i in 1 2 3 4 5 6 7; do as truncate -s 8M "$rings/a-$i.keyring"; done
+# The number of rounds is the largest one. oo7 takes 100,000.
+as sh -c "{ printf 'GnomeKeyring\n\r\000\n\001\000\040\000\000\000'; head -c 32 /dev/zero; printf '\377\377\377\377'; head -c 64 /dev/zero; } > $rings/b.keyring"
+systemctl restart doma-keys
+is "and with files that no memory has room for" one "$(as chromium read chromium)"
+sign_out
+sign_in horse
+is "after a sign-in, too, though one file would take an hour" one "$(as chromium read chromium)"
+is "it has never been ended for that" 0 "$(journalctl -b -u doma-keys -o cat --no-pager | grep -ci 'oom|dumped')"
+echo "the most memory: $(($(systemctl show -P MemoryPeak doma-keys) >> 20)) MB"
 sign_out
 echo "the end"
 systemctl poweroff
