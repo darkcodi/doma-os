@@ -6,6 +6,7 @@ use crate::error::{Failure, Result};
 use crate::held::Held;
 use crate::layers::{self, Layered};
 use crate::others;
+use crate::others::place::{folder_in, open, way};
 use crate::photo::{self, Photos};
 use crate::places::{Places, set_local};
 use crate::service::{Loaded, News, Service};
@@ -20,7 +21,9 @@ use doma_profile::{
 use serde::Deserialize;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -439,9 +442,9 @@ pub(crate) fn change_with(
         None
     };
     copies.stay();
-    photos.carry_out(places)?;
+    photos.carry_out(&outside)?;
     let named_now = named_files(&profile, changes);
-    remove_copies(places, named.difference(&named_now));
+    remove_copies(&outside, named.difference(&named_now));
     if from_folder {
         set_local(places, "build", None)?;
     }
@@ -618,13 +621,13 @@ fn shortcut_key(keys: &str) -> String {
 
 /// Files that a change brings into the profile, such as a new wallpaper. They go away again if the change fails.
 #[derive(Default)]
-struct Copies(Vec<PathBuf>);
+struct Copies(Vec<(OwnedFd, OsString)>);
 
 impl Drop for Copies {
     fn drop(&mut self) {
-        for path in &self.0 {
-            if let Err(error) = std::fs::remove_file(path) {
-                tracing::warn!("{}: {error}", path.display());
+        for (folder, name) in &self.0 {
+            if let Err(error) = std::fs::remove_file(way(folder, name)) {
+                tracing::warn!("{}: {error}", name.display());
             }
         }
     }
@@ -703,8 +706,8 @@ impl Copies {
                     path.escape_debug()
                 ))
             })?;
-        let folder = places.active().join("assets");
-        std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))?;
+        // Held open until all is written: any program can put a link in its place.
+        let folder = outside.assets()?;
         let (stem, ending) = match name.rsplit_once('.') {
             Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
             _ => (name, String::new()),
@@ -715,12 +718,16 @@ impl Copies {
                 1 => name.to_owned(),
                 _ => format!("{stem}-{number}{ending}"),
             };
-            let place = folder.join(&name);
-            match std::fs::read(&place) {
+            let place = way(&folder, name.as_ref());
+            let there = open(&place).and_then(|mut file| {
+                let mut there = Vec::new();
+                file.read_to_end(&mut there).map(|_| there)
+            });
+            match there {
                 Ok(there) if there == bytes => return Ok(Some(format!("assets/{name}"))),
                 Err(error)
                     if error.kind() == std::io::ErrorKind::NotFound
-                        && self.write(&place, &bytes)? =>
+                        && self.write(&folder, &name, &bytes)? =>
                 {
                     return Ok(Some(format!("assets/{name}")));
                 }
@@ -732,14 +739,15 @@ impl Copies {
     }
 
     /// Returns false if something has this name by now.
-    fn write(&mut self, place: &Path, bytes: &[u8]) -> Result<bool> {
+    fn write(&mut self, folder: &OwnedFd, name: &str, bytes: &[u8]) -> Result<bool> {
         use std::os::unix::fs::PermissionsExt;
-        let folder = place.parent().unwrap_or(Path::new("/"));
+        let held = folder.try_clone().map_err(Failure::io(name))?;
+        let place = &way(folder, name.as_ref());
         let mut file = tempfile::Builder::new()
             .prefix(".doma-")
             .permissions(std::fs::Permissions::from_mode(0o644))
-            .tempfile_in(folder)
-            .map_err(Failure::io(place))?;
+            .tempfile_in(way(folder, "".as_ref()))
+            .map_err(Failure::io(name))?;
         file.write_all(bytes)
             .and_then(|()| file.as_file().sync_all())
             .map_err(Failure::io(place))?;
@@ -747,7 +755,7 @@ impl Copies {
         let _ = rustix::fs::fsetxattr(file.as_file(), COPY, b"1", rustix::fs::XattrFlags::empty());
         match file.persist_noclobber(place) {
             Ok(_) => {
-                self.0.push(place.to_owned());
+                self.0.push((held, name.into()));
                 Ok(true)
             }
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
@@ -780,9 +788,16 @@ fn named_files(profile: &Profile, changes: &[Change]) -> BTreeSet<String> {
 
 /// Takes copies away that no setting names any more, such as the photo that was the wallpaper until now. The owner still
 /// has the original, and History has every copy that was committed.
-fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
+fn remove_copies<'a>(outside: &Outside, paths: impl Iterator<Item = &'a String>) {
     for path in paths {
-        let path = places.active().join(path);
+        let path = Path::new(path);
+        let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        let Ok(folder) = outside.folder(above) else {
+            continue;
+        };
+        let path = way(&folder, name);
         let mut note = [0; 1];
         if rustix::fs::lgetxattr(&path, COPY, &mut note).is_err() {
             continue;
@@ -813,9 +828,23 @@ impl<'a> Outside<'a> {
         &self.service.places
     }
 
-    pub fn read(&self, path: &Path, named: &str) -> Result<Vec<u8>> {
+    fn closed(&self) -> &Closed {
         let held = self.held.get_or_init(|| Held::now(self.service));
-        read_file(path, named, &held.closed)
+        &held.closed
+    }
+
+    pub fn read(&self, path: &Path, named: &str) -> Result<Vec<u8>> {
+        read_file(path, named, self.closed())
+    }
+
+    /// The other side: a folder of the profile to write into.
+    pub fn folder(&self, below: &Path) -> Result<OwnedFd> {
+        let profile = self.places().active();
+        folder_in(&profile, below, self.closed()).map_err(Failure::io(profile.join(below)))
+    }
+
+    fn assets(&self) -> Result<OwnedFd> {
+        self.folder(Path::new("assets"))
     }
 }
 

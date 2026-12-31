@@ -232,7 +232,10 @@ pub fn guards_snapshots(service: &Arc<Service>) {
     let known: Mutex<Option<(Instant, Closed)>> = Mutex::new(None);
     doma_snapshot::never_copy(move |file| {
         let mut known = locked(&known);
-        if known.as_ref().is_none_or(|(since, _)| since.elapsed() > AT_ONCE) {
+        if known
+            .as_ref()
+            .is_none_or(|(since, _)| since.elapsed() > AT_ONCE)
+        {
             *known = Some((Instant::now(), Held::now(&service).closed));
         }
         // What can't be found out isn't copied either.

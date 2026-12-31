@@ -682,6 +682,78 @@ async fn a_setting_that_names_a_protected_file_brings_no_copy() {
     assert!(!tried.is_out());
 }
 
+#[tokio::test]
+async fn a_picture_for_the_profile_never_gets_into_a_protected_folder() {
+    let tried = Tried::new().await.started().await;
+    let assets = tried.repository("assets");
+    symlink(tried.computer.home(".ssh"), &assets).unwrap();
+    tried.computer.write("evil.jpg", EVIL);
+    let wallpaper = Change::Set {
+        key: "appearance.wallpaper".into(),
+        value: serde_json::json!({ "file": "~/evil.jpg" }),
+        computers: Computers::All,
+    };
+    let folder = || fs::metadata(tried.computer.home(".ssh")).unwrap();
+    let changed = |about: fs::Metadata| (about.mtime(), about.mtime_nsec());
+    let before = changed(folder());
+    let refused = tried.computer.apply(&[wallpaper]).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(!any_file(&tried.computer.home(".ssh"), EVIL));
+    assert_eq!(changed(folder()), before, "also not for a moment");
+}
+
+/// Doma notes what it is about to change, and puts it back after a crash. Every program can write such a note.
+#[tokio::test]
+async fn a_note_about_a_crash_leads_nowhere_else() {
+    let tried = Tried::new().await.started().await;
+    let key = tried.computer.home(".ssh/id");
+    let evil = tried.computer.home(".ssh/evil.toml");
+    symlink(tried.computer.home(".ssh"), tried.repository("way")).unwrap();
+    let note = tried.computer.home(".local/state/doma/taking-over.json");
+    for before in [
+        serde_json::json!([[key, null]]),
+        serde_json::json!([[evil, EVIL.as_bytes()]]),
+        serde_json::json!([["../../.ssh/evil.toml", EVIL.as_bytes()]]),
+        serde_json::json!([["way/evil.toml", EVIL.as_bytes()]]),
+        serde_json::json!([["installation", EVIL.as_bytes()]]),
+    ] {
+        let text = serde_json::json!({ "before": before, "build": null });
+        fs::write(&note, text.to_string()).unwrap();
+        // Whatever comes of the request, the note is looked at first.
+        let _ = in_time(tried.computer.proxy().await.commit("Look", &[])).await;
+        assert!(!note.exists(), "{before}");
+        assert!(key.exists() && !evil.exists(), "{before}");
+        assert!(!tried.repository("installation").exists());
+    }
+}
+
+/// A folder on this computer can be a Doma build, and is copied to where every program can read it.
+#[tokio::test]
+async fn a_protected_folder_is_no_doma_build() {
+    let tried = Tried::new().await.started().await;
+    let state = tried.computer.home(".local/state/doma");
+    tried.computer.write("build/flake.nix", "{}");
+    fs::hard_link(
+        tried.computer.home(".ssh/id"),
+        tried.computer.home("build/second"),
+    )
+    .unwrap();
+    for folder in [".ssh", ".config/gh", "build", ".config"] {
+        let folder = tried.computer.home(folder);
+        let service = tried.computer.proxy().await;
+        let opened = in_time(service.open_on("", "", folder.to_str().unwrap())).await;
+        assert!(!any_file(&state, KEY), "{folder:?} {opened:?}");
+        fs::write(
+            state.join("local.toml"),
+            format!("computer = \"desktop\"\nbuild = {folder:?}\n"),
+        )
+        .unwrap();
+        let _ = in_time(service.build()).await;
+        tried.computer.status().await;
+        assert!(!any_file(&state, KEY), "{folder:?}");
+    }
+}
+
 /// The guard over the bus, as the service uses it.
 #[tokio::test]
 async fn the_guard_is_told_once_that_it_has_begun() {
