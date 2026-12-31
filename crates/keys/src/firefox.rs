@@ -66,6 +66,8 @@ pub enum Ask {
     Enough,
     /// Whether a page may promise passkeys. The answer is [`ToPage::Ready`].
     Ready,
+    /// Firefox has just started, with the add-on.
+    Begins,
     /// From a newer add-on.
     #[default]
     #[serde(other)]

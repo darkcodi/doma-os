@@ -30,6 +30,11 @@ function post(message, page) {
   return number;
 }
 
+// Once for each start of Firefox, so that Doma Keys can say in its window that this is here.
+const begins = () => void post({ ask: "begins" });
+browser.runtime.onInstalled.addListener(begins);
+browser.runtime.onStartup.addListener(begins);
+
 // A page can give itself an address of a megabyte, and only its start matters.
 const short = (address) => address?.slice(0, 2000).toWellFormed();
 

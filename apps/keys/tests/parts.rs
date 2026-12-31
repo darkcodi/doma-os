@@ -281,7 +281,7 @@ fn an_export_of_1password_comes_in_and_goes_away() {
     assert!(stage.went.lock().unwrap().is_empty());
 }
 
-/// Before Mozilla has signed Doma's add-on, the other one is all that fills in passwords.
+/// Before Firefox has started with Doma's add-on, the other one is all that fills in passwords.
 #[test]
 fn nobody_is_told_to_turn_off_the_only_add_on() {
     for (add_on, words, has_box) in [

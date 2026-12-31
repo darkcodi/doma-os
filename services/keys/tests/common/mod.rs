@@ -41,6 +41,7 @@ pub struct Pc {
     pub times: Times,
     pub closes_with_screen: bool,
     pub add_on: AddOn,
+    pub add_on_mark: &'static str,
     pub held: Held,
     boot: u32,
     asks: (tokio::runtime::Handle, Guard),
@@ -130,6 +131,7 @@ impl Pc {
             held,
             closes_with_screen: true,
             add_on: AddOn::There,
+            add_on_mark: "",
             times: Times {
                 drafts: Duration::from_millis(100),
                 desk: Duration::from_millis(100),
@@ -187,6 +189,7 @@ impl Pc {
             folder: self.folder.path().join("keys"),
             closes_with_screen: self.closes_with_screen,
             add_on: self.add_on,
+            add_on_mark: self.add_on_mark.into(),
             times: self.times,
         };
         let (runtime, guard) = self.asks.clone();

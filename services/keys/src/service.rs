@@ -29,6 +29,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zeroize::Zeroizing;
 
 const SLOTS: &str = "slots.json";
+/// The last [`Setup::add_on_mark`] that has shown it.
+const ADD_ON: &str = "add-on";
 const LAST_SLOTS: &str = "slots.last.json";
 /// Nothing, sealed with the main key. It tells whether a key is the right one.
 const CHECK: &str = "check";
@@ -63,6 +65,9 @@ pub struct Setup {
     pub closes_with_screen: bool,
     /// What this system has for Firefox.
     pub add_on: AddOn,
+    /// Which add-on Firefox loads at its start, and which Firefox. Each new pair has to show first that it goes together, and is
+    /// [`AddOn::NotYet`] until then. Empty if Mozilla has signed it.
+    pub add_on_mark: String,
     pub times: Times,
 }
 
@@ -177,7 +182,7 @@ pub struct Service {
     buses: UnboundedSender<OwnedFd>,
     /// How often somebody has signed in or opened it.
     opened: AtomicU64,
-    /// The add-on has been here since this has started.
+    /// The add-on has been here since this has started, or this very one has come with a start of Firefox before.
     pub(crate) has_add_on: AtomicBool,
     /// Keeps it the same as 1Password.
     pub one_password: Part,
@@ -276,12 +281,14 @@ impl Service {
     ) -> std::io::Result<(Arc<Service>, UnboundedReceiver<OwnedFd>)> {
         let disk = Disk::at(&setup.folder)?;
         let found = look(&disk);
+        let mark = disk.read(ADD_ON).ok().flatten().unwrap_or_default();
+        let has_add_on = !mark.is_empty() && mark == setup.add_on_mark.as_bytes();
         let one_password = Part::new()?;
         let (buses, comes) = unbounded_channel();
         let service = Arc::new_cyclic(|me| Service {
             me: me.clone(),
             opened: AtomicU64::new(0),
-            has_add_on: AtomicBool::new(false),
+            has_add_on: AtomicBool::new(has_add_on),
             one_password,
             buses,
             covers: Notify::new(),
@@ -433,6 +440,19 @@ impl Service {
         match self.setup.add_on {
             AddOn::NotYet if self.has_add_on.load(Ordering::Relaxed) => AddOn::There,
             add_on => add_on,
+        }
+    }
+
+    /// Firefox has started with it.
+    pub(crate) fn keep_add_on(&self) {
+        let mark = self.setup.add_on_mark.as_bytes();
+        let is_kept = || matches!(self.disk.read(ADD_ON), Ok(Some(kept)) if kept == mark);
+        // Alone in the folder, it would look like entries that nobody can open. The next start of Firefox comes.
+        if mark.is_empty() || is_kept() || self.disk.is_untouched().unwrap_or(true) {
+            return;
+        }
+        if let Err(why) = self.disk.write(ADD_ON, mark) {
+            tracing::warn!("The start of Firefox isn't kept: {why}");
         }
     }
 

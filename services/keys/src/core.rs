@@ -1027,6 +1027,10 @@ impl Core for Service {
         }
     }
 
+    fn add_on_begins(&self) {
+        self.keep_add_on();
+    }
+
     fn never_saves(&self, site: &str) -> bool {
         // While it is locked, nothing could be saved either.
         let inside = self.inside();

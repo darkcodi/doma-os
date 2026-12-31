@@ -274,8 +274,7 @@ fn after(import: &Import, done: &Done) -> View {
         AddOn::NotYet => say(
             all,
             format!(
-                "Doma Keys isn't in Firefox yet, because Mozilla has to sign its add-on first. Keep {whose} there until an update of Doma \
-             brings it."
+                "Doma Keys isn't in Firefox yet. It comes when Firefox starts the next time. Keep {whose} there until then."
             ),
         ),
         AddOn::Off => {}

@@ -744,7 +744,7 @@ fn earlier_values_come_back() {
     app.wait_until("they are gone", |app| app.has("keys.earlier.empty"));
 }
 
-/// Firefox has no add-on of Doma before Mozilla has signed it, and nobody may count on it.
+/// Nobody may count on an add-on that this Firefox hasn't started with.
 #[test]
 fn who_may_use_it_knows_whether_firefox_can() {
     let world = World::of_the_pictures();

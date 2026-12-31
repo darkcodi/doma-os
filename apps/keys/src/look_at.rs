@@ -330,7 +330,7 @@ impl Line {
                 );
             }
             About::NoAddOn => {
-                "Mozilla has to sign its add-on first, and an update of Doma brings it then. Until then, Firefox doesn't fill in these logins. If another password manager has an add-on there, keep that one."
+                "It comes when Firefox starts the next time. If it doesn't, an update of Doma has to bring it. Until then, Firefox doesn't fill in these logins. If another password manager has an add-on there, keep that one."
             }
             About::OnlyHere(Why::NotPrivate) => {
                 "Doma sends nothing to a repository that strangers can read. Make it private at your Git host. Doma looks again by itself."

@@ -45,12 +45,12 @@ pub struct Status {
     pub add_on: AddOn,
 }
 
-/// Whether Firefox has the add-on of Doma Keys. The normal Firefox takes only one that Mozilla has signed.
+/// Whether Firefox has the add-on of Doma Keys. Doma has Firefox load it at each start, because Mozilla hasn't signed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AddOn {
-    /// Mozilla hasn't signed it, so this Doma can't bring it. **Nothing fills in sign-ins then but the add-on of another program,** and that one
-    /// has to stay.
+    /// This Firefox hasn't started with it yet, or a new Firefox doesn't load it any more. **Nothing fills in sign-ins then but the add-on of
+    /// another program,** and that one has to stay.
     NotYet,
     There,
     /// The owner doesn't want it: `keys.firefox` or `security.doma-keys`.

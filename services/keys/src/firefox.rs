@@ -417,6 +417,7 @@ impl Visit {
             }
             Ask::Enough => passkeys::enough(&*self.core, &self.by, &asked),
             Ask::Ready => self.send(&passkeys::ready(&*self.core, &asked)),
+            Ask::Begins => self.core.add_on_begins(),
             Ask::Other => {}
         }
     }
