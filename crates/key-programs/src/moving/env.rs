@@ -103,8 +103,14 @@ pub fn env(places: &Places, file: &Path, which: Which) -> Result<Plan, Failed> {
         if value.text.is_empty() || value.reference().is_some() || !is_key(value) {
             continue;
         }
-        // Of two with the same name, the last one counts.
+        // Of two with the same name, the last one counts. The other one would be lost.
         let last = all.iter().rfind(|other| other.name == value.name);
+        if last.is_some_and(|last| last.text != value.text) {
+            return odd(format!(
+                "“{}” stands twice in {short}, with two values. Leave only the one that counts, and try it again.",
+                value.name
+            ));
+        }
         if last.is_some_and(|last| last.range == value.range) {
             own.push((value.name.clone(), Secret::from(value.text.clone())));
         }

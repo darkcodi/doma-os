@@ -75,6 +75,8 @@ struct Account<'a> {
     user: &'a str,
     /// How far they stand in.
     indent: usize,
+    /// It stands behind the name of the server, as `gh` never writes it. Another line below would break that.
+    is_odd: bool,
 }
 
 impl<'a> Account<'a> {
@@ -98,6 +100,7 @@ impl<'a> Account<'a> {
             from,
             indent,
             lines,
+            is_odd: !head.text.is_empty(),
         })
     }
 
@@ -157,13 +160,83 @@ fn run(program: &Path, words: &[&str]) -> Command {
 }
 
 /// Has `gh` take its token out of the keyring. If that doesn't work, a copy stays there, and `gh` goes through Doma Keys all the same.
-pub(super) fn sign_out(program: &Path, account: &str) {
-    let done = run(program, &["auth", "logout", "--user", account])
-        .stdout(Stdio::null())
-        .status();
-    if !done.is_ok_and(|status| status.success()) {
+///
+/// It would take the account out of its settings, too. So it gets a copy of them, and a stop in the middle never leaves somebody signed out.
+pub(super) fn sign_out(program: &Path, account: &str, changes: &[super::Change]) -> bool {
+    let done = || -> std::io::Result<bool> {
+        let copy = tempfile::tempdir()?;
+        // The last change is `hosts.yml`, and beside it is `config.yml`.
+        let hosts = changes.last().and_then(|change| change.path.parent());
+        for name in ["hosts.yml", "config.yml"] {
+            let file = hosts.unwrap_or(Path::new("")).join(name);
+            std::fs::copy(file, copy.path().join(name))?;
+        }
+        let mut gh = run(program, &["auth", "logout", "--user", account]);
+        let gh = gh.env("GH_CONFIG_DIR", copy.path()).stdout(Stdio::null());
+        Ok(gh.status()?.success())
+    };
+    let done = done().unwrap_or(false);
+    if !done {
         tracing::warn!("gh couldn't take its token out of the keyring");
     }
+    done
+}
+
+/// Below these lines of Git's settings, `gh auth setup-git` has Git ask `gh` for the password. `gh auth login` proposes that.
+const AT_GITHUB: [&str; 2] = [
+    "[credential \"https://github.com\"]",
+    "[credential \"https://gist.github.com\"]",
+];
+/// `!/usr/bin/gh auth git-credential`
+const ITS_ANSWER: &str = "auth git-credential";
+/// The remark tells it from one that somebody has written there.
+const OUR_ANSWER: &str = "doma # In place of gh";
+
+/// Has Git ask somebody else for the password at GitHub, where `is_old` says so. `gh` only has a word that stands in for the token, and with
+/// that, GitHub lets nobody in.
+fn git_asks(places: &Places, is_old: fn(&str) -> bool, new: &str, says: &str) -> Plan {
+    let mut plan = Plan::default();
+    for file in [
+        places.home.join(".gitconfig"),
+        places.config.join("git/config"),
+    ] {
+        let name = places.short(&file);
+        let Ok(open) = Open::at(places, &file) else {
+            // A link into the Nix store, for example.
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if !helpers(&text, is_old).is_empty() {
+                plan.notes.push(format!(
+                    "{name} has Git ask gh for the password at GitHub, and gh doesn't have it any more. Doma can't change that file, so take the line out where it comes from."
+                ));
+            }
+            continue;
+        };
+        let text = with(open.text(), helpers(open.text(), is_old).into_iter(), new);
+        plan.changes
+            .extend(open.change(text, format!("{says}: {name}.")));
+    }
+    plan
+}
+
+/// Where the names of these helpers stand.
+fn helpers(text: &str, is_one: fn(&str) -> bool) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let (mut at, mut is_github) = (0, false);
+    for whole in text.split_inclusive('\n') {
+        let line = whole.trim();
+        if line.starts_with('[') {
+            is_github = AT_GITHUB.contains(&line);
+        } else if let Some((name, value)) = whole.split_once('=')
+            && is_github
+            && name.trim().eq_ignore_ascii_case("helper")
+            && is_one(value.trim())
+        {
+            let from = at + whole.len() - value.trim_start().len();
+            found.push(from..from + value.trim().len());
+        }
+        at += whole.len();
+    }
+    found
 }
 
 /// Moves the token of `gh`. **Nothing to do** if it has none, or if it asks Doma Keys already.
@@ -173,6 +246,11 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
         return Ok(Plan::default());
     };
     let name = places.short(&places.gh.join("hosts.yml"));
+    if account.is_odd {
+        return odd(format!(
+            "{name} isn't written as gh writes it. It stays as it is."
+        ));
+    }
     let real: Vec<&Line<'_>> = account
         .tokens()
         .filter(|line| line.text != PLACEHOLDER)
@@ -192,10 +270,7 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
             let text = with(hosts.text(), places, PLACEHOLDER);
             (Secret::new(line.text), text)
         }
-        (None, true) => {
-            plan.changes.extend(gh_asks_doma(places)?.changes);
-            return Ok(plan);
-        }
+        (None, true) => return gh_asks_doma(places),
         (None, false) => {
             let Some(program) = program() else {
                 return Ok(plan);
@@ -227,7 +302,9 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
         .with(field::USER, &user)
         .moved_from(&name);
     plan.entries.push(entry);
-    plan.changes.extend(gh_asks_doma(places)?.changes);
+    let settings = gh_asks_doma(places)?;
+    plan.changes.extend(settings.changes);
+    plan.notes.extend(settings.notes);
     let says = format!("“{PLACEHOLDER}” takes the place of the token in {name}.");
     plan.changes.extend(hosts.change(text, says));
     if uses_https {
@@ -252,17 +329,21 @@ pub fn gh_is(places: &Places) -> Uses {
     };
     let account = Account::of(open.text());
     let mut tokens = account.iter().flat_map(Account::tokens).peekable();
+    let has_a_name = account
+        .as_ref()
+        .is_some_and(|account| !account.user.is_empty());
     match (
         tokens.peek().is_some(),
         tokens.any(|line| line.text != PLACEHOLDER),
     ) {
+        (false, _) if has_a_name => Uses::TheKeyring,
         (false, _) => Uses::Nothing,
         (true, false) => Uses::DomaKeys,
         (true, true) => Uses::AFile(places.short(&file)),
     }
 }
 
-/// Only the setting that sends `gh` to Doma Keys.
+/// Only the settings: `gh` goes to Doma Keys, and so does Git where it has asked `gh`.
 pub fn gh_asks_doma(places: &Places) -> Result<Plan, Failed> {
     let config = Open::at(places, &places.gh.join("config.yml"))?;
     let name = places.short(&places.gh.join("config.yml"));
@@ -272,7 +353,7 @@ pub fn gh_asks_doma(places: &Places) -> Result<Plan, Failed> {
         .into_iter()
         .find(|line| line.indent == 0 && line.name == SETTING);
     let new = match own {
-        Some(line) if line.text == socket => return Ok(Plan::default()),
+        Some(line) if line.text == socket => Zeroizing::new(text.to_owned()),
         Some(line) if !line.text.is_empty() && !is_ours(line.text) => {
             return odd(format!(
                 "gh goes through another program already, which {name} names as {SETTING}. It stays as it is."
@@ -295,10 +376,11 @@ pub fn gh_asks_doma(places: &Places) -> Result<Plan, Failed> {
         }
     };
     let says = format!("{name} sends gh to Doma Keys, with the line {SETTING}.");
-    Ok(Plan {
-        changes: config.change(new, says).into_iter().collect(),
-        ..Plan::default()
-    })
+    let is_gh = |helper: &str| helper.contains(ITS_ANSWER);
+    let asks = "Git asks Doma Keys for the password at GitHub, and not gh any more";
+    let mut plan = git_asks(places, is_gh, OUR_ANSWER, asks);
+    plan.changes.splice(0..0, config.change(new, says));
+    Ok(plan)
 }
 
 /// Also the one of a virtual screen that is gone.
@@ -321,6 +403,11 @@ pub fn gh_back(places: &Places, user: &str, token: &Secret) -> Result<Plan, Fail
         return odd("The token in Doma Keys isn't one that gh could have.");
     }
     let new = match Account::of(text) {
+        Some(account) if account.is_odd => {
+            return odd(format!(
+                "{name} isn't written as gh writes it. It stays as it is."
+            ));
+        }
         Some(account) if account.tokens().next().is_some() => {
             let ours = account.tokens().filter(|line| line.text == PLACEHOLDER);
             with(text, ours.map(|line| line.value.clone()), token.reveal())
@@ -375,5 +462,9 @@ pub fn gh_back(places: &Places, user: &str, token: &Secret) -> Result<Plan, Fail
         );
         plan.changes.extend(config.change(settings, says));
     }
+    let asks = "Git asks gh for the password at GitHub again";
+    let its = format!("!gh {ITS_ANSWER}");
+    let git = git_asks(places, |helper| helper == OUR_ANSWER, &its, asks);
+    plan.changes.extend(git.changes);
     Ok(plan)
 }

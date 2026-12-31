@@ -351,7 +351,7 @@ fn a_dot_env_moves_and_goes_back() {
 #[test]
 fn all_values_of_another_dot_env_have_an_entry_of_their_own() {
     let mut world = World::new(Role::Finder);
-    world.write("shop/.env.production", "PORT=80\nPORT=81\nA='b c'\n");
+    world.write("shop/.env.production", "PORT=81\nA='b c'\n");
     let file = world.at("shop/.env.production");
     assert!(env(&world.places, &file, Which::Keys).unwrap().is_empty());
     let plan = env(&world.places, &file, Which::All).unwrap();
@@ -359,7 +359,7 @@ fn all_values_of_another_dot_env_have_an_entry_of_their_own() {
     assert_eq!(done.entries, ["shop.production"]);
     assert_eq!(
         world.read("shop/.env.production"),
-        "PORT=doma://shop.production/PORT\nPORT=doma://shop.production/PORT\nA=doma://shop.production/A\n"
+        "PORT=doma://shop.production/PORT\nA=doma://shop.production/A\n"
     );
     let from = env_origin(&file).unwrap();
     assert!(from.ends_with("/shop/.env.production"));
@@ -401,6 +401,81 @@ fn putting_back_writes_into_no_other_file() {
     let note = NewEntry::new(doma_keys::Kind::Token, "x").with(field::FROM, "docker:ghcr.io");
     world.keys.add(note);
     assert!(world.back("docker:ghcr.io").unwrap().is_none());
+}
+
+/// Somebody has left the old key above the new one. Doma Keys has one place for the two.
+#[test]
+fn two_values_with_one_name_stay_where_they_are() {
+    let mut world = World::new(Role::Window);
+    let twice = "KEY=made-up-4eC39HqLyjWDarjtT1zdp7dc\nPORT=1\nPORT=2\nKEY=made-up-9aB28GpKxiVCbqisS0ycd6cb\n";
+    world.write("shop/.env", twice);
+    for which in [Which::Keys, Which::All] {
+        let why = env(&world.places, &world.at("shop/.env"), which).err();
+        let why = why.unwrap().to_string();
+        assert!(why.contains("“KEY” stands twice"), "{why}");
+        assert!(!why.contains("sk_live"), "{why}");
+    }
+    let same = "KEY=made-up-4eC39HqLyjWDarjtT1zdp7dc\nKEY=made-up-4eC39HqLyjWDarjtT1zdp7dc\n";
+    world.write("shop/.env", same);
+    let plan = env(&world.places, &world.at("shop/.env"), Which::Keys).unwrap();
+    plan.run(&mut world.client, false).unwrap();
+    assert_eq!(
+        world.read("shop/.env"),
+        "KEY=doma://shop/KEY\nKEY=doma://shop/KEY\n"
+    );
+}
+
+/// `gh auth login` has asked *Authenticate Git with your GitHub credentials?*, and yes is what it proposes.
+#[test]
+fn git_goes_on_where_gh_has_given_it_the_token() {
+    let own = "[user]\n\tname = Sam\n[credential \"https://github.com\"]\n\thelper = \n\thelper = !/nix/store/x-gh/bin/gh auth git-credential\n[credential \"https://git.example.org\"]\n\thelper = store\n";
+    let prepare = |world: &World| {
+        world.write(".config/gh/hosts.yml", HOSTS);
+        world.write(".gitconfig", own);
+    };
+    let moved = |world: &World| {
+        let git = world.read(".gitconfig");
+        let new = own.replace(
+            "!/nix/store/x-gh/bin/gh auth git-credential",
+            "doma # In place of gh",
+        );
+        assert_eq!(git, new);
+    };
+    at_every_stop(prepare, |world| gh(&world.places).unwrap(), moved);
+
+    let mut world = World::new(Role::Window);
+    prepare(&world);
+    let plan = gh(&world.places).unwrap();
+    plan.run(&mut world.client, false).unwrap();
+    let says: Vec<&str> = plan.says().collect();
+    assert_eq!(
+        says[1],
+        "Git asks Doma Keys for the password at GitHub, and not gh any more: ~/.gitconfig."
+    );
+    world.back(github::TOKEN).unwrap().unwrap().write().unwrap();
+    assert_eq!(
+        world.read(".gitconfig"),
+        own.replace("/nix/store/x-gh/bin/gh", "gh")
+    );
+    // Home Manager has written it. The token moves all the same, and somebody hears of it.
+    let world = World::new(Role::Window);
+    world.write(".config/gh/hosts.yml", HOSTS);
+    std::fs::create_dir_all(world.at("store")).unwrap();
+    symlink("/nix/store/x-home/config", world.at(".gitconfig")).unwrap();
+    let plan = gh(&world.places).unwrap();
+    assert_eq!(plan.says().count(), 2);
+}
+
+/// Somebody has written it by hand, and another line in there would break it.
+#[test]
+fn what_gh_wouldnt_write_stays_as_it_is() {
+    let world = World::new(Role::Window);
+    world.write(
+        ".config/gh/hosts.yml",
+        "github.com: {user: sam, oauth_token: gho_madeup12345}\n",
+    );
+    let why = gh(&world.places).err().unwrap().to_string();
+    assert!(why.contains("isn't written as gh writes it"), "{why}");
 }
 
 #[test]
