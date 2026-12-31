@@ -1086,3 +1086,39 @@ fn g02_the_code_survives_a_lost_answer() {
     let names: Vec<&str> = pc.entries[&id].entry.names().collect();
     assert!(pc.text(&id, field::CODE).contains("JBSWY3DP"), "{names:?}");
 }
+
+/// Somebody deletes a login and brings it back on the PC. It is made anew there, the PC doesn't hear of it, and the laptop sees it first.
+#[test]
+fn g03_what_the_other_computer_has_brought_back_isnt_there_twice() {
+    let (mut phone, mut pc, _, id) = both();
+    let mut laptop = Pc::new("laptop");
+    laptop.look(&mut phone).unwrap();
+    pc.delete(&mut phone, &id, true);
+    pc.look(&mut phone).unwrap();
+    meet(&mut pc, &mut laptop);
+    pc.delete(&mut phone, &id, false);
+    phone.loses_answer = true;
+    pc.look(&mut phone).unwrap();
+    laptop.look(&mut phone).unwrap();
+    settle(&mut phone, &mut [&mut pc, &mut laptop]);
+    assert_eq!((pc.one("Shop"), laptop.one("Shop")), (id.clone(), id));
+    assert_eq!(titled(&phone, "Shop"), 1);
+}
+
+/// A login from a file, and right now nobody can list its vault. So nobody can say that it was deleted there.
+#[test]
+fn b05_what_nobody_can_list_isnt_deleted() {
+    let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+    phone.login("Other", "https://other.example", "sam", "x");
+    let old = Key::new(SECOND, "olditem").unwrap();
+    let id = pc.login(&mut phone, "Old", "https://old.example", "sam", "x");
+    pc.set(&mut phone, &id, field::FROM, Some(&old.origin()));
+    let mut list = phone.whole_list();
+    list.unread = vec![SECOND.into()];
+    let keys = list.lines.iter().map(|line| line.key.clone()).collect();
+    let (mut known, mut kept) = (pc.known.clone(), Kept::new());
+    let now = time(phone.clock);
+    let mut there = Late(&mut phone, list, keys);
+    let done = look(&mut pc, &mut there, &mut known, &mut kept, now).unwrap();
+    assert_eq!((done.went, done.stays), (0, Vec::new()));
+}

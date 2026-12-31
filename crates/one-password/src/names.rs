@@ -14,8 +14,6 @@ use zeroize::Zeroizing;
 
 /// Longer ones stand in front of nothing. The import does the same.
 const LONGEST_NAME: usize = 80;
-/// The name of the vault, if others can write to it. **Only the sync sets it,** and SSH asks more often because of it.
-pub(crate) const SHARED: &str = "shared";
 /// Doma keeps no files, and says which ones there are.
 pub(crate) const FILE: &str = "more/File in 1Password";
 
@@ -566,7 +564,7 @@ mod tests {
             "more/File in 1Password 2",
             "hologram",
             "websites",
-            SHARED,
+            "shared",
         ] {
             assert!(!is_shared(name), "{name}");
         }
