@@ -206,7 +206,7 @@ impl Mozilla {
     }
 
     /// A version of the add-on out of an upload. The first one of all makes the add-on itself. Returns the number of the version.
-    fn make_version(&self, upload: &str) -> Result<i64> {
+    fn make_version(&self, upload: &str, version: &str) -> Result<i64> {
         let place = format!("addon/{ADD_ON}/versions/");
         let (mut status, mut answer) = self.post_json(&place, &json!({ "upload": upload }))?;
         if status == 404 {
@@ -220,6 +220,13 @@ impl Mozilla {
                 }
                 None => answer,
             };
+        }
+        // It was made of another upload: on the owner's other computer, or before a power cut took the note about it. Whether that one had
+        // the same files is looked at in the end.
+        if status == 409
+            && let Ok(number) = self.find_version(version)
+        {
+            return Ok(number);
         }
         let number = answer["id"]
             .as_i64()
@@ -348,7 +355,7 @@ pub fn sign(
             // The computer can have gone off before the answer was here.
             let number = match is_made {
                 true => mozilla.find_version(&packed.version)?,
-                false => mozilla.make_version(&upload)?,
+                false => mozilla.make_version(&upload, &packed.version)?,
             };
             keep(json!({ "file": own, "upload": upload, "version": number }))?;
             number
@@ -425,7 +432,7 @@ fn is_what_was_sent(packed: &Packed, file: &[u8]) -> Result<()> {
         .collect();
     ensure!(
         own.len() == sent.len(),
-        "Mozilla sent other files than it got."
+        "What Mozilla has signed has other files. If you have changed the add-on since its upload, give it a higher version."
     );
     for name in own {
         let mut both = [Vec::new(), Vec::new()];
@@ -443,7 +450,10 @@ fn is_what_was_sent(packed: &Packed, file: &[u8]) -> Result<()> {
             }
             false => both[0] == both[1],
         };
-        ensure!(is_same, "Mozilla has changed {name}.");
+        ensure!(
+            is_same,
+            "What Mozilla has signed has another {name}. If you have changed the add-on since its upload, give it a higher version."
+        );
     }
     Ok(())
 }
