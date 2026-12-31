@@ -927,6 +927,7 @@ in
           "doma-firefox-look"
           "doma-folder-helper"
           "doma-guard-service"
+          "doma-keys-service"
           "doma-question"
           "doma-radio-keeper"
           "doma-session-manager"
