@@ -13,18 +13,19 @@ workspace = true
 [lib]
 name = "doma_key_helpers"
 
+# Each file has the name of its program, or nix/package.nix takes it for one more.
 [[bin]]
 name = "doma-aws-key"
-path = "src/bin/aws.rs"
+path = "src/bin/doma-aws-key.rs"
 
 # Docker and Git choose the start of these names.
 [[bin]]
 name = "docker-credential-doma"
-path = "src/bin/docker.rs"
+path = "src/bin/docker-credential-doma.rs"
 
 [[bin]]
 name = "git-credential-doma"
-path = "src/bin/git.rs"
+path = "src/bin/git-credential-doma.rs"
 
 [dependencies]
 doma-loose-keys.workspace = true
