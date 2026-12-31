@@ -576,6 +576,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 | **`doma-keys-github`, taken over** | The token, once you allow a request | Everything else |
 | **`doma-keys-1password`, or `op`, taken over** | Your account at 1Password: everything in it, also to change it | What isn't at 1Password. A wrong password from there is in the window with the one before it |
 | **A program that listens in place of the app of 1Password** | Nothing. The window names it | Everything |
+| **Another program that asks the real app itself,** also under the name *Doma Keys* | Nothing until you say yes in the question of 1Password, which names the program. Doma's is `doma-keys-link`. Doma leaves `polkitPolicyOwners` of NixOS empty: with a name in there, one yes can count for every program for 15 minutes | Everything, if you say no |
 | **A program that has got something into the real app,** such as by starting it itself | Your account at 1Password, which it has anyway, and each new login that you make. **It can also give a login another website,** and then that site is offered the password | What isn't at 1Password |
 | **Whoever has your account at 1Password** | The same. Deleting everything there waits here for your click, also if it happens bit by bit | |
 | **Somebody who shares a vault of 1Password with you** | An entry of their own here, with any name and site. A new password that you type for a login in that vault | Everything else: no item of theirs gets an entry of yours, whatever it looks like. An SSH key of theirs is offered last and asks |
