@@ -210,6 +210,18 @@ pub fn test() {
         "mkdir -p .config/gh; echo x | gh auth login --with-token || true; gh config set prompt disabled",
     );
     refused("sh -c ': > .config/gh/new'");
+    // `doma` may not open it either. The small program that moves the token may, and says no value.
+    machine().succeed(format!(
+        "printf 'github.com:\\n    oauth_token: gho_madeup\\n    user: sam\\n' > {HOME}/.config/gh/hosts.yml && chown amber {HOME}/.config/gh/hosts.yml"
+    ));
+    refused("cat .config/gh/hosts.yml");
+    let said = works("doma keys status; doma keys move gh --dry-run");
+    assert!(
+        said.contains("gh has a token in ~/.config/gh/hosts.yml")
+            && said.contains("kept-in-doma-keys")
+            && !said.contains("gho_madeup"),
+        "{said}"
+    );
 
     subtest("The right program with something else in it");
     works("cp $(readlink -f $(command -v ssh-keygen)) keygen");
