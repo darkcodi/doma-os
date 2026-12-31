@@ -32,6 +32,11 @@ pub enum Msg {
     Done(Result<(), String>),
 }
 
+struct Turning {
+    on: bool,
+    is_done: bool,
+}
+
 /// A folder or a file that is about to get on the list.
 pub struct Adding {
     pub folder: String,
@@ -56,6 +61,9 @@ pub struct ProtectedFiles {
     folders: Folders,
     /// `None` until somebody has answered.
     pub state: Option<State>,
+    /// What the box says since the last click, until the guard has done it and the list was read again. Finding the programs takes a moment, and
+    /// a second click would say the same as the first one meanwhile.
+    turning: Option<Turning>,
     /// Nobody answers, in a sentence.
     pub gone: Option<String>,
     /// What is selected, as the list names it. It can be there before the list is.
@@ -81,6 +89,7 @@ impl ProtectedFiles {
             read_apps,
             folders,
             state: None,
+            turning: None,
             gone: None,
             selected: None,
             columns: None,
@@ -98,7 +107,8 @@ impl ProtectedFiles {
     }
 
     pub fn is_on(&self) -> bool {
-        self.state.as_ref().is_none_or(|state| state.on)
+        let clicked = self.turning.as_ref().map(|turning| turning.on);
+        clicked.unwrap_or_else(|| self.state.as_ref().is_none_or(|state| state.on))
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -157,6 +167,7 @@ impl ProtectedFiles {
     }
 
     pub fn turn(&mut self, on: bool, cx: &mut Cx<Msg>) {
+        self.turning = Some(Turning { on, is_done: false });
         self.change(vec![if on { Step::TurnOn } else { Step::TurnOff }], cx);
     }
 
@@ -380,12 +391,16 @@ impl Page for ProtectedFiles {
             Msg::Read(Ok(state)) => {
                 self.gone = None;
                 self.state = Some(state);
+                self.turning.take_if(|turning| turning.is_done);
                 // Somebody else has taken it off the list.
                 if self.who().is_none() {
                     self.open = None;
                 }
             }
-            Msg::Read(Err(why)) => self.gone = Some(why),
+            Msg::Read(Err(why)) => {
+                self.gone = Some(why);
+                self.turning = None;
+            }
             Msg::Apps(apps) => self.apps = Some(apps),
             Msg::Listed(listed) => {
                 if let Some(chooser) = &mut self.chooser {
@@ -410,6 +425,9 @@ impl Page for ProtectedFiles {
                 }
             }
             Msg::Done(done) => {
+                if let Some(turning) = &mut self.turning {
+                    turning.is_done = true;
+                }
                 if let Err(why) = done {
                     cx.report(Fault::new(why));
                 }
