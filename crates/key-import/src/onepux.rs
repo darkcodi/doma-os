@@ -7,10 +7,11 @@
 use crate::found::{Found, short};
 use crate::ssh::ssh_key;
 use crate::{Import, Source};
-use doma_keys::{Kind, NewEntry, field};
+use doma_keys::{Kind, field};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 use zeroize::Zeroizing;
 
@@ -143,6 +144,7 @@ pub fn onepux(file: impl Read + Seek) -> Result<Import, String> {
         source: Source::OnePassword,
         ..Import::default()
     };
+    let mut known = BTreeSet::new();
     for vault in export
         .accounts
         .into_iter()
@@ -157,7 +159,7 @@ pub fn onepux(file: impl Read + Seek) -> Result<Import, String> {
             let title = item.pointer("/overview/title").and_then(Value::as_str);
             let title = short(title.unwrap_or("An entry"));
             match serde_json::from_value::<Item>(item) {
-                Ok(item) => read(&item, &place, &title, &mut import),
+                Ok(item) => read(&item, &place, &title, &mut known, &mut import),
                 Err(_) => import.left_out.push(format!("{title} can't be read.")),
             }
         }
@@ -205,13 +207,18 @@ struct Place<'a> {
     number: &'a str,
 }
 
-fn read(item: &Item, place: &Place, shown: &str, import: &mut Import) {
+fn read(
+    item: &Item,
+    place: &Place,
+    shown: &str,
+    known: &mut BTreeSet<String>,
+    import: &mut Import,
+) {
     let (kind, was) = kind(&item.category_uuid);
     let is_token = kind == Kind::Token;
     // 1Password promises that a number is there once in a vault, and says nothing about two of them.
     let mut from = format!("1password:{}", item.uuid);
-    let is_taken = |entry: &NewEntry| entry.plain(field::FROM) == from;
-    if import.entries.iter().any(is_taken) {
+    if !known.insert(from.clone()) {
         from = format!("1password:{}/{}", place.number, item.uuid);
     }
     let mut found = Found::new(kind, from);
@@ -233,9 +240,9 @@ fn read(item: &Item, place: &Place, shown: &str, import: &mut Import) {
     let more = overview.urls.iter().flatten().flatten();
     let mut sites: Vec<&str> = overview.url.as_deref().into_iter().collect();
     sites.extend(more.filter_map(|url| url.url.as_deref()));
-    let mut known = std::collections::BTreeSet::new();
+    let mut own = BTreeSet::new();
     for site in sites {
-        if known.insert(site) {
+        if own.insert(site) {
             found.add(field::WEBSITE, site);
         }
     }
