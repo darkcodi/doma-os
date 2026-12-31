@@ -90,7 +90,11 @@ pub fn state(state: &OnePassword) -> (&'static str, String, String) {
         Now::Same if state.last.is_some() => (
             "ok",
             "Both are the same".into(),
-            "What changes on one side is on the other shortly after.".into(),
+            match state.may_change() {
+                true => "What changes on one side is on the other shortly after.",
+                false => "What you change on your phone comes here, and new logins go there.",
+            }
+            .into(),
         ),
         Now::Same | Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => (
             "refresh",
@@ -360,7 +364,7 @@ pub fn where_new_goes(state: &OnePassword) -> Option<String> {
 mod tests {
     use super::*;
     use doma_keys::fake::{Fake, content};
-    use doma_keys::one_password::Wish;
+    use doma_keys::one_password::{Changes, Wish};
     use doma_keys::{Reply, Request, Role, door};
 
     fn is(word: &str) -> OnePassword {
@@ -406,6 +410,21 @@ mod tests {
         let words = in_status_bar(&same, &now()).map(|(_, words)| words);
         assert_eq!(words.as_deref(), Some("Looking in 1Password..."));
         assert_eq!(state(&same).1, "Looking in 1Password…");
+    }
+
+    #[test]
+    fn it_promises_only_what_it_may_do() {
+        let mut state = is("same-by-app");
+        let promise = |state: &OnePassword| super::state(state).2;
+        state.app.as_mut().unwrap().changes = Changes::Trial;
+        assert_eq!(
+            promise(&state),
+            "What you change on your phone comes here, and new logins go there."
+        );
+        state.app.as_mut().unwrap().changes = Changes::All;
+        let both = "What changes on one side is on the other shortly after.";
+        assert_eq!(promise(&state), both);
+        assert_eq!(promise(&is("same")), both);
     }
 
     #[test]

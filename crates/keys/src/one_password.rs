@@ -625,6 +625,12 @@ impl OnePassword {
         }
     }
 
+    /// A password from here may take the place of the one at 1Password.
+    pub fn may_change(&self) -> bool {
+        let app = self.app.as_ref();
+        app.is_none_or(|app| app.changes == Changes::All)
+    }
+
     /// The vault that gets a login that is new here.
     pub fn vault_for_new(&self) -> Option<&Vault> {
         self.vaults.iter().find(|vault| vault.takes_new)
