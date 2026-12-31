@@ -13,6 +13,17 @@
   systemd.user.services.oo7-daemon = {
     restartIfChanged = false;
     unitConfig.ConditionUser = config.doma.owner;
+    # Its files are protected (guard.nix), and in a room of its own the kernel can't tell which program it is. In a unit of a user, each of these
+    # makes one. The others that it comes with stay.
+    serviceConfig.PrivateUsers = lib.mkForce false;
+    serviceConfig.ProtectSystem = lib.mkForce false;
+    serviceConfig.PrivateTmp = lib.mkForce false;
+    serviceConfig.PrivateDevices = lib.mkForce false;
+    serviceConfig.PrivateNetwork = lib.mkForce false;
+    serviceConfig.ProtectKernelTunables = lib.mkForce false;
+    serviceConfig.ProtectKernelModules = lib.mkForce false;
+    serviceConfig.ProtectControlGroups = lib.mkForce false;
+    serviceConfig.ProtectClock = lib.mkForce false;
     # Without the wrapper of NixOS, which only locks memory. Doma swaps to memory.
     serviceConfig.ExecStart = [
       ""

@@ -1,10 +1,12 @@
 # Installer
 
-The images are in the [releases](https://github.com/darkcodi/doma-os/releases). The first one was installed on one laptop, out of another Linux, and nobody has tried it from a real USB drive yet. This page describes how Doma gets onto a USB drive, from there onto a computer, and how everything comes back that you had before.
+[Try or install Doma 0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it). Until 0.3.0, both the live desktop and a fresh installation start at 0.2.6. To get a later [release](https://github.com/darkcodi/doma-os/releases/latest), sign in after installation, open **Doma Update** in the Start menu and choose **Install**.
 
-The same image does two things: it boots a live desktop, and it installs Doma, either for somebody new or with everything from your own repository.
+From 0.2.7 on, only versions ending in `.0` bring a new image and new copies of Try Doma. The first image was installed on one laptop, out of another Linux, and nobody has tried it from a real USB drive yet.
 
 ## Getting everything back
+
+**Check the installer version before erasing a disk.** The 0.2.6 installer can refuse a profile saved by a newer Doma. Even a Notepad setting that Doma moved into your profile can cause this. Updating an installed system leaves the installer on the drive unchanged. Keep a separate backup and use an installer that understands your profile.
 
 Whatever you committed and pushed is in your [private repository](PROFILES.md): apps, services, shortcuts and settings, the [files you included](PROFILES.md#files-in-your-repository), your [secrets](SECURITY.md#secrets), and the whole history. So a computer that is erased, broken or lost isn't the end of your setup. You need two things for it: a way into your Git host, and your **recovery key**.
 
@@ -40,14 +42,20 @@ Once a computer has a profile, nothing replaces it as a whole. Enter the address
 - **Versions for testers,** such as `1.1-rc1`, come only to people who already have one, or if there is no finished version at all.
 - **Your packages follow.** [flake.lock](ARCHITECTURE.md#versions-before-a-build) then names the commit you chose and the packages it was made with. If yours are newer, they stay.
 
-A profile remembers which build it was made with, so a computer that you restore gets that one.
+A profile remembers which build it was made with. If the installer can [read the profile](#getting-everything-back), it can use that build for a restore.
+
+**Moving from an older Doma.** With **Official releases**, Doma Update can go straight from 0.2.6 to a published version with a [complete list of programs](ARCHITECTURE.md#finished-programs). The older updater may show an unknown download size.
+
+**Moving from an older Folder.** Keep your checkout and edits. The older installer and older Folder builds cannot send the programs that the new Folder needs. In **System Properties**, choose **Official releases** or use **Other versions…** to choose a published commit with a complete list. Prepare it and choose **Activate**. Once the new services are running, select a [local or paired Build server](DEVELOPMENT.md#building-rust-on-another-computer) and choose **Folder** again. A paired PC also needs a compatible server. The installed boot menu must match the folder's firmware inputs.
+
+**Developing on main.** On a compatible installation, choose **Folder** and select the local checkout, even if that commit has no published programs yet. Doma builds the frozen source, including tracked edits, and ignores any earlier release list in the checkout. An unpinned commit cannot be used as a published release.
 
 ## Making an image
 
-The image of a release comes from the source. It has the full live desktop, the installer, and the finished system with all its packages, drivers and firmware, so it needs no network. A new computer starts with the profile in `nix/starter`, which has Firefox and is for a new account:
+For an [installer release](DEVELOPMENT.md#release-pages), make the image from the source. It has the full live desktop, the installer, and the finished system with all its packages, drivers and firmware, so it needs no network. A new computer starts with the profile in `nix/starter`, which has Firefox and is for a new account:
 
 ```sh
-nix build .#image                                     # result/doma.iso
+tests/queue.sh nix build .#image                      # result/doma.iso
 ```
 
 On a computer without Nix, `tests/nix.sh build .#image` prints a folder. Its image has to come out of the container:
@@ -58,7 +66,7 @@ podman cp doma-nix:FOLDER/doma.iso .
 
 Whoever changes `doma.toml` in `nix/starter` also makes its checked form anew: `doma profile show --json --profile nix/starter`, sorted with `jq -S`. If the two don't fit together, no image is made.
 
-Before a release, `build` in there gets the number of its tag, and so does `version` in `Cargo.toml`. Doma only offers versions with a higher number than its own, so a wrong one would keep a computer from ever being updated.
+For a new installer (`x.y.0`), set `build` in the starter profile and `version` in `Cargo.toml` to the release number and [prepare the programs](DEVELOPMENT.md#preparing-the-programs) first. A patch takes its number from `nix/archives.json`. Keep the starter profile and workspace version unchanged for a patch and use the previous installer.
 
 Some licenses, such as the one of Linux, ask whoever passes a program on to say where its source is. For an image of a release, that is this repository and the version of nixpkgs in its `flake.lock`: `nix build github:NixOS/nixpkgs/REVISION#bash.src` gets the source of bash.
 
@@ -79,7 +87,7 @@ A computer that already runs another Linux can start a **Fully Offline** image f
 
 ### Try Doma, the app
 
-**Try Doma** does all of it: a [wizard](DESIGN.md#try-doma) that looks at the computer, downloads the image, waits until you have saved your work, and starts Doma. Each release has two files of it:
+**Try Doma** is a [wizard](DESIGN.md#try-doma) that looks at the computer, downloads the image, waits until you have saved your work, and starts Doma. Each new installer comes with the app in two formats.
 
 | File | For | Open it |
 | --- | --- | --- |
@@ -97,11 +105,11 @@ What it does, from the first page to the last:
 
 It needs a desktop with Wayland. On X11 it opens no window, says so and names what to do.
 
-`nix build .#try-doma` makes both files (`nix/try`), after the image of the same source, because its checksum is in them.
+`tests/queue.sh nix build .#try-doma` makes both files (`nix/try`), after the image of the same source, because its checksum is in them.
 
 ### With a terminal
 
-Put `doma.iso`, `doma.iso.sha256` and `try-doma.sh` from the release into one folder on that computer and type there:
+Put `doma.iso`, `doma.iso.sha256` and `try-doma.sh` from the [same installer](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it) into one folder on that computer and type there:
 
 ```sh
 bash try-doma.sh            # Try Doma

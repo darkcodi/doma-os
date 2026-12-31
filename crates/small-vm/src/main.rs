@@ -1,8 +1,9 @@
 //! Runs tests that need real drivers and services in a small virtual machine without a disk.
 //!
-//! The machine has this computer's own kernel and reads /usr from it, and nothing else. On NixOS, and so on Doma, that is
-//! the running system and its store. It needs QEMU and /dev/kvm, and neither a build with Nix nor any rights: nothing here touches this computer's own displays, services, networks or drives. A test in the
-//! machine can ask QEMU for something, such as a picture of the display or a key press, by writing a file ([`machine`]).
+//! The machine has this computer's own kernel and reads /usr from it, and nothing else. On NixOS, and so on Doma, that is the
+//! running system and its store. It needs QEMU and /dev/kvm, and neither a build with Nix nor any rights: nothing here touches
+//! this computer's own displays, services, networks or drives. A test in the machine can ask QEMU for something, such as a
+//! picture of the display or a key press, by writing a file ([`machine`]).
 //!
 //! ```sh
 //! cargo test -p doma-compositor --test drm --no-run     # Prints the path of the program with the tests
@@ -17,8 +18,8 @@
 //! cargo test -p doma-units --test real --no-run
 //! cargo run -p doma-small-vm -- groups target/debug/deps/real-…
 //!
-//! cargo test -p doma-fanotify --no-run
-//! cargo run -p doma-small-vm -- files target/debug/deps/kernel-… --with target/debug/examples/opens
+//! cargo test -p doma-protected --no-run
+//! cargo run -p doma-small-vm -- files target/debug/deps/kernel-… --with target/debug/examples/opens --with …
 //!
 //! cargo test -p doma-lock --test real_password --no-run
 //! cargo run -p doma-small-vm -- passwords target/debug/deps/real_password-… target/debug/doma-check-password
@@ -57,7 +58,7 @@ enum Tests {
     /// The groups of apps with the real systemd: services/session-manager/tests/groups.rs, services/watcher/tests/groups.rs and
     /// compositor/tests/on_time.rs, and crates/units/tests/real.rs
     Groups(groups::Groups),
-    /// Openings that a service allows or refuses, on real file systems: crates/fanotify/tests/kernel.rs
+    /// What the kernel refuses for protected files, on real file systems: crates/protected/tests/kernel
     Files(files::Files),
     /// A new password with the real passwd and PAM: apps/lock/tests/real_password.rs
     Passwords(passwords::Passwords),

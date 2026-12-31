@@ -50,6 +50,8 @@ pub enum Rank {
     Own,
     /// An app that somebody has installed.
     App,
+    /// The same, but another program has opened it, and not the owner.
+    Unasked,
 }
 
 impl Rank {
@@ -69,7 +71,7 @@ impl Rank {
         let (usual, offset) = match self {
             Rank::Compositor | Rank::Part => return None,
             Rank::Own => (200, 1),
-            Rank::App => (300, 2),
+            Rank::App | Rank::Unasked => (300, 2),
         };
         // 1000 is reserved for helpers.
         Some((ours + offset).clamp(usual, 999).to_string())
@@ -112,7 +114,11 @@ pub fn start(program: &Program) -> io::Result<Started> {
     let ours = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap_or_default();
     let mark = program.rank.mark(ours.trim().parse().unwrap_or(0));
     let may_be_on_time = program.rank == Rank::Compositor;
-    let is_doma = program.rank != Rank::App;
+    let limit = match program.rank {
+        Rank::App => Some(doma_who::MARK),
+        Rank::Unasked => Some(doma_who::UNASKED),
+        _ => None,
+    };
     let us = rustix::process::getpid();
     let prepare = move || {
         for &fd in &descriptors {
@@ -129,10 +135,10 @@ pub fn start(program: &Program) -> io::Result<Started> {
             };
             let _ = setrlimit(Resource::Rtprio, none);
         }
-        if !is_doma {
+        if let Some(most) = limit {
             // The guard believes parts of Doma that the owner has clicked. An app could turn into one, after somebody else got its
             // connections. This stays with it (`crates/who`).
-            let limit = marked(rustix::process::getrlimit(Resource::Msgqueue));
+            let limit = marked(rustix::process::getrlimit(Resource::Msgqueue), most);
             setrlimit(Resource::Msgqueue, limit)?;
         }
         if let Some(mark) = &mark {
@@ -164,9 +170,8 @@ pub fn start(program: &Program) -> io::Result<Started> {
     }
 }
 
-fn marked(limit: Rlimit) -> Rlimit {
-    let lower =
-        |most: Option<u64>| Some(most.map_or(doma_who::MARK, |most| most.min(doma_who::MARK)));
+fn marked(limit: Rlimit, most: u64) -> Rlimit {
+    let lower = |now: Option<u64>| Some(now.map_or(most, |now| now.min(most)));
     Rlimit {
         current: lower(limit.current),
         maximum: lower(limit.maximum),
@@ -180,9 +185,13 @@ pub fn is_no_part(pid: u32) {
         current: None,
         maximum: None,
     };
-    let limit = marked(none);
-    if let Err(e) = rustix::process::prlimit(Some(pid), Resource::Msgqueue, limit) {
-        tracing::warn!("an app that ran before could be taken for a part of Doma: {e}");
+    let limit = marked(none, doma_who::MARK);
+    match rustix::process::prlimit(Some(pid), Resource::Msgqueue, limit) {
+        // It has a lower one already (`Rank::Unasked`), and only root can raise it.
+        Ok(_) | Err(rustix::io::Errno::PERM) => {}
+        Err(e) => {
+            tracing::warn!("an app that ran before could be taken for a part of Doma: {e}");
+        }
     }
 }
 
@@ -359,15 +368,45 @@ mod tests {
         }
     }
 
-    /// `crates/who` tells a program of a stranger from a part of Doma by this, whatever it turns into later.
+    /// The guard tells apps from parts of Doma by it (`crates/who`), also after they have turned into something else.
+    #[tokio::test]
+    async fn an_app_never_gets_rid_of_its_mark() {
+        let folder = tempfile::tempdir().unwrap();
+        let environment = Environment::new();
+        let limit = async |rank: Rank| {
+            let script = r#"ulimit -Hq unlimited 2>/dev/null || true
+exec /bin/sh -c 'while read -r line; do case $line in "Max msgqueue"*) echo "$line" >limit ;; esac; done </proc/self/limits'"#;
+            let started = start(&Program {
+                path: Path::new("/bin/sh"),
+                arguments: &["-c".into(), script.into()],
+                environment: &environment,
+                folder: folder.path(),
+                descriptors: &[],
+                belongs_to_us: false,
+                rank,
+            })
+            .unwrap();
+            end_of(started.end).await;
+            collect(started.pid);
+            let line = std::fs::read_to_string(folder.path().join("limit")).unwrap();
+            line.split_whitespace().nth(4).unwrap().to_owned()
+        };
+        assert_eq!(limit(Rank::App).await, doma_who::MARK.to_string());
+        assert_eq!(limit(Rank::Unasked).await, doma_who::UNASKED.to_string());
+        let own = rustix::process::getrlimit(Resource::Msgqueue).maximum;
+        for ours in [Rank::Own, Rank::Part, Rank::Compositor] {
+            let kept = limit(ours).await;
+            assert_eq!(kept.parse().ok(), own, "{kept}");
+        }
+    }
+
     #[test]
-    fn an_app_is_marked_for_good_and_a_part_of_doma_isnt() {
-        let is_marked = |rank: Rank, more: &dyn Fn(u32)| {
+    fn an_app_from_before_an_update_gets_its_mark_and_a_lower_one_stays() {
+        let limit = |rank: Rank| {
             let environment = Environment::from([("PATH".into(), "/usr/bin:/bin".into())]);
             let started = start(&Program {
                 path: Path::new("/bin/sh"),
-                // It tries to raise it again, and then turns into another program.
-                arguments: &["-c".into(), "ulimit -q unlimited; exec sleep 1000".into()],
+                arguments: &["-c".into(), "exec sleep 1000".into()],
                 environment: &environment,
                 folder: Path::new("/"),
                 descriptors: &[],
@@ -375,19 +414,17 @@ mod tests {
                 rank,
             })
             .unwrap();
-            more(started.pid);
-            let limits = format!("/proc/{}/limits", started.pid);
-            let limits = std::fs::read_to_string(limits).unwrap();
+            is_no_part(started.pid);
+            let limits = std::fs::read_to_string(format!("/proc/{}/limits", started.pid)).unwrap();
             signal(started.pid, Signal::Kill);
             collect(started.pid);
             let line = limits.lines().find(|line| line.starts_with("Max msgqueue"));
-            line.unwrap().contains(&format!(" {} ", doma_who::MARK))
+            let most = line.unwrap().split_whitespace().nth(4).unwrap();
+            most.parse::<u64>().unwrap()
         };
-        assert!(is_marked(Rank::App, &|_| {}));
-        for ours in [Rank::Part, Rank::Own, Rank::Compositor] {
-            assert!(!is_marked(ours, &|_| {}), "{ours:?}");
-        }
-        assert!(is_marked(Rank::Part, &is_no_part), "from an older Doma");
+        assert_eq!(limit(Rank::Part), doma_who::MARK, "from an older Doma");
+        assert_eq!(limit(Rank::App), doma_who::MARK);
+        assert_eq!(limit(Rank::Unasked), doma_who::UNASKED);
     }
 
     #[tokio::test]

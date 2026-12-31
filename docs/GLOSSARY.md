@@ -69,6 +69,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
 
+**Exception.** A version of a package that may be [younger than 7 days](SECURITY.md#no-package-younger-than-7-days). It is a line in the profile, with the reason.
+
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
 **Flathub.** Where many makers publish their apps for Linux. Software [finds those](APP_ISOLATION.md#from-flathub) that nixpkgs doesn't have. The program that gets them is `flatpak`.
@@ -103,6 +105,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved design is in `design/`, as pictures of Doma itself.
 
+**New project.** A project of somebody else that Doma sees for the first time. If it [starts programs by itself](SECURITY.md#projects-of-somebody-else), a window asks. Its program is `doma-project`.
+
 **Note.** What the profile service writes down about a version: its number, and the system and the app set that it had here. The menu before the start has a line for each.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
@@ -117,6 +121,9 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
+**Protected files.** What [only the programs on a short list](PROTECTED_FILES.md) may open: your SSH keys, the passwords of apps, and folders and files that you choose. Linux itself refuses all others.
+**Put away.** Taken out of its place at the start of the computer, because it would [start by itself](SECURITY.md#nothing-starts-by-itself) and nobody has declared it. It is in `~/.local/state/doma/put-away`, and comes back with **Allow**. The program is `doma-starts`.
+
 **Question at the first touch.** An app that opens a file or folder of yours by itself [has to wait](APP_ISOLATION.md#an-app-wants-a-file) until you have answered.
 
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.
@@ -128,6 +135,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Run ID.** Identifies one test run.
 
 **Secret.** An encrypted file or password in your repository. Nobody else can read it.
+
+**Security Settings.** The window in Control Panel with a box for each piece of Doma that [protects](DESIGN.md#security-settings), such as the question before a program becomes root.
 
 **Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
 

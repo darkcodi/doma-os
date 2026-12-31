@@ -674,6 +674,39 @@
       }
     },
     {
+      "key": "packages.minimum-days",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": 7,
+      "value": {
+        "is": "integer",
+        "min": 0,
+        "max": 365,
+        "step": 1
+      }
+    },
+    {
+      "key": "packages.exceptions",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "crate-version",
+        "of": {
+          "is": "text",
+          "format": "line"
+        }
+      }
+    },
+    {
       "key": "software.flathub",
       "scope": "system",
       "storage": "profile",
@@ -1740,6 +1773,20 @@
                 20000,
                 50000
               ]
+            }
+          },
+          {
+            "key": "marks",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "checks-paste",
+            "required": false,
+            "value": {
+              "is": "switch"
             }
           }
         ]
@@ -3782,6 +3829,19 @@
       }
     },
     {
+      "key": "security.nothing-by-itself",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
       "key": "security.ask-for-root",
       "scope": "system",
       "storage": "profile",
@@ -3799,6 +3859,19 @@
       "scope": "system",
       "storage": "profile",
       "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "security.new-projects",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
       "sensitive": true,
       "required": false,
       "place": "anywhere",

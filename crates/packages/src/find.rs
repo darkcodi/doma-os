@@ -37,6 +37,10 @@ pub struct Limits {
     /// So many files and folders are looked at.
     pub entries: usize,
     pub time: Duration,
+    /// Hidden folders, too. Agents keep worktrees in there.
+    pub hidden: bool,
+    /// These folders are left out, with everything in them.
+    pub skip: HashSet<PathBuf>,
 }
 
 impl Default for Limits {
@@ -45,6 +49,8 @@ impl Default for Limits {
             depth: 10,
             entries: 2_000_000,
             time: Duration::from_secs(120),
+            hidden: false,
+            skip: HashSet::new(),
         }
     }
 }
@@ -57,8 +63,12 @@ pub struct LockFile {
 
 impl LockFile {
     pub fn read(&self) -> Result<Vec<Package>, Unreadable> {
-        let content = read(&self.path, Kind::MOST)?;
-        self.kind.read(&content)
+        self.kind.read(&self.content()?)
+    }
+
+    /// What is in it, unread.
+    pub fn content(&self) -> Result<Vec<u8>, Unreadable> {
+        read(&self.path, Kind::MOST)
     }
 }
 
@@ -86,6 +96,8 @@ impl Project {
 pub struct Found {
     /// Ordered by their folders.
     pub projects: Vec<Project>,
+    /// Folders that weren't looked into, because builds made them: `target`, `node_modules`, and what says of itself that it is a cache.
+    pub made: Vec<PathBuf>,
     /// The search came to a limit, and there may be more.
     pub is_cut_off: bool,
 }
@@ -110,6 +122,16 @@ pub fn projects_in(folder: &Path, limits: &Limits) -> Found {
         .projects
         .retain(|project| !project.locks.is_empty() || project.folder.starts_with(folder));
     found
+}
+
+/// The project in exactly this folder, if there is one. Its parts are left out.
+pub(crate) fn one(folder: &Path) -> Option<Project> {
+    let near = Limits {
+        depth: 0,
+        ..Limits::default()
+    };
+    let found = projects(folder, &near).projects.into_iter().next()?;
+    (found.folder == folder).then_some(found)
 }
 
 /// Mounts that aren't [`DISKS`]. Asking the mount itself would wait for a server that is gone.
@@ -178,6 +200,7 @@ impl<'a> Search<'a> {
             };
             let (mut folders, mut locks) = (Vec::new(), Vec::new());
             let (mut git, mut is_cache) = (None, false);
+            let mut bare = 0;
             for entry in entries.flatten() {
                 looked += 1;
                 if looked > self.limits.entries || Instant::now() > self.ends {
@@ -189,10 +212,17 @@ impl<'a> Search<'a> {
                     continue;
                 };
                 let name = entry.file_name();
+                // Git's own files without a project around them, as some people have them for their worktrees.
+                bare += usize::from(
+                    self.limits.hidden
+                        && ["HEAD", "objects", "refs"].iter().any(|part| name == *part),
+                );
                 if name == ".git" {
                     git = (kind.is_dir() || kind.is_file()).then_some(kind.is_file());
                 } else if kind.is_dir() {
-                    if !is_skipped(&name) {
+                    if NEVER.iter().any(|never| name == *never) {
+                        found.made.push(entry.path());
+                    } else if self.limits.hidden || !name.as_bytes().starts_with(b".") {
                         folders.push(entry.path());
                     }
                 } else if kind.is_file() {
@@ -203,7 +233,12 @@ impl<'a> Search<'a> {
                     }
                 }
             }
+            if bare == 3 {
+                git = git.or(Some(false));
+                folders.clear();
+            }
             if is_cache && project.is_none_or(|at: usize| found.projects[at].folder != folder) {
+                found.made.push(folder);
                 continue;
             }
             // A home folder that is a repository for settings isn't the project of everything in it.
@@ -232,7 +267,9 @@ impl<'a> Search<'a> {
                 found.is_cut_off |= !folders.is_empty();
                 continue;
             }
-            let near = folders.into_iter().filter(|f| !self.elsewhere.contains(f));
+            let is_near =
+                |f: &PathBuf| !self.elsewhere.contains(f) && !self.limits.skip.contains(f);
+            let near = folders.into_iter().filter(is_near);
             next.extend(near.map(|folder| (folder, depth + 1, project)));
         }
         for project in &mut found.projects {
@@ -241,10 +278,6 @@ impl<'a> Search<'a> {
         found.projects.sort_by(|a, b| a.folder.cmp(&b.folder));
         found
     }
-}
-
-fn is_skipped(name: &OsStr) -> bool {
-    name.as_bytes().starts_with(b".") || NEVER.iter().any(|never| name == *never)
 }
 
 /// The folder of the repository that this one is a worktree of. Git writes `gitdir: /home/me/shop/.git/worktrees/fix` into a file.

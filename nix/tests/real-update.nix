@@ -14,12 +14,14 @@ let
   # Only its name on the made-up GitHub. The programs say the version that they have.
   next = "99.0";
 
-  # This source, as somebody downloads it. Versions that are made with it have the hands of the test, too, and their programs
-  # are those that Nix has made for this test. They are in no list of finished ones.
+  # Keep the production inputs of a complete release. Only older test
+  # desktops replace the programs of the source with a development build.
+  complete =
+    builtins.pathExists ../archives.json && (pkgs.lib.importJSON ../archives.json).format == 2;
   source = pkgs.runCommand "doma-next" { } ''
     cp -r --no-preserve=ownership ${inputs.self} $out
     chmod -R u+w $out
-    rm $out/nix/programs.json
+    ${pkgs.lib.optionalString (!complete) "rm -f $out/nix/programs.json $out/nix/archives.json"}
     substituteInPlace $out/flake.nix --replace-fail 'outputs = inputs: import ./nix { inherit inputs; };' '
       outputs = inputs:
         let doma = import ./nix { inherit inputs; };

@@ -1304,6 +1304,60 @@ let
         true
       ];
     };
+    # Which of these files counts for whom, and that nothing in a home folder is touched.
+    no-young-packages =
+      let
+        # What each tool reads. Turned off, only the empty file for Cargo is left.
+        reads = config: {
+          cargo = builtins.readFile config.systemd.tmpfiles.settings.doma."/.cargo/config.toml"."L+".argument;
+          etc = lib.mapAttrs (_: file: file.text) (
+            lib.filterAttrs (
+              name: _:
+              lib.elem name [
+                "npmrc"
+                "pip.conf"
+                "uv/uv.toml"
+              ]
+            ) config.environment.etc
+          );
+          npm = config.environment.sessionVariables.NPM_CONFIG_GLOBALCONFIG or null;
+        };
+      in
+      {
+        expr = {
+          usual = reads plain;
+          longer =
+            (reads (configWith {
+              setup.packages.minimum-days = 14;
+            })).cargo;
+          off = reads (configWith {
+            setup.packages.minimum-days = 0;
+          });
+          # Whoever has a file of their own in Nix code keeps it.
+          own =
+            (reads (configWith {
+              more.environment.etc.npmrc.text = "own";
+            })).etc.npmrc;
+        };
+        expected = {
+          usual = {
+            cargo = "# From Doma. ~/.cargo/config.toml goes first.\n[registry]\nglobal-min-publish-age = \"7 days\"\n";
+            etc = {
+              npmrc = "min-release-age=7\n";
+              "pip.conf" = "[global]\nuploaded-prior-to = P7D\n";
+              "uv/uv.toml" = "[pip]\nexclude-newer = \"7 days\"\n";
+            };
+            npm = "/etc/npmrc";
+          };
+          longer = "# From Doma. ~/.cargo/config.toml goes first.\n[registry]\nglobal-min-publish-age = \"14 days\"\n";
+          off = {
+            cargo = "# Turned off in the profile: packages.minimum-days\n";
+            etc = { };
+            npm = null;
+          };
+          own = "own";
+        };
+      };
     build-server-is-opt-in = {
       expr =
         let
@@ -1397,6 +1451,45 @@ let
         [ "root" ]
       ];
     };
+    # Protected files: the guard is there before anybody signs in, is never given up, and isn't stopped by an update. The kernel asks its
+    # programs, and the password store runs outside of a room, where the kernel can tell which program it is.
+    protected-files =
+      let
+        guard = plain.systemd.services.doma-guard-service;
+        store = plain.systemd.user.services.oo7-daemon.serviceConfig;
+      in
+      {
+        expr = [
+          (lib.elem "bpf" plain.security.lsm)
+          guard.before
+          guard.stopIfChanged
+          guard.serviceConfig.Restart
+          guard.startLimitIntervalSec
+          guard.serviceConfig.RuntimeDirectoryPreserve
+          (guard.serviceConfig.FileDescriptorStoreMax >= 2 * 18)
+          (lib.filter (name: (store.${name} or null) != false) [
+            "PrivateDevices"
+            "PrivateNetwork"
+            "PrivateTmp"
+            "PrivateUsers"
+            "ProtectClock"
+            "ProtectControlGroups"
+            "ProtectKernelModules"
+            "ProtectKernelTunables"
+            "ProtectSystem"
+          ])
+        ];
+        expected = [
+          true
+          [ "greetd.service" ]
+          false
+          "always"
+          0
+          "restart"
+          true
+          [ ]
+        ];
+      };
     # What the owner types needs nothing, and a program needs a click, through `sudo` and through polkit. One switch turns off both.
     a-program-has-to-ask-for-root =
       let
@@ -1919,6 +2012,8 @@ let
           "doma-arrival"
           "doma-folder-helper"
           "doma-folders-boot"
+          "doma-starts"
+          "doma-starts-boot"
           "greetd"
         ] (name: plain.systemd.services.${name}.restartIfChanged)
       );
@@ -1955,6 +2050,53 @@ let
         TimeoutStartSec = 20;
         TimeoutStopSec = 5;
         User = "amber";
+      };
+    };
+    # The same goes for what is put away. Nothing of the owner runs before that, and the order of all units is in `units.nix`.
+    putting-away-cant-keep-the-greeter = {
+      expr =
+        let
+          unit = plain.systemd.services.doma-starts-boot;
+          needs = other: other.requires ++ other.requisite ++ other.bindsTo;
+        in
+        {
+          inherit (unit) after requiredBy wantedBy;
+          before = lib.sort lib.lessThan unit.before;
+          who-needs-it = lib.attrNames (
+            lib.filterAttrs (_: other: lib.elem "doma-starts-boot.service" (needs other)) (
+              plain.systemd.services // plain.systemd.targets
+            )
+          );
+          a-failure-counts = !lib.hasPrefix "-" unit.serviceConfig.ExecStart;
+          looks =
+            map
+              (
+                config:
+                lib.last (lib.splitString " " config.systemd.services.doma-starts-boot.serviceConfig.ExecStart)
+              )
+              [
+                plain
+                (configWith { setup.security.nothing-by-itself = false; })
+              ];
+          inherit (unit.serviceConfig) TimeoutStartSec TimeoutStopSec;
+        };
+      expected = {
+        after = [ "doma-folders-boot.service" ];
+        requiredBy = [ ];
+        wantedBy = [ "multi-user.target" ];
+        before = [
+          "doma-arrival.service"
+          "greetd.service"
+          "systemd-user-sessions.service"
+        ];
+        who-needs-it = [ ];
+        a-failure-counts = false;
+        looks = [
+          "boot"
+          "off"
+        ];
+        TimeoutStartSec = 20;
+        TimeoutStopSec = 5;
       };
     };
     # The folder helper mounts for everyone, and refuses to start when it can't.
@@ -2100,7 +2242,7 @@ let
         needs = map (program: {
           plan = builtins.unsafeDiscardStringContext program.drvPath;
           path = builtins.unsafeDiscardStringContext program.outPath;
-        }) finished;
+        }) (listing { }).doma.build.finished;
       };
     };
     # A fork without the file, or without programs for this platform.
@@ -2116,7 +2258,7 @@ let
     };
     a-system-has-the-finished-programs = {
       expr = [
-        plain.doma.package
+        plain.doma.package.archiveBase or plain.doma.package
       ]
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
@@ -2147,6 +2289,7 @@ let
         "desktop"
         true
         [
+          "Cargo.lock"
           "apps"
           "cargo/bin/cargo"
           "flake.lock"
@@ -2164,6 +2307,66 @@ let
         true
       ];
     };
+    # Doma looks at projects of somebody else, and one line turns all of that off.
+    projects-of-somebody-else =
+      let
+        state =
+          setup:
+          let
+            config = configWith { inherit setup; };
+            inherit (config.environment) etc;
+            git = etc.gitconfig.text;
+            claude = etc."claude-code/managed-settings.d/50-doma.json" or null;
+          in
+          {
+            git = lib.hasInfix "bareRepository = \"explicit\"" git;
+            hooks = lib.filter (event: lib.hasInfix "event = \"${event}\"" git) [
+              "post-checkout"
+              "post-merge"
+              "post-rewrite"
+            ];
+            claude = claude != null && lib.hasInfix "/bin/doma-claude-policy\"" claude.text;
+            npm = lib.filter (lib.hasSuffix "_CONFIG_SCRIPT_SHELL") (
+              lib.attrNames config.environment.sessionVariables
+            );
+            shell = lib.hasInfix "__doma_entered" config.programs.bash.interactiveShellInit;
+            day = lib.elem "/var/lib/doma/projects" (kept config);
+            on = etc ? "doma/new-projects.json";
+          };
+      in
+      {
+        expr = {
+          usual = state { };
+          off = state { security.new-projects = false; };
+        };
+        expected = {
+          usual = {
+            git = true;
+            hooks = [
+              "post-checkout"
+              "post-merge"
+              "post-rewrite"
+            ];
+            claude = true;
+            npm = [
+              "NPM_CONFIG_SCRIPT_SHELL"
+              "PNPM_CONFIG_SCRIPT_SHELL"
+            ];
+            shell = true;
+            day = true;
+            on = true;
+          };
+          off = {
+            git = false;
+            hooks = [ ];
+            claude = false;
+            npm = [ ];
+            shell = false;
+            day = false;
+            on = false;
+          };
+        };
+      };
     a-newer-profile = {
       expr = refused (fromFolder ./folders/newer).nixosConfigurations.doma.config.i18n.defaultLocale;
       expected = true;

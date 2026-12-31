@@ -6,6 +6,8 @@ The names and options of the commands on this page are a [proposal](DECISIONS.md
 
 ## What gets tested
 
+**A full suite or any VM testing requires the owner's explicit permission.** This [rule for every agent](../AGENTS.md#rules-of-the-owner) applies to all examples below, including scripts and automated checks. A request to prepare or publish a release grants neither permission. By default run named non-VM checks and report any pending checks.
+
 Doma OS is tested as one system: its own desktop on its own NixOS base, on virtual screens, in VMs and on the [first computers](DECISIONS.md#the-first-computers). Other desktops and other distributions are never part of a test run.
 
 Third-party apps are tested from the outside. A few popular ones, such as Firefox and Blender, have to start and take input, and to use file dialogs and notifications if they have them. Apps made for one particular desktop aren't on the list. `vm-firefox` also compares the colors and edges of Firefox with Doma's, and names each part that looks like Mozilla's again after an update. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
@@ -107,6 +109,8 @@ The command is a client of a versioned local API and prints JSON. An optional MC
 - **Leaving it alone.** `doma screen leave-alone NAME 5` lets five minutes pass at once in which [nobody is there](ARCHITECTURE.md#when-nobody-is-there). On a virtual screen that never happens by itself.
 - **A laptop.** A virtual screen has no battery, unless there is a file `~/.local/state/doma/laptop`. An empty one is a ThinkPad with two batteries at 62%, and JSON in it changes that: `{"percent": 5, "minutes": 14}` lets the message come that it is nearly empty, and `{"plugged-in": true}` takes it away. All programs of the screen follow it, see `crates/platform/src/power/pretended.rs`. How fast the computer would be is in the file `speed` beside it. `DOMA_LOW_BATTERY_SECONDS=5` in the environment of a session makes the minute to answer shorter. It can't sleep, and it has no lid: `services/session-manager/tests/power` tries both with a made-up logind.
 - **Apps in rooms.** An app from outside Doma runs [in a room](APP_ISOLATION_DESIGN.md) there, too, and a virtual screen counts as a new computer. So such an app asks at its first start. The question is the window `ask`, with buttons such as `ask.start`, `ask.this`, `ask.allow` and `ask.deny`. They can be used after 0.7 seconds, so wait until the button is enabled. The answers are in the home folder of the screen, in `~/.local/state/doma/permissions`.
+- **Protected files.** The guard of a virtual screen is the real one, but without root it stops nobody. `doma-fake guard-wish open ~/.ssh/id_ed25519` is a program that asks first and does as it is told: it prints the file, or it is refused, and everything after that is as on a real computer. `doma-fake guard-wish wait ssh-keys` ends once a new `~/.ssh` is protected, which takes a few milliseconds. The name of the program counts, so the cases copy it to where a build script would be. They are in `tests/cases/protected-files`, and `notifications/refused.toml` has the balloon.
+- **Root in Terminal.** Nobody is root on a virtual screen. A file `doma-proc/4711/status` in its runtime folder (`XDG_RUNTIME_DIR`) goes before that of the kernel for the process 4711, and `Uid: 0 0 0 0` in it makes a root of it for Terminal. `doma-proc/self/uid_map` with `0 0 4294967295` has to be there, too, because a virtual screen is a namespace, whose root is nobody.
 - **Sounds.** A virtual screen has none. What would be heard is in `~/.local/state/doma/sounds`, one line for each: `question 100%`.
 - **Something to point with.** To Mouse Properties, a virtual screen is a ThinkPad with a touchpad and a TrackPoint. JSON in the file `~/.local/state/doma/pointing` changes that: `{"touchpad": false, "trackpoint": false, "mouse": true}` pulls both out and plugs a mouse in. The real devices of `compositor/tests/vm/touchpad.rs` are for what the compositor does with them.
 - **Docking.** The step `set-displays` plugs displays in and out. After it, a case can ask with `places` whether somebody can get at every window, whether the taskbar is on a display, and whether nothing but the lock screen shows while it is locked. `keep = "docked"` remembers where the windows are, and `same-as = "docked"` wants them there again. The case `session.docking` goes through all of it, and `a_closed_lid_leaves_the_other_displays_as_they_are` in `compositor/tests/drm.rs` closes a lid in the small virtual machine.
@@ -155,6 +159,53 @@ tests/queue.sh cargo test -p doma-build-engine --lib --no-run --message-format=j
 tests/queue.sh "$test_program" --ignored --exact process::tests::live_usage_reaches_the_server_during_a_silent_job_and_ends_on_cancel
 ```
 
+## Testing an app archive
+
+Use the clean candidate commit and Bash variables from [Preparing the programs](DEVELOPMENT.md#preparing-the-programs). Have the locked Nix inputs and tools in the local store first. A complete list works the same way for a patch and an installer release. No upload or desktop switch is needed.
+
+**Assemble the programs offline.** `out` is for the upload and contains the list and only new archives. Put a copy in a separate directory and supply every earlier archive the list still names. Set `archive_cache` to the folder with those saved files, if needed.
+
+```sh
+set -euo pipefail
+[[ $(git rev-parse HEAD) == "$candidate" && -z $(git status --porcelain) ]]
+"$tools/doma-programs" verify nix/archives.json "$previous" "$out"
+stage="$work/offline"
+mkdir "$stage"
+cp "$out"/* "$stage/"
+while IFS= read -r archive; do
+  if [[ ! -f "$stage/$archive" ]]; then
+    cp "$archive_cache/$archive" "$stage/"
+  fi
+done < <(jq -r '.programs[].archive' nix/archives.json)
+tests/queue.sh nix build --offline --out-link "$work/checked" --impure \
+  --file nix/checks/local-archives.nix --argstr directory "$stage" --arg keep true
+build=$(readlink -f "$work/checked/desktop")
+cmp nix/archives.json "$build/share/doma/archives.json"
+```
+
+The check requires the committed list, verifies every archive and seeds the same store paths that a download would use. It exercises the desktop selected by a profile, the generators, firmware and individual programs. Keep `$work/checked` in place so garbage collection cannot remove those inputs during later checks. A different commit needs a fresh check. Stop if the assembly plan wants to compile a Doma program.
+
+**Before publication**, the [authorized release checks](DEVELOPMENT.md#preparing-a-release-locally) use those same store paths. The test desktops use the pinned executables. Test drivers, the deliberately breakable boot menu, compiler checks and workspace tests keep their own builds. The `try-doma` check always uses a dummy image. On patches it takes the executable and libraries from the previous installer's checksum-pinned package, only when requested. On installer versions it exercises the new executable. Never upload the test packages.
+
+**Try the assembled Calculator.** The executable hash in the list covers the bytes before Nix sets the Linux loader and library paths. Check that the desktop links to the checked result. Run the actual Start menu, arithmetic and clipboard case on a [virtual screen](#virtual-screens). It also checks that Calculator comes to rest. Use a short, private runtime path and working Bubblewrap.
+
+```sh
+[[ "$build/bin/doma-calculator" -ef "$work/checked/programs/doma-calculator/bin/doma-calculator" ]]
+(
+  scratch=$(mktemp -d /tmp/doma-screen.XXXXXXXX)
+  trap 'rm -rf -- "$scratch"' EXIT
+  mkdir -m 700 "$scratch"/{home,run,state}
+  bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- "$(command -v bwrap)" --version
+  env -i PATH="$build/bin:$PATH" HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
+    DOMA_STATE="$scratch/state" "$build/bin/doma" test --screen --build "$build" \
+    --tests "$PWD" --case calculator.sum --keep none
+)
+```
+
+For Mail check `doma-mail` and run `mail.start-menu` in the same way. For a later patch, compare its complete list with the previous one. Every unchanged binary keeps the exact earlier entry and adds no file to the upload. Each list must still name every program required by that version.
+
+`tests/queue.sh nix build --no-link .#checks.x86_64-linux.program-archives` checks incompatible programs, bad sizes and hashes, extra members and links with a small fixture. The virtual screen exercises the assembled app. Neither test replaces the [release checks](DEVELOPMENT.md#preparing-a-release-locally).
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.
@@ -162,9 +213,9 @@ tests/queue.sh "$test_program" --ignored --exact process::tests::live_usage_reac
 1. The test that failed last time
 2. Tests of everything that uses the changed code
 3. More, if a lock file or a shared contract changed
-4. The full suite, if something changed that isn't on the map
+4. The full suite, if something changed that isn't on the map and the owner explicitly permits the run
 
-The full suite also runs regularly, to find gaps in the map.
+Check what a command can start before running it. If it can select a full suite or VM tests without permission, run the relevant named non-VM checks directly instead.
 
 ## When a test fails
 

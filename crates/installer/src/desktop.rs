@@ -480,7 +480,7 @@ pub(crate) fn options(places: &Places, computer: Option<&str>, author: &str) -> 
         known_hosts: Some(places.work.join(KNOWN_HOSTS)),
         git: program("git"),
         ssh: program("ssh"),
-        // Nothing is pushed from here.
+        // The first push has only what was chosen in the installer, and there is no desktop yet that could ask.
         before_push: None,
     }
 }

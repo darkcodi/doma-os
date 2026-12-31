@@ -39,6 +39,7 @@ mod power;
 mod power_button;
 mod power_cut;
 mod printing;
+mod protected;
 mod radios;
 mod real_update;
 mod replace;
@@ -48,6 +49,7 @@ mod root_reset;
 mod session;
 mod sign_in;
 mod start;
+mod starts;
 mod stock;
 mod story;
 mod switch;
@@ -87,6 +89,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     power_button
     power_cut
     printing
+    protected
     radios
     real_update
     replace
@@ -96,6 +99,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     session
     sign_in
     start
+    starts
     stock
     story
     switch

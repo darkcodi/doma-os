@@ -12,13 +12,17 @@ Install an app, arrange your displays or choose which folders survive a restart.
 
 ![The Doma desktop. In Explorer, the Scratch folder is now kept after a restart. In front of it, Your changes lists Blender, its shortcut and the folder, ready to be committed as "Set up my animation studio"](docs/images/desktop.png)
 
-*Doma OS is being built. [Version 0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6) is the newest one to try, and its page shows what is new. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) shows more pictures.*
+[Version 0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6) is the latest release. If you already have Doma, open **Doma Update**.
+
+[Try or install Doma 0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it). After a fresh installation, sign in and use **Doma Update** for later releases. The installer may [refuse a profile from a newer version](docs/INSTALLER.md#getting-everything-back).
+
+*Doma OS is being built. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) shows more pictures.*
 
 ## A desktop you can get back
 
 Everything about your computer is in one private repository: apps, services, shortcuts, settings, the files you chose, and every version of all that.
 
-Your laptop dies. You install Doma on the next one, enter the address of the repository and type your recovery key. The apps come back at the same versions, the shortcuts, the wallpaper, your files and your passwords. You press `Super + B` and Blender opens.
+Your laptop dies. On the next one, you use an installer that can read your profile, enter the address of the repository and type your recovery key. The apps come back at the same versions, the shortcuts, the wallpaper, your files and your passwords. You press `Super + B` and Blender opens.
 
 An afternoon of trying things out has left a mess? You pick the version from this morning, and the desktop changes while you watch.
 
@@ -36,7 +40,7 @@ Doma commits your choices automatically and pushes them to your private reposito
 
 ## What you get
 
-- **New laptop. Same desktop.** Open your profile repository and Doma rebuilds your apps, services, shortcuts and settings. Press `Super + B`. There's Blender.
+- **New laptop. Same desktop.** With a compatible installer, open your profile repository and Doma rebuilds your apps, services, shortcuts and settings. Press `Super + B`. There's Blender.
 - **Bad update?** Pick an earlier version in **History** and your desktop changes while you watch. If the update won't start at all, boot the last version that worked.
 - **A clean start at every boot.** Right-click a folder and choose **Keep after restart**. Doma clears away the rest.
 - **No network?** The image has the full system, to try or install it without a connection.

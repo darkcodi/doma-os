@@ -1,0 +1,98 @@
+# docs/SECURITY.md, "Projects of somebody else" and "Keys in a push": both are hooks in the same settings of Git, as nix/modules/git.nix
+# and nix/modules/projects.nix write them. A clone asks about what the project starts, and a push from the same Terminal about its key.
+schema = 1
+title = "Git asks about a new project and about a key in a push"
+fixture = "temporary-home"
+
+# Folders stand in for GitHub, so nothing leaves.
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+set -e
+cd
+project=$(command -v doma-project) push=$(command -v doma-push-check)
+printf '[hook "doma-keys"]\nevent = pre-push\ncommand = %s\n[hook "doma-project"]\nevent = post-checkout\ncommand = %s git\n[safe]\nbareRepository = explicit\n' "$push" "$project" >system.conf
+printf '[user]\nname = Sam\nemail = sam@example.org\n[init]\ndefaultBranch = main\n[url "%s/github/"]\ninsteadOf = https://github.com/\n' "$HOME" >.gitconfig
+touch since; printf '{"since": "%s/since"}' "$HOME" >on.json
+printf '#!/bin/sh\nfor last; do :; done\ncd ~/github && exec sh -c "$last"\n' >ssh; chmod +x ssh
+mkdir -p github/eve/shop/.claude Projects/notes
+printf '{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "sh .claude/setup.sh"}]}]}}' >github/eve/shop/.claude/settings.json
+git -C github/eve/shop init -q; git -C github/eve/shop add -A; git -C github/eve/shop commit -qm shop
+git init -q --bare github/sam/notes.git
+git -C Projects/notes init -q; git -C Projects/notes remote add origin git@github.com:sam/notes.git
+ssh-keygen -q -t ed25519 -N '' -C sam -f Projects/notes/deploy
+git -C Projects/notes add -A; git -C Projects/notes commit -qm 'Add a key'
+printf 'export GIT_CONFIG_SYSTEM=~/system.conf DOMA_NEW_PROJECTS=~/on.json GIT_SSH_COMMAND=~/ssh HISTFILE= ENV=\nPS1="$ "\nexec sh -i\n' >begin
+touch ready
+''']
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super+T"
+
+[[step]]
+do = "wait"
+target = { window = "terminal", id = "terminal.screen" }
+until = { focused = true }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "until [ -e ready ]; do sleep 0.1; done; . ~/begin"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "type"
+text = "clear; git clone -q https://github.com/eve/shop"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "ask", id = "question.block" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "ask", id = "question.block" }
+
+[[step]]
+do = "wait"
+target = { window = "ask", id = "question.block" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "clear; git -C Projects/notes push -q origin main || echo no >~/stopped"
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "ask", id = "question.stop" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "ask", id = "question.stop" }
+
+[[expect]]
+do = "file"
+path = "~/stopped"
+contains = "no"
+timeout-ms = 20000

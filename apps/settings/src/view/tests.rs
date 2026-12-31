@@ -17,7 +17,9 @@ use crate::pages::mouse::Mouse;
 use crate::pages::of_the_profile;
 use crate::pages::permissions::Permissions;
 use crate::pages::power::Power;
+use crate::pages::protected::ProtectedFiles;
 use crate::pages::sound::Sounds;
+use crate::pages::starts::{Starts, fake::Fake as Planted};
 use crate::pages::tailscale::Tailscale;
 use crate::pages::time::DateAndTime;
 use crate::pages::users::Users;
@@ -34,6 +36,7 @@ use doma_platform::tailscale::{
     Exit, FakeTailscale, Offer, Status, Tailscale as _, TailscaleState,
 };
 use doma_profile::{Activation, Difference};
+use doma_protected_windows::fake::Fake as Protected;
 use doma_screens::protocol::Node;
 use doma_taskbar::installed::Places;
 use doma_toolkit::{Harness, View, ViewCx, column, text};
@@ -71,8 +74,12 @@ pub struct Screen {
     pub power_control: Arc<FakePowerControl>,
     kept: Arc<Mutex<Kept>>,
     pub account: super::users_tests::Shared,
+    /// What was put away.
+    pub starts: Planted,
     /// What apps may do.
     pub answers: Answers,
+    /// Which files are protected.
+    pub protected: Protected,
 }
 
 impl Screen {
@@ -103,6 +110,10 @@ impl Screen {
         let account = super::users_tests::Shared::default();
         let answers = Answers::seen_from(noon());
         let own = answers.clone();
+        let starts = Planted::as_after_a_start();
+        let planted = starts.clone();
+        let protected = Protected::default();
+        let guard = protected.clone();
         let ways = account.ways();
         let system = Arc::new(computer);
         // Doma's own pictures come from the look. The profile starts without any.
@@ -147,6 +158,10 @@ impl Screen {
             let programs = Arc::new(super::program_tests::MadeUp);
             let properties = Properties::new(answers, faces(), folders.clone());
             pages.push(Box::new(properties.with_programs(programs)));
+            pages.push(Box::new(Starts::new(Arc::new(planted.clone()))));
+            let apps = super::protected_tests::apps(&folders.home);
+            let guard = Arc::new(guard.clone());
+            pages.push(Box::new(ProtectedFiles::new(guard, apps, folders.clone())));
             pages.extend(of_the_profile(&folders));
             ControlPanel::new(
                 Arc::new(service.clone()),
@@ -170,6 +185,8 @@ impl Screen {
             kept,
             account,
             answers,
+            starts,
+            protected,
         }
     }
 
@@ -280,7 +297,8 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 13] = [
+const PAGES: [&str; 14] = [
+    "protected-files",
     "permissions",
     "keyboard",
     "region",

@@ -10,6 +10,8 @@ use doma_toolkit::*;
 const HEIGHT: f32 = 104.0;
 /// So many lines of a table or of facts show. More of them scroll.
 const LINES: usize = 10;
+/// And of a file.
+const FILE: usize = 12;
 
 /// So many rows of a list show.
 const ROWS: usize = 6;
@@ -20,8 +22,15 @@ pub use doma_ask::view::CLOSE;
 /// The list, if there is one.
 pub const LIST: &str = "question.list";
 
-/// `ready`: its buttons can be used. `beside`: it is in an ordinary window, which has a frame.
-pub fn sheet(sheet: &Sheet, chosen: usize, ready: bool, beside: bool, cx: &ViewCx) -> View {
+/// `below` stands under the choices. `ready`: its buttons can be used. `beside`: it is in an ordinary window, which has a frame.
+pub fn sheet(
+    sheet: &Sheet,
+    below: &[Part],
+    chosen: usize,
+    ready: bool,
+    beside: bool,
+    cx: &ViewCx,
+) -> View {
     let mut body: Vec<View> = sheet
         .body
         .iter()
@@ -43,6 +52,10 @@ pub fn sheet(sheet: &Sheet, chosen: usize, ready: bool, beside: bool, cx: &ViewC
         let choices = radios("question.choice", "How far a yes goes", choices).gap(6.0);
         body.push(choices.enabled(ready));
     }
+    body.extend(below.iter().enumerate().map(|(at, own)| match own {
+        Part::Boxes { head, boxes } => ticks(head, boxes).enabled(ready),
+        _ => part(own).id(format!("question.below.{at}")),
+    }));
     let buttons = sheet.buttons.iter().map(|own| {
         button(format!("question.{}", own.id), own.words.as_str())
             .enabled(ready)
@@ -62,6 +75,14 @@ pub fn sheet(sheet: &Sheet, chosen: usize, ready: bool, beside: bool, cx: &ViewC
             ready,
         ),
     }
+}
+
+fn ticks(head: &str, boxes: &[(String, bool)]) -> View {
+    let all = boxes.iter().enumerate().map(|(at, (words, on))| {
+        check_box(format!("question.box.{at}"), breakable(words), *on).name(words.as_str())
+    });
+    let all = few(column(all).gap(5.0), boxes.len());
+    column([paragraph(head), all]).gap(6.0)
 }
 
 /// As high as its rows, but at most [`ROWS`] of them. Then it scrolls.
@@ -101,6 +122,16 @@ fn part(part: &Part) -> View {
     match part {
         Part::Text(text) => words(text),
         Part::Exactly(text) => ask::whole(text),
+        Part::File(text) => {
+            let height = Look::built_in().size.row * FILE as f32;
+            let inside = column([words(text).rigid()]).paddings(3.0, 6.0, 3.0, 6.0);
+            scroll("question.file", inside)
+                .name(text.as_str())
+                .bar_when_needed()
+                .height(height)
+                .rigid()
+                .surface(doma_toolkit::Part::Sunk)
+        }
         Part::Facts(facts) => {
             let cells = facts
                 .iter()
@@ -108,8 +139,8 @@ fn part(part: &Part) -> View {
             let view = grid([Track::Fit, Track::Share(1.0, 0.0.into())], cells);
             few(view.gap(12.0).line_gap(5.0), facts.len())
         }
-        // [`sheet`] draws it.
-        Part::List { .. } => View::new(),
+        // [`sheet`] draws these.
+        Part::List { .. } | Part::Boxes { .. } => View::new(),
         Part::Table { heads, rows } => {
             let heads = heads
                 .iter()

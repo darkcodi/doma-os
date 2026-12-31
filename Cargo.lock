@@ -1210,6 +1210,7 @@ dependencies = [
  "futures-util",
  "hex",
  "jiff",
+ "ring",
  "rustix 1.1.7",
  "ruzstd",
  "serde",
@@ -1346,14 +1347,19 @@ dependencies = [
  "doma-build-engine",
  "doma-bus",
  "doma-profile",
+ "doma-who",
  "flate2",
  "hex",
+ "jiff",
  "libc",
+ "memchr",
+ "ring",
  "rustix 1.1.7",
  "serde",
  "serde_json",
  "sha2",
  "snow",
+ "tar",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
@@ -1452,10 +1458,13 @@ dependencies = [
  "doma-log",
  "doma-lookout",
  "doma-loose-keys",
+ "doma-packages",
  "doma-profile",
  "doma-profile-service",
+ "doma-project-starts",
  "doma-screens",
  "doma-snapshot",
+ "doma-who",
  "flate2",
  "futures-util",
  "jiff",
@@ -1659,6 +1668,7 @@ dependencies = [
  "doma-bus",
  "doma-desktop",
  "doma-downloads",
+ "doma-guard",
  "doma-hardware",
  "doma-limits",
  "doma-log",
@@ -1669,6 +1679,7 @@ dependencies = [
  "doma-pictures",
  "doma-platform",
  "doma-profile",
+ "doma-protected-windows",
  "doma-taskbar",
  "doma-toolkit",
  "futures-util",
@@ -1698,8 +1709,10 @@ dependencies = [
  "doma-profile",
  "doma-screens",
  "doma-snapshot",
+ "doma-starts",
  "doma-toolkit",
  "doma-units",
+ "doma-who",
  "futures-util",
  "jiff",
  "rustix 1.1.7",
@@ -1770,6 +1783,7 @@ dependencies = [
  "doma-changes",
  "doma-guard",
  "doma-who",
+ "futures-util",
  "jiff",
  "rustix 1.1.7",
  "serde",
@@ -1790,6 +1804,8 @@ dependencies = [
  "doma-guard",
  "doma-log",
  "doma-permissions",
+ "doma-protected",
+ "doma-starts",
  "doma-who",
  "futures-util",
  "jiff",
@@ -1817,6 +1833,7 @@ name = "doma-history"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-permissions",
  "doma-profile",
  "rustix 1.1.7",
@@ -2231,6 +2248,7 @@ dependencies = [
 name = "doma-lock"
 version = "0.2.6"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-keys",
@@ -2292,6 +2310,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-download",
+ "doma-guard",
  "doma-known-holes",
  "doma-limits",
  "doma-log",
@@ -2337,9 +2356,11 @@ name = "doma-loose-keys-app"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-limits",
  "doma-loose-keys",
  "doma-profile",
+ "doma-protected-windows",
  "doma-toolkit",
  "jiff",
  "serde_json",
@@ -2462,9 +2483,11 @@ name = "doma-notifications"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-look",
  "doma-taskbar",
  "doma-toolkit",
+ "doma-who",
  "futures-util",
  "jiff",
  "serde",
@@ -2515,7 +2538,11 @@ dependencies = [
 name = "doma-packages"
 version = "0.2.6"
 dependencies = [
+ "flate2",
+ "jiff",
+ "memchr",
  "rustix 1.1.7",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
@@ -2684,6 +2711,7 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-guard",
  "doma-keys",
  "doma-log",
  "doma-look",
@@ -2841,6 +2869,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-project"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-log",
+ "doma-project-starts",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "doma-project-starts"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "hex",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "doma-protected"
+version = "0.2.6"
+dependencies = [
+ "libc",
+ "rustix 1.1.7",
+]
+
+[[package]]
+name = "doma-protected-windows"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-guard",
+ "doma-look",
+ "doma-protected-windows",
+ "doma-taskbar",
+ "doma-toolkit",
+ "futures-util",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-push-check"
 version = "0.2.6"
 dependencies = [
@@ -2893,6 +2974,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-guard",
  "doma-keys",
  "doma-log",
  "doma-permissions",
@@ -3068,6 +3150,7 @@ dependencies = [
  "doma-changes",
  "doma-desktop",
  "doma-devices",
+ "doma-guard",
  "doma-hardware",
  "doma-layouts",
  "doma-limits",
@@ -3080,6 +3163,7 @@ dependencies = [
  "doma-platform",
  "doma-pointers",
  "doma-profile",
+ "doma-protected-windows",
  "doma-screens",
  "doma-secrets",
  "doma-taskbar",
@@ -3200,6 +3284,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-starts"
+version = "0.2.6"
+dependencies = [
+ "clap",
+ "doma-bus",
+ "doma-changes",
+ "doma-guard",
+ "doma-log",
+ "doma-who",
+ "hex",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml_edit",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-sudo-gate"
 version = "0.2.6"
 dependencies = [
@@ -3278,6 +3386,7 @@ dependencies = [
  "alacritty_terminal",
  "doma-bus",
  "doma-desktop",
+ "doma-download",
  "doma-toolkit",
  "libc",
  "memchr",
@@ -3285,6 +3394,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "unicode-width",
  "zbus",

@@ -4,8 +4,9 @@ use crate::grants::{Grants, ended};
 use crate::log::Log;
 use crate::proof::Proofs;
 use crate::window::Window;
-use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict, clean};
+use doma_guard::{Answer, By, Entry, Kind, Question, Said, Shown, Verdict, clean};
 use doma_permissions::Patience;
+use doma_starts::shells::{Change, Shells, can_be_theirs, sentence};
 use doma_who::{Chain, Program, Reader};
 use jiff::Timestamp;
 use std::ffi::OsStr;
@@ -13,9 +14,9 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex as Turn, Notify};
+use tokio::sync::{Mutex as Turn, watch};
 
 /// How long a question is open. An agent goes on without it, and nobody remembers a longer one.
 pub const PATIENCE: Duration = Duration::from_secs(5 * 60);
@@ -25,15 +26,16 @@ const MOST: usize = 16;
 
 /// Rings when the log or the list of permissions has something new.
 #[derive(Clone, Default)]
-pub struct Changed(Arc<Notify>);
+pub struct Changed(Arc<watch::Sender<()>>);
 
 impl Changed {
     pub fn tell(&self) {
-        self.0.notify_one();
+        self.0.send_replace(());
     }
 
-    pub async fn wait(&self) {
-        self.0.notified().await;
+    /// Hears of everything from now on.
+    pub fn listen(&self) -> watch::Receiver<()> {
+        self.0.subscribe()
     }
 }
 
@@ -46,6 +48,8 @@ pub struct Setup {
     pub home: PathBuf,
     pub window: Window,
     pub patience: Duration,
+    /// Looks after what shells read. Without it, the chain alone says what is typed.
+    pub shells: Option<Arc<Shells>>,
 }
 
 pub struct Guard {
@@ -54,6 +58,9 @@ pub struct Guard {
     pub grants: Grants,
     pub changed: Changed,
     pub proofs: Proofs,
+    pub(crate) shells: Option<Arc<Shells>>,
+    /// The bus, as soon as it is there.
+    pub bus: OnceLock<zbus::Connection>,
     home: PathBuf,
     window: Window,
     /// How long a question is open.
@@ -85,6 +92,8 @@ impl Guard {
             grants: Grants::new(changed.clone()),
             changed,
             proofs: Proofs::default(),
+            shells: setup.shells,
+            bus: OnceLock::new(),
             home: setup.home,
             window: setup.window,
             open: setup.patience,
@@ -124,19 +133,47 @@ impl Guard {
     /// Asks the owner, if nothing allows it yet, and writes the answer into the log. `who` is the first process of the chain. The window
     /// closes when that one ends, or the one that has started it.
     pub async fn ask(&self, question: &Question, chain: &Chain, who: OwnedFd) -> Verdict {
+        // Below a typed `claude`, it doesn't matter. Below a typed `git` it does, and whoever asks for that says so.
+        let looks_typed = chain.typed() || !question.changed.is_empty();
+        let changes = match looks_typed {
+            true => self.changes(chain).await,
+            false => Vec::new(),
+        };
+        self.ask_about(question, chain, who, changes).await
+    }
+
+    /// The same if this would have been typed, if it weren't for these changes.
+    pub(crate) async fn ask_about(
+        &self,
+        question: &Question,
+        chain: &Chain,
+        who: OwnedFd,
+        changes: Vec<Change>,
+    ) -> Verdict {
+        let question = &Question {
+            changed: sentence(&changes),
+            can_be_theirs: !changes.is_empty() && can_be_theirs(&changes),
+            // The choice is another one then: not how long, but whose change it was.
+            minutes: if changes.is_empty() {
+                question.minutes
+            } else {
+                0
+            },
+            ..question.clone()
+        };
         if question.again
             && let Some(verdict) = self.allowed(question, chain)
         {
             return verdict;
         }
-        let verdict = self.decide(question, chain, who).await;
+        let verdict = self.decide(question, chain, who, &changes).await;
         let folder = chain.first().folder.as_deref();
         self.write(Entry {
             kind: question.kind,
             program: question.program.clone(),
             what: question.what.clone(),
             folder: folder.map(|folder| self.short(folder)).unwrap_or_default(),
-            by: self.by_for(question.kind, chain),
+            by: self.by_for(question, chain),
             answer: verdict.answer,
             until: verdict.until,
             item: question.item.clone(),
@@ -205,9 +242,22 @@ impl Guard {
     }
 
     /// `sudo` whose starter has ended says nothing about who wanted it.
-    fn by_for(&self, kind: Kind, chain: &Chain) -> By {
+    fn by_for(&self, question: &Question, chain: &Chain) -> By {
         let by = self.by(chain);
-        if kind == Kind::Root && chain.asker().key() == chain.first().key() {
+        if !question.changed.is_empty() {
+            let is_shell = matches!(chain.asker().kind, doma_who::Kind::Shell { .. });
+            return By {
+                name: if is_shell {
+                    "Your shell".into()
+                } else {
+                    by.name
+                },
+                place: String::new(),
+                is_owner: false,
+                ..by
+            };
+        }
+        if question.kind == Kind::Root && chain.asker().key() == chain.first().key() {
             return By {
                 name: "A program".into(),
                 place: String::new(),
@@ -233,7 +283,51 @@ impl Guard {
         })
     }
 
-    async fn decide(&self, question: &Question, chain: &Chain, who: OwnedFd) -> Verdict {
+    /// Asks about protected files, which has no **Once**: what was refused is over, and the program has mostly ended by now. `asker` is who
+    /// hears three times no before it has to wait. The caller writes the answer into the log.
+    pub async fn show(&self, shown: &Shown, asker: &str) -> Said {
+        let only = |answer| Said {
+            answer,
+            ..Said::default()
+        };
+        let turned_away = self.patience().pauses(asker, Instant::now()).is_some();
+        if turned_away || self.waiting.load(Ordering::Relaxed) >= MOST {
+            return only(Answer::NotAllowed);
+        }
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        let _waiting = Waiting(&self.waiting);
+        let answer = async {
+            let _turn = self.turn.lock().await;
+            let shown = Shown {
+                waiting: self.waiting.load(Ordering::Relaxed).saturating_sub(1),
+                ..shown.clone()
+            };
+            self.window.ask(&self.reader, "file", &shown).await
+        };
+        match tokio::time::timeout(self.open, answer).await {
+            Ok(Ok(said)) => {
+                self.patience()
+                    .answered(asker, said.answer.is_yes(), Instant::now());
+                said
+            }
+            Ok(Err(why)) => {
+                tracing::warn!("The owner can't be asked: {why}");
+                only(Answer::Nobody)
+            }
+            Err(_) => {
+                self.patience().nobody_came(asker, Instant::now());
+                only(Answer::Nobody)
+            }
+        }
+    }
+
+    async fn decide(
+        &self,
+        question: &Question,
+        chain: &Chain,
+        who: OwnedFd,
+        changes: &[Change],
+    ) -> Verdict {
         let only = |answer| Verdict {
             answer,
             until: None,
@@ -257,9 +351,13 @@ impl Guard {
             if let Some(verdict) = self.allowed(question, chain) {
                 return verdict;
             }
+            let is_theirs = !changes.is_empty() && question.kind == Kind::Root;
+            if is_theirs && self.changes(chain).await.is_empty() {
+                return only(Answer::Typed);
+            }
             let shown = Shown {
                 question: question.clone(),
-                by: self.by_for(question.kind, chain),
+                by: self.by_for(question, chain),
                 folder: chain
                     .first()
                     .folder
@@ -273,8 +371,17 @@ impl Guard {
             } else {
                 "root"
             };
-            match self.window.ask(&self.reader, kind, &shown).await {
+            match self
+                .window
+                .ask(&self.reader, kind, &shown)
+                .await
+                .map(|said| said.answer)
+            {
                 Ok(answer @ (Answer::Once | Answer::No)) => only(answer),
+                Ok(Answer::Until) if question.can_be_theirs => {
+                    self.vouch(changes);
+                    only(Answer::Once)
+                }
                 Ok(Answer::Until) if question.minutes > 0 => {
                     let until = self.grants.give(chain, self.by(chain), question);
                     Verdict {

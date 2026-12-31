@@ -7,6 +7,7 @@
 //! a limit, and a name or version that nobody would publish is left out.
 
 mod find;
+pub mod hit;
 mod lock;
 
 pub use find::{Found, Limits, LockFile, Project, elsewhere, projects, projects_in};

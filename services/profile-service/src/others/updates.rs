@@ -12,7 +12,7 @@ use crate::jobs::{Handle, Order};
 use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service};
 use crate::{Failure, Result, sets};
-use doma_bus::types::{Pending, PendingState, Prepared, Update, Updates};
+use doma_bus::types::{JobState, Pending, PendingState, Prepared, Update, Updates};
 use doma_profile::{Change, is_official_build};
 use doma_snapshot::{Build, DOMA_SOURCE, Manifest, Snapshot};
 use doma_updates::Catalog;
@@ -513,8 +513,29 @@ async fn test(
         apps: set.as_deref(),
         catalog: catalog.as_ref(),
     };
+    let guarded = async |snapshot: &Snapshot| {
+        // This offer was for packages only. Edits in the meantime need a
+        // fresh look and an explicit Folder install, even if the server is on.
+        let frozen = snapshot.clone();
+        let same = service
+            .apart(move |service| running_source(&service.places, &frozen.manifest()?))
+            .await
+            .map_err(|failure| Error::Failed(failure.text))?;
+        if !same || snapshot.build_folder != present.folder {
+            return Err(Error::Changed);
+        }
+        // Reuse the installed Cargo inputs. The helper independently checks
+        // the frozen source against the running system before assembling.
+        let prepared = builds::prepare(service, handle, snapshot, &machine)
+            .await
+            .map_err(|failure| Error::Failed(failure.text))?;
+        let system = PathBuf::from(prepared.system);
+        let (_, set) = sets::checked_folder(&system, &snapshot.setup.software.apps)
+            .map_err(|failure| Error::Failed(failure.text))?;
+        Ok((system, set.path))
+    };
     tokio::select! {
-        tried = trial::try_out(&bench, found, found.may_compile(), handle) => tried,
+        tried = trial::try_with_folder(&bench, found, found.may_compile(), handle, guarded) => tried,
         () = handle.stop.set() => Err(Error::Cancelled),
     }
 }
@@ -549,12 +570,56 @@ pub async fn install(
     .await
 }
 
+/// Doma Update lists the build and lock as part of the update itself. Only
+/// unrelated changes need to appear in the extra keys shown before Install.
+fn known_change(one: &Pending, known: &[String]) -> bool {
+    let key = &one.difference.key;
+    one.app_of_the_set().is_some()
+        || matches!(key.as_str(), "lock" | "build")
+        || known.contains(key)
+}
+
+/// System Properties records the Folder choice before it starts preparing
+/// it. Install can arrive during that preparation. Wait without holding the
+/// profile writer, and never turn a failure or cancellation into a retry.
+async fn joined_switch(
+    service: &Service,
+    handle: &Handle,
+    id: &str,
+    wanted: &builds::Wanted,
+) -> Result<Value> {
+    handle.wait("Waiting for System Properties to finish changing Doma");
+    handle
+        .unless_cancelled(async {
+            service.jobs.until(|jobs| !jobs.goes_on(id)).await;
+            service.jobs.get(id)
+        })
+        .await
+        .and_then(|job| match job.state {
+            JobState::Done => {
+                let result = job.result.unwrap_or_default();
+                if result["snapshot"] != wanted.snapshot.id || !result["needs-restart"].is_boolean()
+                {
+                    return Err(Error::Changed.into());
+                }
+                Ok(result)
+            }
+            JobState::Cancelled => Err(Failure::cancelled()),
+            _ => Err(Failure::new(
+                job.code.unwrap_or_else(|| "failed".into()),
+                job.error
+                    .unwrap_or_else(|| "Doma couldn't change its source.".into()),
+            )),
+        })
+}
+
 async fn get(
     service: &Arc<Service>,
     known: Option<Vec<String>>,
     source: Option<crate::automatic::Window>,
 ) -> Result<String> {
     service.loaded()?;
+    let switching = service.jobs.running("use");
     let order = Order::new("update", "Getting the new versions").about("update");
     let service = Arc::clone(service);
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
@@ -567,22 +632,26 @@ async fn get(
                     "Install the changes from the folder in Doma Update.",
                 ));
             };
+            let switching = switching.or_else(|| service.jobs.running("use"));
             let offer = found.clone();
             let check = service.apart(move |service| {
                 let loaded = service.loaded()?;
                 let pending = builds::pending(service, &loaded)?;
-                if pending.iter().any(|one| {
-                    one.app_of_the_set().is_none() && !known.contains(&one.difference.key)
-                }) {
+                if !pending.iter().all(|one| known_change(one, &known)) {
                     return Err(Error::Changed.into());
                 }
                 folder_at_click(service, &offer, &snapshot)
             });
             let switched = if let Some(wanted) = handle.unless_cancelled(check).await? {
-                let apps = wanted.snapshot.setup.software.apps.clone();
-                let (prepared, set) = builds::install_folder(&service, &handle, &wanted).await?;
-                super::calls::switch_to(&service, &handle, true, apps, wanted, prepared, set)
-                    .await?
+                if let Some(id) = switching {
+                    joined_switch(&service, &handle, &id, &wanted).await?
+                } else {
+                    let apps = wanted.snapshot.setup.software.apps.clone();
+                    let (prepared, set) =
+                        builds::install_folder(&service, &handle, &wanted).await?;
+                    super::calls::switch_to(&service, &handle, true, apps, wanted, prepared, set)
+                        .await?
+                }
             } else {
                 // The edits were undone after the check.
                 json!({"needs-restart": false})
@@ -689,11 +758,7 @@ async fn go_on(service: &Arc<Service>, known: &[String]) -> Option<String> {
         .inspect_err(|failure| tracing::warn!("The new versions wait for the owner: {failure}"))
         .ok()?;
     // Apps don't wait for a click, and the rest takes effect together.
-    let is_known = |one: &Pending| {
-        let key = &one.difference.key;
-        one.app_of_the_set().is_some() || ["lock", "build"].contains(&&**key) || known.contains(key)
-    };
-    if !pending.iter().all(is_known) {
+    if !pending.iter().all(|one| known_change(one, known)) {
         return None;
     }
     let built = pending
@@ -768,16 +833,31 @@ async fn make_ready(
     let snapshot = snapshot.to_owned();
     let snapshot = service.apart(move |service| {
         let store = service.places.snapshots();
-        Ok(Snapshot::open(&store, &snapshot)?)
+        let snapshot = Snapshot::open(&store, &snapshot)?;
+        let marker = snapshot
+            .folder
+            .join(DOMA_SOURCE)
+            .join("nix/archives/artifacts.nix");
+        let guarded = snapshot.manifest()?.build == Build::Folder
+            && marker.try_exists().map_err(Failure::io(&marker))?;
+        Ok((snapshot, guarded))
     });
-    let snapshot = snapshot.await?;
+    let (snapshot, guarded) = snapshot.await?;
     let machine = builds::machine(&service.places, &*service.loaded()?);
     let prepared = builds::prepare(service, handle, &snapshot, &machine);
     let prepared = handle.unless_cancelled(prepared).await?;
     // It is on the disk since the trial, and stays there from now on.
     let system = Path::new(&prepared.system);
     let apps = &snapshot.setup.software.apps;
-    apps::for_system(service, handle, system, apps, Exactly::These).await?;
+    if guarded {
+        let system = system.to_owned();
+        let apps = apps.clone();
+        service
+            .apart(move |service| sets::from_folder(&service.places, &system, &apps))
+            .await?;
+    } else {
+        apps::for_system(service, handle, system, apps, Exactly::These).await?;
+    }
     Ok(Some(Ready {
         prepared,
         snapshot: snapshot.id,

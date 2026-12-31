@@ -60,6 +60,14 @@ fn answers(key: &str, picture: Option<&str>) {
     }
 }
 
+/// Clicks on the second choice. This window tells nobody what is in it, so only the distance from its lower edge says where that is.
+fn choose_the_second() {
+    let window = wait_for_window("ask");
+    let bounds = |side: &str| window["bounds"][side].as_f64().expect("a place");
+    point((bounds("x") + 68.0, bounds("y") + bounds("height") - 58.0));
+    button("left");
+}
+
 /// The newest line of the log: the program, what it did, who it was, and the answer.
 fn last() -> Value {
     let said = in_session(
@@ -77,7 +85,10 @@ fn allowed() -> Vec<Value> {
 pub fn test() {
     machine().start();
     sign_in();
-    in_session(format!("{OPEN} terminal 0 ''"));
+    // It opens by itself on a computer without a profile, and would take the keyboard.
+    wait_for_window("welcome");
+    // With the owner's shortcut. In one that a program opens, nothing counts as typed.
+    press("meta_l-t");
     wait_for_window("terminal");
     screen_settles();
     // It goes on in the background, and the shell takes the next line.
@@ -117,7 +128,8 @@ pub fn test() {
     );
     let line = last();
     assert_eq!(line["answer"], "once");
-    assert_eq!(line["by"]["line"], "agent › bash › sudo");
+    // A shell with only one command turns into it.
+    assert_eq!(line["by"]["line"], "agent › sudo");
     agent_begins("sudo id -u");
     answers("esc", None);
     let (code, said) = agent_says();
@@ -235,11 +247,11 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
         machine().wait_until_succeeds_within(done, SOON);
         let said = machine().succeed("cat /home/amber/tricked");
         assert!(!said.contains("Ok("), "{begin}: {said}");
-        machine().succeed("pkill -x doma-settings; pkill -x doma-services; true");
+        machine().succeed("pkill -x doma-settings || pkill -x doma-services || true");
     }
     // A desktop of its own.
     let (code, said) = agent(
-        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork EXEC:cat &) && \
+        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork,unlink-close=0 EXEC:cat &) && \
          sleep 1; sudo id -u; code=$?; rm -f wayland-shell; mv -f keep wayland-shell; exit $code",
     );
     assert!(code == 1 && said.contains("nobody clicked"), "{said}");
@@ -254,6 +266,8 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
     assert_ne!(agent_says().0, 0);
 
     // A click in a window of Doma without a mouse, such as on **Activate**. Only Search may choose something for the owner.
+    // The owner has stopped it before.
+    machine().succeed("systemctl start sample");
     in_session(format!("{OPEN} services 0 ''"));
     click("services", id("services.row.sample"));
     let (code, said) = agent(
@@ -267,12 +281,44 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
     let (code, said) = agent("WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell wtype x");
     assert!(code != 0 && said.contains("virtual keyboard"), "{said}");
 
+    // A terminal that a program opens, with something in it that begins by itself.
+    machine().succeed("rm -f /home/amber/tricked; echo 'sudo id -u >~/tricked 2>&1; rm ~/.bashrc' >/home/amber/.bashrc; chown amber /home/amber/.bashrc");
+    in_session(format!("{OPEN} terminal 0 ''"));
+    answers("esc", None);
+    machine().wait_until_succeeds_within("grep 'said no' /home/amber/tricked", SOON);
+    press("ctrl-d");
+
+    // After three no in a row, nobody is asked for a while. A yes ends that.
+    let forgive = || {
+        agent_begins("sudo true");
+        answers("ret", None);
+        agent_says();
+    };
+    forgive();
+    // The file has erased itself, and could have put anything into any shell. So even what the owner types asks, until they say that the
+    // change was theirs.
+    machine().succeed("rm -f /home/amber/typed*");
+    machine().send_chars("sudo id -u >~/typed 2>&1; echo $? >~/typed-code\n");
+    machine().wait_until_succeeds_within(WINDOW, SOON);
+    // Nothing is gray any more after a moment, and somebody has just typed.
+    std::thread::sleep(Duration::from_secs(4));
+    choose_the_second();
+    photo("05-changed");
+    answers("ret", None);
+    machine().wait_until_succeeds_within("grep '^0$' /home/amber/typed-code", SOON);
+    let said = machine().succeed("cat /home/amber/typed");
+    assert!(
+        said.contains("~/.bashrc has changed since you signed in."),
+        "{said}"
+    );
+    assert_eq!(types("sudo id -u"), (0, "0\n".into()));
+    assert!(!is_asked() && last()["answer"] == "typed");
     // Terminals that nobody types in, and chains that are cut off.
     for command in [
-        "script -qec 'sudo id -u' /dev/null",
+        "script -qec 'sudo id -u' /dev/null </dev/null",
         "printf 'sudo id -u\\nexit\\n' | script -qc bash /dev/null",
         "tmux new -d -s x; tmux send-keys -t x 'sudo id -u' Enter; sleep 8; tmux kill-session -t x",
-        "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close'",
+        "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close' </dev/null",
         "setsid -f sudo id -u; sleep 8",
         "(sudo id -u &); sleep 8",
         "systemd-run --user --wait --pipe -q /run/wrappers/bin/sudo /run/current-system/sw/bin/id -u",
@@ -284,8 +330,6 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
             !said.lines().any(|line| line.trim() == "0"),
             "{command}: {said}"
         );
-        agent_begins("sudo true");
-        answers("ret", None);
-        agent_says();
+        forgive();
     }
 }

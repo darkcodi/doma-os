@@ -2,9 +2,9 @@
 //! changes `/etc` and needs root:
 //!
 //! ```sh
-//! cargo test -p doma-guard-service --test real_sudo --no-run && cargo build -p doma-guard-service -p doma-sudo-gate
+//! cargo test -p doma-guard-service --test real_sudo --no-run && cargo build -p doma-guard-service -p doma-sudo-gate -p doma-starts
 //! cargo run -p doma-small-vm -- files target/debug/deps/real_sudo-… --with target/debug/doma-guard-service \
-//!     --with target/debug/libdoma_sudo_gate.so
+//!     --with target/debug/libdoma_sudo_gate.so --with target/debug/doma-starts
 //! ```
 //!
 //! Amber types at a console here: this very program under the name `login`, which holds a terminal and starts her shell in it.
@@ -21,6 +21,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 const HERE: &str = "/tmp/guard";
+const HOME: &str = "/tmp/amber";
+const STARTS: &str = "/tmp/guard/starts";
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Each answer is one word in a file. Without one, nobody is there.
 const WINDOW: &str = r#"#!/usr/bin/bash
@@ -38,6 +40,9 @@ fn write(path: &str, text: &str, mode: u32) {
 
 /// `sudo` as on a Doma computer, in a place where a file can belong to root and bring its rights along.
 fn set_up() {
+    if Path::new("/run/wrappers/bin/sudoedit").exists() {
+        return;
+    }
     let programs = PathBuf::from(std::env::var_os("DOMA_TEST_PROGRAMS").unwrap());
     fs::create_dir_all(HERE).unwrap();
     fs::set_permissions(HERE, fs::Permissions::from_mode(0o755)).unwrap();
@@ -103,6 +108,8 @@ impl Guard {
                 HERE,
             ])
             .args(["--window", "/tmp/guard/question", "--patience", "3"])
+            .args(["--home", HOME, "--starts", STARTS])
+            .args(["--programs", "/run/wrappers/bin", "--programs", "/usr/bin"])
             .spawn()
             .unwrap();
         until("the guard", || Path::new(doma_guard::root::SOCKET).exists());
@@ -189,8 +196,10 @@ fn login() {
     // SAFETY: both are new, and belong to nobody else.
     let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
     let mut shell = Command::new("bash");
+    if std::env::var_os("DOMA_TEST_READS").is_none() {
+        shell.args(["--norc", "--noprofile"]);
+    }
     shell
-        .args(["--norc", "--noprofile"])
         .env_clear()
         .env("PATH", "/run/wrappers/bin:/usr/bin")
         .env("HOME", "/tmp/amber")
@@ -229,6 +238,15 @@ fn login() {
 
 impl Console {
     fn open() -> Console {
+        Console::start(None)
+    }
+
+    /// A new tab: its shell reads `~/.bashrc`.
+    fn that_reads() -> Console {
+        Console::start(Some(("DOMA_TEST_READS", "yes")))
+    }
+
+    fn start(more: Option<(&str, &str)>) -> Console {
         let login = "/tmp/guard/login";
         if !Path::new(login).exists() {
             fs::copy(std::env::current_exe().unwrap(), login).unwrap();
@@ -236,6 +254,7 @@ impl Console {
         let mut login = Command::new(login)
             .args(["--ignored", "--exact", "login", "--nocapture"])
             .env("DOMA_TEST_LOGIN", "yes")
+            .envs(more)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
@@ -251,9 +270,10 @@ impl Console {
     /// Types a command, and returns its code and what it said.
     fn types(&mut self, command: &str) -> (i32, String) {
         self.count += 1;
+        let own = self.login.id();
         let (said, code) = (
-            format!("/tmp/amber/said-{}", self.count),
-            format!("/tmp/amber/code-{}", self.count),
+            format!("/tmp/amber/said-{own}-{}", self.count),
+            format!("/tmp/amber/code-{own}-{}", self.count),
         );
         writeln!(
             self.keys,
@@ -396,6 +416,171 @@ fn the_owner_types_and_programs_ask() {
     assert_eq!(console.types("sudo id -u"), (0, "0\n".into()));
     let (code, said) = console.types("bash -c 'sudo id -u; exit $?'");
     assert!(code == 1 && said.contains("guard doesn't answer"), "{said}");
+}
+
+/// A program that runs as amber.
+fn puts(path: &str, text: &str) {
+    write(path, text, 0o755);
+    let amber = Some(rustix::fs::Uid::from_raw(1000));
+    rustix::fs::chown(path, amber, None).unwrap();
+}
+
+/// The real list of what may start (`services/starts`).
+fn starts(act: &str) -> Command {
+    let programs = PathBuf::from(std::env::var_os("DOMA_TEST_PROGRAMS").unwrap());
+    let mut starts = Command::new(programs.join("doma-starts"));
+    starts
+        .args([act, "--store", STARTS, "--note", "/tmp/guard/news"])
+        .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/run/bus");
+    starts
+}
+
+/// A line in `~/.bashrc` can run `sudo`, and it would look as if amber had typed it.
+#[test]
+#[ignore = "needs root in the small machine"]
+fn a_changed_bashrc_doesnt_type() {
+    if std::env::var_os("DOMA_TEST_VM").is_none() {
+        panic!("this changes /etc, so it only runs in the small machine");
+    }
+    const BASHRC: &str = "/tmp/amber/.bashrc";
+    const ROOT: &str = "/tmp/amber/became";
+    const GOOD: &str = "alias ll='ls -l'\n";
+    const WHY: &str = "~/.bashrc has changed since you signed in.";
+    set_up();
+    write(
+        "/etc/doma/system.json",
+        r#"{"owner": "amber", "uid": 1000}"#,
+        0o644,
+    );
+    write("/etc/doma/starts.json", r#"{"git": "/usr/bin/git"}"#, 0o644);
+    puts(BASHRC, GOOD);
+    // The start of the computer, which knows this file from now on.
+    assert!(starts("boot").status().unwrap().success());
+    let guard = Guard::start();
+    let mut list = starts("serve").spawn().unwrap();
+
+    let mut old = Console::that_reads();
+    will_say("");
+    assert_eq!(old.types("sudo id -u"), (0, "0\n".into()));
+    assert!(asked().is_empty());
+
+    // What it does by itself, in each new tab.
+    let became = |why: &str| {
+        until("sudo", || {
+            fs::read_to_string(ROOT).is_ok_and(|said| said.contains("Not allowed"))
+        });
+        let said = fs::read_to_string(ROOT).unwrap();
+        assert!(
+            said.contains(why) && !said.lines().any(|line| line == "0"),
+            "{said}"
+        );
+        let asked = asked();
+        assert!(asked.len() == 1 && asked[0].contains(why), "{asked:?}");
+        assert!(asked[0].contains("Your shell") && !log().last().unwrap().by.is_owner);
+        fs::remove_file(ROOT).unwrap();
+    };
+    will_say("no");
+    puts(BASHRC, &format!("{GOOD}sudo id -u > {ROOT} 2>&1\n"));
+    let tab = Console::that_reads();
+    became(WHY);
+    drop(tab);
+    // It waits until amber types something else.
+    will_say("no");
+    puts(
+        BASHRC,
+        &format!("ls() {{ command ls; sudo id -u > {ROOT} 2>&1; }}\n"),
+    );
+    let mut tab = Console::that_reads();
+    tab.types("ls");
+    became(WHY);
+    drop(tab);
+    // It cleans up behind itself.
+    will_say("no");
+    puts("/tmp/amber/good", GOOD);
+    puts(
+        BASHRC,
+        &format!("cat ~/good > ~/.bashrc; sudo id -u > {ROOT} 2>&1\n"),
+    );
+    let tab = Console::that_reads();
+    became(WHY);
+    drop(tab);
+    // And it was in a file that nobody had.
+    will_say("no");
+    puts("/tmp/amber/.bash_aliases", "rm ~/.bash_aliases\n");
+    fs::remove_file("/tmp/amber/.bash_aliases").unwrap();
+    let mut tab = Console::that_reads();
+    tab.types(&format!("{{ sudo id -u > {ROOT} 2>&1; }}"));
+    became("~/.bash_aliases has changed since you signed in.");
+    drop(tab);
+
+    // Amber says that it was her. Then nobody asks again, in no tab.
+    will_say("until");
+    let (code, said) = old.types("sudo id -u");
+    assert!(
+        code == 0
+            && said.contains("changed since you signed in. So Doma asks you")
+            && said.ends_with("0\n"),
+        "{said}"
+    );
+    assert_eq!(asked().len(), 1);
+    assert_eq!(log().last().unwrap().answer, Answer::Once);
+    will_say("");
+    for tab in [&mut old, &mut Console::that_reads()] {
+        assert_eq!(tab.types("sudo id -u"), (0, "0\n".into()));
+    }
+    puts(BASHRC, "alias la='ls -a'\n");
+    let mut tab = Console::that_reads();
+    will_say("until");
+    let (code, said) = tab.types("sudo id -u");
+    assert!(
+        code == 0
+            && said.contains("changed since you signed in. So Doma asks you")
+            && said.ends_with("0\n"),
+        "{said}"
+    );
+    assert_eq!(asked().len(), 1);
+    will_say("");
+    assert_eq!(tab.types("sudo id -u"), (0, "0\n".into()));
+    assert!(asked().is_empty());
+    // The next start of the computer knows it, too.
+    until("the list", || {
+        let list = fs::read_to_string(format!("{STARTS}/state.json")).unwrap();
+        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+        list["allowed"][0]["prints"].as_array().unwrap().len() == 2
+    });
+    assert!(starts("boot").status().unwrap().success());
+    assert_eq!(fs::read_to_string(BASHRC).unwrap(), "alias la='ls -a'\n");
+
+    // Another `id`, in a folder that comes first.
+    fs::create_dir_all("/tmp/amber/x").unwrap();
+    puts(
+        "/tmp/amber/x/id",
+        "#!/usr/bin/bash\nexec sudo -u root /usr/bin/id\n",
+    );
+    tab.types("PATH=~/x:$PATH");
+    for command in ["id", "sudo id -u"] {
+        will_say("no");
+        tab.types(&format!("{{ {command} > {ROOT} 2>&1; }}"));
+        became("~/x/id has changed since you signed in.");
+    }
+
+    // Without the list, without the guard, and with a new one: what amber types works.
+    puts(BASHRC, "alias lx='ls -x'\n");
+    list.kill().unwrap();
+    list.wait().unwrap();
+    drop(guard);
+    let mut tab = Console::that_reads();
+    assert_eq!(tab.types("sudo id -u"), (0, "0\n".into()));
+    fs::remove_dir_all(STARTS).unwrap();
+    let guard = Guard::start();
+    will_say("");
+    let begin = Instant::now();
+    for _ in 0..10 {
+        assert_eq!(tab.types("sudo id -u"), (0, "0\n".into()));
+    }
+    println!("Ten times sudo: {:?}", begin.elapsed());
+    assert!(asked().is_empty());
+    drop(guard);
 }
 
 /// Who isn't root can't open the door.

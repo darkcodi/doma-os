@@ -97,8 +97,10 @@ impl Home {
     }
 
     fn open_with(&self, vault: Box<dyn doma_loose_keys::outside::Vault>, guard: bool) -> App {
-        let guard = guard
-            .then(|| Box::new(self.outside.clone()) as Box<dyn doma_loose_keys::outside::Guard>);
+        let guard: Box<dyn doma_loose_keys::outside::Guard> = match guard {
+            true => Box::new(self.outside.clone()),
+            false => Box::new(doma_loose_keys::outside::Nobody),
+        };
         let outside = Outside::with(
             self.at().into(),
             self.state(),

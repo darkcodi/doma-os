@@ -195,6 +195,17 @@ fn elsewhere(sign_in: &'static str, connection: &'static [&'static str]) -> Chai
 }
 
 #[test]
+fn a_terminal_that_a_program_has_opened_doesnt_count() {
+    let typed = |limit| {
+        let chain = in_terminal(|all| at(all, 2923).limit = limit);
+        chain.typed()
+    };
+    assert!(typed(819_200), "an earlier session manager lowers nothing");
+    assert!(typed(MARK));
+    assert!(!typed(UNASKED));
+}
+
+#[test]
 fn a_console_and_another_computer_count_too() {
     let console = elsewhere("login", &[]);
     assert_eq!(console.end, End::Console);
@@ -544,4 +555,32 @@ fn whoever_is_root_for_itself_can_lie_about_its_file() {
     assert!(typed(), "the kernel doesn't say it about the others");
     fake::namespace(&proc, &SHELL.to_string(), "user:[2]");
     assert!(!typed());
+}
+
+/// The guard lets everything in a room open what the app may, so it has to be the real `doma-room` with the tools of the system.
+#[test]
+fn only_the_real_room_speaks_for_an_app() {
+    let folder = tempfile::tempdir().unwrap();
+    let bin = folder.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let file: &'static str = bin.join("doma-room").to_str().unwrap().to_owned().leak();
+    fs::write(file, "").unwrap();
+    let is_room = |file: &'static str, environment: &'static [&'static str]| {
+        let mut all = terminal(SHELL);
+        // Everybody may start it, with any app.
+        all.push(Made {
+            pid: SUDO,
+            parent: SHELL,
+            file,
+            environment,
+            ..Made::default()
+        });
+        let computer = tempfile::tempdir().unwrap();
+        let reader = Reader::new(proc(computer.path(), &all), vec![bin.clone()]);
+        reader.of_pid(SUDO).unwrap().is_room_of_doma()
+    };
+    assert!(is_room(file, &["PATH=/tmp", "DOMA_LOG=debug"]));
+    assert!(!is_room(file, &["DOMA_ROOM_TOOLS=/tmp/tools"]));
+    assert!(!is_room(file, &["LD_LIBRARY_PATH=/tmp"]));
+    assert!(!is_room("/nix/store/x-doma-room/bin/doma-room", &[]));
 }

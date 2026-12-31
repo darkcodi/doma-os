@@ -7,6 +7,7 @@ use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::proof::Connection;
 use doma_guard::{Entry, Kind, Question, Who};
+use doma_starts::shells::sentence;
 use std::os::fd::AsFd;
 use std::sync::Arc;
 use zbus::message::Header;
@@ -68,9 +69,11 @@ impl Interface {
             return true;
         }
         let caller = doma_guard::caller(bus, &self.guard.reader, sender).await;
-        caller.is_some_and(|(chain, _)| {
-            chain.part_of_doma().is_some() || chain.typed_part_of_doma().is_some()
-        })
+        let Some((chain, _)) = caller else {
+            return false;
+        };
+        chain.part_of_doma().is_some()
+            || chain.typed_part_of_doma().is_some() && self.guard.changes(&chain).await.is_empty()
     }
 }
 
@@ -127,7 +130,23 @@ impl Interface {
         for (program, own) in who.programs.iter_mut().zip(&chain.programs) {
             program.of_system = is_of_the_system(own) || is_an_app_of_the_owner(own);
         }
+        let changes = self.guard.changes(&chain).await;
+        if !changes.is_empty() {
+            who.has_changed(sentence(&changes));
+        }
         json(&who)
+    }
+
+    async fn changed(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        who: zbus::OwnedFd,
+    ) -> Result<String, Error> {
+        self.is_reader(bus, &header).await?;
+        let chain = self.guard.reader.of_pidfd(who.as_fd());
+        let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
+        Ok(sentence(&self.guard.changes(&chain).await))
     }
 
     async fn proven(
@@ -209,8 +228,9 @@ impl Interface {
 /// Passes on that something has changed, for as long as the bus is there.
 pub async fn tell(bus: zbus::Connection, guard: Arc<Guard>) -> zbus::Result<()> {
     let emitter = SignalEmitter::new(&bus, GUARD.path)?;
-    loop {
-        guard.changed.wait().await;
+    let mut news = guard.changed.listen();
+    while news.changed().await.is_ok() {
         Interface::guard_changed(&emitter).await?;
     }
+    Ok(())
 }

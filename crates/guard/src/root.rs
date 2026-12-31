@@ -45,7 +45,7 @@ pub struct Request {
     pub is_edit: bool,
     /// What the caller has set beside what every command gets: `LD_PRELOAD=/tmp/x.so`.
     pub environment: Vec<String>,
-    /// The hook has seen that nobody has to be asked, see [`free`]. Then this is only for the log.
+    /// The hook has seen a click in a part of Doma, see [`free`]. Then this is only for the log.
     pub free: Option<Answer>,
 }
 
@@ -53,9 +53,11 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "step")]
 pub enum Step {
-    /// `asks`: the owner has to click, which can take some minutes.
+    /// `asks`: the owner has to click, which can take some minutes. `changed`: this looks typed, and why that isn't enough.
     Heard {
         asks: bool,
+        #[serde(default)]
+        changed: String,
     },
     Over(Verdict),
 }
@@ -81,7 +83,8 @@ fn silent(why: impl fmt::Display) -> Trouble {
     Trouble::Silent(why.to_string())
 }
 
-/// Whether the first process of the chain, such as `sudo`, may go on without a question, and why.
+/// Whether the first process of the chain, such as `sudo`, may go on without a question, and why. **If it is typed, only the guard knows
+/// whether that is enough:** it also looks at what the shell has read.
 pub fn free(chain: &Chain) -> Option<Answer> {
     if chain.typed() {
         return Some(Answer::Typed);
@@ -90,12 +93,12 @@ pub fn free(chain: &Chain) -> Option<Answer> {
     chain.part_of_doma_at(1).map(|_| Answer::Click)
 }
 
-/// Asks and waits. `waiting` is called if the owner has to click first.
+/// Asks and waits. `waiting` is called if the owner has to click first, with the reason if this looks typed.
 pub fn ask(
     socket: &Path,
     request: &Request,
     at_once: Duration,
-    waiting: impl FnOnce(),
+    waiting: impl FnOnce(&str),
 ) -> Result<Verdict, Trouble> {
     let mut line = serde_json::to_vec(request).map_err(silent)?;
     line.push(b'\n');
@@ -110,10 +113,10 @@ pub fn ask(
     loop {
         match lines.next(end)? {
             Step::Over(verdict) => return Ok(verdict),
-            Step::Heard { asks } => {
+            Step::Heard { asks, changed } => {
                 end = Instant::now() + if asks { AT_LAST } else { at_once };
                 if let Some(waiting) = waiting.take().filter(|_| asks) {
-                    waiting();
+                    waiting(&changed);
                 }
             }
         }
@@ -268,18 +271,18 @@ mod tests {
         ];
         let (_folder, socket) = service(says, true);
         let mut told = false;
-        let verdict = ask(&socket, &request(), SOON, || told = true).unwrap();
+        let verdict = ask(&socket, &request(), SOON, |_| told = true).unwrap();
         assert!(told && verdict.answer == Answer::Once);
     }
 
     #[test]
     fn nobody_waits_for_a_service_that_is_missing_or_stuck() {
         let nowhere = Path::new("/nowhere/at/all");
-        let missing = ask(nowhere, &request(), SOON, || {}).unwrap_err();
+        let missing = ask(nowhere, &request(), SOON, |_| {}).unwrap_err();
         assert!(matches!(missing, Trouble::Silent(_)));
         for (says, stays) in [(&[][..], true), (&[], false), (&["nonsense"], true)] {
             let (_folder, socket) = service(says, stays);
-            let trouble = ask(&socket, &request(), SOON, || {}).unwrap_err();
+            let trouble = ask(&socket, &request(), SOON, |_| {}).unwrap_err();
             assert!(matches!(trouble, Trouble::Silent(_)), "{says:?}");
         }
         // Nobody takes the call, and the line of those who wait is full.

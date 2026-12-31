@@ -98,6 +98,11 @@ pub(crate) fn of(short: &str, program: Option<&Path>, words: &[String]) -> (Kind
         },
         file_name,
     );
+    // `cat` and `mv` are one file, and only the kernel still knows which of them somebody has started.
+    let own = match own.as_str() {
+        "coreutils" | "busybox" | "toybox" if !short.is_empty() => short.to_owned(),
+        _ => own,
+    };
     let place = program.map(Path::to_string_lossy).unwrap_or_default();
     if let Some(package) = build_script(&place) {
         let project = String::new();
@@ -228,6 +233,13 @@ fn build_script(program: &str) -> Option<String> {
         _ => package,
     };
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+impl Kind {
+    /// What a sentence calls one with this name. Clean it before it is shown.
+    pub fn people(&self, name: &str) -> String {
+        for_people(self, name)
+    }
 }
 
 /// What a sentence calls it.
@@ -377,6 +389,11 @@ mod tests {
 
     #[test]
     fn names_are_what_people_type() {
+        let coreutils = Path::new("/nix/store/g/bin/coreutils");
+        assert_eq!(
+            of("cat", Some(coreutils), &["cat".into(), "x".into()]).1,
+            "cat"
+        );
         assert_eq!(
             known("/nix/store/g/bin/.gimp-3.0-wrapped", &[]).1,
             "gimp-3.0"

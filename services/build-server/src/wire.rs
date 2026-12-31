@@ -177,7 +177,7 @@ impl Write for Wire {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum First<T> {
     Cargo(T),
-    Folder { live_usage: bool },
+    Folder,
 }
 
 /// The first frame of a Cargo job is unchanged, including for older launchers.
@@ -187,8 +187,7 @@ pub(crate) fn first<T: DeserializeOwned>(input: &mut impl Read) -> Result<First<
     let mut bytes = [0; 4];
     input.read_exact(&mut bytes)?;
     match bytes {
-        crate::folder::V1 => Ok(First::Folder { live_usage: false }),
-        crate::folder::V2 => Ok(First::Folder { live_usage: true }),
+        crate::folder::V3 => Ok(First::Folder),
         _ => receive(&mut bytes.as_slice().chain(input)).map(First::Cargo),
     }
 }

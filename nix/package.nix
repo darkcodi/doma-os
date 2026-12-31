@@ -1,5 +1,5 @@
-# Doma's programs. All of them come from one Cargo workspace, but each has a build of its own, made from nothing but its own
-# source. So an edit in Explorer compiles Explorer, and computers download only that.
+# The installed desktop and its inputs. Complete Cargo sets supply all programs,
+# including the tools used to generate data. Keep the old recipes for old lists and tests.
 {
   pkgs,
   # Its source.
@@ -10,9 +10,13 @@
   heic ? true,
   folder ? false,
   server ? false,
+  artifacts ? null,
 }:
 assert !server || folder;
 let
+  assembled = artifacts != null;
+  # On the Cargo route no unsigned substitute may replace local assembly.
+  runCommand = if assembled then pkgs.runCommandLocal else pkgs.runCommand;
   # The toolchain of rust-toolchain.toml. nixpkgs has several, and its default one is older.
   wanted = (lib.importTOML ../rust-toolchain.toml).toolchain.channel;
   rust = pkgs."rustPackages_${lib.replaceStrings [ "." ] [ "_" ] (lib.versions.majorMinor wanted)}";
@@ -47,7 +51,9 @@ let
     ../nix/boot-menu/install.sh
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
+    ../nix/modules/projects.bash
     ../nix/programs.sh
+    ../tools/programs/metadata.txt
     ../nix/modules/wifi-secret.sh
     ../nix/splash/doma.script
     ../nix/splash/size.sh
@@ -260,6 +266,7 @@ let
     );
   # What a crate reads from the folder of another one that it doesn't use.
   readsToo.doma-compositor = ../services/app-proxy/protocol;
+  readsToo.doma-activation-helper = ../services/build-server/src/folder/recipe.rs;
   # The source of these crates, with what they use. Cargo wants to see the whole workspace, so of the other crates there is
   # the manifest, and a program that does nothing. A change to their code changes nothing here, and tests aren't there at
   # all, but for `more`.
@@ -318,11 +325,13 @@ let
         !lib.elem "fn main() {}" (
           lib.splitString "\n" (builtins.readFile (crate + "/${bin.path or "src/main.rs"}"))
         );
+      # Such as a made-up `op`.
+      isForTests = bin: lib.elem "fake" (bin.required-features or [ ]);
     in
     map (bin: {
       inherit package;
       inherit (bin) name;
-    }) (lib.filter isWritten bins);
+    }) (lib.filter (bin: isWritten bin && !isForTests bin) bins);
   # greetd does the job of the login service, and Try Doma is for other systems (nix/try).
   programs = lib.filter (
     program:
@@ -345,11 +354,12 @@ let
   asRoot = {
     "os.doma.Activation" = "doma-activation-helper";
     "os.doma.Folders" = "doma-folder-helper";
+    "os.doma.Starts" = "doma-starts";
     "os.doma.Guard" = "doma-guard-service";
   };
 
   # What is beside the programs. The same in every build, so changing one of these files compiles nothing.
-  share = pkgs.runCommand "doma-share" { } (
+  share = runCommand "doma-share" { } (
     ''
       mkdir -p $out/share/{applications,doma} $out/share/dbus-1/{services,system-services,system.d}
       cp -r ${../crates/look/assets} $out/share/doma/look
@@ -472,49 +482,56 @@ let
   # the sounds.
   drawing =
     pname:
-    let
-      inherit (members.${pname}) folder;
-      inherit (alone [ pname ] [ ]) source vendored;
-    in
-    craneLib.buildPackage {
-      inherit pname;
-      inherit (common) version strictDeps;
-      # Crane takes the description from there. Without this it would read that in `src`, and whoever works out a system would have
-      # to build something first. A computer without a network can't.
-      cargoTomlContents = builtins.readFile (folder + "/Cargo.toml");
-      src = source;
-      cargoVendorDir = vendored;
-      cargoArtifacts = null;
-      # Not `--locked`: Cargo leaves out what only other crates want of the same packages. It has nothing else to take.
-      cargoExtraArgs = "--offline";
-      doCheck = false;
-      meta = about // {
-        description = members.${pname}.manifest.package.description;
-        mainProgram = pname;
+    if assembled then
+      artifacts.binaries.${pname}
+    else
+      let
+        inherit (members.${pname}) folder;
+        inherit (alone [ pname ] [ ]) source vendored;
+      in
+      craneLib.buildPackage {
+        inherit pname;
+        inherit (common) version strictDeps;
+        # Crane takes the description from there. Without this it would read that in `src`, and whoever works out a system would have
+        # to build something first. A computer without a network can't.
+        cargoTomlContents = builtins.readFile (folder + "/Cargo.toml");
+        src = source;
+        cargoVendorDir = vendored;
+        cargoArtifacts = null;
+        # Not `--locked`: Cargo leaves out what only other crates want of the same packages. It has nothing else to take.
+        cargoExtraArgs = "--offline";
+        doCheck = false;
+        meta = about // {
+          description = members.${pname}.manifest.package.description;
+          mainProgram = pname;
+        };
       };
-    };
 
   # The menu with the versions, before one of them starts.
-  bootMenu = pkgs.callPackage ./boot-menu {
-    inherit rust craneLib;
-    inherit
-      (alone
-        [ "doma-boot-menu" "doma-splash" ]
-        [
-          ../crates/look/assets/look.toml
-          ../crates/look/assets/fonts/tahoma.ttf
-          ../crates/look/assets/fonts/tahomabd.ttf
-          ../crates/look/assets/icons/16/warning.svg
-          ../crates/look/assets/icons/32/doma.svg
-          ../crates/look/assets/icons/64/doma.svg
-        ]
-      )
-      source
-      vendored
-      ;
-    inherit (common) version;
-    meta = about;
-  };
+  bootMenu =
+    (pkgs.callPackage ./boot-menu {
+      inherit rust craneLib;
+      inherit
+        (alone
+          [ "doma-boot-menu" "doma-splash" ]
+          [
+            ../crates/look/assets/look.toml
+            ../crates/look/assets/fonts/tahoma.ttf
+            ../crates/look/assets/fonts/tahomabd.ttf
+            ../crates/look/assets/icons/16/warning.svg
+            ../crates/look/assets/icons/32/doma.svg
+            ../crates/look/assets/icons/64/doma.svg
+          ]
+        )
+        source
+        vendored
+        ;
+      inherit (common) version;
+      meta = about;
+    })
+    // lib.optionalAttrs assembled {
+      program = artifacts.binaries."doma-boot-menu.efi";
+    };
 
   # What tests have inside of their virtual machines (`nix/tests/lib/default.nix`).
   inside =
@@ -694,9 +711,12 @@ let
   whole =
     { extras }:
     parts:
-    pkgs.runCommand "doma-${common.version}"
+    let
+      version = if assembled then artifacts.version else common.version;
+    in
+    runCommand "doma-${version}"
       {
-        inherit (common) version;
+        inherit version;
         pname = "doma";
         meta = about;
       }
@@ -715,6 +735,9 @@ let
         + lib.optionalString folder ''
           # Same store inputs for everything except the ordinary apps, including their dependencies.
           ln -s ${folderBase} $out/share/doma/folder-base
+        ''
+        + lib.optionalString (assembled && artifacts.manifestFile != null) ''
+          cp ${artifacts.manifestFile} $out/share/doma/archives.json
         ''
         + lib.optionalString extras ''
           ln -s ${catalog} $out/share/doma/catalog.bin
@@ -735,33 +758,54 @@ let
       );
 
   # What Doma plays, as files. They are always the same, whatever else changes.
-  sounds = pkgs.runCommand "doma-sounds" { } ''
+  sounds = runCommand "doma-sounds" { } ''
     ${lib.getExe (drawing "doma-tunes")} write $out
   '';
 
   # All apps there are, for Software and Search.
-  catalog = import ./catalog { inherit pkgs; };
+  catalog = import ./catalog (
+    {
+      inherit pkgs;
+    }
+    // lib.optionalAttrs assembled {
+      program = drawing "doma-catalog";
+      inherit runCommand;
+    }
+  );
 
   # Each package with programs, in a build of its own.
   released = lib.mapAttrs (
     pname: wanted:
-    build {
-      inherit pname wanted;
-      deps = dependencies pname;
-      profile = "release";
-      alone = pname == "doma-picture-reader" && !heic;
-    }
+    if assembled then
+      let
+        parts = map (bin: artifacts.binaries.${bin.name}) wanted;
+      in
+      if lib.length parts == 1 then
+        lib.head parts
+      else
+        runCommand "doma-assemble-${pname}-package" { } ''
+          mkdir -p "$out/bin"
+          for part in ${toString parts}; do ln -s "$part"/bin/* "$out/bin/"; done
+        ''
+    else
+      build {
+        inherit pname wanted;
+        deps = dependencies pname;
+        profile = "release";
+        alone = pname == "doma-picture-reader" && !heic;
+      }
   ) (lib.groupBy (program: program.package) programs);
 
   # A local Folder keeps its compiled libraries alive through this link. On a
   # server the private store keeps those, and the laptop only needs to compare
   # identities when deciding whether to replace the desktop.
-  folderBase = pkgs.writeText "doma-folder-base" (
-    if server then
-      builtins.hashString "sha256" (builtins.unsafeDiscardStringContext baseInputs)
+  baseHash = builtins.hashString "sha256" (builtins.unsafeDiscardStringContext baseInputs);
+  folderBase =
+    if assembled then
+      # The guarded build needs no separate derivation for this plain hash.
+      builtins.toFile "doma-folder-base" baseHash
     else
-      baseInputs
-  );
+      pkgs.writeText "doma-folder-base" (if server then baseHash else baseInputs);
   baseInputs = lib.concatStringsSep "\n" (
     map toString (
       [
@@ -771,29 +815,33 @@ let
         catalog.pictures
       ]
       ++ lib.attrValues (removeAttrs released ordinaryApps)
-      ++ map dependencies cachedApps
+      ++ lib.optionals (!assembled) (map dependencies cachedApps)
     )
   );
 
   # What `sudo` loads into itself, see nix/modules/guard.nix. It is no program, so it isn't among the others.
-  sudoGate = craneLib.buildPackage (
-    common
-    // lighter
-    // {
-      pname = "doma-sudo-gate";
-      src = sourceOf [ "doma-sudo-gate" ];
-      # As in `drawing`: nothing has to be built to work out a system.
-      cargoTomlContents = builtins.readFile ../Cargo.toml;
-      cargoArtifacts = releaseDeps;
-      env.CARGO_PROFILE = "release";
-      cargoExtraArgs = "--locked --package doma-sudo-gate --lib";
-      doCheck = false;
-      installPhaseCommand = ''
-        install -Dm555 -t $out/lib target/release/libdoma_sudo_gate.so
-      '';
-      meta = about;
-    }
-  );
+  sudoGate =
+    if assembled then
+      artifacts.binaries."libdoma_sudo_gate.so"
+    else
+      craneLib.buildPackage (
+        common
+        // lighter
+        // {
+          pname = "doma-sudo-gate";
+          src = sourceOf [ "doma-sudo-gate" ];
+          # As in `drawing`: nothing has to be built to work out a system.
+          cargoTomlContents = builtins.readFile ../Cargo.toml;
+          cargoArtifacts = releaseDeps;
+          env.CARGO_PROFILE = "release";
+          cargoExtraArgs = "--locked --package doma-sudo-gate --lib";
+          doCheck = false;
+          installPhaseCommand = ''
+            install -Dm555 -t $out/lib target/release/libdoma_sudo_gate.so
+          '';
+          meta = about;
+        }
+      );
 
   # What `nix/try` packs for other Linux systems.
   tryWith =
@@ -810,12 +858,16 @@ let
     };
 
   # Doma as it is installed.
-  doma = whole { extras = true; } (lib.attrValues released);
+  withPrograms = replacements: whole { extras = true; } (lib.attrValues (released // replacements));
+  doma = withPrograms { };
 
   # What shows while the computer starts.
-  splash = pkgs.callPackage ./splash { draw = drawing "doma-splash"; };
+  splash = pkgs.callPackage ./splash {
+    draw = drawing "doma-splash";
+    inherit runCommand;
+  };
   # For other apps: the font of the interface, that of code, and the pointers for those that don't ask the compositor.
-  dress = pkgs.runCommand "doma-dress" { } ''
+  dress = runCommand "doma-dress" { } ''
     mkdir -p $out/share/fonts/truetype $out/share/icons/default
     cp ${../crates/look/assets/fonts}/{tahoma*,IBMPlexMono-*}.ttf $out/share/fonts/truetype/
     ${lib.getExe (drawing "doma-pointers")} $out/share/icons/doma
@@ -832,14 +884,31 @@ in
     devDeps
     testTools
     doma
+    withPrograms
     bootMenu
     splash
     dress
     sudoGate
     onDemand
+    artifacts
     ;
 
-  try = tryWith releaseToolkit "release";
+  artifactNames = lib.sort builtins.lessThan (
+    map (p: p.name) programs
+    ++ [
+      "doma-catalog"
+      "doma-pointers"
+      "doma-splash"
+      "doma-tunes"
+      "libdoma_sudo_gate.so"
+    ]
+  );
+
+  try =
+    if assembled then
+      artifacts.binaries.doma-try or (throw "This Doma patch has no new Try Doma installer.")
+    else
+      tryWith releaseToolkit "release";
 
   forFolder =
     heic:
@@ -886,10 +955,13 @@ in
 
   # The same, but for the part that reads photos of phones.
   without-heic =
-    (import ./package.nix {
-      inherit pkgs crane lib;
-      heic = false;
-    }).doma;
+    if assembled then
+      throw "This set of Cargo programs includes HEIC support. It has no picture reader without HEIC."
+    else
+      (import ./package.nix {
+        inherit pkgs crane lib;
+        heic = false;
+      }).doma;
 
   # Everything in a system that nobody but Doma offers ready-made (`nix/programs.sh`).
   finished = [
@@ -902,24 +974,32 @@ in
     sudoGate
   ];
 
-  # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
-  # all of them, because nobody downloads them.
+  # A pinned test exercises exactly the programs to be installed. Only
+  # unpinned development builds need the quick desktop made from this source.
   doma-quick =
-    forTests { extras = true; } [
-      (build {
-        pname = "doma-quick";
-        wanted = programs;
-        deps = devDeps;
-        profile = "dev";
-      })
-    ]
+    (
+      if assembled then
+        doma // { inherit inside page-and-call; }
+      else
+        forTests { extras = true; } [
+          (build {
+            pname = "doma-quick";
+            wanted = programs;
+            deps = devDeps;
+            profile = "dev";
+          })
+        ]
+    )
     // {
-      try = tryWith devDeps "dev";
+      try =
+        if assembled then
+          artifacts.binaries.doma-try or (import ./checks/try-fixture.nix { inherit pkgs; })
+        else
+          tryWith devDeps "dev";
     };
-  # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
-  doma-system = forTests { extras = false; } [
-    (build {
-      pname = "doma-system";
+  # Only what the system itself needs for starting, signing in and kept folders.
+  doma-system =
+    let
       wanted = lib.filter (
         program:
         lib.elem program.package [
@@ -932,12 +1012,23 @@ in
           "doma-radio-keeper"
           "doma-session-manager"
           "doma-start-words"
+          "doma-starts"
         ]
       ) programs;
-      deps = devDeps;
-      profile = "dev";
-    })
-  ];
+    in
+    forTests { extras = false; } (
+      if assembled then
+        map (program: artifacts.binaries.${program.name}) wanted
+      else
+        [
+          (build {
+            pname = "doma-system";
+            inherit wanted;
+            deps = devDeps;
+            profile = "dev";
+          })
+        ]
+    );
 
   programs = released;
 

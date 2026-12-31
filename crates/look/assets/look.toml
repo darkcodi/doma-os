@@ -66,6 +66,8 @@ tip-edge = "#000000"
 pane-top = "#cfdff4"      # the side pane begins with this and becomes white
 version = "#f0b429"       # what isn't committed yet, on the line of History
 version-edge = "#9a6a08"
+root = "#c8281e"          # a tab of Terminal in which root runs something: its mark and the line below the tabs
+away = "#2f62b8"          # one that is on another computer
 
 # What takes up the disk, in Control Panel
 storage-apps = "#2f62b8"
@@ -736,6 +738,7 @@ tab-least = 34            # tabs of what is open get narrower if there are many
 tab-most = 160
 tab-close = 13            # the box that closes one
 tab-mark = 11             # the sign that something happened in there, and the room behind it
+tab-sign = 13             # the sign of who is in there, and the room behind it
 tab = 20
 tab-padding = 9
 tab-front = 2             # the front one is this much higher and wider on each side
@@ -950,6 +953,7 @@ high = 1.3
 line = 1.025              # where the letters stand, from the top of the cell
 rule = 1                  # how thick lines are at this size: those around tables, and below words
 inset = [2, 4]            # between the edge and the cells: above and below, left and right
+root = 3                  # the line above a tab that is root
 
 [size.graph]
 step = 2                  # from one value to the next
@@ -1024,6 +1028,8 @@ users = [378, 238]
 keyboard = [372, 330]
 region = [372, 290]
 permissions = [584, 240]
+protected = [566, 176]
+security = [484, 280]
 app = [480, 420]          # the properties of an app, with everything around them
 
 [size.paint]

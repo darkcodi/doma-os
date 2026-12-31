@@ -34,8 +34,8 @@ use std::time::{Duration, Instant};
 
 /// How long a compositor may take until it answers.
 const START: Duration = Duration::from_secs(30);
-/// How long killed processes may take to be gone.
-const END: Duration = Duration::from_secs(10);
+/// How long killed processes may take to be gone. While many builds write to the disk, the kernel needs more than ten seconds for it.
+const END: Duration = Duration::from_secs(60);
 /// Who is signed in on a virtual screen.
 const USER: &str = "doma";
 /// The longest path of a Unix socket, without the zero at its end.

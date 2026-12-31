@@ -284,9 +284,11 @@ With printing off, there is none of this in the system (`nix/modules/printing.ni
 
 **Three destinations.** The launcher either starts ordinary Cargo, asks the local build server, or sends work to the selected remote server. Turning Build server off always returns to ordinary Cargo. A selected server that cannot be reached fails the command. The launcher never retries a program or a test on its own.
 
-**Install from a folder** follows the same choice. With a server selected, the activation helper evaluates the frozen snapshot on this computer and lists the missing program outputs. The profile service sends the program source to the selected server over a separate, versioned operation. A wait in the queue still uses the snapshot from the click. The server asks for missing file contents, checks its installed recipe against the requested outputs and builds them in a private Nix store for that client. Doma programs use lighter optimization. Dependencies keep their usual optimization.
+**Install from a folder** needs a selected local or paired server for a new build. The profile service freezes the source when you click **Install**. The activation helper asks for the Linux programs and generators in its installed recipe. The server checks the request and the workspace against its own copy. It accepts changes to program source, including tracked edits, while the dependency locks, manifests, toolchain and boot menu inputs must match.
 
-The [Build Monitor](DESIGN.md#build-monitor) report on each computer covers the queue, building, reuse and transfers. A local build has one report. During a Folder build the server adds up the work Nix has finished downloading and building. The total can grow as Nix discovers more work. Starting a package does not count as finishing it. The report ends when the programs arrive. This computer checks them, puts the system together and switches to it. With Build server off or set to normal, the usual Folder build stays here. Other update sources keep their own path.
+The server keeps a private Cargo worktree and target folder for each client. It asks for missing files, applies the frozen snapshot and runs the same locked build as for [finished programs](#finished-programs), without Try Doma. A Folder has its own cache so another Cargo job cannot replace its outputs. [Build Monitor](DESIGN.md#build-monitor) shows the queue, Cargo progress, resource use and transfers. The local route writes one report. A paired build leaves a report on each computer.
+
+The activation helper checks the returned programs on this computer, adds the installed boot menu when its inputs match, then asks Nix to assemble the system. A changed source waits if Build server is off, set to normal, unavailable or incompatible. An unchanged source can reuse the installed Folder programs for a settings change. A version still on disk can be activated again through History. [Upgrading an older Folder](INSTALLER.md#where-doma-comes-from) takes a published version first.
 
 With a server selected, the activation helper also puts together the initial [app set](#the-app-layer) on this computer. It can use packages already here and download signed packages. Only the recipe for the folder of links may run for the set. If a package needs compiling or an app is missing, the update stops before switching. The system keeps that initial set until the system itself is cleared away. Later changes to apps still use the app layer.
 
@@ -296,9 +298,13 @@ With a server selected, the activation helper also puts together the initial [ap
 
 **The PC owns the queue.** The server holds the worktree until its results have gone back. If another command had to wait for that worktree, the server asks the launcher to scan it again once the wait ends. This includes edits and lockfile updates made during the wait. Both local and remote builds do this before taking a compiler slot. Other worktrees have their own copies and target folders. They can build at the same time. The server divides the available processors among jobs and gives interactive jobs a turn ahead of background work. On the laptop, `tests/queue.sh` leaves those jobs to the PC.
 
-Cargo reuses the worktree's incremental build. Across projects the server keeps downloaded dependencies and shares eligible finished compiler outputs through `sccache` on kernels with Landlock version 3 or later. Reuse depends on the toolchain, target, features and compiler inputs. For ordinary development links the PC prefers `mold` when available. It respects an explicit linker.
+Cargo reuses the worktree's incremental build. For ordinary development links the PC prefers `mold` when available. It respects an explicit linker.
 
-**New worktrees on a busy server.** When a place opens, a background job can pass a waiting job whose dependencies may already be compiling. This gives the running job time to publish its cache entries on success. The server compares empty targets from the same client's workspace, with matching root manifest, lockfile, build arguments, environment and tool choices. It ignores test filters after `--`. Checks, custom profiles, explicit targets and custom Cargo configuration skip this preference. Interactive jobs still go first. Together the two preferences can pass the oldest job only three times. The server never holds a place open for cache reuse. A failure or cancellation releases the place as usual. Only `sccache` decides which outputs a later job can use.
+**Across projects.** The server keeps downloaded dependencies. On kernels with Landlock version 3 or later, `sccache` also shares compiler results for non-incremental Rust libraries. It checks each compilation separately. Two projects with different lockfiles can reuse a library when its version, source, features, dependencies, compiler, target and flags match. Checks and Clippy can reuse both library metadata and libraries built for the host. The requested check and Clippy's linting still run in the project's own build. Executables, build scripts and procedural macros stay out of this compiler cache.
+
+**Sharing Cargo dependencies.** For ordinary development commands with a lockfile and Cargo 1.100 or later, the server can prepare dependencies in a separate sandbox. It uses the manifests and empty Rust programs in place of the worktree's code, with no network, extra devices or test runs. Only a successful preparation can add finished crates.io units and their fingerprints to the cache. The server keeps these files separate by client, workspace, external dependencies, profiles, tools, environment and permissions. Editing a local package can leave the external dependencies unchanged. Skipping a download still requires matching manifests and lockfile. The server copies missing units into each private target and lets Cargo check what is fresh. The actual job runs with its own files and permissions. A preparation that fails leaves that job to Cargo as usual.
+
+**When several worktrees are new.** One background job can prepare dependencies for several others. For matching settings and empty targets the server estimates the overlap from `Cargo.lock`, ignoring test filters. Even with different `-p` selections, a job can wait for one already preparing at least half its registry dependencies. This wait takes no build place and ends after at most two minutes. A failure or cancellation lets another job try. The others can start as soon as preparation finishes, before the first job builds the real project or runs its tests. Warm, unrelated and interactive work can go ahead. Interactive jobs may pass the oldest ready job three times.
 
 **Limits belong to the build computer.** The scheduler divides processor slots among simultaneous jobs. The installed service sets processor and memory limits on the whole systemd unit, including all workers. The shared compiler cache defaults to 16 GiB. A limit of zero disables it. The worktree targets and downloaded dependencies use separate space. History keeps 300 reports by default. Trimming history leaves running jobs alone.
 
@@ -370,18 +376,21 @@ Two programs can't read the profile directly. The greeter runs before anyone has
 
 ### Finished programs
 
-Compiling Doma takes a laptop a long time. A repository can therefore offer its programs ready-made, as files on its Releases page. `nix/programs.sh` [packs and uploads them](DEVELOPMENT.md#finished-programs).
+**One Cargo build supplies a whole version.** The [selected Build server](#rust-builds) uses a persistent checkout and the locked workspace for main, releases and patches. It keeps optimized dependencies, the compiler chosen for each package and the chosen linker. LLVM and Cranelift can work on different packages in the same build. LTO is off. The server can reuse unchanged work on the next edit.
 
-- **They are in two entries.** `programs-releases` has those of the releases, and they stay for good. `programs-main` has those of the main branch, and old ones are deleted after 60 days. Neither entry is a version of Doma, and Doma never offers one as such.
-- **Nix asks cache.nixos.org first,** then both entries.
-- **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
-- **It says how large they are.** `nix/programs.json` also has the size of each download. So a check knows how much a newer Doma is before anything of it is downloaded.
-- **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, the update stops there, and Doma Update and System Properties say so. Another click compiles Doma, and the windows say that first.
-- **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](INSTALLER.md#where-doma-comes-from) is compiled without a question.
-- **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Explorer compiles Explorer, and a computer downloads only that. A change in the toolkit reaches every program with a window.
-- **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
-- **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#finished-programs).
-- **If GitHub can't be reached,** a system that you chose is built without it after a while. A look for updates ends, and the next one tries again.
+The [release tools](DEVELOPMENT.md#finished-programs) check the Linux executables, including privileged helpers and the programs that draw pictures and write data. The firmware needs a separate target. A checked boot menu can be reused while its inputs match. Only installer versions include Try Doma.
+
+**The source names every input.** A complete list in `nix/archives.json` (format 2) gives the version, x86-64 Linux platform, source commit and exact programs. It has no base version to install first. The release attachment `programs.json` is a byte-for-byte copy. Doma uses the list in the chosen commit.
+
+### App archives
+
+Each archive in `programs`, `programs-2` and later entries on GitHub contains one file. For example, `doma-calculator-<sha256>.tar.zst` contains `bin/doma-calculator`. The list gives the location and the size and SHA-256 of both download and executable. Unchanged files keep their earlier entries. Only changed programs need a new upload. A computer can skip versions and reuse what it already has.
+
+**Nix assembles the system on this computer.** It [checks each archive](SECURITY.md#finished-programs) and sets the Linux loader and library paths, including graphics libraries and PAM. The generators supply the catalog, sounds, pointers and startup pictures. The programs, data, service files and a copy of the list in `share/doma/archives.json` belong to that version. Earlier versions keep their own links for rollback. A missing or invalid file stops the update. There is no compilation fallback.
+
+Doma's programs use the libraries pinned by the Doma source's own `flake.lock`. Updating the profile's nixpkgs can change apps and system packages independently. [Fixes for the programs' libraries](SECURITY.md#finished-programs) come with a new Doma.
+
+**Older sources still work.** Version 0.2.6 and other releases with a Nix package list use `nix/programs.json` and the existing Nix package caches. The first archive format used that checked base with replacements for Calculator and Mail. A complete list replaces both arrangements. An older updater sees no legacy list to fetch and lets the chosen version assemble its own checked programs. Its estimate can be unknown.
 
 ### What a check for updates asks
 
@@ -395,7 +404,7 @@ You may be on the internet through your phone, so a check only asks. Everything 
 | Both, and nixpkgs by 6 days | 400 KB | about 90 MB, and the same |
 
 - **A folder on this computer** takes the place of the Doma repository. The profile service compares the files under `doma-source/` in a fresh snapshot with those recorded in the running system. In a Git repository this includes edits and deletions of tracked files. A local change comes first, even offline. **Install** freezes the source as it is at the click. It checks that the folder choice and the profile still match the offer, skips the build if the edits were undone, and activates only that frozen snapshot. The profile and its lock file stay as they are. When the source matches, a check follows the package set in the profile’s lock file as usual.
-- **Doma:** the commits of its branches and tags, the titles of the newest commits, and two small files of the newest one: `flake.lock` and `nix/programs.json`. For a release, a third one has its page, and the lines [In short](DEVELOPMENT.md#in-short) in it say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
+- **Doma** asks for the commits of its branches and tags, the titles of the newest commits, `flake.lock` and the list of finished programs. For a complete list it adds the sizes of changed archives, leaving out Try Doma. Older sources use the missing packages of their base and any changed app archives. The estimate can be unknown if the list can't be read. On the release page the lines [In short](DEVELOPMENT.md#in-short) say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
@@ -575,9 +584,9 @@ If the new versions come from a computer that [has taken the place](PROFILES.md#
 
 ## Replacing the desktop in place
 
-**When Doma comes from a local folder, an edit to an ordinary app can leave the desktop running.** The approved snapshot still goes through the Nix sandbox and the activation helper, so History can put the previous version back. A Folder build leaves out ThinLTO and keeps compiled libraries in the Nix store. Cargo can then reuse the same toolkit across programs and the same dependencies across edits. Releases keep ThinLTO.
+**When Doma comes from a local folder, an edit to an ordinary app can leave the desktop running.** The [Build server](#rust-builds) keeps the compiled libraries. The activation helper and Nix assemble a separate version from the approved snapshot, so History can put the previous version back.
 
-The programs listed in `ordinaryApps` in `nix/package.nix` can change on their own. Each Folder build has a link to the same store file as long as their dependencies, the other programs and the data beside them stay the same. When the links match, the session manager keeps open windows and starts the new program the next time the app opens. It restarts the profile service so that it checks callers against the new build. Explorer also draws the desktop and owns all its folder windows in that one process. Its dependencies are cached too, but it follows the usual handover below.
+The programs listed in `ordinaryApps` in `nix/package.nix` can change on their own. Each Folder build has a link to the same store file as long as the other programs and the data beside them stay the same. When the links match, the session manager keeps open windows and starts the new program the next time the app opens. It restarts the profile service so that it checks callers against the new build. Explorer also draws the desktop and owns all its folder windows in that one process. It follows the usual handover below.
 
 An update to Doma's desktop doesn't end your session. The compositor is replaced while it runs, and your windows stay open. Three things make it possible:
 
@@ -606,8 +615,9 @@ If the running session manager is too old for this, or the new one can't go on, 
 | 2 | [Doma's menu](DESIGN.md#before-the-start), `EFI/doma/menu.efi`. It shows a picture for one second, and the versions if somebody presses `Space` | The firmware goes on with systemd-boot, which comes right after it on the list |
 | 3 | systemd-boot. It starts the system that was chosen or the newest one, and counts the starts of a new one | The next system, see [When something fails](#when-something-fails) |
 | 4 | The kernel, and the [unlock screen](DESIGN.md#unlocking-the-disk) | |
-| 5 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
-| 6 | The greeter | The next system, as in step 3 |
+| 5 | `doma-starts-boot.service`. It [puts away](SECURITY.md#nothing-starts-by-itself) what would start by itself from the home folder and that nobody has declared | Nothing waits for it for more than 25 seconds. Nothing is put away then, and Control Panel says so |
+| 6 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
+| 7 | The greeter | The next system, as in step 3 |
 
 **Doma's menu decides nothing.** It tells systemd-boot which system to start, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
 
@@ -715,6 +725,8 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | A new compositor doesn't start | The previous one is started again, with the same windows |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
+| Power is lost while something is put away | It is in its place or in `~/.local/state/doma/put-away`, and complete. The next start finishes |
+| The list of what may start is broken | It begins anew, and everything that is there counts as allowed. The broken one stays beside it |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |

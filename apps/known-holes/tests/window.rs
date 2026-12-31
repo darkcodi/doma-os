@@ -140,6 +140,7 @@ fn studio() -> Studio {
         home: folder.path().join("home"),
         state: folder.path().join("state"),
         list: "http://127.0.0.1:1/".into(),
+        closed: |_| Vec::new(),
     };
     fs::create_dir(&places.home).unwrap();
     Studio {

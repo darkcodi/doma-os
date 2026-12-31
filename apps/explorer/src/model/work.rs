@@ -875,6 +875,7 @@ impl Explorer {
                 self.copies_stay_closed(done.landed.iter().filter(new).cloned().collect());
             }
             WorkKind::Trash => {
+                self.protection_in_trash(&done.landed);
                 for (from, _) in &done.landed {
                     if let Some(above) = from.parent() {
                         self.leave_folders_in(from, &Place::Folder(above.to_owned()));

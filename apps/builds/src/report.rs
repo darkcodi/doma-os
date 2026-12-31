@@ -154,14 +154,21 @@ pub fn totals(r: &Report) -> Suite {
 
 pub fn time_steps(item: &Record) -> Vec<(&'static str, u64)> {
     let transfer = &item.transfer;
-    let mut steps = vec![
-        ("Find changes", transfer.scan_ms),
-        ("Send source", transfer.upload_ms),
-        ("Prepare files", transfer.prepare_ms),
-    ];
+    let folder = doma_build_server::folder::is_task(&item.args);
+    // The Folder report can arrive before the transfers do. The source
+    // and returned programs each have at least one file, even on a cache hit.
+    let partial = folder && item.report.is_some() && item.status != Some(0);
+    let mut steps = Vec::new();
+    if !partial || transfer.files != 0 {
+        steps.extend([
+            ("Find changes", transfer.scan_ms),
+            ("Send source", transfer.upload_ms),
+            ("Prepare files", transfer.prepare_ms),
+        ]);
+    }
     if let Some(r) = item.report.as_ref() {
         steps.push(("In queue", r.queued_ms));
-        if doma_build_server::folder::is_task(&item.args) {
+        if folder {
             steps.push(("Build programs", r.build_ms));
         } else {
             steps.push((
@@ -172,12 +179,14 @@ pub fn time_steps(item: &Record) -> Vec<(&'static str, u64)> {
             steps.push(("Build and test", r.build_ms));
         }
     }
-    steps.push(("Return files", transfer.download_ms));
+    if !partial || transfer.downloaded_files != 0 {
+        steps.push(("Return files", transfer.download_ms));
+    }
     steps
 }
 
-pub fn title(kind: &str) -> &str {
-    match kind {
+pub fn step_name(kind: &str, name: &str) -> String {
+    let title = match kind {
         "rustc" => "Compile",
         "cc" => "C compiler",
         "cargo" => "Cargo",
@@ -186,7 +195,13 @@ pub fn title(kind: &str) -> &str {
         "test" => "Test",
         "rustdoc" => "Rustdoc",
         "doctest" => "Doc tests",
+        "Nix" if !name.is_empty() => return name.into(),
         other => other,
+    };
+    if name.is_empty() || name.eq_ignore_ascii_case(kind) {
+        title.into()
+    } else {
+        format!("{title} · {name}")
     }
 }
 
@@ -326,6 +341,10 @@ pub fn compare(old: &Record, new: &Record) -> Vec<Difference> {
             add("Failed tests", Count, first.failed, second.failed);
             add("Ignored tests", Count, first.ignored, second.ignored);
         }
+        // A Folder build may come from a server that didn't record Nix
+        // activities. Only compare those the two servers both timed.
+        let folder = doma_build_server::folder::is_task(&old.args)
+            || doma_build_server::folder::is_task(&new.args);
         let mut spans = BTreeMap::new();
         for (index, r) in [a, b].into_iter().enumerate() {
             for span in r
@@ -333,14 +352,20 @@ pub fn compare(old: &Record, new: &Record) -> Vec<Difference> {
                 .iter()
                 .filter(|s| !matches!(s.kind.as_str(), "cargo" | "fetch"))
             {
-                let pair = spans.entry((&span.kind, &span.name)).or_insert([0, 0]);
-                pair[index] = pair[index].max(span.elapsed_ms);
+                let pair = spans.entry((&span.kind, &span.name)).or_insert([None; 2]);
+                pair[index] = pair[index].max(Some(span.elapsed_ms));
             }
         }
-        let mut changes = Vec::from_iter(spans.into_iter().filter(|(_, [a, b])| a != b));
+        let mut changes = Vec::from_iter(spans.into_iter().filter_map(|(step, [a, b])| {
+            if folder && (a.is_none() || b.is_none()) {
+                return None;
+            }
+            let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+            (a != b).then_some((step, [a, b]))
+        }));
         changes.sort_by_key(|(_, [a, b])| std::cmp::Reverse(a.abs_diff(*b)));
         for ((kind, name), [before, after]) in changes {
-            add(&format!("{} · {name}", title(kind)), Time, before, after);
+            add(&step_name(kind, name), Time, before, after);
         }
     }
     rows
@@ -433,6 +458,53 @@ mod tests {
         assert_eq!(time(&item), 95);
         item.report.as_mut().unwrap().fetch_ms = 0;
         assert_eq!(time(&item), 12);
+    }
+
+    #[test]
+    fn a_folder_report_can_arrive_before_the_transfer_times() {
+        let mut item = Record {
+            args: vec![doma_build_server::folder::TASK.into()],
+            report: Some(Report {
+                build_ms: 780,
+                ..Report::default()
+            }),
+            ..Record::default()
+        };
+        assert_eq!(
+            time_steps(&item),
+            [("In queue", 0), ("Build programs", 780)]
+        );
+        item.transfer.files = 3;
+        let steps = time_steps(&item);
+        assert_eq!(steps[1], ("Send source", 0));
+        assert_eq!(steps.last(), Some(&("Build programs", 780)));
+    }
+
+    #[test]
+    fn folder_comparisons_need_a_measurement_from_both_runs() {
+        let mut old = Record {
+            args: vec![doma_build_server::folder::TASK.into()],
+            report: Some(Report::default()),
+            ..Record::default()
+        };
+        let mut new = old.clone();
+        let mut build = Span {
+            kind: "Build".into(),
+            name: "doma-calculator".into(),
+            elapsed_ms: 400,
+            ..Span::default()
+        };
+        new.report.as_mut().unwrap().spans.push(build.clone());
+        let change = |old: &Record| {
+            compare(old, &new)
+                .into_iter()
+                .find(|d| d.title == "Build · doma-calculator")
+                .map(|d| d.change())
+        };
+        assert_eq!(change(&old), None);
+        build.elapsed_ms = 250;
+        old.report.as_mut().unwrap().spans.push(build);
+        assert_eq!(change(&old).as_deref(), Some("+150 ms"));
     }
 
     #[test]

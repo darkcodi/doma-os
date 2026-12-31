@@ -139,12 +139,16 @@ fn serve(line: Line) -> Result<()> {
             }
         });
         tokio::spawn(arrivals::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::protected::follow(Arc::clone(
+            &service,
+        )));
         tokio::spawn(upkeep::follow(Arc::clone(&service)));
         tokio::spawn(others::updates::follow(Arc::clone(&service)));
         tokio::spawn(builds::follow(Arc::clone(&service)));
         tokio::spawn(apps::follow(Arc::clone(&service)));
         tokio::spawn(names::follow(Arc::clone(&service)));
         tokio::spawn(notes::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::written::follow(Arc::clone(&service)));
         tokio::spawn(start::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {

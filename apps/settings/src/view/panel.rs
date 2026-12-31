@@ -310,6 +310,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "power" => all.power,
         "keyboard" => all.keyboard,
         "region" => all.region,
+        "security" => all.security,
         "mouse" => all.mouse,
         "sound" => all.sound,
         "volume" => all.volume,
@@ -318,6 +319,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "storage" => all.storage,
         "users" => all.users,
         "permissions" => all.permissions,
+        "protected-files" => all.protected,
         _ => all.git,
     };
     let [across, down] = look.size.panel.sheet;

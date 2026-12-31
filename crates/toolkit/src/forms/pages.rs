@@ -53,6 +53,7 @@ pub fn tabs<C: Into<Choice>>(
             after: next(1),
             beside_front: at == chosen + 1,
             open: None,
+            sign: None,
         };
         View::of(ids[at].as_str(), Kit::Tab, tab)
             .name(page.text.as_str())
@@ -84,6 +85,76 @@ pub struct OpenTab {
     pub text: String,
     /// Something happened in there that nobody has seen.
     pub marked: bool,
+    /// What everybody should know who types in there.
+    pub sign: Option<TabSign>,
+}
+
+/// A small drawing before the name of a tab.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TabSign {
+    pub glyph: &'static str,
+    pub paint: Paint,
+    /// The tooltip has it below the name.
+    pub says: String,
+}
+
+impl TabSign {
+    /// The sign and the name of the only thing that is open. It has no tab, and shows this at the end of its menu bar.
+    #[track_caller]
+    pub fn beside_menus(self, id: impl Into<String>, name: impl Into<String>) -> View {
+        let name = name.into();
+        let tooltip = format!("{name}\n{}", self.says);
+        View::of(id, Kit::Label, SignedName(self.glyph, self.paint))
+            .name(name)
+            .surface(Part::MenuBar)
+            .tooltip(tooltip)
+            .on_purpose(Flaw::Shortened)
+    }
+}
+
+/// How it is drawn, and in what color.
+#[derive(Debug, Clone, PartialEq)]
+struct SignedName(&'static str, Paint);
+
+impl Control for SignedName {
+    fn lay(&self, _: &View, look: &Look) -> Lay {
+        let sizes = &look.size.menu;
+        let px = |length: f32| Some(Len::Px(length));
+        Lay {
+            height: px(sizes.title),
+            margin: [px(sizes.bar_top), px(sizes.title_padding), None, None],
+            shrink: Some(0.0),
+            max_width: px(look.size.sheet.tab_most),
+            ..Lay::default()
+        }
+    }
+
+    fn measure(&self, view: &View, _: Space, cx: &mut MeasureCx) -> Size {
+        let size = cx
+            .text(&TextSpec::new(view.name.as_str(), cx.text_style()))
+            .size();
+        let sign = cx.px(cx.look.size.sheet.tab_sign);
+        Size::new(size.width + sign, size.height)
+    }
+
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, sign) = (cx.rect(), cx.px(cx.look.size.sheet.tab_sign));
+        let room = (rect.width - sign).max(0);
+        let name = TextSpec::new(cx.view().name.clone(), cx.text_style()).within(room);
+        let name = cx.lay_out_as(&name);
+        let at = Point::new(rect.x, cx.middle(rect, &name));
+        let high = name.size().height;
+        self.draw_sign(cx, at, high);
+        cx.text(&name, Point::new(at.x + sign, at.y));
+    }
+}
+
+impl SignedName {
+    fn draw_sign(&self, cx: &mut DrawCx, at: Point, high: i32) {
+        let width = cx.glyph_size(self.0).unwrap_or_default().0;
+        let place = Rect::new(at.x, at.y, cx.px(width), high);
+        cx.glyph(self.0, width, cx.color(self.1), place);
+    }
 }
 
 /// Pages that the person opens and closes. They look like [`tabs`], and there is no room around the page. All tabs are
@@ -111,11 +182,18 @@ pub fn open_tabs(
             after: next((at + 1) % count),
             beside_front: at == chosen + 1,
             open: Some(tab.marked),
+            sign: tab
+                .sign
+                .as_ref()
+                .map(|sign| SignedName(sign.glyph, sign.paint)),
         };
         View::of(tab.id.as_str(), Kit::Tab, page)
             .name(tab.text.as_str())
             .value(if tab.marked { "marked" } else { "" })
-            .tooltip(tab.text.as_str())
+            .tooltip(match &tab.sign {
+                Some(sign) => format!("{}\n{}", tab.text, sign.says),
+                None => tab.text.clone(),
+            })
             .selected(at == chosen)
             // Little is left of the names of very many, and the tooltip has all of it.
             .on_purpose(Flaw::Shortened)
@@ -200,6 +278,7 @@ struct PageTab {
     beside_front: bool,
     /// It can be closed and moved, and may be marked.
     open: Option<bool>,
+    sign: Option<SignedName>,
 }
 
 /// While the button is held on a tab.
@@ -391,6 +470,11 @@ impl Control for PageTab {
         let near = cx.px(4.0);
         if self.open.is_some() && place.is_none() {
             at.x = left + near;
+        }
+        if let Some(sign) = &self.sign {
+            let high = cx.lay_out("x").size().height;
+            sign.draw_sign(cx, at, high);
+            at.x += cx.px(look.size.sheet.tab_sign);
         }
         if self.open == Some(true) {
             let side = cx.px(look.size.sheet.tab_mark - 5.0);

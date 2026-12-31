@@ -49,6 +49,7 @@ pub mod photo;
 pub mod places;
 pub mod preferences;
 pub mod printers;
+pub mod protected;
 pub mod service;
 mod services;
 pub mod sets;
@@ -56,6 +57,7 @@ pub mod start;
 pub mod upkeep;
 pub mod visits;
 pub mod watch;
+pub mod written;
 
 pub use error::{Failure, Result};
 pub use service::Service;

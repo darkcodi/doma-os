@@ -3,6 +3,7 @@
 
 use crate::model::{Effect, Notice, Notices, Saved};
 use crate::service::{Apps, Call, Service, StartError};
+use crate::starts;
 use jiff::ZonedDateTime;
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,10 +55,21 @@ pub async fn run(
     let mut last = Picture::default();
     let mut quiet_since = Instant::now();
     let mut count = 0;
+    let mut shown_since = Instant::now();
     loop {
         notices.go_on(now());
+        let mut shown = notices.shown().cloned();
+        if shown.as_ref().map(|notice| notice.id) != last.shown.as_ref().map(|notice| notice.id) {
+            shown_since = Instant::now();
+        }
+        let read_from = shown_since + starts::TOO_SOON;
+        let mut is_fresh = false;
+        if let Some(notice) = shown.as_mut().filter(|notice| notice.allows()) {
+            is_fresh = Instant::now() < read_from;
+            notice.is_fresh = is_fresh;
+        }
         let picture = Picture {
-            shown: notices.shown().cloned(),
+            shown,
             saved: notices.save(),
         };
         if picture != last {
@@ -81,6 +93,12 @@ pub async fn run(
                 quiet_since = Instant::now();
                 let effects = match act {
                     Act::Click(id) => notices.choose(id, ""),
+                    // Nobody has read it yet, so the click was for whatever was there before.
+                    Act::Button(_, key)
+                        if key == starts::ALLOW && is_fresh && Instant::now() < read_from =>
+                    {
+                        Vec::new()
+                    }
                     Act::Button(id, key) => notices.choose(id, &key),
                     Act::Close(id) => notices.dismiss(id),
                     Act::Hover(on) => {
@@ -101,6 +119,7 @@ pub async fn run(
                 service.perform(effects, "").await;
                 service.watch(notices.senders()).await;
             }
+            () = tokio::time::sleep_until(read_from), if is_fresh => {}
             () = tokio::time::sleep_until(ends), if notices.is_quiet() => {
                 service.release().await;
                 match tokio::time::timeout(LATE, calls.recv()).await {

@@ -58,6 +58,7 @@ pub fn answer(entry: &Entry, now: &ZonedDateTime) -> (&'static str, String) {
                 until.map_or_else(|| "For a while".into(), |until| format!("Until {until}"));
             return ("ok", words);
         }
+        Answer::Always => ("ok", "From now on"),
         Answer::Typed => ("keyboard", "You typed it"),
         Answer::Click => ("mouse", "Your click"),
         Answer::No => ("error", "You said no"),
@@ -72,6 +73,7 @@ pub fn answer(entry: &Entry, now: &ZonedDateTime) -> (&'static str, String) {
 fn how(entry: &Entry, now: &ZonedDateTime) -> String {
     match entry.answer {
         Answer::Once => "allowed once".into(),
+        Answer::Always => "allowed from now on".into(),
         Answer::Until => match entry.until {
             Some(until) => format!("allowed until {}", when::clock(until, now.time_zone())),
             None => "allowed for a while".into(),

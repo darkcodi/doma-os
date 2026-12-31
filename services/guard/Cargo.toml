@@ -17,8 +17,10 @@ doma-bus.workspace = true
 doma-guard.workspace = true
 doma-log.workspace = true
 doma-permissions.workspace = true
+doma-protected.workspace = true
+doma-starts = { path = "../starts" }
 doma-who.workspace = true
-futures-util = { version = "0.3", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
@@ -29,4 +31,5 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-who = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

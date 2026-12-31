@@ -28,9 +28,12 @@ doma-profile.workspace = true
 # Only for fixtures.
 doma-screens.workspace = true
 doma-snapshot.workspace = true
+doma-starts = { path = "../../services/starts" }
 doma-units = { workspace = true, features = ["fake"] }
+doma-who.workspace = true
 # For the windows of apps that nobody has installed.
 doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 rustix.workspace = true
 serde.workspace = true
@@ -45,4 +48,3 @@ zbus.workspace = true
 [dev-dependencies]
 # What the menu makes of the file that nix/boot-menu/install.sh writes for it.
 doma-boot-menu = { path = "../boot-menu" }
-futures-util = { version = "0.3", default-features = false }

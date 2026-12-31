@@ -109,6 +109,7 @@ struct Recorded {
     commits: Vec<Entry>,
     /// What the newer Doma says about its finished programs.
     programs: Option<Value>,
+    archives: Option<Value>,
     /// The page of its release.
     page: Option<&'static str>,
     /// These questions get no answer.
@@ -127,10 +128,13 @@ impl Recorded {
                 ("refs/heads/main".into(), DOMA_1_0.into()),
                 ("refs/tags/programs-main".into(), PROGRAMS.into()),
                 ("refs/tags/programs-releases".into(), PROGRAMS.into()),
+                ("refs/tags/programs".into(), PROGRAMS.into()),
+                ("refs/tags/programs-2".into(), PROGRAMS.into()),
                 ("refs/tags/v1.0".into(), DOMA_1_0.into()),
             ],
             commits: Vec::new(),
             programs: None,
+            archives: None,
             page: None,
             silent: Vec::new(),
             asked: Mutex::default(),
@@ -225,7 +229,14 @@ impl World for Recorded {
         Ok(match path {
             "flake.lock" => Some(own_lock(OLD, OLD_TIME)),
             "docs/releases/v1.0.1.md" => self.page.map(|page| page.as_bytes().to_vec()),
-            _ => self.programs.as_ref().map(|it| it.to_string().into_bytes()),
+            "nix/programs.json" => self.programs.as_ref().map(|it| it.to_string().into_bytes()),
+            "nix/archives.json" => {
+                if self.silent.contains(&"archives") {
+                    return Err(Error::Offline("The connection was lost.".into()));
+                }
+                self.archives.as_ref().map(|it| it.to_string().into_bytes())
+            }
+            _ => None,
         })
     }
 
@@ -623,6 +634,264 @@ fn the_size_of_the_download_is_said_before() {
         world.programs = unknown;
         assert_eq!(one(&shown(&world).list, "doma").download, None);
     }
+}
+
+#[test]
+fn a_patch_counts_only_changed_archives_at_the_chosen_commit() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    let base = owner.folder.path().join("base");
+    world.programs = Some(json!({&platform: {base.to_str().unwrap(): {
+        "narHash": HASH, "narSize": 90_000_000, "fileSize": 30_000_000
+    }}}));
+    let entry = |name: &str, hash: &str, size: u64| {
+        json!({
+            "bucket": "programs-2", "archive": format!("{name}-{hash}.tar.zst"), "sha256": hash,
+            "fileSize": size, "binarySha256": "a".repeat(64), "unpackedSize": 82_366_240,
+        })
+    };
+    let mut archives = json!({
+        "format": 1, "version": "1.0.1", "system": platform, "base": DOMA_1_0, "baseNarHash": HASH,
+        "programs": {
+            "doma-calculator": entry("doma-calculator", &"b".repeat(64), 19_889_337),
+            "doma-mail": entry("doma-mail", &"c".repeat(64), 26_000_000),
+        }
+    });
+    world.archives = Some(archives.clone());
+    let shown = |world: &Recorded| {
+        let found = owner.look(world).unwrap();
+        found.shown("1.0", owner.lock().as_deref()).download
+    };
+    assert_eq!(shown(&world), Some(75_889_337));
+    assert!(world.asked.lock().unwrap().contains(&format!(
+        "file https://github.com/darkcodi/doma-os {DOMA_1_0_1} nix/archives.json"
+    )));
+    assert_eq!(world.times("pin"), 0);
+    // A previous patch already supplied Mail. Only Calculator changed.
+    archives["version"] = json!("1.0.0");
+    archives["programs"]["doma-calculator"] = entry("doma-calculator", &"d".repeat(64), 19_000_000);
+    fs::write(
+        owner.places().shipped.join("archives.json"),
+        archives.to_string(),
+    )
+    .unwrap();
+    fs::write(&base, "").unwrap();
+    assert_eq!(shown(&world), Some(19_889_337));
+
+    let mut found = owner.get(&world).unwrap();
+    found.passed("sha256-1");
+    let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
+    proposal.write(&owner.profile(), &[]).unwrap();
+    assert_eq!(
+        Profile::load(&owner.profile(), None)
+            .unwrap()
+            .setup(None)
+            .unwrap()
+            .build,
+        "1.0.1"
+    );
+    assert_eq!(
+        Lock::parse(&owner.lock().unwrap())
+            .unwrap()
+            .build()
+            .unwrap()
+            .revision(),
+        Some(DOMA_1_0_1)
+    );
+}
+
+#[test]
+fn an_unreadable_patch_does_not_advertise_the_base_size_as_the_total() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    world.programs = Some(json!({&platform: {"/nix/store/missing": {"fileSize": 20}}}));
+    let size = |world: &Recorded| {
+        let found = owner.look(world).unwrap();
+        found.shown("1.0", owner.lock().as_deref()).download
+    };
+    assert_eq!(size(&world), Some(20), "a source without archives");
+    world.silent.push("archives");
+    assert_eq!(size(&world), None);
+    world.silent.clear();
+    for bad in [
+        Value::Null,
+        json!({}),
+        json!({"format": 1, "system": platform, "version": "1.0.1",
+        "programs": {"doma-calculator": {"fileSize": u64::MAX}}}),
+    ] {
+        world.archives = Some(bad);
+        assert_eq!(size(&world), None);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[allow(dead_code)]
+#[path = "../../../services/build-server/src/folder/recipe.rs"]
+mod recipe;
+
+#[cfg(target_arch = "x86_64")]
+mod cargo_downloads {
+    use super::*;
+
+    fn archive(name: &str, number: usize, bytes: u64) -> Value {
+        let sha = format!("{number:064x}");
+        json!({
+            "bucket": "programs-12", "archive": format!("{name}-{sha}.tar.zst"), "sha256": sha,
+            "fileSize": bytes, "binarySha256": "a".repeat(64), "unpackedSize": 82_366_240,
+        })
+    }
+
+    fn manifest() -> Value {
+        let mut pin = json!({
+            "format": 2, "version": "1.0.1", "system": "x86_64-linux", "source": FORK,
+            "programs": {"doma-boot-menu.efi": archive("doma-boot-menu.efi", 0, 250_000)}
+        });
+        for (i, &name) in recipe::PROGRAMS.iter().enumerate() {
+            pin["programs"][name] = archive(name, i + 1, 10_000_000);
+        }
+        pin
+    }
+
+    #[test]
+    fn the_complete_list_at_the_tag_needs_no_base_and_reuses_unchanged_programs() {
+        let owner = Owner::new();
+        let mut world = Recorded::with_release();
+        world.newest = OLD.into();
+        let mut pin = manifest();
+        world.archives = Some(pin.clone());
+        let shown = |world: &Recorded| {
+            owner
+                .look(world)
+                .unwrap()
+                .shown("1.0", owner.lock().as_deref())
+        };
+        assert_eq!(
+            shown(&world).download,
+            Some(recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000)
+        );
+        assert!(world.asked.lock().unwrap().contains(&format!(
+            "file https://github.com/darkcodi/doma-os {DOMA_1_0_1} nix/archives.json"
+        )));
+        assert_eq!(world.times("pin"), 0);
+
+        // An old list left in the tree contributes nothing. This computer can
+        // skip releases, including one which added and one which retired an app.
+        world.programs = Some(json!({"x86_64-linux": {"/missing": {"fileSize": 100}}}));
+        let shipped = owner.places().shipped.join("archives.json");
+        pin["version"] = json!("0.9.1");
+        pin["programs"]["doma-updates"] = archive("doma-updates", 900, 1);
+        pin["programs"]["doma-retired"] = archive("doma-retired", 901, 2);
+        pin["programs"].as_object_mut().unwrap().remove("doma-mail");
+        fs::write(&shipped, pin.to_string()).unwrap();
+        assert_eq!(shown(&world).download, Some(20_000_000));
+        assert!(
+            !world
+                .asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|path| path.ends_with("nix/programs.json"))
+        );
+
+        fs::write(&shipped, manifest().to_string()).unwrap();
+        let none = shown(&world);
+        assert_eq!((none.download, none.at_least), (None, None));
+        let mut found = owner.get(&world).unwrap();
+        found.passed("sha256-1");
+        let update = found.proposal("1.0", owner.lock().as_deref()).unwrap();
+        assert_eq!(
+            Lock::parse(&update.lock)
+                .unwrap()
+                .build()
+                .unwrap()
+                .revision(),
+            Some(DOMA_1_0_1)
+        );
+    }
+
+    #[test]
+    fn try_doma_is_never_installed_as_part_of_a_system_update() {
+        let owner = Owner::new();
+        let mut world = Recorded::with_release();
+        world.newest = OLD.into();
+        world
+            .branches
+            .push(("refs/tags/v1.1.0".into(), FORK.into()));
+        let mut pin = manifest();
+        pin["version"] = json!("1.1.0");
+        pin["programs"]["doma-try"] = archive("doma-try", 100, 1_000_000);
+        world.archives = Some(pin);
+        let shown = owner
+            .look(&world)
+            .unwrap()
+            .shown("1.0", owner.lock().as_deref());
+        assert_eq!(
+            shown.download,
+            Some(recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000)
+        );
+    }
+
+    #[test]
+    fn an_incomplete_or_mismatched_list_never_claims_a_total() {
+        let owner = Owner::new();
+        let mut world = Recorded::with_release();
+        world.newest = OLD.into();
+        world.programs = Some(json!({"x86_64-linux": {"/missing": {"fileSize": 100}}}));
+        for (field, wrong) in [
+            ("/source", json!("main")),
+            ("/system", json!("aarch64-linux")),
+            ("/version", json!("1.0.0")),
+            ("/programs/doma/bucket", json!("programs-1")),
+            ("/programs/doma/fileSize", json!(u64::MAX)),
+            ("/programs/doma/sha256", json!("abc")),
+            (
+                "/programs",
+                json!({"doma-mail": archive("doma-mail", 9, 20)}),
+            ),
+        ] {
+            let mut pin = manifest();
+            *pin.pointer_mut(field).unwrap() = wrong;
+            world.archives = Some(pin);
+            let shown = owner
+                .look(&world)
+                .unwrap()
+                .shown("1.0", owner.lock().as_deref());
+            assert_eq!(one(&shown.list, "doma").download, None, "{field}");
+        }
+    }
+}
+
+#[test]
+fn the_last_official_cache_release_needs_no_archive_lookup() {
+    let owner = Owner::new();
+    let mut world = Recorded::new();
+    world.newest = OLD.into();
+    world
+        .branches
+        .retain(|(name, _)| !name.starts_with("refs/tags/v"));
+    world
+        .branches
+        .push(("refs/tags/v0.2.6".into(), FORK.into()));
+    world.silent.push("archives");
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    world.programs = Some(json!({platform: {"/missing": {"fileSize": 45}}}));
+    let found = owner.look_as("0.2.5", &world, &Quiet).unwrap();
+    assert_eq!(
+        found.shown("0.2.5", owner.lock().as_deref()).download,
+        Some(45)
+    );
+    assert!(
+        !world
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|path| path.ends_with("nix/archives.json"))
+    );
 }
 
 #[test]
@@ -1200,7 +1469,12 @@ fn finished_programs_are_no_version_although_they_are_newer() {
     assert_eq!(there.releases.len(), 1);
     assert_eq!(there.releases[0].build, "1.0");
     assert_eq!(there.branches, ["main"]);
-    for name in ["programs-main", "programs-releases"] {
+    for name in [
+        "programs-main",
+        "programs-releases",
+        "programs",
+        "programs-2",
+    ] {
         let branch = builds_at("", name, &world, &Quiet);
         assert!(matches!(branch, Err(Error::Missing(_))), "{name}");
         assert!(!is_released(name, &lock(), &world, &Quiet).unwrap());
@@ -1571,6 +1845,41 @@ fn doma_is_never_compiled_only_to_try_it_out() {
 }
 
 #[test]
+fn a_patch_with_no_finished_base_cannot_be_proposed_or_compiled() {
+    let workshop = Workshop::with_finished_programs("sha256-right");
+    let at = |name: &str| workshop.owner.folder.path().join(name);
+    let mut listed: Value = serde_json::from_slice(&fs::read(at("listed")).unwrap()).unwrap();
+    listed["archives"] = json!([{
+        "path": at("store").join(format!("{PROGRAM}.tar.zst")),
+        "program": at("store").join(format!("{PROGRAM}-calculator")),
+        "fileSize": 19_889_337,
+    }]);
+    fs::write(at("listed"), listed.to_string()).unwrap();
+    let plan = format!("  /nix/store/{PROGRAM}.drv");
+    let msg = json!({"action":"msg", "level":0, "msg":plan});
+    fs::write(at("missing"), format!("@nix {msg}\n")).unwrap();
+    for compile in [false, true] {
+        let (found, tried) = workshop.try_with(compile, &Quiet);
+        assert!(matches!(tried, Err(Error::Refused(_))), "{tried:?}");
+        assert!(!found.may_compile());
+        assert!(
+            found
+                .proposal("1.0", workshop.owner.lock().as_deref())
+                .is_err()
+        );
+        assert_eq!(workshop.owner.lock().unwrap(), lock());
+    }
+    let calls = workshop.asked();
+    assert!(
+        calls
+            .lines()
+            .filter(|l| l.starts_with("build"))
+            .all(|l| l.contains("--dry-run")),
+        "{calls}"
+    );
+}
+
+#[test]
 fn a_swapped_program_is_never_started() {
     let workshop = Workshop::with_finished_programs("sha256-swapped");
     let (found, tried) = workshop.try_out();
@@ -1597,6 +1906,75 @@ fn a_doma_from_this_computer_is_tried_out_as_it_is() {
     let (_, tried) = workshop.try_out();
     let snapshot = state.join("snapshots").join(tried.unwrap().snapshot);
     assert!(snapshot.join("doma-source/flake.nix").is_file());
+}
+
+#[test]
+fn a_package_trial_on_a_cargo_folder_only_uses_the_guarded_system_and_apps() {
+    let both = [("firefox", "exit 0"), ("nvim", "exit 0")];
+    let workshop = Workshop::with_sets(&both, &both);
+    let owner = &workshop.owner;
+    let source = owner.folder.path().join("doma");
+    fs::create_dir_all(source.join("nix/archives")).unwrap();
+    fs::write(source.join("nix/archives/artifacts.nix"), "{ }").unwrap();
+    fs::write(source.join("flake.lock"), own_lock(OLD, OLD_TIME)).unwrap();
+    fs::write(source.join("flake.nix"), "{ }").unwrap();
+    let found = owner
+        .get_as(source.to_str().unwrap(), &Recorded::new())
+        .unwrap();
+    let state = owner.places().state;
+    fs::write(state.join("local.toml"), format!("build = {source:?}\n")).unwrap();
+    let bench = Bench {
+        nix: &workshop.nix,
+        profile: &owner.profile(),
+        machine: &workshop.machine,
+        state: &state,
+        ssh_key: None,
+        running: &workshop.running,
+        apps: Some(&owner.folder.path().join("apps")),
+        catalog: None,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    assert!(
+        runtime
+            .block_on(try_out(&bench, &found, true, &Quiet))
+            .is_err()
+    );
+    assert!(workshop.asked().is_empty());
+    let system = workshop.nix.places.store.join(SYSTEM);
+    let set = workshop.nix.places.store.join(SET);
+    let run = || {
+        doma_updates::updates::trial::try_with_folder(
+            &bench,
+            &found,
+            false,
+            &Quiet,
+            async |snapshot| {
+                assert_eq!(snapshot.build_folder.as_deref(), source.to_str());
+                assert_ne!(
+                    fs::read(snapshot.folder.join("flake.lock")).unwrap(),
+                    lock()
+                );
+                Ok((system.clone(), set.clone()))
+            },
+        )
+    };
+    let tried = runtime.block_on(run()).unwrap();
+    assert_eq!(tried.system, system);
+    assert_eq!(tried.set.as_ref(), Some(&set));
+    assert!(
+        workshop
+            .asked()
+            .lines()
+            .all(|line| line.starts_with("path-info "))
+    );
+    // The private trial still starts the apps. A missing one keeps the old profile.
+    fs::remove_file(set.join("bin/firefox")).unwrap();
+    assert!(matches!(runtime.block_on(run()), Err(Error::Refused(_))));
+    assert_eq!(owner.lock().unwrap(), lock());
+    assert!(workshop.left_over().is_empty());
 }
 
 #[test]

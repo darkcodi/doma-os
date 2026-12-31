@@ -7,6 +7,14 @@ pub trait Kind {
     /// Asked again after every click that leaves the window open.
     fn sheet(&self) -> Sheet;
 
+    /// What stands below the choices.
+    fn below(&self) -> Vec<Part> {
+        Vec::new()
+    }
+
+    /// One of its [`Part::Boxes`] has another tick.
+    fn tick(&mut self, _at: usize, _on: bool) {}
+
     /// A click on this button of the sheet. `choice` is the one of [`Sheet::choices`] that is chosen.
     fn click(&mut self, button: &str, choice: usize) -> Reply;
 
@@ -53,6 +61,8 @@ pub enum Part {
     Text(String),
     /// Something exact, such as a command. A long one scrolls, and nothing of it is left out.
     Exactly(String),
+    /// A whole file. It is always as high, so that the buttons stay in their place from file to file.
+    File(String),
     /// `Folder:` and what it is, line by line.
     Facts(Vec<(String, String)>),
     /// Two columns with small heads.
@@ -66,6 +76,11 @@ pub enum Part {
         name: String,
         heads: [String; 2],
         rows: Vec<[String; 2]>,
+    },
+    /// Boxes to tick, of which any number can be. Only in [`Kind::below`], and only once.
+    Boxes {
+        head: String,
+        boxes: Vec<(String, bool)>,
     },
 }
 

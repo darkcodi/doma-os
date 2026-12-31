@@ -24,6 +24,7 @@ mod store;
 mod tool_settings;
 mod usage;
 mod wire;
+mod young;
 pub use doma_build_engine::{Backend, Linker, ToolChoice, ToolPackage, ToolProject, Usage};
 pub use tool_settings::ToolSettings;
 pub use usage::{UsageTotal, usage_totals};

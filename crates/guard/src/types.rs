@@ -44,6 +44,15 @@ pub struct Question {
     pub item: String,
     /// Offers **Everything it starts, for …** beside **Once**. 0 doesn't.
     pub minutes: u32,
+    /// Offers **From now on** for a program, by its name: `restic`. Only for [`Kind::File`], where nothing is allowed just once.
+    pub for_good: String,
+    /// One more sentence below the choices: why **From now on** isn't there, or what the owner should know before they take it.
+    pub note: String,
+    /// What else the same program was refused lately: the ID and the words of each, `github-token` and `your GitHub token`. Each is a box that
+    /// isn't ticked, and what they tick is allowed as far as the rest. The window says it in [`Said::also`].
+    pub also: Vec<(String, String)>,
+    /// Whom `minutes` are for, if that isn't whoever wants it: `Claude Code`. A build script has ended long before somebody clicks.
+    pub for_now: String,
     /// How long the question is open. 0 for 5 minutes, which is also the most. A server can hang up sooner.
     pub seconds: u32,
     /// For the log, in the words of [`Entry`].
@@ -57,6 +66,11 @@ pub struct Question {
     pub quiet: bool,
     /// The log has a line about this already. So a yes that still runs isn't written down again.
     pub again: bool,
+    /// Why the owner is asked although this looks typed: `~/.bashrc has changed since you signed in.` The guard writes it. Whoever asks because
+    /// of [`Who::changed`] passes that on here, and then the window has this line, too.
+    pub changed: String,
+    /// Offers beside **Once** that the owner has changed it themselves. The guard decides that.
+    pub can_be_theirs: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.
@@ -67,6 +81,8 @@ pub enum Answer {
     Once,
     /// It was allowed for a while, by this question or by an earlier one.
     Until,
+    /// A click on **Allow**, with **From now on**. The program is on the list of whatever it wanted.
+    Always,
     /// A click on **Don't allow**, or the window was closed.
     No,
     /// The owner typed it, so nobody asked.
@@ -87,7 +103,7 @@ impl Answer {
     pub fn is_yes(self) -> bool {
         matches!(
             self,
-            Answer::Once | Answer::Until | Answer::Typed | Answer::Click
+            Answer::Once | Answer::Until | Answer::Always | Answer::Typed | Answer::Click
         )
     }
 }
@@ -99,6 +115,15 @@ pub struct Verdict {
     pub answer: Answer,
     /// Until when everything that the program starts may do the same.
     pub until: Option<Timestamp>,
+}
+
+/// What the window prints for the guard.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Said {
+    pub answer: Answer,
+    /// The IDs of [`Question::also`] that are ticked.
+    pub also: Vec<String>,
 }
 
 /// Who did it, for a list. Nothing in it is needed for a decision.
@@ -141,6 +166,20 @@ impl By {
             (name, place) => format!("{name} in {place}"),
         }
     }
+
+    /// The same in the middle of a sentence: `this tab of Terminal`, `a build script of shop`. Other names stay as they are.
+    pub fn in_a_sentence(&self) -> String {
+        let words = self.words();
+        let is_plain = self.is_owner
+            || self.name.is_empty()
+            || ["A build script of ", "This tab of Terminal"]
+                .iter()
+                .any(|start| self.name.starts_with(start));
+        match (is_plain, words.split_at_checked(1)) {
+            (true, Some((first, rest))) => first.to_lowercase() + rest,
+            _ => words,
+        }
+    }
 }
 
 /// A line of the log.
@@ -162,6 +201,9 @@ pub struct Entry {
     pub item: String,
     /// What was used, in words for people: `PC`. Empty for root.
     pub used: String,
+    /// How often in a row, if it was more than once.
+    #[serde(skip_serializing_if = "is_once")]
+    pub times: u32,
     /// The program got the value itself and may have kept it. After a bad crate, a token that `cargo` saw has to be replaced, and a key
     /// that never left its vault hasn't.
     pub seen: bool,
@@ -190,6 +232,9 @@ pub struct Who {
     pub programs: Vec<Program>,
     /// The last part of its group: `app-doma-firefox-4123.scope`.
     pub unit: String,
+    /// It looks typed, but the shell has read something that root doesn't know: `~/.bashrc has changed since you signed in.` Then nothing of
+    /// `typed` is true in here. Put it into [`Question::changed`] if you ask.
+    pub changed: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -257,7 +302,19 @@ impl Who {
             typed_part: chain.typed_part_of_doma().unwrap_or_default().into(),
             programs: programs.collect(),
             unit,
+            changed: String::new(),
         }
+    }
+
+    /// What looks typed isn't, because of this.
+    pub fn has_changed(&mut self, why: String) {
+        self.by.is_owner = false;
+        self.typed = false;
+        self.typed_part.clear();
+        for program in &mut self.programs {
+            program.typed = false;
+        }
+        self.changed = why;
     }
 }
 
@@ -288,4 +345,8 @@ pub struct Grant {
     pub until: Timestamp,
     /// As in [`Entry::private`].
     pub private: bool,
+}
+
+fn is_once(times: &u32) -> bool {
+    *times < 2
 }

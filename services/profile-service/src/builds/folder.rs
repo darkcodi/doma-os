@@ -2,7 +2,9 @@
 //! requirement for this job, including when applying its settings failed or
 //! the activation helper is still an older version.
 
-use super::{Handle, Prepared, Service, Wanted, build_now, prepare_using, remember_ready};
+use super::{
+    Handle, Prepared, Service, Wanted, build_without_server, prepare_using, remember_ready,
+};
 use crate::sets::{self, Set};
 use crate::{Failure, Result};
 use doma_build_server::State;
@@ -15,6 +17,27 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
+
+async fn cargo_folder(snapshot: &std::path::Path) -> Result<bool> {
+    let marker = snapshot
+        .join(DOMA_SOURCE)
+        .join("nix/archives/artifacts.nix");
+    tokio::fs::try_exists(&marker)
+        .await
+        .map_err(Failure::io(&marker))
+}
+
+// A repository can contain the same file. Only a folder explicitly chosen
+// on this computer can send its frozen sources to the selected server.
+pub(super) async fn uses_server(
+    chosen_here: bool,
+    snapshot: &std::path::Path,
+    host: Option<&BuildServerSettings>,
+) -> Result<bool> {
+    Ok(chosen_here
+        && host.is_some_and(|s| s.enabled && s.mode != BuildMode::Normal)
+        && cargo_folder(snapshot).await?)
+}
 
 fn failed(why: impl std::fmt::Display) -> Failure {
     Failure::new(
@@ -57,7 +80,13 @@ pub(crate) async fn install_folder(
         })
     };
     let Some(builder) = route().await? else {
-        return Ok((build_now(service, job, wanted).await?, None));
+        if cargo_folder(&wanted.snapshot.folder).await? {
+            return Err(Failure::new(
+                "build-failed",
+                "To install edits from this folder, enable Build server in Control Panel and select this computer or a paired computer. Then try again.",
+            ));
+        }
+        return Ok((build_without_server(service, job, wanted).await?, None));
     };
     let prepared = job
         .unless_cancelled(prepare_using(
@@ -81,9 +110,8 @@ pub(crate) async fn install_folder(
     Ok((remember_ready(service, wanted, prepared).await?, Some(set)))
 }
 
-/// Only the source subtree travels to the selected computer. The system
-/// helper has already evaluated its copy, including the profile, hardware
-/// and encrypted service passwords. Those never enter the builder API.
+/// Only the filtered source subtree travels to the selected computer.
+/// The profile, hardware and encrypted passwords stay with the activation helper.
 async fn supply(mut wire: UnixStream, source: PathBuf, builder: Builder) -> Result<()> {
     let length = wire.read_u64().await.map_err(failed)?;
     if length > 1024 * 1024 {
@@ -145,6 +173,31 @@ pub(super) async fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_explicit_local_folders_use_the_selected_cargo_server_for_profile_builds() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut settings = BuildServerSettings {
+            enabled: true,
+            mode: BuildMode::Local,
+            ..Default::default()
+        };
+        assert!(!uses_server(true, root, Some(&settings)).await.unwrap());
+        let marker = root.join(DOMA_SOURCE).join("nix/archives/artifacts.nix");
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, b"").unwrap();
+        assert!(!uses_server(false, root, Some(&settings)).await.unwrap());
+        assert!(!uses_server(true, root, None).await.unwrap());
+        assert!(uses_server(true, root, Some(&settings)).await.unwrap());
+        settings.mode = BuildMode::Remote;
+        assert!(uses_server(true, root, Some(&settings)).await.unwrap());
+        settings.enabled = false;
+        assert!(!uses_server(true, root, Some(&settings)).await.unwrap());
+        settings.enabled = true;
+        settings.mode = BuildMode::Normal;
+        assert!(!uses_server(true, root, Some(&settings)).await.unwrap());
+    }
 
     #[test]
     fn an_unapplied_or_unpaired_destination_never_becomes_a_local_build() {

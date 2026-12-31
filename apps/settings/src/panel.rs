@@ -229,6 +229,19 @@ pub const ITEMS: &[Item] = &[
         &["printers and faxes", "print", "add printer", "print queue"],
     ),
     item(
+        ("protected-files", "Protected files", "protected-files"),
+        Opens::Page("protected-files"),
+        "Your SSH keys, Firefox and others, and the only programs that may open them.",
+        &[
+            "security",
+            "ssh keys",
+            "passwords",
+            "tokens",
+            "protect a folder",
+            "refused",
+        ],
+    ),
+    item(
         ("region", "Regional Options", "internet"),
         Opens::Page("region"),
         "The language of your apps, and how numbers, times and dates look.",
@@ -238,6 +251,19 @@ pub const ITEMS: &[Item] = &[
             "regional and language options",
             "country",
             "formats",
+        ],
+    ),
+    item(
+        ("security", "Security Settings", "security"),
+        Opens::Page("security"),
+        "What Doma asks about, looks for and puts away, and how to turn it off.",
+        &[
+            "security center",
+            "local security policy",
+            "administrative tools",
+            "root",
+            "sudo",
+            "turn off",
         ],
     ),
     item(
@@ -280,6 +306,12 @@ pub const ITEMS: &[Item] = &[
             "headphones",
             "speakers",
         ],
+    ),
+    item(
+        ("starts", "Starts by Itself", "starts"),
+        Opens::Page("starts"),
+        "What was put away because nobody declared it, and what may start from your home folder.",
+        &["security", "startup", "autostart", "put away", "virus"],
     ),
     item(
         ("storage", "Storage", "storage"),
@@ -356,7 +388,17 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
-    ("Security", &["keys", "loose-keys", "known-holes"]),
+    (
+        "Security",
+        &[
+            "security",
+            "protected-files",
+            "keys",
+            "loose-keys",
+            "known-holes",
+            "starts",
+        ],
+    ),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {

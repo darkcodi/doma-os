@@ -11,8 +11,16 @@ use std::{
 use doma_bus::{SessionProxy, handler};
 use zbus::Connection;
 
+use crate::{risk::Source, script};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wish {
+    /// A script as a text in Notepad: what these addresses have, or what was decoded already. Nothing runs it.
+    Read {
+        from: Vec<Source>,
+        decoded: Option<String>,
+        token: String,
+    },
     /// An address, or a file by its whole path. The token lets what opens come to the front.
     Open { target: String, token: String },
     /// The window System Properties.
@@ -44,6 +52,26 @@ async fn fulfill(wish: Wish) -> Result<(), String> {
             let app = app
                 .ok_or("No app for this kind of address is installed. You find one in Software.")?;
             start(&app, &[&target], &token).await
+        }
+        Wish::Read {
+            from,
+            decoded,
+            token,
+        } => {
+            let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+            let folder = runtime.ok_or("There is no folder to keep it in.")?;
+            let work = move || match decoded {
+                Some(text) if from.is_empty() => script::show(&folder, &text),
+                _ => script::load(&folder, &from),
+            };
+            let files = tokio::task::spawn_blocking(work).await;
+            let files = files.map_err(|error| error.to_string())??;
+            let files: Vec<String> = files
+                .iter()
+                .map(|file| file.to_string_lossy().into_owned())
+                .collect();
+            let files: Vec<&str> = files.iter().map(String::as_str).collect();
+            start("notepad", &files, &token).await
         }
         Wish::About => start("about", &[], "").await,
         Wish::Window(folder) => another_window(folder),

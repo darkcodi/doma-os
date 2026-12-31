@@ -373,6 +373,13 @@ needs = "base"
 without = "a folder that is being moved right now stays where it was"
 
 [[service]]
+unit = "doma-starts"
+name = "Starts by itself"
+about = "Brings back what was put away at the start of the computer"
+needs = "base"
+without = "what was put away can't come back"
+
+[[service]]
 unit = "doma-radio-keeper"
 name = "Radios"
 about = "Remembers which radios are off"
@@ -475,6 +482,7 @@ closed = [
   "systemd-exit", "systemd-suspend*", "systemd-hibernate*", "systemd-hybrid-sleep", "systemd-factory-reset*", "factory-reset*",
   "systemd-tpm2-clear", "systemd-sysupdate*", "systemd-firstboot", "systemd-repart", "systemd-volatile-root", "initrd-*", "sysroot-*",
   "prepare-kexec", "system-update-cleanup", "doma-boot-*", "doma-folders-boot", "doma-root-reset",
+  "doma-starts-boot",
 ]
 # The computer can't start or be repaired without these.
 base = [

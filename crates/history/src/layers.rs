@@ -199,6 +199,11 @@ pub(crate) fn is_answers(name: &Name) -> bool {
     inside(name) == crate::answers::ANSWERS.as_bytes()
 }
 
+/// Which files only some programs may open on a computer. No setting names it: see `protected.rs`.
+pub(crate) fn is_protected(name: &Name) -> bool {
+    inside(name) == crate::protected::PROTECTED.as_bytes()
+}
+
 /// Everything in a `secrets/`, encrypted files from the home folder included.
 pub(crate) fn is_secret(name: &Name) -> bool {
     inside(name).starts_with(b"secrets/")

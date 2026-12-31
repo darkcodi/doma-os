@@ -1,449 +1,347 @@
-//! `nix/programs.sh`: what goes to GitHub, and what is deleted there. Nix, cache.nixos.org and GitHub are stand-ins.
+//! The pre-push gate checks a committed inventory with read-only stand-ins.
+//! Retired packing commands must never reach a compiler or a remote service.
 
 use serde_json::{Value, json};
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
 use tempfile::TempDir;
 
-/// Every entry is a list of what GitHub knows about its files, and a folder with them. Only the list counts.
+#[allow(dead_code)]
+#[path = "../../../services/build-server/src/folder/recipe.rs"]
+mod recipe;
+
+const PIN: &str = "nix/archives.json";
 const GH: &str = r#"#!/usr/bin/env bash
-set -euo pipefail
-[ "$1 $4 $5" = "release --repo amber/doma" ] || { echo "odd: $*" >&2; exit 9; }
-what=$2 entry=$HERE/github/$3
-[ "$what" = view ] || echo "$what $3 ${*:6}" >> "$HERE/calls"
-shift 5
-[ "$what" = create ] || [ -d "$entry" ] || { echo "release not found" >&2; exit 1; }
-change() { jq "$@" "$entry.json" > "$entry.new"; mv "$entry.new" "$entry.json"; }
-case $what in
-  create) mkdir -p "$entry"; echo '{"assets":[]}' > "$entry.json" ;;
-  view) cat "$entry.json" ;;
-  upload)
-    [ "$1" = --clobber ]; shift
-    for file; do
-      cp "$file" "$entry/"
-      change --arg name "$file" '.assets |= map(select(.name != $name))
-        + [{name: $name, state: "uploaded", createdAt: (now | todate), size: 1}]'
-    done ;;
-  download)
-    [ "$1 $2 $3" = "--pattern *.narinfo --dir" ]
-    mkdir -p "$4"
-    jq --raw-output '.assets[] | select(.name | endswith(".narinfo")) | "\(.state) \(.name)"' "$entry.json" |
-      while read -r state name; do
-        [ "$state" = uploaded ] || { echo "HTTP 404: $name" >&2; exit 1; }
-        cp "$entry/$name" "$4/"
-      done ;;
-  delete-asset)
-    [ "$2" = --yes ]
-    change --arg name "$1" '.assets |= map(select(.name != $name))' ;;
+set -eu
+echo "$*" >> "$HERE/calls"
+case "$*" in
+  "api --hostname github.com repos/darkcodi/doma-os/releases/tags/programs")
+    echo '{"tag_name":"programs","id":7,"draft":false}' ;;
+  "api --hostname github.com --paginate --slurp repos/darkcodi/doma-os/releases/7/assets?per_page=100")
+    cat "$HERE/retained" ;;
+  "api --hostname github.com repos/darkcodi/doma-os/releases/tags/programs-2")
+    echo '{"tag_name":"programs-2","id":8,"draft":false}' ;;
+  "api --hostname github.com --paginate --slurp repos/darkcodi/doma-os/releases/8/assets?per_page=100")
+    cat "$HERE/changed" ;;
+  *) exit 9 ;;
 esac
 "#;
 
 const NIX: &str = r#"#!/usr/bin/env bash
-case "$1 $2" in
-  "eval --raw") case "$*" in *#packages.*-linux.finished.text) cat "$HERE/needs" ;; *) printf amber/doma ;; esac ;;
-  "build --no-link") echo "/nix/store/$(printf 'f%.0s' {1..32})-doma-finished" ;;
-  "path-info --recursive") cat "$HERE/paths.json" ;;
-  "store dump-path") echo "$3" ;;
+set -eu
+echo "nix $*" >> "$HERE/calls"
+[[ "$*" = "eval --raw --option allow-import-from-derivation false "*".finished.text" ]]
+cat "$HERE/needs"
+"#;
+
+const CURL: &str = r#"#!/usr/bin/env bash
+set -eu
+echo "curl $*" >> "$HERE/calls"
+for word; do [ "${before:-}" != --output ] || to=$word; before=$word; done
+case "$before" in
+  https://github.com/darkcodi/doma-os/releases/download/programs-releases/*.narinfo)
+    cat "$HERE/info" > "$to" ;;
+  https://github.com/darkcodi/doma-os/releases/download/programs-releases/*.nar.zst)
+    [[ "$*" = *"--head"* ]] && [ -e "$HERE/program" ] ;;
+  *) exit 9 ;;
 esac
 "#;
-
-/// Computers download without an account. Only finished uploads are there.
-const CURL: &str = r#"#!/usr/bin/env bash
-for word; do [ "${before:-}" != --output ] || to=$word; before=$word; done
-file=${before#https://github.com/amber/doma/releases/download/}
-if jq --exit-status --arg name "${file#*/}" 'any(.assets[]; .name == $name and .state == "uploaded")' \
-  "$HERE/github/${file%%/*}.json" > /dev/null 2>&1
-then cat "$HERE/github/$file" > "$to"; printf 200
-else printf 404
-fi
-"#;
-
-const MAIN: &str = "programs-main";
-const RELEASES: &str = "programs-releases";
-/// Years in which files were uploaded.
-const LONG_AGO: u16 = 2020;
-const LATELY: u16 = 2999;
-
-/// Nix has 32 letters at the start of a name.
-fn path(letter: char) -> String {
-    format!("{}-{letter}", letter.to_string().repeat(32))
-}
-
-fn info(letter: char) -> String {
-    format!("{}.narinfo", letter.to_string().repeat(32))
-}
 
 struct Computer(TempDir);
 
 impl Computer {
-    /// Has a commit whose programs are `d`, and `c`, which `d` needs.
     fn new() -> Self {
-        let computer = Self(TempDir::new().unwrap());
-        for (name, text) in [
-            ("bin/gh", GH),
-            ("bin/nix", NIX),
-            ("bin/curl", CURL),
-            ("bin/zstd", "#!/bin/sh\nfor to; do :; done\ncat > \"$to\"\n"),
+        let pc = Self(TempDir::new().unwrap());
+        for (name, text) in [("bin/gh", GH), ("bin/curl", CURL), ("tests/nix.sh", NIX)] {
+            pc.write(name, text);
+            fs::set_permissions(pc.0.path().join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for name in [
+            "nix/programs.sh",
+            "tests/hooks/pre-push",
+            "tools/programs/metadata.txt",
+            "services/build-server/src/folder/recipe.rs",
         ] {
-            computer.write(name, text);
-            let mode = fs::Permissions::from_mode(0o755);
-            fs::set_permissions(computer.0.path().join(name), mode).unwrap();
+            let dest = pc.0.path().join(name);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::copy(root.join(name), dest).unwrap();
         }
-        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for script in ["nix/programs.sh", "tests/nix.sh", "tests/hooks/pre-push"] {
-            let copy = computer.0.path().join("doma").join(script);
-            fs::create_dir_all(copy.parent().unwrap()).unwrap();
-            fs::copy(own.join(script), copy).unwrap();
-        }
-        // `tests/nix.sh` is only a way to the real Nix, and this one is on the way before it.
-        computer.git("init --quiet");
-        computer.commit();
-        let known = |needs: &[char]| {
-            let needs = needs
-                .iter()
-                .map(|letter| format!("/nix/store/{}", path(*letter)));
-            json!({"narHash": "sha256:0", "narSize": 1, "references": needs.collect::<Vec<_>>(), "signatures": []})
-        };
-        let paths = json!({
-            format!("/nix/store/{}", path('c')): known(&[]),
-            format!("/nix/store/{}", path('d')): known(&['c', 'd']),
-            format!("/nix/store/{}-doma-finished", "f".repeat(32)): known(&['d']),
-        });
-        computer.write("paths.json", &paths.to_string());
-        computer.write("needs", &format!("/nix/store/{}", path('d')));
-        // Packed for the first time, and its file is committed.
-        assert!(computer.run("").0.status.success());
-        computer.commit();
-        computer
+        pc.git("init -q");
+        pc.commit();
+        pc
     }
 
-    fn git(&self, arguments: &str) {
-        let git = Command::new("git")
-            .args(arguments.split(' '))
-            .current_dir(self.0.path().join("doma"))
-            .status();
-        assert!(git.unwrap().success());
+    fn git(&self, arguments: &str) -> String {
+        let result = Command::new("git")
+            .args(arguments.split_whitespace())
+            .current_dir(self.0.path())
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap().trim().to_owned()
     }
 
-    fn commit(&self) {
-        self.git("add .");
-        self.git("-c user.name=Amber -c user.email=amber@example.com commit --quiet -m Change");
-    }
-
-    /// Puts something else in its place in a file.
-    fn change(&self, name: &str, from: &str, to: &str) {
-        let text = self.read(name);
-        assert!(text.contains(from), "{from} in {text}");
-        self.write(name, &text.replace(from, to));
-    }
-
-    /// What `--check` says, and whether that is good.
-    fn check(&self) -> (bool, String) {
-        let (output, calls) = self.run("--check");
-        assert!(calls.is_empty(), "{calls:?}");
-        (
-            output.status.success(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
+    fn commit(&self) -> String {
+        self.git("add nix tests services tools");
+        self.git("-c user.name=Amber -c user.email=amber@example.com commit -qm Change");
+        self.git("rev-parse HEAD")
     }
 
     fn write(&self, name: &str, text: &str) {
-        let path: PathBuf = self.0.path().join(name);
+        let path = self.0.path().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn read(&self, name: &str) -> String {
-        fs::read_to_string(self.0.path().join(name)).unwrap()
+    fn calls(&self) -> String {
+        fs::read_to_string(self.0.path().join("calls")).unwrap()
     }
 
-    /// Runs the script. Returns what it said, and what it asked GitHub to change.
-    fn run(&self, options: &str) -> (Output, Vec<String>) {
+    fn run(&self, command: &str, input: &str) -> Output {
         self.write("calls", "");
-        let system = std::env::var("PATH").unwrap();
-        let programs = self.0.path().join("bin");
-        let output = Command::new("bash")
-            .arg(self.0.path().join("doma/nix/programs.sh"))
-            .args(options.split_whitespace())
-            .args((options != "--check").then(|| self.0.path().join("pack")))
-            .env("HERE", self.0.path())
-            .env("PATH", format!("{}:{system}", programs.display()))
-            .output()
-            .expect("this test needs bash");
-        let calls = self.read("calls");
-        let calls = calls.lines().filter(|call| !call.starts_with("download "));
-        (output, calls.map(str::to_owned).collect())
+        let path = std::env::var("PATH").unwrap();
+        let root = self.0.path();
+        let mut child = Command::new("bash")
+            .args(command.split_whitespace())
+            .current_dir(root)
+            .env("HERE", root)
+            .env("PATH", format!("{}/bin:{path}", root.display()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
     }
 
-    fn upload(&self, options: &str) -> Vec<String> {
-        let (output, calls) = self.run(options);
-        assert!(output.status.success(), "{output:?}");
-        calls
+    fn check(&self, args: &str, good: bool) {
+        let result = self.run(&format!("nix/programs.sh --check {args}"), "");
+        assert_eq!(result.status.success(), good, "{result:?}");
     }
 
-    fn files(&self, entry: &str) -> Vec<Value> {
-        let known = self.read(&format!("github/{entry}.json"));
-        let known: Value = serde_json::from_str(&known).unwrap();
-        known["assets"].as_array().unwrap().clone()
+    fn prepare(&self, version: &str) -> Value {
+        self.write("nix/archives/artifacts.nix", "marker");
+        let source = self.commit();
+        let mut pin = json!({
+            "format": 2, "version": version, "source": source,
+            "system": "x86_64-linux", "programs": {}
+        });
+        let mut retained = vec![];
+        let mut changed = vec![];
+        let names = recipe::PROGRAMS
+            .iter()
+            .copied()
+            .chain(["doma-boot-menu.efi"])
+            .chain(version.ends_with(".0").then_some("doma-try"));
+        for (index, name) in names.enumerate() {
+            let sha = format!("{index:064x}");
+            let archive = format!("{name}-{sha}.tar.zst");
+            let (bucket, inventory) = if name == "doma-activation-helper" {
+                ("programs-2", &mut changed)
+            } else {
+                ("programs", &mut retained)
+            };
+            pin["programs"][name] = json!({
+                "bucket": bucket, "archive": archive, "sha256": sha, "fileSize": 123,
+                "binarySha256": "b".repeat(64), "unpackedSize": 456
+            });
+            inventory.push(json!({
+                "name": archive, "size": 123, "digest": format!("sha256:{sha}"), "state": "uploaded"
+            }));
+        }
+        self.write(PIN, &pin.to_string());
+        self.commit();
+        self.write("retained", &json!([[], retained]).to_string());
+        self.write("changed", &json!([changed]).to_string());
+        pin
     }
+}
 
-    fn names(&self, entry: &str) -> Vec<String> {
-        let files = self.files(entry);
-        let names = files.iter().map(|file| file["name"].as_str().unwrap());
-        let mut names: Vec<String> = names.map(str::to_owned).collect();
-        names.sort();
-        names
+#[test]
+fn retired_commands_and_missing_pins_never_start_a_build() {
+    let pc = Computer::new();
+    for args in [
+        "out",
+        "--upload out",
+        "--upload --release out",
+        "--commit HEAD out",
+    ] {
+        let result = pc.run(&format!("nix/programs.sh {args}"), "");
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("prepare-programs --all"));
+        assert!(pc.calls().is_empty());
     }
+    pc.write("nix/archives/artifacts.nix", "marker");
+    pc.write("nix/programs.json", "{}");
+    pc.commit();
+    pc.git("tag v1.2.3");
+    for args in ["", "--commit v1.2.3"] {
+        pc.check(args, false);
+        assert!(pc.calls().is_empty());
+    }
+}
 
-    /// Puts files into both entries, or says something else about those that are there, if there is no text.
-    fn put(&self, files: &[(String, String)], year: u16, state: &str) {
-        for entry in [MAIN, RELEASES] {
-            let mut known = self.files(entry);
-            for (name, text) in files {
-                if !text.is_empty() {
-                    self.write(&format!("github/{entry}/{name}"), text);
-                }
-                known.retain(|file| file["name"] != **name);
-                let time = format!("{year}-01-01T00:00:00Z");
-                known.push(json!({"name": name, "state": state, "size": 1, "createdAt": time}));
+#[test]
+fn the_first_complete_pin_must_remove_the_legacy_list() {
+    let pc = Computer::new();
+    pc.write("nix/programs.json", "{}");
+    pc.prepare("1.2.3");
+    pc.check("", false);
+    assert!(pc.calls().is_empty());
+    pc.git("rm -q nix/programs.json");
+    pc.commit();
+    pc.check("", true);
+    pc.write("nix/programs.json", "other");
+    pc.commit();
+    pc.check("", false);
+    assert!(pc.calls().is_empty());
+}
+
+#[test]
+fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
+    let pc = Computer::new();
+    let pin = pc.prepare("1.2.3");
+    pc.check("", true);
+    assert_eq!(pc.calls().lines().count(), 4);
+    assert!(pc.calls().lines().all(|line| line.starts_with("api ")));
+    pc.write("nix/released.nix", "new tag");
+    let packed = pc.commit();
+    pc.check("", true);
+    pc.write("services/helper/src/main.rs", "new code");
+    let stale = pc.commit();
+    let pre_push = |sha: &str, branch: &str| {
+        let line = format!("HEAD {sha} refs/heads/{branch} {}\n", "0".repeat(40));
+        pc.run("tests/hooks/pre-push", &line)
+    };
+    assert!(pre_push(&stale, "next").status.success());
+    let refused = pre_push(&stale, "main");
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("sources changed"));
+    assert!(pc.calls().is_empty());
+    pc.write(PIN, "uncommitted changes");
+    assert!(pre_push(&packed, "main").status.success());
+    // The first one in each list.
+    for (file, name) in [
+        ("retained", recipe::PROGRAMS[0]),
+        ("changed", "doma-activation-helper"),
+    ] {
+        let path = pc.0.path().join(file);
+        let original = fs::read_to_string(path).unwrap();
+        for (field, bad) in [
+            ("state", json!("starter")),
+            ("digest", Value::Null),
+            ("digest", json!("sha256:wrong")),
+            ("size", json!(122)),
+            ("name", json!("missing")),
+        ] {
+            let mut pages: Value = serde_json::from_str(&original).unwrap();
+            let page = pages.as_array_mut().unwrap().last_mut().unwrap();
+            assert_eq!(page[0]["name"], pin["programs"][name]["archive"]);
+            page[0][field] = bad;
+            pc.write(file, &pages.to_string());
+            assert!(
+                !pre_push(&packed, "main").status.success(),
+                "{file}: {field}"
+            );
+        }
+        pc.write(file, &original);
+    }
+}
+
+#[test]
+fn an_installer_pin_requires_try_and_a_patch_excludes_it() {
+    let pc = Computer::new();
+    let pin = pc.prepare("1.3.0");
+    pc.check("", true);
+    for field in ["doma-try", "doma-boot-menu.efi", "doma-activation-helper"] {
+        let mut missing = pin.clone();
+        missing["programs"].as_object_mut().unwrap().remove(field);
+        pc.write(PIN, &missing.to_string());
+        pc.commit();
+        pc.check("", false);
+        assert!(pc.calls().is_empty());
+    }
+    let mut patch = pin;
+    patch["version"] = json!("1.3.1");
+    pc.write(PIN, &patch.to_string());
+    pc.commit();
+    pc.check("", false);
+    assert!(pc.calls().is_empty());
+}
+
+#[test]
+fn only_an_explicit_legacy_tag_checks_the_permanent_nix_cache() {
+    let pc = Computer::new();
+    let system = format!("{}-linux", std::env::consts::ARCH);
+    let path = format!("/nix/store/{}-doma", "c".repeat(32));
+    let list = json!({system: {&path: {"narHash": "sha256:good"}}});
+    pc.write("nix/programs.json", &list.to_string());
+    pc.write("needs", &path);
+    pc.write(
+        "info",
+        &format!("NarHash: sha256:good\nURL: {}.nar.zst\n", "a".repeat(64)),
+    );
+    pc.write("program", "");
+    let rev = pc.commit();
+    pc.git("tag v0.1.0");
+    pc.check(&format!("--commit {rev}"), false);
+    assert!(pc.calls().is_empty());
+    pc.check("--commit v0.1.0", true);
+    fs::remove_file(pc.0.path().join("program")).unwrap();
+    pc.check("--commit v0.1.0", false);
+    pc.write("program", "");
+    pc.write(
+        "info",
+        &format!("NarHash: sha256:bad\nURL: {}.nar.zst\n", "a".repeat(64)),
+    );
+    pc.check("--commit v0.1.0", false);
+}
+
+/// `nix/package.nix` makes a program of each file in `src/bin`, named as the file, and of what is on the list in `Cargo.toml`. Cargo goes by that
+/// list, and by `src/main.rs`.
+#[test]
+fn a_file_in_src_bin_has_the_name_of_its_program() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut seen = 0;
+    for folder in ["apps", "crates", "services"] {
+        for package in fs::read_dir(root.join(folder)).unwrap() {
+            let folder = package.unwrap().path();
+            let file = folder.join("Cargo.toml");
+            let text = fs::read_to_string(&file).unwrap();
+            let manifest: toml::Table = text.parse().unwrap();
+            let programs = manifest.get("bin").and_then(toml::Value::as_array);
+            // Cargo adds `src/main.rs` to a list that doesn't have it, and the package would go without.
+            if let Some(programs) = programs.filter(|_| folder.join("src/main.rs").exists()) {
+                let own = &manifest["package"]["name"];
+                let has_main = programs.iter().any(|program| match program.get("path") {
+                    Some(path) => path.as_str() == Some("src/main.rs"),
+                    None => program.get("name") == Some(own),
+                });
+                assert!(has_main, "{}", file.display());
             }
-            let known = json!({"assets": known}).to_string();
-            self.write(&format!("github/{entry}.json"), &known);
+            for program in programs.into_iter().flatten() {
+                let Some(path) = program.get("path").and_then(toml::Value::as_str) else {
+                    continue;
+                };
+                if let Some(own) = path.strip_prefix("src/bin/") {
+                    let name = own.trim_end_matches("/main.rs").trim_end_matches(".rs");
+                    assert_eq!(Some(name), program["name"].as_str(), "{}", file.display());
+                    seen += 1;
+                }
+            }
         }
     }
-
-    /// Both files of a path of this commit.
-    fn pack(&self, letter: char) -> [String; 2] {
-        let text = self.read(&format!("pack/{}", info(letter)));
-        let program = text.lines().find_map(|line| line.strip_prefix("URL: "));
-        [info(letter), program.unwrap().to_owned()]
-    }
-}
-
-/// Both files of a path of another commit.
-fn other(letter: char, needs: &[char], program: &str) -> [(String, String); 2] {
-    let needs: Vec<String> = needs.iter().map(|letter| path(*letter)).collect();
-    let text = format!(
-        "StorePath: /nix/store/{}\nURL: {program}.nar.zst\nReferences: {}\n",
-        path(letter),
-        needs.join(" ")
-    );
-    [
-        (info(letter), text),
-        (format!("{program}.nar.zst"), "program".into()),
-    ]
-}
-
-#[test]
-fn an_entry_gets_what_it_does_not_have() {
-    let computer = Computer::new();
-    let calls = computer.upload("--upload");
-    let [[c_info, c], [d_info, d]] = ['c', 'd'].map(|letter| computer.pack(letter));
-    // Nobody takes it for a version of Doma, and the programs go before what names them.
-    let create = "create programs-main --prerelease --latest=false --title Finished programs";
-    assert!(calls[0].starts_with(create), "{calls:?}");
-    let last = &calls[calls.len() - 2..];
-    let programs = format!("upload programs-main --clobber {c} {d}");
-    let infos = format!("upload programs-main --clobber {c_info} {d_info} nix-cache-info");
-    assert_eq!(last, [programs, infos]);
-    assert!(computer.upload("--upload").is_empty(), "it is all there");
-
-    // The same programs, for good.
-    let calls = computer.upload("--upload --release");
-    let create = "create programs-releases --prerelease --latest=false --title Finished programs";
-    assert!(calls[0].starts_with(create), "{calls:?}");
-    assert_eq!(computer.names(RELEASES), computer.names(MAIN));
-    assert!(computer.upload("--upload --release").is_empty());
-    assert_eq!(computer.run("--release").0.status.code(), Some(2));
-
-    let broken = [(d.clone(), String::new()), (d_info.clone(), String::new())];
-    computer.put(&broken, LATELY, "starter");
-    for (options, entry) in [("--upload", MAIN), ("--upload --release", RELEASES)] {
-        let again = [&d, &d_info].map(|file| format!("upload {entry} --clobber {file}"));
-        assert_eq!(computer.upload(options), again);
-        assert_eq!(computer.names(entry).len(), 5);
-    }
-}
-
-#[test]
-fn old_programs_of_main_are_deleted_and_those_of_releases_stay() {
-    let computer = Computer::new();
-    computer.upload("--upload");
-    computer.upload("--upload --release");
-    let mut left = computer.names(MAIN);
-
-    // This commit still needs something that was there years ago.
-    let c = computer.pack('c').map(|name| (name, String::new()));
-    computer.put(&c, LONG_AGO, "uploaded");
-    computer.put(&other('0', &[], "gone"), LONG_AGO, "uploaded");
-    // A younger commit needs this one through another one.
-    computer.put(&other('1', &[], "one"), LONG_AGO, "uploaded");
-    computer.put(&other('2', &['1', '2'], "two"), LONG_AGO, "uploaded");
-    computer.put(&other('3', &['2'], "three"), LATELY, "uploaded");
-    // Only its program stays, because a younger one has the same.
-    computer.put(&other('4', &[], "three")[..1], LONG_AGO, "uploaded");
-    // Nobody finishes this upload any more.
-    computer.put(&other('5', &[], "half"), LATELY, "starter");
-    let releases = computer.names(RELEASES);
-
-    let (output, calls) = computer.run("--upload");
-    assert!(output.status.success(), "{output:?}");
-    for (letter, program) in [('1', "one"), ('2', "two"), ('3', "three")] {
-        left.extend([info(letter), format!("{program}.nar.zst")]);
-    }
-    left.sort();
-    assert_eq!(computer.names(MAIN), left);
-    // It says what it deletes, and nobody can read about a program that is gone.
-    let said = String::from_utf8(output.stderr).unwrap();
-    let old = format!(
-        "deletes {}, /nix/store/{}, uploaded 2020-01-01T00:00:00Z",
-        info('0'),
-        path('0')
-    );
-    assert!(said.contains(&old), "{said}");
-    let at = |name: &str| {
-        let call = format!("delete-asset programs-main {name} --yes");
-        calls.iter().position(|one| *one == call).unwrap()
-    };
-    assert!(at(&info('0')) < at("gone.nar.zst"));
-
-    assert!(computer.upload("--upload --release").is_empty());
-    assert_eq!(computer.names(RELEASES), releases);
-}
-
-#[test]
-fn only_the_entry_of_main_makes_room() {
-    let computer = Computer::new();
-    computer.upload("--upload");
-    computer.upload("--upload --release");
-    // Too young to be deleted for its age, but nothing names it.
-    let many = (0..993).map(|number| (format!("{number}.nar.zst"), "program".into()));
-    computer.put(&many.collect::<Vec<_>>(), LATELY, "uploaded");
-    let (output, calls) = computer.run("--upload --release");
-    assert_eq!(output.status.code(), Some(1));
-    assert!(calls.is_empty());
-    let said = String::from_utf8(output.stderr).unwrap();
-    assert!(said.contains("programs-releases is full"), "{said}");
-    computer.upload("--upload");
-    assert_eq!(computer.names(MAIN).len(), 5);
-}
-
-const FILE: &str = "doma/nix/programs.json";
-
-/// What the packed `d` says about its own size.
-fn known_size(folder: &Path) -> u64 {
-    let hash = path('d')[..32].to_owned();
-    let info = fs::read_to_string(folder.join(format!("{hash}.narinfo"))).unwrap();
-    let size = info
-        .lines()
-        .find_map(|line| line.strip_prefix("FileSize: "));
-    size.unwrap().parse().unwrap()
-}
-
-#[test]
-fn a_hash_in_the_repository_stays() {
-    let computer = Computer::new();
-    let first = computer.read(FILE);
-    let known: Value = serde_json::from_str(&first).unwrap();
-    let system = format!("{}-linux", std::env::consts::ARCH);
-    let known = known[&system].as_object().unwrap();
-    assert_eq!(known.len(), 2);
-    let of_d = &known[&format!("/nix/store/{}", path('d'))];
-    let packed = known_size(&computer.0.path().join("pack"));
-    assert_eq!(
-        *of_d,
-        json!({"narHash": "sha256:0", "narSize": 1, "fileSize": packed}),
-        "Doma Update says how much there is to download"
-    );
-    computer.upload("--upload");
-
-    // Another computer has made something else of the same source.
-    computer.change("paths.json", "sha256:0", "sha256:1");
-    let elsewhere = computer.0.path().join("pack");
-    fs::rename(&elsewhere, computer.0.path().join("packed before")).unwrap();
-    assert!(computer.upload("--upload").is_empty(), "it takes the first");
-    assert_eq!(computer.read(FILE), first);
-    let info = computer.read(&format!("pack/{}", info('d')));
-    assert!(info.contains("NarHash: sha256:0"), "{info}");
-
-    // If nobody has the first one, a person has to say that another one counts now.
-    fs::remove_dir_all(&elsewhere).unwrap();
-    fs::remove_file(computer.0.path().join("github/programs-main.json")).unwrap();
-    let (output, calls) = computer.run("--upload");
-    assert_eq!((output.status.code(), calls), (Some(1), vec![]));
-    let said = String::from_utf8(output.stderr).unwrap();
-    assert!(said.contains("Nothing was written"), "{said}");
-    assert_eq!(computer.read(FILE), first);
-}
-
-#[test]
-fn a_check_says_what_is_missing_before_a_push() {
-    let computer = Computer::new();
-    let (good, said) = computer.check();
-    assert!(!good && said.contains("isn't on GitHub"), "{said}");
-    computer.upload("--upload");
-    let (good, said) = computer.check();
-    assert!(good, "{said}");
-    computer.upload("--upload --release");
-
-    // Somebody has put another program there.
-    let there = format!("github/programs-releases/{}", info('d'));
-    computer.change(&there, "NarHash: sha256:0", "NarHash: sha256:9");
-    let (good, said) = computer.check();
-    let other = format!("programs-releases has another /nix/store/{}", path('d'));
-    assert!(!good && said.contains(&other), "{said}");
-    computer.change(&there, "NarHash: sha256:9", "NarHash: sha256:0");
-    // An upload broke off.
-    let [_, program] = computer.pack('d');
-    computer.put(&[(program.clone(), String::new())], LATELY, "starter");
-    let (good, said) = computer.check();
-    assert!(!good && said.contains("isn't there"), "{said}");
-    computer.put(&[(program, String::new())], LATELY, "uploaded");
-
-    // The code has changed, and nobody has packed it.
-    computer.write("needs", &format!("/nix/store/{}", path('b')));
-    let (good, said) = computer.check();
-    let new = format!("doesn't name /nix/store/{}", path('b'));
-    assert!(!good && said.contains(&new), "{said}");
-    // It is the file of the commit that counts, not what lies here.
-    fs::remove_file(computer.0.path().join(FILE)).unwrap();
-    computer.commit();
-    computer.write(FILE, "{}");
-    let (good, said) = computer.check();
-    assert!(!good && said.contains("has no nix/programs.json"), "{said}");
-}
-
-/// Only a real push asks `tests/hooks/pre-push`, and only about main.
-#[test]
-fn main_is_not_pushed_without_its_programs() {
-    let computer = Computer::new();
-    computer.git("config core.hooksPath tests/hooks");
-    computer.git("init --quiet --bare ../there");
-    let push = |branch: &str| {
-        let system = std::env::var("PATH").unwrap();
-        let programs = computer.0.path().join("bin");
-        let git = Command::new("git")
-            .args([
-                "push",
-                "--quiet",
-                "../there",
-                &format!("HEAD:refs/heads/{branch}"),
-            ])
-            .current_dir(computer.0.path().join("doma"))
-            .env("HERE", computer.0.path())
-            .env("PATH", format!("{}:{system}", programs.display()))
-            .output();
-        git.unwrap()
-    };
-    assert!(push("next").status.success());
-    let refused = push("main");
-    let said = String::from_utf8(refused.stderr).unwrap();
-    assert!(
-        !refused.status.success() && said.contains("Don't push yet"),
-        "{said}"
-    );
-    computer.upload("--upload");
-    assert!(push("main").status.success());
+    assert!(seen > 0);
 }

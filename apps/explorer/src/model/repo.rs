@@ -17,6 +17,8 @@ pub struct Include {
     pub found: Option<Found>,
     /// One of the chosen files itself looks like it holds keys.
     pub looks_secret: bool,
+    /// Only some programs may open one of them.
+    pub is_protected: bool,
     pub turn: u64,
     /// Nothing to ask so far. It only becomes a window if the look inside finds something.
     pub silent: bool,
@@ -37,7 +39,12 @@ impl Include {
     /// What the owner should know, in sentences.
     pub fn hints(&self) -> Vec<String> {
         let mut hints = Vec::new();
-        if self.looks_secret {
+        if self.is_protected {
+            hints.push(match self.paths.len() {
+                1 => "This is protected, and every program could read the copy in ~/.config/doma. Doma suggests encrypting it.".into(),
+                _ => "Some of these are protected, and every program could read the copies in ~/.config/doma. Doma suggests encrypting them.".to_string(),
+            });
+        } else if self.looks_secret {
             hints.push(match self.paths.len() {
                 1 => "This file looks like it holds keys or passwords. Doma suggests encrypting it.".into(),
                 _ => "Some of these look like they hold keys or passwords. Doma suggests encrypting them.".to_string(),
@@ -148,14 +155,16 @@ impl Explorer {
             let short = self.home.short(path);
             short.is_some_and(|short| looks_secret(&short, &[]).is_some())
         });
+        let is_protected = paths.iter().any(|path| self.has_protected(path));
         let turn = self.turn();
         let include = Include {
-            silent: !by_name,
-            encrypted: encrypted.unwrap_or(by_name),
+            silent: !by_name && !is_protected,
+            encrypted: encrypted.unwrap_or(by_name || is_protected),
             touched: encrypted.is_some(),
             encrypt_found: true,
             found: None,
             looks_secret: by_name,
+            is_protected,
             turn,
             paths: paths.clone(),
         };
@@ -256,6 +265,7 @@ impl Explorer {
 
     /// The profile's entries follow a file that got another name or place.
     pub(super) fn entries_follow(&mut self, from: &Path, to: &Path) {
+        self.protection_follows(from, to);
         let (Some(old), Some(new)) = (self.home.short(from), self.home.short(to)) else {
             self.entries_leave(from);
             return;
@@ -284,6 +294,7 @@ impl Explorer {
     pub(super) fn entries_follow_all(&mut self, pairs: &[(PathBuf, PathBuf)]) {
         let (mut away, mut there, mut paths) = (Vec::new(), Vec::new(), Vec::new());
         for (at, (from, to)) in pairs.iter().enumerate() {
+            self.protection_follows(from, to);
             let (Some(old), Some(new)) = (self.home.short(from), self.home.short(to)) else {
                 continue;
             };

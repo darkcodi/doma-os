@@ -11,7 +11,7 @@ use std::{
 pub const MOST: u64 = 32 * 1024 * 1024;
 const TOTAL: u64 = 128 * 1024 * 1024;
 
-fn private(folder: &Path) -> io::Result<()> {
+pub fn private(folder: &Path) -> io::Result<()> {
     let info = folder.symlink_metadata()?;
     if !info.is_dir()
         || info.uid() != rustix::process::getuid().as_raw()

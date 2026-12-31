@@ -325,10 +325,14 @@ impl Merge<'_> {
                     &conflict.ours.to_string(),
                     &conflict.theirs.to_string(),
                 ]),
-                about: layers::is_answers(name)
-                    .then(|| crate::answers::label(&conflict.key))
-                    .flatten()
-                    .unwrap_or_else(|| label(&address)),
+                about: match () {
+                    () if layers::is_answers(name) => crate::answers::label(&conflict.key),
+                    () if layers::is_protected(name) => {
+                        Some(crate::protected::label(&conflict.key))
+                    }
+                    () => None,
+                }
+                .unwrap_or_else(|| label(&address)),
                 here: words(&address, &conflict.ours),
                 there: words(&address, &conflict.theirs),
                 from: (self.from)(name),
@@ -488,8 +492,11 @@ pub(crate) fn label(address: &Address) -> String {
         "changes.auto-commit" => "Commit changes automatically",
         "changes.auto-push" => "Push commits automatically",
         "security.known-holes" => "Look for known holes in packages",
+        "security.keys-in-files" => "Look for keys in your files",
+        "security.nothing-by-itself" => "Put away what starts by itself",
         "security.ask-for-root" => "Ask before a program becomes root",
         "security.keys-in-pushes" => "Ask before a push with a key in it",
+        "security.new-projects" => "Ask before a new project starts something",
         "security.doma-keys" => "Use Doma Keys in Firefox, SSH, Git and gh",
         "keys.firefox" => "Fill in passwords in Firefox from Doma Keys",
         "keys.close-with-screen" => "Close Doma Keys when the screen locks",
@@ -536,6 +543,7 @@ pub(crate) fn label(address: &Address) -> String {
         "trackpoint.on" => "TrackPoint",
         "trackpoint.speed" => "Speed of the TrackPoint",
         "trackpoint.middle-button" => "Middle button of the TrackPoint",
+        "packages.minimum-days" => "Minimum age of new packages",
         _ => "",
     };
     let item = address.item.as_deref();
@@ -548,6 +556,7 @@ pub(crate) fn label(address: &Address) -> String {
         ("start-menu", Some(app)) => format!("{app} in the Start menu"),
         ("open-with", Some(kind)) => format!("{} open with", files_called(kind)),
         ("service-start", Some(unit)) => format!("How {unit} starts"),
+        ("packages.exceptions", Some(package)) => format!("{package} may be new"),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),
@@ -586,7 +595,9 @@ fn words(address: &Address, value: &Json) -> String {
         Json::String(app) if key == "open-with" => app_title(app),
         Json::String(way) if key == "service-start" => way.replace('-', " "),
         Json::Number(kelvin) if key == "night-light.warmth" => format!("{kelvin} K"),
-        Json::Number(days) if key.starts_with("storage.") => format!("{days} days"),
+        Json::Number(days) if key.starts_with("storage.") || key == "packages.minimum-days" => {
+            format!("{days} days")
+        }
         Json::Array(values) => values.iter().map(text).collect::<Vec<_>>().join(", "),
         Json::Object(fields) => {
             let field = |name: &str| fields.get(name).and_then(Json::as_str);

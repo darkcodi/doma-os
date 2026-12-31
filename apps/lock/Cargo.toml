@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-keys.workspace = true

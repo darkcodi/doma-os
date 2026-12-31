@@ -13,6 +13,7 @@ workspace = true
 [lib]
 name = "doma_key_helpers"
 
+# Each file has the name of its program, or nix/package.nix takes it for one more.
 [[bin]]
 name = "doma-aws-key"
 path = "src/bin/doma-aws-key.rs"

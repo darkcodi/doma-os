@@ -89,6 +89,8 @@ pub struct Service {
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
     pub answers: crate::answers::Seen,
+    /// The state of [`crate::protected`].
+    pub protected: crate::protected::Turn,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -270,6 +272,7 @@ impl Service {
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
+            protected: crate::protected::Turn::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
@@ -536,8 +539,8 @@ impl Service {
                 .map_err(zbus::Error::from)?
                 .iter()
                 .any(is_it);
-        if there && name.bus == doma_bus::ACTIVATION.bus {
-            // It obeys only this service, and has to know which connection that is.
+        if there && [doma_bus::ACTIVATION.bus, doma_bus::STARTS.bus].contains(&name.bus) {
+            // They obey only this service, and have to know which connection that is.
             doma_guard::prove(bus, doma_guard::proof::Bus::System).await;
         }
         Ok(there.then(|| bus.clone()))

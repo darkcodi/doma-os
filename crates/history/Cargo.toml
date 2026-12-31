@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 doma-bus.workspace = true
+doma-guard.workspace = true
 doma-permissions.workspace = true
 doma-profile.workspace = true
 rustix.workspace = true

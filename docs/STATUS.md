@@ -70,6 +70,24 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - the answers in the profile on a real system: with **Get changes**, after a new installation, and from a build without them and back
 - any of it on the ThinkPad
 
+## Twelve pieces of security
+
+[All twelve](SECURITY_OPTIONS.md) were built on 30 and 31 December 2026, for version 0.3.0. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown:
+
+| What was seen | Repeated by |
+| --- | --- |
+| `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | `vm-guard`, passes |
+| After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
+| Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
+| Something that was put away, a known hole, a refused build script and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
+| A password in `~/.netrc` is protected from the window **Keys in your files**, and stays so after an editor has written the file anew. The kernel's part is made up there | The case `loose-keys.protect` |
+| `cargo update` with the real crates.io takes no version from this week, and one exception lets in one version | By hand. `services/build-server/tests/young.rs` has a made-up crates.io |
+| With the real list, a copy of Doma's own `Cargo.lock` has two known holes in `zbus` 6.8.0 | By hand |
+| `doma hit arrayref@0.3.10` says no on the owner's PC, after a look at about 100 projects | By hand |
+| Real Claude Code starts nothing that a blocked project brings, and everything that is the owner's | By hand, in a sandbox |
+
+**Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
+
 ## What works
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A clean virtual machine made the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
@@ -96,6 +114,7 @@ All of these work with made-up devices or services.
 | --- | --- |
 | [A key in a push](DESIGN.md#a-key-in-a-push) | A real push to GitHub that is stopped, by hand and by an agent, and what GitHub answers for a private repository. How often it asks for nothing in the owner's own projects |
 | [Several displays](DESIGN.md#several-displays) and [windows on them](DESIGN.md#windows-on-several-displays) | Real monitors, a projector, a television or a dock, and a real graphics card that draws the same picture twice. Whether it stays smooth while a window is on both. The keys of a real keyboard: on some laptops, the one with the projector sends `Super+P` and lets go at once, and then the list may only flash |
+| [A question before a risky paste](DESIGN.md#terminal) | How often it comes in a week of real work, and whether it comes for something harmless. `fish`, `zsh`, `tmux` and SSH to a real computer |
 | [Halves of the screen](DESIGN.md#windows) | A real mouse or touchpad against the edge of a real monitor |
 | [Printers](DESIGN.md#printers) and [the print window](DESIGN.md#the-print-window) | Paper. How Doma's font looks in print, whether margins, both sides, landscape and colors come out as the window shows them, and what a real printer says when it has no paper or is switched off |
 | A printer that needs a driver | A real Brother, Samsung or Epson: whether a page comes out right, what it says about itself over USB and in the network, and how long **Install** takes |
@@ -105,6 +124,7 @@ All of these work with made-up devices or services.
 | [Services](DESIGN.md#services) | Stopping a service of a real Doma computer, or turning one off for good. Some may show up as added by you although NixOS brought them: then they are missing in `crates/units/services.toml` |
 | [Known holes](DESIGN.md#known-holes) | The timer after a real sign-in, and how long a look through a large home folder takes on the laptop. An agent that repairs something with the copied text |
 | My Computer | Its numbers on a Doma computer. They were right on a PC with an encrypted Btrfs. A real Windows partition, above all one of a Windows that was put to sleep instead of shut down, a real USB drive, and Doma that runs from one |
+| [A new project](DESIGN.md#a-new-project) | Real hostile projects, and a day of work with it: how often the window comes, and whether it ever asks about a project of yours. Claude Code, npm, pnpm, Codex, opencode, mise and the rest were tried with made-up projects, Cursor and VS Code not at all. Also a sign-in with the variables for npm, and zsh and fish |
 | [A photo of your own](DESIGN.md#users-and-passwords) | A photo from a phone, and the sign-in of a real computer with it |
 | [A new password](DESIGN.md#users-and-passwords) | Changing it on a real computer. The real `passwd` and PAM did it in a small virtual machine |
 | [Try Doma](DESIGN.md#try-doma) | Everything on a real Ubuntu, Fedora or Arch: opening the `.deb` or the AppImage by a double-click, the window of pkexec for the password, signing out of GNOME and KDE, a download of 1.9 GB from GitHub, and what somebody sees until Doma starts. The wizard was used in GNOME 51 without a display. The switch itself is the one of the script, which has worked |
@@ -118,8 +138,13 @@ All of these work with made-up devices or services.
 | Event Viewer | Months of a real laptop, and how long a search takes there |
 | Task Manager, and [an app that is stuck](DESIGN.md#when-something-is-stuck) | A real browser, whether something is taken for stuck that isn't, and what is said when the memory runs short. A small virtual machine with the real systemd slowed down a made-up app and gave it its priority back |
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
-| Terminal | SSH to another computer, and an input method |
-| [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too |
+| Terminal | SSH to another computer, and an input method. [The red mark](SECURITY.md#root-and-other-computers-in-terminal) with a real `sudo`, `su` and `run0`: tests have made-up facts for root, because no test may be root |
+| [Was I hit?](SECURITY.md#was-i-hit) | A project with npm, pnpm or uv: their caches are known only from their documentation. A real bad crate, luckily |
+| [Security Settings](DESIGN.md#security-settings) | A real activation after a click, and that the piece is really off then |
+| [Nothing starts by itself](SECURITY.md#nothing-starts-by-itself) | The first start after the update on a computer with years of files, and how long the step takes there. How often the balloon comes in a normal week with Claude Code and Codex |
+| [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too. How often *~/.bashrc has changed since you signed in* comes in a normal week, for example with rustup, direnv and Claude Code's updates of itself. An update from 0.2.7 while windows are open |
+| [No package younger than 7 days](SECURITY.md#no-package-younger-than-7-days) | An installed Doma. The rule was tried with real packages, but the file `/.cargo/config.toml` was never made by a real start. Two computers with a build server between them, too |
+| [Protected files](PROTECTED_FILES.md) | All of it. `vm-protected`, which has the real kernel, Cargo, `git push`, the windows and a restart in one test, hasn't run yet. On a virtual screen, the real guard and the real windows worked together with a stand-in for the kernel. Small virtual machines with this kernel, the real `ssh` and the real services refused what they should. A day with a real Firefox, 1Password, Telegram and `gh`, inside and outside of their rooms. How often a program is refused that should be on the list. Whether the sign-in waits on the laptop, and how long the first look at the store of Nix takes there: 3 seconds on a fast PC |
 | [`gh`, Cargo and Git over https with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A real token at the real GitHub, `gh auth login` in a real browser, `cargo publish` at crates.io, and a proxy of a company. `gh`, Cargo and Git themselves are the real ones in the tests |
 | [SSH and Git with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A push to GitHub with your own key, your keys moving out of `~/.ssh`, signed commits on GitHub, and how often the window comes on a day with several agents |
 | [Logins in Firefox](DOMA_KEYS.md#firefox) | The add-on in your own Firefox, once Mozilla has signed it. Real websites: whether the list opens at their fields and fills them in, and whether the balloon comes after a sign-in, and not after a wrong password |

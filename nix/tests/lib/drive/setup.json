@@ -106,6 +106,10 @@
     "tailscale-incoming": true
   },
   "shortcut": [],
+  "packages": {
+    "minimum-days": 7,
+    "exceptions": {}
+  },
   "software": {
     "apps": [
       "foot",

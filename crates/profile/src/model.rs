@@ -43,6 +43,8 @@ pub struct Setup {
     pub keyboard: crate::Keyboard,
     #[serde(default)]
     pub software: Software,
+    #[serde(default)]
+    pub packages: Packages,
     /// Where an app is in the Start menu, by the ID of its desktop file: `Work/Drawing`, or empty for no folder. Doma sorts
     /// the others.
     #[serde(default)]
@@ -605,6 +607,25 @@ pub enum Kernel {
     Latest,
 }
 
+/// Packages for programming, such as crates (docs/SECURITY.md, "No package younger than 7 days").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
+pub struct Packages {
+    /// How long a version has to be public before a package tool may choose it. Zero turns that off.
+    pub minimum_days: u16,
+    /// Versions that may be younger, and why: `zbus@6.10.0` and `Fixes a known hole`.
+    pub exceptions: BTreeMap<String, String>,
+}
+
+impl Default for Packages {
+    fn default() -> Self {
+        Self {
+            minimum_days: 7,
+            exceptions: BTreeMap::new(),
+        }
+    }
+}
+
 /// Drivers are part of the system. The computer's queues are under `preferences.printers`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields, default)]
@@ -710,10 +731,14 @@ pub struct Security {
     pub known_holes: bool,
     /// Looks for keys that lie around in the owner's files once a day.
     pub keys_in_files: bool,
+    /// At the start of the computer, puts away what would start by itself from the home folder and that nobody has declared.
+    pub nothing_by_itself: bool,
     /// Asks before a program becomes root.
     pub ask_for_root: bool,
     /// Asks before a push takes a key along.
     pub keys_in_pushes: bool,
+    /// Asks before a project of somebody else starts something by itself.
+    pub new_projects: bool,
     /// Firefox, `ssh`, Git and `gh` get their passwords and keys from Doma Keys.
     pub doma_keys: bool,
 }
@@ -723,8 +748,10 @@ impl Default for Security {
         Security {
             known_holes: true,
             keys_in_files: true,
+            nothing_by_itself: true,
             ask_for_root: true,
             keys_in_pushes: true,
+            new_projects: true,
             doma_keys: true,
         }
     }

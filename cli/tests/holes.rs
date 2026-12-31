@@ -128,3 +128,27 @@ fn without_a_list_it_says_why() {
     assert_eq!(computer.doma(&["holes", "--offline"]).exit, 4);
     assert_eq!(computer.doma(&["holes", "nothing-here"]).exit, 4);
 }
+
+#[test]
+fn doma_hit_takes_the_id_of_an_entry() {
+    let computer = with_list();
+    lock(
+        &computer,
+        "Projects/shop",
+        &[("zbus", "6.8.0"), ("paste", "1.0.0")],
+    );
+    lock(&computer, "Projects/new", &[("zbus", "6.10.0")]);
+    let yes = computer.doma(&["hit", "rustsec-2026-0740"]);
+    assert_eq!(yes.exit, 1, "{}", yes.err);
+    assert!(
+        yes.out
+            .starts_with("zbus (RUSTSEC-2026-0740):\nYes. Version 6.8.0 in shop, since "),
+        "{}",
+        yes.out
+    );
+    assert!(!yes.out.contains("in new"), "{}", yes.out);
+    // This one isn't in the list, and nobody has a newer one.
+    let unknown = computer.doma(&["hit", "RUSTSEC-2026-9999", "--json"]);
+    assert_eq!(unknown.exit, 9);
+    assert_eq!(unknown.error(), "not-reachable");
+}

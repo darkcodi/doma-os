@@ -3,7 +3,7 @@
 //! | Question | Who answers | How much that is |
 //! | --- | --- | --- |
 //! | Is there a newer Doma? | Its repository | Less than a kilobyte |
-//! | What was it made with, and how large are its programs? | Two files from its repository | 15 KB |
+//! | What was it made with, and how large are its programs? | The lock file and program lists at the chosen commit | About 16 KB |
 //! | What has changed in it, and when was it released? | The Atom feeds of the repository, if it is on GitHub | 20 KB |
 //! | Which version of nixpkgs is the newest that NixOS has built and tested? | `channels.nixos.org` | 40 bytes |
 //! | What do people say about the changes in it? | The messages of the commits, without any files | 40 KB for a day |

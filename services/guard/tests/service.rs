@@ -23,7 +23,7 @@ fn acts() {
         folder: "/".into(),
         ..Request::default()
     };
-    match ask(socket.as_ref(), &request, Duration::from_secs(20), || {}) {
+    match ask(socket.as_ref(), &request, Duration::from_secs(20), |_| {}) {
         Ok(verdict) => println!("\nverdict {}", serde_json::to_string(&verdict).unwrap()),
         Err(trouble) => println!("\nverdict trouble: {trouble}"),
     }

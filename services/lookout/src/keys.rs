@@ -3,10 +3,9 @@
 
 use crate::balloon::{Balloon, Button};
 use crate::memory::Memory;
-use crate::{due, state_folder};
+use crate::{closed, due, state_folder};
 use doma_bus::ProfileProxy;
 use doma_loose_keys::look::Where;
-use doma_loose_keys::outside::{Guard, Nobody};
 use doma_loose_keys::{Key, Limits, List, look, words};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ZonedDateTime};
@@ -43,7 +42,7 @@ pub fn run(now: bool) -> Result<(), String> {
     if !now && !runtime.block_on(is_on(&bus)) {
         return Ok(());
     }
-    daily(&home, &state, &Nobody.guarded(), |balloon| {
+    daily(&home, &state, &closed(&home), |balloon| {
         within(&runtime, balloon.show(&bus)).ok_or("nobody answers")?
     })?;
     memory.looked();

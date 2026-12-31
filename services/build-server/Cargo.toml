@@ -24,11 +24,14 @@ anyhow.workspace = true
 doma-build-engine = { path = "../../crates/build-engine" }
 doma-profile.workspace = true
 doma-bus.workspace = true
+doma-who.workspace = true
 tokio.workspace = true
 clap.workspace = true
 flate2 = "1"
 hex.workspace = true
 libc.workspace = true
+memchr = "2"
+ring = "0.17"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -37,3 +40,7 @@ snow = { version = "0.10", default-features = false, features = ["std", "ring-ac
 tempfile.workspace = true
 toml.workspace = true
 walkdir.workspace = true
+
+[dev-dependencies]
+jiff.workspace = true
+tar.workspace = true

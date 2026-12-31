@@ -18,17 +18,21 @@ doma-bus.workspace = true
 doma-dev.workspace = true
 doma-key-programs.workspace = true
 doma-keys.workspace = true
+doma-guard.workspace = true
 doma-known-holes.workspace = true
 doma-lookout.workspace = true
 doma-loose-keys.workspace = true
+doma-packages.workspace = true
 doma-profile.workspace = true
 doma-profile-service = { path = "../services/profile-service" }
 doma-screens.workspace = true
 doma-snapshot.workspace = true
+doma-project-starts.workspace = true
+doma-who.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 notify.workspace = true
-rustix = { workspace = true, features = ["net", "process", "rand"] }
+rustix = { workspace = true, features = ["net", "process", "rand", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
 strsim.workspace = true

@@ -15,6 +15,7 @@ pub mod bubble;
 pub mod bus;
 pub mod etc;
 pub mod gate;
+pub mod guarded;
 pub mod inside;
 pub mod keys;
 pub mod lines;
@@ -154,12 +155,16 @@ impl Extras {
 /// A program that comes with the system for this, such as `bwrap`. Never one of the owner's, who can put anything into `PATH`.
 /// Without Doma's system, for example in a test, it is the one in `PATH`.
 pub fn tool(name: &str) -> PathBuf {
+    let is_careful = guarded::is_careful();
     let places = [
-        std::env::var_os("DOMA_ROOM_TOOLS").map(PathBuf::from),
+        std::env::var_os("DOMA_ROOM_TOOLS")
+            .filter(|_| !is_careful)
+            .map(PathBuf::from),
         Some("/run/current-system/doma/room-tools/bin".into()),
         Some("/run/current-system/sw/bin".into()),
     ];
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::var_os("PATH").filter(|_| !is_careful);
+    let path = path.unwrap_or_default();
     let places = places
         .into_iter()
         .flatten()

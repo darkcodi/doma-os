@@ -482,6 +482,7 @@ mod tests {
             args: vec!["check".into()],
             display: vec!["check".into()],
             env: Default::default(),
+            young: Default::default(),
             toolchain: None,
             explicit_toolchain: false,
             interactive: true,
@@ -526,6 +527,7 @@ mod tests {
             |next: &mut Request| next.tools_key = "a".repeat(64),
             |next: &mut Request| next.args.push("--release".into()),
             |next: &mut Request| next.cwd = "..".into(),
+            |next: &mut Request| drop(next.young.insert("A".into(), "0".into())),
         ] {
             let mut next = request();
             change(&mut next);

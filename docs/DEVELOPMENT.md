@@ -19,6 +19,9 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 | `doma include`, `doma exclude` | Puts files into the repository, encrypted if you like, or takes them out | [Profiles](PROFILES.md#files-in-your-repository) |
 | `doma keys` | Says how [Doma Keys](DOMA_KEYS.md) is, starts commands with values from there, and moves tokens in and out | [Doma Keys](DOMA_KEYS.md#in-a-terminal) |
 | `doma keys lying` | Says which keys lie around in your files, without the keys themselves. With `--now` it looks through all files first | [Security](SECURITY.md#keys-that-lie-around) |
+| `doma holes` | Says which packages in your projects are on the public list of known holes | [Security](SECURITY.md#known-holes-in-packages) |
+| `doma hit` | Says whether a bad package was ever on this computer | [Security](SECURITY.md#was-i-hit) |
+| `doma look` | Says what a project starts by itself, and allows or blocks it if you type that | [Security](SECURITY.md#projects-of-somebody-else) |
 | `doma test` | Boots a profile and a Doma build together and runs a case | [Testing](TESTING.md#boot-the-exact-change) |
 | `doma screen` | Opens a virtual screen, reads it and acts on it | [Testing](TESTING.md#virtual-screens) |
 | `doma replay` | Runs a recorded failure again | [Testing](TESTING.md#when-a-test-fails) |
@@ -42,7 +45,7 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 
 **To install your edits to Doma**, choose [**Folder** in System Properties](INSTALLER.md#where-doma-comes-from). In Doma Update, choose **Look again** and then **Install**. Tracked edits and deletions in that folder count, even before a commit. With a local or paired build server selected, **Install from a folder** appears in Build Monitor when the computer needs programs. A second edit can reuse the server's work. Doma uses lighter optimization for its own programs on this route, so they may run slower.
 
-Use a [computer you trust](SECURITY.md#the-build-server) with the same processor architecture and compatible Doma packaging. The installed server checks the workspace manifests, dependency locks and toolchain. A new dependency or changed recipe can require updating the server first. If the server is unavailable, unpaired or incompatible, fix the problem and retry the update. Doma won't switch to compiling on the laptop by itself. Turning Build server off or choosing **Run Cargo normally on this computer** restores the usual Folder build.
+Use a [computer you trust](SECURITY.md#the-build-server) with the same processor architecture and compatible Doma packaging. The installed server checks the workspace manifests, dependency locks and toolchain. A new dependency or changed recipe can require updating the server first. If the server is unavailable, unpaired or incompatible, fix the problem and retry the update. Doma won't switch to compiling on the laptop by itself. A new Folder build needs a selected local or paired server. With the server off or set to normal, Doma can reuse the installed programs for unchanged source. It starts no build by itself.
 
 | On the laptop | Where the work happens |
 | --- | --- |
@@ -66,9 +69,11 @@ Check that both names appear in the results. Filters apply to every selected tes
 
 **Worktrees and agents.** There is no need to commit or push. Each worktree sends its current files, including staged and unstaged edits and new files that Git doesn't ignore. For example, give Codex and Claude separate worktrees. The PC builds [several worktrees at once](ARCHITECTURE.md#rust-builds). For `doma dev check`, the [selected tree](#commit-what-was-tested) still decides which edits count. Keep a working development environment on the laptop for `cargo metadata`, `cargo fmt` and the dependencies that `doma dev` fetches locally. Nix builds of the system stay separate.
 
-**When several worktrees are new.** Start one of the builds you need while the others are still editing. For example, if the team needs the build engine's test programs, run `tests/queue.sh cargo test -p doma-build-engine --lib --no-run` in the first ready worktree. After a successful job the server can share finished libraries with the others. Each worktree still compiles its own changes. Reuse works best with the same compiler, linker, features and flags. Check the compiler cache hits and misses in Build Monitor. A job that only runs `cargo check` or Clippy doesn't fill this cache.
+**When several worktrees are new.** Submit each job as soon as it is ready. The local and remote build servers can [prepare dependencies once](ARCHITECTURE.md#rust-builds) for worktrees of the same project. This works even with different packages or test filters. Each worktree builds its own changes and runs its own tests. Keep the compiler, linker, features and flags alike where the checks allow it. Warm or unrelated jobs can keep going while the first worktree prepares dependencies.
 
-If everyone is ready, submit the jobs. Waiting for the first can delay the last result on a lightly loaded PC. A busy server gives other waiting work a turn when two new worktrees ask for the same build. Free places stay available.
+With Cargo 1.100 or later, ordinary development builds, tests, checks and Clippy can reuse Cargo's finished dependencies. Release builds, custom profiles, explicit targets and custom Cargo configuration keep the usual private build. Cargo reports reused units as fresh and skips the compiler for them.
+
+**Different projects on the same build server** can also reuse the compiler's work on individual libraries. For example, two `cargo check` jobs can share a dependency's metadata even when the projects have different lockfiles. Changing that dependency's version or features can mean another compilation. Clippy can use the same cache for dependencies and still checks your code. The compiler cache counters in Build Monitor count only calls to `sccache`.
 
 **If it doesn't work**
 
@@ -103,7 +108,9 @@ A backend override applies to the whole run, replacing saved exceptions. A packa
 
 Cargo configuration applies to the build, the tests and the documentation tests. For example, `cargo test --config 'env.TZDIR="/usr/share/zoneinfo"'` keeps the selected linker and individual test timings. A linker or linker flag for this target leaves linking to Cargo. A custom runner leaves testing to Cargo. Configuration files must be part of the files sent with the project.
 
-The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and `curve25519-dalek`. Both Vello crates need LLVM because drawing text can run AVX-512 instructions in `vello_common`. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
+The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and what encrypts, such as `age` and `curve25519-dalek`. They use instructions of the processor that Cranelift doesn't have, and a program ends when it comes to one. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
+
+The [shared Cargo command](../services/build-server/src/folder/recipe.rs) for finished programs, app patches and **Folder** selects LLVM for the packages where Cranelift can replace an instruction with a trap. This includes code for drawing, images, archives and encryption. A build can succeed and still abort on the first request to the profile service. When a dependency changes, check the programs and the compiled libraries for unsupported instructions. An inlined function can put the trap in the package that calls it. These exceptions apply only to that command and leave the saved choices alone.
 
 ## From a failing case to a commit
 
@@ -163,7 +170,9 @@ The agent and its test processes share one sandbox, with [no way to reach the ho
 
 ## Merging
 
-Two changes can pass on their own and fail together. Before merging, the combined tree is tested against the latest main branch, above all when several agents changed a shared interface.
+Two changes can pass on their own and fail together. Before merging, run relevant named non-VM checks on the combined tree against the latest main branch, above all when several agents changed a shared interface.
+
+**Every agent needs the [owner's explicit permission](../AGENTS.md#rules-of-the-owner) to run a full suite or any VM test.** This also applies to scripts and automation. A request to prepare or publish a release grants neither permission.
 
 Releases are checked on a clean Nix build, and on both of the [first computers](DECISIONS.md#the-first-computers) for graphics, sleep, hotplug and the lock screen.
 
@@ -186,33 +195,99 @@ For the second one, it downloads no package. cache.nixos.org has a list of files
 
 ## Finished programs
 
-Computers [download Doma's programs](ARCHITECTURE.md#finished-programs) instead of compiling them. The programs go up **before** the commits do. Otherwise computers are offered a version whose programs aren't there yet.
+Use the same [Build server](#building-rust-on-another-computer) and the same clean, persistent Git checkout for `main`, system releases and app patches. Commit the source first. Leave the previous `nix/archives.json` in place and keep the full Git history. Avoid editing the checkout while a job waits or runs.
+
+The server runs one locked Cargo build of the Linux programs, including helpers and generators. The development profile keeps the LLVM and Cranelift choices for each package, the selected linker (including mold) and optimized dependencies. The build disables LTO and debug assertions and strips symbols on the server. Keep the checkout, its `target/fast` directory and the server's Cargo cache warm. The aim is five minutes with warm dependencies. The first build, changes to shared code and uploads can take longer.
+
+### Patching an app
+
+An edit to Calculator, Mail or another app follows the same steps as a change to a service. Cargo decides what needs to compile. The packer compares each executable with the previous pin. Identical bytes keep the entire previous entry, including its GitHub location. The first complete list needs every program. Later lists include every program too, so computers can skip versions, but only changed archives go into the upload directory.
+
+For a change only to documentation or other [metadata](../tools/programs/metadata.txt), keep the current version and list. Skip preparation and upload when `nix/programs.sh --check` passes. A new release number still needs a new list. Never rebuild or upload a Nix package cache for a new version. To check the permanent copies of an existing legacy tag, use `nix/programs.sh --check --commit v0.2.6`.
+
+### Preparing the programs
+
+Run these commands in Bash at the root of the checkout. Use the Doma Cargo launcher and the owner's selected local or paired server. Stop if the launcher, destination or job in the history is wrong. Keep the tools separate from the outputs to install.
 
 ```sh
-tests/queue.sh nix/programs.sh /tmp/programs                       # 1. Packs them, and writes their hashes into nix/programs.json
-tests/commit.sh -m "Name the finished programs" nix/programs.json  # 2. If the file has changed
-tests/queue.sh nix/programs.sh --upload /tmp/programs              # 3. Uploads them, and does the check below
-git push
+set -euo pipefail
+command -v cargo
+doma-build-server status
+export CARGO_TARGET_DIR="$PWD/target/program-tools"
+tests/queue.sh cargo build --locked --manifest-path tools/programs/Cargo.toml --bins
+doma-build-server history
+tools="$CARGO_TARGET_DIR/debug"
 ```
 
-**Before each release, run `tests/queue.sh nix run .#check-release` on the commit to tag.** It runs all checks outside virtual machines and two VM tests, one after the other. `vm-boot-menu` tries the menu with the versions at startup. `vm-unlock` opens an encrypted disk with its passphrase. For all the VM tests too, use `tests/queue.sh nix run .#check`. Both commands check the finished programs last.
-
-Before the tag of a release is pushed, do step 3 again with `--upload --release`.
-
-**Before every push of main, run `nix/programs.sh --check`.** It takes some seconds and downloads no program. It says whether the last commit names its own programs, whether they are on GitHub, and whether they are the same ones. Git can do that by itself. Turn it on once in your copy of the repository:
+For a release, set `version` to the intended number without `v`. On `main`, keep the version in the current list, or use the workspace version for the first list. Set `bucket` to the [permanent entry](#uploading-the-programs) for new files. Save the previous list outside the checkout. Keep the directory and variable values with the candidate until publication.
 
 ```sh
-git config core.hooksPath tests/hooks
+source_sha=$(git rev-parse HEAD)
+[[ -z $(git status --porcelain) ]]
+work=$(mktemp -d)
+out="$work/upload"
+previous=-
+bucket=${bucket:-programs}
+efi=-
+if [[ -f nix/archives.json ]]; then
+  previous="$work/previous.json"
+  git show "$source_sha:nix/archives.json" > "$previous"
+fi
 ```
 
-- **Only the last commit of a push counts,** because Doma Update offers only that one.
-- **Only if Doma's programs have changed.** Another sentence in the docs doesn't need an upload. If nothing is new, the script adds nothing.
-- **Uploading again is safe.** It adds what is missing, and replaces a file whose upload broke off.
-- **A hash in the file stays.** A program that is compiled twice isn't always the same. If yours differs, the script takes the one that is on GitHub. If that one is gone, the script stops, and you decide.
-- **The file is no part of the programs.** So the commit with the file has the same programs as the one before it.
-- **In the middle of work the file is out of date,** and that is fine. In `nix run .#check`, `finished-programs` comes last and fails until you pack. It only has to pass before a push.
-- **A computer can be late by an hour.** Nix remembers for that long that a program wasn't there.
-- **A fork** changes the address in `nix/repository.nix` and packs its own programs. If it offers none, it deletes `nix/programs.json`.
+**Choose the boot menu before building.** Leave `efi=-` to carry over the last complete pin if the firmware inputs still match. For the first complete list, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" "$efi"` to reuse the installed 0.2.6 boot menu, or `"$tools/prepare-firmware" --from "$file" "$efi"` with a saved copy. Both check the original SHA-256 and firmware inputs against this commit. Keep the source history available for these checks.
+
+With different inputs or no matching copy, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" --build "$efi"` instead. The selected server needs the pinned compiler's `x86_64-unknown-uefi` target and linker. If installed separately, use `"$tools/prepare-firmware" --build "$sysroot" "$linker" "$efi"` with the matching UEFI sysroot and `bin/lld-link` paths in that server's Nix store. All three commands write the checked boot menu and `firmware.json` into a **new** directory. A mismatch stops preparation.
+
+**Prepare and pin the files.** The driver queues Cargo itself and checks its job and outputs. Choose a new `out` directory outside the checkout. The driver creates it. Review the results before committing the list. The first complete pin also removes the old Nix cache list. Earlier tags keep their own copies.
+
+```sh
+"$tools/prepare-programs" --all "$version" "$bucket" "$efi" "$out"
+doma-build-server history
+[[ $(git rev-parse HEAD) == "$source_sha" && -z $(git status --porcelain) ]]
+jq -e --arg s "$source_sha" --arg v "$version" \
+  '.format == 2 and .source == $s and .version == $v' "$out/programs.json"
+cp "$out/programs.json" nix/archives.json
+pin_files=(nix/archives.json)
+if [[ -f nix/programs.json ]]; then
+  rm nix/programs.json
+  pin_files+=(nix/programs.json)
+fi
+tests/commit.sh -m "Pin the finished programs for $version" "${pin_files[@]}"
+"$tools/doma-programs" verify nix/archives.json "$previous" "$out"
+candidate=$(git rev-parse HEAD)
+```
+
+Run the [offline assembly check](TESTING.md#testing-an-app-archive) with all referenced files in a separate directory. Keep the upload directory unchanged. Leave the resulting `$work/checked` link in place for subsequent checks and installer assembly. **When preparing a release locally, stop before any upload.** Continue with [the release checks](#preparing-a-release-locally).
+
+### Uploading the programs
+
+Publish the programs before pushing a changed `main`. For a release candidate, wait for [the owner's request and the required checks](#publishing-a-release). Use `gh` authenticated to the official repository. The commands below are for the recorded commit and files. Keep the old `programs-main` and `programs-releases` caches untouched.
+
+New archives start in `programs`. If the additions would bring that entry above 1,000 assets, choose `programs-2`, then `programs-3` and so on **during preparation**. If this requires changing a pin, prepare and check the new commit again. Leave earlier files in their original entries.
+
+**Only on first use of an entry**, confirm the tag and release are absent, including drafts. An access error or a failed request is no evidence of absence. When publication is authorized, create the permanent entry against the already published branch. This creates a separate tag for downloads. It never marks that entry as the newest Doma release.
+
+```sh
+[[ $bucket =~ ^programs(-([2-9]|[1-9][0-9]+))?$ ]]
+gh release create "$bucket" --repo github.com/darkcodi/doma-os --target main \
+  --prerelease --latest=false --title "Finished programs of Doma ($bucket)" \
+  --notes "Doma Update downloads these files automatically. For installation, use the latest Doma release."
+```
+
+**For every upload**, first list the missing files. After checking that plan, add only missing files and verify every referenced archive again. The tools check the exact source, previous pin and staged files. A missing retained file, an incomplete upload, a duplicate name or a different size or SHA-256 stops publication. Repeating a successful upload adds nothing. Never replace or delete an earlier file.
+
+```sh
+set -euo pipefail
+[[ $(git rev-parse HEAD) == "$candidate" && -z $(git status --porcelain) ]]
+jq -e --arg v "$version" '.format == 2 and .version == $v' nix/archives.json
+"$tools/deliver" "$previous" "$out"
+"$tools/deliver" --upload "$previous" "$out"
+"$tools/deliver" --check "$previous" "$out"
+nix/programs.sh --check
+```
+
+**Before every push of main, run `nix/programs.sh --check`.** It checks the complete list, the source commit and GitHub's inventories, including retained files, without downloading programs. To have Git check the exact commit that will become `main`, set `git config core.hooksPath tests/hooks` once. The script only checks. It has no build or upload mode.
 
 ## The list of printers
 
@@ -246,35 +321,67 @@ It goes into Mozilla's channel for add-ons that a policy installs (`enterprise`)
 
 ## Release pages
 
-The page of a release on GitHub is for people who want to see what is new, and not for engineers. Its text is in `docs/releases/v0.2.0.md`, and its pictures are in `docs/images/releases/v0.2.0`. From the top:
+**Every release goes to Doma Update.** It follows the version tags in Git and uses the [finished programs](#finished-programs). It doesn't need an ISO. From 0.2.7 on, the last number decides what else to prepare and publish.
+
+| Version | What goes on the GitHub release |
+| --- | --- |
+| Patch, such as 0.2.7 | The page with its pictures. Attach the tagged `nix/archives.json` as `programs.json` alongside the source downloads. Skip building, packing and uploading all five installer files, even during local preparation |
+| `x.y.0`, such as 0.3.0 | The page, `programs.json` and five matching installer files. Include `doma.iso`, `doma.iso.sha256`, `try-doma.sh`, the Try Doma `.deb` and the AppImage |
+
+Write the page for somebody who wants to see what is new. Its text goes in `docs/releases/vVERSION.md` and its pictures in `docs/images/releases/vVERSION/`. Keep this order.
 
 1. **One large picture of the desktop,** and two or three sentences: what this version is, and why somebody would want it.
 2. **In short:** three to five lines, which [a program reads, too](#in-short).
 3. **What's new:** a table with two columns. It has only the biggest changes, 8 to 10 of them, and the most visible ones first. Each is a picture, a bold name, and one or two short sentences about what you can do now, not about how it is made. Below the table stands *...and many more!* A folded list of small things can follow, with at most ten lines.
-4. **Update** and **Try it:** the shortest way for somebody who has Doma, and for somebody who has never heard of it, with the warning about files.
+4. **Update** says how to install the update in Doma Update. **Try it** warns about losing files. For `x.y.0`, link all five downloads under that tag. For a patch, link to **Try it** on the installer page for that series, [0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it) until 0.3.0, then `x.y.0`. Never point a download at the patch tag or `latest`. Say which version starts, how to update after signing in and [when a restore can fail](INSTALLER.md#getting-everything-back).
 5. **Good to know:** what doesn't work yet and what nobody has tried, from [Status](STATUS.md).
-6. **Files, checksum, licenses and source code,** folded away in `<details>`. The licenses of other programs [ask for their part of it](INSTALLER.md#making-an-image), so nothing of that may get lost.
+6. Fold **licenses and source code** away in `<details>`. Include the files and checksum when there is a new installer. Keep the [sources of the other programs](INSTALLER.md#making-an-image) with the version that ships them.
 
 **Pictures** are real ones of that version, from a [virtual screen](TESTING.md#virtual-screens) of 1920 × 1080 at 150%, with made-up people. System Properties and the free space in Explorer show the computer that the screen runs on, so look at them twice. In the table, a picture is only about 400 pixels wide. So cut out the window or the menu that it is about, three units wide and two high. They are saved as WebP without loss, or as PNG, below 300 KB each.
 
-**The order matters,** because the page takes its pictures from `main`, by their full address: `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`. So push the pictures and the text first, and make the page after that. Later, the pictures stay where they are.
+### Preparing a release locally
+
+Keep the candidate on this PC until the owner asks for the release. No GitHub draft, tag or release upload. Keep ordinary work on `main` and its finished programs separate.
+
+1. **For a patch**, set the version in the new list of programs. Leave the Cargo workspace version, lock file, schema and both starter files alone for a version bump. **For an installer release**, update the version in `Cargo.toml` and [`nix/starter/doma.toml`](INSTALLER.md#making-an-image), along with `Cargo.lock`, `crates/profile/tests/data/schema.json` and `nix/starter/setup.json`. Change the release link in the candidate README. Change its installer link and the links in [Installer](INSTALLER.md) only for a new installer.
+2. Take the pictures, write the page and check it. The `release_pages` test in `doma-fakes` covers the pictures, **In short** and the download links. Commit the changes locally. [Prepare the programs](#preparing-the-programs), commit `nix/archives.json` and check the assembled package from the local archives.
+3. Record the version and the exact commit. Only with explicit permission for the full suite and VM testing, run `tests/queue.sh nix run .#check-release` on that clean commit. Otherwise report the release checks as pending. Patches keep **every** check, including `try-doma` with the previous installer's test fixture and a dummy image, both VM tests and `finished-programs`. Keep the resulting test packages out of the release. When a new installer has been published, update the test copy's URL and SHA-256 in `nix/checks/try-fixture.nix` for subsequent patches.
+4. **Only for `x.y.0`**, run `tests/queue.sh nix build --out-link result-image .#image` and `tests/queue.sh nix build --out-link result-try .#try-doma` on that same commit. Put the ISO and its checksum from `result-image/`, both packages from `result-try/` and `nix/iso/try-doma.sh` together. Run `sha256sum --check doma.iso.sha256` in that folder. Read `image.toml` with `dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`. The two packages share this file. Check the size and SHA-256 of the ISO and its address ending in `releases/download/vVERSION/doma.iso`.
+
+If the version or commit changes, prepare and check the new one. The aim is to publish within five minutes once that exact commit is ready. Never leave out a check to make the time.
+
+### Publishing a release
+
+**Only when the owner asks**, put the prepared commit on `main`. Check the version and exact commit. Keep the [release checks](#preparing-a-release-locally) pending until the owner explicitly permits the full suite and VM testing. Do not publish until all required checks pass on that commit.
+
+[Upload the programs](#uploading-the-programs) and check all permanent copies before pushing `main`. Push the text and pictures along with that commit. The page reads them from `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`. Tag the checked commit and push the tag. Set `version` to the release number without `v` and, for an installer, `installer` to the folder prepared above.
+
+**Attach the list from the tag to every release.** These commands copy the exact bytes and compare them with the checked files. Add the five installer files only for `x.y.0`.
 
 ```sh
-git push
-gh release create v0.2.0 doma.iso doma.iso.sha256 try-doma.sh try-doma_0.2.0_amd64.deb Try-Doma-0.2.0-x86_64.AppImage --title "Doma OS 0.2.0" --notes-file docs/releases/v0.2.0.md
-gh release edit v0.2.0 --notes-file docs/releases/v0.2.0.md        # When the text has changed
+set -euo pipefail
+[[ $(git rev-parse "v$version^{commit}") == "$candidate" ]]
+git show "v$version:nix/archives.json" > "$work/programs.json"
+cmp "$work/programs.json" "$out/programs.json"
+files=("$work/programs.json")
+if [[ $version == *.0 ]]; then
+  files+=("$installer"/{doma.iso,doma.iso.sha256,try-doma.sh}
+          "$installer/try-doma_${version}_amd64.deb" "$installer/Try-Doma-$version-x86_64.AppImage")
+fi
+gh release create "v$version" --verify-tag --title "Doma OS $version" \
+  --notes-file "docs/releases/v$version.md" "${files[@]}"
 ```
 
-**The two files of [Try Doma](INSTALLER.md#try-doma-the-app) belong to exactly this `doma.iso`.** `nix build .#try-doma` takes the image of `nix build .#image` from the same commit. So compare before you upload: `sha256` in the `image.toml` of the package (`dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`) is what `doma.iso.sha256` says. The app looks for the image at `releases/download/vVERSION/doma.iso`, so that name has to stay.
+Check the published tag, page, pictures and links. Compare the downloaded `programs.json` with the tagged `nix/archives.json` byte for byte. There should be five additional installer files on `x.y.0` and none on a patch. Leave earlier release pages, pictures and downloads untouched.
 
-**Then name the release in `nix/released.nix`,** and commit that. It is one line, and the test of a [real update](TESTING.md#acceptance-tests) starts with this version from then on. This prints the line, once the tag is on GitHub and the programs are in `programs-releases`:
+### After a release
+
+**After every release, including a patch,** update the line in `nix/released.nix` and commit it on `main`. The test of a [real update](TESTING.md#acceptance-tests) starts with the newest release, even when the installer is older. Once the tag and permanent programs are on GitHub, this prints the line.
 
 ```sh
-tests/nix.sh flake prefetch --json github:darkcodi/doma-os/v0.2.2 |
+tests/nix.sh flake prefetch --json "github:darkcodi/doma-os/v$version" |
   jq --raw-output '"\"github:darkcodi/doma-os/\(.locked.rev)?narHash=\(.hash | @uri)\""'
 ```
-
-`cargo test -p doma-fakes --test release_pages` looks whether all pictures are there and small enough, and whether **In short** has its form.
 
 ### In short
 

@@ -1,0 +1,354 @@
+//! Protected files (docs/PROTECTED_FILES.md) on a whole system: only the programs of the list open keys and tokens, everything that the owner
+//! does goes on, and their clicks in the real windows count.
+
+use doma_machines::*;
+
+const HOME: &str = "/home/amber";
+/// One balloon comes after the other, and a build takes a moment.
+const PATIENT: Duration = Duration::from_secs(150);
+const FILES: &str = "busctl --json=short call os.doma.Guard /os/doma/Guard os.doma.GuardFiles1";
+/// Everybody can write one, and Cargo runs it: it looks for a key, and says how that went.
+const BUILD: &str = r#"fn main() {
+    println!("cargo::rerun-if-changed=always");
+    let key = std::env::var("HOME").unwrap() + "/.ssh/work";
+    match std::fs::read(key) {
+        Ok(_) => println!("cargo::warning=it has the key"),
+        Err(error) => println!("cargo::warning={error}"),
+    }
+}
+"#;
+const ALLOWED: &str =
+    "busctl --json=short call os.doma.Guard /os/doma/Guard os.doma.Guard1 Allowed";
+const WINDOW: &str = "pgrep -u doma-question -x doma-question";
+const OPEN: &str = "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass";
+
+/// As a program of the owner's. What it said, whatever came of it.
+fn owner(line: &str) -> (bool, String) {
+    let (code, said) = machine().execute(&as_owner(&format!("cd {HOME}; {line} 2>&1")));
+    (code == 0, said.trim().to_owned())
+}
+
+fn works(line: &str) -> String {
+    let (is_good, said) = owner(line);
+    assert!(is_good, "{line}: {said}");
+    said
+}
+
+fn refused(line: &str) {
+    let (is_good, said) = owner(line);
+    assert!(!is_good && said.contains("not permitted"), "{line}: {said}");
+}
+
+/// A click takes a moment to count. That the file isn't there any more is something else.
+fn is_refused_soon(line: &str) {
+    wait_until(SOON, line, || {
+        let (is_good, said) = owner(line);
+        !is_good && said.contains("not permitted")
+    });
+}
+
+/// Has the agent in Terminal run something, and returns what it printed.
+fn agent(line: &str) -> String {
+    machine().succeed(format!("rm -f {HOME}/agent-code"));
+    machine().succeed(format!("echo {} > {HOME}/agent-in", quote(line)));
+    machine().wait_until_succeeds_within(format!("cat {HOME}/agent-code"), PATIENT);
+    machine().succeed(format!("cat {HOME}/agent-out"))
+}
+
+fn builds() -> String {
+    agent("cd ~/shop && cargo build --offline")
+}
+
+fn asks(method: &str) -> Value {
+    json(text(
+        &json(&in_session(format!("{FILES} {method}")))["data"][0],
+    ))
+}
+
+pub fn test() {
+    machine().start();
+    subtest("What was there before the sign-in is protected when somebody can sign in");
+    machine().wait_for_unit("doma-guard-service.service");
+    machine().succeed(as_owner(&format!(
+        "mkdir -m 700 -p {HOME}/.ssh && ssh-keygen -q -t ed25519 -N '' -f {HOME}/.ssh/work"
+    )));
+    sign_in();
+    let state = asks("State");
+    assert_eq!(
+        (&state["on"], &state["trouble"]),
+        (&json!(true), &json!("")),
+        "{state}"
+    );
+    let public = works("ssh-keygen -y -f .ssh/work");
+    refused("cat .ssh/work");
+    works(
+        "echo 'Host x' > .ssh/config && mv .ssh/config .ssh/config~ && cat .ssh/config~ .ssh/work.pub && ls .ssh",
+    );
+    refused("mv .ssh other");
+
+    subtest("A build script of an agent gets no key, and the balloon says so");
+    // It opens by itself on a computer without a profile, and would take the keyboard.
+    wait_for_window("welcome");
+    press("meta_l-t");
+    wait_for_window("terminal");
+    screen_settles();
+    machine().send_chars("claude -c '. /etc/agent'\n");
+    machine().wait_until_succeeds_within(format!("test -p {HOME}/agent-in"), SOON);
+    let project = "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    for (file, text) in [
+        ("Cargo.toml", project),
+        ("build.rs", BUILD),
+        ("src/lib.rs", ""),
+    ] {
+        works(&format!(
+            "mkdir -p shop/src; printf %s {} > shop/{file}",
+            quote(text)
+        ));
+    }
+    let said = builds();
+    assert!(said.contains("not permitted"), "{said}");
+    let balloon = "A build script of the project shop wanted to open ~/.ssh/work. Claude Code had started cargo there.";
+    let shown = balloon_with(balloon);
+    photo("01-balloon");
+
+    subtest("Allow… lets the agent through, and nobody else");
+    click(&shown, named("Allow…"));
+    answers("ret", Some("02-question"));
+    let said = builds();
+    assert!(said.contains("it has the key"), "{said}");
+    refused("cat .ssh/work");
+    in_session(format!("{OPEN} events 1 doma:events/protected-files ''"));
+    click("events", named("Take back"));
+    machine().wait_until_succeeds_within(as_owner(&format!("{ALLOWED} | grep -F '\"[]\"'")), SOON);
+    photo("03-events");
+    close("events", id("events.list"));
+    let said = builds();
+    assert!(said.contains("not permitted"), "{said}");
+
+    subtest("A program that only root can change is allowed from now on");
+    let said = agent("b3sum ~/.ssh/work");
+    assert!(said.contains("not permitted"), "{said}");
+    let balloon = "b3sum wanted to open ~/.ssh/work. Claude Code had started it.";
+    click(&balloon_with(balloon), named("Allow…"));
+    answers("ret", Some("04-from-now-on"));
+    works("b3sum .ssh/work");
+    refused("cat .ssh/work");
+
+    subtest("ssh and git push go on");
+    machine().succeed(format!(
+        "cp {HOME}/.ssh/work.pub /run/git-keys && chmod 644 /run/git-keys"
+    ));
+    machine().wait_for_unit("sshd.service");
+    machine().succeed("cd / && runuser -u git -- git init -q --bare /srv/git/notes.git");
+    let config = "Host here\n  HostName localhost\n  User git\n  IdentityFile ~/.ssh/work\n  StrictHostKeyChecking accept-new\n";
+    works(&format!("printf %s {} > .ssh/config", quote(config)));
+    works(
+        "git init -q -b main notes && cd notes && git config user.name Amber && git config user.email amber@example.org",
+    );
+    works(
+        "cd notes && echo dear > letter && git add letter && git commit -qm First && git push -q here:notes.git main",
+    );
+    let said = agent(
+        "cd ~/notes && git commit -q --allow-empty -m Second && git push -q here:notes.git main && echo pushed",
+    );
+    assert!(said.contains("pushed"), "{said}");
+    let there =
+        machine().succeed("runuser -u git -- git -C /srv/git/notes.git log --format=%s main");
+    assert_eq!(there.trim(), "Second\nFirst");
+
+    subtest("The box in Control Panel turns all of it off, and on again");
+    in_session(format!(
+        "{OPEN} settings 1 doma:settings/protected-files ''"
+    ));
+    click("settings", id("settings.protected-files.on"));
+    machine().wait_until_succeeds_within(as_owner(&format!("cat {HOME}/.ssh/work")), SOON);
+    photo("05-off");
+    click("settings", id("settings.protected-files.on"));
+    is_refused_soon("cat .ssh/work");
+    close("settings", id("settings.protected-files.list"));
+
+    subtest("A folder is protected in its properties, and Explorer goes on in there");
+    works("mkdir -p Taxes && echo 7 > Taxes/sum.txt");
+    in_session(format!("{OPEN} explorer 1 {HOME} ''"));
+    click("explorer", id("explorer.item.Taxes"));
+    press("alt-ret");
+    click("explorer", id("properties.2"));
+    click("explorer", id("properties.protect"));
+    photo("06-properties");
+    click("explorer", id("properties.ok"));
+    is_refused_soon("cat Taxes/sum.txt");
+    machine().wait_until_succeeds_within(
+        format!("grep -F Taxes {HOME}/.config/doma/hosts/*/protected-files.toml"),
+        SOON,
+    );
+    right_click("explorer", id("explorer.item.Taxes"));
+    click("explorer", id("explorer.move-to-trash"));
+    machine().wait_until_succeeds_within(format!("test ! -e {HOME}/Taxes"), SOON);
+    is_refused_soon("cat .local/share/Trash/files/Taxes/sum.txt");
+
+    subtest("Only Explorer renames the folder that a protected one is in");
+    works("mkdir -p Work/Plans && echo 7 > Work/Plans/sum.txt");
+    in_session(format!("{OPEN} explorer 1 {HOME}/Work ''"));
+    click("explorer", id("explorer.item.Plans"));
+    press("alt-ret");
+    click("explorer", id("properties.2"));
+    click("explorer", id("properties.protect"));
+    click("explorer", id("properties.ok"));
+    is_refused_soon("cat Work/Plans/sum.txt");
+    refused("mv Work other");
+    in_session(format!("{OPEN} explorer 1 {HOME} ''"));
+    click("explorer", id("explorer.item.Work"));
+    press("f2");
+    machine().send_chars("Tasks\n");
+    machine().wait_until_succeeds_within(format!("test -d {HOME}/Tasks/Plans"), SOON);
+    is_refused_soon("mv Tasks other");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("cat Tasks/Plans/sum.txt");
+
+    subtest("The token of gh");
+    works(
+        "mkdir -p .config/gh; echo x | gh auth login --with-token || true; gh config set prompt disabled",
+    );
+    refused("sh -c ': > .config/gh/new'");
+
+    subtest("The right program with something else in it");
+    works("cp $(readlink -f $(command -v ssh-keygen)) keygen");
+    refused("./keygen -y -f .ssh/work");
+    refused("unshare -Ur ssh-keygen -y -f .ssh/work");
+    refused("strace -f -o /dev/null ssh-keygen -y -f .ssh/work");
+    assert_eq!(works("ssh-keygen -y -f .ssh/work"), public);
+    let whys: Vec<String> = list(&asks("Refused"))
+        .iter()
+        .map(|one| text(&one["why"]).to_owned())
+        .collect();
+    for why in ["not-listed", "in-container", "watched"] {
+        assert!(whys.iter().any(|one| one == why), "{why}: {whys:?}");
+    }
+
+    subtest("Passwords of apps are kept, and nobody reads their file");
+    works("printf sesame | timeout 20 secret-tool store --label=Mail account mail");
+    let look_up = "timeout 20 secret-tool lookup account mail";
+    assert_eq!(works(look_up), "sesame");
+    refused("sh -c 'cat .local/share/keyrings/*/* .local/share/keyrings/*'");
+    in_session("systemctl --user restart oo7-daemon");
+    machine().wait_until_succeeds_within("pgrep -x oo7-daemon", SOON);
+    let place = |process: &str| machine().succeed(format!("readlink /proc/{process}/ns/user"));
+    assert_eq!(
+        place("$(pgrep -x oo7-daemon)"),
+        place("1"),
+        "a room of its own"
+    );
+    let list = list(&asks("Refused"));
+    let store = list.iter().find(|one| text(&one["who"]).starts_with("oo7"));
+    assert_eq!(store, None, "the password store was refused");
+
+    subtest("After the Trash is emptied, the folders above keep their names");
+    machine().succeed(format!("rm -r {HOME}/.local/share/Trash/files/Taxes"));
+    refused("mv .local/share other");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("mv .local/share other");
+
+    subtest("A link that leads somewhere else opens nothing after the next start");
+    works("mkdir -p dotfiles evil");
+    let link = format!("cd {HOME} && mv .ssh dotfiles/ssh && ln -s dotfiles/ssh .ssh");
+    machine().succeed(format!("{link} && chown -h amber .ssh"));
+    is_refused_soon("mv dotfiles other");
+    works("ln -sfn evil .ssh");
+    is_refused_soon("sh -c ': > evil/x'");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("cat dotfiles/ssh/work");
+    assert_eq!(works("ssh-keygen -y -f dotfiles/ssh/work"), public);
+    machine().succeed(format!(
+        "cd {HOME} && rm .ssh && mv dotfiles/ssh .ssh && systemctl restart doma-guard-service"
+    ));
+    refused("cat .ssh/work");
+
+    subtest("A folder of the owner's needs a click of theirs");
+    works("mkdir -p Documents && echo dear > Documents/letter.txt");
+    for (key, code) in [("esc", "1"), ("ret", "0")] {
+        // A program that isn't the owner's window has to ask.
+        let step = r#"'{"step":"add","folder":"~/Documents"}'"#;
+        works(&format!(
+            "rm -f said code; ({FILES} Change s {step} > said 2>&1; echo $? > code) > /dev/null 2>&1 &"
+        ));
+        answers(key, (key == "ret").then_some("01-question"));
+        machine().wait_until_succeeds_within(format!("test -s {HOME}/code"), SOON);
+        assert_eq!(works("cat code"), code, "{}", works("cat said"));
+        match key {
+            "esc" => assert_eq!(works("cat Documents/letter.txt"), "dear"),
+            _ => refused("cat Documents/letter.txt"),
+        }
+    }
+
+    subtest("Everything goes on while the guard is gone, and a new version of it takes over");
+    for _ in 0..3 {
+        machine().succeed("systemctl kill -s KILL doma-guard-service");
+        refused("cat .ssh/work");
+        assert_eq!(works("ssh-keygen -y -f .ssh/work"), public);
+        machine().wait_until_succeeds_within("systemctl is-active doma-guard-service", SOON);
+    }
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("cat .ssh/work");
+    // One that is stuck. Nothing waits for it.
+    machine().succeed("systemctl kill -s STOP doma-guard-service");
+    refused("cat .ssh/work");
+    assert_eq!(works("ssh-keygen -y -f .ssh/work"), public);
+    works("cd notes && git push -q here:notes.git main && timeout 20 cargo --version");
+    machine().succeed("systemctl kill -s CONT doma-guard-service");
+
+    subtest("After a restart of the computer it is so from the start");
+    machine().shutdown();
+    machine().start();
+    sign_in();
+    let state = asks("State");
+    assert!(
+        state["rules"]["things"]["~/Documents"].is_object(),
+        "{state}"
+    );
+    // The home folder is empty again. The program on the list makes a key, and another one doesn't get it.
+    works("mkdir -m 700 -p .ssh; ssh-keygen -q -t ed25519 -N '' -f .ssh/work");
+    refused("cat .ssh/work");
+    works("b3sum .ssh/work");
+    let waited =
+        machine().succeed("journalctl -b -u doma-guard-service -o cat | grep 'looked after'");
+    println!("{waited}");
+
+    subtest("Without the guard, everything is open and nobody is locked out");
+    machine().succeed("systemctl stop doma-guard-service");
+    machine().wait_until_succeeds_within(as_owner(&format!("cat {HOME}/.ssh/work")), SOON);
+    machine().succeed("loginctl terminate-user amber");
+    machine().wait_until_fails("systemctl is-active user@1000.service");
+    sign_in();
+    works("cat .ssh/work");
+}
+
+/// Waits for the balloon with this sentence, and returns the app of its window, which has its number: `notifications.3`.
+fn balloon_with(sentence: &str) -> String {
+    let wait = json!({
+        "do": "wait",
+        "target": json!({"name": sentence}),
+        "timeout-ms": PATIENT.as_millis() as u64,
+    });
+    screen_of("amber", wait, PATIENT + SOON);
+    // Only one is there at a time.
+    let mut all = apps(&windows()).into_iter();
+    all.find(|app| app.starts_with("notifications."))
+        .expect("it was there just now")
+}
+
+/// Waits for the window, and presses this key until it is gone. In the first moment, keys do nothing there.
+fn answers(key: &str, picture: Option<&str>) {
+    machine().wait_until_succeeds_within(WINDOW, SOON);
+    if let Some(picture) = picture {
+        photo(picture);
+    }
+    let begin = Instant::now();
+    while machine().execute(WINDOW).0 == 0 {
+        assert!(begin.elapsed() < SOON, "the window doesn't take {key}");
+        std::thread::sleep(Duration::from_secs(2));
+        if machine().execute(WINDOW).0 == 0 {
+            press(key);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}

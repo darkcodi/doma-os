@@ -8,6 +8,8 @@
 const NAME: usize = 48;
 /// The same for the name of an app, which stands in a question up to four times.
 const APP: usize = 32;
+/// And for a program that wants something.
+const PROGRAM: usize = 60;
 /// So many pixels a name may have on a button. An ordinary letter counts 7, and there are two more buttons beside it.
 const ON_A_BUTTON: usize = 154;
 /// The name of an address can have 253 letters. So many show.
@@ -119,9 +121,18 @@ pub fn short_name(text: &str) -> String {
     quoted(short, is_one_word)
 }
 
+/// The same for whoever the guard has found out, such as *A build script of the project shop*. It stands in a question only once or twice.
+pub fn program(text: &str) -> String {
+    called(text, PROGRAM)
+}
+
 /// The name of an app. It comes from the service, but the maker of the app chose it.
 pub fn app(text: &str) -> String {
-    let name = cut(&clean(text), APP, 10);
+    called(text, APP)
+}
+
+fn called(text: &str, most: usize) -> String {
+    let name = cut(&clean(text), most, 10);
     let name = if name.is_empty() {
         "An app".into()
     } else {

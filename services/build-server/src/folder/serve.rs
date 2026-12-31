@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Service, store::Store};
+use doma_build_engine::Event;
 use std::io::BufReader;
 
 impl Service {
@@ -9,7 +10,6 @@ impl Service {
         peer: Option<&str>,
         socket: &impl AsFd,
         stop: &Cancellation,
-        live_usage: bool,
     ) -> Result<()> {
         let settings = self.state.settings()?;
         ensure!(
@@ -47,7 +47,6 @@ impl Service {
             wire,
             job: job.as_mut(),
             stop,
-            live_usage,
         };
         let result = connection.run(self, peer.unwrap_or("local"), socket, request);
         if let Err(error) = &result {
@@ -70,28 +69,27 @@ struct Connection<'a, W> {
     wire: &'a mut W,
     job: Option<&'a mut Recorder>,
     stop: &'a Cancellation,
-    live_usage: bool,
 }
 
 impl<W: Read + Write> Connection<'_, W> {
-    fn update(&mut self, event: WorkerEvent) -> Result<()> {
-        match event {
-            WorkerEvent::Stage(label) => self.stage(label),
-            WorkerEvent::Progress { done, total } => {
-                let unit = if total == 1 { "package" } else { "packages" };
-                self.stage(&format!("Building · {done} of {total} {unit}"))
-            }
-            WorkerEvent::Usage(sample) => {
-                ensure!(!self.stop.cancelled(), "The build was cancelled.");
+    fn update(&mut self, event: Event) -> Result<()> {
+        ensure!(!self.stop.cancelled(), "The build was cancelled.");
+        let reply = match event {
+            Event::Stage(label) => return self.stage(&label),
+            Event::Usage(sample) => {
                 if let Some(job) = &mut self.job {
                     job.usage(sample)?;
                 }
-                if self.live_usage {
-                    send(self.wire, &Reply::Usage(sample))?;
-                }
-                Ok(())
+                Reply::Usage(sample)
             }
-        }
+            Event::Stdout(data) | Event::Stderr(data) => {
+                if let Some(job) = &mut self.job {
+                    job.log(&data)?;
+                }
+                Reply::Log(String::from_utf8_lossy(&data).into_owned())
+            }
+        };
+        send(self.wire, &reply)
     }
 
     fn stage(&mut self, label: &str) -> Result<()> {
@@ -118,8 +116,8 @@ impl<W: Read + Write> Connection<'_, W> {
         };
         let id = request.id()?;
         // A Cargo client chooses its own worktree identifier. Use a separate
-        // client namespace here so no Cargo job can write the private store.
-        let client = files::digest(format!("folder/v1/{peer}").as_bytes())?;
+        // client namespace here so no Cargo job can write these build products.
+        let client = client_key(peer)?;
         let start = Instant::now();
         let store = Store::acquire(&service.state, &client, &client, socket, || {
             self.stage("Waiting for the worktree")
@@ -145,54 +143,59 @@ impl<W: Read + Write> Connection<'_, W> {
             job.record.transfer = transfer.clone();
         }
 
-        let output = tempfile::tempdir_in(&service.state.cache)?;
-        self.stage("Waiting for the build server")?;
-        let queue = Instant::now();
+        #[cfg(test)]
+        let worker = &service.folder_worker;
+        #[cfg(not(test))]
+        let worker = crate::folder_worker::build;
         let stop = self.stop;
-        let built = service.engine.run_folder(stop, |threads| {
-            let queued_ms = (waiting + queue.elapsed()).as_millis() as u64;
-            let start = Instant::now();
-            self.stage("Building")?;
-            #[cfg(test)]
-            let worker = &service.folder_worker;
-            #[cfg(not(test))]
-            let worker = crate::folder_worker::build;
-            let work = worker(
-                &store.source,
-                &store.target,
-                &request.plan,
-                output.path(),
-                threads,
-                stop,
-                &mut |event| self.update(event),
-            )?;
-            Ok(Built {
-                reused: work.reused,
-                processors: threads,
-                cpu_ms: work.cpu_ms,
-                peak_kib: work.peak_kib,
-                queued_ms,
-                build_ms: start.elapsed().as_millis() as u64,
-            })
+        let mut trapped = false;
+        let result = worker(service, &store, peer, &request.plan, stop, &mut |event| {
+            trapped |= matches!(&event, Event::Stderr(line) if recipe::compiler_trap(line));
+            self.update(event)
         })?;
-        let report = built.report(&request.plan)?;
-        if let Some(job) = &mut self.job {
-            job.record.report = Some(report);
+        let mut report = result.report;
+        let wait_ms = waiting.as_millis() as u64;
+        report.queued_ms += wait_ms;
+        report.elapsed_ms += wait_ms;
+        for span in &mut report.spans {
+            span.start_ms += wait_ms;
         }
+        let success = report.status == 0 && !report.cancelled && !stop.cancelled();
+        if let Some(job) = &mut self.job {
+            job.record.report = Some(report.clone());
+        }
+        send(self.wire, &Reply::Report(Box::new(report)))?;
+        ensure!(
+            success,
+            "Cargo couldn't build Doma. See the build log for details."
+        );
+        ensure!(!trapped, recipe::TRAP_ERROR);
+        ensure!(
+            result.locks.is_empty(),
+            "The build changed the dependency lock."
+        );
         self.stage("Returning files")?;
         let start = Instant::now();
-        send(self.wire, &Reply::Programs { request: id, built })?;
-        let (bytes, digest) = outputs::write(self.wire, &request.plan, output.path())?;
+        let files = outputs::manifest(
+            &request.plan,
+            &store.target,
+            &service.state.cache,
+            &result.artifacts,
+        )?;
+        let reply = Reply::Programs { request: id, files };
+        send(self.wire, &reply)?;
+        let Reply::Programs { files, .. } = reply else {
+            unreachable!()
+        };
+        outputs::write(self.wire, &store.target, &files, &mut transfer)?;
         ensure!(
             receive::<bool>(self.wire)?,
             "The other computer did not receive the programs."
         );
-        transfer.downloaded_files = request.plan.outputs.len() as u64 + 1;
-        transfer.downloaded_bytes = bytes;
         transfer.download_ms = start.elapsed().as_millis() as u64;
         if let Some(job) = &mut self.job {
             job.record.transfer = transfer.clone();
         }
-        send(self.wire, &Reply::Done { digest, transfer })
+        send(self.wire, &Reply::Done(transfer))
     }
 }

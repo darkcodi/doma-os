@@ -8,6 +8,7 @@
 //! assert_eq!(fake.asked()[0].wants, "push to GitHub");
 //! ```
 
+use crate::files::fake::FakeFiles;
 use crate::{Answer, By, Entry, Grant, Kind, Question, Verdict, Who};
 use doma_bus::{Error, GUARD};
 use jiff::{Timestamp, ToSpan};
@@ -22,15 +23,20 @@ struct World {
     log: Vec<Entry>,
     allowed: Vec<Grant>,
     looks: Option<String>,
+    changed: String,
 }
 
 /// Says what it is told to, and without that **Once**.
 #[derive(Debug, Clone, Default)]
-pub struct Fake(Arc<Mutex<World>>);
+pub struct Fake {
+    world: Arc<Mutex<World>>,
+    /// Protected files, on the same service.
+    pub files: FakeFiles,
+}
 
 impl Fake {
     fn world(&self) -> MutexGuard<'_, World> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.world.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The answer to the next question that has none yet.
@@ -56,15 +62,22 @@ impl Fake {
         self.world().looks = Some(json.into());
     }
 
+    /// Whatever looks typed isn't any more, because of this.
+    pub fn has_changed(&self, why: &str) {
+        self.world().changed = why.into();
+    }
+
     pub fn has_allowed(&self, grant: Grant) {
         self.world().allowed.push(grant);
     }
 
-    /// Takes the name of the service. It is there for as long as the connection.
+    /// Takes the name of the service. It is there for as long as the connection, or until another one like it takes the name.
     pub async fn serve(&self, bus: &str) -> zbus::Result<zbus::Connection> {
         zbus::connection::Builder::address(bus)
             .serve_at(GUARD.path, self.clone())
+            .serve_at(GUARD.path, self.files.clone())
             .name(GUARD.bus)
+            .allow_name_replacements(true)
             .build()
             .await
     }
@@ -151,7 +164,16 @@ impl Fake {
         let reader = doma_who::Reader::default();
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
-        crate::client::json(&Who::of(&chain, reader.unit(chain.first().pid)))
+        let mut who = Who::of(&chain, reader.unit(chain.first().pid));
+        let changed = self.world().changed.clone();
+        if !changed.is_empty() {
+            who.has_changed(changed);
+        }
+        crate::client::json(&who)
+    }
+
+    fn changed(&self, _who: zbus::OwnedFd) -> String {
+        self.world().changed.clone()
     }
 
     /// What a test has put in here.

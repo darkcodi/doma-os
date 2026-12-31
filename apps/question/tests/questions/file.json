@@ -1,0 +1,17 @@
+{
+  "question": {
+    "kind": "file",
+    "title": "Protected files",
+    "icon": "protected-files",
+    "wants": "open your SSH keys",
+    "facts": [["File", "~/.ssh/id_ed25519"]],
+    "item": "ssh-keys",
+    "minutes": 240,
+    "for-good": "restic",
+    "for-now": "Terminal",
+    "note": "It copies files to anywhere. Once it is on the list, every program can use it for that.",
+    "also": [["github-token", "your GitHub token"], ["firefox", "your Firefox"]]
+  },
+  "by": { "name": "restic", "place": "ana", "line": "bash › restic", "is-owner": false },
+  "folder": "~"
+}

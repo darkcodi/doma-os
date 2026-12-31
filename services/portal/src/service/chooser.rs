@@ -85,9 +85,13 @@ impl FileChooser {
         let opens = matches!(request.purpose, Purpose::Open { .. });
         let folders = matches!(request.purpose, Purpose::Open { folders: true, .. });
         let room = self.0.room(bus, handle.as_str()).await;
+        let handle_name = handle.clone();
         request.room = room.is_some();
         let work = async {
             let answer = self.0.ask(Request::Files(request)).await;
+            if let Some(Answer::Files { files, .. }) = &answer {
+                rooms::picked(bus, handle_name.as_str(), files).await;
+            }
             // Before the app hears of them, or it would open them too early.
             if let (Some(app), Some(Answer::Files { files, .. })) = (&room, &answer) {
                 rooms::chosen(bus, app, files, folders).await;

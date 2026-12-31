@@ -10,10 +10,13 @@ pub mod locales;
 pub mod mouse;
 pub mod permissions;
 pub mod power;
+pub mod protected;
 pub mod region;
 pub mod saver;
+pub mod security;
 pub mod shortcuts;
 pub mod sound;
+pub mod starts;
 pub mod storage;
 mod switches;
 pub mod tailscale;
@@ -30,5 +33,6 @@ pub fn of_the_profile(folders: &Folders) -> Vec<Box<dyn AnyPage>> {
         Box::new(storage::Storage::new(folders.clone())),
         Box::new(git::Git::new(folders.clone())),
         Box::new(region::Region),
+        Box::new(security::Security::default()),
     ]
 }

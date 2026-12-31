@@ -1,0 +1,20 @@
+[package]
+name = "doma-protected"
+description = "Lets only some programs open some files, with small programs in the kernel that decide by themselves"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libc.workspace = true
+rustix.workspace = true
+
+# Code that gets into another program, for the tests of who is behind an opening.
+[[example]]
+name = "inside_another"
+crate-type = ["cdylib"]

@@ -33,6 +33,9 @@ pub(crate) struct Request {
     pub(crate) args: Vec<String>,
     pub(crate) display: Vec<String>,
     pub(crate) env: BTreeMap<String, String>,
+    /// Not in `env`, because an older server refuses a variable that it does not know.
+    #[serde(default)]
+    pub(crate) young: BTreeMap<String, String>,
     pub(crate) toolchain: Option<String>,
     #[serde(default)]
     pub(crate) explicit_toolchain: bool,
@@ -57,6 +60,7 @@ impl Request {
                 && self.args == next.args
                 && self.display == next.display
                 && self.env == next.env
+                && self.young == next.young
                 && self.interactive == next.interactive
                 && self.live_usage == next.live_usage
                 && self.toolchain == next.toolchain

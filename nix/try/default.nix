@@ -4,7 +4,7 @@
 #   Try-Doma-0.2.3-x86_64.AppImage
 #
 # Both have the same folder in them: the program, the few libraries that it was linked with, and `image.toml`, which names the
-# one image that it starts. So each release has an app of its own, and it is made after its image.
+# one image that it starts. Each new installer gets its own app, made after its image.
 {
   pkgs,
   lib ? pkgs.lib,

@@ -65,33 +65,48 @@ impl Grants {
 
     /// Allows it for the program that asked, until the time is over or the program ends. `None` if it has ended already.
     pub fn give(&self, chain: &Chain, by: By, question: &Question) -> Option<Timestamp> {
+        self.give_to(chain.asker().key(), by, question)
+            .map(|grant| grant.until)
+    }
+
+    /// The same for any process.
+    pub fn give_to(&self, who: (i32, u64), by: By, question: &Question) -> Option<Grant> {
         let minutes = question.minutes;
-        let asker = chain.asker();
-        let who = asker.key();
-        let held = doma_who::hold(asker.pid)?;
+        let since = Timestamp::now();
+        let grant = Grant {
+            id: 0,
+            kind: question.kind,
+            item: question.item.clone(),
+            wants: question.wants.clone(),
+            by,
+            pid: who.0,
+            since,
+            until: since.saturating_add(i64::from(minutes).minutes()).ok()?,
+            private: question.private,
+        };
+        let long = Duration::from_secs(u64::from(minutes) * 60);
+        let id = self.restore(&grant, who, long);
+        (id != 0).then_some(Grant { id, ..grant })
+    }
+
+    /// Something that was allowed before, for the time that is left. Returns its number, or 0 if that program has ended.
+    pub fn restore(&self, grant: &Grant, who: (i32, u64), left: Duration) -> u64 {
+        let Some(held) = doma_who::hold(who.0) else {
+            return 0;
+        };
         // Now its number can't go to another one.
         if !Reader::default().is_there(who) {
-            return None;
+            return 0;
         }
-        let long = Duration::from_secs(u64::from(minutes) * 60);
-        let since = Timestamp::now();
-        let until = since.saturating_add(i64::from(minutes).minutes()).ok()?;
         let id = self.with(|list| {
             list.last += 1;
             list.given.push(Given {
                 grant: Grant {
                     id: list.last,
-                    kind: question.kind,
-                    item: question.item.clone(),
-                    wants: question.wants.clone(),
-                    by,
-                    pid: asker.pid,
-                    since,
-                    until,
-                    private: question.private,
+                    ..grant.clone()
                 },
                 who,
-                until: now() + long,
+                until: now() + left,
             });
             list.last
         });
@@ -103,7 +118,7 @@ impl Grants {
             }
             grants.take_back(id);
         });
-        Some(until)
+        id
     }
 
     /// The clock of tokio stands still while the computer sleeps, so it looks again.

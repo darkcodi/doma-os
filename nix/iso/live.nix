@@ -56,6 +56,8 @@ in
       };
       # Whoever sits here has all rights, and there is no password to ask for on a text console either.
       services.getty.autologinUser = owner;
+      # That goes for programs, too. The installer needs root, systemd starts it, and nothing here is worth a question.
+      doma.guard.asksForRoot = false;
       # The desktop shows drives. The store of the live system is none, although it is a file that is opened like one.
       services.udev.extraRules = ''
         SUBSYSTEM=="block", KERNEL=="loop*", ENV{UDISKS_IGNORE}="1"
@@ -131,6 +133,8 @@ in
             "doma-folders-boot"
             "doma-folder-helper"
             "doma-tidy"
+            "doma-starts"
+            "doma-starts-boot"
             "doma-activation-helper"
             "doma-keep-password"
             "doma-radio-keeper"
@@ -142,7 +146,7 @@ in
       systemd.paths.doma-keep-password.enable = false;
       systemd.timers.doma-tidy.enable = false;
       environment.extraSetup = ''
-        rm $out/share/dbus-1/system-services/os.doma.{Folders,Activation}.service
+        rm $out/share/dbus-1/system-services/os.doma.{Folders,Activation,Starts}.service
       '';
       system.switch.enable = false;
 

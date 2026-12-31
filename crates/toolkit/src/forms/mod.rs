@@ -27,7 +27,7 @@ pub use empty::{empty, problem};
 pub use form::{Form, GroupBox, facts, form, group, heading, line};
 pub use frame::framed;
 pub use own_frame::{own_frame, use_own_frame};
-pub use pages::{OpenTab, open_tabs, tabs};
+pub use pages::{OpenTab, TabSign, open_tabs, tabs};
 pub use progress::{Progress, progress};
 pub use sheet::{sheet, sheet_buttons};
 pub use slider::{Slider, slider};

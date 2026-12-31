@@ -2,6 +2,7 @@
 
 use crate::markup::Span;
 use crate::model::{Notice, Urgency};
+use crate::starts::ALLOW;
 use doma_taskbar::app::BESIDE;
 use doma_taskbar::view::{SIGN, cross};
 use doma_toolkit::*;
@@ -140,7 +141,7 @@ pub fn notice(
     if more.is_some() || !notice.buttons.is_empty() {
         let own = notice.buttons.iter().map(|choice| {
             let id = format!("notifications.action.{}.{}", notice.id, choice.key);
-            button(id, choice.text.as_str())
+            button(id, choice.text.as_str()).enabled(choice.key != ALLOW || !notice.is_fresh)
         });
         let buttons = more.into_iter().chain(own);
         lines.push(

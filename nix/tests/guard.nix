@@ -25,6 +25,14 @@
         }
       );
       environment.systemPackages = [
+        # The compositor believes only parts of the installed system, and has to find itself there first. `seen.nix` puts another program in
+        # its place, so this one goes before that.
+        (lib.hiPrio (
+          pkgs.runCommand "real-compositor" { } ''
+            mkdir -p $out/bin
+            ln -s ${desktop}/bin/doma-compositor $out/bin/
+          ''
+        ))
         # Stands in for Claude Code: runs what is written into a file of its own, and says how it went.
         (pkgs.writeShellScriptBin "agent" ''
           mkfifo ~/agent-in

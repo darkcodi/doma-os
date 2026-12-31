@@ -8,7 +8,7 @@
 //! computer, and Nix copies such a folder into the store, where everyone can read it. As root that could be any folder.
 
 use crate::error::{Error, Result};
-use crate::finished::{Known, Listed, refusal};
+use crate::finished::{Archives, Known, Listed, refusal};
 use crate::flake::{self, Flake, SYSTEM};
 use crate::places::{Places, Units};
 use crate::program::{Finished, Job, plain, set_slice};
@@ -58,6 +58,8 @@ pub struct Plan {
     /// Doma's own programs in it. `None` if the source says nothing about them, as in an older version, or in a fork that
     /// offers none.
     listed: Option<Listed>,
+    /// Complete Cargo program sets have their own fixed-output downloads.
+    artifacts: Option<Archives>,
     set: Option<SetPlan>,
 }
 
@@ -201,7 +203,8 @@ impl Nix {
                 arguments.push("--apply".into());
                 arguments.push(
                     format!(
-                        "it: {{ plan = it.config.{rest}.drvPath; listed = it.config.doma.finished or null;{set} }}"
+                        "it: {{ plan = it.config.{rest}.drvPath; listed = it.config.doma.finished or null; \
+                         artifacts = it.config.doma.artifacts or null;{set} }}"
                     )
                     .into(),
                 );
@@ -254,23 +257,42 @@ impl Nix {
             System {
                 plan: PathBuf,
                 listed: Option<Listed>,
+                artifacts: Option<Archives>,
                 set: Option<PathBuf>,
             },
         }
-        let (plan, listed, set) = match serde_json::from_slice(&finished.answer) {
-            Ok(Answer::Package(plan)) => (plan, None, None),
-            Ok(Answer::System { plan, listed, set }) => (plan, listed, set),
+        let (plan, listed, artifacts, set) = match serde_json::from_slice(&finished.answer) {
+            Ok(Answer::Package(plan)) => (plan, None, None, None),
+            Ok(Answer::System {
+                plan,
+                listed,
+                artifacts,
+                set,
+            }) => (plan, listed, artifacts, set),
             Err(_) => {
                 return Err(Error::build("Nix didn't say what this version leads to."));
             }
         };
         let path = self.plan_at(&plan)?;
+        if let Some(artifacts) = &artifacts {
+            if listed.is_some() {
+                return Err(Error::build(
+                    "This version lists two different sets of Doma programs.",
+                ));
+            }
+            artifacts.check(&self.places)?;
+        }
         if let Some(listed) = &listed {
             listed.check(&self.places)?;
         }
         let set = set.map(|set| self.plan_at(&set)).transpose()?;
         let set = set.map(|path| SetPlan { path, origin: None });
-        Ok(Plan { path, listed, set })
+        Ok(Plan {
+            path,
+            listed,
+            artifacts,
+            set,
+        })
     }
 
     /// Checks the path of a plan that Nix has answered with.
@@ -391,6 +413,12 @@ impl Nix {
         keep_at: Option<&Path>,
         mut progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
+        if plan.artifacts.as_ref().is_some_and(Archives::is_empty) {
+            // Folder assemblies require the separate guarded build, including the app set.
+            return Err(Error::build(
+                "This Doma folder needs programs from the build server.",
+            ));
+        }
         // Before anything is made with them.
         let mut received = 0;
         let mut retried = false;
@@ -400,13 +428,25 @@ impl Nix {
             progress(now);
         })
         .await?;
-        let order = Order {
+        // The patch is part of the chosen source. Only its base needs Doma's unsigned
+        // caches. Nothing in them can stand in for local assembly or its tools.
+        let assembled =
+            plan.artifacts.is_some() || plan.listed.as_ref().is_some_and(Listed::patched);
+        let mut order = Order {
             targets: vec![out_of(&plan.path)],
             programs,
             keep_at,
-            or_compile: true,
+            or_compile: !assembled,
             ..Order::default()
         };
+        if assembled {
+            order.programs = None;
+            order.options = vec![
+                "--option".into(),
+                "substituters".into(),
+                self.signed_caches().await?.into(),
+            ];
+        }
         let (finished, watch) = self
             .make(order, |mut now| {
                 now.retried |= retried;
@@ -513,17 +553,31 @@ impl Nix {
     /// and downloads nothing. What Nix has asked once, it remembers for the download. `None` if nobody can say.
     pub async fn download_size(&self, plan: &Plan) -> Option<u64> {
         let set = plan.set.iter().map(|set| &set.path);
+        let mut options = vec!["--dry-run".into()];
+        if plan.artifacts.is_some() {
+            options.extend([
+                "--option".into(),
+                "substituters".into(),
+                self.signed_caches().await.ok()?.into(),
+            ]);
+        }
         let order = Order {
             targets: [&plan.path]
                 .into_iter()
                 .chain(set)
                 .map(|path| out_of(path))
                 .collect(),
-            options: vec!["--dry-run".into()],
+            options,
             ..Order::default()
         };
         let (finished, watch) = self.make(order, |_| {}).await.ok()?;
-        finished.success.then_some(watch.expected())
+        finished.success.then(|| {
+            let archives = match &plan.artifacts {
+                Some(archives) => archives.bytes(),
+                None => plan.listed.as_ref().map_or(0, Listed::archive_bytes),
+            };
+            watch.expected().saturating_add(archives)
+        })
     }
 
     /// Downloads Doma's own programs for a system, and never compiles them. Returns whether they are there now. If not,
@@ -549,6 +603,16 @@ impl Nix {
         let Some(listed) = &plan.listed else {
             return Ok(true);
         };
+        // A patch can only be applied to its checked base. A missing base cannot
+        // be repaired by compiling a replacement, even on a second attempt.
+        let compile = compile && !listed.patched();
+        let missing = || {
+            if listed.patched() {
+                Err(Listed::missing_base())
+            } else {
+                Ok(false)
+            }
+        };
         let order = |options: Vec<OsString>| Order {
             targets: listed.targets().collect(),
             options,
@@ -571,19 +635,29 @@ impl Nix {
                 return Err(couldnt_build(&watch.what_went_wrong(&finished)));
             }
             if watch.would_build {
-                return Ok(false);
+                return missing();
             }
             options.extend(["--max-jobs".into(), "0".into()]);
         }
         let (finished, watch) = self.make(order(options), progress).await?;
         if !finished.success {
             if !compile && watch.errors.iter().any(|error| error.contains("max-jobs")) {
-                return Ok(false);
+                return missing();
             }
             return Err(couldnt_build(&watch.what_went_wrong(&finished)));
         }
         self.compare(listed, &watch.downloads, None).await?;
         Ok(true)
+    }
+
+    async fn signed_caches(&self) -> Result<String> {
+        Ok(self
+            .other_caches(false)
+            .await?
+            .split_whitespace()
+            .filter(|cache| !cache.contains("trusted="))
+            .collect::<Vec<_>>()
+            .join(" "))
     }
 
     /// The package caches of this computer without those with finished programs of Doma. `awaited` as in [`Order`].
@@ -633,17 +707,25 @@ impl Nix {
                 last_error(&finished.messages)
             ))
         })?;
-        let mut wrong = listed.wrong(&known);
+        let mut wrong = listed.wrong(&known)?;
         if wrong.is_empty() {
             return Ok(());
         }
-        // Whatever runs already has nothing left to gain. An installed computer has its first programs from the drive, and
-        // that doesn't say where they were built.
+        // An installer doesn't say where its programs were built. Older builds
+        // accept the running copy. A patch must refuse it and leave it in place.
         let mut arguments = common(&["path-info", "--recursive"]);
         arguments.push(self.places.running.clone().into());
         let running = self.ask("nix", arguments).await?;
+        if listed.patched() && !running.success {
+            return Err(Error::build(
+                "Doma couldn't check which programs are in use. Nothing was deleted.",
+            ));
+        }
         let running = String::from_utf8_lossy(&running.answer).into_owned();
         let running: BTreeSet<&Path> = running.lines().map(Path::new).collect();
+        if listed.patched() && wrong.iter().any(|path| running.contains(path)) {
+            return Err(Listed::different_base());
+        }
         wrong.retain(|path| !running.contains(path));
         if wrong.is_empty() {
             return Ok(());

@@ -1,6 +1,6 @@
 //! Which keys there are, and what is chosen.
 
-use crate::outside::{Can, Outside};
+use crate::outside::{self, Can, Outside};
 use crate::view;
 use doma_loose_keys::Key;
 use doma_loose_keys::outside::Trouble;
@@ -18,6 +18,8 @@ pub enum Msg {
     /// For each key: the names of its entries in Doma Keys, or why it is still in its file.
     Moved(Vec<Result<Vec<String>, String>>),
     Protecting(Result<(), String>),
+    /// Something else is protected now.
+    Changed,
     /// Whether it looks once a day, if anybody knows, and whether that could be changed.
     Daily(Option<bool>, Result<(), String>),
     Nothing,
@@ -43,6 +45,7 @@ pub struct LooseKeys {
 
 impl LooseKeys {
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> LooseKeys {
+        outside::follow(cx);
         LooseKeys::with(Outside::here(), start, cx)
     }
 
@@ -219,7 +222,7 @@ impl App for LooseKeys {
         }
     }
 
-    fn message(&mut self, message: Msg, _: &mut Cx<Msg>) {
+    fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
             Msg::Looking => (self.keys, self.is_long) = (None, true),
             Msg::Listed(Ok(keys), can) => {
@@ -232,6 +235,8 @@ impl App for LooseKeys {
                 self.trouble = Some(("The list of keys can't be saved", why));
             }
             Msg::Moved(done) => self.moved(done),
+            // A look that is going on has asked for that already.
+            Msg::Changed if self.keys.is_some() => self.outside.list(false, cx),
             Msg::Protecting(Err(why)) => self.trouble = Some(("The file can't be protected", why)),
             Msg::Daily(on, set) => {
                 self.daily = on;
@@ -240,7 +245,7 @@ impl App for LooseKeys {
                     .map(|why| ("Your profile wasn't changed", why))
                     .or(self.trouble.take());
             }
-            Msg::Protecting(Ok(())) | Msg::Nothing => {}
+            Msg::Protecting(Ok(())) | Msg::Changed | Msg::Nothing => {}
         }
     }
 }

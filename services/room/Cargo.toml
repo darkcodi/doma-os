@@ -23,6 +23,7 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-keys.workspace = true
+doma-guard.workspace = true
 doma-log.workspace = true
 doma-permissions.workspace = true
 doma-room-files.workspace = true

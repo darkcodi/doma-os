@@ -77,7 +77,7 @@ pub(super) struct Download {
     doma: u64,
     /// Nothing else changes.
     all: bool,
-    /// Which programs those are, by their place in the store. Empty if an earlier Doma has written this.
+    /// Legacy programs by their place in the store. Empty for a complete list of archives.
     programs: BTreeMap<String, u64>,
 }
 
@@ -86,12 +86,21 @@ const SOURCE: u64 = 7_000_000;
 const PACKAGES: u64 = 61_000_000;
 
 impl Download {
-    pub(super) fn of(programs: BTreeMap<String, u64>, all: bool) -> Download {
-        Download {
-            doma: programs.values().sum(),
+    pub(super) fn of(
+        programs: BTreeMap<String, u64>,
+        archives: u64,
+        all: bool,
+    ) -> Option<Download> {
+        let doma = programs
+            .values()
+            .try_fold(archives, |sum, size| sum.checked_add(*size))?;
+        // A release can reuse every program. Zero is known, so don't guess a
+        // download of the package set when it too is unchanged.
+        Some(Download {
+            doma,
             all,
             programs,
-        }
+        })
     }
 
     /// What isn't on the disk yet. Programs that have arrived stay there when a download is stopped.
@@ -290,7 +299,8 @@ impl Found {
                 .and_then(|next| next.doma.as_ref())
                 .map_or(0, |_| SOURCE);
             let others = next.map_or(0, |_| PACKAGES);
-            shown.at_least = Some(left.unwrap_or(0) + source + others).filter(|least| *least > 0);
+            shown.at_least =
+                Some(left.unwrap_or(0).saturating_add(source + others)).filter(|least| *least > 0);
         }
         let known = self.download.as_ref().zip(left);
         shown.kept = known
