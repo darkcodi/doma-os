@@ -133,6 +133,11 @@ why = "how the menu before the start gets onto the disk and away again. vm-boot-
 packages = ["doma-fakes"]
 
 [[map]]
+files = ["nix/modules/root-reset.sh"]
+why = "how each start gets an empty root. vm-root-reset cuts the power on a real disk"
+packages = ["doma-fakes"]
+
+[[map]]
 files = ["profiles/**"]
 why = "the example profile"
 packages = ["doma-profile", "doma-cli"]

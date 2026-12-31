@@ -130,7 +130,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | `crates/preview` | `doma-preview` | Talks to QEMU, for the tests in virtual machines | None of its own. `crates/machines` and `crates/small-vm` use it |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt, greetd and, as far as apps need it, Nix on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh` and `nix/boot-menu/install.sh`. `tests/only_rust.rs` refuses files and calls of other languages, and `tests/release_pages.rs` reads the pages of releases | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt, greetd and, as far as apps need it, Nix on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh`, `nix/boot-menu/install.sh` and `nix/modules/root-reset.sh`. `tests/only_rust.rs` refuses files and calls of other languages, and `tests/release_pages.rs` reads the pages of releases | On a bus of its own |
 | `crates/machines` | `doma-machines` | Tests of whole systems in virtual machines, and what they share. `crates/inside` (`doma-inside`) is the program that they have inside of the machines | The tests themselves, see [below](#the-system-in-virtual-machines) |
 
 ## Services

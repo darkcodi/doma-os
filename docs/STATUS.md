@@ -14,7 +14,7 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 | The README's example, up to a second computer with the very same set of apps | A longer `vm-story` passed. Now it only gets everything back from a commit, and the clicks before that are the case `story.animation-studio` on a virtual screen |
 | Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
 | The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
-| After an installation from the offline image, apps come and go without a network | `vm-install`, passes |
+| After an installation from the offline image, apps come and go without a network | An older `vm-install` passed. Nothing repeats it: the one of today ends once the new computer has its app |
 
 **It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
 
@@ -131,13 +131,13 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | Test | Result | What was seen, and what wasn't | Repeated by |
 | --- | --- | --- | --- |
 | 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
-| 2. Kept and temporary | Passes | | `vm-kept` |
+| 2. Kept and temporary | Passes | In a longer test, with folders inside of kept ones, a wrong clock and a full disk. The shorter one hasn't run yet | `vm-kept`, and the tests of `doma-folder-helper` |
 | 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story`, from a commit that is there already |
 | 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party`, where the owner stops it. The rest is in `services/portal/tests/service.rs` |
 | 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
-| 8. Install offline | Passes | | `vm-install` |
+| 8. Install offline | Passes | In a longer test, which also tried Doma without installing it. The shorter one hasn't run yet | `vm-install` |
 | 9. Install lightweight | Passes | Not repeated since the last fixes to the installer | |
 | 10. Late results | Passes | The older build was cancelled. That one finishes last happened only in a test of `crates/dev` | |
 | 11. Edit after passing | Passes | | |
@@ -145,7 +145,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 13. Only a color | In part | The color showed after 2.5 seconds, without compiling. For the schema, only the list of tests to run was checked | |
 | 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
 | 15. Back past a kept folder | Passes | | `vm-bad-update` |
-| 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
+| 16. Power cut | Passes | On a whole system at every step, until 31 December 2026. The shorter tests of today cut the power once each, at the worst step, and haven't run yet | `vm-power-cut`, `vm-root-reset`. At every step without a virtual machine: `crash.rs` of `doma-folder-helper` and `root_reset.rs` of `doma-fakes` |
 | 17. A display you can't see | In part | On a whole system, a layout that nobody confirmed went back. One without any display goes back in a test without a real display | `compositor/tests/trial.rs`, and with a real driver `drm.rs` beside it |
 | 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
@@ -175,7 +175,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M6: Sharing | Built, and taken out again on 28 December 2026 |
 | M7: Real hardware | One laptop uses Doma. Docks, Bluetooth and the battery are open, and so is the PC |
 | M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
-| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch works with a script (`vm-from-linux`). Nobody has started Doma with the app on a real computer, and the demo isn't started |
+| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch worked with a script. `vm-from-linux` does it with the app and a small image, and hasn't run in this form yet. Nobody has started Doma with the app on a real computer, and the demo isn't started |
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
 | M11: Apps without a build | Built for version 0.3.0, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
@@ -206,7 +206,7 @@ None of these is dangerous. They come before version 0.3.0:
 - **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-stock`, `vm-from-linux` and `vm-power-cut`. The whole suite runs before version 0.3.0.
+- **These tests of whole systems have never run with the app layer:** `vm-replace`, `vm-from-linux` and `vm-power-cut`. The whole suite runs before version 0.3.0.
 
 ### Found while 0.2.3 was tested
 

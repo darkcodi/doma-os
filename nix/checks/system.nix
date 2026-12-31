@@ -1,6 +1,11 @@
 # The system around Doma's programs, with networks and a password that only this machine can read
 # (`crates/machines/src/tests/system.rs`).
-{ vm, pkgs, ... }:
+{
+  vm,
+  pkgs,
+  desktop,
+  ...
+}:
 let
   # A password that is as awkward as passwords can be, and a key that only this machine has.
   wifi = " a\\b $HOME;c";
@@ -16,7 +21,12 @@ in
   nodes.machine =
     { lib, ... }:
     {
-      imports = [ vm ];
+      imports = [
+        vm
+        ../tests/lib/console.nix
+      ];
+      # With the program behind the lock screen, and what the bus of a session starts.
+      doma.package = lib.mkForce desktop;
       doma.setup = lib.mkForce (
         lib.importJSON ./setup.json
         // {
@@ -41,16 +51,7 @@ in
         };
         file = name: "${secrets}/${name}";
       };
-      # A greeter for a terminal, so that this test is about the system alone. The console of Doma's greeter has no text.
-      services.greetd.settings = {
-        default_session.command = "${pkgs.greetd}/bin/agreety --cmd /run/current-system/sw/bin/bash";
-        terminal.vt = lib.mkOverride 40 1;
-      };
-      systemd.services."getty@tty1".enable = false;
-      environment.systemPackages = [
-        pkgs.jq
-        pkgs.libsecret
-      ];
+      environment.systemPackages = [ pkgs.jq ];
     };
 
   facts = { inherit wifi; };

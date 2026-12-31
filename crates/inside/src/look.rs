@@ -14,7 +14,7 @@ use std::path::Path;
 /// What is in a folder, by the path below it.
 pub type Look = BTreeMap<String, Entry>;
 
-/// The fields are in the order of the alphabet, because [`short`] goes by the text of all this.
+/// One of them. What isn't so for a file is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Extended attributes, their values in hexadecimal.
@@ -84,17 +84,6 @@ pub fn look(top: &Path) -> io::Result<Option<Look>> {
         }
     }
     Ok(Some(found))
-}
-
-/// One checksum for everything but the times of folders: a folder that was put together again has the time at which that
-/// happened.
-pub fn short(found: &Look) -> String {
-    let mut found = found.clone();
-    for entry in found.values_mut().filter(|entry| entry.is_folder()) {
-        entry.changed = None;
-    }
-    let text = serde_json::to_string(&found).unwrap_or_default();
-    hex::encode(Sha256::digest(text))
 }
 
 fn attributes(path: &Path) -> io::Result<BTreeMap<String, String>> {

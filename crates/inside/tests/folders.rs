@@ -1,6 +1,6 @@
 //! The folder of a test, and what is seen of it.
 
-use doma_inside::{fill, look, short};
+use doma_inside::{fill, look};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -29,16 +29,16 @@ fn everything_about_a_filled_folder_is_seen() {
     assert_eq!(found["the same file"].names.as_deref(), Some(&names[..]));
 
     // The links and `sparse` have the time at which they were made. Everything else is the same in both.
-    let checksum = |top: &Path| {
+    let without_times = |top: &Path| {
         let mut found = look(top).unwrap().unwrap();
         for entry in found.values_mut() {
             entry.changed = None;
         }
-        short(&found)
+        found
     };
-    assert_eq!(checksum(&one), checksum(&two));
+    assert_eq!(without_times(&one), without_times(&two));
     fs::write(two.join("Projects/empty"), "x").unwrap();
-    assert_ne!(checksum(&one), checksum(&two));
+    assert_ne!(without_times(&one), without_times(&two));
 
     assert_eq!(look(&folder.path().join("three")).unwrap(), None);
     // Or nobody could delete it.

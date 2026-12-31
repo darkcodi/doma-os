@@ -339,7 +339,7 @@ fn every_edit_is_tested_again() {
 fn a_vm_boots_what_was_frozen() {
     use std::os::unix::fs::PermissionsExt;
     let mut computer = with_source();
-    computer.write("home/doma/nix/tests/reboot.nix", "{ vm, ... }: { }\n");
+    computer.write("home/doma/nix/tests/kept.nix", "{ vm, ... }: { }\n");
     computer.write("home/doma/nix/tests/desktop.nix", "{ vm, ... }: { }\n");
     computer.write("home/doma/nix/tests/broken.nix", "{ vm, ... }: { }\n");
     computer.write("home/doma/nix/tests/lib/default.nix", "{ }\n");
@@ -359,12 +359,12 @@ fn a_vm_boots_what_was_frozen() {
 
     let line = examples("TESTING.md")
         .into_iter()
-        .find(|line| line.contains("--case reboot"))
+        .find(|line| line.contains("--case kept"))
         .unwrap();
     let result = computer.shell(&format!("cd doma && {line}")).ok().json();
     assert_eq!(
         (&result["passed"], &result["cases"][0]["case"]),
-        (&json!(true), &json!("reboot"))
+        (&json!(true), &json!("kept"))
     );
     let snapshot = result["snapshot"].as_str().unwrap();
     let asked = computer.read("asked");
@@ -380,7 +380,7 @@ fn a_vm_boots_what_was_frozen() {
         asked.contains(&format!("path:{}/doma-source", frozen.display())),
         "{asked}"
     );
-    assert!(frozen.join("doma-source/nix/tests/reboot.nix").is_file());
+    assert!(frozen.join("doma-source/nix/tests/kept.nix").is_file());
 
     // Nobody asks the network in a test. The line itself is fine.
     let line = examples("TESTING.md")

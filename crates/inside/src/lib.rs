@@ -5,4 +5,4 @@ mod fill;
 mod look;
 
 pub use fill::fill;
-pub use look::{Entry, Look, look, short};
+pub use look::{Entry, Look, look};

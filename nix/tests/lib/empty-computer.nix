@@ -1,5 +1,5 @@
 # Only the hardware: a computer with one disk of 40 GB, no network and nothing of this computer's Nix store. The systems that
-# run on it are those on a drive and on the disk. The disk is a file, and every computer of a test has the same one.
+# run on it are those on a drive and on the disk.
 { config, lib, ... }:
 let
   inherit (config.virtualisation.host) pkgs;
@@ -18,9 +18,9 @@ in
       };
     };
     diskImage = null;
-    # The live system has everything it writes in memory.
-    memorySize = 4096;
-    cores = 2;
+    # The live system has everything it writes in memory, and what it has read from the drive already.
+    memorySize = 6144;
+    cores = 4;
     vlans = [ ];
     qemu = {
       networkingOptions = lib.mkForce [ "-nic none" ];

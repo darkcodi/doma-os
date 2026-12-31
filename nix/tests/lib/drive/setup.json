@@ -101,14 +101,13 @@
   "service-start": {},
   "services": {
     "bluetooth": true,
-    "printing": true,
+    "printing": false,
     "tailscale": false,
     "tailscale-incoming": true
   },
   "shortcut": [],
   "software": {
     "apps": [
-      "foot",
       "hello"
     ]
   },

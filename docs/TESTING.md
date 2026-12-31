@@ -68,7 +68,7 @@ It sees what the tests show, with every window at rest and every list at its beg
 
 ```sh
 doma test ./profiles/amber/doma.toml --source . --watch --screen --case explorer
-doma test ./profiles/amber --source . --vm --case reboot
+doma test ./profiles/amber --source . --vm --case kept
 doma test https://example.org/amber/doma.toml --vm --case sign-in
 ```
 
@@ -253,7 +253,7 @@ Each test belongs to a [milestone](ROADMAP.md) and stays in the suite once it pa
 5. **One profile, two sources.** Read the same multi-file profile from a folder and from a repository. Apps, shortcuts and wallpaper match, and so does the snapshot ID.
 6. **Someone else's failure.** Send a failing test to a second agent as a bundle, after the original workspace has changed. Include a new file Git doesn't track. The snapshot ID and the failure are the same, and the original Git index is unchanged.
 7. **A branch that moved.** Advance a branch after reviewing it. Activation uses the reviewed snapshot. A missing asset, or an import outside the profile root, stops the import before anything on the host changes.
-8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. Once the programs are compiled, it takes about ten minutes. It leaves about 5 GB of images in the Nix store, and is a part of `nix run .#check`
+8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. It leaves out Try Doma. Its image takes about 5 GB in the Nix store. This is the only test in which Nix works out a system inside of a virtual machine, because that is what an installer does. So it takes minutes, and may run for twenty
 9. **Install lightweight.** Repeat with the lightweight image. Interrupt a download and confirm the destination disk is untouched. Resume, install and compare with the offline installation of the same snapshot.
 10. **Late results.** Save two edits quickly and make the older build finish last. Its frame and results never replace the newer ones. Break compilation: the previous frame can't pass.
 11. **Edit after passing.** Edit a selected file after a run has passed. `commit` runs the checks again for the new tree, leaves out an unrelated staged edit and preserves the owner's index.
@@ -266,7 +266,7 @@ These cover promises that tests 1 to 13 leave unproven.
 
 14. **Bad update.** Activate an update whose desktop doesn't start. After a few attempts the earlier version boots by itself. The profile still holds the newer revision, and Doma shows the two side by side.
 15. **Back past a kept folder.** Keep a folder, then boot the version from before. The folder and its files are still there.
-16. **Power cut.** Cut the power to the test VM at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root.
+16. **Power cut.** Cut the power at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root. `services/folder-helper/tests/crash.rs` does that, and `vm-power-cut` cuts the power of a whole system at the most dangerous step.
 17. **A display you can't see.** Apply a layout that leaves no visible display and touch nothing. The previous layout returns.
 18. This one was about sharing, which Doma no longer has. The number stays free, so that the others keep theirs.
 19. **Hostile repository.** Somebody has changed the repository: the profile adds a package cache, opens a network port and binds a shortcut to a shell command. Look at it from a new computer. Nothing runs. The review lists all three first, and nothing is activated until you choose **Restore**.

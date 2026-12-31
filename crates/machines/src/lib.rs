@@ -32,7 +32,7 @@ pub mod updates;
 pub mod versions;
 
 pub use boots::*;
-pub use doma_inside::{Look, short};
+pub use doma_inside::Look;
 pub use hands::*;
 pub use machine::{Machine, quote};
 pub use picture::{Color, Picture};
