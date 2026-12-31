@@ -298,3 +298,32 @@ fn what_is_packed_comes_back_as_it_was() {
         Path::new("render")
     );
 }
+
+/// While anything on the computer is renamed, the kernel can't say where a `..` leads. That is no reason to leave a link out.
+#[test]
+fn links_stay_while_others_rename_files() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut tar = Tar::new().file("bin/tool", "tool");
+    let names: Vec<String> = (0..500).map(|number| format!("share/{number}")).collect();
+    for name in &names {
+        tar = tar.link(name, "../share/../bin/tool");
+    }
+    let stage = Stage::new("links.tar", &tar.end());
+    let busy = tempfile::tempdir().unwrap();
+    let (one, other) = (busy.path().join("one"), busy.path().join("other"));
+    fs::write(&one, "").unwrap();
+    let is_over = AtomicBool::new(false);
+    let report = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_over.load(Ordering::Relaxed) {
+                fs::rename(&one, &other).unwrap();
+                fs::rename(&other, &one).unwrap();
+            }
+        });
+        let report = stage.unpack();
+        is_over.store(true, Ordering::Relaxed);
+        report.unwrap()
+    });
+    assert_eq!(left(&report), []);
+    assert_eq!(stage.read("share/499"), "tool");
+}
