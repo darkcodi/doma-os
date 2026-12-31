@@ -131,6 +131,7 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
     if let Err(failure) = crate::answers::settle_after_a_click(&writer) {
         tracing::warn!("Not every app may do yet what your repository says: {failure}");
     }
+    service.protected.after_a_click();
     let after = service.loaded()?;
     let computers = after.profile.computers();
     included::open_secrets(Here {

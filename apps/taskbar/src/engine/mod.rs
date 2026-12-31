@@ -8,6 +8,7 @@ mod clock;
 pub mod desktop;
 pub mod printing;
 pub mod received;
+pub mod refused;
 mod services;
 mod system;
 

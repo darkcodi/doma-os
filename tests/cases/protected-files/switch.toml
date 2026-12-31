@@ -1,0 +1,66 @@
+# docs/PROTECTED_FILES.md, "The window": one box turns all of it off, and on again.
+schema = 1
+title = "Without the box, every program can open the SSH keys, and with it none"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "mkdir -p ~/.ssh && echo secret > ~/.ssh/id_ed25519 && doma-fake guard-wish wait ssh-keys && touch ~/ready"]
+
+[[step]]
+do = "file"
+path = "~/ready"
+exists = true
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/protected-files"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.protected-files.on" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.protected-files.on" }
+
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/protected-files.toml"
+contains = "on = false"
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake guard-wish open ~/.ssh/id_ed25519 > ~/off.new; mv ~/off.new ~/off"]
+
+[[step]]
+do = "file"
+path = "~/off"
+contains = "secret"
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.protected-files.on" }
+
+# It is as Doma has it again, so there is no file.
+[[step]]
+do = "file"
+path = "~/.config/doma/hosts/desktop/protected-files.toml"
+exists = false
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake guard-wish open ~/.ssh/id_ed25519; echo \"ended with $?\" > ~/on"]
+
+[[expect]]
+do = "file"
+path = "~/on"
+contains = "ended with 1"
+timeout-ms = 20000

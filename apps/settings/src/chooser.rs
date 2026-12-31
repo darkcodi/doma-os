@@ -1,12 +1,16 @@
 //! Picks one file: a wallpaper, a sound, an SSH key, or any other. Or a folder. Shows the folders on the way and the files that fit, and nothing else.
 
 use crate::page::{Cx, Latest};
+use doma_guard::files::Thing;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// More than this in one folder isn't something to pick from. The rest is left out, and the chooser says so.
 const MOST: usize = 5000;
+/// A key with 16384 bits has less than this.
+const LONGEST_KEY: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wanted {
@@ -50,6 +54,8 @@ pub struct Chooser {
     refused: Option<String>,
     /// **Choose** was clicked, which takes a folder and doesn't open it.
     takes: bool,
+    /// Hidden folders are in the list, too.
+    hidden: bool,
     latest: Latest,
 }
 
@@ -73,6 +79,7 @@ impl Chooser {
             problem: None,
             refused: None,
             takes: false,
+            hidden: false,
             latest: Latest::default(),
         };
         chooser.read(folder, cx, wrap);
@@ -85,13 +92,13 @@ impl Chooser {
         cx: &mut Cx<M>,
         wrap: impl Fn(Listed) -> M + Send + Sync + 'static,
     ) {
-        let (asked, wanted) = (self.latest.next(), self.wanted);
+        let (asked, wanted, hidden) = (self.latest.next(), self.wanted, self.hidden);
         self.folder = folder.clone();
         self.selected = None;
         self.problem = None;
         self.refused = None;
         self.reading = true;
-        cx.block(move || wrap(Listed(asked, list(&folder, wanted))));
+        cx.block(move || wrap(Listed(asked, list(&folder, wanted, hidden))));
     }
 
     pub fn listed(&mut self, listed: Listed) {
@@ -199,18 +206,34 @@ impl Chooser {
         }
     }
 
+    pub fn is_showing_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub fn show_hidden<M: Send + 'static>(
+        &mut self,
+        hidden: bool,
+        cx: &mut Cx<M>,
+        wrap: impl Fn(Listed) -> M + Send + Sync + 'static,
+    ) {
+        self.hidden = hidden;
+        self.read(self.folder.clone(), cx, wrap);
+    }
+
     pub fn can_go_up(&self) -> bool {
         self.folder.parent().is_some()
     }
 }
 
-fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
+/// `hidden` is about folders.
+fn list(folder: &Path, wanted: Wanted, hidden: bool) -> Result<Listing, String> {
     let read = fs::read_dir(folder).map_err(|error| match error.kind() {
         ErrorKind::NotFound => "This folder doesn't exist.".to_owned(),
         ErrorKind::PermissionDenied => "You may not look into this folder.".to_owned(),
         _ => format!("This folder can't be read: {error}"),
     })?;
     let mut entries = Vec::new();
+    let mut keys = Keys::of(folder);
     let mut cut = false;
     for entry in read.flatten() {
         let path = entry.path();
@@ -223,13 +246,13 @@ fn list(folder: &Path, wanted: Wanted) -> Result<Listing, String> {
             continue;
         };
         let fits = if meta.is_dir() {
-            !name.starts_with('.')
+            hidden || !name.starts_with('.')
         } else {
             meta.is_file()
                 && match wanted {
                     Wanted::Picture => !name.starts_with('.') && is_picture(&name),
                     Wanted::Sound => is_sound(&name),
-                    Wanted::Key => is_key(&path),
+                    Wanted::Key => keys.has(&path, &name, &meta),
                     Wanted::File => !name.starts_with('.'),
                     Wanted::Folder => false,
                 }
@@ -261,17 +284,45 @@ pub fn is_sound(name: &str) -> bool {
     !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".wav")
 }
 
-/// By its first line. Nothing else of the file is read.
-fn is_key(path: &Path) -> bool {
+/// Private keys, by the first line of a file. Nothing else of it is read.
+///
+/// **Control Panel may not open the owner's keys** (docs/PROTECTED_FILES.md), and each try would be a balloon. So `~/.ssh` goes by names and
+/// rights alone, and every other folder does from the first file on that is refused. Whether it really is a key says the profile service,
+/// which may open the one that was chosen.
+struct Keys {
+    by_name: bool,
+}
+
+impl Keys {
+    fn of(folder: &Path) -> Keys {
+        let usual = folder.file_name().is_some_and(|name| name == ".ssh");
+        Keys { by_name: usual }
+    }
+
+    fn has(&mut self, path: &Path, name: &str, meta: &fs::Metadata) -> bool {
+        if !self.by_name {
+            match begins_as_a_key(path) {
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => self.by_name = true,
+                read => return read.unwrap_or(false),
+            }
+        }
+        // What stays open beside keys isn't one. `ssh` takes none that others may read, but then its public half says that it is one.
+        let stays_open = Thing::of("ssh-keys").is_some_and(|keys| keys.leaves_open(name));
+        let is_private = meta.permissions().mode() & 0o077 == 0
+            || path.with_file_name(format!("{name}.pub")).is_file();
+        !stays_open
+            && !name.starts_with('.')
+            && is_private
+            && (1..=LONGEST_KEY).contains(&meta.len())
+    }
+}
+
+fn begins_as_a_key(path: &Path) -> std::io::Result<bool> {
     let mut start = [0; 64];
-    let read = File::open(path).and_then(|mut file| file.read(&mut start));
-    let start = &start[..read.unwrap_or(0)];
-    let text = String::from_utf8_lossy(start);
-    text.starts_with("-----BEGIN ")
-        && text
-            .lines()
-            .next()
-            .is_some_and(|line| line.contains("PRIVATE KEY"))
+    let read = File::open(path)?.read(&mut start)?;
+    let text = String::from_utf8_lossy(&start[..read]);
+    let first = text.lines().next().unwrap_or_default();
+    Ok(first.starts_with("-----BEGIN ") && first.contains("PRIVATE KEY"))
 }
 
 #[cfg(test)]
@@ -352,6 +403,49 @@ mod tests {
         fs::write(root.join("empty"), "").unwrap();
         fs::write(root.join("cert.pem"), "-----BEGIN CERTIFICATE-----\n").unwrap();
         assert_eq!(names(&open(Wanted::Key, root)), ["id_studio"]);
+    }
+
+    /// The kernel says no to Control Panel as it does here, and each try would be a balloon.
+    #[test]
+    fn shows_keys_that_it_may_not_open() {
+        let home = tempfile::tempdir().unwrap();
+        let made = |folder: &Path, name: &str, mode: u32| {
+            fs::write(
+                folder.join(name),
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nabc",
+            )
+            .unwrap();
+            fs::set_permissions(folder.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        // Without a right to read, nobody has opened it. Root would have.
+        for folder in [home.path().join(".ssh"), home.path().join("dotfiles")] {
+            fs::create_dir(&folder).unwrap();
+            made(&folder, "id_studio", 0);
+            for (name, mode) in [
+                ("config", 0o600),
+                ("known_hosts", 0o600),
+                ("id_studio.pub", 0o644),
+            ] {
+                fs::write(folder.join(name), "Host x").unwrap();
+                fs::set_permissions(folder.join(name), fs::Permissions::from_mode(mode)).unwrap();
+            }
+            assert_eq!(
+                names(&open(Wanted::Key, &folder)),
+                ["id_studio"],
+                "{folder:?}"
+            );
+        }
+        // In there it opens nothing at all, so it can't tell.
+        fs::write(home.path().join(".ssh/work"), "no key").unwrap();
+        fs::set_permissions(
+            home.path().join(".ssh/work"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        assert_eq!(
+            names(&open(Wanted::Key, &home.path().join(".ssh"))),
+            ["id_studio", "work"]
+        );
     }
 
     #[test]

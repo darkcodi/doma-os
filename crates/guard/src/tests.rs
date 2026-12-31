@@ -126,4 +126,105 @@ fn names_and_commands_cant_pretend_to_be_something_else() {
         "A build script of shop"
     );
     assert_eq!(by("", "").words(), "A program");
+    // Until 17:40, everything that this tab of Terminal starts may open your SSH keys.
+    for (name, inside) in [
+        ("This tab of Terminal", "this tab of Terminal"),
+        ("A build script of shop", "a build script of shop"),
+        ("", "a program"),
+        ("Youtube Music", "Youtube Music"),
+        ("Claude Code", "Claude Code"),
+    ] {
+        assert_eq!(by(name, "").in_a_sentence(), inside);
+    }
+    let owner = By {
+        is_owner: true,
+        ..By::default()
+    };
+    assert_eq!(owner.in_a_sentence(), "you");
+}
+
+#[tokio::test]
+async fn protected_files_go_there_and_back() {
+    use crate::files::{Files, InProfile, Refused, Rules, Step};
+    use futures_util::StreamExt;
+    let bus = TestBus::start();
+    let fake = Fake::default();
+    let serving = fake.serve(bus.address()).await.unwrap();
+    let connection = zbus::connection::Builder::address(bus.address());
+    let connection = connection.build().await.unwrap();
+    let files = Files::on(&connection).await.unwrap();
+    let state = files.state().await.unwrap();
+    assert!(state.on && state.trouble.is_empty());
+    assert_eq!(state.rows[0].who(), "ssh");
+
+    let mut changed = files.proxy().receive_files_changed().await.unwrap();
+    let step = Step::Allow {
+        thing: "ssh-keys".into(),
+        program: "restic:bin/restic".into(),
+    };
+    files.change(&step).await.unwrap();
+    changed.next().await.unwrap();
+    assert!(files.change(&step).await.is_err(), "it is there already");
+    assert_eq!(files.state().await.unwrap().rows[0].who(), "ssh, restic");
+    assert_eq!(fake.files.steps(), [step]);
+
+    let mut refusals = files.proxy().receive_refused_something().await.unwrap();
+    let id = fake.files.refuse(Refused {
+        thing: "firefox".into(),
+        ..Refused::default()
+    });
+    fake.files.tell_refused(&serving).await.unwrap();
+    refusals.next().await.unwrap();
+    assert_eq!(files.refused().await.unwrap()[0].id, id);
+    fake.files.will_say(Answer::Until);
+    assert!(files.allow(id).await.unwrap().until.is_some());
+    assert!(files.allow(id + 1).await.is_err());
+
+    // The list of a profile that opens more. Nothing waits for the owner.
+    let said = |rules: &Rules| InProfile {
+        rules: Some(rules.clone()),
+        was_seen: true,
+    };
+    let kept = fake.files.rules();
+    let settled = files.settle(&said(&kept)).await.unwrap();
+    assert!(!settled.waits && settled.rules == kept);
+    let mut profile = kept.clone();
+    profile.apply(&Step::TurnOff);
+    fake.files.will_say(Answer::Nobody);
+    for _ in 0..2 {
+        let settled = files.settle(&said(&profile)).await.unwrap();
+        assert!(settled.waits && settled.rules == kept, "nobody was there");
+    }
+    profile.apply(&Step::Open {
+        thing: "telegram".into(),
+    });
+    fake.files.will_say(Answer::No);
+    let settled = files.settle(&said(&profile)).await.unwrap();
+    assert!(settled.waits);
+    let settled = files.settle(&said(&profile)).await.unwrap();
+    assert!(!settled.waits && settled.rules == kept, "the owner said no");
+    // Taking a program away needs nobody.
+    files.settle(&said(&kept)).await.unwrap();
+    let settled = files.settle(&said(&Rules::default())).await.unwrap();
+    assert!(!settled.waits && settled.rules == Rules::default());
+
+    let seen = files.look("/nix/store/fhydhyv46w7dz1m0jm3bnvbxyim32xh0-restic-0.18/bin/restic");
+    let seen = seen.await.unwrap();
+    assert_eq!(seen.program, Some("restic:bin/restic".into()));
+    assert!(seen.careful.contains("every program"));
+    assert!(files.look("/home/sam/x").await.unwrap().program.is_none());
+    files.here().await.unwrap();
+    assert_eq!(fake.files.were_here(), 1);
+
+    let who = doma_who::hold(std::process::id() as i32).unwrap();
+    let file = std::path::PathBuf::from("/home/sam/Documents/a.pdf");
+    files.picked(&[file], &who).await.unwrap();
+    assert_eq!(fake.files.were_picked(), ["/home/sam/Documents/a.pdf"]);
+    let trashed = "/home/sam/.local/share/Trash/files/id_old";
+    let item = std::path::Path::new(trashed);
+    files.trashed("ssh-keys", item).await.unwrap();
+    assert_eq!(
+        fake.files.are_trashed(),
+        [("ssh-keys".into(), trashed.into())]
+    );
 }

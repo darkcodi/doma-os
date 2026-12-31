@@ -197,7 +197,7 @@ pub fn choose_key(places: &Places, path: &str) -> Result<()> {
     // SSH ignores such a key without a word that anybody would see.
     if there.mode() & 0o077 != 0 {
         return Err(Failure::refused(format!(
-            "Others on this computer can read {path}, and SSH refuses such a key. Run: chmod 600 {path}"
+            "Others on this computer can read {path}, and SSH refuses such a key. Run: sudo chmod 600 {path}"
         )));
     }
     public_of(&file)?;

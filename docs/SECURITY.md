@@ -49,6 +49,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Someone steals the computer | The disk is [encrypted](INSTALLER.md#installing), unless you turned that off. A few names [can be read](#what-anybody-can-read) all the same | |
 | Strangers can read your private repository | Doma checks before the first manual push and warns you. An automatic push waits if Doma cannot verify that the repository is private. Secrets in it are encrypted | 30 |
 | You or an agent push a commit with a key in it, and strangers read it | [Doma looks at every push](#keys-in-a-push) and asks first. `git push --no-verify` goes around it | |
+| A program that you have started reads your SSH keys, your cookies or the passwords of your apps | [Only the programs on a short list](#protected-files) can open those. The kernel refuses all others | |
 | A key lies in a plain file, where every program can read it | [A daily look](#keys-that-lie-around) finds it. You can then move or protect it | |
 | A program that you have started becomes root without your knowledge | [A window](#becoming-root) shows the command and asks. What you type yourself needs no answer | |
 | A project from the internet starts something as soon as you go there, or start a tool in it | [Doma shows it first](#projects-of-somebody-else) and holds it until you answer, as far as it can | |
@@ -248,7 +249,7 @@ A tab of Terminal in which root runs something [is red](DESIGN.md#terminal), and
 
 ## Programs with full rights
 
-Six programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in, one remembers which radios are off, one puts away [what would start by itself](#nothing-starts-by-itself), and the guard decides [who else becomes root](#becoming-root). [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The one for the radios takes no requests at all, and can write to nothing but its own folder and their switches. The one that puts things away opens nothing in your home folder. A process with your rights does that for it, and is ended if it takes too long. The guard listens to root and to the vault of Doma Keys, answers polkit, and lets you read its list and take a permission back.
+Six programs run as root: one switches to an approved system, one mounts kept folders, one handles sign-in, one remembers which radios are off, one puts away [what would start by itself](#nothing-starts-by-itself), and the guard decides [who else becomes root](#becoming-root). [Architecture](ARCHITECTURE.md#the-pieces) describes them. Each does one job, has no interface of its own and treats every request as untrusted. The first one works out for itself which system belongs to the snapshot you approved. The one for the radios takes no requests at all, and can write to nothing but its own folder and their switches. The one that puts things away opens nothing in your home folder. A process with your rights does that for it, and is ended if it takes too long. The guard listens to root and to the vault of Doma Keys, answers polkit, and lets you read its list and take a permission back. It also gives the kernel the list of your [protected files](#protected-files).
 
 The first one also **starts, stops and restarts a service** for [Services](DESIGN.md#services). It takes one name, which has to be that of a service that systemd has, and one of three words. A path, two names, an option or another kind of unit is refused before systemd hears of it. It never starts what opens a shell of root, turns the computer off or erases something, and none that is made from a template of the system, because what stands after the `@` would go to a program that runs as root, such as the name of a kernel module. Only the profile service may ask for this: the helper looks at which program is behind a request, and takes nobody else but root. The profile service asks you first if a program from outside Doma wants it, with the name of both. `sudo systemctl stop` leads to [the other window](#becoming-root).
 
@@ -282,6 +283,24 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 - **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
 - **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
+
+## Protected files
+
+Every program of yours could read your SSH keys. Now the kernel lets only a few programs open them, and the same goes for the token of `gh`, the profiles of Firefox, 1Password, Telegram, the passwords of your apps and the folders that you add. [Protected files](PROTECTED_FILES.md) says what that means for you and how it works.
+
+| What it stops | What stops it |
+| --- | --- |
+| A build script, an extension or an agent that reads your keys or your cookies, also over a link, another mount, a room of its own or io_uring | Small programs in the kernel (BPF LSM), which look at each opening, and at each new name, link and deletion |
+| A program with the name of a real one, or one that shows itself in its place | The file on the disk counts, and only if Nix has it from a cache that root trusts, or root has installed it |
+| Code that somebody loads into a real one, or a debugger | It goes on as an ordinary program and opens nothing |
+| A guard that somebody makes crash | systemd holds the protection, and starts the guard again for as long as it takes |
+| Somebody who moves a key to where nobody looks for it at the next start: with another link, with a new name for a folder above it, or by waiting for the Trash | The folders above keep their names, and the guard remembers all places where a link has led and what is in the Trash |
+| A program that hides its refusal behind a harmless one | The guard marks each refusal that is worth a balloon, and the balloon is about all of them |
+| A click by a program on **Allow** | [The window for root](#becoming-root) and this one are the same: a user of its own, and only a real mouse and keyboard |
+
+**It stops programs that collect files, and not one that was written against exactly this.** Whoever may start `ssh` can sign in with your key, and can start it with settings that hand the key to somebody else. `gh auth token` prints the token. So SSH keys are only safe from such a program in Doma Keys. What is open after a start of the computer until the guard is ready, for a visit to an older Doma, or on a drive that another program shows, is open to it as well. The whole list is [there](PROTECTED_FILES.md#what-it-doesnt-stop).
+
+**Nobody is locked out by it.** Root may always. `sudo systemctl stop doma-guard-service` opens everything, and so does a kernel that doesn't take the programs, or a Nix that can't say which programs are real. The window says so then. An isolated app starts whenever its files are open.
 
 ## Keys that lie around
 

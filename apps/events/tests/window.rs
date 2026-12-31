@@ -329,6 +329,49 @@ fn services_leads_to_the_lines_of_one_service() {
 }
 
 #[test]
+fn what_was_refused_has_a_list_of_its_own() {
+    let mut app = open();
+    app.click("events.log.protected-files");
+    app.wait();
+    assert_eq!(status(&app), "5 events");
+    let first = app.node("events.line.0");
+    assert_eq!(first.name, "build-script-build ~/.ssh/id_ed25519");
+    assert_eq!(first.value.as_deref(), Some("Refused 12 times"));
+    assert!(words(&first).contains("A build script of the project shop"));
+    let allowed = app.node("events.allowed").name;
+    // The clock of this window isn't that of the made-up lines.
+    let ends = "everything that Claude Code in shop starts may open your SSH keys.";
+    assert!(
+        allowed.starts_with("Until ") && allowed.ends_with(ends),
+        "{allowed}"
+    );
+    picture(&mut app, "protected-files");
+    app.double_click("events.line.3");
+    let facts = words(&app.node("events.facts"));
+    assert!(
+        facts.contains("runs with code from ~/miniconda3/lib"),
+        "{facts}"
+    );
+    picture(&mut app, "protected-files-properties");
+    app.press("Escape");
+    // Many of these bring no balloon, so they can be allowed from here, as long as the guard knows them.
+    assert!(!app.has("events.allow"));
+    app.double_click("events.line.1");
+    assert!(words(&app.node("events.facts")).contains("cat"));
+    picture(&mut app, "protected-files-allow");
+    app.click("events.allow");
+    app.wait();
+    app.press("Escape");
+    app.click("events.log.as-root");
+    app.wait();
+    assert_eq!(status(&app), "9 events");
+    // The balloon leads here.
+    app.call(&["doma:events/protected-files"]);
+    app.wait();
+    assert_eq!(status(&app), "5 events");
+}
+
+#[test]
 fn what_has_become_root_has_a_list_of_its_own() {
     let mut app = open();
     app.click("events.log.as-root");

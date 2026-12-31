@@ -18,6 +18,12 @@ in
 
   config = lib.mkMerge [
     {
+      # Protected files (docs/PROTECTED_FILES.md): the kernel asks small programs of the guard before somebody opens a file. Without this, it
+      # takes them and never asks. NixOS has it by itself.
+      warnings = lib.optional (
+        !lib.elem "bpf" config.security.lsm
+      ) "Protected files need \"bpf\" in security.lsm. Without it, every program can open them.";
+
       # It shows the questions. No program of the owner can look into its windows, change them or end them.
       users.users.doma-question = {
         description = "Shows Doma's questions";
@@ -34,10 +40,19 @@ in
       systemd.services.doma-guard-service = {
         description = "Asks what programs may do";
         wantedBy = [ "multi-user.target" ];
+        # What is protected has to be so before the first program of the owner starts. It is ready after 5 seconds at most, and if it isn't,
+        # or never starts at all, the sign-in comes all the same.
+        before = [ "greetd.service" ];
         # That one moves files of shells away, and the guard would take it for a program that hides something.
         after = [ "doma-starts-boot.service" ];
         # Where the system has its programs and the files that it puts into the home folder itself.
         restartTriggers = [ config.environment.etc."doma/starts.json".source ];
+        # systemd keeps the protection while the guard is gone, but only if it is restarted and not stopped in between.
+        stopIfChanged = false;
+        # Never give up: a program that could make it crash would turn the protection off otherwise. `systemctl stop` does turn it off.
+        startLimitIntervalSec = 0;
+        # Says which programs are real.
+        path = [ config.nix.package ];
         serviceConfig = {
           Type = "dbus";
           BusName = "os.doma.Guard";
@@ -45,19 +60,30 @@ in
             "${package}/bin/doma-guard-service"
             + lib.optionalString cfg.asksForRoot " --polkit /run/doma-guard/polkit.sock";
           # Without it, programs get no answer but a no.
-          Restart = "on-failure";
+          Restart = "always";
+          RestartSec = "100ms";
+          RestartSteps = 10;
+          RestartMaxDelaySec = "1min";
+          TimeoutStartSec = "15s";
+          # 18 for one protection, and there are two for a moment.
+          FileDescriptorStoreMax = 128;
+          NotifyAccess = "main";
           OOMScoreAdjust = -500;
           RuntimeDirectory = "doma-guard";
+          # Which programs may open what until the computer starts again.
+          RuntimeDirectoryPreserve = "restart";
           # polkit has to get to its socket in there, and the other one is only for root.
           RuntimeDirectoryMode = "0711";
           StateDirectory = "doma/guard";
           StateDirectoryMode = "0700";
           UMask = "0077";
-          # What it needs of root: to look at every process, to get to the owner's desktop, and to start the window as another user and
-          # end it again.
+          # What it needs of root: to look at every process, to get to the owner's desktop and files, to start the window as another user and
+          # end it again, and to give the kernel its small programs.
           CapabilityBoundingSet = [
+            "CAP_BPF"
             "CAP_DAC_OVERRIDE"
             "CAP_KILL"
+            "CAP_PERFMON"
             "CAP_SETGID"
             "CAP_SETUID"
             "CAP_SYS_PTRACE"

@@ -2,6 +2,7 @@
 
 use clap::{Parser, Subcommand};
 use doma_bus::GUARD;
+use doma_guard_service::files::{self, Files};
 use doma_guard_service::guard::{PATIENCE, Setup};
 use doma_guard_service::window::{Desktop, Window};
 use doma_guard_service::{Guard, bus, door, people, polkit, proof, typed, visit};
@@ -45,6 +46,13 @@ struct Line {
     /// The program that shows the questions, for tests
     #[arg(long, requires = "for_myself")]
     window: Option<PathBuf>,
+    /// The folder for what holds until the computer starts again
+    #[arg(long, default_value = "/run/doma-guard")]
+    running: PathBuf,
+    /// On a virtual screen, this also keeps the list of protected files, with this folder as the store of Nix. Nobody is stopped there, but
+    /// a program can ask what the kernel would say
+    #[arg(long, requires = "for_myself")]
+    files: Option<PathBuf>,
     /// Answers polkit, too, at this socket
     #[arg(long)]
     polkit: Option<PathBuf>,
@@ -70,6 +78,9 @@ enum Asks {
     Visit { group: PathBuf },
 }
 
+/// Where a program on a virtual screen asks what the kernel would say.
+const PRETENDED: &str = "/os/doma/PretendedKernel";
+
 fn main() -> ExitCode {
     let line = Line::parse();
     match &line.asks {
@@ -90,12 +101,19 @@ fn main() -> ExitCode {
         }
         None => {}
     }
+    // Before anything else is opened or started.
+    let before = files::systemd::Before::take();
     doma_log::start("info");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();
     let done = match runtime {
-        Ok(runtime) => runtime.block_on(serve(line)),
+        Ok(runtime) => {
+            let done = runtime.block_on(serve(line, before));
+            // Somebody can still wait for a drive that never answers.
+            runtime.shutdown_background();
+            done
+        }
         Err(error) => Err(error.to_string()),
     };
     match done {
@@ -137,7 +155,7 @@ fn shells(line: &Line, owner: &people::Person) -> Option<Arc<Shells>> {
     shells.ok().map(Arc::new)
 }
 
-async fn serve(line: Line) -> Result<(), String> {
+async fn serve(line: Line, before: files::systemd::Before) -> Result<(), String> {
     let mut end = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     let me = rustix::process::geteuid().as_raw();
     if me != 0 && !line.for_myself {
@@ -176,6 +194,7 @@ async fn serve(line: Line) -> Result<(), String> {
             tracing::error!("Nobody notices any more what goes: {error:?}");
         });
     }
+    let state = line.state.clone();
     let guard = Arc::new(Guard::new(Setup {
         reader: Reader::default(),
         folder: line.state,
@@ -212,12 +231,44 @@ async fn serve(line: Line) -> Result<(), String> {
         owner: owner.clone(),
         is_root: !line.for_myself,
     };
-    let bus = builder
-        .serve_at(GUARD.path, interface)
-        .name(GUARD.bus)
-        .build()
-        .await
-        .map_err(odd)?;
+    let place = line
+        .files
+        .clone()
+        .or((!line.for_myself).then(|| "/nix/store".into()));
+    let mut builder = builder.serve_at(GUARD.path, interface);
+    let mut protected = None;
+    if let Some(place) = place {
+        let proven = state.join("proven.json");
+        let nix = files::nix::Real {
+            owner: owner.name.clone(),
+        };
+        let files = Arc::new(Files::new(files::Setup {
+            guard: guard.clone(),
+            owner: owner.name.clone(),
+            home: files::places::Home::new(&owner.home, owner.user),
+            store: files::store::Store::new(place, proven, Box::new(nix)),
+            kept: state.join("files.json"),
+            running: line.running.join("files.json"),
+        }));
+        // The sign-in waits for the name on the bus, and so for this.
+        if line.for_myself {
+            let kernel = files::kernel::Pretended::default();
+            let end = tokio::time::Instant::now() + Duration::from_secs(4);
+            files::run::begin(&files, Ok(Box::new(kernel.clone())), before, end).await;
+            let files = files.clone();
+            builder = builder.serve_at(PRETENDED, files::tries::Tries { files, kernel });
+        } else {
+            files::run::start(&files, before).await;
+        }
+        let interface = files::bus::Interface {
+            files: files.clone(),
+            owner: owner.clone(),
+            believes_all: line.for_myself,
+        };
+        builder = builder.serve_at(GUARD.path, interface);
+        protected = Some(files);
+    }
+    let bus = builder.name(GUARD.bus).build().await.map_err(odd)?;
     let _ = guard.bus.set(bus.clone());
     if let Some(place) = &line.polkit {
         let listener = polkit::open(place)
@@ -233,6 +284,16 @@ async fn serve(line: Line) -> Result<(), String> {
         tokio::spawn(async move {
             if let Err(error) = polkit.stay(bus, owner.user, !line.for_myself).await {
                 tracing::error!("polkit can't ask the owner any more: {error}");
+            }
+        });
+    }
+    if let Some(files) = protected {
+        let bus = bus.clone();
+        tokio::spawn(async move {
+            if let Err(error) = files::bus::tell(bus, files).await {
+                tracing::error!(
+                    "The windows don't hear what is new about protected files: {error}"
+                );
             }
         });
     }

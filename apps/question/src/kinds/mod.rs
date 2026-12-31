@@ -1,5 +1,6 @@
 //! One file for each kind of question.
 
+mod file;
 mod key;
 mod project;
 mod push;
@@ -16,6 +17,7 @@ pub fn read(kind: &str, text: &str) -> Result<Box<dyn Kind>, String> {
     Ok(match kind {
         "root" => Box::new(root::Root(parse(text)?)),
         "key" => Box::new(key::Key(parse(text)?)),
+        "file" => Box::new(file::File::new(parse(text)?)),
         "project" => Box::new(parse::<project::Project>(text)?),
         "push" => Box::new(parse::<push::Push>(text)?),
         _ => return Err(format!("there is no kind of question named \"{kind}\"")),
@@ -24,18 +26,18 @@ pub fn read(kind: &str, text: &str) -> Result<Box<dyn Kind>, String> {
 
 /// Whether the guard starts it, and not a program of the owner.
 pub fn is_from_guard(kind: &str) -> bool {
-    matches!(kind, "root" | "key")
+    matches!(kind, "root" | "key" | "file")
 }
 
 fn parse<T: DeserializeOwned>(text: &str) -> Result<T, String> {
     serde_json::from_str(text).map_err(|error| format!("this question can't be read: {error}"))
 }
 
-// What `root` and `key` share, because the guard asks both.
+// What `root`, `key` and `file` share, because the guard asks all of them.
 
 /// `Claude Code wants to push to GitHub`
 fn sentence(shown: &Shown) -> String {
-    let who = words::app(&shown.by.name);
+    let who = words::program(&shown.by.name);
     let who = if shown.by.name.is_empty() {
         "A program".into()
     } else {
@@ -82,14 +84,20 @@ fn choices(shown: &Shown) -> Vec<String> {
             "From now on, because I have changed it myself".into(),
         ];
     }
-    let minutes = shown.question.minutes;
-    let time = match (minutes, minutes % 60) {
-        (0, _) => return Vec::new(),
+    match time(shown.question.minutes) {
+        Some(time) => vec!["Once".into(), format!("Everything it starts, for {time}")],
+        None => Vec::new(),
+    }
+}
+
+/// `4 hours`. `None` for a question that offers nothing longer.
+fn time(minutes: u32) -> Option<String> {
+    Some(match (minutes, minutes % 60) {
+        (0, _) => return None,
         (60, _) => "1 hour".into(),
         (_, 0) => format!("{} hours", minutes / 60),
         _ => format!("{minutes} minutes"),
-    };
-    vec!["Once".into(), format!("Everything it starts, for {time}")]
+    })
 }
 
 fn allow_or_not() -> Vec<Button> {

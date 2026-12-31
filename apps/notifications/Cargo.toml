@@ -28,4 +28,5 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

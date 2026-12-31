@@ -38,6 +38,18 @@ pub enum Error {
     Failed(String),
 }
 
+impl Error {
+    /// The sentence for the owner, without the name that the error has on the bus.
+    pub fn sentence(&self) -> String {
+        match self {
+            Error::Bus(error) => error.to_string(),
+            own => zbus::DBusError::description(own)
+                .unwrap_or_default()
+                .to_owned(),
+        }
+    }
+}
+
 /// The profile service, on the session bus. The only code that writes a profile.
 pub const PROFILE: Name = Name {
     bus: "os.doma.Profile",
@@ -598,6 +610,57 @@ pub trait Guard {
     /// The log or what is allowed has something new.
     #[zbus(signal)]
     fn guard_changed(&self) -> zbus::Result<()>;
+}
+
+/// Protected files, on the same service. The types are in `doma_guard::files`, as JSON.
+///
+/// systemd starts the guard with the computer, and again if it ends. So the bus never has to: Explorer and the balloons ask again as soon as it
+/// is gone, and if that started it, root could not stop it.
+#[zbus::proxy(
+    interface = "os.doma.GuardFiles1",
+    default_service = "os.doma.Guard",
+    default_path = "/os/doma/Guard"
+)]
+pub trait GuardFiles {
+    /// Returns `State`: the list, and whether it is on. Only for the owner, like everything here.
+    #[zbus(no_autostart)]
+    fn state(&self) -> zbus::Result<String>;
+    /// Takes a `Step` and changes the list. For everybody but Control Panel and Explorer, the owner is asked first.
+    #[zbus(no_autostart)]
+    fn change(&self, step: &str) -> zbus::Result<()>;
+    /// Returns `Seen`: whether this app or program can be allowed for good. Takes a whole path, or `app:` and the ID of an app in a room.
+    #[zbus(no_autostart)]
+    fn look(&self, program: &str) -> zbus::Result<String>;
+    /// Returns a list of `Seen`: who has something open in this folder right now.
+    #[zbus(no_autostart)]
+    fn using(&self, folder: &str) -> zbus::Result<String>;
+    /// Returns a list of `Refused`, the newest first.
+    #[zbus(no_autostart)]
+    fn refused(&self) -> zbus::Result<String>;
+    /// Asks the owner how far one of them is allowed from now on, and does it. Returns `Verdict`.
+    #[zbus(no_autostart)]
+    fn allow(&self, refused: u64) -> zbus::Result<String>;
+    /// Takes `InProfile` and returns `Settled`, without waiting for the owner. Only for the profile service.
+    #[zbus(no_autostart)]
+    fn settle(&self, profile: &str) -> zbus::Result<String>;
+    /// Takes `InRoom` and returns `RoomSaid`. Only for `doma-room`.
+    #[zbus(no_autostart)]
+    fn room(&self, room: &str) -> zbus::Result<String>;
+    /// Only for Explorer and the profile service: they may open what is protected from now on.
+    #[zbus(no_autostart)]
+    fn here(&self) -> zbus::Result<()>;
+    /// Takes a list of whole paths that the owner has picked in the file dialog, and the process that they are for. Only for `doma-portal`.
+    #[zbus(no_autostart)]
+    fn picked(&self, files: &str, who: zbus::Fd<'_>) -> zbus::Result<()>;
+    /// Keeps something protected that Explorer has moved to the Trash. Takes the thing it was from and where it is now. Only for Explorer.
+    #[zbus(no_autostart)]
+    fn trashed(&self, thing: &str, item: &str) -> zbus::Result<()>;
+    /// The list has changed.
+    #[zbus(signal)]
+    fn files_changed(&self) -> zbus::Result<()>;
+    /// A program was refused, and the owner should hear of it.
+    #[zbus(signal)]
+    fn refused_something(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(

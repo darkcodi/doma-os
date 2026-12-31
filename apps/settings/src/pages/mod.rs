@@ -10,6 +10,7 @@ pub mod locales;
 pub mod mouse;
 pub mod permissions;
 pub mod power;
+pub mod protected;
 pub mod region;
 pub mod saver;
 pub mod shortcuts;

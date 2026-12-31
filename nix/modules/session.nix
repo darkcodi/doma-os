@@ -69,6 +69,17 @@ in
   systemd.user.services.oo7-daemon = {
     # The greeter has no passwords to keep.
     unitConfig.ConditionUser = config.doma.owner;
+    # Its files are protected (guard.nix), and in a room of its own the kernel can't tell which program it is. In a unit of a user, each of these
+    # makes one. The others that it comes with stay.
+    serviceConfig.PrivateUsers = lib.mkForce false;
+    serviceConfig.ProtectSystem = lib.mkForce false;
+    serviceConfig.PrivateTmp = lib.mkForce false;
+    serviceConfig.PrivateDevices = lib.mkForce false;
+    serviceConfig.PrivateNetwork = lib.mkForce false;
+    serviceConfig.ProtectKernelTunables = lib.mkForce false;
+    serviceConfig.ProtectKernelModules = lib.mkForce false;
+    serviceConfig.ProtectControlGroups = lib.mkForce false;
+    serviceConfig.ProtectClock = lib.mkForce false;
     # Without the wrapper of NixOS. That one is for locking memory, so that no password gets onto a disk with a swap file.
     # The sandbox of this unit takes the right away again, and Doma only swaps to memory. And it would be the only wrapper
     # that cache.nixos.org doesn't have, so every computer would need a compiler for it.

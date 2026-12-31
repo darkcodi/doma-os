@@ -227,8 +227,9 @@ impl Interface {
 /// Passes on that something has changed, for as long as the bus is there.
 pub async fn tell(bus: zbus::Connection, guard: Arc<Guard>) -> zbus::Result<()> {
     let emitter = SignalEmitter::new(&bus, GUARD.path)?;
-    loop {
-        guard.changed.wait().await;
+    let mut news = guard.changed.listen();
+    while news.changed().await.is_ok() {
         Interface::guard_changed(&emitter).await?;
     }
+    Ok(())
 }

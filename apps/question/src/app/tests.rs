@@ -33,15 +33,17 @@ fn root(command: &str) -> String {
 const ROOT: &str = include_str!("../../tests/questions/root.json");
 const CHANGED: &str = include_str!("../../tests/questions/root-changed.json");
 const KEY: &str = include_str!("../../tests/questions/key.json");
+const FILE: &str = include_str!("../../tests/questions/file.json");
 const PROJECT: &str = include_str!("../../tests/questions/project.json");
 const PUSH: &str = include_str!("../../tests/questions/push.json");
 const PUSH_SEVERAL: &str = include_str!("../../tests/questions/push-several.json");
 
-fn all() -> [(&'static str, String); 6] {
+fn all() -> [(&'static str, String); 7] {
     [
         ("root", ROOT.into()),
         ("root", CHANGED.into()),
         ("key", KEY.into()),
+        ("file", FILE.into()),
         ("project", PROJECT.into()),
         ("push", PUSH.into()),
         ("push", PUSH_SEVERAL.into()),
@@ -302,6 +304,69 @@ fn a_project_can_have_a_lot_to_say_and_nothing_gets_through() {
         json!({ "project": "shop", "notes": ["AGENTS.md has 41 characters that you can't see."] });
     let (app, _) = open("project", hidden.to_string());
     assert!(words(&app).contains("shop has text that you can't see."));
+}
+
+/// The question with some of it changed.
+fn file(change: impl FnOnce(&mut doma_guard::Question)) -> String {
+    let mut shown: Shown = serde_json::from_str(FILE).unwrap();
+    change(&mut shown.question);
+    serde_json::to_string(&shown).unwrap()
+}
+
+#[test]
+fn a_protected_file_is_allowed_for_good_or_for_a_while() {
+    let (mut app, said) = open("file", FILE.into());
+    assert_eq!(
+        app.node("ask.text").name,
+        "restic wants to open your SSH keys."
+    );
+    let choice = |app: &Harness<Window>, at: usize| app.node(&format!("question.choice.{at}")).name;
+    assert_eq!(choice(&app, 0), "From now on");
+    assert_eq!(
+        choice(&app, 1),
+        "Terminal and everything it starts, for 4 hours"
+    );
+    assert!(!words(&app).contains("Once\""), "nothing is allowed once");
+    assert_eq!(app.node("question.box.0").checked, Some(false));
+    ready(&mut app);
+    app.click("question.box.1");
+    app.press("Return");
+    let both = json!({ "answer": "always", "also": ["firefox"] });
+    assert_eq!(*said.borrow(), [both]);
+    // A no is about all of them.
+    let (mut app, said) = open("file", FILE.into());
+    ready(&mut app);
+    app.click("question.box.0");
+    app.click("question.deny");
+    assert_eq!(*said.borrow(), [json!({ "answer": "no", "also": [] })]);
+}
+
+#[test]
+fn what_does_whatever_it_is_told_gets_only_the_hours() {
+    let why = "It does whatever it is told, so every program could use it.";
+    let shell = file(|question| {
+        question.for_good.clear();
+        question.note = why.into();
+        question.also.clear();
+    });
+    let (mut app, said) = open("file", shell);
+    assert!(!app.has("question.choice.1") && !app.has("question.box.0"));
+    assert!(words(&app).contains(why));
+    ready(&mut app);
+    app.click("question.allow");
+    assert_eq!(*said.borrow(), [json!({ "answer": "until", "also": [] })]);
+    // Nothing is left that it could be allowed to.
+    let gone = file(|question| {
+        question.for_good.clear();
+        question.for_now.clear();
+    });
+    let (mut app, said) = open("file", gone);
+    ready(&mut app);
+    assert!(!app.has("question.allow"));
+    app.press("Return");
+    assert!(said.borrow().is_empty());
+    app.click("question.deny");
+    assert_eq!(said.borrow()[0]["answer"], "no");
 }
 
 #[test]

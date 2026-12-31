@@ -6,8 +6,10 @@ mod common;
 use common::{Bus, soon};
 use doma_bus::NotificationsProxy;
 use doma_bus::types::Missed;
+use doma_guard::files::Refused;
 use doma_notifications::desk::{self, Act, Picture};
 use doma_notifications::model::Saved;
+use doma_notifications::refused::Guard;
 use doma_notifications::service::{Apps, StartError};
 use doma_taskbar::installed::Places;
 use futures_util::StreamExt;
@@ -506,4 +508,172 @@ async fn an_app_in_a_room_speaks_only_for_itself() {
         desk.task.abort();
         let _ = desk.task.await;
     }
+}
+
+/// A program was refused something that is protected.
+fn refused(file: &str) -> Refused {
+    Refused {
+        thing: "ssh-keys".into(),
+        file: file.into(),
+        who: "A build script of the project shop".into(),
+        starter: "Claude Code".into(),
+        started: "cargo".into(),
+        can_allow: true,
+        ..Refused::default()
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_becomes_a_balloon_with_the_words_of_the_guard() {
+    let bus = Bus::start();
+    let system = bus.connect().await;
+    let guard = doma_guard::fake::Fake::default();
+    let serving = guard.serve(bus.address()).await.unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let ours = Guard::new(state.path().join("doma")).on(system.clone());
+    let apps = Apps::default().with_guard(ours);
+    let mut desk = Desk::with(&bus, desk::IDLE, Saved::default(), apps).await;
+    let heard = doma_taskbar::engine::refused::listen(&system)
+        .await
+        .unwrap();
+    let session = bus.connect().await;
+    let waker = tokio::spawn(async move {
+        doma_taskbar::engine::refused::wake(&session, heard).await;
+    });
+    let first = guard.files.refuse(refused("~/.ssh/id_ed25519"));
+    guard.files.tell_refused(&serving).await.unwrap();
+    let picture = desk.until(|picture| picture.shown.is_some()).await;
+    let shown = picture.shown.unwrap();
+    assert_eq!(shown.title, "Refused: your SSH keys");
+    let words: Vec<&str> = shown.buttons.iter().map(|button| &*button.text).collect();
+    assert_eq!(words, ["Show", "Allow…"]);
+    assert!(shown.opens());
+
+    // The guard asks, and does what the owner says there.
+    guard.files.will_say(doma_guard::Answer::Until);
+    desk.act(Act::Button(shown.id, shown.buttons[1].key.clone()), "");
+    desk.until(|picture| picture.shown.is_none()).await;
+    // Nobody knows the next one any more.
+    let gone = guard.files.refuse(refused("~/.ssh/work"));
+    assert_eq!((first, gone), (1, 2));
+    guard.files.tell_refused(&serving).await.unwrap();
+    let picture = desk.until(|picture| picture.shown.is_some()).await;
+    let shown = picture.shown.unwrap();
+    assert_ne!(shown.buttons[1].key, "");
+    guard.files.forget_refused();
+    desk.act(Act::Button(shown.id, shown.buttons[1].key.clone()), "");
+    let says = |picture: &Picture| {
+        let shown = picture.shown.as_ref();
+        shown.is_some_and(|shown| shown.title == "It couldn't be allowed")
+    };
+    desk.until(says).await;
+    waker.abort();
+}
+
+/// Nobody else gets a button that leads to the guard, and a hint without anything new shows nothing.
+#[tokio::test]
+async fn no_program_can_make_such_a_balloon_itself() {
+    let bus = Bus::start();
+    let system = bus.connect().await;
+    let guard = doma_guard::fake::Fake::default();
+    let _serving = guard.serve(bus.address()).await.unwrap();
+    let apps = Apps::default().with_guard(Guard::default().on(system));
+    let mut desk = Desk::with(&bus, desk::IDLE, Saved::default(), apps).await;
+    let other = bus.connect().await;
+    let send = async |hint: bool| -> u32 {
+        let hints: HashMap<&str, Variant<'_>> = match hint {
+            true => HashMap::from([("x-doma-refused", Variant::from(true))]),
+            false => HashMap::new(),
+        };
+        let actions = ["doma-refused-allow:1", "Allow…", "other", "Other"];
+        let title = "Refused: your SSH keys";
+        let body = ("Doma", 0u32, "", title, "", &actions[..], hints, -1i32);
+        let answer = other.call_method(Some(NAME), PATH, Some(NAME), "Notify", &body);
+        answer.await.unwrap().body().deserialize().unwrap()
+    };
+    assert_eq!(send(true).await, 0);
+    assert_ne!(send(false).await, 0);
+    let picture = desk.until(|picture| picture.shown.is_some()).await;
+    let shown = picture.shown.unwrap();
+    let words: Vec<&str> = shown.buttons.iter().map(|button| &*button.text).collect();
+    assert_eq!(words, ["Other"]);
+}
+
+#[tokio::test]
+async fn after_the_update_one_balloon_says_what_is_protected() {
+    let bus = Bus::start();
+    let system = bus.connect().await;
+    let guard = doma_guard::fake::Fake::default();
+    let _serving = guard.serve(bus.address()).await.unwrap();
+    guard.files.began_with(&["ssh-keys", "firefox"]);
+    let state = tempfile::tempdir().unwrap();
+    let ours = || Guard::new(state.path().join("doma")).on(system.clone());
+    let short = Duration::from_millis(50);
+    let mut desk = Desk::with(
+        &bus,
+        short,
+        Saved::default(),
+        Apps::default().with_guard(ours()),
+    )
+    .await;
+    let picture = desk.until(|picture| picture.shown.is_some()).await;
+    let shown = picture.shown.unwrap();
+    assert_eq!(shown.title, "Protected: SSH keys and Firefox");
+    desk.act(Act::Close(shown.id), "");
+    soon(desk.task).await.unwrap().unwrap();
+    assert!(state.path().join("doma/knows-protected-files").exists());
+    assert!(ours().beginning().await.is_none(), "it is said once");
+}
+
+/// One signal can be for several, and what the guard hasn't marked hides nobody.
+#[tokio::test]
+async fn the_balloon_is_about_everything_that_the_guard_has_marked() {
+    use doma_guard::files::{Wanted, Why};
+    let bus = Bus::start();
+    let system = bus.connect().await;
+    let guard = doma_guard::fake::Fake::default();
+    let _serving = guard.serve(bus.address()).await.unwrap();
+    let ours = Guard::default().on(system);
+    let next = async || {
+        ours.balloon()
+            .await
+            .unwrap()
+            .map(|one| (one.title, one.text))
+    };
+    // Saving into a folder of the owner's own, which can be allowed only from here.
+    guard.files.refuse(Refused {
+        thing: "~/Documents".into(),
+        wanted: Wanted::Make,
+        ..refused("letter.odt in ~/Documents")
+    });
+    let (title, text) = next().await.unwrap();
+    assert!(
+        title == "Refused: ~/Documents" && text.contains("make letter.odt"),
+        "{text}"
+    );
+    // The one that matters, and right after it one that says that all is well.
+    guard.files.refuse(refused("~/.ssh/id_ed25519"));
+    guard.files.refuse(Refused {
+        why: Why::TooNew,
+        ..refused("~/.ssh/work")
+    });
+    let (_, text) = next().await.unwrap();
+    assert!(text.contains("~/.ssh/id_ed25519"), "{text}");
+    assert_eq!(next().await, None);
+    // Two at once.
+    guard.files.refuse(refused("~/.ssh/a"));
+    guard.files.refuse(Refused {
+        who: "cat".into(),
+        ..refused("~/.ssh/b")
+    });
+    let (title, text) = next().await.unwrap();
+    assert_eq!(title, "Refused: 2 programs");
+    assert!(
+        text.contains("~/.ssh/a.") && text.contains("~/.ssh/b."),
+        "{text}"
+    );
+    // The next guard counts from 1 again.
+    guard.files.forget_refused();
+    guard.files.refuse(refused("~/.ssh/c"));
+    assert!(next().await.unwrap().1.contains("~/.ssh/c"));
 }

@@ -5,6 +5,7 @@
 //! | --- | --- | --- |
 //! | `root` | The guard, as the user `doma-question` | Whether a program may be root |
 //! | `key` | The same | Whether a program may use a key |
+//! | `file` | The same | How far a program may open something that is protected |
 //! | `project` | A program of the owner | What a project may start by itself |
 //! | `push` | A program of the owner | Whether a key goes to GitHub |
 //!

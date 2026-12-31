@@ -5,6 +5,7 @@
 //! them have the place while no other one needs it.
 
 use crate::markup::{self, Span};
+use crate::refused;
 use crate::starts::ALLOW;
 use doma_bus::types::{Missed, MissedButton};
 use doma_taskbar::model::apps::Icon;
@@ -131,9 +132,12 @@ impl Notice {
     /// Its app is gone, or was told that this is over. Nobody hears a button any more. Those that are an address don't need
     /// anybody.
     fn let_go(&mut self) {
+        // The list of what may start and the guard are asked anew about these.
         let allows = !self.allows.is_empty();
-        self.buttons
-            .retain(|button| app_of(&button.key).is_some() || (allows && button.key == ALLOW));
+        let stays = |key: &str| {
+            app_of(key).is_some() || refused::is_button(key) || (allows && key == ALLOW)
+        };
+        self.buttons.retain(|button| stays(&button.key));
         self.default = false;
         self.sender.clear();
     }
@@ -202,6 +206,8 @@ pub enum Effect {
     },
     /// The owner has clicked **Allow** beside something that wanted to start by itself.
     AllowStart(Vec<String>),
+    /// The guard asks how far something that was refused may go, by its number.
+    AllowFile(u64),
     /// Shows the app that a notification came from, or an address in one of Doma's.
     Open { app: String, files: Vec<String> },
     /// The list of missed ones is different.
@@ -690,7 +696,11 @@ fn answer(notice: &mut Notice, key: &str) -> Vec<Effect> {
         notice.buttons.retain(|button| button.key != ALLOW);
         return vec![Effect::AllowStart(std::mem::take(&mut notice.allows))];
     }
-    let first = if let Some(app) = app_of(key).filter(|_| known) {
+    let first = if let Some(number) = refused::number_in(key).filter(|_| known) {
+        // Once is enough.
+        notice.buttons.retain(|button| button.key != key);
+        Some(Effect::AllowFile(number))
+    } else if let Some(app) = app_of(key).filter(|_| known) {
         Some(Effect::Open {
             app,
             files: vec![key.to_owned()],

@@ -46,6 +46,7 @@ devices = ["doma-devices", "doma-about", "doma-search", "doma-settings", "doma-t
 loose-keys = ["doma-loose-keys-app", "doma-loose-keys", "doma-key-finder"]
 events = ["doma-events", "doma-search", "doma-settings", "doma-taskbar"]
 known-holes = ["doma-known-holes-app", "doma-known-holes", "doma-lookout", "doma-notifications", "doma-notepad"]
+protected-files = ["doma-guard-service", "doma-question", "doma-notifications", "doma-events", "doma-settings", "doma-taskbar"]
 printers = ["doma-printers", "doma-taskbar", "doma-search", "doma-settings"]
 print = ["doma-print", "doma-printers", "doma-notepad", "doma-viewer", "doma-portal", "doma-picture-reader"]
 services = ["doma-services", "doma-units"]

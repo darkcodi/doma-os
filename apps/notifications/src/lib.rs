@@ -11,6 +11,7 @@ pub mod desk;
 pub mod markup;
 pub mod model;
 pub mod picture;
+pub mod refused;
 pub mod service;
 pub mod starts;
 mod view;

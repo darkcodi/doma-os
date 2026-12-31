@@ -87,6 +87,8 @@ pub struct Program {
     /// Its environment names the desktop, the bus and the folder that every program of its user has. Whoever asks systemd to start a
     /// program can name others, with a desktop behind them that clicks by itself.
     is_at_home: bool,
+    /// Its environment says where its tools are, in place of the system.
+    has_other_tools: bool,
     /// Its limit, by which the session manager marks what it starts, see [`MARK`]. 0 if nobody knows. Only for parts of Doma and terminals.
     mark: u64,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
@@ -268,6 +270,7 @@ impl Reader {
             unit: String::new(),
             is_real: false,
             is_at_home: false,
+            has_other_tools: false,
             mark: 0,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
@@ -292,10 +295,12 @@ impl Reader {
         let environment = read_up_to(&folder.join("environ"), WHOLE);
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.clone().any(|line| line.starts_with(b"LD_"));
+        let has_other_tools = lines.clone().any(|line| line.starts_with(b"DOMA_ROOM"));
         let is_at_home = lines.all(|line| is_usual(line, program.user));
         Program {
             unit: self.unit(program.pid),
             is_at_home,
+            has_other_tools,
             mark: self.mark(folder),
             is_real: !is_changed
                 && !program.is_elsewhere
@@ -737,6 +742,13 @@ impl Chain {
         is_service.then_some(program.name.as_str())
     }
 
+    /// Whether the first process is the real `doma-room`, which runs an app in a room, with the tools of the system in it. Everybody may
+    /// start it with any app, so this says nothing about what is in the room.
+    pub fn is_room_of_doma(&self) -> bool {
+        let program = self.first();
+        program.name == "doma-room" && program.is_real && !program.has_other_tools
+    }
+
     /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a
     /// service that gets a message: [`Chain::typed`] alone is also true for every other program that the owner has typed, and one of
     /// those can send whatever it likes.
@@ -755,11 +767,7 @@ impl Chain {
                 .iter()
                 .find(|p| p.kind == Kind::Cargo)
                 .and_then(|cargo| cargo.folder.clone());
-            // `~/shop/target/debug/build/…`
-            let target = self.programs[at].file.as_ref().and_then(|file| {
-                let mut above = file.ancestors();
-                above.find(|folder| folder.ends_with("target"))?.parent()
-            });
+            let target = self.programs[at].file.as_deref().and_then(built_in);
             let folder = cargo.or(target.map(Path::to_owned));
             let name = folder.as_deref().and_then(Path::file_name);
             let name = name.unwrap_or_default().to_string_lossy().into_owned();
@@ -768,6 +776,25 @@ impl Chain {
             }
         }
     }
+}
+
+/// The project of `~/shop/target/debug/build/…`.
+fn built_in(file: &Path) -> Option<&Path> {
+    let mut above = file.ancestors();
+    above
+        .find(|folder| folder.ends_with("target"))
+        .and_then(Path::parent)
+}
+
+/// What can still be said of a program that has ended, if somebody has written down which file it was: its kind, and its name for a chain.
+/// `short` is what the kernel called it.
+pub fn kind_of_file(short: &str, file: &Path) -> (Kind, String) {
+    let (mut kind, name) = kind::of(short, Some(file), &[]);
+    if let Kind::BuildScript { project, .. } = &mut kind {
+        let folder = built_in(file).and_then(Path::file_name);
+        *project = folder.unwrap_or_default().to_string_lossy().into_owned();
+    }
+    (kind, name)
 }
 
 /// Holds on to a process, so that its number can't go to another one. `None` if it has ended.

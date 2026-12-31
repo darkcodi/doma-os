@@ -9,7 +9,10 @@ use doma_explorer::model::{
 use doma_explorer::outside::{Hands, apps::Apps};
 use doma_explorer::rules::Rules;
 use doma_explorer::words::Now;
+use doma_guard::files::fake::FakeFiles;
 use doma_profile::{Activation, Change, Computers, Difference, FileRule, Setup};
+use doma_protected_windows::picker;
+use doma_taskbar::installed::Places;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -58,6 +61,12 @@ pub struct Service {
     /// These run, and a change makes them start again.
     pub running: Vec<String>,
     pub restarted: Vec<String>,
+    /// Which files are protected.
+    pub guard: FakeFiles,
+    /// Nobody answers for the guard, for this reason.
+    pub guard_is_gone: Option<String>,
+    /// What went to the Trash from a protected folder.
+    pub trashed: Vec<(String, PathBuf)>,
     /// The work that sends files to another device.
     pub sending: Option<u64>,
     jobs: u32,
@@ -79,6 +88,9 @@ impl Service {
             answers: Answers::default(),
             running: Vec::new(),
             restarted: Vec::new(),
+            guard: FakeFiles::default(),
+            guard_is_gone: None,
+            trashed: Vec::new(),
             sending: None,
             jobs: 0,
         }
@@ -225,14 +237,55 @@ impl Service {
         News::Job(job)
     }
 
+    /// What the guard says after everything that has happened.
+    pub fn protection(&self) -> News {
+        let gone = self.guard_is_gone.clone();
+        News::Protection(gone.map_or_else(|| Ok(Box::new(self.guard.has())), Err))
+    }
+
     pub fn answer(&mut self, ask: Ask) -> Vec<News> {
         let refused = self.refuses.clone();
         let or = |why: Option<String>| why.map_or(Ok(()), Err);
         match ask {
-            Ask::Setup => vec![News::Setup(match refused {
-                Some(why) => Err(why),
-                None => Ok(Box::new(self.setup.clone())),
-            })],
+            Ask::Setup => {
+                let setup = News::Setup(match refused {
+                    Some(why) => Err(why),
+                    None => Ok(Box::new(self.setup.clone())),
+                });
+                vec![setup, self.protection()]
+            }
+            Ask::Protect(steps) => {
+                let done = steps.into_iter().all(|step| self.guard.does(step));
+                let done = done.then_some(()).ok_or("This changes nothing.".into());
+                vec![self.protection(), News::Protected(done)]
+            }
+            Ask::Using { turn, .. } => vec![News::Using {
+                turn,
+                using: self.guard.are_using(),
+            }],
+            Ask::Programs => {
+                let places = Places::from_environment(|_| None);
+                vec![News::Programs(Arc::new(picker::Apps::read(
+                    places,
+                    "/".into(),
+                    Vec::new(),
+                )))]
+            }
+            Ask::LookAt {
+                window,
+                turn,
+                wanted,
+                ..
+            } => {
+                let (picker::Wanted::App(name) | picker::Wanted::Typed(name)) = wanted;
+                let path = format!("/nix/store/{}-{name}-1.0/bin/{name}", "a".repeat(32));
+                let seen = Ok(self.guard.sees(&path));
+                vec![News::LookedAt { window, turn, seen }]
+            }
+            Ask::Trashed(trashed) => {
+                self.trashed.extend(trashed.clone());
+                Vec::new()
+            }
             Ask::Status => {
                 let difference = Difference {
                     key: "explorer".into(),

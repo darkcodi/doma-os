@@ -446,6 +446,27 @@ These details needed a first value before anyone could write code. Nobody has re
 | **The windows without an approved picture:** folder, program from outside, link, screen, clipboard, the tab **General** and most of **App Permissions** | Each follows the closest picture | [The windows](APP_ISOLATION.md#windows-without-an-approved-picture) |
 | **FUSE and not `fanotify`,** and nothing runs as root | `fanotify` doesn't see listing, renaming and deleting | [Files](APP_ISOLATION_DESIGN.md#files) |
 
+### Protected files
+
+**The agent decided this on 30 December 2026.** The owner chose [what it is](SECURITY_OPTIONS.md#a-protected-files) and its two pictures.
+
+| Proposed | Why | Where |
+| --- | --- | --- |
+| **The kernel refuses by itself,** with BPF and not with `fanotify` | Nobody waits for a service, so nothing can hang. With `fanotify`, a program that waits for a new file wins the race | [Inside](PROTECTED_FILES.md#how-it-works-inside) |
+| **Names of protected files stay visible,** and `~/.ssh/config`, `known_hosts` and public keys stay open | `ls`, Search and `ssh-copy-id` need them. Otherwise there would be a balloon for each look into a folder | [What is protected](PROTECTED_FILES.md#what-is-protected) |
+| **Explorer may always.** A double-click there doesn't allow the app that opens | What you do in Explorer is your own hand. Any program can say that it is the one for a kind of file, and any can have Explorer open something | [The window](PROTECTED_FILES.md#the-window) |
+| **A file that you pick in the file dialog is open to the app that asked,** until it ends | You have answered already, as with isolated apps. Otherwise Firefox would need all of Documents for one attachment | [The window](PROTECTED_FILES.md#the-window) |
+| **Shells, languages and programs in your own folders are only allowed for 4 hours** | Others can use or change them, so for good would mean everybody | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
+| **A backup such as restic can be on the list,** with a sentence about what that means | Every program can use it to copy your keys. But at night nobody is there to click, and it is your computer | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
+| **The list is a file of its own in the profile, and going back in History leaves it as it is.** What it opens is asked about once | Otherwise each visit would open something or ask, and any program could write itself in there | [In your profile](PROTECTED_FILES.md#in-your-profile) |
+| **The GitHub token says `~/.config/gh`, and the passwords say *the password store*,** where the picture has *the keyring* and *the app that saved it* | The picture is true only with Doma Keys. Until then, every program can ask the password store | [What it doesn't stop](PROTECTED_FILES.md#what-it-doesnt-stop) |
+| **If the guard crashes, everything stays protected,** and after the next start of the computer it is open. Root can end it at any time | Nobody may be locked out, and no program may turn it off by making the guard crash | [What happens when](PROTECTED_FILES.md#what-happens-when) |
+| **On a new computer, and right after the update that brings this, nothing is protected for some seconds,** until it is known which programs are the real ones. The same goes when Nix doesn't answer | Otherwise `ssh` and Firefox would be refused as well. From the second start on, it is known at once | [What happens when](PROTECTED_FILES.md#what-happens-when) |
+| **Everything that root has installed counts as code of a program on the list,** and not only what that program needs | Firefox and Telegram load drivers for the graphics card and parts for other languages while they run. They would open nothing for a moment otherwise, and could take their files for gone | [Which program it is](PROTECTED_FILES.md#which-program-it-is) |
+| **All places where a link has led stay protected,** until you take the line off the list | Any program can change a link. If only the last place counted, one command would open your keys after the next start | [The window](PROTECTED_FILES.md#the-window) |
+| **A new version of an isolated app doesn't start while its files are protected and Nix doesn't answer** | Nobody can say whether it is the real one, and whoever holds up Nix would get in otherwise. While nothing is protected, every app starts | [Apps in rooms](PROTECTED_FILES.md#apps-in-rooms) |
+| **Allow... is in Event Viewer, too** | Some refusals bring no balloon, such as `cp key ~/.ssh/`, and had no way to be allowed | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
+
 ## To evaluate
 
 **On trial** means that Doma uses it, it works in a VM, and the owner hasn't settled on it.

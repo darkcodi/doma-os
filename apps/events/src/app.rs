@@ -142,6 +142,8 @@ pub enum Msg {
     Rooted(u64, Result<Said, String>),
     /// Nobody may be root any more because of that permission, or it can't be taken back.
     TakenBack(Result<(), String>),
+    /// The guard has asked about a refusal, or can't.
+    Allowed(Result<(), String>),
     Opened(Option<&'static str>),
 }
 
@@ -236,6 +238,17 @@ impl Viewer {
 
     /// `doma:events/service/docker` shows the lines of that service, from all logs. Returns whether it was such an address.
     fn go_to(&mut self, args: &[String]) -> bool {
+        // The lists of the guard.
+        for (address, place) in [
+            ("doma:events/as-root", view::Place::AsRoot),
+            ("doma:events/protected-files", view::Place::Protected),
+        ] {
+            if args.iter().any(|word| word == address) {
+                self.root = place.kept().map(AsRoot::of);
+                self.filter = Filter::default();
+                return true;
+            }
+        }
         let place = args
             .iter()
             .find_map(|word| word.strip_prefix("doma:events/service/"));
@@ -303,9 +316,10 @@ impl Viewer {
         self.stop = Arc::default();
         self.number += 1;
         self.reading = true;
-        if self.root.is_some() {
+        if let Some(kind) = self.root.as_ref().map(|root| root.kind) {
             let (journal, number, now) = (self.journal, self.number, cx.now().clone());
-            return cx.spawn(async move { Msg::Rooted(number, as_root::read(journal, now).await) });
+            let read = as_root::read(journal, kind, now);
+            return cx.spawn(async move { Msg::Rooted(number, read.await) });
         }
         let (journal, number, stop) = (self.journal, self.number, self.stop.clone());
         let query = self.query(cx.now());
@@ -444,6 +458,11 @@ impl Viewer {
         }
     }
 
+    /// The refusal in the selected row that the guard can still ask about.
+    pub(crate) fn can_allow(&self) -> Option<u64> {
+        self.root.as_ref()?.can_allow()
+    }
+
     // --- Copy for help --------------------------------------------------------------------------------------------------
 
     fn ask_for_help(&mut self, cx: &mut Cx<Msg>) {
@@ -533,7 +552,7 @@ impl Viewer {
         let root = root.map(|root| {
             let entries = (0..root.rows.len()).filter_map(|row| root.at(row));
             let lines = entries.map(|entry| as_root::as_row(entry, &zone));
-            let lines = std::iter::once(as_root::HEADS.to_owned()).chain(lines);
+            let lines = std::iter::once(as_root::heads(root.kind)).chain(lines);
             lines.collect::<Vec<_>>().join("\n") + "\n"
         });
         let text = match (self.saving, &self.help) {
@@ -732,8 +751,12 @@ impl App for Viewer {
             What::Select(rows) if id == view::TREE => {
                 let place = rows.single();
                 let place = place.and_then(|row| view::places().get(row).copied());
-                if place == Some(view::Place::AsRoot) && self.root.is_none() {
-                    self.root = Some(AsRoot::default());
+                let kept = place.and_then(view::Place::kept);
+                if let Some(kind) = kept {
+                    if self.root.as_ref().is_some_and(|root| root.kind == kind) {
+                        return;
+                    }
+                    self.root = Some(AsRoot::of(kind));
                     self.filter = Filter::default();
                     self.close_dialog();
                     self.read_anew(cx);
@@ -838,6 +861,12 @@ impl App for Viewer {
                         self.close_dialog();
                     }
                 }
+                "events.allow" => {
+                    if let Some(id) = self.can_allow() {
+                        let journal = self.journal;
+                        cx.spawn(async move { Msg::Allowed(as_root::allow(journal, id).await) });
+                    }
+                }
                 "events.close-dialog" => self.close_dialog(),
                 "events.quit" => cx.quit(),
                 "events.about" => self.open("about", cx),
@@ -845,10 +874,10 @@ impl App for Viewer {
                     let grant = id
                         .strip_prefix(view::TAKE_BACK)
                         .and_then(|id| id.parse().ok());
-                    if let Some(grant) = grant {
-                        let journal = self.journal;
+                    if let (Some(grant), Some(root)) = (grant, &self.root) {
+                        let (journal, kind) = (self.journal, root.kind);
                         cx.spawn(async move {
-                            Msg::TakenBack(as_root::take_back(journal, grant).await)
+                            Msg::TakenBack(as_root::take_back(journal, kind, grant).await)
                         });
                     }
                 }
@@ -874,14 +903,15 @@ impl App for Viewer {
                     Said::default()
                 });
                 if let Some(root) = &mut self.root {
-                    root.said = Some(said);
-                    root.arrange(&self.filter, cx.now());
+                    root.hears(said, &self.filter, cx.now());
                 }
             }
             Msg::TakenBack(Ok(())) => self.read_on(cx),
             Msg::TakenBack(Err(why)) => {
                 self.trouble = Some(("The permission can't be taken back", why));
             }
+            Msg::Allowed(Ok(())) => self.read_on(cx),
+            Msg::Allowed(Err(why)) => self.trouble = Some(("It couldn't be allowed", why)),
             Msg::Read(..) | Msg::Helped(..) | Msg::Rooted(..) => {}
             Msg::More => {
                 if !self.reading && self.has_more() {

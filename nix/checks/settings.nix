@@ -1201,6 +1201,45 @@ let
         [ "root" ]
       ];
     };
+    # Protected files: the guard is there before anybody signs in, is never given up, and isn't stopped by an update. The kernel asks its
+    # programs, and the password store runs outside of a room, where the kernel can tell which program it is.
+    protected-files =
+      let
+        guard = plain.systemd.services.doma-guard-service;
+        store = plain.systemd.user.services.oo7-daemon.serviceConfig;
+      in
+      {
+        expr = [
+          (lib.elem "bpf" plain.security.lsm)
+          guard.before
+          guard.stopIfChanged
+          guard.serviceConfig.Restart
+          guard.startLimitIntervalSec
+          guard.serviceConfig.RuntimeDirectoryPreserve
+          (guard.serviceConfig.FileDescriptorStoreMax >= 2 * 18)
+          (lib.filter (name: (store.${name} or null) != false) [
+            "PrivateDevices"
+            "PrivateNetwork"
+            "PrivateTmp"
+            "PrivateUsers"
+            "ProtectClock"
+            "ProtectControlGroups"
+            "ProtectKernelModules"
+            "ProtectKernelTunables"
+            "ProtectSystem"
+          ])
+        ];
+        expected = [
+          true
+          [ "greetd.service" ]
+          false
+          "always"
+          0
+          "restart"
+          true
+          [ ]
+        ];
+      };
     # What the owner types needs nothing, and a program needs a click, through `sudo` and through polkit. One switch turns off both.
     a-program-has-to-ask-for-root =
       let
