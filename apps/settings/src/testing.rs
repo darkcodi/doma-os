@@ -583,6 +583,7 @@ impl Bench {
                 }
                 Wish::After(wait, message) => self.timers.push((wait, message)),
                 Wish::Copy(text) => self.copied.push(text),
+                Wish::CopyPrivate(text) => self.copied.push(text.to_string()),
                 Wish::Focus { id, .. } => self.focused = Some(id),
                 Wish::Reveal { row, .. } => self.revealed = Some(row),
                 Wish::Menu { .. } | Wish::Raise(_) => {}
