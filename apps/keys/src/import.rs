@@ -116,13 +116,6 @@ pub fn open() -> Option<Box<dyn Part>> {
     }))
 }
 
-/// How an encrypted copy begins.
-fn is_a_copy(first: &[u8]) -> bool {
-    [&b"DOMA KEYS COPY"[..], b"made-up sealed copy"]
-        .iter()
-        .any(|begin| first.starts_with(begin))
-}
-
 enum Content {
     Entries(doma_key_import::Import),
     Copy(Bytes),
@@ -139,7 +132,7 @@ fn read(path: &Path, passphrase: Option<Secret>) -> Result<(Content, Same), Trou
     let length = file.read(&mut first).unwrap_or(0);
     let unread = |_| Trouble::Other("This file can't be read.".into());
     file.rewind().map_err(unread)?;
-    if is_a_copy(&first[..length]) {
+    if doma_keys::is_a_copy(&first[..length]) {
         let mut all = Vec::new();
         file.take(doma_key_import::LARGEST)
             .read_to_end(&mut all)

@@ -37,7 +37,7 @@ use std::time::Duration;
 pub const PASSWORD: &str = "amber";
 
 /// What an encrypted copy of this one is.
-const SEALED_COPY: &[u8] = b"made-up sealed copy";
+const SEALED_COPY: &[u8] = b"DOMA KEYS COPY 1\nmade-up";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
 type Value = (Timestamp, String, Option<Secret>);
