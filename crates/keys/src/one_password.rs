@@ -102,6 +102,11 @@ impl<'de> Deserialize<'de> for Key {
 pub struct List {
     /// The number of the account. In another one, the same item has another number.
     pub account: String,
+    /// The numbers of the vaults that nobody else can write to, such as the built-in one. **What nobody can say isn't in here,** and counts as
+    /// shared: an item from somebody else never gets the entry of the owner that looks like it. Every way to 1Password has to give the same
+    /// ones, and none at all only if it knows nothing about any vault.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
     pub lines: Vec<Line>,
 }
 
@@ -439,6 +444,8 @@ pub struct OnePassword {
     pub last: Option<Timestamp>,
     /// So many changes here aren't there yet.
     pub waits: usize,
+    /// So many items don't come before this computer has heard from the owner's other ones, which may have the same with something newer.
+    pub holds: usize,
     /// So many entries are the same on both sides.
     pub same: usize,
     pub stays: Vec<Stay>,
@@ -517,6 +524,9 @@ pub struct Vault {
     pub id: String,
     pub name: String,
     pub items: usize,
+    /// Nobody else can write to it, see [`List::own`].
+    #[serde(default)]
+    pub is_own: bool,
     /// See [`Wish::LeaveOut`].
     #[serde(default)]
     pub is_left_out: bool,
@@ -532,13 +542,16 @@ pub struct Preview {
     pub go: usize,
     /// On both sides with the same values.
     pub same: usize,
-    /// On both sides, and something is different. 1Password's counts, and what is here goes into **Earlier values**.
+    /// On both sides, and something comes from 1Password. What was here goes into **Earlier values**.
     pub different: usize,
     /// Deleted here some time ago, and still at 1Password. They go into its archive.
     pub put_away: usize,
+    /// From a file of 1Password, and deleted there since. They stay here and don't go there again.
+    pub only_here: usize,
 }
 
-/// More at once than anybody does by hand.
+/// More than anybody does by hand in a day. **A slow one counts, too:** 1Password can work through a long list for an hour, and Doma looks
+/// every two minutes.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Many {
@@ -550,6 +563,8 @@ pub struct Many {
     pub deleted_here: Vec<Id>,
     /// Another password here.
     pub passwords_here: Vec<Id>,
+    /// Only here, such as after an import. They would be new at 1Password.
+    pub new_here: Vec<Id>,
 }
 
 impl Many {
@@ -559,7 +574,8 @@ impl Many {
 
     pub fn all(&self) -> impl Iterator<Item = &Id> {
         let there = self.deleted_there.iter().chain(&self.passwords_there);
-        there.chain(&self.deleted_here).chain(&self.passwords_here)
+        let here = self.deleted_here.iter().chain(&self.passwords_here);
+        there.chain(here).chain(&self.new_here)
     }
 }
 
@@ -591,6 +607,20 @@ pub enum Why {
     Archived,
     /// The item can't be read.
     Unreadable,
+    /// Its item was deleted, and **something in it was never at 1Password,** such as a passkey. So it isn't deleted here.
+    OnlyHere,
+    /// 1Password doesn't have it any more, and it doesn't go there again by itself.
+    NotThere,
+    /// Its vault isn't shared any more, or it was moved into one that the owner has left out.
+    NoVault,
+    /// It was put in here, by its name, and others can read the vault. Only the owner can want that.
+    Shared(String),
+    /// Somebody has changed the item in the same second as Doma, and `op` can't say what was there in between.
+    SameMoment,
+    /// The vault of Doma Keys doesn't take it, and why.
+    Refused(String),
+    /// This Doma can't read the entry: a newer one has written it, or its file is damaged. So its item is left alone.
+    Locked,
     /// From a newer Doma.
     Other,
 }
@@ -614,6 +644,18 @@ impl Why {
             Why::NotAllowed => "You changed it here, and 1Password doesn’t let Doma change it there.".into(),
             Why::Archived => "It is in the archive of 1Password. Take it out of there, too.".into(),
             Why::Unreadable => "Doma can’t read it.".into(),
+            Why::OnlyHere => "It was deleted in 1Password. It stays here, because something in it is nowhere else, such as a passkey.".into(),
+            Why::NotThere => "It isn’t in 1Password any more. Here it stays.".into(),
+            Why::NoVault => "Doma doesn’t see its vault at 1Password any more. What you change here stays here.".into(),
+            Why::Shared(name) => format!(
+                "{} is only here, because you share its vault with others. If they may have it, add it in 1Password.",
+                doma_guard::clean(crate::label(name), 60)
+            ),
+            Why::SameMoment => {
+                "It was changed in 1Password at the same moment. If something is missing, look at its history there.".into()
+            }
+            Why::Refused(why) => doma_guard::clean(why, 200),
+            Why::Locked => "This Doma can’t read its entry. If another computer has a newer Doma, update this one.".into(),
             Why::Other => "It isn’t the same at 1Password.".into(),
         }
     }

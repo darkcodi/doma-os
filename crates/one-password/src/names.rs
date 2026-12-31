@@ -14,6 +14,8 @@ use zeroize::Zeroizing;
 
 /// Longer ones stand in front of nothing. The import does the same.
 const LONGEST_NAME: usize = 80;
+/// The name of the vault, if others can write to it. **Only the sync sets it,** and SSH asks more often because of it.
+pub(crate) const SHARED: &str = "shared";
 /// Doma keeps no files, and says which ones there are.
 pub(crate) const FILE: &str = "more/File in 1Password";
 
@@ -84,8 +86,13 @@ pub(crate) fn is_important(name: &str) -> bool {
 pub struct Common {
     /// The account, and the item in it.
     pub item: Option<(String, Key)>,
-    /// What had become of the item. This stays when the content of the entry goes after 30 days.
+    /// Items that this entry had before: in another vault, or in the archive because Doma has put it there. **If one of them comes back, it is
+    /// something else,** and what is still in the archive isn't shown again.
+    pub before: BTreeSet<Key>,
+    /// What had become of the item. This stays when the content of the entry goes after 30 days, and so do all but the checksums.
     pub state: State,
+    /// The private half of an SSH key came with the item. Otherwise it is only here.
+    pub has_their_key: bool,
     /// The name of its vault, which is a tag here and none there.
     pub vault: String,
     pub(crate) fields: BTreeMap<String, Had>,
@@ -96,10 +103,17 @@ pub struct Common {
 pub enum State {
     #[default]
     There,
-    /// In the archive, also because it was deleted here.
+    /// Somebody has put it into the archive there. The entry stays, and Firefox doesn't offer it.
     Archived,
+    /// Doma has put it into the archive, because the entry was deleted here. **Nobody but 1Password's own apps can take it out again,** so who
+    /// brings the entry back here makes a new item.
+    PutAway,
     /// Deleted for good, or it is in **Recently Deleted**. Somebody who brings the entry back here makes a new item.
     Gone,
+    /// The same, and the entry is still here, because something in it was never there. It doesn't go there again by itself.
+    OnlyHere,
+    /// Nobody sees its vault any more. What happens here stays here until somebody does.
+    NoVault,
 }
 
 /// A field as both had it.
@@ -115,17 +129,31 @@ pub(crate) struct Had {
 pub const ITEM: &str = "item";
 pub const STATE: &str = "state";
 const VAULT: &str = "vault";
-const COMMON: &str = "common/";
+const KEY: &str = "key";
+const BEFORE: &str = "before/";
+pub(crate) const COMMON: &str = "common/";
 
 pub(crate) fn note_of_item(account: &str, key: &Key) -> (String, String) {
     (ITEM.into(), format!("{account}/{key}"))
+}
+
+pub(crate) fn note_of_before(account: &str, key: &Key) -> (String, String) {
+    (format!("{BEFORE}{key}"), account.into())
+}
+
+/// The private half of the key is that of the item now.
+pub(crate) fn note_of_their_key() -> (String, String) {
+    (KEY.into(), "theirs".into())
 }
 
 pub(crate) fn note_of_state(state: State) -> (String, String) {
     let text = match state {
         State::There => "there",
         State::Archived => "archived",
+        State::PutAway => "put-away",
         State::Gone => "gone",
+        State::OnlyHere => "only-here",
+        State::NoVault => "no-vault",
     };
     (STATE.into(), text.into())
 }
@@ -155,11 +183,18 @@ impl Common {
                 STATE => {
                     common.state = match text {
                         "archived" => State::Archived,
+                        "put-away" => State::PutAway,
                         "gone" => State::Gone,
+                        "only-here" => State::OnlyHere,
+                        "no-vault" => State::NoVault,
                         _ => State::There,
                     }
                 }
                 VAULT => common.vault = text.into(),
+                KEY => common.has_their_key = text == "theirs",
+                name if name.starts_with(BEFORE) => {
+                    common.before.extend(Key::parse(&name[BEFORE.len()..]));
+                }
                 name => {
                     let field = name.strip_prefix(COMMON);
                     if let (Some(field), Some((sum, piece))) = (field, text.split_once(' ')) {
@@ -425,10 +460,11 @@ impl Theirs {
 }
 
 /// Whether an entry has this tag here and an item doesn't: a vault, the star, and the archive, which an import writes there. `vaults` has the
-/// names of all vaults that this account has or had.
+/// names of all vaults that this account has or had. **A tag that the item has itself is a real one,** also if a vault has the same name.
 pub(crate) fn is_own_tag(tag: &str, item: &Item, had: &Common, vaults: &BTreeSet<String>) -> bool {
-    [item.vault.as_str(), had.vault.as_str(), ARCHIVED, FAVORITE].contains(&tag)
-        || vaults.contains(tag)
+    let names = [item.vault.as_str(), had.vault.as_str(), ARCHIVED, FAVORITE];
+    let is_name = names.contains(&tag) || vaults.contains(tag);
+    is_name && !item.tags.iter().any(|own| own == tag)
 }
 
 /// The tags of the entry for these tags of the item, in the order that an import gives them. **The archive isn't one of them,** only a note
@@ -528,6 +564,7 @@ mod tests {
             "more/File in 1Password 2",
             "hologram",
             "websites",
+            SHARED,
         ] {
             assert!(!is_shared(name), "{name}");
         }
@@ -536,6 +573,7 @@ mod tests {
     #[test]
     fn what_both_had_comes_back() {
         let key = Key::parse("v/i").unwrap();
+        let before = Key::parse("w/j").unwrap();
         let had = Had {
             sum: sum(&id(), "hidden/PIN", Sort::Hidden, "1"),
             piece: "x y".into(),
@@ -544,6 +582,8 @@ mod tests {
             note_of_item("ACCOUNT", &key),
             note_of_state(State::Archived),
             note_of_vault("Personal"),
+            note_of_before("ACCOUNT", &before),
+            note_of_their_key(),
             note_of_field("hidden/PIN", &had),
             ("hologram".into(), "x".into()),
         ];
@@ -554,6 +594,8 @@ mod tests {
         assert_eq!(common.item, Some(("ACCOUNT".into(), key)));
         assert_eq!(common.state, State::Archived);
         assert_eq!(common.vault, "Personal");
+        assert_eq!(common.before, [before].into());
+        assert!(common.has_their_key);
         assert_eq!(common.fields.get("hidden/PIN"), Some(&had));
         assert_eq!(common.fields.len(), 1);
     }

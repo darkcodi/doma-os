@@ -338,6 +338,11 @@ impl Entry {
         }
     }
 
+    /// Whether somebody has done that with this field.
+    pub fn has_forgotten(&self, field: &str) -> bool {
+        self.forgotten.contains_key(field)
+    }
+
     /// Both versions as one.
     pub fn merge(&self, other: &Entry) -> Entry {
         let mut both = self.clone();

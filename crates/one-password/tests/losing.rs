@@ -1,15 +1,15 @@
-//! Doubt 1: in which order of events is something lost, doubled, brought back or overwritten by something older? **Each test says what should
-//! happen,** so one that fails is a finding.
+//! In which order of events could something be lost, doubled, brought back or overwritten by something older? Each of these was a mistake once.
+//! `losing_random.rs` looks for more of them.
 
 #[allow(dead_code)]
 mod world;
 
-use doma_keys::one_password::{Fate, Got, Item, Key, List, Sort, Trouble, Write};
+use doma_keys::one_password::{Fate, Got, Item, Key, List, Sort, Trouble, Why, Write};
 use doma_keys::{Id, Kind, NewEntry, Secret, field};
-use doma_one_password::{Entry, Here, Kept, Known, Short, Step, There, id_for, look};
+use doma_one_password::{Applied, Entry, Here, Kept, Known, Short, Step, There, id_for, look};
 use doma_vault::{InMemory, Stamp, Vault};
 use std::sync::Arc;
-use world::{ACCOUNT, OWN, Pc, Phone, meet, piece, time, value};
+use world::{ACCOUNT, OWN, Pc, Phone, SECOND, SHARED, meet, piece, time, value};
 
 fn both() -> (Phone, Pc, Key, Id) {
     let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
@@ -42,14 +42,19 @@ fn titled(phone: &Phone, title: &str) -> usize {
 
 // ---- A file of 1Password and the sync ----
 
-/// `crates/key-import/src/onepux.rs`, line 220.
-fn from_file(key: &Key) -> String {
+/// What stands in an entry from a file that doesn't know the numbers of the vaults.
+fn from_odd_file(key: &Key) -> String {
     format!("1password:{}", key.item())
 }
 
 /// First the file, then the sync. Everything from the file is at 1Password already.
 #[test]
 fn a01_after_a_file_the_first_look_doubles_nothing() {
+    after_a_file(Key::origin);
+    after_a_file(from_odd_file);
+}
+
+fn after_a_file(form: fn(&Key) -> String) {
     let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
     let note = phone.add(
         OWN,
@@ -99,7 +104,7 @@ fn a01_after_a_file_the_first_look_doubles_nothing() {
         ),
     ] {
         let id = pc.add(&mut phone, &kind, &fields);
-        pc.set(&mut phone, &id, field::FROM, Some(&from_file(key)));
+        pc.set(&mut phone, &id, field::FROM, Some(&form(key)));
     }
     settle(&mut phone, &mut [&mut pc]);
     let here = ["Wi-Fi", "npm", "Safe"].map(|title| pc.called(title).len());
@@ -110,30 +115,23 @@ fn a01_after_a_file_the_first_look_doubles_nothing() {
 /// First the sync, then the file on top.
 #[test]
 fn a02_a_file_on_top_of_the_sync_doubles_nothing() {
-    for form in [from_file, Key::origin] {
-        let folder = tempfile::tempdir().unwrap();
-        let mut vault = Vault::new(
-            &folder.path().join("set"),
-            Arc::new(InMemory::default()),
-            "pc",
-        )
-        .unwrap();
-        let (phone, pc, key, id) = both();
-        let own = &pc.entries[&id];
-        let path = format!("entries/{}/{}", &id.as_str()[..1], &id.as_str()[1..]);
-        vault.put_all([(path, own.entry.clone())].into()).unwrap();
-        let item = phone.item(&key);
-        let mut new = NewEntry::login("Shop", "https://shop.example", "sam", Secret::new("one"))
-            .with(field::FROM, &form(&key));
-        (new.made, new.changed) = (Some(item.made), Some(item.changed));
-        let done = vault.import(&[new], 1_900_000_000_000).unwrap();
-        assert_eq!(
-            (done.new, vault.entries().count()),
-            (0, 1),
-            "{}",
-            form(&key)
-        );
-    }
+    let folder = tempfile::tempdir().unwrap();
+    let mut vault = Vault::new(
+        &folder.path().join("set"),
+        Arc::new(InMemory::default()),
+        "pc",
+    )
+    .unwrap();
+    let (phone, pc, key, id) = both();
+    let own = &pc.entries[&id];
+    let path = format!("entries/{}/{}", &id.as_str()[..1], &id.as_str()[1..]);
+    vault.put_all([(path, own.entry.clone())].into()).unwrap();
+    let item = phone.item(&key);
+    let mut new = NewEntry::login("Shop", "https://shop.example", "sam", Secret::new("one"))
+        .with(field::FROM, &key.origin());
+    (new.made, new.changed) = (Some(item.made), Some(item.changed));
+    let done = vault.import(&[new], 1_900_000_000_000).unwrap();
+    assert_eq!((done.new, vault.entries().count()), (0, 1));
 }
 
 /// The same, and the item has moved to another vault since the file was made.
@@ -147,13 +145,12 @@ fn a03_an_older_file_on_top_after_a_move_doubles_nothing() {
     )
     .unwrap();
     let (mut phone, mut pc, key, id) = both();
-    phone.move_to(&key, "shared");
+    phone.move_to(&key, SECOND);
     pc.look(&mut phone).unwrap();
     let path = format!("entries/{}/{}", &id.as_str()[..1], &id.as_str()[1..]);
     vault
         .put_all([(path, pc.entries[&id].entry.clone())].into())
         .unwrap();
-    // In the form of the sync, as if that were repaired.
     let new = NewEntry::login("Shop", "https://shop.example", "sam", Secret::new("one"))
         .with(field::FROM, &key.origin());
     let done = vault.import(&[new], 1_900_000_000_000).unwrap();
@@ -196,11 +193,9 @@ fn a05_a_table_on_top_doesnt_send_hundreds_of_old_logins_without_a_word() {
         );
     }
     let done = pc.look(&mut phone).unwrap();
-    assert!(
-        done.went <= 20,
-        "{} went there, and nobody was asked",
-        done.went
-    );
+    assert_eq!((done.went, done.asks.new_here.len()), (0, 200));
+    pc.known.agreed = done.asks.all().cloned().collect();
+    assert_eq!(pc.look(&mut phone).unwrap().went, 200);
 }
 
 // ---- 1Password answers half ----
@@ -236,9 +231,9 @@ impl Here for Refuses<'_> {
     fn entry(&mut self, id: &Id) -> Result<Option<Entry>, Trouble> {
         self.0.entry(id)
     }
-    fn apply(&mut self, step: Step) -> Result<Option<u64>, Trouble> {
+    fn apply(&mut self, step: Step) -> Result<Applied, Trouble> {
         match step.id == self.1 {
-            true => Err(Trouble::Other("This is too large for Doma Keys.".into())),
+            true => Ok(Applied::Refused("This is too large for Doma Keys.".into())),
             false => self.0.apply(step),
         }
     }
@@ -265,17 +260,19 @@ fn b03_one_that_the_vault_doesnt_take_stops_no_other() {
         },
         Kept::new(),
     );
+    let mut last = None;
     for _ in 0..3 {
         let now = time(phone.clock);
-        let _ = look(
-            &mut Refuses(&mut pc, large.clone()),
-            &mut phone,
-            &mut known,
-            &mut kept,
-            now,
-        );
+        let mut here = Refuses(&mut pc, large.clone());
+        last = Some(look(&mut here, &mut phone, &mut known, &mut kept, now).unwrap());
     }
     assert_eq!(pc.there().count(), 8);
+    let stays = last.unwrap().stays;
+    assert_eq!((stays.len(), stays[0].title.as_str()), (1, "Site 0"));
+    assert_eq!(
+        stays[0].why,
+        Why::Refused("This is too large for Doma Keys.".into())
+    );
 }
 
 /// A list and an answer from a moment ago, from a server that hasn't heard of the new one yet.
@@ -557,7 +554,7 @@ fn c11_a_new_password_counts_more_than_a_deletion_also_with_a_twin() {
 fn c12_the_old_one_of_a_move_comes_back() {
     let (mut phone, mut pc, key, id) = both();
     pc.set(&mut phone, &id, "passkey/x", Some("made here"));
-    let new = phone.move_to(&key, "shared");
+    let new = phone.move_to(&key, SECOND);
     pc.look(&mut phone).unwrap();
     phone.set(&new, "password", "two");
     pc.look(&mut phone).unwrap();
@@ -675,9 +672,10 @@ fn d05_the_same_moment_makes_no_mixed_pair() {
     );
 }
 
-/// The same moment with a note. Nobody but 1Password's own history has what the phone has typed.
+/// The same moment with a note. **Nobody but 1Password's own history has what the phone has typed,** because `op` can't say *only if it is still
+/// this version*. So Doma says where to look.
 #[test]
-fn d06_the_same_moment_keeps_the_note_of_the_phone() {
+fn d06_the_same_moment_says_so() {
     let (mut phone, mut pc, key, id) = both();
     pc.set(&mut phone, &id, field::NOTE, Some("from the pc"));
     let own = key.clone();
@@ -685,14 +683,16 @@ fn d06_the_same_moment_keeps_the_note_of_the_phone() {
         phone.set(&own, "notesPlain", "from the phone")
     }));
     settle(&mut phone, &mut [&mut pc]);
-    let here = pc.text(&id, field::NOTE) == "from the phone"
-        || pc.earlier(&id, field::NOTE).contains(&"from the phone");
-    assert!(here, "only in the history of the item");
+    let done = pc.look(&mut phone).unwrap();
+    let why: Vec<&Why> = done.stays.iter().map(|stay| &stay.why).collect();
+    assert_eq!(why, [&Why::SameMoment]);
+    assert_eq!(done.stays[0].id, Some(id));
 }
 
-/// First the password on the phone, then on the PC, then a tag on the phone.
+/// First the password on the phone, then on the PC, then a tag on the phone. 1Password only says when the item was changed last, so the wrong
+/// one of the two counts. It is the same on both sides, and the other one isn't lost.
 #[test]
-fn d07_a_tag_doesnt_make_an_older_password_the_newer_one() {
+fn d07_an_older_password_that_counts_leaves_the_newer_one_among_the_earlier_ones() {
     let (mut phone, mut pc, key, id) = both();
     phone.set(&key, "password", "first");
     pc.set(&mut phone, &id, field::PASSWORD, Some("then"));
@@ -700,8 +700,9 @@ fn d07_a_tag_doesnt_make_an_older_password_the_newer_one() {
     settle(&mut phone, &mut [&mut pc]);
     assert_eq!(
         (pc.text(&id, field::PASSWORD), phone.password(&key)),
-        ("then", "then")
+        ("first", "first")
     );
+    assert_eq!(pc.earlier(&id, field::PASSWORD)[0], "then");
 }
 
 /// Two years old there, and from yesterday here. Nobody has looked before.
@@ -763,7 +764,7 @@ fn e01_a_copy_of_an_item_is_another_entry_on_every_computer() {
             }
         });
         // A new laptop looks at 1Password before the repository.
-        let mut laptop = Pc::new("laptop");
+        let mut laptop = Pc::newcomer("laptop");
         laptop.look(&mut phone).unwrap();
         pc.look(&mut phone).unwrap();
         meet(&mut pc, &mut laptop);
@@ -819,9 +820,14 @@ fn e01_a_copy_of_an_item_is_another_entry_on_every_computer() {
 fn e02_a_new_laptop_doesnt_make_an_old_password_new() {
     let (mut phone, mut pc, key, id) = both();
     pc.set(&mut phone, &id, field::PASSWORD, Some("two"));
+    phone.clock += 2 * 24 * 3600;
     phone.change(&key, |thing| thing.item.title = "The shop".into());
-    let mut laptop = Pc::new("laptop");
-    laptop.look(&mut phone).unwrap();
+    let new = phone.login("New", "https://new.example", "sam", "x");
+    let mut laptop = Pc::newcomer("laptop");
+    let done = laptop.look(&mut phone).unwrap();
+    // The PC may know more about the old ones. What somebody has just made on the phone is here at once.
+    assert_eq!((done.holds, laptop.there().count()), (2, 1));
+    assert_eq!(laptop.key(&laptop.one("New")), Some(new));
     meet(&mut pc, &mut laptop);
     settle(&mut phone, &mut [&mut pc, &mut laptop]);
     assert_eq!(
@@ -847,7 +853,8 @@ fn e03_a_new_laptop_doesnt_undo_what_only_doma_has() {
     phone.change(&shared, |thing| thing.item.tags = vec!["tv".into()]);
     pc.look(&mut phone).unwrap();
     assert_eq!(pc.text(&id, field::PASSWORD), "mine");
-    let mut laptop = Pc::new("laptop");
+    phone.clock += 2 * 24 * 3600;
+    let mut laptop = Pc::newcomer("laptop");
     laptop.look(&mut phone).unwrap();
     meet(&mut pc, &mut laptop);
     settle(&mut phone, &mut [&mut pc, &mut laptop]);
@@ -882,21 +889,27 @@ fn e04_a_file_from_a_newer_doma_isnt_overwritten() {
 /// The box for a vault is off, and the item moves into it, or out of it.
 #[test]
 fn f01_into_a_vault_that_stays_away_isnt_deleted() {
-    let (mut phone, mut pc, key, id) = both();
-    phone.add(
-        "shared",
-        "LOGIN",
-        "Work",
-        vec![piece("password", Sort::Password, "x")],
-    );
-    pc.known.left_out = ["shared".to_owned()].into();
-    pc.look(&mut phone).unwrap();
-    phone.move_to(&key, "shared");
-    pc.look(&mut phone).unwrap();
-    assert!(
-        pc.entries[&id].entry.deleted().is_none(),
-        "it is in use, and 30 days later it is gone here"
-    );
+    for vault in [SECOND, SHARED] {
+        let (mut phone, mut pc, key, id) = both();
+        let pieces = vec![piece("password", Sort::Password, "x")];
+        phone.add(vault, "LOGIN", "Work", pieces);
+        pc.known.left_out = [vault.to_owned()].into();
+        pc.look(&mut phone).unwrap();
+        let new = phone.move_to(&key, vault);
+        let done = pc.look(&mut phone).unwrap();
+        assert!(
+            pc.entries[&id].entry.deleted().is_none(),
+            "it is in use, and 30 days later it is gone here"
+        );
+        assert_eq!(done.stays[0].why, Why::NoVault);
+        // The owner wants the vault after all.
+        pc.known.left_out.clear();
+        settle(&mut phone, &mut [&mut pc]);
+        if vault == SECOND {
+            assert_eq!(pc.key(&pc.one("Shop")), Some(new));
+            assert_eq!(pc.one("Shop"), id);
+        }
+    }
 }
 
 #[test]
@@ -950,6 +963,7 @@ fn f03_another_account_with_the_same_items_doubles_nothing() {
     let mut family = Phone::new();
     family.account = "FAMILY".into();
     family.vaults = vec!["family".into()];
+    family.own = vec!["family".into()];
     family.clock = phone.clock;
     for thing in phone.there() {
         let new = family.add(

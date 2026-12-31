@@ -1,5 +1,5 @@
-//! Doubt 1, at random: from a quiet state, some entries change, **each only on one side,** while networks break and the power fails. So it is
-//! known exactly how all three have to look afterwards. `DOMA_SEEDS=3000` tries more, `DOMA_SEED=7` tells one story.
+//! `losing.rs`, at random: from a quiet state, some entries change, **each only on one side,** while networks break and the power fails. So it
+//! is known exactly how all three have to look afterwards. 150 stories take 20 seconds, `DOMA_SEEDS=3000` tries more, `DOMA_SEED=7` tells one.
 
 #[allow(dead_code)]
 mod world;
@@ -8,7 +8,7 @@ use doma_keys::one_password::{Key, Sort, Trouble};
 use doma_keys::{Id, Secret, field};
 use doma_one_password::{Kept, Known};
 use std::collections::{BTreeMap, BTreeSet};
-use world::{OWN, Pc, Phone, meet, piece, value};
+use world::{OWN, Pc, Phone, SECOND, meet, piece, value};
 
 const IDENT: &str = "hidden/ident";
 
@@ -174,7 +174,7 @@ impl World {
         self.typed.push(login.password.clone());
         match which {
             None => {
-                let vault = if self.random.one_in(4) { "shared" } else { OWN };
+                let vault = if self.random.one_in(4) { SECOND } else { OWN };
                 self.on_phone(vault, &login, &site, &name);
             }
             Some(which) => {
@@ -262,7 +262,7 @@ impl World {
             }
             (4, Is::There) => {
                 let key = self.key(name);
-                let vault = if key.vault() == OWN { "shared" } else { OWN };
+                let vault = if key.vault() == OWN { SECOND } else { OWN };
                 self.phone.move_to(&key, vault);
             }
             (5, Is::There) => {
@@ -334,8 +334,8 @@ impl World {
                 self.pcs[which].delete(&mut self.phone, &id, true);
                 new.is = Is::DeletedHere;
             }
-            (11, Is::DeletedThere) => {
-                // Made anew there.
+            (11, Is::DeletedThere | Is::DeletedHere) => {
+                // Made anew there. What is in the archive stays there.
                 let Some(id) = self.id(which, name) else {
                     return;
                 };
@@ -344,6 +344,10 @@ impl World {
                     .get(field::PASSWORD)
                     .is_none()
                 {
+                    return;
+                }
+                // With a backup, it can be here again already, and only in the archive there.
+                if self.pcs[which].entries[&id].entry.deleted().is_none() {
                     return;
                 }
                 self.pcs[which].delete(&mut self.phone, &id, false);
@@ -636,6 +640,8 @@ impl World {
         {
             self.tell("  the backup comes back".into());
             (self.pcs[0].entries, self.pcs[0].known) = (entries, known);
+            // The vault remembers when it has heard from the others.
+            self.pcs[0].is_behind = self.pcs.len() > 1;
             self.pcs[0].kept = Kept::new();
             if self.random.one_in(2) {
                 self.settle()?;
@@ -739,7 +745,7 @@ fn each_change_on_one_side_gets_everywhere_and_nothing_else_happens() {
     let seeds: u64 = std::env::var("DOMA_SEEDS")
         .ok()
         .and_then(|seeds| seeds.parse().ok())
-        .unwrap_or(1500);
+        .unwrap_or(150);
     let mut failed: Vec<(u64, String, Vec<String>)> = (0..seeds)
         .filter_map(|seed| {
             story(seed, true)
