@@ -1705,6 +1705,7 @@ dependencies = [
  "doma-bus",
  "doma-guard",
  "doma-keys",
+ "doma-keys-service",
  "doma-look",
  "doma-printing",
  "doma-profile",

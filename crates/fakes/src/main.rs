@@ -11,6 +11,7 @@
 //! | `guard` | Root, for the guard. It becomes the real one, which can stop nobody here. `guard-wish open FILE` is a program that asks first |
 //! | `systemd` | The list of services that Services shows |
 //! | `keys` | Doma Keys and the guard, with the entries and the log of somebody called Sam. `keys-wish` lets something happen in it, such as `lock` |
+//! | `keys-real` | Root and systemd, for the real service of Doma Keys. It begins empty and is open. `keys-wish sign-in amber` opens it again |
 //! | `cups` | The print service. `cups-wish` lets something happen in it, such as `empty canon` |
 //! | `app` | A third-party app that is installed in the version that runs |
 //! | `computer` | Nothing. It makes the system and the apps that a screen begins with |
@@ -34,6 +35,7 @@ mod keys;
 mod login;
 mod moves;
 mod nix;
+mod real_keys;
 mod screen;
 mod starts;
 mod store;
@@ -91,6 +93,8 @@ enum Part {
     Systemd,
     /// Doma Keys, with entries that open nothing
     Keys,
+    /// The real service of Doma Keys, empty and open
+    KeysReal,
     /// Lets something happen in the made-up Doma Keys, such as: lock. Anything else names all of them
     KeysWish {
         #[arg(required = true)]
@@ -181,6 +185,7 @@ fn run(part: Part) -> Result<ExitCode, String> {
             }
             Part::Systemd => systemd::serve().await?,
             Part::Keys => keys::serve(screen.now()).await?,
+            Part::KeysReal => real_keys::serve(&screen).await?,
             Part::KeysWish { words } => keys::wish(&words.join(" "))?,
             Part::GuardWish { words } => {
                 if !guard::wish(&screen, &words).await? {
