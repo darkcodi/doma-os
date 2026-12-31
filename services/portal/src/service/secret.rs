@@ -1,6 +1,6 @@
-//! `org.freedesktop.impl.portal.Secret`: one key for each app, with which it seals the passwords that it keeps itself. Chromium and what is made
-//! with it use it wherever it is there. libsecret does so only in a sandbox of Flatpak or Snap. Doma Keys keeps the key
-//! ([`doma_keys::Request::RoomKey`]).
+//! `org.freedesktop.impl.portal.Secret`: one key for each app, with which it seals the passwords that it keeps itself. Apps made for Flatpak do
+//! that. libsecret does it only where it finds Flatpak or Snap, and Chromium 159 fetches the key without sealing anything with it yet. Doma Keys
+//! keeps the key ([`doma_keys::Request::RoomKey`]).
 //!
 //! **Only for apps in rooms.** The group of a room says for certain which app it is. Outside of a room nobody can say that, so all programs
 //! would share one key. They have the Secret Service, and hear here that there is nothing.
