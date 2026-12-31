@@ -386,9 +386,10 @@ pub fn used(app: &Keys, row: &Row, cx: &ViewCx) -> View {
         let (what, more) = not_read(app, NO_LOG).unwrap_or(("Nothing has used it yet", more));
         return empty("keys.used.empty", what, more).surface(Part::Sunk);
     }
-    let [time, program, what, _, answer_] = cx.look().size.keys.log;
+    let [_, program, what, _, answer_] = cx.look().size.keys.log;
     let columns = Columns::new([
-        Column::new("time", "Time", time + 24.0).unsorted(),
+        // The day is in there, too.
+        Column::new("time", "Time", cx.look().size.keys.used_time).unsorted(),
         Column::new("program", "Program", program).unsorted(),
         Column::new("what", "What", what).unsorted(),
         Column::growing("answer", "Answer", answer_).unsorted(),

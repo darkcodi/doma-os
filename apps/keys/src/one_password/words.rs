@@ -19,6 +19,14 @@ pub fn in_status_bar(state: &OnePassword, now: &ZonedDateTime) -> Option<(&'stat
         Now::Off | Now::Other => return None,
         // The first look since the last start isn't over yet.
         Now::Same if state.last.is_none() => ("refresh", "Looking in 1Password...".into()),
+        // Everything looked at, and still the phone has another password for one of them.
+        Now::Same if state.differ() > 0 => (
+            "info",
+            match state.differ() {
+                1 => "1 differs from 1Password".into(),
+                count => format!("{count} differ from 1Password"),
+            },
+        ),
         Now::Same => {
             let last = state.last.map(|last| when::last(last, now));
             let last = last.unwrap_or_default();
@@ -87,6 +95,15 @@ fn at_app(at: &AtApp) -> &'static str {
 /// A picture, what it is in large letters, and more about it.
 pub fn state(state: &OnePassword) -> (&'static str, String, String) {
     match &state.now {
+        Now::Same if state.last.is_some() && state.differ() > 0 => (
+            "info",
+            match state.differ() {
+                1 => "1 entry is different".into(),
+                count => format!("{count} entries are different"),
+            },
+            "You changed it here, and your phone has what was before. Differences says what helps."
+                .into(),
+        ),
         Now::Same if state.last.is_some() => (
             "ok",
             "Both are the same".into(),
@@ -292,6 +309,7 @@ fn heading(why: &Why) -> (u8, &'static str) {
         Why::Unreadable => (4, "Can’t be read in 1Password"),
         Why::Locked => (5, "Can’t be read here"),
         Why::NoPassword => (6, "No password in 1Password"),
+        Why::OnlyPasskey => (6, "Only a passkey, and that stays here"),
         Why::File(_) => (7, "Its file stays in 1Password"),
         Why::Shared(_) => (8, "Something stays here, because others see the vault"),
         Why::OnlyInArchive => (9, "Only in the archive of 1Password"),
@@ -337,6 +355,17 @@ pub fn of_entry(row: &Row) -> Option<String> {
             clean(&row.shared, 60)
         )
     })
+}
+
+/// What somebody can do about one that stays different. Often the box on the first page is easier than doing it once more.
+pub fn why(state: &OnePassword, stay: &Stay) -> String {
+    let words = stay.why.words();
+    match stay.why == Why::ChangeThere && !state.may_change() {
+        true => {
+            format!("{words} Or tick Change passwords in 1Password, too, on the page General.")
+        }
+        false => words,
+    }
 }
 
 /// Why this entry isn't the same there. Each is a sentence.
@@ -389,6 +418,7 @@ mod tests {
         assert_eq!(says("newer"), None);
         for (word, expected) in [
             ("same", "Same as 1Password, 14:05"),
+            ("same-by-app", "1 differs from 1Password"),
             ("looks", "Looking in 1Password..."),
             ("no-network", "1 change waits for the network"),
             ("changed-more", "1Password needs you"),
@@ -416,6 +446,8 @@ mod tests {
     fn it_promises_only_what_it_may_do() {
         let mut state = is("same-by-app");
         let promise = |state: &OnePassword| super::state(state).2;
+        assert!(promise(&state).starts_with("You changed it here"));
+        state.stays.clear();
         state.app.as_mut().unwrap().changes = Changes::Trial;
         assert_eq!(
             promise(&state),

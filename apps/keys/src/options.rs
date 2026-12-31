@@ -1,8 +1,9 @@
 //! **Options…**: what the profile says about Doma Keys. It counts for each of the owner's computers, after the next activation.
 
-use crate::part::{Msg, Part, Stays};
+use crate::part::{self, Msg, Part, Stays};
 use crate::view::MAIN;
 use doma_bus::{ProfileProxy, SessionProxy};
+use doma_keys::{AddOn, Reply, Request};
 use doma_profile::{Change, Computers, Setup};
 use doma_toolkit::Part as Ground;
 use doma_toolkit::*;
@@ -134,6 +135,7 @@ pub struct Options {
     /// It is in the profile, and counts after an activation.
     saved: bool,
     problem: String,
+    add_on: AddOn,
 }
 
 pub fn open() -> Option<Box<dyn Part>> {
@@ -152,6 +154,7 @@ pub fn with(profile: Arc<dyn Profile>) -> Box<dyn Part> {
         saving: false,
         saved: false,
         problem: String::new(),
+        add_on: AddOn::Unknown,
     })
 }
 
@@ -171,19 +174,24 @@ impl Part for Options {
             what: 0,
             done: Box::new(profile.read()),
         });
+        part::ask(cx, KEY, 0, Request::Status);
     }
 
     fn view(&self, _: &ViewCx) -> View {
         let waits = self.before.is_none() || self.saving;
         let choice = |id: &str, words: &str, more: &str, on: bool| {
+            // The words below it are still for reading.
+            let is_grey = waits || id == "firefox" && self.add_on == AddOn::NotYet;
             column([
-                check_box(format!("options.{id}"), words, on).disabled(waits),
+                check_box(format!("options.{id}"), words, on).disabled(is_grey),
                 paragraph(more).soft().margins(0.0, 0.0, 0.0, 19.0),
             ])
             .gap(1.0)
             .align(Align::Stretch)
         };
         let firefox = self.now.programs && self.now.firefox;
+        // Nothing would come of it, and Firefox goes on saving passwords by itself.
+        let is_missing = self.add_on == AddOn::NotYet;
         let choices = column([
             choice(
                 "closes",
@@ -200,7 +208,12 @@ impl Part for Options {
             choice(
                 "firefox",
                 "Fill in sign-ins in Firefox",
-                "Without this, Firefox saves passwords by itself again.",
+                match is_missing {
+                    true => {
+                        "Doma Keys isn't in Firefox yet. Mozilla has to sign its add-on first, and an update of Doma brings it then."
+                    }
+                    false => "Without this, Firefox saves passwords by itself again.",
+                },
                 firefox,
             )
             .disabled(!self.now.programs),
@@ -284,6 +297,10 @@ impl Part for Options {
 
     fn message(&mut self, message: Msg, _: &mut Cx<Msg>) -> Stays {
         match message {
+            Msg::Answer {
+                answer: Ok(Reply::Status(status)),
+                ..
+            } => self.add_on = status.add_on,
             Msg::Done { what: 0, done, .. } => {
                 match done
                     .downcast::<Result<Switches, String>>()
@@ -359,8 +376,13 @@ mod tests {
     }
 
     fn open(profile: &Arc<Pretended>) -> (tempfile::TempDir, Harness<Keys>) {
+        open_with(profile, AddOn::There)
+    }
+
+    fn open_with(profile: &Arc<Pretended>, add_on: AddOn) -> (tempfile::TempDir, Harness<Keys>) {
         let folder = tempfile::tempdir().unwrap();
         let keys = Fake::with_content();
+        keys.set_add_on(add_on);
         keys.serve(&folder.path().join("owner"), Role::Window)
             .unwrap();
         part::at(&folder.path().join("owner"));
@@ -404,6 +426,18 @@ mod tests {
         );
         app.click("options.close");
         assert_eq!(app.windows().len(), 1);
+    }
+
+    #[test]
+    fn a_box_that_changes_nothing_yet_is_grey_and_says_why() {
+        for add_on in [AddOn::NotYet, AddOn::There, AddOn::Off] {
+            let (_folder, mut app) = open_with(&Arc::default(), add_on);
+            let is_missing = add_on == AddOn::NotYet;
+            assert_eq!(app.node("options.firefox").disabled, is_missing);
+            let said = serde_json::to_string(&app.tree_of(KEY)).unwrap();
+            assert_eq!(said.contains("isn't in Firefox yet"), is_missing);
+            picture(&mut app, &format!("options-{add_on:?}"));
+        }
     }
 
     #[test]

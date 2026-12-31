@@ -42,6 +42,23 @@ pub struct Status {
     pub problem: String,
     /// Whether it is the same as 1Password. Everybody may know that, and nobody whose account it is.
     pub one_password: crate::one_password::Standing,
+    pub add_on: AddOn,
+}
+
+/// Whether Firefox has the add-on of Doma Keys. The normal Firefox takes only one that Mozilla has signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AddOn {
+    /// Mozilla hasn't signed it, so this Doma can't bring it. **Nothing fills in sign-ins then but the add-on of another program,** and that one
+    /// has to stay.
+    NotYet,
+    There,
+    /// The owner doesn't want it: `keys.firefox` or `security.doma-keys`.
+    Off,
+    /// Nobody has said it, such as an older service. No window says anything about it then.
+    #[default]
+    #[serde(other)]
+    Unknown,
 }
 
 impl Status {
@@ -152,6 +169,15 @@ pub enum About {
     NoWords,
     /// See [`Travel::OnlyHere`].
     OnlyHere(Why),
+    /// See [`AddOn::NotYet`].
+    NoAddOn,
+    /// The recovery key of the profile has other words than Doma Keys, so there are two papers. **The window finds that out,** because the
+    /// service doesn't know the profile.
+    TwoPapers {
+        /// The marks of both.
+        profile: String,
+        keys: String,
+    },
     /// Doma has made a password for a site and filled it in, and nobody has said that the site took it. See
     /// [`crate::field::NEW_PASSWORD`].
     NotConfirmed,

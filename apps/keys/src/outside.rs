@@ -30,8 +30,10 @@ pub trait Outside: 'static {
     fn site(&mut self, address: String, cx: &mut Cx<Msg>);
     /// Starts another app of Doma. Ends in [`Own::Opened`].
     fn app(&mut self, app: &'static str, cx: &mut Cx<Msg>);
-    /// The same for what the window about 1Password needs.
+    /// The same for what the smaller windows need.
     fn start(&mut self, app: OtherApp, cx: &mut Cx<Msg>);
+    /// Asks the profile for the mark of its recovery key. Ends in [`Own::Profile`].
+    fn read_profile(&mut self, cx: &mut Cx<Msg>);
 }
 
 /// This computer.
@@ -153,16 +155,23 @@ impl Outside for Here {
         let what = match app {
             OtherApp::OnePassword => "1Password can't be opened.",
             OtherApp::GetOnePassword => "Software can't be opened.",
+            OtherApp::Git => "Control Panel can't be opened.",
         };
         cx.spawn(async move {
             let opened = async {
                 match app {
                     OtherApp::OnePassword => open_one_of(&ONE_PASSWORD, &[]).await,
                     OtherApp::GetOnePassword => open("software", &["_1password-gui"]).await,
+                    OtherApp::Git => open("settings", &["doma:settings/git"]).await,
                 }
             };
             Msg::Own(Own::Opened(what, soon(opened).await))
         });
+    }
+
+    fn read_profile(&mut self, cx: &mut Cx<Msg>) {
+        let profile = crate::profile::profile();
+        cx.work(move || Msg::Own(Own::Profile(profile.read())));
     }
 }
 

@@ -1136,6 +1136,8 @@ let
           sign-in = "root 0600 /run/doma-keys/sign-in";
         };
         stays = configWith { setup.keys.close-with-screen = false; };
+        # What the window says about Firefox.
+        addOn = config: config.systemd.services.doma-keys.environment.DOMA_KEYS_ADD_ON;
         kept =
           config:
           map (
@@ -1153,6 +1155,11 @@ let
           (plain.systemd.services.doma-keys.environment ? DOMA_KEYS_STAY_OPEN)
           (stays.systemd.services.doma-keys.environment ? DOMA_KEYS_STAY_OPEN)
           (lib.elem "/var/lib/doma-keys" (kept plain))
+          (addOn plain)
+          (addOn off)
+          (addOn (configWith {
+            setup.keys.firefox = false;
+          }))
         ];
         expected = [
           (
@@ -1166,6 +1173,9 @@ let
           false
           true
           true
+          (if builtins.pathExists ../../services/keys-firefox/signed/keys.xpi then "there" else "not-yet")
+          "off"
+          "off"
         ];
       };
     # Nobody but the service gets to the part between it and 1Password, and the program of 1Password is in no system.

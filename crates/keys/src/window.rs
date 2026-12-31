@@ -17,6 +17,8 @@ pub enum Page {
     ToLookAt,
     Deleted,
     Computers,
+    /// The 24 words: typing them, or making new ones.
+    Words,
     Import,
     Export,
     Generator,
@@ -27,7 +29,7 @@ pub enum Page {
     PutBack,
 }
 
-const PAGES: [(&str, Page); 13] = [
+const PAGES: [(&str, Page); 14] = [
     ("items", Page::Items),
     ("unlock", Page::Unlock),
     ("allowed", Page::Allowed),
@@ -35,6 +37,7 @@ const PAGES: [(&str, Page); 13] = [
     ("to-look-at", Page::ToLookAt),
     ("deleted", Page::Deleted),
     ("computers", Page::Computers),
+    ("words", Page::Words),
     ("import", Page::Import),
     ("export", Page::Export),
     ("generator", Page::Generator),

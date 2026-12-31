@@ -1,7 +1,8 @@
 //! **Move in SSH keys…**: takes the keys of the owner out of `~/.ssh` and into Doma Keys.
 //!
-//! A key leaves its file only once Doma Keys has it on its disk, a server has taken it from there, and the 24 words are typed. The public half
-//! stays beside it, and so do the owner's settings for `ssh`, which find the key by that half.
+//! A key leaves its file only once Doma Keys has it on its disk, a server has taken it from there, and the 24 words are typed. If no server
+//! knows the key, the file goes only when the owner says so ([`take_away`]). The public half stays beside it, and so do the owner's settings
+//! for `ssh`, which find the key by that half.
 //!
 //! `~/.ssh/doma_ed25519` never moves in. It is Doma's own key for the profile, and Doma needs it before anybody is there.
 
@@ -51,8 +52,18 @@ pub struct Moved {
     pub file_is_gone: bool,
     /// The key is in Doma Keys, and its file stays until somebody has typed the 24 words.
     pub waits_for_words: bool,
+    /// Its file stays only because nobody could try the key. For [`take_away`].
+    pub left: Option<Left>,
     /// What has happened, for the owner.
     pub said: String,
+}
+
+/// A file whose key is in Doma Keys, and what was in it then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Left {
+    file: PathBuf,
+    was: String,
+    entry: Id,
 }
 
 /// All private keys in `~/.ssh` and where the settings of `ssh` say that there is one, without Doma's own.
@@ -414,6 +425,7 @@ pub fn move_in(
         id: kept.id,
         file_is_gone: false,
         waits_for_words: false,
+        left: None,
         said: String::new(),
     };
     let mut results = Vec::new();
@@ -452,7 +464,9 @@ pub fn move_in(
         }
         (None, None) if !results.is_empty() => {
             let names: Vec<&str> = results.iter().map(|(name, _)| name.as_str()).collect();
-            format!("No server knows this key: {}.", names.join(", "))
+            // Names of the owner's own settings, and they can be long.
+            let names = doma_guard::clean(&names.join(", "), 120);
+            format!("No server knows this key: {names}.")
         }
         (None, None) => "Doma knows no server to try it at.".into(),
     };
@@ -468,19 +482,63 @@ pub fn move_in(
         };
         return Ok(moved);
     }
-    // Trying it took a while. What is in the file now could be another key, and nobody else would have that one.
-    if key_in(&found.file).as_ref() != before.as_ref() {
+    let left = Left {
+        file: found.file.clone(),
+        was: before.unwrap_or_default(),
+        entry: moved.id.clone(),
+    };
+    if taken.is_none() {
         moved.said = format!(
-            "The key is in Doma Keys. {file} has changed meanwhile, so it stays. Look at what is in it now."
+            "The key is in Doma Keys. {tried} So nobody has tried it from there, and {file} stays, too."
         );
+        moved.left = Some(left);
         return Ok(moved);
     }
-    fs::remove_file(&found.file).map_err(|error| {
+    match removed(home, &left) {
+        Ok(gone) => (moved.file_is_gone, moved.said) = (true, format!("{tried} {gone}")),
+        Err(why) => moved.said = why,
+    }
+    Ok(moved)
+}
+
+/// The owner wants the file away, although no server has taken the key from Doma Keys. **Put everything back…** brings it back.
+pub fn take_away(keys: &mut Client, home: &Path, left: &Left) -> Result<Moved, String> {
+    if !keys.status().map_err(sentence)?.files_may_go() {
+        return Err(
+            "The file stays until Doma Keys is open and the 24 words are typed. Without them, one forgotten password would lose the key."
+                .into(),
+        );
+    }
+    // Somebody can have deleted it since.
+    let is_there = keys
+        .details(&left.entry)
+        .is_ok_and(|entry| entry.row.deleted.is_none());
+    if !is_there {
+        return Err("The key isn't in Doma Keys any more, so the file stays.".into());
+    }
+    Ok(Moved {
+        id: left.entry.clone(),
+        said: removed(home, left)?,
+        file_is_gone: true,
+        waits_for_words: false,
+        left: None,
+    })
+}
+
+fn removed(home: &Path, left: &Left) -> Result<String, String> {
+    let file = short(home, &left.file);
+    // Trying it took a while. What is in the file now could be another key, and nobody else would have that one.
+    if key_in(&left.file).is_none_or(|now| now != left.was) {
+        return Err(format!(
+            "The key is in Doma Keys. {file} has changed meanwhile, so it stays. Look at what is in it now."
+        ));
+    }
+    fs::remove_file(&left.file).map_err(|error| {
         format!("The key is in Doma Keys, but {file} can't be removed: {error}.")
     })?;
-    moved.file_is_gone = true;
-    moved.said = format!("{tried} {file} is gone, and {file}.pub stays for your settings.");
-    Ok(moved)
+    Ok(format!(
+        "{file} is gone, and {file}.pub stays for your settings."
+    ))
 }
 
 fn sentence(refusal: Refusal) -> String {

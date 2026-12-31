@@ -608,6 +608,9 @@ pub enum Event {
     Open {
         #[serde(default)]
         id: Option<Id>,
+        /// At the field for the password, because somebody wants to go on where they are.
+        #[serde(default)]
+        unlocks: bool,
     },
     /// Somebody wanted to use something while nobody was there: the question closed without an answer, or the screen is locked. A balloon says
     /// it, in place of the one before. **It offers nothing,** because every program can fake a click there.

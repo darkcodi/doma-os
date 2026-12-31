@@ -212,8 +212,8 @@ A click in a field to sign in with opens a list right below it, in the look of a
 - **The first line says for which site it is:** *For shop.example*, in soft letters. Compare it with what is in front of you. Below are your logins with a key, passkeys with a fingerprint, and after a line **New password…** and **Open Doma Keys**. A login of a site above has that in brackets: *sam (example.org)*.
 - **The first row is marked,** and Enter takes it. The arrows go through the list, and the pointer marks what is below it. The field keeps the keyboard: whoever types on doesn't have to close anything.
 - **Without room below the field,** the list is above it. With the key in the toolbar, it opens at the pointer.
-- **In a field for a new password,** the list opens also if you have no login there.
-- **While Doma Keys is locked,** it has one row: **Unlock Doma Keys…**
+- **In a field for a new password,** the list opens also if you have no login there, and **New password…** is its first row, above your accounts.
+- **While Doma Keys is locked,** it has one row: **Unlock Doma Keys…** It opens the field for the password, and once that is right, the page is in front again.
 
 **After a sign-in,** a balloon asks *Save this login?*, with **Save** and **Not for this site**: *sam at npmjs.com, in Doma Keys. Firefox fills it in next time.* If another password is there, it asks *Change this login?*, and **Replace…** opens a list at the pointer with one row, *Replace the password of sam*. If something can't be saved after the click, a balloon *Not saved* says what and why.
 
@@ -539,7 +539,7 @@ The window has the name and the parts of the one in Windows 2000. That one had a
 - **Choosing one of the drawings,** also the one from before, takes the photo out of the profile. As long as there is a photo, a line below the drawings says that, and that earlier versions in your repository still have it. [Profiles](PROFILES.md#a-photo-of-your-own) says what is stored.
 - **Change Password…** opens a dialog with **OK** and **Cancel**, the only one in Control Panel: half a password can't count at once. It asks for the old one and twice for the new one, shows the keyboard layout and Caps Lock, and says how good the new one is. That is only a hint, and a weak one is allowed. What you type shows only while the tick is set at **Show what I type**. The old one and the new one can be pasted, and nothing can be copied. The new one has to be typed the second time, because nothing can be pasted at the sign-in.
 - **At every moment, one of the two passwords works,** and [Security](SECURITY.md#a-new-password) says how. The dialog says when both have to be remembered, and that the change is done only when the new one signs you in and is stored for the next start. If a step fails, it says which password counts now.
-- **Recovery key** says when the [key](SECURITY.md#secrets) is set up and shows its public ID in three groups of four. **Replace Recovery Key…** shows the same ID again, with a warning to keep the old words for earlier versions. **Cancel** is selected. On a new installation, **Use Recovery Key…** lets you type in the words instead.
+- **Recovery key** says when the [key](SECURITY.md#secrets) is set up and shows its public ID in three groups of four. **Replace Recovery Key…** shows the same ID again, with a warning to keep the old words for earlier versions. **Cancel** is selected. Once the words open [Doma Keys](#doma-keys), too, the button leads to **The 24 words** there. On a new installation, **Use Recovery Key…** lets you type in the words instead.
 
 The passphrase of the disk is another secret and stays as it is. Starting without a password isn't there yet. The box of `Ctrl+Alt+Del` has no **Change Password…**: it is for when something is stuck.
 
@@ -1051,7 +1051,7 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 **The log** says below the list in a sentence what happened, and whether the program saw the value. What only a program has said about itself is in the line **What**. If the log or **Allowed now** can't be read, the window says so, and never that there is nothing.
 
-**To look at** has one line for each thing, and one for many of a sort: *laptop knew 400 of these*. Below is what it means and what helps, with a button for that and **Ignore**.
+**To look at** has one line for each thing, and one for many of a sort: *laptop knew 400 of these*. Below is what it means and what helps, with a button for that and **Ignore**. Two papers with other words can't be ignored.
 
 **The editor** has the fields that each kind usually has, and **Add** has more. A secret has dots there, too. What is typed over them takes its place, and only **Show** brings the old one. The log has a line for that. A project takes a whole `.env` from the clipboard. **Remove** beside a passkey takes that away with **Save**, and until then the button says **Keep**. If the screen locks while somebody types, it is there again afterwards.
 
@@ -1059,11 +1059,11 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 **While it is locked,** the window has nothing in it but a padlock and **Unlock…**. It never says then that there is nothing. If no password opens it any more, it says which one it needs, and has the way with the 24 words and **Start anew**.
 
-**Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them.
+**Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them. With 1Password, it speaks of what isn't there, too, and it isn't there while 1Password has everything. Its link is **Make them…** if you have no recovery key yet, and **Type them…** otherwise.
 
 **Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. The computer that wants to come in shows the same digits, and **Both show this number**, because it has to know as well who lets it in. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
 
-**The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, and you type them back. With one, you type them. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page.
+**The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, with the mark to write below them, and you type them back. With one, you type them. If your recovery key has another paper than Doma Keys, it shows both marks and takes the words of the one that you keep. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page. Without a repository, the end says what the words can't do then, with **Choose a repository…**
 
 **Tools › Put everything back…** lists what came from files of yours, with a box for each, where it goes, and afterwards what came of it: *Is back*, *Was there already* or *Not back*. [Your changes](#your-changes) shows a question with that button before an activation turns Doma Keys off, and so does [History](#history) before it goes to a version without it.
 
@@ -1073,16 +1073,16 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 - **The first page** has three steps: open 1Password, turn on its switch, type the name of the account. Below are links to the two other ways, signing in without the app and a service account. If something is wrong, the sentence is on the same page, with what was typed. The password and the Secret Key have to be typed again.
 - **Before anything changes,** the numbers say what will happen, and a box at each vault says whether it takes part.
-- **General** says how it is, in large letters, with one button that helps, such as **Open 1Password**. **Vaults** has the boxes, and **Differences** what can't be the same, sort by sort, with a sentence for the chosen one.
+- **General** says how it is, in large letters, with one button that helps, such as **Open 1Password**. Right after the start, it also says what to do with the add-on of 1Password in Firefox. If a password was changed only here, *1 entry is different* stands there, and never that both are the same. **Vaults** has the boxes, and **Differences** what can't be the same, sort by sort, with a sentence for the chosen one.
 - **Many at once** has a page of its own, *Is this right?*, with every name and what **Go on** does.
 - **Change passwords in 1Password, too** shows four steps first, because 1Password doesn't promise that a passkey survives that.
 - **In the main window,** the status bar has a panel for it, which isn't there while it is off. A phone at the right of a name says that 1Password has this entry, too, and the vault behind a name that others can change it. The editor of a new login says into which vault it goes.
 
-**File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
+**File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. For a key that no server knows, **Take the file away** removes it afterwards. **Tools › Options…** has the three switches that the profile has for Doma Keys. The one for Firefox is grey as long as Mozilla hasn't signed the add-on, and says so.
 
 ![The window Import with its second page: 7 logins, 1 token and 2 notes come in, each with its name and kind. Below is what is left out: Rental contract, whose attached file isn't taken over](images/keys/import.png)
 
-**File › Import…** is a wizard with three pages: which file, what comes in, and what is left to do. The second one names everything that comes in and everything that doesn't, and never a value. The third one depends on where the file is from. After an export of 1Password, it has the way to [keeping both the same](DOMA_KEYS.md#the-same-as-1password), a box that keeps Doma Keys out of Firefox for now, and a box that deletes the file. That one is only there once the 24 words are typed, and it is ticked if nothing was left out.
+**File › Import…** is a wizard with three pages: which file, what comes in, and what is left to do. The second one names everything that comes in and everything that doesn't, and never a value. The third one depends on where the file is from. After an export of 1Password, it has the way to [keeping both the same](DOMA_KEYS.md#the-same-as-1password), a box that keeps Doma Keys out of Firefox for now, and a box that deletes the file. As long as the add-on isn't signed, it says in place of the first box that the other add-on has to stay. That one is only there once the 24 words are typed, and it is ticked if nothing was left out.
 
 **File › Export…** has three ways: an encrypted copy, a table, and SSH keys as files, with a box for each key. It says beside each who could read the file. The question whether everything may go out comes in a window of its own, as for [root](#a-program-that-wants-root).
 
@@ -1441,11 +1441,12 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | --- | --- |
 | *Always the same as 1Password*, **Turn on**, *Sign in without the app…*, *Use a service account…* | The first page. No page says *sync* |
 | *This happens when you click Start*, *1 is newer here, and 1Password gets that*, *1 is newer here, and 1Password keeps what it has for now* | Before the first time |
-| *Both are the same*, *Something waits for you*, *1Password isn’t open*, **Look now**, **Use this one…** after a sign-in to another account, **Turn off…** | **General** |
+| *Both are the same*, *1 entry is different*, *Something waits for you*, *1Password isn’t open*, **Look now**, **Use this one…** after a sign-in to another account, **Turn off…** | **General** |
 | *Is this right?* **Go on**, **Not now** | Many at once |
-| *Same as 1Password, 14:05*, *Looking in 1Password...*, *3 changes wait for the network*, *1Password needs you* | The status bar. The last one is also the balloon |
+| *Same as 1Password, 14:05*, *1 differs from 1Password*, *Looking in 1Password...*, *3 changes wait for the network*, *1Password needs you* | The status bar. The last one is also the balloon |
 | *Looking in 1Password...*, *From 1Password:*, *Nothing new in 1Password*, *sam, shared in Family*, *sam: no password, maybe a passkey on your phone* | The list in Firefox |
-| *Deleted in 1Password*, *Changed only here*, *2 are different in 1Password*, *There are 2 logins for the same account* | **To look at** and **Differences** |
+| *It works on your computers and not on your phone.* | The window that makes a passkey |
+| *Deleted in 1Password*, *Changed only here*, *Only a passkey, and that stays here*, *2 are different in 1Password*, *There are 2 logins for the same account* | **To look at** and **Differences** |
 
 **These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
 

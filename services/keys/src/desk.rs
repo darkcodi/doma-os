@@ -12,6 +12,12 @@ use std::time::{Duration, Instant};
 /// So many numbers of lists that were closed before they opened.
 const MOST: usize = 64;
 
+/// The window, wherever it was.
+const ANYWHERE: Event = Event::Open {
+    id: None,
+    unlocks: false,
+};
+
 /// A list that shows: whether it is a balloon, and who waits for the click.
 type Waits = (bool, Sender<Option<usize>>);
 
@@ -58,7 +64,7 @@ impl Desk {
             inside.buses.push_back(bus);
         }
         if std::mem::take(&mut inside.opens) {
-            feed.send(Event::Open { id: None });
+            feed.send(ANYWHERE);
         }
         if let Some(status) = &inside.needs_you {
             feed.send(Event::Status(status.clone()));
@@ -225,7 +231,14 @@ impl Desk {
     }
 
     pub fn open(&self, id: Option<Id>) {
-        self.tell(Event::Open { id });
+        self.tell(Event::Open { id, unlocks: false });
+    }
+
+    pub fn open_to_unlock(&self) {
+        self.tell(Event::Open {
+            id: None,
+            unlocks: true,
+        });
     }
 
     pub fn tell(&self, event: Event) {
@@ -243,7 +256,7 @@ impl Desk {
         }
         match &inside.feed {
             Some(desk) => {
-                desk.send(Event::Open { id: None });
+                desk.send(ANYWHERE);
             }
             None => inside.opens = true,
         }
@@ -343,7 +356,7 @@ mod tests {
         let desk = Arc::new(Desk::default());
         desk.open_soon();
         let first = desk.comes(Vec::new());
-        assert_eq!(first.next(), Some(Event::Open { id: None }));
+        assert_eq!(first.next(), Some(ANYWHERE));
         let second = desk.comes(Vec::new());
         assert_eq!(first.next(), None);
         second.send(Event::Changed);

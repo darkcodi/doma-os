@@ -69,6 +69,7 @@ pub struct World {
     pub status: Status,
     pub access: Access,
     pub secrets: Secrets,
+    pub keys_have_words: bool,
     pub git: GitState,
     pub author: GitAuthor,
     pub repositories: HashMap<String, Repository>,
@@ -128,6 +129,7 @@ impl Fake {
                 recovery_id: Some("7C429B16D830".into()),
                 ..Secrets::default()
             },
+            keys_have_words: false,
             author: GitAuthor::default(),
             git: GitState {
                 pushed: Some(Pushed {
@@ -352,6 +354,10 @@ impl Service for Fake {
             world.access = Access::Allowed;
             Ok(())
         })
+    }
+
+    fn keys_have_words(&self) -> Answer<bool> {
+        self.call("keys_have_words", "", |world| Ok(world.keys_have_words))
     }
 
     fn git_author(&self) -> Answer<GitAuthor> {

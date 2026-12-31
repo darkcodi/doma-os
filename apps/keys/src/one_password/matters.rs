@@ -41,8 +41,10 @@ enum Sort {
 
 fn sort(why: &Why) -> Sort {
     match why {
+        why if why.is_by_hand() => Sort::ByHand,
         Why::Field(_) | Why::SshKey | Why::NotAllowed | Why::ChangeThere => Sort::ByHand,
         Why::Archived | Why::SameMoment => Sort::ByHand,
+        Why::OnlyPasskey => Sort::Known,
         Why::Unreadable | Why::Refused(_) | Why::Locked => Sort::Closed,
         Why::NoPassword | Why::File(_) | Why::OnlyInArchive | Why::OnlyHere => Sort::Known,
         Why::NotThere | Why::NoVault | Why::Shared(_) | Why::Other => Sort::Known,

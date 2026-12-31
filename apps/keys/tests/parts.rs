@@ -5,7 +5,7 @@
 use doma_desktop::Node;
 use doma_keys::fake::Fake;
 use doma_keys::window::{Page, Place};
-use doma_keys::{Role, Secret, Travel};
+use doma_keys::{AddOn, Role, Secret, Travel};
 use doma_keys_app::import::files::will_choose;
 use doma_keys_app::part::{self, Msg, Part, Stays};
 use doma_keys_app::{export, generator, import, leaks};
@@ -75,6 +75,10 @@ impl App for Alone {
             }
             Msg::GoTo(place) => {
                 self.went.lock().unwrap().push(place);
+                return;
+            }
+            Msg::Words => {
+                self.went.lock().unwrap().push(Place::page(Page::Words));
                 return;
             }
             message => message,
@@ -277,6 +281,50 @@ fn an_export_of_1password_comes_in_and_goes_away() {
     assert!(stage.went.lock().unwrap().is_empty());
 }
 
+/// Before Mozilla has signed Doma's add-on, the other one is all that fills in passwords.
+#[test]
+fn nobody_is_told_to_turn_off_the_only_add_on() {
+    for (add_on, words, has_box) in [
+        (AddOn::There, "turn off the add-on of 1Password there", true),
+        (AddOn::NotYet, "Keep the add-on of 1Password there", false),
+        (AddOn::Off, "", false),
+    ] {
+        let keys = Fake::new();
+        keys.set_add_on(add_on);
+        let mut stage = stage(keys, import::open);
+        let file = stage.file("passwords.1pux", &of_1password(2));
+        stage.picks("import.choose", &file);
+        for _ in 0..2 {
+            stage.app.click("import.next");
+            stage.app.wait();
+        }
+        let said = stage.all_words("import");
+        assert!(said.contains(words), "{add_on:?}: {said}");
+        assert_eq!(said.contains("add-on"), add_on != AddOn::Off, "{said}");
+        assert_eq!(stage.app.has("import.stay-out"), has_box);
+        stage.picture("import", &format!("f-import-add-on-{add_on:?}"));
+    }
+}
+
+/// It has said **Tools**, and there is nothing like that.
+#[test]
+fn a_command_that_is_named_is_in_that_menu() {
+    let mut stage = stage(Fake::new(), import::open);
+    let key = doma_key_programs::keys::Key::new("work").unwrap();
+    let file = stage.file("id_work", key.file().unwrap().as_bytes());
+    stage.picks("import.choose", &file);
+    for _ in 0..2 {
+        stage.app.click("import.next");
+        stage.app.wait();
+    }
+    let said = stage.all_words("import");
+    let [menu, command] = doma_keys_app::view::MOVE_IN;
+    assert!(
+        said.contains(&format!("use {command} in the menu {menu}")),
+        "{said}"
+    );
+}
+
 #[test]
 fn nothing_goes_away_before_the_words_are_typed() {
     let mut stage = stage(Fake::new(), import::open);
@@ -303,7 +351,7 @@ fn nothing_goes_away_before_the_words_are_typed() {
         other.app.click("import.next");
         other.app.wait();
     }
-    assert_eq!(*other.went.lock().unwrap(), [Place::page(Page::Computers)]);
+    assert_eq!(*other.went.lock().unwrap(), [Place::page(Page::Words)]);
     part::at(&stage.folder.path().join("owner"));
 
     // They are typed in another window meanwhile.

@@ -8,7 +8,7 @@ use crate::values::Which;
 use crate::view::{self, current, lower};
 use crate::when;
 use doma_guard::clean;
-use doma_keys::{Details, Field, Kind, Row, field, host, is_secret, label};
+use doma_keys::{AddOn, Details, Field, Kind, Row, field, host, is_secret, label};
 use doma_toolkit::*;
 use jiff::Timestamp;
 
@@ -286,7 +286,13 @@ fn line(app: &Keys, details: &Details, field: &Field, cx: &ViewCx) -> Option<[Vi
         | field::CONTENT_TYPE => None,
         _ if name.starts_with(field::TAG) || name.starts_with(field::WAS_IN) => {
             let first = !name.contains(' ');
-            let label = if first { self::words(&title) } else { text("") };
+            // Where it is in 1Password is a tag here.
+            let is_vault = name.starts_with(field::TAG) && plain == Some(row.vault.as_str());
+            let label = match (is_vault, first) {
+                (true, _) => self::words("Vault"),
+                (_, true) => self::words(&title),
+                (_, false) => text(""),
+            };
             Some([
                 label,
                 paragraph(clean(plain?, 200)).id(format!("{FIELD}{key}")),
@@ -483,11 +489,16 @@ impl Control for Clock {
 
 fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
     let site = row.websites.first().map(|site| clean(host(site), 60));
+    let head = if row.deleted.is_some() {
+        "Nobody"
+    } else {
+        "Only you"
+    };
     let only_you = |words: String| {
         self::row([
             icon("person", 32.0),
             column([
-                text("Only you").text(Type::Title).id("keys.who"),
+                text(head).text(Type::Title).id("keys.who"),
                 paragraph(words).id("keys.who.more"),
             ])
             .gap(2.0)
@@ -497,10 +508,23 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
         .align(Align::Start)
     };
     match &row.kind {
+        _ if row.deleted.is_some() => {
+            only_you("It is deleted. Bring it back, and everything is as before.".into())
+        }
         Kind::Login => {
             let site = site.unwrap_or_else(|| "its site".into());
+            let fills = format!("Firefox gets it at a field of {site} when you choose it there.");
+            let firefox = match app.status.as_ref().map(|status| status.add_on) {
+                Some(AddOn::NotYet) => format!(
+                    "You copy it in this window, because Doma Keys isn't in Firefox yet. Once it is, {fills}"
+                ),
+                Some(AddOn::Off) => {
+                    "You copy it in this window. Firefox doesn't get it, because that is turned off in Tools, Options.".into()
+                }
+                _ => fills,
+            };
             only_you(format!(
-                "Firefox gets it at a field of {site} when you choose it there. No other program gets it, and none even hears that you have it."
+                "{firefox} No other program gets it, and none even hears that you have it."
             ))
         }
         Kind::Note => only_you(

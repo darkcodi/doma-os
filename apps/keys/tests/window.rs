@@ -5,7 +5,7 @@ mod common;
 use common::{World, all_of, picture};
 use doma_desktop::{LockState, ToProgram};
 use doma_guard::Answer;
-use doma_keys::{About, Hint, Kind, NewEntry, Role, Secret, State, field};
+use doma_keys::{About, Core, Hint, Id, Kind, NewEntry, Role, Secret, State, Travel, field};
 use doma_keys_app::app::Keys;
 use doma_keys_app::editor::WINDOW;
 use doma_keys_app::view::{MAIN, SURE, TROUBLE};
@@ -406,6 +406,69 @@ fn a_program_that_opens_it_at_a_place_gets_there() {
     });
 }
 
+/// **Unlock Doma Keys...** in Firefox. One field, and the page is in front again.
+#[test]
+fn opened_only_for_the_password_it_goes_again() {
+    let world = World::of_the_pictures();
+    let start = || {
+        world.keys.set_state(State::Locked);
+        let mut app = world.open_with(&world.socket(), &["--page=unlock"], Json::Null);
+        app.wait_until("it asks", |app| {
+            app.windows().iter().any(|window| window.key == "unlock")
+        });
+        app.activate_window("unlock");
+        app
+    };
+    let mut app = start();
+    app.type_text("amber");
+    app.press("Return");
+    app.wait_until("it goes", |app| app.has_quit());
+    // Whoever does something else in it wants the window.
+    let mut app = start();
+    app.press("Escape");
+    app.click("keys.unlock");
+    app.activate_window("unlock");
+    app.type_text("amber");
+    app.press("Return");
+    app.wait_until("it is open", |app| app.has("keys.title"));
+    assert!(!app.has_quit());
+}
+
+/// In Windows, the bold command is what a double-click does.
+#[test]
+fn the_bold_command_is_that_of_a_double_click() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.right_click(&world.row("GitHub"));
+    let bold: Vec<String> = app
+        .open_menu()
+        .into_iter()
+        .filter(|item| item.bold)
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(bold, ["keys.edit"]);
+    app.press("Escape");
+    app.double_click(&world.row("GitHub"));
+    app.wait_until("its window opens", |app| app.windows().len() == 2);
+    assert_eq!(app.windows()[1].title, "Edit login");
+}
+
+#[test]
+fn every_place_at_the_left_has_a_name() {
+    fn look(node: &doma_desktop::Node, found: &mut usize) {
+        if node.role == "tree-item" {
+            *found += 1;
+            assert!(!node.name.is_empty(), "{} has no name", node.id);
+        }
+        node.children.iter().for_each(|child| look(child, found));
+    }
+    let world = World::of_the_pictures();
+    let app = world.open();
+    let mut found = 0;
+    look(&app.tree(), &mut found);
+    assert!(found > 8, "{found}");
+}
+
 #[test]
 fn deleted_ones_come_back_or_go_for_good() {
     let world = World::of_the_pictures();
@@ -681,6 +744,85 @@ fn earlier_values_come_back() {
     app.wait_until("they are gone", |app| app.has("keys.earlier.empty"));
 }
 
+/// Firefox has no add-on of Doma before Mozilla has signed it, and nobody may count on it.
+#[test]
+fn who_may_use_it_knows_whether_firefox_can() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.click("keys.tabs.1");
+    world.choose(&mut app, "GitHub");
+    let says = |app: &Harness<Keys>| app.node("keys.who.more").name;
+    assert!(says(&app).starts_with("Firefox gets it"));
+    world.keys.wish("add-on not-yet").unwrap();
+    app.wait_until("it says so", |app| {
+        says(app).contains("isn't in Firefox yet")
+    });
+    picture(&mut app, MAIN, "who-no-add-on");
+    app.click("keys.place.to-look-at");
+    app.wait();
+    app.click("keys.look-at.0");
+    assert_eq!(
+        app.node("keys.below-title").name,
+        "Doma Keys isn't in Firefox yet"
+    );
+    picture(&mut app, MAIN, "to-look-at-no-add-on");
+    app.click("keys.place.all");
+    app.wait();
+    world.choose(&mut app, "GitHub");
+    world.keys.wish("add-on off").unwrap();
+    app.wait_until("it is turned off", |app| {
+        says(app).contains("turned off in Tools, Options")
+    });
+    // What is deleted, nobody gets.
+    app.call(&["--page=deleted"]);
+    app.wait_until("it says so", |app| {
+        app.has("keys.who") && app.node("keys.who").name == "Nobody"
+    });
+}
+
+#[test]
+fn a_line_of_another_day_shows_its_time_whole() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    // All of the log is from yesterday now.
+    app.pass(Duration::from_secs(24 * 3600));
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        app.set_scale(scale);
+        world.choose(&mut app, "PC");
+        app.click("keys.tabs.2");
+        app.wait();
+        // The harness itself fails if a text is cut that nobody lets be cut.
+        assert!(all_of(&app, MAIN).contains("30 Dec 1"), "{scale}");
+    }
+    app.set_scale(1.0);
+    picture(&mut app, MAIN, "used-another-day");
+}
+
+#[test]
+fn the_newest_line_of_the_log_is_marked_until_somebody_chooses_one() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    let before = world.guard.0.lock().unwrap().guarded.log.clone();
+    app.click("keys.place.log");
+    app.wait();
+    let first = app.node("keys.title").name;
+    // Something else happens while the page is open, and while another one is.
+    let mut log = before.clone();
+    let mut new = before[4].clone();
+    new.at = before[0].at + jiff::SignedDuration::from_secs(5);
+    log.insert(0, new);
+    world.guard.0.lock().unwrap().guarded.log = log;
+    app.press("F5");
+    app.wait_until("the new one is marked", |app| {
+        app.node("keys.title").name != first
+    });
+    app.click("keys.log.2");
+    let chosen = app.node("keys.title").name;
+    app.press("F5");
+    app.wait();
+    assert_eq!(app.node("keys.title").name, chosen);
+}
+
 #[test]
 fn used_leads_to_the_log() {
     let world = World::of_the_pictures();
@@ -779,6 +921,79 @@ fn what_is_only_here_says_so_above_the_list() {
         app.node("keys.found").name,
         "There are entries of maple and laptop in your repository."
     );
+}
+
+/// Somebody who comes from 1Password has never heard of 24 words, and what is on the phone isn't lost.
+#[test]
+fn the_line_above_the_list_says_what_is_true() {
+    let world = World::of_the_pictures();
+    world.guard.0.lock().unwrap().recovery_key = Some(String::new());
+    world.keys.wish("no-words").unwrap();
+    let mut app = world.open();
+    app.wait_until("nobody has words yet", |app| {
+        app.node("keys.words").name == "Make them..."
+    });
+    assert!(
+        app.node("keys.no-words")
+            .name
+            .starts_with("Your entries are only")
+    );
+    world.keys.wish("1password same").unwrap();
+    app.wait_until("the phone has some", |app| {
+        app.node("keys.no-words").name.starts_with("SSH keys")
+    });
+    picture(&mut app, MAIN, "no-words-with-1password");
+    // Control Panel has made some meanwhile.
+    world.guard.0.lock().unwrap().recovery_key = Some("3C37ED1B59F2".into());
+    app.activate_window(MAIN);
+    app.leave_window(MAIN);
+    app.activate_window(MAIN);
+    app.wait_until("they are on a paper", |app| {
+        app.node("keys.words").name == "Type them..."
+    });
+}
+
+/// 1Password has all logins, and the first token is the first thing that would be lost.
+#[test]
+fn the_first_entry_that_only_doma_has_leads_to_the_words() {
+    let world = World::of_the_pictures();
+    let rows = world.keys.rows().into_iter();
+    let others = rows.filter(|row| row.kind != Kind::Login);
+    let others: Vec<Id> = others.map(|row| row.id).collect();
+    let by = doma_keys::fake::asker(Role::Window);
+    world.keys.delete(&by, &others).unwrap();
+    world.keys.set_travel(Travel::NoWords);
+    world.keys.wish("1password same").unwrap();
+    let mut app = world.open();
+    // Nothing would be lost yet, so nothing is said above the list.
+    assert!(!app.has("keys.no-words"));
+    let new = |app: &mut Harness<Keys>, title: &str| {
+        app.invoke(MAIN, "keys.new.token", "click", None).unwrap();
+        app.wait();
+        app.activate_window("keys.editor");
+        app.type_text(title);
+        app.click("keys.editor.token");
+        app.type_text("made-up");
+        app.click("keys.editor.save");
+        app.wait_until("it is saved", |app| {
+            app.windows()
+                .iter()
+                .all(|window| window.key != "keys.editor")
+        });
+        app.wait();
+    };
+    new(&mut app, "Claude API");
+    let has_words = |app: &Harness<Keys>| {
+        let windows = app.windows();
+        windows.iter().any(|window| window.key == "words")
+    };
+    app.wait_until("the words are next", |app| has_words(app));
+    app.activate_window("words");
+    app.press("Escape");
+    // From the second one on, the line above the list says it.
+    app.wait_until("the line is there", |app| app.has("keys.no-words"));
+    new(&mut app, "npm");
+    assert!(!has_words(&app));
 }
 
 #[test]

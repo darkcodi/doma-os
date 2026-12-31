@@ -5,18 +5,19 @@
 
 use crate::editor::{self, Editor, Save, Wish};
 use crate::log;
-use crate::look_at::{self, Does, Line};
+use crate::look_at::{self, Around, Does, Line};
 use crate::one_password;
 use crate::outside::{Guarded, Here, Outside};
 use crate::page;
-use crate::part::{self, Msg, Part, Stays};
+use crate::part::{self, Msg, OtherApp, Part, Stays};
+use crate::profile;
 use crate::rows::{self, Where};
 use crate::unlock;
 use crate::values::{MINUTE, Values, Which};
 use crate::view::{self, Closed, MAIN};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic};
 use doma_guard::{Entry, Grant, clean};
-use doma_keys::one_password::{OnePassword, Standing, Wish as Asks1Password};
+use doma_keys::one_password::{Now, OnePassword, Standing, Wish as Asks1Password};
 use doma_keys::window::{Page, Place};
 use doma_keys::{
     About, Details, Digits, Event as News, Hint, Id, Kind, Reason, Refusal, Reply, Request, Row,
@@ -58,6 +59,8 @@ pub struct Read {
     details: Option<Details>,
     /// As it was before this, if 1Password has nothing to do with it.
     one_password: OnePassword,
+    /// The mark of the 24 words, once they are typed.
+    paper: Option<String>,
 }
 
 /// What the main window has asked for, and what it wakes itself up for.
@@ -72,6 +75,8 @@ pub enum Own {
     Read(u64, Result<Box<Read>, Refusal>),
     Details(Id, Result<Box<Details>, Refusal>),
     OnePassword(Result<Box<OnePassword>, Refusal>),
+    /// Whether the profile has a recovery key, and which one.
+    Profile(Result<profile::Own, String>),
     /// The same, for the editor.
     ToEdit(Result<Box<Details>, Refusal>),
     Value {
@@ -260,8 +265,15 @@ pub struct Keys {
 
     pub(crate) log_rows: Vec<usize>,
     pub(crate) log_at: Option<usize>,
+    /// Only what somebody has clicked. Before that, the newest line is marked.
     log_chosen: Option<Entry>,
     grant_chosen: Option<u64>,
+    /// What the service has found.
+    hints: Vec<Hint>,
+    /// `None` until the profile service has said it.
+    profile: Option<profile::Own>,
+    /// The mark of the 24 words that open the entries.
+    paper: Option<String>,
     pub(crate) look_lines: Vec<Line>,
     /// Why nobody can say what there is to look at.
     pub(crate) look_problem: Option<String>,
@@ -281,6 +293,8 @@ pub struct Keys {
     sure: Option<Sure>,
     /// Where somebody wants to go once it is open.
     wanted: Option<Place>,
+    /// Firefox has opened it for the password, and nobody has done anything else in it. So it goes again, and Firefox is in front.
+    only_unlocks: bool,
     /// The window closes as soon as this is saved.
     quits: bool,
     /// The entry whose details are on their way.
@@ -395,6 +409,9 @@ impl Keys {
             log_at: None,
             log_chosen: None,
             grant_chosen: None,
+            hints: Vec::new(),
+            profile: None,
+            paper: None,
             look_lines: Vec::new(),
             look_problem: None,
             look_rows: Vec::new(),
@@ -409,6 +426,7 @@ impl Keys {
             trouble: None,
             sure: None,
             wanted: None,
+            only_unlocks: false,
             quits: false,
             asked: None,
             draft: None,
@@ -423,7 +441,9 @@ impl Keys {
         follow(cx);
         app.outside.follow_guard(cx);
         if !start.args.is_empty() {
-            app.go(Place::of(&start.args), cx);
+            let place = Place::of(&start.args);
+            app.only_unlocks = place.page == Page::Unlock;
+            app.go(place, cx);
         }
         app
     }
@@ -560,6 +580,37 @@ impl Keys {
         self.look_lines.get(*self.look_rows.get(self.look_at?)?)
     }
 
+    /// What the words about the 24 words depend on.
+    pub(crate) fn around(&self) -> Around {
+        let mut there = self.rows.iter().filter(|row| row.deleted.is_none());
+        Around {
+            is_at_1password: there.any(|row| !row.vault.is_empty()),
+            has_paper: self.profile.as_ref().map(|own| own.mark.is_some()),
+        }
+    }
+
+    /// Whether an entry would be lost with this computer. The phone has the others.
+    pub(crate) fn has_something_only_here(&self) -> bool {
+        let mut there = self.rows.iter().filter(|row| row.deleted.is_none());
+        there.any(|row| row.vault.is_empty())
+    }
+
+    /// The lines of **To look at**, after something about them is known anew.
+    fn lists_hints(&mut self) {
+        let mut hints = self.hints.clone();
+        let own = self.profile.as_ref().filter(|own| !own.is_closed);
+        if let (Some(profile), Some(keys)) = (own.and_then(|own| own.mark.as_ref()), &self.paper)
+            && profile != keys
+        {
+            let (profile, keys) = (profile.clone(), keys.clone());
+            hints.push(Hint {
+                id: None,
+                about: About::TwoPapers { profile, keys },
+            });
+        }
+        self.look_lines = look_at::lines(&hints, self.around());
+    }
+
     pub(crate) fn is_finding(&self) -> bool {
         !self.find.trim().is_empty()
     }
@@ -639,6 +690,11 @@ impl Keys {
         self.is_reading = true;
         let (opening, id, apps) = (self.opening, self.lead.clone(), self.shows_apps);
         let has_1password = self.has_1password();
+        let travel = self.status.as_ref().map(|status| &status.travel);
+        let has_words = matches!(
+            travel,
+            Some(Travel::OnlyHere { .. } | Travel::Together { .. })
+        );
         let socket = part::socket();
         cx.work(move || {
             let read = part::with_client(socket, |keys| {
@@ -652,7 +708,12 @@ impl Keys {
                     },
                     details: None,
                     one_password: OnePassword::default(),
+                    paper: None,
                 });
+                if has_words && let Ok(Reply::AtHost(at)) = keys.ask(&Request::AtHost) {
+                    let mark = at.paper.map(|paper| paper.mark);
+                    read.paper = mark.filter(|mark| !mark.is_empty());
+                }
                 let state = Request::OnePassword(Asks1Password::State);
                 if has_1password && let Ok(Reply::OnePassword(state)) = keys.ask(&state) {
                     read.one_password = *state;
@@ -683,6 +744,7 @@ impl Keys {
                     hints,
                     details,
                     one_password,
+                    paper,
                 } = *read;
                 self.one_password = one_password;
                 self.unread = None;
@@ -690,10 +752,12 @@ impl Keys {
                 let apps = apps.unwrap_or_default();
                 self.remember_places(rows.iter().chain(&apps));
                 (self.rows, self.apps) = (rows, apps);
-                (self.look_lines, self.look_problem) = match hints {
-                    Ok(hints) => (look_at::lines(&hints), None),
+                self.paper = paper;
+                (self.hints, self.look_problem) = match hints {
+                    Ok(hints) => (hints, None),
                     Err(why) => (Vec::new(), Some(why.to_string())),
                 };
+                self.lists_hints();
                 if let Some(details) = details.filter(|new| Some(&new.row.id) == self.lead.as_ref())
                 {
                     self.take_details(details);
@@ -775,6 +839,7 @@ impl Keys {
 
     fn hear(&mut self, status: Status, cx: &mut Cx<Msg>) {
         let was_open = self.is_open();
+        let was_closed = self.status.is_some() && !was_open;
         let before = self.status.as_ref().map(|status| status.one_password);
         self.is_gone = false;
         self.status = Some(status);
@@ -795,9 +860,13 @@ impl Keys {
         }
         match (was_open, self.is_open()) {
             (false, true) => {
+                if self.only_unlocks && was_closed {
+                    return cx.quit();
+                }
                 self.opening += 1;
                 self.read(cx);
                 self.read_guard(cx);
+                self.outside.read_profile(cx);
                 match (std::mem::take(&mut self.draft_is_old), self.quits) {
                     (true, true) => self.quit_without_draft(cx),
                     (true, false) => self.drop_draft(cx),
@@ -832,6 +901,8 @@ impl Keys {
             rows.clear();
         }
         self.look_lines.clear();
+        self.hints.clear();
+        self.paper = None;
         (self.look_problem, self.unread, self.guard_problem) = (None, None, None);
         self.before.clear();
         self.one_password = OnePassword::default();
@@ -923,6 +994,7 @@ impl Keys {
             self.place = place;
             self.marked.clear();
             self.before.clear();
+            self.log_chosen = None;
         }
     }
 
@@ -1040,20 +1112,20 @@ impl Keys {
             )
         };
         let mut log_rows: Vec<usize> = (0..log.len()).filter(|at| has(&log[*at])).collect();
-        if self
-            .columns
-            .log
-            .sort()
-            .is_some_and(|(_, backwards)| !backwards)
-        {
+        let sort = self.columns.log.sort();
+        let is_old_first = sort.is_some_and(|(_, backwards)| !backwards);
+        if is_old_first {
             log_rows.reverse();
         }
         let chosen = log_rows
             .iter()
             .position(|at| Some(&log[*at]) == self.log_chosen.as_ref());
-        self.log_at = chosen.or((!log_rows.is_empty()).then_some(0));
+        let newest = match is_old_first {
+            true => log_rows.len().checked_sub(1),
+            false => (!log_rows.is_empty()).then_some(0),
+        };
+        self.log_at = chosen.or(newest);
         self.log_rows = log_rows;
-        self.log_chosen = self.log_line().cloned();
 
         if self.grant_at().is_none() {
             self.grant_chosen = self.allowed.first().map(|grant| grant.id);
@@ -1325,9 +1397,13 @@ impl Keys {
                     if was_new {
                         self.turn_to(Where::All);
                     }
-                    let mut there = self.rows.iter().filter(|row| row.deleted.is_none());
+                    // What is at 1Password isn't lost with this computer.
+                    let mut only_here = self
+                        .rows
+                        .iter()
+                        .filter(|row| row.deleted.is_none() && row.vault.is_empty());
                     // From the second one on, the yellow line says it.
-                    if is_new && there.all(|row| row.id == id) {
+                    if is_new && only_here.all(|row| row.id == id) {
                         self.lead_to_the_words(cx);
                     }
                     self.wants = Some(id);
@@ -1473,6 +1549,7 @@ impl Keys {
             (Does::Computers, _) => self.open_part(part::open(Page::Computers), cx),
             (Does::OldPassword, _) => self.open_part(unlock::old(), cx),
             (Does::OnePassword, _) => self.open_part(part::open(Page::OnePassword), cx),
+            (Does::Git, _) => self.outside.start(OtherApp::Git, cx),
             (Does::TookIt, Some(id)) => {
                 self.act_with("The new password wasn't taken over.", cx, move |keys| {
                     let new = keys.show(&id, field::NEW_PASSWORD, Reason::Edit)?;
@@ -1565,6 +1642,7 @@ impl Keys {
 
     fn main_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let id = event.id.as_str();
+        self.only_unlocks &= id.is_empty();
         match (id, event.what) {
             ("", What::Close) | ("keys.close", What::Activate) => self.close(cx),
             ("", What::Shown(shown)) => {
@@ -1574,6 +1652,8 @@ impl Keys {
                 }
             }
             ("", What::Active(true)) if self.is_gone => self.try_again(cx),
+            // Control Panel can have made another recovery key meanwhile.
+            ("", What::Active(true)) if self.is_open() => self.outside.read_profile(cx),
             (view::FIND, What::Change(Value::Text(text))) => self.find = text,
             (view::FIND, What::Cancel) => {
                 self.find.clear();
@@ -1760,8 +1840,15 @@ impl Keys {
             ("keys.generator", _) => self.open_part(part::open(Page::Generator), cx),
             ("keys.computers", _) => self.open_part(part::open(Page::Computers), cx),
             ("keys.words", _) => self.open_part(crate::words::open(), cx),
-            ("keys.one-password" | "keys.status.one-password", _) => {
-                self.open_part(part::open(Page::OnePassword), cx);
+            ("keys.one-password", _) => self.open_part(part::open(Page::OnePassword), cx),
+            ("keys.status.one-password", _) => {
+                // What the panel says is what somebody wants to see.
+                let state = &self.one_password;
+                let part = match state.now == Now::Same && state.differ() > 0 {
+                    true => one_password::open_at_differences(),
+                    false => part::open(Page::OnePassword),
+                };
+                self.open_part(part, cx);
             }
             ("keys.leaks", _) => self.open_part(crate::leaks::open(), cx),
             ("keys.put-back", _) => self.open_part(crate::back::open(), cx),
@@ -1839,6 +1926,10 @@ impl Keys {
         };
         if work(&mut *self.parts[at], cx) == Stays::Closes {
             self.parts.remove(at);
+            if key == crate::words::KEY {
+                // They can be those of the profile, too, by now.
+                self.outside.read_profile(cx);
+            }
         }
     }
 
@@ -1871,6 +1962,17 @@ impl Keys {
                     self.one_password = *state;
                 }
             }
+            Own::Profile(own) => match own {
+                Ok(own) if self.profile.as_ref() != Some(&own) => {
+                    self.profile = Some(own);
+                    if self.has_read && self.is_open() {
+                        self.lists_hints();
+                    }
+                }
+                Ok(_) => {}
+                // Then nothing is said about it.
+                Err(why) => tracing::debug!("the profile: {why}"),
+            },
             Own::ToEdit(details) => match details {
                 Ok(details) if self.is_open() => {
                     let editor = Editor::of(&details, cx);
@@ -2232,6 +2334,7 @@ impl App for Keys {
 
     fn called(&mut self, words: Vec<String>, cx: &mut Cx<Msg>) {
         if !words.is_empty() {
+            self.only_unlocks = false;
             self.go(Place::of(&words), cx);
         }
         self.settle(cx);

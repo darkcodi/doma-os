@@ -43,6 +43,21 @@ fn answer(what: Row, names: &[&str], click: impl Fn(&mut Harness<Alone>)) -> Vec
 }
 
 #[test]
+fn somebody_with_1password_on_the_phone_hears_that_it_stays_here() {
+    for isnt_on_phone in [false, true] {
+        let app = Harness::with(APP, 1.0, Value::Null, Vec::new(), move |_, cx| {
+            let choices = rows(Row::NewPasskey, &["sam"]);
+            let offer = Offer {
+                isnt_on_phone,
+                ..Offer::new(Place::Window, 4, "shop.example", choices)
+            };
+            Alone::new(offer, cx, |_| {})
+        });
+        assert_eq!(app.has("passkey.phone"), isnt_on_phone);
+    }
+}
+
+#[test]
 fn the_first_line_has_the_site() {
     for (what, names, head, yes) in [
         (

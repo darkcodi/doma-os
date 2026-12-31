@@ -115,6 +115,47 @@ fn a_password_that_doma_made_is_used_or_thrown_away() {
     });
 }
 
+/// Control Panel has replaced the recovery key. Whoever throws the old paper away would lose every entry.
+#[test]
+fn two_papers_are_said_and_lead_to_the_words() {
+    let world = World::of_the_pictures();
+    world.guard.0.lock().unwrap().recovery_key = Some("3C37ED1B59F2".into());
+    let mut app = open(&world);
+    app.wait_until("it is there", |app| number(app) == "4");
+    picture(&mut app, MAIN, "to-look-at-two-papers");
+    assert_eq!(
+        app.node("keys.below-title").name,
+        "Your recovery key has other words than Doma Keys"
+    );
+    let advice = common::all_of(&app, MAIN);
+    assert!(advice.contains("3C37 ED1B 59F2") && advice.contains("7C42 9B16 D830"));
+    assert!(!app.has("keys.look.ignore"), "it is no matter of taste");
+    app.click("keys.look.words");
+    app.wait_until("the words are next", |app| {
+        app.windows().iter().any(|window| window.key == "words")
+    });
+    // One paper again.
+    world.guard.0.lock().unwrap().recovery_key = Some("7C429B16D830".into());
+    app.activate_window("words");
+    app.press("Escape");
+    app.wait_until("the line is gone", |app| number(app) == "3");
+}
+
+#[test]
+fn without_a_repository_the_words_bring_nothing_back() {
+    let world = World::of_the_pictures();
+    world.keys.wish("only-here no-repository").unwrap();
+    let mut app = open(&world);
+    let said = common::all_of(&app, MAIN);
+    assert!(
+        said.contains("the 24 words can't bring anything back"),
+        "{said}"
+    );
+    app.click("keys.look.git");
+    app.wait();
+    assert_eq!(world.guard.has_done(), ["start Git"]);
+}
+
 #[test]
 fn old_passwords_of_apps_need_the_password_from_then() {
     let world = World::of_the_pictures();

@@ -864,6 +864,52 @@ fn a_login_with_only_a_passkey_says_so() {
     is_quiet(&mut phone, &mut pc);
 }
 
+/// **New password...** where somebody signs up, and a passkey for a new account. Both were items without a password there, and the password that
+/// came later had to be put in by hand.
+#[test]
+fn a_login_goes_there_once_a_phone_can_do_something_with_it() {
+    let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+    let site = (field::WEBSITE, "https://shop.example");
+    let made = [
+        (field::TITLE, "Made"),
+        site,
+        (field::NEW_PASSWORD, "made here"),
+    ];
+    let made = pc.add(&mut phone, &Kind::Login, &made);
+    let only_passkey = [
+        (field::TITLE, "Passkey"),
+        site,
+        (field::USER, "sam"),
+        ("passkey/x", "made here"),
+    ];
+    let only_passkey = pc.add(&mut phone, &Kind::Login, &only_passkey);
+    let done = pc.look(&mut phone).unwrap();
+    assert!(phone.writes.is_empty(), "{:?}", phone.writes);
+    let stays: Vec<_> = done
+        .stays
+        .iter()
+        .map(|stay| (stay.id.clone(), stay.why.clone()))
+        .collect();
+    assert_eq!(stays, [(Some(only_passkey.clone()), Why::OnlyPasskey)]);
+    is_quiet(&mut phone, &mut pc);
+
+    // The site has taken it, and then the other one gets a password, too.
+    pc.set(&mut phone, &made, field::USER, Some("sam"));
+    pc.set(&mut phone, &made, field::PASSWORD, Some("made here"));
+    pc.set(&mut phone, &made, field::NEW_PASSWORD, None);
+    pc.set(&mut phone, &only_passkey, field::PASSWORD, Some("typed"));
+    let done = pc.look(&mut phone).unwrap();
+    assert_eq!((done.went, done.stays.len()), (2, 0));
+    let new = |write: &Write| matches!(write, Write::New { .. });
+    assert!(phone.writes.iter().all(new), "nothing has to be changed");
+    for (id, password) in [(&made, "made here"), (&only_passkey, "typed")] {
+        let item = phone.item(&pc.key(id).unwrap());
+        assert_eq!(value(item, "username"), "sam");
+        assert_eq!(value(item, "password"), password);
+    }
+    is_quiet(&mut phone, &mut pc);
+}
+
 #[test]
 fn no_item_sets_what_belongs_to_doma() {
     let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));

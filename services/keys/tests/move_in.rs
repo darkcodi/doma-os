@@ -9,7 +9,7 @@ use common::{Sshd, find, keygen};
 use doma_guard::{Answer, Who};
 use doma_key_programs::keys::Key;
 use doma_key_programs::look::{Look, look};
-use doma_key_programs::move_in::{Found, Moved, found, move_in};
+use doma_key_programs::move_in::{Found, Moved, found, move_in, take_away};
 use doma_keys::fake::Fake;
 use doma_keys::{Asker, Client, Core, Role, Secret, State, Travel, field};
 use doma_keys_service::ssh;
@@ -222,13 +222,30 @@ fn a_key_leaves_its_file_only_when_nothing_is_lost_by_it() {
         "{left:?}"
     );
 
-    // No server lets it in, also not out of its file.
-    let gone = moves(named(&all, "unknown"), None).unwrap();
+    // No server lets it in, also not out of its file. So nobody knows that it works from Doma Keys, and only the owner can say that it goes.
+    let stays = moves(named(&all, "unknown"), None).unwrap();
+    assert!(!stays.file_is_gone && unknown.exists(), "{stays:?}");
     assert!(
-        gone.file_is_gone && gone.said.contains("No server knows this key: other"),
-        "{gone:?}"
+        stays.said.contains("No server knows this key: other"),
+        "{stays:?}"
     );
-    assert!(!unknown.exists());
+    let left = stays.left.unwrap();
+    let takes = || take_away(&mut Client::connect().unwrap(), &home, &left);
+    // Not if it is another key by now, and not if Doma Keys doesn't have it.
+    let key = fs::read(&unknown).unwrap();
+    fs::write(&unknown, "another one").unwrap();
+    assert!(takes().unwrap_err().contains("has changed meanwhile"));
+    fs::write(&unknown, key).unwrap();
+    let ids = vec![stays.id.clone()];
+    keys.delete(&doma_keys::fake::asker(Role::Window), &ids)
+        .unwrap();
+    assert!(takes().unwrap_err().contains("isn't in Doma Keys any more"));
+    assert!(unknown.exists());
+    let mut client = Client::connect().unwrap();
+    client.ask(&doma_keys::Request::BringBack { ids }).unwrap();
+    let gone = takes().unwrap();
+    assert!(gone.file_is_gone && !unknown.exists(), "{gone:?}");
+    assert!(own.join("unknown.pub").exists());
 
     // A server that can't be reached: nobody knows, so the file stays.
     fs::set_permissions(&open, fs::Permissions::from_mode(0o600)).unwrap();
@@ -296,8 +313,13 @@ fn a_key_leaves_its_file_only_when_nothing_is_lost_by_it() {
     assert!(stays.said.contains("sign in again"), "{stays:?}");
     // SAFETY: as above.
     unsafe { std::env::set_var("SSH_AUTH_SOCK", sockets.join("ssh")) };
-    let gone = moves(named(&all, "elsewhere"), None).unwrap();
-    assert!(gone.file_is_gone && !elsewhere.exists(), "{gone:?}");
+    // Its line in the settings is gone, so nobody can try it.
+    let stays = moves(named(&all, "elsewhere"), None).unwrap();
+    assert!(!stays.file_is_gone && elsewhere.exists(), "{stays:?}");
+    assert!(
+        stays.said.contains("knows no server") && stays.left.is_some(),
+        "{stays:?}"
+    );
 
     // While it is locked, and Doma's own.
     keys.set_state(State::Locked);

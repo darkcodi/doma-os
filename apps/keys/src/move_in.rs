@@ -10,6 +10,7 @@ use doma_key_programs::move_in;
 use doma_keys::{Client, Secret};
 use doma_toolkit::Part as Ground;
 use doma_toolkit::*;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -37,6 +38,8 @@ pub struct Found {
 pub struct Moved {
     pub file_is_gone: bool,
     pub waits_for_words: bool,
+    /// No server knows the key, so only the owner can say whether its file goes: [`Mover::take_away`].
+    pub is_untried: bool,
     /// What its server has said.
     pub said: String,
 }
@@ -51,6 +54,8 @@ pub trait Mover: Send + Sync {
         at: usize,
         passphrase: Option<Secret>,
     ) -> Result<Moved, String>;
+    /// Removes the file of one that [nobody could try](Moved::is_untried).
+    fn take_away(&self, keys: &mut Client, at: usize) -> Result<Moved, String>;
 }
 
 struct Key {
@@ -74,6 +79,7 @@ pub fn open() -> Option<Box<dyn Part>> {
     Some(with(Arc::new(Here {
         home,
         found: Mutex::default(),
+        left: Mutex::default(),
     })))
 }
 
@@ -81,6 +87,17 @@ pub fn open() -> Option<Box<dyn Part>> {
 struct Here {
     home: PathBuf,
     found: Mutex<Vec<move_in::Found>>,
+    /// The files of keys that nobody could try, by the number of the key.
+    left: Mutex<BTreeMap<usize, move_in::Left>>,
+}
+
+fn shown(moved: &move_in::Moved) -> Moved {
+    Moved {
+        file_is_gone: moved.file_is_gone,
+        waits_for_words: moved.waits_for_words,
+        is_untried: moved.left.is_some(),
+        said: moved.said.clone(),
+    }
 }
 
 impl Mover for Here {
@@ -114,11 +131,16 @@ impl Mover for Here {
         let found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
         let found = found.get(at).cloned().ok_or("This key has gone.")?;
         let moved = move_in::move_in(keys, &self.home, &found, passphrase)?;
-        Ok(Moved {
-            file_is_gone: moved.file_is_gone,
-            waits_for_words: moved.waits_for_words,
-            said: moved.said,
-        })
+        let is = shown(&moved);
+        let mut left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        left.extend(moved.left.map(|one| (at, one)));
+        Ok(is)
+    }
+
+    fn take_away(&self, keys: &mut Client, at: usize) -> Result<Moved, String> {
+        let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        let left = left.get(&at).cloned().ok_or("This key has gone.")?;
+        move_in::take_away(keys, &self.home, &left).map(|moved| shown(&moved))
     }
 }
 
@@ -155,11 +177,22 @@ impl MoveIn {
             cx.focus(KEY, "move-in.passphrase");
             return;
         }
-        self.moving = Some(at);
         let passphrase = needs.then(|| std::mem::take(&mut self.passphrase));
+        self.works(at, cx, move |mover, keys| {
+            mover.move_in(keys, at, passphrase)
+        });
+    }
+
+    fn works(
+        &mut self,
+        at: usize,
+        cx: &mut Cx<Msg>,
+        work: impl FnOnce(&dyn Mover, &mut Client) -> Result<Moved, String> + Send + 'static,
+    ) {
+        self.moving = Some(at);
         let (mover, socket) = (self.mover.clone(), part::socket());
         cx.work(move || {
-            let moved = part::with_client(socket, |keys| Ok(mover.move_in(keys, at, passphrase)));
+            let moved = part::with_client(socket, |keys| Ok(work(&*mover, keys)));
             let moved = moved.unwrap_or_else(|why| Err(why.to_string()));
             Msg::Done {
                 to: KEY,
@@ -167,6 +200,15 @@ impl MoveIn {
                 done: Box::new((at, moved)),
             }
         });
+    }
+
+    /// The chosen one, if only its file is left to do.
+    fn untried(&self) -> Option<usize> {
+        let at = self.chosen.filter(|_| self.moving.is_none())?;
+        let done = self.keys.as_ref()?.get(at)?.done.as_ref()?;
+        done.as_ref()
+            .is_ok_and(|moved| moved.is_untried)
+            .then_some(at)
     }
 
     fn state(&self, at: usize, key: &Key) -> (&'static str, String) {
@@ -198,7 +240,7 @@ impl MoveIn {
                 "It has a passphrase. Type it once, and from then on Doma Keys keeps it safe.".into()
             }
             (None, None) => match key.found.servers.is_empty() {
-                true => "Doma puts it in, and then takes the private file away. The .pub stays.".into(),
+                true => "Doma puts it in. It knows no server to try it at, so the private file stays until you say that it can go.".into(),
                 false => format!(
                     "Doma tries it at {}, and then takes the private file away. The .pub stays.",
                     clean(&key.found.servers.join(", "), 100)
@@ -314,6 +356,9 @@ impl Part for MoveIn {
                 .disabled(!some || needs || self.moving.is_some()),
         };
         let done = !some && self.keys.is_some();
+        let away = self
+            .untried()
+            .map(|_| button("move-in.take-away", "Take the file away"));
         column([
             paragraph(words),
             column([inside.grow()])
@@ -326,10 +371,9 @@ impl Part for MoveIn {
             ])
             .align(Align::Stretch)
             .height(sizes.move_in_about),
-            buttons([
-                first,
+            buttons([first].into_iter().chain(away).chain([
                 button("move-in.close", if done { "Close" } else { "Cancel" }).on_escape(),
-            ])
+            ]))
             .margins(8.0, 0.0, 0.0, 0.0),
         ])
         .align(Align::Stretch)
@@ -356,6 +400,11 @@ impl Part for MoveIn {
                     key.done.take_if(|done| done.is_err());
                 }
                 self.next(cx);
+            }
+            ("move-in.take-away", What::Activate) => {
+                if let Some(at) = self.untried() {
+                    self.works(at, cx, move |mover, keys| mover.take_away(keys, at));
+                }
             }
             ("move-in.words", What::Activate) => {
                 part::words(cx);

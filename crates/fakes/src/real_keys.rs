@@ -53,6 +53,7 @@ pub async fn serve(screen: &Screen) -> Result<(), String> {
         boot: screen.name.clone(),
         folder: state,
         closes_with_screen: true,
+        add_on: doma_keys::AddOn::Unknown,
         times: Times::default(),
     };
     let guard = Asks::new(tokio::runtime::Handle::current());

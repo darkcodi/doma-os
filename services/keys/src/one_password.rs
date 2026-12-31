@@ -34,7 +34,7 @@ use doma_keys::one_password::{
 use doma_keys::{Event, Id, Kind, Refusal, Secret, field};
 use doma_one_password::app::{Asking, is_1password};
 use doma_one_password::{
-    Applied, Common, Entry, Field, Helps, Here, Kept, Known, Line, Outcome, Reason, Short,
+    Applied, Common, Entry, Field, Helps, Here, Instead, Kept, Known, Line, Outcome, Reason, Short,
     SignedIn, State as Where, Step, There, When, look,
 };
 use doma_vault::{Drawer, Error, Stamp};
@@ -512,7 +512,8 @@ fn with_waiting(service: &Service, mut shown: OnePassword) -> OnePassword {
         let is_settled = id(path).is_some_and(|id| settled.get(&id) == Some(&state_of(entry)));
         let common = common(entry);
         let is_there = common.item.is_some() && common.state == Where::There;
-        let is_new = entry.deleted().is_none() && Kind::parse(&entry.kind) == Kind::Login;
+        let is_login = Kind::parse(&entry.kind) == Kind::Login;
+        let is_new = is_login && entry.deleted().is_none() && Instead::of(entry.names()).is_none();
         !is_settled && (is_there || is_new)
     };
     let entries = open.vault.entries();
@@ -1183,8 +1184,13 @@ impl<'a> Visit<'a> {
             if *state.settled != self.known.settled {
                 state.settled = Arc::new(self.known.settled.clone());
             }
+            let mut has_news = false;
             if let Some(outcome) = &outcome {
                 let shown = &mut state.shown;
+                // Such as a password that was changed here and doesn't go there. Its entry says so right away.
+                has_news = outcome.first.is_none()
+                    && (shown.waits, &shown.stays) != (outcome.waits, &outcome.stays)
+                    || shown.holds != outcome.holds;
                 shown.vaults.clone_from(&outcome.vaults);
                 shown.same = outcome.same;
                 shown.holds = outcome.holds;
@@ -1231,7 +1237,8 @@ impl<'a> Visit<'a> {
             state.looks &= is_answered || again;
             state.is_decided(Ok(()));
             // Those in between without news are nobody's business.
-            was_awaited || is_other || is_first || has_changed || !self.known.has_begun
+            let is_news = is_other || is_first || has_changed || has_news;
+            was_awaited || is_news || !self.known.has_begun
         };
         if is_told {
             self.tells();
@@ -1539,6 +1546,7 @@ fn short(id: Id, entry: &doma_vault::Entry, computer: &str) -> Short {
         made: time(&entry.made),
         is_own: entry.made.by == computer,
         is_deleted: entry.deleted().is_some(),
+        instead: Instead::of(entry.names()),
     }
 }
 

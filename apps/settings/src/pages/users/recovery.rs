@@ -5,6 +5,7 @@ use crate::desk::Desk;
 use crate::page::{Cx, Latest};
 use crate::service::Fault;
 use doma_bus::types::{Access, Secrets};
+use doma_keys::window::{self, Place};
 use doma_secrets::RecoveryKey;
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -58,7 +59,8 @@ impl std::fmt::Debug for Step {
 }
 
 pub enum Msg {
-    Status(u64, Result<(Access, Secrets), Fault>),
+    /// The last one says whether [the words are those of Doma Keys](crate::service::Service::keys_have_words).
+    Status(u64, Result<(Access, Secrets, bool), Fault>),
     /// The words of a new recovery key.
     Made(u64, Zeroizing<String>),
     /// What was typed is a key, or why not.
@@ -79,6 +81,8 @@ pub enum Status {
 #[derive(Default)]
 pub struct Recovery {
     status: Status,
+    /// New words are made in Doma Keys, so that one paper goes on opening everything.
+    keys_have_words: bool,
     notices: Vec<String>,
     reads: Latest,
     step: Option<Step>,
@@ -96,10 +100,11 @@ impl Recovery {
         }
         let asked = self.reads.next();
         let (access, secrets) = (desk.service().access(), desk.service().secrets());
+        let keys = desk.service().keys_have_words();
         self.status = Status::Checking;
         self.notices.clear();
         cx.ask(async move {
-            let result = futures_util::future::try_join(access, secrets).await;
+            let result = futures_util::future::try_join3(access, secrets, keys).await;
             super::Msg::Recovery(Msg::Status(asked, result))
         });
     }
@@ -120,9 +125,12 @@ impl Recovery {
     }
 
     /// **Recovery Key…** Not before it is clear what it would do.
-    pub fn open(&mut self) {
+    pub fn open(&mut self, cx: &mut Cx<super::Msg>) {
         if self.saving {
             return;
+        }
+        if self.keys_have_words && matches!(self.status, Status::Missing | Status::Allowed(_)) {
+            return cx.open(window::APP, Place::page(window::Page::Words).arguments());
         }
         self.step = match &self.status {
             Status::Checking | Status::Failed(_) => None,
@@ -281,8 +289,9 @@ impl Recovery {
             Msg::Status(asked, result) if self.reads.is(asked) => {
                 self.status = match result {
                     Err(fault) => Status::Failed(fault.text),
-                    Ok((Access::Asking { .. } | Access::NotAllowed, _)) => Status::Locked,
-                    Ok((access, secrets)) => {
+                    Ok((Access::Asking { .. } | Access::NotAllowed, ..)) => Status::Locked,
+                    Ok((access, secrets, keys_have_words)) => {
+                        self.keys_have_words = keys_have_words;
                         self.notices = secrets.notices;
                         if access == Access::NotSetUp {
                             Status::Missing
@@ -415,7 +424,7 @@ mod tests {
     #[test]
     fn a_new_recovery_key_has_to_be_typed_back() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(matches!(
             page(&bench).step(),
             Some(Step::Replace(Some(id))) if id == "7C42 9B16 D830"
@@ -465,12 +474,39 @@ mod tests {
         assert!(!bench.frame.save().to_string().contains(&right));
     }
 
+    /// Otherwise there would be two papers, and the one that opens Doma Keys could be in the bin.
+    #[test]
+    fn once_the_words_open_doma_keys_new_ones_are_made_there() {
+        for access in [Access::Allowed, Access::NotSetUp] {
+            let fake = Fake::new();
+            fake.world().keys_have_words = true;
+            fake.world().access = access;
+            let mut bench = bench_with(fake);
+            act(&mut bench, |page, _, cx| page.open(cx));
+            assert!(page(&bench).step().is_none());
+            assert!(bench.fake.sent("set_recovery_key").is_empty());
+            let opened = bench.fake.sent("open");
+            assert_eq!(opened.len(), 1);
+            assert!(
+                opened[0].contains("keys") && opened[0].contains("--page=words"),
+                "{opened:?}"
+            );
+        }
+        // A new computer still needs them typed here.
+        let fake = Fake::new();
+        fake.world().keys_have_words = true;
+        fake.world().access = Access::NotAllowed;
+        let mut bench = bench_with(fake);
+        act(&mut bench, |page, _, cx| page.open(cx));
+        assert!(matches!(page(&bench).step(), Some(Step::Use { .. })));
+    }
+
     #[test]
     fn a_key_that_cant_be_saved_can_be_tried_again() {
         let fake = Fake::new();
         fake.world().access = Access::NotSetUp;
         let mut bench = bench_with(fake);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(matches!(page(&bench).step(), Some(Step::Start)));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
@@ -493,7 +529,7 @@ mod tests {
     #[test]
     fn recovery_id_is_read_again_when_saving_fails_after_the_list_changed() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
         act(&mut bench, |page, _, cx| page.next(cx));
@@ -520,7 +556,7 @@ mod tests {
     fn a_changed_recovery_key_invalidates_the_warning_and_the_words() {
         let mut bench = bench();
         for (new_id, make_words) in [("AAAAAAAAAAAA", false), ("BBBBBBBBBBBB", true)] {
-            act(&mut bench, |page, _, _| page.open());
+            act(&mut bench, |page, _, cx| page.open(cx));
             assert!(matches!(page(&bench).step(), Some(Step::Replace(_))));
             act(&mut bench, Recovery::read);
             if make_words {
@@ -537,7 +573,7 @@ mod tests {
     #[test]
     fn a_recovery_key_being_saved_cannot_be_replaced_again_before_the_reply() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
         act(&mut bench, |page, _, cx| page.next(cx));
@@ -549,7 +585,7 @@ mod tests {
         act(&mut bench, |page, desk, cx| {
             page.close();
             page.read(desk, cx);
-            page.open();
+            page.open(cx);
             page.next(cx);
         });
         assert!(matches!(
@@ -573,18 +609,18 @@ mod tests {
         bench.fake.refuse("secrets", "Could not read the key list.");
         act(&mut bench, Recovery::read);
         assert!(matches!(page(&bench).status(), Status::Failed(_)));
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(page(&bench).step().is_none());
         bench.fake.world().secrets.recovery_id = None;
         act(&mut bench, Recovery::read);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(matches!(page(&bench).step(), Some(Step::Replace(None))));
     }
 
     #[test]
     fn closing_throws_the_words_away() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         bench.on::<Users>(|page, _, cx| page.recovery.next(cx));
         bench.on::<Users>(|page, _, _| page.recovery.close());
         bench.settle();
@@ -597,7 +633,7 @@ mod tests {
         fake.world().access = Access::NotAllowed;
         let mut bench = bench_with(fake);
         assert_eq!(page(&bench).status(), &Status::Locked);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         let key = RecoveryKey::generate().words();
         act(&mut bench, |page, _, cx| {
             page.type_words(typed("nonsense"));
@@ -627,7 +663,7 @@ mod tests {
         fake.hold("access");
         let mut bench = bench_with(fake);
         assert_eq!(page(&bench).status(), &Status::Checking);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(page(&bench).step().is_none());
     }
 }

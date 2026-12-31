@@ -136,6 +136,11 @@ impl Passkey {
         if !more.is_empty() {
             body.push(paragraph(more));
         }
+        // Whoever has 1Password there would look for it in vain.
+        if self.offer.isnt_on_phone {
+            let words = "It works on your computers and not on your phone.";
+            body.push(paragraph(words).id("passkey.phone"));
+        }
         let mut buttons = vec![button("passkey.yes", yes).on_return().enabled(ready)];
         if self.another_way().is_some() {
             buttons.push(button("passkey.key", "Use a security key").enabled(ready));
