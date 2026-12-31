@@ -11,7 +11,7 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 | What was seen | Repeated by |
 | --- | --- |
 | An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | `vm-switch`, passes |
-| The README's example, up to a second computer with the very same set of apps | `vm-story`, passes |
+| The README's example, up to a second computer with the very same set of apps | A longer `vm-story` passed. Now it only gets everything back from a commit, and the clicks before that are the case `story.animation-studio` on a virtual screen |
 | Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
 | The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
 | After an installation from the offline image, apps come and go without a network | `vm-install`, passes |
@@ -132,7 +132,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | --- | --- | --- | --- |
 | 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
 | 2. Kept and temporary | Passes | | `vm-kept` |
-| 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
+| 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story`, from a commit that is there already |
 | 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party`, where the owner stops it. The rest is in `services/portal/tests/service.rs` |
 | 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
@@ -158,7 +158,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 28. Everything comes back | In part | `crates/installer/tests/moving.rs` does it on files instead of disks. Nobody has repeated it on a whole system | |
 | 29. A new installation takes the place of the computer in the setup | In part | With the real programs, on files instead of disks | The tests `restoring` of `doma-profile-service` and `moving` of `doma-installer` |
 | 30. Files that follow you | In part | The same | The same |
-| 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
+| 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-apps`, and `vm-story` for a new installation |
 | 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
 | 33. Apps that ask | Passes | In a virtual machine only, with the finished package | `vm-rooms`, in part. The rest is in the tests of `services/room` and `services/permissions` |
 
