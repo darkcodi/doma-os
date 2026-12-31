@@ -693,6 +693,64 @@ async fn a_trial_adds_compressed_bytes_that_nix_lists_as_builds_only_once() {
 }
 
 #[tokio::test]
+async fn a_complete_cargo_release_counts_archives_without_trying_the_unsigned_cache() {
+    let computer = Computer::new().await;
+    let nix = Nix::new(Places {
+        nix: computer.path("bin"),
+        store: computer.path("store"),
+        units: Units::None,
+        ..Places::default()
+    });
+    let flake = Flake::write(
+        &computer.snapshot().folder,
+        Some(&machine()),
+        Apps::Apart,
+        &computer.path("flake"),
+    )
+    .unwrap();
+    let path = computer.path("store/00000000000000000000000000000008-doma.tar.zst");
+    let program = computer.path("store/00000000000000000000000000000009-doma-assemble-doma");
+    let archive = serde_json::json!({"path":path, "program":program, "fileSize":1000});
+    for (key, value) in [
+        ("path", serde_json::json!("/etc/shadow")),
+        ("program", serde_json::json!("/bin/sh")),
+        ("fileSize", serde_json::json!(536_870_913)),
+    ] {
+        let mut bad = archive.clone();
+        bad[key] = value;
+        computer.write("artifacts", &serde_json::json!([bad]).to_string());
+        nix.evaluate(&flake).await.unwrap_err();
+    }
+    computer.write("artifacts", &serde_json::json!([archive]).to_string());
+    computer.write("listed", r#"{"needs":[],"programs":{}}"#);
+    nix.evaluate(&flake).await.unwrap_err();
+    computer.write("listed", "null");
+    let plan = nix.evaluate_with_apps(&flake).await.unwrap();
+    assert!(nix.download_programs(&plan, |_| {}).await.unwrap());
+    assert!(computer.read("builds").is_empty());
+    computer.write("app-plan", concat!(
+        r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/00000000000000000000000000000001-doma-assemble-doma.drv"}"#, "\n",
+        r#"@nix {"action":"result","fields":[101,2000],"id":2,"type":106}"#,
+    ));
+    assert_eq!(nix.download_size(&plan).await, Some(3000));
+    for present in [path, program] {
+        fs::write(&present, "").unwrap();
+        assert_eq!(nix.download_size(&plan).await, Some(2000));
+        fs::remove_file(present).unwrap();
+    }
+    computer.write("github-is-down", "");
+    nix.build(&plan, None, |_| {}).await.unwrap_err();
+    let builds = computer.read("builds");
+    assert_eq!(builds.lines().count(), 4, "{builds}");
+    for call in builds.lines() {
+        assert!(
+            call.contains("--option substituters https://cache.nixos.org/ https://cache.example")
+        );
+        assert!(!call.contains("trusted=") && !call.contains("--fallback"));
+    }
+}
+
+#[tokio::test]
 async fn a_patch_needs_a_checked_base_and_never_falls_back_to_compiling() {
     let computer = Computer::started().await;
     let snapshot = computer.snapshot();

@@ -38,7 +38,9 @@ let
       inherit (own) crane;
       current = import ./package.nix { inherit pkgs crane; };
     in
-    if archives == null || system != "x86_64-linux" then
+    if archives != null && system != "x86_64-linux" && ((lib.importJSON archives).format or null) == 2 then
+      throw "Doma's Cargo programs need an x86-64 Linux computer."
+    else if archives == null || system != "x86_64-linux" then
       current
     else
       import ./archives {
