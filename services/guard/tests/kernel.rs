@@ -263,6 +263,31 @@ fn keys_and_a_large_folder_through_crashes() {
         "{log}"
     );
 
+    // Whoever isn't a part of Doma may say none of these, and changes the list only with a click that nobody makes here.
+    let room = r#"'{"app":"firefox","name":"Firefox","program":"/usr/bin/cat"}'"#;
+    for lie in [
+        "Here".to_owned(),
+        "Settle s '{\"was-seen\":true,\"rules\":{\"on\":false}}'".into(),
+        format!("Room s {room}"),
+        "Picked sh '[\"/home/amber/.ssh/work\"]' 0".into(),
+        "Trashed ss ssh-keys /home/amber/.local/share/Trash/files/x".into(),
+        "Change s '{\"step\":\"turn-off\"}'".into(),
+        "Allow t 1".into(),
+    ] {
+        let line = format!(
+            "{} /os/doma/Guard os.doma.GuardFiles1 {lie}",
+            CALLS.join(" ")
+        );
+        let said = amber(&line);
+        // Nobody is signed in, so nobody can say yes.
+        assert!(
+            said.as_ref().map_or(true, |said| said.contains("nobody")),
+            "{lie}: {said:?}"
+        );
+        refused("cat .ssh/work");
+    }
+    assert_eq!(asks("State")["on"].as_bool(), Some(true));
+
     // It is killed and restarted, while somebody tries to get in and `ssh-keygen` goes on working.
     let kept = shows("NFileDescriptorStore");
     println!("  systemd keeps {kept} descriptors");

@@ -19,6 +19,8 @@ pub struct Kept {
     pub rules: Rules,
     /// What the profile said the last time, or nothing if that was never.
     pub last: Option<Rules>,
+    /// Something was protected on this computer before.
+    pub has_begun: bool,
     /// What the profile said when nobody answered. It counts as seen when it says the same again.
     pub open: Option<Rules>,
     /// The usual things that were there when this began on this computer.

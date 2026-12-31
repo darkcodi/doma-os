@@ -90,6 +90,9 @@ pub struct Files {
     /// **Lock this before `world`,** if you need both.
     side: Mutex<Side>,
     expected: Mutex<Option<Expected>>,
+    /// Somebody writes a file, or looks for programs. One after the other.
+    disk: Mutex<()>,
+    search: tokio::sync::Mutex<()>,
     /// Somebody looks for the folders of the list.
     turn: tokio::sync::Mutex<()>,
     /// Folders that somebody still waits for, because their drive doesn't answer.
@@ -366,6 +369,8 @@ impl Files {
                     .map_err(|error| tracing::error!("New folders aren't noticed: {error}"))
                     .ok(),
             ),
+            disk: Mutex::new(()),
+            search: tokio::sync::Mutex::new(()),
             turn: tokio::sync::Mutex::new(()),
             stuck: Arc::default(),
             slow: Arc::new(Semaphore::new(AT_ONCE)),
@@ -482,6 +487,7 @@ impl Files {
     }
 
     pub(crate) fn write_running(&self) {
+        let _turn = locked(&self.disk);
         let running = self.world().running.clone();
         if let Err(error) = keep::save(&self.running, &running) {
             tracing::warn!("Which processes may open something isn't written down: {error}");
@@ -490,6 +496,7 @@ impl Files {
 
     /// Writes the list down. It counts at once, whatever comes of that.
     pub(crate) fn write_kept(&self) {
+        let _turn = locked(&self.disk);
         let kept = self.world().kept.clone();
         let done = keep::save(&self.kept, &kept);
         self.world().disk = match done {
@@ -687,6 +694,7 @@ impl Files {
     }
 
     async fn find(self: &Arc<Self>, first: bool) {
+        let _turn = self.search.lock().await;
         let (wanted, new) = {
             let mut world = self.world();
             let new = std::mem::take(&mut world.new)
@@ -871,10 +879,11 @@ impl Files {
             is_kept_new |=
                 world.kept.links.insert(name.clone(), real.clone()).as_ref() != Some(real);
         }
-        let is_first = is_ready && !self.kept.exists();
+        let is_first = is_ready && is_on && !world.kept.has_begun;
         if is_first {
             let usual = is_there.iter().filter(|name| Thing::of(name).is_some());
             world.kept.began_with = usual.cloned().collect();
+            world.kept.has_begun = true;
             is_kept_new = true;
         }
         let is_new = is_kept_new || world.is_there != is_there || world.troubles != troubles;
