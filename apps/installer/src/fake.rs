@@ -23,6 +23,8 @@ pub struct Script {
     /// What the repository offers, whichever version is asked for.
     pub repository: Offer,
     pub versions: Vec<Version>,
+    /// What the repository has of Doma Keys.
+    pub keys: Option<KeysThere>,
     pub disks: Vec<Disk>,
     /// Troubles for a method such as `verify`, used up one by one, in order.
     pub refuse: BTreeMap<&'static str, VecDeque<Trouble>>,
@@ -41,6 +43,7 @@ impl Default for Script {
             drive: drive(someone_elses()),
             repository: own(),
             versions: versions(),
+            keys: Some(keys()),
             disks: disks(),
             refuse: BTreeMap::new(),
             vanish: Vec::new(),
@@ -208,11 +211,16 @@ impl Engine for FakeComputer {
         self.call("git_key", job)?;
         Ok(GIT_KEY.into())
     }
-    fn versions(&self, _: &str, job: &Job) -> Result<Vec<Version>, Trouble> {
+    fn versions(&self, _: &str, _: Option<&Secret>, job: &Job) -> Result<Vec<Version>, Trouble> {
         let _turn = lock(&self.working);
         let script = self.call("versions", job)?;
         *lock(&self.verified) = None;
         Ok(script.versions)
+    }
+    fn keys(&self, words: &Secret, job: &Job) -> Result<Option<KeysThere>, Trouble> {
+        let script = self.call("keys", job)?;
+        right(words, RECOVERY_KEY, "These are the words of another paper.")?;
+        Ok(script.keys)
     }
     fn read_version(&self, _: &str, _: &str, job: &Job) -> Result<Offer, Trouble> {
         Ok(self.call("read_version", job)?.repository)
@@ -440,6 +448,16 @@ pub fn own() -> Offer {
         layouts: "us".into(),
         time_zone: "Europe/London".into(),
         locked_secrets: true,
+    }
+}
+
+pub fn keys() -> KeysThere {
+    KeysThere {
+        entries: 431,
+        by: "maple".into(),
+        when: "29 December 18:05".into(),
+        computers: vec!["maple".into(), "thinkpad".into()],
+        is_vouched: true,
     }
 }
 

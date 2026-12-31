@@ -12,10 +12,11 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 - **`cargo publish` and your own programs get the value itself,** after a click. `doma keys run -- cargo run` starts a command with the values of the project, so no `.env` has to lie around.
 - **A log** says which program used which entry, when, and what you answered. **Allowed now** shows what is allowed until when, and takes it back.
 - **Your PC and your laptop have the same entries.** They travel encrypted through the private repository of your profile.
+- **It is always the same as 1Password,** if you want that. A password that you make on your phone is here by the time you sit down, and one that you make here is on your phone.
 - **24 words on paper bring everything back,** also if both computers are gone.
 - **Everything gets in and out:** from 1Password, tables of browsers and other password managers, `.env` files and SSH keys, and out again as an encrypted file or a table.
 
-**What isn't there:** an app for the phone, sharing with others, attached files, and other browsers than Firefox. 1Password doesn't export passkeys, so you make those anew on each site.
+**What isn't there:** an app for the phone ([1Password can be that](#the-same-as-1password)), sharing with others, attached files, and other browsers than Firefox. 1Password doesn't give passkeys away, so you make those anew on each site.
 
 ## Using it
 
@@ -39,20 +40,46 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 - **What you have deleted here stays deleted,** and the last page says how many that are.
 - **Not in a file of 1Password:** passkeys, because 1Password doesn't give them away. Attached files aren't taken over either. The entry then says **File in 1Password** with their name.
 - **The file afterwards:** once the 24 words are typed, the last page offers to delete it, without the Trash, where it would lie around. A `.env` and an SSH key stay where they are used.
-- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched.
+- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched, and the last page has the way to [keeping both the same](#the-same-as-1password).
 
 **Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has your logins and nothing else, and the window says how many entries have no place in it.
 
 **Generator…** makes a password by length, digits and signs, and leaves out letters that look like others. The usual one has 20 letters.
 
+### The same as 1Password
+
+**Tools › 1Password…** keeps Doma Keys and 1Password the same, in both directions. It is off until you sign in there. **Nobody has seen this with a real account yet.**
+
+**You sign in once:** address, email address, Secret Key and password, as on a new computer, and the code if your account asks for one. Doma then downloads 1Password's own program, `op`, from 1Password. Before anything changes on either side, you see the numbers: *296 come from 1Password, 3 go there, 12 are the same, 4 have another password here*. **Start** begins, and one window asks before your logins leave for the first time. After that you never type any of it again.
+
+- **From your phone:** when you click into a field to sign in, the list shows at once what is here. If nothing fits, it says *Looking in 1Password...*, and what is new comes in below that within a few seconds. While you work, Doma also looks every 2 minutes, and right away after you unlock the screen, after sleep, and when the network comes back.
+- **From here:** a new login and a changed password go to 1Password after 5 seconds. New ones go into your own vault, never into a shared one. SSH keys, tokens, projects and notes that you put in here stay here.
+- **Nothing gets lost.** If you change the same password on both sides, the later one counts, and the other one is the first under **Earlier values**. What you delete there is in **Deleted** here for 30 days. What you delete here goes into the archive there, and never further.
+- **Many at once:** if more than 10 entries were deleted or more than 20 passwords have changed since the last look, those wait until you say that it is right. The rest goes on.
+- **What is in 1Password's archive** stays in the window here, and Firefox doesn't offer it.
+- **Leave a vault out** with a box, such as that of your work.
+- **Turn it off** with **Sign out…**. All entries stay on both sides.
+
+**What can't come or go.** The window names each such entry:
+
+- **Passkeys.** 1Password doesn't even say that there is one. So for a login without a password, the list in Firefox says *no password, maybe a passkey on your phone*. A passkey at 1Password survives when Doma changes the password beside it.
+- **Attached files** stay at 1Password.
+- **SSH keys come here,** and changes to them don't go back.
+- **A few fields** can only be changed in 1Password: a second website, an address, and fields of a kind that `op` doesn't know.
+
+**Two computers:** it is enough if one of them is signed in, because the other one gets everything through your repository. The sign-in itself never travels, so each computer that should look by itself needs its own.
+
+**What you should know before you turn it on:** Doma keeps the password and the Secret Key of 1Password, sealed on this computer, or it couldn't look without you. The [terms for 1Password's tools](https://1password.com/legal/api-sdk-terms-of-service) say that no program may keep them outside of 1Password. It is your account, so you decide. Without the box **Stay signed in**, Doma forgets the password, and asks for it again after half an hour without a look. There is also a way without the password: a [service account](https://www.1password.dev/service-accounts) for a vault of its own. Then your entries have to move into that vault once, your phone has to save new ones there, too, and Doma looks every 15 minutes.
+
 ### The 24 words
 
-The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), so there is one paper for everything.
+The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), and makes new ones if you have none. **There is one paper for everything:** whichever words you type here also become the recovery key of your profile. Earlier versions in your repository still need the paper from before, and the window says so. A paper has a mark such as *7C42 9B16 D830*, so you can tell two of them apart.
 
 - **A second computer** needs the words, or a yes on the first one, where both show the same 12 digits.
-- **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
-- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?*
-- **Both are lost:** a new computer needs the words and the address of your repository. For that, the setup offers a button that lets the words read the repository at GitHub. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
+- **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, which Doma can do itself if the token of `gh` is in Doma Keys, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
+- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?* If it has the name of a computer in there, it takes the place of that one, and a box says that the other one was lost or stolen.
+- **Both are lost:** a new computer needs the words and the address of your repository. After you have typed the words for the first time, **Let the paper find your repository** lets them read it at GitHub. The [setup](INSTALLER.md) has a field for them right below the address: they open the repository, the passwords of your profile and Doma Keys, all with one typing. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
+- **The paper is lost, or somebody has seen it:** **Make new words…** in the same window. The old words then open nothing that comes afterwards.
 
 If your repository can be read by everybody, nothing leaves the computer. Doma checks that each time before it sends. A server that only speaks SSH can't be asked, so there you tick *Only I can read this repository*.
 
@@ -98,7 +125,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 | `doma keys move gh`, `move cargo`, `move .env` | Moves tokens and keys out of their files, and says what it changes. `--back` puts them back, and `--dry-run` changes nothing | As `add`. The way back always |
 | `doma keys unlock`, `doma keys lock` | Opens it with your password, also over SSH, and closes it | |
 
-**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
+**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. If the command crashes, systemd hears nothing of it, because it would write all values into the journal. `ulimit -c unlimited` inside of the command brings that back. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
 
 **A `.env` after a move** has a line such as `DATABASE_URL=doma://shop/DATABASE_URL`. Libraries that read such files leave a value alone that is in the environment already, so `doma keys run` in front of the command is all that changes. Docker Compose with `env_file` reads the line as it is.
 
@@ -106,7 +133,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 `security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked. **Tools › Options…** in the window has these three switches.
 
-**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
+**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. It never writes over a file, takes nothing out of Doma Keys, and can be done twice. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
 
 ### If something is wrong
 
@@ -116,7 +143,7 @@ If the password was changed while it was closed, or the file that opens it is da
 
 ## Inside
 
-Six parts share the work, and only one of them ever opens an entry.
+Seven parts share the work, and only one of them ever opens an entry.
 
 ## The parts
 
@@ -133,6 +160,7 @@ flowchart LR
     ssh["ssh, git"] <-->|"SSH agent"| service
     gh["gh"] <--> github["doma-keys-github,<br/>a user of its own"] <-->|"token for one request"| service
     github <--> internet["GitHub"]
+    service -->|"what to do"| onepassword["doma-keys-1password,<br/>a user of its own"] <--> op["op"] <--> phone["1Password,<br/>your phone"]
     profile["Profile service"] <-->|"sealed files"| service
     profile <--> repository["Your repository"]
 ```
@@ -142,7 +170,8 @@ flowchart LR
 | `doma-keys-service` | `doma-keys` | Has the vault, and is the only one that opens an entry. No network, no rights, nothing swapped to a disk, no debugger |
 | `doma-keys-sign-in` | root, started by PAM | Hands over the password of the sign-in and of `passwd`, and ends after 3 seconds at the latest |
 | `doma-check-password` | the owner, started by the lock screen | Has PAM check the password, and then hands it over in the same way |
-| `doma-keys-github` | `doma-keys-github` | Between `gh` and GitHub. The only part with a network. It gets the token for one request, after the question |
+| `doma-keys-github` | `doma-keys-github` | Between `gh` and GitHub. It gets the token for one request, after the question |
+| `doma-keys-1password` | `doma-keys-1password` | Between the service and 1Password. Starts `op`, does what the service says, and ends when that hangs up. This one and the one before are the only parts with a network |
 | `doma-keys-desk` | the owner, as a part of the session | Shows the list at a field, opens the window, and hands the service its connection to the session bus. It never gets a value |
 | `doma-keys` | the owner, started by the session | The window |
 | `doma-keys-firefox` | the owner, in Firefox's room | Carries messages from the add-on to the service. It decides nothing |
@@ -155,11 +184,13 @@ flowchart LR
 | `crates/keys` | **Read it first.** Entries, messages, who may ask for what (`rights.rs`), the words of each question (`uses.rs`), the client, and a made-up Doma Keys with the content of the pictures for every test and virtual screen |
 | `crates/vault` | Entries with earlier values, sealing, merging two computers. No window, no service |
 | `crates/key-import` | Reads files of 1Password, tables, `.env` files and SSH keys, in the program `doma-key-reader`. Knows nothing of the vault |
+| `crates/one-password` | [The same as 1Password](#inside-the-same-as-1password): how two sides become one (`look.rs`, `merge.rs`), when it looks, how `op` is started, and a made-up one for tests |
 | `crates/key-programs` | The SSH agent, what Git is about to do, `gh`, `cargo`, `doma keys run` |
 | `crates/addon-signing` | The tool that has Mozilla sign the add-on. It is in no system |
 | `services/keys` | The service: sign-in, lock, doors, questions, passwords of apps. `trial/` has a small NixOS to try it in |
 | `services/keys-firefox` | The add-on (`addon/`, the only JavaScript), the messenger, what fields are for, passkeys |
 | `services/keys-github` | The part between `gh` and GitHub |
+| `services/keys-1password` | The part between the service and `op` |
 | `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma` and `doma-key-look` |
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
 | `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, and `firefox.nix` the policy |
@@ -175,6 +206,7 @@ systemd makes the sockets in `/run/doma-keys`, where only root can put anything.
 | `ssh` | the owner | The protocol of the SSH agent. `SSH_AUTH_SOCK` leads there, unless it is set already |
 | `gh` | the owner | HTTP from `gh`, which `doma-keys-github` answers. It ends after ten quiet minutes, and the next `gh` starts it again |
 | `github` | `doma-keys-github` | As `owner`, with one request: a token, with the process of `gh` as an open file |
+| `1password` | `doma-keys` | `doma-keys-1password` answers there. The service is the one that asks, so this door leads out and not in |
 | `firefox/socket` | the owner, and the room of Firefox | Messages of the add-on, as Firefox frames them |
 
 **Who speaks.** The kernel says who has connected, and that isn't enough: a bad program can connect, leave the connection to a child, and turn into the real window with `exec`. It is still the same process, and now it runs Doma's own file. So two things have to come together (`crates/keys/src/door.rs`):
@@ -216,9 +248,10 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `slots.json`, `slots.last.json` | `{"version": 1, "slots": […]}`: M for each password that opens it. Memory and rounds of Argon2, a salt of 16 bytes, M sealed with `doma-keys slot 1` and these three numbers, and the start of the computer in which it was made. The second file is the last one that a sign-in has used. If the first one is gone, empty or cut off, it opens with the second, and the first is written again |
 | `for-the-words` | M, encrypted for the recovery key. So the words also bring back the passwords of apps on this computer |
 | `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut in the middle of a removal closes nothing |
-| `set/` | The same files as in the repository |
+| `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
+| `one-password.sealed` | The sign-in at 1Password, and which version of each item is here. Sealed with P, and it never leaves this computer |
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
 | `before-<seconds>/` | What **Start anew** has put aside. Nothing in it is ever read again or deleted |
 | `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
@@ -280,7 +313,7 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 | Who | How the service knows | Without a question | After a question |
 | --- | --- | --- | --- |
-| The window | Doma's own file, started by the session | Everything else. A value only for **Show**, **Copy** or **Edit…**, one at a time, of at most 20 entries a minute, and each is in the log | **Export**, letting in a computer, **Start anew**, and the 24 words the first time. The window has no warning of its own for these, so nobody is asked twice |
+| The window | Doma's own file, started by the session | Everything else. A value only for **Show**, **Copy** or **Edit…**, one at a time, of at most 20 entries a minute, and each is in the log | **Export**, letting in a computer, **Start anew**, the 24 words the first time, and **Start** for 1Password. The window has no warning of its own for these, so nobody is asked twice |
 | The desk | The same | Shows lists, says what was clicked. No values | |
 | Search | The same | The names of all entries, no values | |
 | Keys in your files | The same | Puts entries in, and asks whether one has the same value | |
@@ -347,11 +380,12 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 
 **The set is under `refs/doma/keys`** in the repository of the profile, and not a branch: an older Doma would take a branch for the profile, and going back in [History](DESIGN.md#history) must not bring back old passwords.
 
-1. **The profile service carries it,** and the service believes nothing that it brings. It gets the set (`Exchange`), hears what it should be instead, and sends that as one commit on top, never forced. If the other computer was faster, it starts again.
-2. **When:** 30 seconds after a real change (`Send`), at least two minutes apart. A use is no change. It looks at the sign-in, after sleeping and unlocking, when the network comes back, when the window opens, and at the sign-out. Nothing repeats by itself, and a metered connection waits.
+1. **The profile service carries it,** and the service believes nothing that it brings. It gets the set (`Exchange`), hears what it should be instead, and sends that as one commit on top, never forced. If the other computer was faster, it starts again. The code is `services/profile-service/src/carrier.rs`, `services/keys/src/travel.rs` and `crates/vault/src/take_in.rs`.
+2. **When:** 30 seconds after a real change (`Send`), at least two minutes apart, and at the sign-out at once. A use is no change. It looks (`Look`) after opening, so at the sign-in and after unlocking, when the window opens, after sleeping, and when a network comes back that was missing. Nothing repeats by itself. On a metered connection, changes wait, and only a look that somebody has asked for goes. What was changed right before the screen was locked is sealed for the way at that moment and still leaves, as long as nobody else has sent something meanwhile.
 3. **Two changes become one** without a question. Another field each, and both count. The same field, and the newer value counts, with the other one first under **Earlier values**. A wrong clock can't undo a change, because each change is later than all before it in that entry.
-4. **The same thing twice is one entry:** two computers that both took over `gh` or the project `shop` before they knew of each other. Entries of one kind with the same origin become one, and so do logins with the same site, name and password. The value that loses is the first under **Earlier values**, and **To look at** says so once.
-5. **Private:** `send_sealed` in `crates/history` asks the server as a stranger before each send. If nobody can tell, nothing is sent.
+4. **The same thing twice is one entry:** two computers that both took over `gh` or the project `shop` before they knew of each other. Entries of one kind with the same origin become one, and so do logins with the same site, name and password, and the same SSH key. The entry with the smaller number stays, so both computers choose the same one. The value that loses is the first under **Earlier values**, and **To look at** says so once. The other entry keeps its content for 30 days without showing it, because a third computer may have put something into it at the same moment. Two SSH keys that only had the same file name stay two, and so do two items that 1Password has under two numbers.
+5. **Private:** `send_sealed` in `crates/history` asks the server as a stranger before each send. If nobody can tell, nothing is sent. A folder or a USB drive has no strangers.
+6. **Both began before they knew of each other:** with the same words, they become one set by themselves. The one that finds the other's set can't open it yet, so it only adds itself to the list, and the other one encrypts the key for it. With two papers, nothing happens before the owner types the words of the one that was there first.
 
 The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git host, 1`). GitHub gets its public half once as a deploy key that can only read. That is how a new computer reads the repository with nothing but the paper.
 
@@ -359,11 +393,13 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **An encrypted copy is the same set in one file,** with the same signatures. So nobody can swap it for one that sends a login somewhere else. It comes back through the same code as the repository.
 
-**Removing a computer** asks for the 24 words, because a new computer believes only what they have signed. Without the paper at hand it goes on at once, and **To look at** asks for the words later. Each computer signs what it writes.
+**Removing a computer** needs no words. A new computer believes what the words have signed, and what a computer has signed that they have let in, or one that was let in by such a computer. **To look at** asks for the words only if that chain is broken: when the last computer is gone that they have let in themselves. Even then, nobody is locked out. A new computer opens the set with the words and says first that it can't tell whose it is.
+
+Each computer signs the set that it writes, because the key alone isn't enough: a removed computer has the one from before. What was sealed with an earlier key counts only in a set that a computer has signed that is still on the list. The same new key is made when a computer comes in under a name that is in the list already, and when the words are changed.
 
 **30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one.
 
-**A new installation** types the words once. The setup reads the repository with them and leaves the key for the first sign-in in `/var/lib/doma-keys/arrive`. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
+**A new installation** types the words once. The setup reads the repository with them, comes in as a new computer while the disk is still whole, and leaves that for the first sign-in in `/var/lib/doma-keys/arrive`, sealed with the password of the account (`crates/vault/src/arrive.rs`). The words are in none of it. The new computer's own SSH key still has to be added at the Git host, before it can send something: the words can only read. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
 
 **Passwords of apps stay here.** They open data that is only on this computer.
 
@@ -373,7 +409,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 
-1. The same number from the same program: `1password:<number>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
+1. The same number from the same program: `1password:<vault>/<item>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
 2. The same site, name and password, or the same key, wherever it came from. It then only gets what it didn't have yet.
 3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
 4. A table has no numbers, so its rows get one from their title, site and name.
@@ -384,7 +420,35 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **Weak** is worked out without a list of a million passwords: it counts words that can be said aloud, names, years, rows of keys and repetitions for less than letters that a program has drawn (`services/keys/src/checks/weak.rs`). Eight drawn letters and digits are enough, *horsebattery* isn't.
 
-**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about a thousand was meant. What it finds counts for that value only: with another password, the line is gone.
+**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone.
+
+## Inside: the same as 1Password
+
+**1Password's own program `op` does all the talking,** signed in as the owner. It is the only way that reaches every vault in both directions without a click each time. It is unfree, so it is in no image and in no release of Doma: each computer fetches it from 1Password after the sign-in, in the version of Doma's nixpkgs, and checks it against the checksum there.
+
+**The service decides, and the program with the network obeys.** `doma-keys-1password` hears one job at a time (`Job` in `crates/keys/src/one_password.rs`): sign in, list, get these, change this. It never hears of an SSH key, a token or a project that isn't at 1Password. The service connects when Doma Keys opens and hangs up when it closes. Then systemd ends everything of it: `op`, the daemon that `op` leaves behind for a day, and the folder in `/run` where `op` keeps the Secret Key as it is.
+
+**One look** (`crates/one-password/src/look.rs`):
+
+1. The list of all items with their versions. If nothing is new, that was all.
+2. The items with another version, and those whose entry has changed here.
+3. What is new there comes here, each entry with one write to the disk.
+4. What is new here goes there.
+
+It can stop after every step, because of the network, the lock or a power cut. **Nothing has to be remembered for that:** a step makes one entry and one item the same, and what is the same already is left alone.
+
+**What both had last** is a checksum for each field, in the sealed file of the entry. Three values are compared, and no clock is asked who was first: another one there comes here, another one here goes there, and only if both are other ones, their times decide, or 1Password's counts. User name and password always come from the same side. An echo, an answer that got lost, an old backup and the second computer are nothing special then.
+
+- **Two computers make the same entry of the same item,** because the number of the entry follows from that of the item, and a value from there has the same time on both. So they have nothing to send each other.
+- **A new item carries the number of its entry** in a field named `doma`. If nobody hears that it arrived, the next look finds it by that, and doesn't make it twice.
+- **An item that moves to another vault** gets a new number there. The entry stays the same, with its passkeys and permissions, because everything else of it is equal.
+- **The first time only adds and links.** An item belongs to an entry if it has the same number (from an import), the same SSH key, or the same site and user name. Never by the title alone, and two items are never one entry.
+- **Deleted counts only if 1Password says so:** the list came whole, the vault is still there, and there is no such item. An error, an empty list, a vault that isn't shared any more, or another account never deletes anything.
+- **An item can only set what is at 1Password, too:** never where an entry was before, whether it asks or signs, or a passkey.
+
+**Never with JSON.** `op` can take a whole item as JSON, and would throw away what isn't in there, such as a passkey, without a word. So a change names only the fields that have changed (`password=…`). Every program of a computer can read such arguments, so `crates/one-password/src/hidden.rs` starts `op` in a way that nobody sees them. The first change of an account is one item, which is read again and compared before the next one follows. If anything else in it is different, nothing is written any more until the owner says so.
+
+**When it looks** is in `crates/one-password/src/when.rs`. 1Password tells nobody that something is new, so this is the one thing in Doma that asks again and again, as the owner has wished. It stops while the screen is locked, while nobody is there, and without a network.
 
 ## What an attacker gets
 
@@ -398,6 +462,8 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 | **A website** | What you fill in there. A bad script on the right site reads that, too. A passkey says to it that Doma has checked who you are, though it was only a click | Anything without your click, other sites, passkeys |
 | **Somebody who has taken over Firefox** | What you fill in, and passkey sign-ins that you click | The rest |
 | **`doma-keys-github`, taken over** | The token, once you allow a request | Everything else |
+| **`doma-keys-1password`, or `op`, taken over** | Your account at 1Password: everything in it, also to change it | What isn't at 1Password. A wrong password from there is in the window with the one before it |
+| **Whoever has your account at 1Password** | The same. Deleting everything there waits here for your click | |
 | **Your Git host, or whoever copies the repository** | How many entries there are, when each changes, about how large it is, and the names of your computers. A copy stays forever | Contents. It can't make, change or swap an entry. An older or incomplete set is noticed |
 | **A stolen computer that is off** | Nothing with an encrypted disk. **Without one, a short sign-in password is found within hours or days.** Each try takes 64 MB and nearly half a second here, and about as much at the password file of the system, which would be the easier place | |
 | **A lost computer that you have removed** | What it knew. It can still write old things into the repository until you take its key away at GitHub | Anything new. Your other computers don't believe it |
@@ -421,7 +487,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 ## At rest
 
-The service takes about 5 MB and never wakes up by itself. The only timers run after something has happened: 30 seconds after a change, at the end of a permission, and a minute after **Copy**. While a password is tried, it takes 64 MB more for half a second.
+The service takes about 5 MB and never wakes up by itself, unless you have signed in to 1Password. Then it looks there every 2 minutes while you work, which takes a fifth of a second and two short requests. With a locked screen, and without you, nothing of that happens and nothing of it runs. The only timers run after something has happened: 30 seconds after a change, at the end of a permission, and a minute after **Copy**. While a password is tried, it takes 64 MB more for half a second.
 
 ## Building and testing
 
@@ -433,4 +499,4 @@ The service takes about 5 MB and never wakes up by itself. The only timers run a
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 - **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
 
-**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

@@ -272,6 +272,56 @@ fn the_words_open_what_no_password_opens_any_more() {
     computer.never_shows(words.reveal());
 }
 
+/// The owner has typed the 24 words in the setup of a new computer.
+#[test]
+fn what_the_setup_has_left_is_there_after_the_first_sign_in() {
+    let computer = Pc::new();
+    let words = doma_vault::RecoveryKey::generate();
+    let own = std::sync::Arc::new(doma_vault::InMemory::default());
+    let set = computer.folder.path().join("setup");
+    let mut vault = doma_vault::Vault::begin(&set, own.clone(), "pc").unwrap();
+    let at = doma_vault::Stamp {
+        time: 1,
+        by: "maple".into(),
+    };
+    let mut entry = doma_vault::Entry::new("login", at.clone());
+    entry.set(field::TITLE, Some("Shop"), at.clone());
+    entry.set(field::PASSWORD, Some(SECRET), at);
+    vault.add(entry).unwrap();
+    vault.set_words(&words, 2).unwrap();
+    let packed = vault.pack(&*own, b"amber", 2).unwrap();
+    fs::write(computer.path("arrive"), &packed).unwrap();
+    let service = computer.service();
+    assert_eq!(
+        service.status().state,
+        State::New,
+        "it isn't damaged by that"
+    );
+
+    // Somebody has changed the password meanwhile. The file waits, and Doma Keys works.
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    assert!(
+        service
+            .status()
+            .problem
+            .contains("another one in the setup")
+    );
+    assert!(core(&service).rows().is_empty() && computer.path("arrive").exists());
+    service.changed(b"amber");
+    service.lock();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    let rows = core(&service).rows();
+    assert_eq!(rows[0].title, "Shop");
+    assert_eq!(
+        show(&service, &rows[0].id, field::PASSWORD).unwrap(),
+        SECRET
+    );
+    assert!(!computer.path("arrive").exists());
+    // The words open this computer, too.
+    assert!(computer.path("for-the-words").exists());
+    assert_ne!(service.status().travel, Travel::NoWords);
+}
+
 /// A disk that takes nothing more. A folder that nobody can write to is close enough here, and the test in the virtual machine has a full one.
 #[test]
 fn with_a_full_disk_nothing_is_open_that_a_restart_would_lose() {

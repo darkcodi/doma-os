@@ -3,7 +3,7 @@
 //! **Bringing the same file again changes and doubles nothing,** and neither does another file with the same logins, such as the table of a
 //! browser after an export of 1Password. What the owner has changed or deleted here in the meantime stays like that.
 
-use crate::entry::{Entry, Stamp};
+use crate::entry::{Entry, ITEM, Stamp};
 use crate::{Error, Result, Vault};
 use doma_keys::{Kind, NewEntry, Secret, field, host};
 use jiff::Timestamp;
@@ -74,6 +74,15 @@ impl Index {
             let from = (entry.kind.clone(), from.to_owned());
             self.from.entry(from).or_default().push(name.into());
         }
+        // An entry that stays the same as an item of 1Password can come from anywhere. The item is `<account>/<vault>/<number>`.
+        let item = entry.elsewhere(ITEM);
+        if let Some((_, item)) = item.and_then(|item| item.text.split_once('/')) {
+            let from = (entry.kind.clone(), format!("1password:{item}"));
+            let names = self.from.entry(from).or_default();
+            if !names.iter().any(|own| own == name) {
+                names.push(name.into());
+            }
+        }
         if let Some(same) = identity(&entry.kind, |name| entry.get(name)) {
             self.same.entry(same).or_default().push(name.into());
         }
@@ -118,8 +127,12 @@ impl Vault {
             let one_of_same = same.iter().filter(is_there).find(|name| {
                 // A program that has two entries with the same password means two.
                 let theirs = own(name).and_then(|own| own.get(field::FROM));
-                let program = numbered(from);
-                program.is_none() || theirs.and_then(numbered) != program || theirs == Some(from)
+                let item = own(name).and_then(|own| own.elsewhere(ITEM));
+                match numbered(from) {
+                    None => true,
+                    Some("1password") if item.is_some() => false,
+                    program => theirs.and_then(numbered) != program || theirs == Some(from),
+                }
             });
             // The number of a table is made of its title, so what is in the row says more.
             let found = match numbered(from) {

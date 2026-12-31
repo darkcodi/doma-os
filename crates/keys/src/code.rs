@@ -91,6 +91,16 @@ impl Code {
         Ok(code)
     }
 
+    /// The same text for the same code, whether it was an address or only the secret. To compare two of them, and not to be read.
+    pub fn to_compare(&self) -> Secret {
+        let mut text = Zeroizing::new(String::with_capacity(self.secret.len() * 2 + 32));
+        let _ = write!(text, "{:?} {} {} ", self.hash, self.digits, self.period);
+        for byte in self.secret.iter() {
+            let _ = write!(text, "{byte:02x}");
+        }
+        text.into()
+    }
+
     /// `now` is in seconds since 1970.
     pub fn at(&self, now: u64) -> Digits {
         let period = u64::from(self.period);

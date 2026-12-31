@@ -14,6 +14,7 @@
 //! | [`computers`], [`words`] | The other computers, and the 24 words | 7 |
 //! | [`host`], [`profile`] | The Git host and the profile, as far as these two need them | 7 |
 //! | [`back`] | **Put everything back…** | 7 |
+//! | [`one_password`] | **1Password…**: signing in, the first time, and how things are | 10 |
 //! | [`import`], [`export`], [`generator`], [`leaks`] | What goes in and out, new passwords, and leaked ones | 9 |
 
 pub mod app;
@@ -28,6 +29,7 @@ pub mod leaks;
 pub mod log;
 pub mod look_at;
 pub mod move_in;
+pub mod one_password;
 pub mod options;
 pub mod outside;
 pub mod page;

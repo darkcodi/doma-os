@@ -40,6 +40,12 @@ pub enum Ask {
     GitKey,
     Versions {
         address: String,
+        /// The 24 words, if the owner has them at hand.
+        words: Option<Secret>,
+    },
+    /// What those words show of Doma Keys.
+    Keys {
+        words: Secret,
     },
     Offer {
         address: String,
@@ -88,6 +94,7 @@ pub enum Answer {
     Drive(Result<Drive, Trouble>),
     GitKey(Result<String, Trouble>),
     Versions(Result<Vec<Version>, Trouble>),
+    Keys(Result<Option<KeysThere>, Trouble>),
     Offer(Result<Offer, Trouble>),
     Verified(Result<(), Trouble>),
     RecoveryKey(Result<(), Trouble>),
@@ -120,6 +127,10 @@ pub enum Act {
     LookForNetworks,
 
     Address(String),
+    /// The 24 words.
+    Words(Secret),
+    /// Whether the entries of Doma Keys come along.
+    Keys(bool),
     CopyKey,
     Connect,
     PickVersion(String),
@@ -323,6 +334,12 @@ pub struct Model {
     pub looking: Load<()>,
 
     pub address: String,
+    pub words: Secret,
+    /// What they show of Doma Keys. It is only fetched together with the versions.
+    pub keys: Load<Option<KeysThere>>,
+    without_keys: bool,
+    /// The recovery key is the words of the page before, and nobody has typed it for the secrets.
+    is_guessed: bool,
     pub key: Load<String>,
     pub versions: Load<Vec<Version>>,
     pub version: Option<String>,
@@ -488,11 +505,17 @@ impl Model {
 
             Act::Address(address) if address != self.address => {
                 self.address = address;
+                self.drop_load(out, |m| &mut m.keys);
                 self.drop_load(out, |m| &mut m.versions);
                 self.drop_load(out, |m| &mut m.offer);
                 self.version = None;
                 self.other_desktop();
             }
+            Act::Words(words) => {
+                self.words = words;
+                self.drop_load(out, |m| &mut m.keys);
+            }
+            Act::Keys(bring) => self.without_keys = !bring,
             Act::CopyKey => out.extend(self.key.ready().cloned().map(Do::Copy)),
             Act::Connect => self.connect(out),
             Act::PickVersion(id) => self.pick_version(id, out),
@@ -503,7 +526,9 @@ impl Model {
                     let computer = (!new).then_some(name);
                     if self.known != computer {
                         self.time_zone = None;
-                        self.recovery_key = Default::default();
+                        // There is one paper for everything.
+                        self.recovery_key = self.words.clone();
+                        self.is_guessed = true;
                         self.drop_load(out, |m| &mut m.secrets);
                     }
                     self.known = computer;
@@ -544,6 +569,7 @@ impl Model {
             Act::Push(push) => self.not_pushed = !push,
             Act::RecoveryKey(key) => {
                 self.recovery_key = key;
+                self.is_guessed = false;
                 self.drop_load(out, |m| &mut m.secrets);
             }
             Act::OpenSecrets => self.open_secrets(out),
@@ -644,6 +670,7 @@ impl Model {
             passphrase: self.encrypted().then(|| self.passphrase.clone()),
             recovery_key: self.secrets.ready().map(|()| self.recovery_key.clone()),
             push: self.pushed_version().is_some(),
+            keys: self.brings_keys().then(|| self.words.clone()),
             confirmed,
         })
     }
@@ -702,6 +729,7 @@ impl Model {
             self.hardware.report(ticket, &progress);
             self.drive.report(ticket, &progress);
             self.versions.report(ticket, &progress);
+            self.keys.report(ticket, &progress);
             self.offer.report(ticket, &progress);
             self.verified.report(ticket, &progress);
             self.disks.report(ticket, &progress);
@@ -725,6 +753,13 @@ impl Model {
             }
             Answer::Versions(answer) => {
                 if self.versions.take(ticket, answer) {
+                    if self.versions.ready().is_some() && !self.words.is_empty() {
+                        let words = self.words.clone();
+                        self.recovery_key = words.clone();
+                        self.is_guessed = true;
+                        let ticket = self.ask(out, Ask::Keys { words });
+                        self.keys = Load::Waiting(ticket, Progress::default());
+                    }
                     let versions = self.versions.ready().map_or(&[][..], Vec::as_slice);
                     // After a restart, the version from before is still picked if it is there.
                     let before = self
@@ -743,11 +778,21 @@ impl Model {
                     self.offer_arrived();
                 }
             }
+            Answer::Keys(answer) => {
+                self.keys.take(ticket, answer);
+            }
             Answer::Verified(answer) => {
                 self.verified.take(ticket, answer);
             }
             Answer::RecoveryKey(answer) => {
-                self.secrets.take(ticket, answer);
+                if self.secrets.take(ticket, answer)
+                    && self.secrets.trouble().is_some()
+                    && self.is_guessed
+                {
+                    // The profile has another paper.
+                    self.recovery_key = Default::default();
+                    self.secrets = Load::Idle;
+                }
             }
             Answer::Disks(answer) => {
                 if self.disks.take(ticket, answer) {
@@ -826,6 +871,7 @@ impl Model {
         self.drive.lose(ticket);
         self.key.lose(ticket);
         self.versions.lose(ticket);
+        self.keys.lose(ticket);
         self.offer.lose(ticket);
         self.verified.lose(ticket);
         self.secrets.lose(ticket);
@@ -920,6 +966,7 @@ impl Model {
         stop(&mut self.drive, out);
         stop(&mut self.key, out);
         stop(&mut self.versions, out);
+        stop(&mut self.keys, out);
         stop(&mut self.offer, out);
         stop(&mut self.verified, out);
         stop(&mut self.secrets, out);
@@ -973,8 +1020,10 @@ impl Model {
         self.drop_load(out, |m| &mut m.offer);
         // The engine fetches the repository anew, and nothing that it verified before counts any more.
         self.drop_load(out, |m| &mut m.verified);
+        self.drop_load(out, |m| &mut m.keys);
         self.wanted = None;
-        let ticket = self.ask(out, Ask::Versions { address });
+        let words = (!self.words.is_empty()).then(|| self.words.clone());
+        let ticket = self.ask(out, Ask::Versions { address, words });
         self.versions = Load::Waiting(ticket, Progress::default());
     }
 
@@ -1125,6 +1174,10 @@ impl Model {
             {
                 let ticket = self.ask(out, Ask::Verify(wanted));
                 self.verified = Load::Waiting(ticket, Progress::default());
+                // The words of the page before may open these as well.
+                if self.is_guessed {
+                    self.open_secrets(out);
+                }
             }
         }
     }
@@ -1137,6 +1190,7 @@ impl Model {
             &mut self.passphrase,
             &mut self.passphrase_again,
             &mut self.recovery_key,
+            &mut self.words,
             &mut self.network_password,
         ] {
             *secret = Secret::default();
