@@ -30,6 +30,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | **Getting rid of C is the goal,** and a plan for later: pure Rust everywhere, and ideally only rustup to build this repository. The owner decided it on 28 December 2026. How, in what order and what stays C is proposed | [Pure Rust](PURE_RUST.md) |
 | Doma is released under the MIT License | [LICENSE](../LICENSE) |
 | **Prepare a planned release on this PC only.** Prepare the screenshots and files and run the checks locally. Until the owner asks for the release, create no GitHub draft, upload no release archive and create no tag. Keep pushing main and the usual program cache. A change to the version or commit makes the preparation out of date. Run the required release checks on the exact commit before publishing. The owner chose this on 29 December 2026 | [Release pages](DEVELOPMENT.md#release-pages) |
+| **From 0.2.7 on, only `x.y.0` gets a new installer.** Patches reach people through Doma Update. Skip the installer files even in local preparation. The last installer for 0.2.x is 0.2.6. Leave earlier pages and files intact. The owner chose 15B on 30 December 2026 | [Release pages](DEVELOPMENT.md#release-pages), [Installer](INSTALLER.md) |
 
 ### The desktop
 
@@ -276,7 +277,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Doma's own image has Doma, Firefox and the drivers. Printing comes over the network when it is wanted, and Doma's programs stay separate ones | [Installer](INSTALLER.md#building-the-images) |
 | Whoever has another Linux gets Doma with a small app that they download and open: no USB drive, no terminal. First as `.deb` and as one file for all others (AppImage), because a double-click on an `.rpm` fails in Fedora 45, and later maybe for Windows | [Installer](INSTALLER.md#try-doma-the-app) |
 | Try Doma is a wizard, as in Windows 2000, and not one page with one button. The owner chose that on 27 December 2026 | [Design](DESIGN.md#try-doma) |
-| Try Doma knows one image by its checksum. There is no key that somebody could lose or steal, and each release has an app of its own. This and the two kinds of files were recommended and built in the night to 28 December 2026. The owner hasn't said anything about them yet | [Installer](INSTALLER.md#try-doma-the-app) |
+| Try Doma knows one image by its checksum. There is no key that somebody could lose or steal, and each image has an app of its own. This and the two kinds of files were recommended and built in the night to 28 December 2026. The owner hasn't said anything about them yet | [Installer](INSTALLER.md#try-doma-the-app) |
 | Any Linux with Nix can be used to develop Doma. It is a workbench, not a supported platform | [Development](DEVELOPMENT.md#what-you-need) |
 | The first thing built is a window with folders on a virtual screen, together with its tests | [Roadmap](ROADMAP.md#m1-one-window) |
 | No CI on GitHub. `nix run .#check` on your own computer checks everything | [Roadmap](ROADMAP.md#the-milestones) |

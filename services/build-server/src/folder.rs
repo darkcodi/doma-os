@@ -8,7 +8,7 @@ use crate::state::{Server, State, computer, private};
 use crate::wire::{receive, send};
 use crate::{BuildMode, auth, local};
 use anyhow::{Context, Result, bail, ensure};
-use doma_build_engine::{Cancellation, Report, Unit, Usage};
+use doma_build_engine::{Cancellation, Report, Span, Unit, Usage};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -48,32 +48,38 @@ pub struct Plan {
     pub outputs: Vec<String>,
 }
 
+const MAX_OUTPUTS: usize = 1024;
+pub(crate) const MAX_BUILDS: usize = 4096;
+
+fn package_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 211
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"+-._?=".contains(&c))
+}
+
+pub(crate) fn store_parts(path: &str) -> Option<(&str, &str)> {
+    let (hash, name) = path.strip_prefix("/nix/store/")?.split_once('-')?;
+    (hash.len() == 32
+        && hash
+            .bytes()
+            .all(|c| b"0123456789abcdfghijklmnpqrsvwxyz".contains(&c))
+        && package_name(name))
+    .then_some((hash, name))
+}
+
 impl Plan {
     fn validate(&self) -> Result<()> {
         ensure!(
             matches!(self.system.as_str(), "x86_64-linux" | "aarch64-linux")
-                && (1..=1024).contains(&self.outputs.len()),
+                && (1..=MAX_OUTPUTS).contains(&self.outputs.len()),
             "Unsupported Folder build."
         );
         let mut seen = BTreeSet::new();
         for output in &self.outputs {
-            let (hash, name) = output
-                .strip_prefix("/nix/store/")
-                .and_then(|s| s.split_once('-'))
-                .context("Invalid program path.")?;
-            ensure!(
-                hash.len() == 32
-                    && hash
-                        .bytes()
-                        .all(|c| b"0123456789abcdfghijklmnpqrsvwxyz".contains(&c))
-                    && seen.insert(hash)
-                    && !name.is_empty()
-                    && name.len() <= 211
-                    && name
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"+-._?=".contains(&c)),
-                "Invalid or duplicate program path."
-            );
+            let (hash, _) = store_parts(output).context("Invalid program path.")?;
+            ensure!(seen.insert(hash), "Invalid or duplicate program path.");
         }
         Ok(())
     }
@@ -114,14 +120,102 @@ struct Built {
     processors: usize,
     queued_ms: u64,
     build_ms: u64,
+    // Both older Folder protocols ignore unknown reply fields. Older servers
+    // sent only totals, with no way to infer individual start times.
+    #[serde(default, deserialize_with = "read_spans")]
+    spans: Vec<Span>,
+}
+
+// Even an empty object decodes to a default Span. Bound the number while
+// reading a peer's reply, before a small compressed array can fill memory.
+fn read_spans<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<Span>, D::Error> {
+    struct Timings;
+    impl<'de> serde::de::Visitor<'de> for Timings {
+        type Value = Vec<Span>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("the timings of a Folder build")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut items: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut spans = Vec::new();
+            while let Some(span) = items.next_element()? {
+                if spans.len() == MAX_BUILDS + MAX_OUTPUTS + 4 {
+                    return Err(serde::de::Error::custom("Too many Folder timings."));
+                }
+                spans.push(span);
+            }
+            Ok(spans)
+        }
+    }
+    input.deserialize_seq(Timings)
+}
+
+fn valid_step(span: &Span) -> bool {
+    match span.kind.as_str() {
+        "Build" => {
+            package_name(&span.name) && span.cpu_ms == 0 && span.peak_kib == 0 && span.status == 0
+        }
+        "Nix" => {
+            matches!(
+                span.name.as_str(),
+                "nix eval" | "nix build" | "nix path-info" | "nix store gc"
+            ) || span
+                .name
+                .strip_prefix("nix-store --dump ")
+                .is_some_and(package_name)
+        }
+        _ => false,
+    }
 }
 
 impl Built {
+    fn new(mut work: Work, processors: usize, queued_ms: u64, start: Instant) -> Self {
+        let build_ms = start.elapsed().as_millis() as u64;
+        // Stops can arrive out of order. Anchor each start independently to the
+        // build clock, including the two waits counted by the server.
+        work.spans.sort_by_key(|(at, _)| *at);
+        let spans = work
+            .spans
+            .into_iter()
+            .map(|(at, mut span)| {
+                span.start_ms = queued_ms + at.duration_since(start).as_millis() as u64;
+                span
+            })
+            .collect();
+        Self {
+            reused: work.reused,
+            processors,
+            cpu_ms: work.cpu_ms,
+            peak_kib: work.peak_kib,
+            queued_ms,
+            build_ms,
+            spans,
+        }
+    }
+
     fn report(&self, plan: &Plan) -> Result<Report> {
         let reused: BTreeSet<_> = self.reused.iter().collect();
         ensure!(
             reused.len() == self.reused.len() && reused.iter().all(|p| plan.outputs.contains(p)),
             "The server reported unrelated programs."
+        );
+        // One dump per output, plus eval, build, path-info and store gc.
+        let elapsed_ms = self.queued_ms.saturating_add(self.build_ms);
+        ensure!(
+            self.spans.len() <= MAX_BUILDS + plan.outputs.len() + 4
+                && self.spans.iter().all(|span| {
+                    span.start_ms >= self.queued_ms
+                        && span
+                            .start_ms
+                            .checked_add(span.elapsed_ms)
+                            .is_some_and(|end| end <= elapsed_ms)
+                        && valid_step(span)
+                }),
+            "The server reported invalid Folder timings."
         );
         let units = plan
             .outputs
@@ -139,10 +233,11 @@ impl Built {
             .collect();
         Ok(Report {
             units,
+            spans: self.spans.clone(),
             processors: self.processors,
             queued_ms: self.queued_ms,
             build_ms: self.build_ms,
-            elapsed_ms: self.queued_ms.saturating_add(self.build_ms),
+            elapsed_ms,
             cpu_incomplete: self.cpu_ms.is_none(),
             cpu_ms: self.cpu_ms.unwrap_or_default(),
             peak_kib: self.peak_kib,
@@ -420,6 +515,8 @@ pub(crate) struct Work {
     pub reused: Vec<String>,
     pub cpu_ms: Option<u64>,
     pub peak_kib: u64,
+    /// Preserve the monotonic start until the server supplies the queue offset.
+    pub spans: Vec<(Instant, Span)>,
 }
 
 #[cfg(test)]
