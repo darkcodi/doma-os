@@ -624,3 +624,56 @@ async fn after_the_update_one_balloon_says_what_is_protected() {
     assert!(state.path().join("doma/knows-protected-files").exists());
     assert!(ours().beginning().await.is_none(), "it is said once");
 }
+
+/// One signal can be for several, and what the guard hasn't marked hides nobody.
+#[tokio::test]
+async fn the_balloon_is_about_everything_that_the_guard_has_marked() {
+    use doma_guard::files::{Wanted, Why};
+    let bus = Bus::start();
+    let system = bus.connect().await;
+    let guard = doma_guard::fake::Fake::default();
+    let _serving = guard.serve(bus.address()).await.unwrap();
+    let ours = Guard::default().on(system);
+    let next = async || {
+        ours.balloon()
+            .await
+            .unwrap()
+            .map(|one| (one.title, one.text))
+    };
+    // Saving into a folder of the owner's own, which can be allowed only from here.
+    guard.files.refuse(Refused {
+        thing: "~/Documents".into(),
+        wanted: Wanted::Make,
+        ..refused("letter.odt in ~/Documents")
+    });
+    let (title, text) = next().await.unwrap();
+    assert!(
+        title == "Refused: ~/Documents" && text.contains("make letter.odt"),
+        "{text}"
+    );
+    // The one that matters, and right after it one that says that all is well.
+    guard.files.refuse(refused("~/.ssh/id_ed25519"));
+    guard.files.refuse(Refused {
+        why: Why::TooNew,
+        ..refused("~/.ssh/work")
+    });
+    let (_, text) = next().await.unwrap();
+    assert!(text.contains("~/.ssh/id_ed25519"), "{text}");
+    assert_eq!(next().await, None);
+    // Two at once.
+    guard.files.refuse(refused("~/.ssh/a"));
+    guard.files.refuse(Refused {
+        who: "cat".into(),
+        ..refused("~/.ssh/b")
+    });
+    let (title, text) = next().await.unwrap();
+    assert_eq!(title, "Refused: 2 programs");
+    assert!(
+        text.contains("~/.ssh/a.") && text.contains("~/.ssh/b."),
+        "{text}"
+    );
+    // The next guard counts from 1 again.
+    guard.files.forget_refused();
+    guard.files.refuse(refused("~/.ssh/c"));
+    assert!(next().await.unwrap().1.contains("~/.ssh/c"));
+}

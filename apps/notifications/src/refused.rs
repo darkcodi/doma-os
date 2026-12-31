@@ -5,7 +5,7 @@
 
 use crate::model::Asked;
 use doma_bus::Error;
-use doma_guard::files::{Files, Refused, State, Thing, Wanted};
+use doma_guard::files::{Files, Refused, State, Thing};
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::tray::Picture;
 use jiff::{SignedDuration, Timestamp};
@@ -25,10 +25,12 @@ const LIST: &str = "doma:events/protected-files";
 const WINDOW: &str = "doma:settings/protected-files";
 /// Whoever works with something else has to notice it. After that it is on the list.
 const SHOWN: i32 = 20_000;
-/// An older one was already said, or didn't need to be: not everything that is refused is worth a balloon.
+/// An older one was already said, or is too old to be of use.
 const RECENT: SignedDuration = SignedDuration::from_secs(15);
 /// So many are remembered.
 const MOST: usize = 100;
+/// So many fit into one balloon.
+const SENTENCES: usize = 2;
 
 /// The number in the key of a button.
 pub fn number_in(key: &str) -> Option<u64> {
@@ -39,13 +41,16 @@ pub fn is_button(key: &str) -> bool {
     key.starts_with(ALLOW)
 }
 
+/// The number of a refusal and when the guard wanted it to be said. A new guard begins with the same numbers.
+type Said = (Timestamp, u64);
+
 /// The way to the guard, and what was said already.
 #[derive(Debug, Default)]
 pub struct Guard {
     /// The system bus, if it isn't the usual one.
     bus: Option<Connection>,
     files: OnceCell<Files>,
-    told: Mutex<BTreeSet<u64>>,
+    told: Mutex<BTreeSet<Said>>,
     /// A file that says that the owner knows what is protected. Without one, nobody is told.
     mark: Option<PathBuf>,
 }
@@ -76,17 +81,21 @@ impl Guard {
         self.files.get_or_try_init(connect).await
     }
 
-    /// The balloon about the newest one that nobody has said yet.
+    /// The balloon about everything that the guard wants to be said and nobody has said yet. One signal can be for several.
     pub async fn balloon(&self) -> Result<Option<Asked>, Error> {
         let all = self.files().await?.refused().await?;
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
-        let new = all.iter().find(|one| is_new(one, &told, Timestamp::now()));
-        let asked = new.map(asked);
-        told.extend(new.map(|new| new.id));
+        let now = Timestamp::now();
+        let new: Vec<&Refused> = all.iter().filter(|one| is_new(one, &told, now)).collect();
+        told.extend(new.iter().filter_map(|one| said(one)));
         while told.len() > MOST {
             told.pop_first();
         }
-        Ok(asked)
+        Ok(match new.as_slice() {
+            [] => None,
+            [one] => Some(asked(one)),
+            some => Some(asked_about(some)),
+        })
     }
 
     /// Asks the owner how far one of them may go. Returns what to say if that doesn't work.
@@ -124,9 +133,13 @@ impl Guard {
     }
 }
 
-/// A new file that somebody wanted to make is only in the list.
-fn is_new(one: &Refused, told: &BTreeSet<u64>, now: Timestamp) -> bool {
-    one.wanted != Wanted::Make && !told.contains(&one.id) && now.duration_since(one.last) < RECENT
+fn said(one: &Refused) -> Option<Said> {
+    one.balloon.map(|at| (at, one.id))
+}
+
+/// The guard has marked it, and nobody has said it. What it hasn't marked is only in the list, whatever else is in there.
+fn is_new(one: &Refused, told: &BTreeSet<Said>, now: Timestamp) -> bool {
+    said(one).is_some_and(|said| !told.contains(&said) && now.duration_since(said.0) < RECENT)
 }
 
 /// The text of a notification can have marks, and in this one are names of files.
@@ -156,6 +169,27 @@ fn asked(one: &Refused) -> Asked {
         asked.actions.push((key, "Allow…".into()));
     }
     asked
+}
+
+/// Several at once, the first one first. Each of them is in the list, with **Allow** beside it.
+fn asked_about(new: &[&Refused]) -> Asked {
+    let sentences = new.iter().rev().take(SENTENCES).map(|one| one.sentence());
+    let mut text = sentences.collect::<Vec<String>>().join(" ");
+    match new.len().saturating_sub(SENTENCES) {
+        0 => {}
+        1 => text += " One more was refused as well.",
+        more => text += &format!(" {more} more were refused as well."),
+    }
+    let who: BTreeSet<&str> = new.iter().map(|one| one.who.as_str()).collect();
+    let title = match who.len() {
+        1 => format!("Refused {} times", new.len()),
+        many => format!("Refused: {many} programs"),
+    };
+    Asked {
+        title,
+        text: plain(&text),
+        ..about("shield-warning", LIST)
+    }
 }
 
 fn failure(error: &Error) -> Asked {
@@ -212,7 +246,7 @@ mod tests {
             starter: "Claude Code".into(),
             started: "cargo".into(),
             can_allow: true,
-            last: Timestamp::now(),
+            balloon: Some(Timestamp::now()),
             ..Refused::default()
         };
         let balloon = asked(&one);
@@ -223,16 +257,53 @@ mod tests {
         assert_eq!(number_in(&balloon.actions[1].0), Some(7));
         one.can_allow = false;
         assert_eq!(asked(&one).actions.len(), 1);
-        // Only what is new, and what somebody wanted to have.
+        // Once, and once more when the guard says so again.
         let (now, mut told) = (Timestamp::now(), BTreeSet::new());
         assert!(is_new(&one, &told, now));
         let later = now + SignedDuration::from_secs(60);
         assert!(!is_new(&one, &told, later));
-        told.insert(7);
+        told.extend(said(&one));
         assert!(!is_new(&one, &told, now));
-        told.clear();
-        one.wanted = Wanted::Make;
-        assert!(!is_new(&one, &told, now));
+        one.balloon = Some(later);
+        assert!(is_new(&one, &told, later));
+        // What the guard hasn't marked, however new it is.
+        one.balloon = None;
+        assert!(!is_new(&one, &told, later));
+    }
+
+    /// A program can start another one that is refused at the same moment.
+    #[test]
+    fn nobody_hides_behind_another_one() {
+        let one = |id, who: &str, file: &str| Refused {
+            id,
+            who: who.into(),
+            file: file.into(),
+            thing: "ssh-keys".into(),
+            ..Refused::default()
+        };
+        let (script, cat, rg) = (
+            one(1, "A build script of the project shop", "~/.ssh/work"),
+            one(2, "cat", "~/.ssh/other"),
+            one(3, "rg", "~/.ssh/other"),
+        );
+        // The newest one comes first, as the guard says them.
+        let two = asked_about(&[&cat, &script]);
+        assert_eq!(two.title, "Refused: 2 programs");
+        assert_eq!(
+            two.text,
+            "A build script of the project shop wanted to open ~/.ssh/work. cat wanted to open ~/.ssh/other."
+        );
+        assert_eq!(two.actions.len(), 1, "each of them has its own question");
+        let three = asked_about(&[&rg, &cat, &script]);
+        assert_eq!(three.title, "Refused: 3 programs");
+        assert!(
+            three.text.starts_with("A build script")
+                && three.text.ends_with("One more was refused as well.")
+        );
+        assert_eq!(
+            asked_about(&[&cat, &one(4, "cat", "~/x")]).title,
+            "Refused 2 times"
+        );
     }
 
     #[test]
