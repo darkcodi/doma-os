@@ -13,7 +13,8 @@
 //! - It only shows something for the window that somebody works in, if that belongs to the Firefox that asks. There is one exception: whoever has
 //!   unlocked Doma Keys for a page that wants a passkey still sees the window of Doma Keys, and gets the passkeys for that page.
 //! - Nothing counts in the first half second, or somebody who is typing or clicking could hit something that they haven't seen yet.
-//! - The keys come from the compositor and only from a real keyboard (`compositor/src/desktop/list.rs`), and the clicks as in every window.
+//! - The keys of the list come from the compositor. Neither there nor in the window about a passkey does a keyboard or a mouse count that a
+//!   program has made (`compositor/src/desktop/list.rs`).
 
 pub mod balloon;
 pub mod link;
