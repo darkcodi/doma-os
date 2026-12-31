@@ -230,7 +230,7 @@ flowchart LR
 | `services/keys-1password` | The part between the service and 1Password, and `doma-keys-link` |
 | `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma` and `doma-key-look` |
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
-| `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, and `firefox.nix` the policy |
+| `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, `doma-keys-1password.nix` the part between the service and 1Password, and `firefox.nix` the policy |
 
 ## Doors
 
@@ -289,7 +289,8 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
-| `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one, and which version of each item is here. Sealed with P, and it never leaves this computer |
+| `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one. Sealed with P, and it never leaves this computer |
+| `one-password-known.sealed` | Which version of each item is here, which vaults stay away, and that you have said **Start**. The same. If it is lost, the next look reads everything once more and asks once more |
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
 | `before-<seconds>/` | What **Start anew** has put aside. Nothing in it is ever read again or deleted |
 | `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
@@ -500,6 +501,11 @@ The app of 1Password listens for programs on this computer (`crates/one-password
 
 **1Password's program for a terminal** needs no app and no click, and signs in as the owner. It is unfree, so it is in no image and in no release of Doma: each computer fetches it from 1Password after the sign-in, in the version of Doma's nixpkgs, and checks it against the checksum there. When the service hangs up, systemd also ends the daemon that `op` leaves behind for a day, and the folder in `/run` where `op` keeps the Secret Key as it is.
 
+- **It asks for the password and the code only where a person types.** So `doma-keys-1password` gives it a terminal that nobody sees (`src/run.rs`), and answers there.
+- **Each command has 30 seconds,** and fifty items at once two minutes. `op` itself would wait for ever. It is killed as soon as the service hangs up.
+- **What its errors mean** is mostly only in their sentences. A wrong password, a password that was changed since, and a code that is asked for again stop everything until you type something, so nobody tries a wrong password twice.
+- **Without a network,** the kernel says when there is another way out (`src/network.rs`), and Doma looks at once.
+
 ### One look
 
 Both ways do the same (`crates/one-password/src/look.rs`):
@@ -528,7 +534,9 @@ It can stop after every step, because of the network, the lock or a power cut. *
 
 **`op` never gets JSON for an item that is there.** It would throw away what isn't in there, such as a passkey, without a word. So a change names only the fields that have changed (`password=…`). Every program of a computer can read such arguments, so `crates/one-password/src/hidden.rs` starts `op` in a way that nobody sees them. The first change of an account is one item, which is read again and compared before the next one follows. If anything else in it is different, nothing is written any more until the owner says so.
 
-**When it looks** is in `crates/one-password/src/when.rs`. 1Password tells nobody that something is new, so this is the one thing in Doma that asks again and again, as the owner has wished. It stops while the screen is locked, while nobody is there, and without a network.
+**When it looks** is in `crates/one-password/src/when.rs`. 1Password tells nobody that something is new, so this is the one thing in Doma that asks again and again, as the owner has wished. It stops while the screen is locked, while nobody is there, and without a network. **Nobody is there** as soon as the picture of the screen saver covers the displays: the session manager says so to logind (`IdleHint`), and the service hears it there, where no program of yours is in between. If 1Password's server doesn't answer although there is a network, Doma tries again every 15 minutes. And where only you can say how it goes on, such as after a no or with a wrong password, it doesn't look again by itself at all.
+
+**In the service,** all of it is one thread in `services/keys/src/one_password.rs`. It takes the lock of the service for one entry at a time and never while something goes over the network, so nothing else waits for 1Password. Closing hangs up first, before the windows hear that it closes.
 
 ## What an attacker gets
 
@@ -582,6 +590,7 @@ The service takes about 5 MB and never wakes up by itself, unless it keeps 1Pass
 - **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma. `trial/arrive.sh` tries there that the first sign-in takes in what the setup of a new computer has left.
 - **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
+- **1Password** is made up everywhere: its app and `op`, which does the same as the real one in 74 recorded commands. `services/keys/tests/one_password.rs` has the whole service with the app, also for two computers with one repository on a day with a hundred changes, and with a stop after each step of a look. `services/keys-1password/tests/whole.rs` has it with `op`. **The real `op`** runs without a network in `services/keys/trial/one-password.nix`, in its real unit, and there the real guard also tells a made-up app that root has installed from one that an owner's program has started. `services/keys-1password/examples/try_op.rs` tries it at a made-up server.
 - **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
 
-**Nobody has tried yet:** a push to the real GitHub out of Doma Keys, a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a push to the real GitHub out of Doma Keys, a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, the code at the first sign-in, a wrong password, and what it says after too many requests), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
