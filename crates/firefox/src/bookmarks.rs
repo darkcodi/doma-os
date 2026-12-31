@@ -430,22 +430,20 @@ pub fn steps(from: &Tree, to: &Tree) -> Steps {
         moved,
         ..Steps::default()
     };
-    let (mut old, mut new) = (from.folders(), to.folders());
-    old.sort();
-    new.sort();
-    let missing = |some: &[String], others: &[String]| {
-        let mut left = others.to_vec();
-        let is_missing = |one: &&String| match left.iter().position(|other| other == *one) {
-            Some(at) => {
-                left.swap_remove(at);
-                false
-            }
-            None => true,
-        };
-        some.iter().filter(is_missing).count()
-    };
-    steps.folders_added = missing(&new, &old);
-    steps.folders_removed = missing(&old, &new);
+    // More of a path than before, or fewer.
+    let mut folders: BTreeMap<String, isize> = BTreeMap::new();
+    for path in to.folders() {
+        *folders.entry(path).or_default() += 1;
+    }
+    for path in from.folders() {
+        *folders.entry(path).or_default() -= 1;
+    }
+    for more in folders.into_values() {
+        match more {
+            0.. => steps.folders_added += more.unsigned_abs(),
+            _ => steps.folders_removed += more.unsigned_abs(),
+        }
+    }
     steps.is_only_order = steps.is_empty();
     steps
 }

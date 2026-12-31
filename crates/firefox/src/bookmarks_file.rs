@@ -24,7 +24,7 @@ use crate::bookmarks::{
 use crate::check::Why;
 use crate::file::{Broken, Note, parsed};
 use crate::limits;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use toml_edit::{Array, DocumentMut, InlineTable, Item as Line, Table, TableLike, Value};
 
 /// Relative to the folder of the computer.
@@ -222,7 +222,8 @@ pub fn read(text: &str) -> Result<ReadBookmarks, Broken> {
         *tree.root_mut(root) = lists.items(root.name(), 0)?;
     }
     tree.tidy();
-    if tree.marks().len() > limits::BOOKMARKS {
+    let most = limits::BOOKMARKS;
+    if tree.marks().len() > most || lists.lists.len() > most {
         return Err(Broken::TooLong);
     }
     Ok(ReadBookmarks {
@@ -255,22 +256,17 @@ fn wanted(tree: &Tree, old: &Lists<'_>) -> Vec<(String, Vec<Entry>)> {
         }
 
         fn list(&mut self, path: String, items: &[Item]) {
-            let mut had: Vec<(&str, &str)> = Vec::new();
+            let mut beside = Beside::default();
             for (_, entry) in self.old.lists.get(&path).into_iter().flatten() {
                 if let Ok(Entry::Folder { title, at }) = entry {
-                    had.push((title, at));
+                    beside.has(title, at);
                 }
             }
             for (name, _) in self.old.lost.get(&path).into_iter().flatten() {
-                had.push((name, name));
+                beside.has(name, name);
             }
-            let had: Vec<(String, String)> = had
-                .into_iter()
-                .map(|(title, at)| (title.into(), at.into()))
-                .collect();
             let place = self.lists.len();
             self.lists.push((path.clone(), Vec::new()));
-            let mut taken: BTreeSet<String> = BTreeSet::new();
             let mut entries = Vec::new();
             for item in items {
                 entries.push(match item {
@@ -288,17 +284,8 @@ fn wanted(tree: &Tree, old: &Lists<'_>) -> Vec<(String, Vec<Entry>)> {
                         }
                     }
                     Item::Folder(folder) => {
-                        // Of several with this name, the one that has most of the same in it.
-                        let same = had
-                            .iter()
-                            .rev()
-                            .filter(|(title, at)| *title == folder.title && !taken.contains(at))
-                            .max_by_key(|(_, at)| self.shared(&format!("{path}/{at}"), folder));
-                        let at = match same {
-                            Some((_, at)) => at.clone(),
-                            None => free(&folder.title, &taken, &had),
-                        };
-                        taken.insert(at.clone());
+                        let shared = |at: &str| self.shared(&format!("{path}/{at}"), folder);
+                        let at = beside.name(&folder.title, shared);
                         self.list(format!("{path}/{at}"), &folder.items);
                         Entry::Folder {
                             title: folder.title.clone(),
@@ -321,21 +308,43 @@ fn wanted(tree: &Tree, old: &Lists<'_>) -> Vec<(String, Vec<Entry>)> {
     walk.lists
 }
 
-/// A name for the list of a folder that nothing beside it has.
-fn free(title: &str, taken: &BTreeSet<String>, had: &[(String, String)]) -> String {
-    let plain = title.replace('/', "-");
-    let plain = match plain.is_empty() {
-        true => "folder".into(),
-        false => plain,
-    };
-    let is_free = |at: &String| !taken.contains(at) && !had.iter().any(|(_, other)| other == at);
-    if is_free(&plain) {
-        return plain;
+/// What the lists of the folders in one place are called.
+#[derive(Default)]
+struct Beside {
+    /// By the title of the folder: names that nobody has taken yet.
+    had: HashMap<String, Vec<String>>,
+    names: HashSet<String>,
+    /// The next number for a name that is there already.
+    next: HashMap<String, usize>,
+}
+
+impl Beside {
+    fn has(&mut self, title: &str, at: &str) {
+        if self.names.insert(at.into()) {
+            self.had.entry(title.into()).or_default().push(at.into());
+        }
     }
-    let mut numbers = 2..;
-    numbers
-        .find_map(|number| Some(format!("{plain} {number}")).filter(is_free))
-        .unwrap_or(plain)
+
+    /// The name that this folder had, or a new one. Of several with this title, it is the list that has most of the same in it.
+    fn name(&mut self, title: &str, shared: impl Fn(&str) -> usize) -> String {
+        let had = self.had.entry(title.into()).or_default();
+        // Nobody has more than a few, and somebody could make thousands.
+        let some = had.iter().take(20).enumerate().rev();
+        if let Some((at, _)) = some.max_by_key(|(_, name)| shared(name)) {
+            return had.remove(at);
+        }
+        let plain = match title.replace('/', "-") {
+            plain if plain.is_empty() => "folder".into(),
+            plain => plain,
+        };
+        let mut name = plain.clone();
+        let next = self.next.entry(plain.clone()).or_insert(2);
+        while !self.names.insert(name.clone()) {
+            name = format!("{plain} {next}");
+            *next += 1;
+        }
+        name
+    }
 }
 
 fn written(entry: &Entry) -> InlineTable {
@@ -628,6 +637,29 @@ menu = [
         }
         deep += &format!("\"{path}\" = []\n");
         assert_eq!(self::read(&deep), Err(Broken::TooLong));
+    }
+
+    /// As many as there can be, half of them in folders with the same name. Some seconds would mean that something looks at all others for each.
+    #[test]
+    fn very_many_are_no_reason_to_wait() {
+        let start = std::time::Instant::now();
+        let page = |at: usize| mark(&format!("Page {at}"), &format!("https://a{at}.example/"));
+        let half = limits::BOOKMARKS / 2;
+        let mut wanted = Tree {
+            menu: (0..half).map(page).collect(),
+            other: (half..2 * half)
+                .map(|at| folder("Same", vec![page(at)]))
+                .collect(),
+            ..Tree::default()
+        };
+        wanted.tidy();
+        let text = write("", &wanted).unwrap();
+        assert!(tree(&text).is_like(&wanted));
+        wanted.other.remove(0);
+        let text = write(&text, &wanted).unwrap();
+        let steps = crate::steps(&tree(&text), &Tree::default());
+        assert_eq!(steps.removed.len(), 2 * half - 1);
+        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
     }
 
     #[test]

@@ -500,6 +500,13 @@ mod tests {
         assert_eq!(settings, once, "it changes for ever");
     }
 
+    /// `tidy` takes a menu bar that shows for "as Firefox comes".
+    #[test]
+    fn the_menu_bar_shows_because_doma_says_so() {
+        let nix = include_str!("../../../nix/modules/firefox.nix");
+        assert!(nix.contains("DisplayMenuBar = \"default-on\";"));
+    }
+
     #[test]
     fn what_nobody_chooses_is_no_change() {
         let mut from = Settings::from([(

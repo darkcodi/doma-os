@@ -1743,6 +1743,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-firefox-files"
+version = "0.3.0"
+dependencies = [
+ "doma-beside",
+ "doma-firefox",
+ "doma-limits",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-firefox-look"
 version = "0.3.0"
 dependencies = [
@@ -2857,6 +2871,7 @@ dependencies = [
  "doma-bus",
  "doma-downloads",
  "doma-explorer",
+ "doma-firefox-files",
  "doma-guard",
  "doma-history",
  "doma-key-finder",

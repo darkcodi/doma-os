@@ -11,7 +11,7 @@
 //! | What can it be? | [`Value`], [`check()`] |
 //! | Which preferences does Doma take along, and what goes with them? | [`list`] |
 //! | Are two sets the same? | [`changes()`], and [`steps`] for bookmarks. Never `==` |
-//! | What does the file say, and what will it say? | [`read`], [`write`], [`read_bookmarks`], [`write_bookmarks`] |
+//! | What does the file say, and what will it say? | [`read`], [`write()`], [`read_bookmarks`], [`write_bookmarks`] |
 //! | Has the owner to be asked? | [`opens()`], [`openings`] |
 //! | What does a person read? | [`words`] |
 //! | What does Doma remember, and what does one look decide? | [`look`] |

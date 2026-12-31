@@ -1,0 +1,23 @@
+[package]
+name = "doma-firefox-files"
+description = "Reads and writes the files of a Firefox profile, in a process without any rights"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-beside.workspace = true
+doma-firefox.workspace = true
+doma-limits.workspace = true
+libc.workspace = true
+rustix = { workspace = true, features = ["fs", "net", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -39,9 +39,9 @@ pub const TEXTS: usize = 2000;
 /// So often Firefox may stop in the middle of an import before Doma gives up.
 pub const ROUNDS: u32 = 3;
 
-/// The checksum of a text, taken from the bytes in memory and never from the disk.
-pub fn checksum(text: &str) -> String {
-    hex::encode(Sha256::digest(text))
+/// The checksum of a text or a file, taken from the bytes in memory and never from the disk.
+pub fn checksum(bytes: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(bytes))
 }
 
 /// Everything that Doma keeps about Firefox, in `~/.config/mozilla/firefox/doma/`. Only add fields, with a default.
@@ -181,7 +181,7 @@ pub struct Stamp {
 #[serde(rename_all = "kebab-case", default)]
 pub struct Step {
     pub plan: Plan,
-    /// Files that are ready beside the old ones: the name of the file, and the [checksum](checksum) of what is ready. `prefs.js` is renamed
+    /// Files that are ready beside the old ones: the name of the file, and the [`checksum`] of what is ready. `prefs.js` is renamed
     /// first, so if that one is in its place, the step has to be finished, and if not, it can be taken back.
     pub ready: BTreeMap<String, String>,
 }
@@ -273,7 +273,7 @@ pub struct FirefoxNow {
     pub folder: String,
     /// Somebody holds its lock. Then nothing can be written.
     pub is_running: bool,
-    /// Another number after each start of Firefox. `None`: nobody has seen one yet.
+    /// Another number after each start of Firefox, such as the time of its link `lock`, which each start makes anew. `None`: it was never open.
     pub start: Option<u64>,
     /// `F`.
     pub known: Known,
@@ -324,16 +324,22 @@ pub struct Decision {
     pub says: Vec<Sentence>,
 }
 
-/// One question about everything that opens something.
+/// One question about everything that opens something. Its lines come from [`openings`](crate::openings) and
+/// [`bookmark_questions`](crate::words::bookmark_questions), once the names of the extensions are there.
+///
+/// - **Yes** agrees to exactly this, for each key that the file still says the same about.
+/// - **No** takes only these keys back, in the text as it is by then.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Question {
-    /// What the owner agrees to with a yes, exactly, or what goes back in the file with a no.
+    /// From `A` to `W`, only what waits for the answer.
     pub settings: Changes,
-    /// The same for bookmarks.
+    /// `W` for bookmarks.
     pub bookmarks: Option<Tree>,
-    /// The checksums of the two texts that it is about. If one of them is another one by the time of the answer, the answer counts for nothing.
-    pub about: [Option<String>; 2],
-    /// Never all: the extensions whose names the service has to get from addons.mozilla.org before anybody is asked.
+    /// Of `firefox.toml`. If the file is still this text after a yes, it needs no question any more.
+    pub settings_checksum: Option<String>,
+    /// Of `firefox-bookmarks.toml`, for the same, and for [`Refused::bookmarks`] after a no.
+    pub bookmarks_checksum: Option<String>,
+    /// Those whose names the service has to get from addons.mozilla.org before anybody is asked, by their IDs.
     pub extensions: BTreeSet<String>,
 }
 
@@ -381,7 +387,7 @@ mod tests {
         memory.learn(checksum("first"));
         assert_eq!(memory.texts.len(), 2);
         for at in 0..TEXTS - 1 {
-            memory.learn(checksum(&at.to_string()));
+            memory.learn(checksum(at.to_string()));
         }
         assert!(memory.knows(&checksum("first")) && !memory.knows(&checksum("second")));
     }
