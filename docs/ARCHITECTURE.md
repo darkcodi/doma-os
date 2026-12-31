@@ -425,7 +425,7 @@ You may be on the internet through your phone, so a check only asks. Everything 
 
 **Install** is one request to the profile service, `InstallUpdates`, and closing the window doesn't end it:
 
-1. The service downloads the sources and writes the new `flake.lock`, in a copy of the profile.
+1. The service downloads the sources and writes the new `flake.lock`, in a copy of the profile. Links are copied as links, so nothing from outside of the profile gets into it.
 2. It builds the whole system and its [set of apps](#the-app-layer) with it, and starts every app once. The activation helper makes that system ready.
 3. It writes the new versions into the profile. Up to here, nothing has changed, and **Stop** works.
 4. It activates the system that was tried out, with a job of its own. Changes that weren't active yet take effect with it. The window has named them, and sends their names along. If there is another one by now, the service leaves this step to the owner.
