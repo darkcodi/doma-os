@@ -114,9 +114,20 @@ impl AsRoot {
         }
     }
 
+    /// Something new from the guard. The same entry stays selected, wherever it is now.
+    pub fn hears(&mut self, said: Said, filter: &Filter, now: &ZonedDateTime) {
+        let selected = self.entry().cloned();
+        self.said = Some(said);
+        self.arrange_with(selected, filter, now);
+    }
+
     /// Works out what shows. `now` is for the choices of the filter.
     pub fn arrange(&mut self, filter: &Filter, now: &ZonedDateTime) {
         let selected = self.entry().cloned();
+        self.arrange_with(selected, filter, now);
+    }
+
+    fn arrange_with(&mut self, selected: Option<Entry>, filter: &Filter, now: &ZonedDateTime) {
         let entries = self.said.as_ref().map(|said| said.entries.as_slice());
         let entries = entries.unwrap_or_default();
         let day = |ago: i64| {
@@ -592,5 +603,35 @@ pub fn pretended(now: &ZonedDateTime) -> Said {
     Said {
         entries: entries.into(),
         ..Said::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// After **Allow...**, the answer is a new line above the one that somebody has selected.
+    #[test]
+    fn the_same_line_stays_selected() {
+        let now = "2026-12-30T14:12[UTC]".parse::<ZonedDateTime>().unwrap();
+        let line = |what: &str| Entry {
+            kind: Kind::File,
+            what: what.into(),
+            ..Entry::default()
+        };
+        let mut root = AsRoot::of(Kind::File);
+        let hears = |root: &mut AsRoot, lines: &[&str]| {
+            let said = Said {
+                entries: lines.iter().map(|what| line(what)).collect(),
+                ..Said::default()
+            };
+            root.hears(said, &Filter::default(), &now);
+        };
+        hears(&mut root, &["b", "a"]);
+        root.row = Some(0);
+        hears(&mut root, &["c", "b", "a"]);
+        assert_eq!(root.entry().map(|entry| &*entry.what), Some("b"));
+        hears(&mut root, &["c", "a"]);
+        assert_eq!(root.row, None);
     }
 }

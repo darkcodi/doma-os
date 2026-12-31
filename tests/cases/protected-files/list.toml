@@ -1,0 +1,91 @@
+# docs/PROTECTED_FILES.md, "When something is refused": what brings no balloon, or one that is gone, can be allowed in the list as well.
+schema = 1
+title = "The owner allows a refusal in Event Viewer"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+mkdir -p ~/.ssh ~/bin
+echo secret > ~/.ssh/id_ed25519
+cp "$(command -v doma-fake)" ~/bin/backup
+cp "$(command -v bash)" ~/bin/claude
+mkfifo ~/again
+doma-fake guard-wish wait ssh-keys
+exec ~/bin/claude -c '
+~/bin/backup guard-wish open ~/.ssh/id_ed25519
+echo "ended with $?" > ~/first
+read -r line < ~/again
+~/bin/backup guard-wish open ~/.ssh/id_ed25519 > ~/second.new
+mv ~/second.new ~/second
+'
+''']
+
+[[step]]
+do = "file"
+path = "~/first"
+contains = "ended with 1"
+timeout-ms = 60000
+
+[[step]]
+do = "run"
+command = ["events", "doma:events/protected-files"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "events", id = "events.line.0" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "events", id = "events.line.0" }
+
+[[step]]
+do = "press"
+keys = "Alt+Return"
+
+[[step]]
+do = "wait"
+target = { id = "events.allow" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "events.allow" }
+
+# In the first moment, nothing can be clicked there.
+[[step]]
+do = "wait"
+target = { id = "question.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.allow" }
+
+[[step]]
+do = "wait"
+target = { id = "question.allow" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "events", name = "Take back" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/again"]
+
+[[expect]]
+do = "file"
+path = "~/second"
+contains = "secret"
+timeout-ms = 20000

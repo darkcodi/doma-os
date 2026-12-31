@@ -903,8 +903,7 @@ impl App for Viewer {
                     Said::default()
                 });
                 if let Some(root) = &mut self.root {
-                    root.said = Some(said);
-                    root.arrange(&self.filter, cx.now());
+                    root.hears(said, &self.filter, cx.now());
                 }
             }
             Msg::TakenBack(Ok(())) => self.read_on(cx),
