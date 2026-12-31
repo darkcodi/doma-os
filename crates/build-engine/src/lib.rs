@@ -347,19 +347,15 @@ impl Engine {
             output.account(got, &measurements);
         }
         let mut locks = request.locks(&sandbox.scratch.path().join("changed"));
-        let seed = if output.report.status == 0
-            && !stop.cancelled()
-            && locks.is_empty()
-            && self.config.cache_gib > 0
-        {
+        let seed = if output.report.status == 0 && !stop.cancelled() {
             seed::Seed::new(
-                &self.state,
+                self,
                 job,
                 &request,
                 plan.as_ref(),
+                &locks,
                 &selection,
                 &output.report,
-                self.config.cache_gib,
             )
         } else {
             None

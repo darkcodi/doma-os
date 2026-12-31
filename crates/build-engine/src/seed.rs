@@ -6,8 +6,8 @@
 use crate::downloads::{PUBLIC, Plan};
 use crate::output::Output;
 use crate::request::{Request, open_regular};
-use crate::{Cancellation, Job, Report, cache, selection::Selection, skeleton};
-use anyhow::{Result, ensure};
+use crate::{Cancellation, Engine, Job, Lockfile, Report, cache, selection::Selection, skeleton};
+use anyhow::{Context, Result, ensure};
 use rustix::fs::{
     AtFlags, CWD, Mode, OFlags, RenameFlags, ResolveFlags, ioctl_ficlone, mkdirat, openat, openat2,
     renameat_with, statat,
@@ -35,7 +35,7 @@ pub(crate) fn eligible(job: &Job, request: &Request) -> Option<Vec<String>> {
 }
 
 pub(crate) fn graph(job: &Job) -> Option<[u8; 32]> {
-    Some(graph::resolve(job)?.key)
+    Some(graph::resolve(job, &[])?.key)
 }
 
 #[derive(Default)]
@@ -93,7 +93,7 @@ impl Units {
 
 pub(crate) struct Seed {
     scope: PathBuf,
-    command: PathBuf,
+    command: Option<PathBuf>,
     build: PathBuf,
     args: Vec<String>,
     state: PathBuf,
@@ -112,14 +112,16 @@ fn digest(value: &impl serde::Serialize) -> Option<String> {
 
 impl Seed {
     pub(crate) fn new(
-        state: &Path,
+        engine: &Engine,
         job: &Job,
         request: &Request,
         plan: Option<&Plan>,
+        locks: &[Lockfile],
         selection: &Selection,
         report: &Report,
-        gib: u32,
     ) -> Option<Self> {
+        let state = &engine.state;
+        let gib = engine.config.cache_gib;
         if gib == 0
             || report
                 .toolchain
@@ -134,8 +136,9 @@ impl Seed {
         }
         let args = eligible(job, request)?;
         let build = selection.build_dir(report).ok()?;
-        let graph = graph::resolve(job)?;
         let plan = plan?;
+        let plan_key = plan.key?;
+        let graph = graph::resolve(job, locks)?;
         // A new local package can borrow compatible dependency units.
         // Only a matching full manifest and lock digest can skip its own
         // preparation. The build directory includes the exact compiler,
@@ -149,7 +152,14 @@ impl Seed {
             &job.env,
         ))?;
         let scope = state.join("seeds").join(key);
-        let command = scope.join("jobs").join(digest(&(plan.key?, &args))?);
+        // After fetch changes Cargo.lock the plan still describes the old
+        // file. Borrow units from the matching graph, but neither read nor
+        // publish an exact command index until the client sends the new lock.
+        let command = if locks.is_empty() {
+            Some(scope.join("jobs").join(digest(&(plan_key, &args))?))
+        } else {
+            None
+        };
         let lease = cache::Lease::acquire(state, &scope, gib).ok()?;
         Some(Self {
             scope,
@@ -168,10 +178,11 @@ impl Seed {
     }
 
     pub(crate) fn ready(&self) -> bool {
-        self.command.is_file()
+        self.command.as_ref().is_some_and(|path| path.is_file())
     }
 
     pub(crate) fn job(&self, job: &Job, stop: &Cancellation) -> Option<Job> {
+        let command = self.command.as_ref()?;
         // Existing targets must never recompile their dependencies merely
         // to fill a new cache. They can still import missing units below.
         if stop.cancelled()
@@ -187,11 +198,11 @@ impl Seed {
         {
             return None;
         }
-        fs::create_dir_all(self.command.parent()?).ok()?;
+        fs::create_dir_all(command.parent()?).ok()?;
         let claim = File::options()
             .create(true)
             .append(true)
-            .open(self.command.with_extension("lock"))
+            .open(command.with_extension("lock"))
             .ok()?;
         claim.try_lock().ok()?;
         if self.ready() {
@@ -278,7 +289,7 @@ impl Seed {
     fn index(&self, units: &[&PathBuf]) -> Result<()> {
         let mut index = NamedTempFile::new_in(&self.scope)?;
         serde_json::to_writer(&mut index, units)?;
-        index.persist_noclobber(&self.command)?;
+        index.persist_noclobber(self.command.as_ref().context("Missing command index.")?)?;
         Ok(())
     }
 
@@ -304,7 +315,7 @@ impl Seed {
 
     pub(crate) fn restore(&self, target: &Path, stop: &Cancellation) -> bool {
         // For a known command, a small index replaces a recursive cache walk.
-        let Ok(file) = File::open(&self.command) else {
+        let Some(file) = self.command.as_ref().and_then(|path| File::open(path).ok()) else {
             return self.available(target, stop);
         };
         let Ok(units) = serde_json::from_reader::<_, Vec<PathBuf>>(io::BufReader::new(file)) else {

@@ -31,12 +31,17 @@ fn project(state: &Path) -> Result<Job> {
 }
 
 fn seed(state: &Path, job: &Job, plan: u8, tool: &str) -> Seed {
+    after_fetch(state, job, plan, tool, &[]).unwrap()
+}
+
+fn after_fetch(state: &Path, job: &Job, plan: u8, tool: &str, locks: &[Lockfile]) -> Option<Seed> {
+    let engine = Engine::new(state.to_owned(), crate::Config::default()).unwrap();
     let request = Request::parse(job).unwrap();
     let selection = Selection::new(job, &request, &ToolProject::default(), false).unwrap();
     let plan = Plan {
         key: Some([plan; 32]),
         host: "x86_64-unknown-linux-gnu".into(),
-        ready: true,
+        ready: false,
         copied: 0,
     };
     let report = Report {
@@ -44,7 +49,54 @@ fn seed(state: &Path, job: &Job, plan: u8, tool: &str) -> Seed {
         linker: tool.into(),
         ..Report::default()
     };
-    Seed::new(state, job, &request, Some(&plan), &selection, &report, 1).unwrap()
+    Seed::new(
+        &engine,
+        job,
+        &request,
+        Some(&plan),
+        locks,
+        &selection,
+        &report,
+    )
+}
+
+#[test]
+fn a_local_lock_update_borrows_units_without_using_the_old_command_index() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let job = project(root)?;
+    let first = seed(root, &job, 1, "mold");
+    let unit = Path::new("dep/0123456789abcdef");
+    let origin = first.scope.join("units").join(unit);
+    fs::create_dir_all(origin.join("out"))?;
+    fs::create_dir(origin.join("fingerprint"))?;
+    fs::write(origin.join("fingerprint/lib.json"), "{}")?;
+    fs::write(origin.join("out/item"), "original")?;
+    // A stale index would suppress the import and signal a successful warm-up.
+    let index = first.command.as_ref().unwrap();
+    fs::create_dir_all(index.parent().unwrap())?;
+    fs::write(index, "[]")?;
+    let updated = fs::read_to_string(job.workspace.join("Cargo.lock"))?.replace(
+        "\n[[package]]\nname='dep'",
+        "\ndependencies=['dep']\n[[package]]\nname='dep'",
+    );
+    let import = |text: &str| {
+        let lock = Lockfile {
+            relative: "Cargo.lock".into(),
+            contents: text.as_bytes().to_vec(),
+        };
+        after_fetch(root, &job, 1, "mold", &[lock])
+    };
+    let matched = import(&updated).unwrap();
+    let stop = Cancellation::default();
+    assert!(!matched.ready());
+    assert!(matched.job(&job, &stop).is_none());
+    assert!(matched.restore(&job.target, &stop));
+    let file = job.target.join(&matched.build).join(unit).join("out/item");
+    assert_eq!(fs::read_to_string(file)?, "original");
+    assert!(import(&updated.replace("1.0.0", "1.1.0")).is_none());
+    assert!(import("broken").is_none());
+    Ok(())
 }
 
 #[test]
