@@ -12,6 +12,13 @@ let
   archives = files + "/programs.json";
   manifest = import ../archives/manifest.nix { inherit lib; } (lib.importJSON archives);
   original = builtins.getFlake "git+file://${toString ../..}?rev=${manifest.base}";
+  # getFlake can leave this tree in the Git cache. Make the fixed-output source
+  # that fetchTarball looks for available in the store before evaluating the patch.
+  source = builtins.path {
+    name = "source";
+    path = original.outPath;
+    sha256 = manifest.baseNarHash;
+  };
   local = lib.mapAttrsToList (
     _: item:
     toString (
@@ -31,6 +38,7 @@ let
   expected = builtins.unsafeDiscardStringContext package.archiveBase.outPath;
 in
 assert original.narHash == manifest.baseNarHash;
+assert builtins.pathExists source;
 assert map toString local == map (item: item.path) finished.archives;
 assert finished.needs != [ ] && (builtins.head finished.needs).path == expected;
 assert lib.all (need: finished.programs ? ${need.path}) finished.needs;
