@@ -2116,15 +2116,7 @@ version = "0.2.6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "doma-addon-signing",
- "doma-guard",
  "doma-keys",
- "doma-keys-1password",
- "doma-keys-service",
- "doma-log",
- "doma-one-password",
- "doma-screens",
- "doma-who",
  "hmac",
  "jiff",
  "p256",
@@ -2133,8 +2125,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
- "tokio",
  "zeroize",
 ]
 

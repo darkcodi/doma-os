@@ -110,7 +110,9 @@ pub(crate) fn snapshot(source: &Path) -> Result<Manifest> {
 #[test]
 fn the_folder_recipe_can_see_each_program_input_in_this_checkout() -> Result<()> {
     // nix/package.nix removes the top-level tests, benches and examples of
-    // each member, but also installs the schema from the profile tests.
+    // each member, but also installs the schema from the profile tests. No
+    // program is made with a trial or with the add-on for Firefox, which Nix
+    // takes from the source.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for top in ROOTS {
         for file in WalkDir::new(root.join(top))
@@ -127,11 +129,12 @@ fn the_folder_recipe_can_see_each_program_input_in_this_checkout() -> Result<()>
             } else {
                 2
             };
-            if path
-                .iter()
-                .nth(member)
-                .is_some_and(|name| matches!(name.to_str(), Some("tests" | "examples" | "benches")))
-                && path != Path::new("crates/profile/tests/data/schema.json")
+            if path.iter().nth(member).is_some_and(|name| {
+                matches!(
+                    name.to_str(),
+                    Some("tests" | "examples" | "benches" | "trial" | "addon")
+                )
+            }) && path != Path::new("crates/profile/tests/data/schema.json")
             {
                 continue;
             }

@@ -705,7 +705,7 @@ fn used_leads_to_the_log() {
 #[test]
 fn a_page_is_only_ever_a_website() {
     let world = World::of_the_pictures();
-    let odd = NewEntry::login("Odd", "javascript:alert(1)", "sam", Secret::new("made-up"))
+    let odd = NewEntry::login("Odd", "data:text/plain,odd", "sam", Secret::new("made-up"))
         .with("website 2", "file:///etc/passwd")
         .with("website 3", "shop.example/login");
     world.keys.add(odd);

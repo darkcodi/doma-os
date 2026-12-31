@@ -50,9 +50,12 @@ flowchart TB
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
 | Start words | Root | Says while the computer starts what everything waits for, if that takes long |
+| Look at what starts by itself (`doma-starts`) | Root | Puts away [what nobody has declared](SECURITY.md#nothing-starts-by-itself), at the start of the computer and before the sign-in |
+| Guard | Root | Decides [who else becomes root](SECURITY.md#becoming-root) and has a window ask you, whose program is a user of its own. Gives the kernel the list of your [protected files](PROTECTED_FILES.md) |
+| Doma Keys (`doma-keys-service`) | Its own system user | Keeps [everything secret](DOMA_KEYS.md), and is the only one that opens an entry. [Its other parts](DOMA_KEYS.md#the-parts) are small programs with one job each |
 | Login service, which is [greetd](https://sr.ht/~kennylevinsen/greetd/) | Root | Checks a sign-in from the greeter and starts your session |
 
-Five pieces run as root. Each has one job and no window of its own.
+Seven pieces run as root. Each has one job and no window of its own.
 
 Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 

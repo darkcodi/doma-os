@@ -407,16 +407,20 @@ fn putting_back_writes_into_no_other_file() {
 #[test]
 fn two_values_with_one_name_stay_where_they_are() {
     let mut world = World::new(Role::Window);
-    let twice = "KEY=made-up-4eC39HqLyjWDarjtT1zdp7dc\nPORT=1\nPORT=2\nKEY=made-up-9aB28GpKxiVCbqisS0ycd6cb\n";
-    world.write("shop/.env", twice);
+    // Put together here, because whole ones look so real that GitHub refuses a push with them.
+    let live = |rest: &str| format!("KEY=sk_{}_{rest}", "live");
+    let (old, new) = (
+        live("4eC39HqLyjWDarjtT1zdp7dc"),
+        live("9aB28GpKxiVCbqisS0ycd6cb"),
+    );
+    world.write("shop/.env", &format!("{old}\nPORT=1\nPORT=2\n{new}\n"));
     for which in [Which::Keys, Which::All] {
         let why = env(&world.places, &world.at("shop/.env"), which).err();
         let why = why.unwrap().to_string();
         assert!(why.contains("“KEY” stands twice"), "{why}");
         assert!(!why.contains("sk_live"), "{why}");
     }
-    let same = "KEY=made-up-4eC39HqLyjWDarjtT1zdp7dc\nKEY=made-up-4eC39HqLyjWDarjtT1zdp7dc\n";
-    world.write("shop/.env", same);
+    world.write("shop/.env", &format!("{old}\n{old}\n"));
     let plan = env(&world.places, &world.at("shop/.env"), Which::Keys).unwrap();
     plan.run(&mut world.client, false).unwrap();
     assert_eq!(

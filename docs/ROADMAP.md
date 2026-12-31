@@ -11,7 +11,7 @@ What gets built, in what order, and how we know each step is done. The milestone
 5. **Installation comes after all of that.** It needs everything else: a repository to restore from, hardware support and secrets.
 6. **Then Doma has to reach people.** Whoever is curious today would need a USB drive and a program to write it. A demo in the browser and an app that you download and open take that away. With them comes the first public release.
 7. **Loose ends come last.** M10 gathers what the other milestones left open, so that nothing gets lost.
-8. **Fast changes don't wait for that.** M11 to M13 need nothing from M9 or M10. Version 0.2.4 brought [apps without a build](#m11-apps-without-a-build), and 0.3.0 brings [apps that ask](#m13-apps-that-ask).
+8. **Fast changes don't wait for that.** M11 to M14 need nothing from M9 or M10. Version 0.2.4 brought [apps without a build](#m11-apps-without-a-build), and 0.3.0 brings [apps that ask](#m13-apps-that-ask) and [twelve pieces of security](#m14-your-keys-and-root).
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,7 @@ flowchart LR
     M8 --> M11["M11<br/>Apps without<br/>a build"]
     M11 --> M12["M12<br/>One system<br/>for everybody"]
     M11 --> M13["M13<br/>Apps that ask"]
+    M13 --> M14["M14<br/>Your keys<br/>and root"]
 ```
 
 ## At a glance
@@ -49,6 +50,7 @@ flowchart LR
 | [M11: Apps without a build](#m11-apps-without-a-build) | The app layer, beside the system, and a menu before the start with every commit | Install an app and open it seconds later |
 | [M12: One system for everybody](#m12-one-system-for-everybody) | A finished base system, and services and settings that need no build | Change anything without waiting for Nix |
 | [M13: Apps that ask](#m13-apps-that-ask) | Isolated apps, from more than one source | Try an app from the internet without giving it your files |
+| [M14: Your keys and root](#m14-your-keys-and-root) | Twelve pieces of security, among them Doma Keys and protected files | Let agents and other people's code run, and keep your keys |
 
 ## What gets built after what
 
@@ -79,6 +81,8 @@ flowchart LR
 | 23 | App that starts Doma from another Linux | M9: Try Doma, as `.deb` and AppImage | Later: `.rpm`, Windows |
 | 24 | App layer, and an entry in the menu for each commit | M11 | M13: apps from more than one source |
 | 25 | Rooms for apps, the questions, and the windows with the answers | M13 | Later: [what apps did to your files](FILE_HISTORY.md) |
+| 26 | Guard, with the window for root and protected files | M14 | |
+| 27 | Doma Keys, with its add-on for Firefox and the way to 1Password | M14 | |
 
 ## The milestones
 
@@ -243,7 +247,7 @@ Proof outside of virtual machines and stand-ins:
 
 ### M11: Apps without a build
 
-**Goal:** installing an app takes as long as its download. This is a part of version 0.3.0, and the first of the [fast changes](FAST_CHANGES.md).
+**Goal:** installing an app takes as long as its download. It came with version 0.2.4 and is the first of the [fast changes](FAST_CHANGES.md).
 
 1. [The app layer](ARCHITECTURE.md#the-app-layer) in the profile service, for installing, removing and updating, with History and the clean start. An app is there at once.
 2. [An entry in the boot menu for each commit](ARCHITECTURE.md#from-the-menu-before-the-start), with its system, its apps and its settings.
@@ -275,6 +279,20 @@ Proof outside of virtual machines and stand-ins:
 5. The owner uses it on a real computer, and decides about [what was decided without him](DECISIONS.md#app-isolation).
 
 **Done when** test 33 passes, and the owner has agreed to the windows. The test passes in a virtual machine (`vm-rooms`), [with the finished package](STATUS.md#apps-that-ask).
+
+### M14: Your keys and root
+
+**Goal:** a bad package or a confused agent can't open your keys, and can't become root without your click. This is a part of version 0.3.0. The owner chose [twelve pieces](SECURITY_OPTIONS.md) on 30 December 2026, and they were built on that day and the next.
+
+1. The guard: a window for `sudo`, and [files that only some programs may open](PROTECTED_FILES.md).
+2. [Doma Keys](DOMA_KEYS.md) in place of the store for passwords, for Firefox, SSH, Git, `gh` and your own programs, on both computers and the same as 1Password.
+3. What starts without you: in your home folder after a restart, and in the projects of others.
+4. Packages: none younger than 7 days, a daily look for known holes, and `doma hit`.
+5. Mistakes: a key in a push, keys that lie around, a risky paste, and the tab that is root.
+6. **Mozilla has to sign the add-on,** with an account of the owner. Until then, Doma Keys isn't in Firefox.
+7. The owner uses it on a real computer, with the real 1Password and the real GitHub, and looks at [what was decided without them](DECISIONS.md#filled-in-by-these-docs).
+
+**Done when** the [tests in virtual machines](STATUS.md#twelve-pieces-of-security) pass on the finished state, and the owner has worked with it for a day.
 
 ### Small fixes in version 0.3.0
 
