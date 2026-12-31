@@ -1201,7 +1201,7 @@ unlock = 390
 words = 78                  # the field for the 24 words, four lines
 move-in-window = 520
 options = 400
-move-in = [212, 96, 150]               # Key, Sort, Where it is
+move-in = [178, 86, 150]               # Key, Sort, Where it is
 move-in-list = 148
 move-in-about = 62
 

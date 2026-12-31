@@ -516,7 +516,7 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
             let fills = format!("Firefox gets it at a field of {site} when you choose it there.");
             let firefox = match app.status.as_ref().map(|status| status.add_on) {
                 Some(AddOn::NotYet) => format!(
-                    "You copy it in this window. Doma Keys isn't in Firefox yet. Once it is: {fills}"
+                    "You copy it in this window, because Doma Keys isn't in Firefox yet. Once it is, {fills}"
                 ),
                 Some(AddOn::Off) => {
                     "You copy it in this window. Firefox doesn't get it, because that is turned off in Tools, Options.".into()
