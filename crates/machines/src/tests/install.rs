@@ -116,7 +116,7 @@ pub fn test() {
     assert!(said.contains("Hello, world!"), "{said}");
     machine().succeed("systemctl is-active cups.socket");
     assert_eq!(amber("cat Documents/tips.txt"), "save often\n");
-    let sum = amber("sha256sum .config/doma/assets/two-colors.png");
+    let sum = amber("sha256sum .config/doma/hosts/*/assets/two-colors.png");
     assert_eq!(sum.split(' ').next(), Some(&*fact("colors")));
     assert_eq!(
         amber("git -C .config/doma log --format=%s").trim(),

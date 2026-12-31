@@ -366,6 +366,11 @@ fn looks_like_doma(photos: &str) -> usize {
     height
 }
 
+/// Only Firefox itself gets into its profile, and other programs of the owner need a click (docs/PROTECTED_FILES.md). Here that is root.
+fn writes_there(command: String) {
+    machine().succeed(format!("{command}; chown -Rh amber:users {PROFILES}"));
+}
+
 pub fn test() {
     machine().start();
     started();
@@ -484,7 +489,7 @@ pub fn test() {
 
     subtest("A style sheet of the person stays, and Firefox has its colors");
     let sheet = "#nav-bar { background: #f0c0d8 !important }";
-    amber(format!(
+    writes_there(format!(
         "rm {own}/userChrome.css; echo {} > {own}/userChrome.css",
         quote(sheet)
     ));
@@ -500,15 +505,16 @@ pub fn test() {
     assert_eq!(others.len(), BARS.len(), "{others:?}");
     photo("06-own");
     quit();
-    assert_eq!(amber(format!("cat {own}/userChrome.css")).trim(), sheet);
+    let kept = machine().succeed(format!("cat {own}/userChrome.css"));
+    assert_eq!(kept.trim(), sheet);
 
     subtest("systemd notices the last of many profiles, and nothing runs after that");
     // Each one comes when the program has just ended. systemd starts nothing more than five times in ten seconds by itself.
-    amber(format!(
-        "for n in $(seq 101 109); do mkdir {PROFILES}/later$n.x; sleep 1.2; done"
+    writes_there(format!(
+        "for n in $(seq 101 109); do install -d -o amber -g users {PROFILES}/later$n.x; sleep 1.2; done"
     ));
     for profile in ["later109.x", "later110.x"] {
-        amber(format!("mkdir -p {PROFILES}/{profile}"));
+        writes_there(format!("install -d -o amber -g users {PROFILES}/{profile}"));
         machine().wait_until_succeeds_within(
             format!("test -L {PROFILES}/{profile}/chrome/userChrome.css"),
             SOON,
