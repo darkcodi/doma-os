@@ -1,5 +1,7 @@
 //! The lock screen as somebody in front of it sees it: keys, clicks and words. Its checker is `fake-checker`.
 
+mod common;
+
 use doma_desktop::{LockState, ToCompositor, ToProgram};
 use doma_lock::app::{INFO, LockScreen, Msg, Start};
 use doma_lock::behind::Tries;
@@ -205,12 +207,7 @@ fn saver(shows: Scene) -> ScreenSaver {
 }
 
 fn fake() -> Program {
-    let test = std::env::current_exe().unwrap();
-    let mut folders = test.ancestors();
-    folders
-        .find_map(|folder| Some(folder.join("examples/fake-checker")).filter(|path| path.exists()))
-        .map(Program::new)
-        .expect("the example fake-checker is built")
+    Program::new(common::example("fake-checker"))
 }
 
 #[test]
