@@ -640,7 +640,7 @@ We know of these, and they are open:
 - **The portal has to be the one that systemd has started,** and that is all the desktop checks before it shows it the screen and the clipboard. A program that makes a service with the same name, connects, and then turns into the real portal would see them, too.
 - **The balloon says whether you have a login at a site.** It asks *Save this login?* or *Change this login?*, and every program can read balloons. With a false Firefox it can try five sites in an hour for each of them. One sentence for both would close that.
 - **Another website for a login comes from 1Password without a question,** also if its password stays the same. Then that site is offered the password.
-- **Hundreds of false questions hide a real one** under **Computers…**. Whoever can write to your repository can put them there. The 24 words let a new computer in without a question.
+- **False questions can hide a real one** under **Computers…**. Whoever can write to your repository can put them there, and the window shows eight. The four newest come first, so hundreds that were there before hide nothing. But a program that waits for your new computer to ask, and then writes hundreds at once, still hides it most of the time. The 24 words let a new computer in without a question.
 - **Control Panel has Copy to clipboard at the words of a recovery key.** They can open everything here later, and in a password manager on the phone they are only as safe as that is. The window of Doma Keys has no such button.
 - **A key out of the middle of a text,** such as a note of yours: `doma hit` doesn't know that it was in there. It only counts files that a program keeps its keys in, and those that an entry can go back to.
 

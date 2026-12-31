@@ -369,6 +369,35 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     assert_eq!(pc.field(&github, "password").as_deref(), Some("two"));
 }
 
+/// Somebody with the repository has written many questions into it. The owner sits at the new computer now, so the last one is theirs.
+#[test]
+fn what_asks_last_comes_first_among_many_false_questions() {
+    let (host, mut pc, _, _) = two();
+    let mut there = pc.get(&host);
+    let dir = tempfile::tempdir().unwrap();
+    for at in 0..40 {
+        let (folder, own) = (dir.path().join(at.to_string()), Arc::<InMemory>::default());
+        let mut one = Vault::begin(&folder, own, "x").unwrap();
+        let (_, files) = one.ask(&there).unwrap();
+        let list = String::from_utf8(files["secrets/keys.toml"].clone()).unwrap();
+        let list = list.replace("[asking.x]", &format!("[asking.n{at}]"));
+        there.insert("secrets/keys.toml".into(), list.into_bytes());
+    }
+    pc.vault().take_in(&there, START).unwrap();
+    let before = pc.vault().asking().unwrap();
+    assert_eq!(before.len(), 8);
+    let mut third = Computer::begun("third");
+    let (asks, files) = third.vault().ask(&there).unwrap();
+    pc.vault().take_in(&files, START).unwrap();
+    let shown = pc.vault().asking().unwrap();
+    assert_eq!((&*shown[0].computer, &shown[0].code), ("third", &asks.code));
+    pc = pc.reopened();
+    let again = pc.vault().asking().unwrap();
+    assert_eq!(again, shown);
+    // The others stay in their order.
+    assert_eq!(again[1..], before[..7]);
+}
+
 #[test]
 fn a_computer_that_was_turned_away_can_ask_again() {
     let (host, mut pc, _, _) = two();

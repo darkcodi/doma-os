@@ -45,6 +45,8 @@ pub(crate) struct Seen {
     /// What this computer has said last, and in whose places it has put that back since. See [`Vault::has_news`].
     pub said: String,
     pub put_over: BTreeSet<String>,
+    /// Who asks, and at which look that was new. One number more each time that somebody new does.
+    pub asks: BTreeMap<String, u64>,
 }
 
 pub(crate) struct Kept {
@@ -401,7 +403,8 @@ impl Vault {
     }
 
     pub fn asking(&self) -> Result<Vec<Asking>> {
-        Ok(self.secrets.asking()?)
+        let came = |number: &str| self.seen.asks.get(number).copied().unwrap_or(u64::MAX);
+        Ok(self.secrets.asking_since(came)?)
     }
 
     // ---- The key ----

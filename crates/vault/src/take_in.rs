@@ -188,6 +188,13 @@ impl Vault {
     fn took(&mut self, there: &Files, notices: Vec<Notice>) -> Result<Vec<Notice>> {
         self.seen.there = digest_of_all(there);
         self.seen.lies_there = self.says(there);
+        let who = self.secrets.who_asks()?;
+        let asks = &mut self.seen.asks;
+        asks.retain(|one, _| who.contains(one));
+        let now = asks.values().max().map_or(1, |last| last.saturating_add(1));
+        for one in who {
+            asks.entry(one).or_insert(now);
+        }
         if self.is_like(there)? {
             self.seen.together = self.now_here()?;
         }
