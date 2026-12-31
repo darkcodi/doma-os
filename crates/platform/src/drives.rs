@@ -12,7 +12,7 @@ use crate::Result;
 use std::path::{Path, PathBuf};
 use tokio::sync::watch;
 
-/// Whether Doma runs from a drive or from memory, and has a desktop with it that can be installed (`nix/iso/live.nix`).
+/// Whether Doma runs from a drive, and has a desktop with it that can be installed (`nix/iso/live.nix`).
 pub fn brings_doma() -> bool {
     Path::new("/iso/doma/desktop.doma").exists()
 }

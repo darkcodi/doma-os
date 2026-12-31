@@ -17,7 +17,7 @@ pub enum Thing {
     /// `~/Projects`, if there is one.
     Projects,
     Drive(String),
-    /// Installs Doma, while it runs from a drive or from memory.
+    /// Installs Doma, while it runs from a drive.
     Installer,
     Trash,
 }
