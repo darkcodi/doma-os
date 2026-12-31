@@ -524,3 +524,42 @@ async fn an_app_that_is_installed_during_an_update_holds_nothing_up() {
     assert!(computer.status().await.pending.is_empty());
     assert_eq!(helper.calls(), ["prepare", "prepare", "switch now"]);
 }
+
+/// A branch and a tag both review one exact commit but keep their own update policy.
+/// Only Other versions with a commit fixes Doma at that commit.
+#[tokio::test]
+async fn changing_the_source_keeps_a_branch_a_fork_release_or_an_explicit_pin() {
+    use doma_bus::types::Opened;
+    for choice in ["main", "v1.2", "commit"] {
+        let mut computer = Computer::empty().await;
+        let [first, second] = fork(&computer);
+        common::git(&computer.outside("source"), &["tag", "v1.2", &second]);
+        let name = if choice == "commit" { &second } else { choice };
+        let target = format!("https://git.example.org/mira/doma#{name}");
+        computer.write(".config/doma/doma.toml", common::PROFILE);
+        let original = lock(&first);
+        computer.write(".config/doma/flake.lock", &original);
+        computer.start().await;
+        let helper = Activation::default();
+        let _helper = helper.on(&computer).await;
+        let profile = computer.proxy().await;
+        let mut jobs = computer.listen().await;
+        let opened: Opened =
+            serde_json::from_str(&profile.open_on("", "", &target).await.unwrap()).unwrap();
+        assert_eq!(opened.build, target);
+        assert_eq!(computer.doma_toml(), common::PROFILE);
+        assert_eq!(computer.read(".config/doma/flake.lock"), original);
+        // The review cannot move on to a newer commit while the owner decides.
+        std::fs::write(computer.outside("source/flake.nix"), "# changed").unwrap();
+        common::git(&computer.outside("source"), &["commit", "-am", "Newer"]);
+        let job = profile.prepare_source(&opened.snapshot).await.unwrap();
+        let done = jobs.end_of(&job).await;
+        assert_eq!(done.state, JobState::Done, "{target}: {done:?}");
+        assert_eq!(computer.setup().await.build, target);
+        let versions: Value =
+            serde_json::from_str(&computer.read(".config/doma/flake.lock")).unwrap();
+        assert_eq!(versions["nodes"]["doma"]["original"]["ref"], name);
+        assert_eq!(versions["nodes"]["doma"]["locked"]["rev"], second);
+        assert_eq!(helper.calls(), ["prepare"]);
+    }
+}

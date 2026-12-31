@@ -265,6 +265,19 @@ impl Opener {
         build: &str,
         world: Option<&dyn World>,
     ) -> Result<Option<Vec<u8>>> {
+        if here.profile.is_some()
+            && let Some(world) = world
+            && matches!(
+                doma_profile::Origin::of(build),
+                doma_profile::Origin::Repository { .. }
+            )
+        {
+            // Keep following a selected branch or the releases of a fork. The choice
+            // and its resolved commit must both survive the review and activation.
+            let present = lock_in(&here.places.active())?.unwrap_or_default();
+            let lock = doma_updates::updates::lock_for(build, &present, world, &Quiet)?;
+            return Ok(Some(lock));
+        }
         if !is_official_build(build) {
             return Ok(None);
         }

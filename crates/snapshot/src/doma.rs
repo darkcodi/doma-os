@@ -142,10 +142,19 @@ pub(crate) fn find(
     let remote = Remote::parse(&url)?;
     // The lock file already pins the build a profile is made with. Then nobody has to be asked, and a rebuild
     // works without a network.
-    let revision = lock
-        .filter(|_| !chosen)
-        .and_then(|lock| lock.doma(&remote, revision.as_deref()))
-        .or(revision);
+    let pinned = lock.and_then(|lock| lock.doma(&remote, revision.as_deref()));
+    let revision = if chosen && options.versions.is_some() {
+        let pinned =
+            pinned.ok_or_else(|| refused("The lock file is for a different Doma source."))?;
+        if let Some(asked) = revision.as_deref().and_then(address::commit)
+            && asked != pinned
+        {
+            return Err(refused("The lock file is for a different Doma commit."));
+        }
+        Some(pinned)
+    } else {
+        pinned.filter(|_| !chosen).or(revision)
+    };
     fork(&url, &remote, revision.as_deref(), store, options)
 }
 
