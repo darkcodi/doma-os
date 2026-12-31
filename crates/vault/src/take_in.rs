@@ -84,6 +84,9 @@ impl Vault {
         let is_whole = mark
             .as_ref()
             .is_some_and(|mark| mark.entries == digest(there));
+        let is_older = mark
+            .as_ref()
+            .is_some_and(|mark| mark.counter < self.seen.counter);
         match &mark {
             Some(mark) if mark.counter >= self.seen.counter => {
                 if !is_whole {
@@ -124,8 +127,12 @@ impl Vault {
             if self.file_of(path) == Some(file) || self.newer.get(path) == Some(file) {
                 continue;
             }
-            if is_entry(path) && is_newer(file) {
-                newer.insert(path.clone(), file.clone());
+            // Nobody here can open it, so only the computer that has signed the whole set says that it is from a newer Doma. Everybody with the
+            // repository could write its first line, and then nobody could change this entry any more.
+            if is_whole && is_entry(path) && is_newer(file) {
+                if !(is_older && self.newer.contains_key(path)) {
+                    newer.insert(path.clone(), file.clone());
+                }
                 continue;
             }
             let Some(theirs) = Some(path)

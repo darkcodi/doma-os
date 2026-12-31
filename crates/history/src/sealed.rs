@@ -19,6 +19,10 @@ const THERE: &str = "refs/doma/keys";
 /// The same as of the last look, on this computer.
 const HERE: &str = "refs/doma/sealed";
 
+/// No file of a set is larger, and no set of Doma Keys. What Git has as a few bytes can be gigabytes afterwards.
+const LARGEST: usize = 1 << 20;
+const MOST: usize = 48 << 20;
+
 /// The files by their paths, as they are in the owner's repository.
 #[derive(Debug, Clone, Default)]
 pub struct Sealed {
@@ -70,12 +74,31 @@ impl Repository {
         };
         let store = turn.passing()?;
         let tree = store.full_tree(&tip)?;
-        let ids: BTreeMap<String, Id> = tree
+        let mut ids: BTreeMap<String, Id> = tree
             .iter()
             .filter_map(|(name, entry)| Some((name.as_str()?.to_owned(), entry.id.clone())))
             .collect();
-        let contents = store.read(&ids.values().collect::<Vec<_>>())?;
-        let files = ids.keys().cloned().zip(contents).collect();
+        let mut contents = Vec::with_capacity(ids.len());
+        let mut left = MOST;
+        store.each(&ids.values().collect::<Vec<_>>(), |_, size, content| {
+            let broken = |said: String| Error::Git {
+                doing: DOING.into(),
+                said,
+            };
+            let mut file = Vec::new();
+            // Nobody can use the others, so they stay empty, and the next set puts something else there.
+            if size <= LARGEST as u64 {
+                let read = content.read_to_end(&mut file);
+                read.map_err(|error| broken(error.to_string()))?;
+            }
+            left = left.checked_sub(file.len()).ok_or_else(|| {
+                broken("What is there can't be from Doma Keys. It is far too large.".into())
+            })?;
+            contents.push(file);
+            Ok(())
+        })?;
+        let files: BTreeMap<String, Vec<u8>> = ids.keys().cloned().zip(contents).collect();
+        ids.retain(|path, _| !files[path].is_empty());
         Ok(Sealed {
             tip: Some(tip),
             files,
@@ -256,6 +279,41 @@ mod tests {
         );
         // Somebody else was faster.
         assert_eq!(send(true, "y"), SealedSent::NeedsTheirs);
+    }
+
+    /// A few bytes in Git can be gigabytes afterwards. Whoever has the repository must not fill the memory of the service that keeps the profile, and
+    /// the next set has to take the place of that.
+    #[test]
+    fn what_is_far_too_large_never_gets_into_the_memory() {
+        let folder = tempfile::tempdir().unwrap();
+        let host = folder.path().join("host.git");
+        let made = std::process::Command::new("git")
+            .args(["init", "--quiet", "--bare"])
+            .arg(&host)
+            .status();
+        assert!(made.unwrap().success());
+        let repository = repository(folder.path(), "");
+        let address = host.to_str().unwrap();
+        let cancel = Cancel::new();
+        let get = || repository.get_sealed(address, &cancel).unwrap();
+        let send = |files: &BTreeMap<String, Vec<u8>>| {
+            repository.send_sealed(address, &get(), files, false, &cancel)
+        };
+        let mut set = files("x");
+        set.insert("large".into(), vec![0; LARGEST + 1]);
+        assert_eq!(send(&set).unwrap(), SealedSent::Done);
+        let there = get();
+        assert_eq!(there.files["mark"], b"x");
+        assert!(there.files["large"].is_empty());
+        set.insert("large".into(), Vec::new());
+        assert_eq!(send(&set).unwrap(), SealedSent::Done);
+        assert!(get().files["large"].is_empty());
+        // Many of them, each small enough.
+        for at in 0..=MOST / LARGEST {
+            set.insert(at.to_string(), vec![at as u8; LARGEST]);
+        }
+        assert_eq!(send(&set).unwrap(), SealedSent::Done);
+        assert!(repository.get_sealed(address, &cancel).is_err());
     }
 
     #[test]
