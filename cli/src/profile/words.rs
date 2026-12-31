@@ -66,8 +66,8 @@ pub fn warnings(out: &mut String, warnings: &[Warning]) {
 
 pub fn status(status: &Status) -> String {
     let mut out = String::new();
-    if let Some(notice) = &status.notice {
-        let _ = writeln!(out, "{notice}");
+    for sentence in status.notice.iter().chain(&status.firefox) {
+        let _ = writeln!(out, "{sentence}");
     }
     if let Some(version) = &status.visiting {
         let _ = writeln!(
@@ -298,6 +298,19 @@ pub fn opened(opened: &Opened) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_about_firefox_stands_beside_the_notice() {
+        let status = Status {
+            notice: Some("Something is wrong.".into()),
+            firefox: vec!["Firefox is open.".into()],
+            ..Status::default()
+        };
+        assert_eq!(
+            self::status(&status),
+            "Something is wrong.\nFirefox is open.\n"
+        );
+    }
 
     #[test]
     fn an_app_of_the_set_is_never_built() {
